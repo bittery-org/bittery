@@ -1,9 +1,9 @@
 import type { Item } from "../items/items-provider";
 import { byWeight } from "./protects";
 
-export type PasswordProblem = "weak" | "reused";
+export type PasswordProblem = "leaked" | "weak" | "reused";
 
-/** Items that belong together, because they have the same password or because each is easy to guess. */
+/** Items that belong together: each is in a data leak or easy to guess, or they have the same password. */
 export interface PasswordGroup {
 	problem: PasswordProblem;
 	items: readonly [Item, ...Item[]];
@@ -41,7 +41,9 @@ export function reportPasswords(
 ): PasswordReport {
 	const users = new Map<string, Item[]>();
 	const logins = items.filter(hasPassword);
-	for (const item of [...logins].sort(byWeight)) {
+	const sorted = [...logins].sort(byWeight);
+	const leaked = sorted.filter(({ leak }) => leak === "leaked");
+	for (const item of sorted.filter(({ leak }) => leak !== "leaked")) {
 		const password = item.password ?? "";
 		const same = users.get(password);
 		if (same) same.push(item);
@@ -49,7 +51,7 @@ export function reportPasswords(
 	}
 	const reused: PasswordGroup[] = [];
 	const guessable: Item[] = [];
-	let toDo = 0;
+	let toDo = leaked.length;
 	for (const [password, [first, ...others]] of users) {
 		if (!first) continue;
 		const isGuessable = isWeak(password);
@@ -62,24 +64,26 @@ export function reportPasswords(
 			});
 		else if (isGuessable) guessable.push(first);
 	}
-	const [first, ...others] = guessable;
 	return {
 		total: logins.length,
 		toDo,
 		groups: [
+			...alone("leaked", leaked),
 			...reused.sort(
 				({ items: [a, ...more] }, { items: [b, ...others] }) =>
 					byWeight(a, b) || others.length - more.length,
 			),
-			...(first
-				? [
-						{
-							problem: "weak" as const,
-							items: [first, ...others] as [Item, ...Item[]],
-							isAlsoWeak: false,
-						},
-					]
-				: []),
+			...alone("weak", guessable),
 		],
 	};
+}
+
+/** One group for all Items that have this problem, whatever the others have. */
+function alone(
+	problem: PasswordProblem,
+	[first, ...others]: readonly Item[],
+): PasswordGroup[] {
+	return first
+		? [{ problem, items: [first, ...others], isAlsoWeak: false }]
+		: [];
 }

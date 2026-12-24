@@ -21,6 +21,9 @@ fn server() -> Arc<TestServer> {
         server.add_vault(vault_id, Holds::AsOwner);
         server.add_item(vault_id, item_id, &login(item_id));
     }
+    // Who could see the bank before.
+    server.slip_in(HOME, "user-2");
+    server.remove_member(HOME, "user-2");
     server.add_file("bank");
     server
 }
@@ -80,6 +83,10 @@ fn online_requests() -> Vec<RuntimeRequest> {
     let current = crate::SecretString::from(PASSWORD);
     vec![
         members_page(),
+        Request::HideFormerMember {
+            account_id: account_id(),
+            user_id: user_id.clone(),
+        },
         Request::GiveAccess {
             account_id: account_id(),
             user_ids: vec![user_id.clone()],

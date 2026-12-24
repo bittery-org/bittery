@@ -61,6 +61,7 @@ pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRec
         key_version: 1,
         key_rotation_due: false,
         members: Vec::new(),
+        former_members: Vec::new(),
     }
 }
 
@@ -152,7 +153,6 @@ pub(crate) fn as_sent<'a>(
     let sent = |vault| {
         let mut sent = serde_json::to_value(vault).unwrap();
         sent.as_object_mut().unwrap().remove("confirmedFrom");
-        sent["formerMembers"] = serde_json::json!([]);
         sent
     };
     vaults.into_iter().map(sent).collect()
@@ -161,7 +161,5 @@ pub(crate) fn as_sent<'a>(
 /// An Item as the Server lists it.
 #[cfg(test)]
 pub(crate) fn item_as_sent(item: &crate::replica::AuthorityItemRecord) -> serde_json::Value {
-    let mut sent = serde_json::to_value(item).unwrap();
-    sent["inVaultSince"] = sent["createdAt"].clone();
-    sent
+    serde_json::to_value(item).unwrap()
 }

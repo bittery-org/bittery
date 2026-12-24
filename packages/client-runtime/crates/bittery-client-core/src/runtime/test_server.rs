@@ -84,6 +84,8 @@ pub(super) struct ServerVault {
     pub(super) wrapped_key: String,
     /// Everybody else who is in it, in the order they joined.
     pub(super) others: Vec<ServerMember>,
+    /// Who lost access to it.
+    pub(super) former: Vec<Value>,
 }
 
 #[derive(Clone)]
@@ -115,7 +117,7 @@ impl ServerVault {
             "vaultType": if self.shared { "team" } else { "personal" },
             "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
-            "keyVersion": self.key_version, "keyRotationDue": false, "members": members, "formerMembers": [],
+            "keyVersion": self.key_version, "keyRotationDue": false, "members": members, "formerMembers": self.former,
         })
     }
 }
@@ -166,6 +168,11 @@ pub(super) struct ServerState {
     pub(super) name: String,
     pub(super) kit_checked_at: Option<&'static str>,
     login_attempts: BTreeMap<String, Ephemeral>,
+    /// The service that knows leaked passwords: whole hashes, and how often each was found.
+    pub(super) leaks: Vec<(String, u64)>,
+    pub(super) asked_about_leaks: Vec<Received>,
+    /// Something else that comes back from there. `None` is no answer.
+    pub(super) leak_service: Option<Option<Value>>,
     /// Asks for this many instead of what the Account has.
     pub(super) kdf_iterations: Option<u32>,
     /// Tokens of the Sessions that somebody signed out of.
@@ -654,6 +661,7 @@ impl ServerState {
             last_modified_by: USER.into(),
             created_at: CREATED_AT.into(),
             updated_at: CREATED_AT.into(),
+            in_vault_since: super::create::rfc3339(self.now_ms).unwrap(),
             deleted_at: None,
             attachments: Vec::new(),
         };
@@ -746,6 +754,7 @@ impl ServerState {
             key_version: 1,
             wrapped_key,
             others: Vec::new(),
+            former: Vec::new(),
         });
         self.event("vault_created", "vault", vault_id, Some(vault_id));
         json!({ "status": "applied", "vaultId": vault_id })
@@ -837,12 +846,14 @@ impl ServerState {
                 json!({ "status": "applied", "itemId": item_id, "version": version }),
             );
         }
+        let now = super::create::rfc3339(self.now_ms).unwrap();
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
         match kind {
             "trash_item" => item.deleted_at = Some(CREATED_AT.into()),
             "restore_item" => item.deleted_at = None,
             "move_item" => {
+                item.in_vault_since = now;
                 take_sealed(item, body);
                 move_files(item, body);
             }
@@ -1278,6 +1289,9 @@ impl TestServer {
                 signed_out: Vec::new(),
                 sessions: Vec::new(),
                 issued_tokens: 0,
+                leaks: Vec::new(),
+                asked_about_leaks: Vec::new(),
+                leak_service: None,
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
@@ -1354,6 +1368,7 @@ impl TestServer {
                 key_version: 1,
                 wrapped_key: wrapped_vault_key(holds, vault_id, &TEST_VAULT_KEY, 1),
                 others: Vec::new(),
+                former: Vec::new(),
             });
             state.event("vault_created", "vault", vault_id, Some(vault_id));
         });
@@ -1404,7 +1419,12 @@ impl TestServer {
 
     pub(super) fn remove_member(&self, vault_id: &str, user_id: &str) {
         self.change(|state| {
+            let ended = super::create::rfc3339(state.now_ms).unwrap();
             let vault = state.vault_mut(vault_id);
+            let former = vault.others.iter().find(|other| other.id == user_id);
+            vault.former.extend(former.map(|person| {
+                json!({ "userId": person.id, "name": person.name, "accessEndedAt": ended })
+            }));
             vault.others.retain(|other| other.id != user_id);
             state.event(
                 "vault_member_removed",
@@ -1546,6 +1566,25 @@ impl TestServer {
 }
 
 impl ServerState {
+    fn known_leaks(&mut self, request: Received) -> Value {
+        let beginning = request.path.rsplit('/').next().unwrap().to_owned();
+        self.asked_about_leaks.push(request);
+        if let Some(answer) = &self.leak_service {
+            return answer.clone().unwrap_or_else(network_failure);
+        }
+        let known = self.leaks.iter();
+        let lines = known.filter_map(|(hash, count)| {
+            Some(format!("{}:{count}", hash.strip_prefix(&beginning)?))
+        });
+        let padding = format!("{}:0", "0".repeat(35));
+        let lines: Vec<_> = lines.chain([padding]).collect();
+        json!({
+            "type": "completed", "status": 200,
+            "headers": [{ "name": "content-type", "value": "text/plain" }],
+            "body": lines.join("\r\n").as_bytes(),
+        })
+    }
+
     /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
     pub(super) fn hand_out_key(&mut self, vault_id: &str, key: [u8; 32]) {
         let vault = self.vault_mut(vault_id);
@@ -1612,6 +1651,10 @@ impl SerializedHttpExecutor for TestServer {
         }
         self.calls.fetch_add(1, Ordering::SeqCst);
         let request: Value = serde_json::from_str(&request).unwrap();
+        let url = request["url"].as_str().unwrap_or_default();
+        if url.starts_with("https://api.pwnedpasswords.com/") {
+            return Ok(self.state().known_leaks(received(&request)).to_string());
+        }
         match request["type"].as_str() {
             Some("openStream") => {
                 let mut state = self.state();
@@ -1683,7 +1726,6 @@ impl SerializedHttpExecutor for TestServer {
 /// An Item in the spelling of the Server.
 fn as_sent(item: &AuthorityItemRecord) -> Value {
     let mut sent = serde_json::to_value(item).unwrap();
-    sent["inVaultSince"] = sent["createdAt"].clone();
     let category = match item.category {
         AuthorityItemCategory::SecureNote => "secure-note",
         AuthorityItemCategory::CreditCard => "credit-card",

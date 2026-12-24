@@ -12,10 +12,12 @@ mod create_share;
 mod create_vault;
 mod credential_change;
 mod current_user;
+mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
 mod foreground_server;
+mod former_members;
 mod give_access;
 mod hints;
 mod import;
@@ -25,7 +27,7 @@ mod invitations;
 mod item_content;
 mod item_totp;
 mod known_keys;
-mod last_used;
+mod leaks;
 mod local_access;
 mod local_data;
 mod lock;
@@ -53,6 +55,7 @@ mod travel_policy;
 mod unsaved_changes;
 mod vault_key;
 mod vault_mutation;
+mod versions;
 mod worker;
 
 #[cfg(test)]
@@ -76,7 +79,11 @@ mod create_vault_tests;
 #[cfg(test)]
 mod current_user_tests;
 #[cfg(test)]
+mod device_notes_tests;
+#[cfg(test)]
 mod device_sessions_tests;
+#[cfg(test)]
+mod former_members_tests;
 #[cfg(test)]
 mod give_access_tests;
 #[cfg(test)]
@@ -88,7 +95,7 @@ mod item_move_tests;
 #[cfg(test)]
 mod item_totp_tests;
 #[cfg(test)]
-mod last_used_tests;
+mod leaks_tests;
 #[cfg(test)]
 mod logins_tests;
 #[cfg(test)]
@@ -141,6 +148,8 @@ mod vault_look_tests;
 mod vault_mutation_tests;
 #[cfg(test)]
 mod vault_people_tests;
+#[cfg(test)]
+mod versions_tests;
 #[cfg(test)]
 mod worker_tests;
 
@@ -492,6 +501,15 @@ impl Runtime {
                 self.save_unsaved_change(account_id, operation_id, vault_id, cancelled())
                     .await
             }
+            Request::ChooseVersion {
+                account_id,
+                operation_id,
+                keep,
+                guard,
+            } => {
+                self.choose_version(account_id, operation_id, keep, guard, cancelled())
+                    .await
+            }
             Request::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -590,6 +608,17 @@ impl Runtime {
                 account_id,
                 vault_id,
             } => self.note_vault_opened(account_id, &vault_id).await,
+            Request::SetLeakCheck { account_id, is_on } => {
+                self.set_leak_check(account_id, is_on).await
+            }
+            Request::NotePasswordHandled {
+                account_id,
+                item_id,
+                is_handled,
+            } => {
+                self.note_password_handled(account_id, &item_id, is_handled)
+                    .await
+            }
             Request::FindLogins { address } => return self.find_logins(&address),
             Request::FindPasskeys {
                 origin,
@@ -762,6 +791,13 @@ impl Runtime {
                 vaults,
             } => {
                 self.give_access(account_id, user_ids, vaults, cancelled())
+                    .await
+            }
+            Request::HideFormerMember {
+                account_id,
+                user_id,
+            } => {
+                self.hide_former_member(account_id, user_id, cancelled())
                     .await
             }
             Request::ReadKeyWords {

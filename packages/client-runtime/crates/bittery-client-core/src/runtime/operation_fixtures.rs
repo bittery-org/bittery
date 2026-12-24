@@ -1135,6 +1135,7 @@ pub(super) fn existing_item_of(
         last_modified_by: USER.into(),
         created_at: "2026-08-23T00:00:00Z".into(),
         updated_at: "2026-08-23T00:00:00Z".into(),
+        in_vault_since: "2026-08-23T00:00:00Z".into(),
         deleted_at: None,
         attachments: Vec::new(),
     }

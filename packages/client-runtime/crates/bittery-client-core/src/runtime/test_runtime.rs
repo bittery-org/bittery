@@ -286,6 +286,8 @@ struct Seen {
     /// How often the Items were sent after the first time.
     item_frames: AtomicU64,
     last_used: Mutex<crate::LastUsed>,
+    former_members: Mutex<Vec<crate::FormerMember>>,
+    leak_check: Mutex<crate::LeakCheck>,
     operations: Mutex<Vec<OperationProjection>>,
     status: Mutex<Option<AccountStatus>>,
 }
@@ -299,6 +301,8 @@ impl ObservationSink for Seen {
                 *self.unsaved.lock().unwrap() = items.unsaved;
                 *self.vaults.lock().unwrap() = items.vaults;
                 *self.last_used.lock().unwrap() = items.last_used;
+                *self.former_members.lock().unwrap() = items.former_members;
+                *self.leak_check.lock().unwrap() = items.leak_check;
                 *self.next_vault_color.lock().unwrap() = Some(items.next_vault_color);
                 self.vault_frames.fetch_add(1, Ordering::SeqCst);
             }
@@ -317,6 +321,12 @@ impl ObservationSink for Seen {
                 if let Some(last_used) = update.last_used {
                     *self.last_used.lock().unwrap() = last_used;
                 }
+                if let Some(leak_check) = update.leak_check {
+                    *self.leak_check.lock().unwrap() = leak_check;
+                }
+                if let Some(former_members) = update.former_members {
+                    *self.former_members.lock().unwrap() = former_members;
+                }
             }
             RuntimeProjection::Operations(operations) => {
                 *self.operations.lock().unwrap() = operations.operations;
@@ -334,6 +344,8 @@ impl ObservationSink for Seen {
         self.unsaved.lock().unwrap().clear();
         self.vaults.lock().unwrap().clear();
         *self.last_used.lock().unwrap() = Default::default();
+        self.former_members.lock().unwrap().clear();
+        *self.leak_check.lock().unwrap() = Default::default();
     }
 }
 
@@ -1023,6 +1035,14 @@ impl TestRuntime {
         self.seen.last_used.lock().unwrap().clone()
     }
 
+    pub(super) fn leak_check(&self) -> crate::LeakCheck {
+        self.seen.leak_check.lock().unwrap().clone()
+    }
+
+    pub(super) fn former_members(&self) -> Vec<crate::FormerMember> {
+        self.seen.former_members.lock().unwrap().clone()
+    }
+
     pub(super) fn vault_frames(&self) -> u64 {
         self.seen.vault_frames.load(Ordering::SeqCst)
     }
@@ -1094,12 +1114,16 @@ impl TestRuntime {
 
     /// The edit that a person makes who sees the Item as it is in the list now.
     pub(super) fn edit(&self, item_id: &str, title: &str) -> RuntimeRequest {
+        self.edit_to(item_id, login(title))
+    }
+
+    pub(super) fn edit_to(&self, item_id: &str, draft: ItemDraft) -> RuntimeRequest {
         let shown = self.item(item_id).expect("the Item is in the list");
         RuntimeRequest::UpdateItem {
             account_id: account(),
             item_id: item_id.into(),
             guard: shown.edit_guard.expect("the Item can be edited"),
-            draft: login(title),
+            draft,
         }
     }
 }

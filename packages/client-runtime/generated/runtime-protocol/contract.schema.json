@@ -1464,6 +1464,22 @@
         "email"
       ]
     },
+    "EndedAccess": {
+      "type": "object",
+      "properties": {
+        "endedAt": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaultId",
+        "endedAt"
+      ]
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -1503,6 +1519,46 @@
         "VAULT_KEY_SUPERSEDED",
         "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED"
+      ]
+    },
+    "FormerMember": {
+      "description": "Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether\nthey looked at one or copied it, nobody knows.",
+      "type": "object",
+      "properties": {
+        "handled": {
+          "description": "How many were changed since then or ticked off.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The name at the time when the access ended.",
+          "type": "string"
+        },
+        "passwords": {
+          "description": "What still opens something. A changed password leaves the list by itself.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPassword"
+          }
+        },
+        "userId": {
+          "type": "string"
+        },
+        "vaults": {
+          "description": "The last one first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EndedAccess"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "vaults",
+        "passwords",
+        "handled"
       ]
     },
     "GivenAccess": {
@@ -1959,6 +2015,17 @@
         "itemId": {
           "type": "string"
         },
+        "ownVersion": {
+          "description": "Two people changed this Item. The entry shows the version of the Server, and this one of the\nperson waits until they say which counts.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "status": {
           "$ref": "#/$defs/ItemProjectionStatus"
         },
@@ -2007,6 +2074,13 @@
         "accountId": {
           "type": "string"
         },
+        "formerMembers": {
+          "description": "Who could see passwords that still count. The one who left last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FormerMember"
+          }
+        },
         "items": {
           "type": "array",
           "items": {
@@ -2015,6 +2089,10 @@
         },
         "lastUsed": {
           "$ref": "#/$defs/LastUsed"
+        },
+        "leakCheck": {
+          "description": "Absent while the check is off.",
+          "$ref": "#/$defs/LeakCheck"
         },
         "nextVaultColor": {
           "description": "The colour that a new Vault gets when nobody chooses one: the one that is used least.",
@@ -2062,6 +2140,15 @@
         "accountId": {
           "type": "string"
         },
+        "formerMembers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/FormerMember"
+          }
+        },
         "items": {
           "type": [
             "array",
@@ -2075,6 +2162,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/LastUsed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "leakCheck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeakCheck"
             },
             {
               "type": "null"
@@ -2174,6 +2271,42 @@
       "required": [
         "items",
         "vaults"
+      ]
+    },
+    "LeakCheck": {
+      "description": "Which passwords are in a known data leak. A Login with a password that stands in neither list was\nchecked and is in none.",
+      "type": "object",
+      "properties": {
+        "checkedAt": {
+          "description": "When the last answer came.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isOn": {
+          "type": "boolean"
+        },
+        "leaked": {
+          "description": "By Item.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unchecked": {
+          "description": "Items whose password has no answer yet, whatever the reason is.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "isOn",
+        "leaked",
+        "unchecked"
       ]
     },
     "LocalDataAccount": {
@@ -2761,6 +2894,39 @@
       "required": [
         "itemId",
         "link"
+      ]
+    },
+    "OwnVersion": {
+      "description": "What this person wrote at the same time as somebody else.",
+      "type": "object",
+      "properties": {
+        "changedAt": {
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/PublicItemDraft"
+        },
+        "differs": {
+          "description": "The names of the fields that say something else than the entry. There is at least one, and it may\nbe the key that `data` lacks.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hasTotp": {
+          "description": "It makes one-time codes. `data` lacks their key, like the entry.",
+          "type": "boolean"
+        },
+        "operationId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "changedAt",
+        "data",
+        "differs"
       ]
     },
     "Passkey": {
@@ -3724,6 +3890,28 @@
             "type",
             "accountId",
             "vaultId",
+            "userId"
+          ]
+        },
+        {
+          "description": "Nobody who manages these Vaults sees any more what this former Member could see.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "hideFormerMember"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
             "userId"
           ]
         },
@@ -4727,6 +4915,36 @@
             "type",
             "accountId",
             "operationId"
+          ]
+        },
+        {
+          "description": "Answers which version of an Item counts that two people changed. `guard` is that of the Item as\nthe person saw it with the question.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "keep": {
+              "$ref": "#/$defs/VersionToKeep"
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "chooseVersion"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "operationId",
+            "keep",
+            "guard"
           ]
         },
         {
@@ -5802,6 +6020,54 @@
           ]
         },
         {
+          "description": "Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters\nof a hash, and the service sees the address of this Device.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isOn": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLeakCheck"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "isOn"
+          ]
+        },
+        {
+          "description": "Ticks off a password that a former Member could see, or takes that back. Only this Device\nremembers it. When somebody else leaves later, the password is on their list again.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isHandled": {
+              "type": "boolean"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "notePasswordHandled"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "isHandled"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6231,6 +6497,23 @@
           "required": [
             "type",
             "results"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "formerMemberHidden"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userId"
           ]
         },
         {
@@ -7308,6 +7591,24 @@
           ]
         },
         {
+          "description": "The answer is an ordinary edit and waits to be sent like any other.",
+          "type": "object",
+          "properties": {
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "versionChosen"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "itemId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -7792,11 +8093,12 @@
           ]
         },
         {
+          "description": "This Device remembers it.",
           "type": "object",
           "properties": {
             "type": {
               "type": "string",
-              "const": "useNoted"
+              "const": "noted"
             }
           },
           "additionalProperties": false,
@@ -8136,6 +8438,25 @@
       "required": [
         "title",
         "note"
+      ]
+    },
+    "SeenPassword": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "sameAs": {
+          "description": "The person could not see this Item, but this one, which had the same password.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId"
       ]
     },
     "ShareAccessLog": {
@@ -9043,6 +9364,10 @@
           "description": "Whether the person wrote something that exists only here. Then it can be saved as new.",
           "type": "boolean"
         },
+        "isQuestion": {
+          "description": "The person is asked at the Item which version counts. See `ItemProjection::own_version`.",
+          "type": "boolean"
+        },
         "items": {
           "description": "Empty when the change is about the Vault itself.",
           "type": "array",
@@ -9071,7 +9396,8 @@
         "acceptedAt",
         "rejectionCode",
         "hasContent",
-        "items"
+        "items",
+        "isQuestion"
       ]
     },
     "UnsavedItem": {
@@ -9378,6 +9704,13 @@
             "value"
           ]
         }
+      ]
+    },
+    "VersionToKeep": {
+      "type": "string",
+      "enum": [
+        "own",
+        "theirs"
       ]
     },
     "WordLanguage": {

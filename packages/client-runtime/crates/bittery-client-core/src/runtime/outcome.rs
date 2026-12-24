@@ -151,6 +151,7 @@ impl Runtime {
                             if !(is_a_conflict && self.repeat_changed_move(state, operation, keys))
                             {
                                 state.refuse(operation_id, code);
+                                self.settle_equal_versions(state, keys);
                             }
                             state.needs_refresh |= matches!(
                                 operation.kind,

@@ -62,7 +62,7 @@ impl Runtime {
                     item,
                     data,
                     vault,
-                    used: shown.used.of_item(&item.item_id),
+                    used: shown.notes.of_item(&item.item_id),
                 });
             }
             belongs_to.push(session.alive.clone());

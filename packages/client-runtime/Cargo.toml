@@ -20,6 +20,7 @@ hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.43", features = ["blob", "bundled"] }
+sha1 = "0.11"
 sha2 = "0.11"
 subtle = "2"
 thiserror = "2"

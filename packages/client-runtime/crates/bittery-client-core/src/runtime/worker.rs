@@ -381,6 +381,7 @@ impl Runtime {
                 () = self.until_paused(&account_id) => {}
                 () = self.send_and_fetch(&link, &hints) => {}
                 () = self.listen(&link, &hints) => {}
+                () = self.check_leaks(&link) => {}
             }
         }
     }
