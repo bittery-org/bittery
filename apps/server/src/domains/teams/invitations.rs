@@ -41,6 +41,12 @@ pub struct InvitationIdInput {
     pub invitation_id: String,
 }
 
+/// An Invitation of a Team that the User manages.
+pub struct ManagedInvitationInput {
+    pub team_id: String,
+    pub invitation_id: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
@@ -589,37 +595,32 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
-/// An Invitation that was answered stays answered.
-async fn load_managed_invitation(
+/// The Invitation, if it is open and the User manages the Team in the path. Everybody else gets the
+/// answer for one that does not exist. An Invitation that was answered stays answered.
+pub(super) async fn load_managed_invitation(
     connection: &mut PgConnection,
     user_id: &str,
-    invitation_id: &str,
+    input: &ManagedInvitationInput,
 ) -> Result<DbManageTeamInvitationRow, AppError> {
-    let invitation = query_as::<_, DbManageTeamInvitationRow>(
-        "SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 AND status IN ('pending', 'expired')",
+    query_as::<_, DbManageTeamInvitationRow>(
+        "SELECT ti.id, ti.team_id, ti.pending_vault_keys FROM team_invitation ti INNER JOIN \"user\" actor ON actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin') WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status IN ('pending', 'expired') AND actor.id = $3",
     )
-    .bind(invitation_id)
-    .fetch_optional(&mut *connection)
+    .bind(&input.invitation_id)
+    .bind(&input.team_id)
+    .bind(user_id)
+    .fetch_optional(connection)
     .await
     .map_err(|error| database_error(error, "Failed to load invitation"))?
-    .ok_or_else(|| AppError::not_found("Invitation not found"))?;
-    load_team_membership_actor(connection, user_id)
-        .await?
-        .filter(|actor| {
-            actor.team_id.as_deref() == Some(&invitation.team_id) && actor.role.can_manage()
-        })
-        .ok_or_else(|| AppError::forbidden("Insufficient permissions"))?;
-    Ok(invitation)
+    .ok_or_else(|| AppError::not_found("Invitation not found"))
 }
 
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    input: ManagedInvitationInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation =
-        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
+    let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     query("DELETE FROM team_invitation WHERE id = $1")
         .bind(&invitation.id)
         .execute(&mut *transaction)
@@ -646,11 +647,10 @@ pub(crate) async fn cancel_invitation(
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    input: ManagedInvitationInput,
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation =
-        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
+    let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     assert_invitation_pending_vault_keys_are_authorized(
         &mut transaction,
         &invitation.team_id,

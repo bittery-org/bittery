@@ -82,8 +82,8 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         assert_eq!(set("alice", "team", managed.clone()).await, StatusCode::OK);
         for (user, team, status) in [
             ("adam", "team", StatusCode::FORBIDDEN),
-            ("mia", "team", StatusCode::FORBIDDEN),
-            ("olga", "team", StatusCode::FORBIDDEN),
+            ("mia", "team", StatusCode::NOT_FOUND),
+            ("olga", "team", StatusCode::NOT_FOUND),
             ("olga", "other", StatusCode::NOT_FOUND),
         ] {
             assert_eq!(set(user, team, managed.clone()).await, status, "{user}");
@@ -238,6 +238,33 @@ async fn of_two_admins_who_demote_each_other_one_stays_admin() {
         assert_eq!(first.status, StatusCode::OK, "{}", first.body);
         assert_eq!(second.status, StatusCode::FORBIDDEN, "{}", second.body);
         assert_eq!(roles(&app.pool).await, "adam:admin alice:owner mia:member");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn only_who_manages_the_team_finds_its_invitations() {
+    with_api_test_app("invitation_of_another_team", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        seed_user(&app.pool, "olga", "olga", "olga@example.com").await;
+        seed_team(&app.pool, "other", "Other", "olga", "organization").await;
+        assign_user_to_team(&app.pool, "olga", "other", "owner").await;
+        let invitation = invite(&app, "alice", json!([])).await;
+        let id = invitation.body["invitationId"].as_str().unwrap();
+
+        for (user, team) in [("olga", "other"), ("olga", "team"), ("mia", "team")] {
+            for id in [id, "missing"] {
+                let path = format!("/api/v1/teams/{team}/invitations/{id}");
+                let withdrawn = send(&app, user, Method::DELETE, &path, None).await;
+                assert_eq!(withdrawn.status, StatusCode::NOT_FOUND, "{user} {path}");
+                let path = format!("{path}/resend");
+                let resent = send(&app, user, Method::POST, &path, None).await;
+                assert_eq!(resent.status, StatusCode::NOT_FOUND, "{user} {path}");
+            }
+        }
+        let path = format!("{INVITATIONS}/{id}");
+        let withdrawn = send(&app, "adam", Method::DELETE, &path, None).await;
+        assert_eq!(withdrawn.status, StatusCode::OK, "{}", withdrawn.body);
     })
     .await;
 }
