@@ -337,13 +337,10 @@ export interface ApiClient {
 	readonly travelMode: {
 		get(): Promise<ApiResult<Final.TravelMode>>;
 		enable(
-			input: Final.HiddenVaultsInput,
+			input: Final.EnableTravelModeInput,
 		): Promise<ApiResult<Final.TravelMode>>;
 		disable(
 			input: Final.DisableTravelModeInput,
-		): Promise<ApiResult<Final.TravelMode>>;
-		setHiddenVaults(
-			input: Final.HiddenVaultsInput,
 		): Promise<ApiResult<Final.TravelMode>>;
 	};
 	readonly audit: {
@@ -1048,8 +1045,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				call("POST", "/api/v1/travel-mode/enable", { body: input }),
 			disable: (input) =>
 				call("POST", "/api/v1/travel-mode/disable", { body: input }),
-			setHiddenVaults: (input) =>
-				call("PUT", "/api/v1/travel-mode/hidden-vaults", { body: input }),
 		},
 		audit: {
 			list: (input) =>

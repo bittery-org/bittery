@@ -452,7 +452,7 @@ async fn an_unreadable_travel_policy_keeps_the_previous_one() {
 
     device.server.change(|state| {
         state.travel_policy_unreadable = true;
-        state.hidden_vaults.clear();
+        state.staying = None;
     });
     device.server.replace_key(HOME, NEW_KEY);
     device.wait_a_while().await;

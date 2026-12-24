@@ -1129,7 +1129,11 @@ async fn vault_query_handlers_enforce_access_and_not_found() {
                 )
                 .await;
             outsider_item_response.assert_contract_status();
-            assert_handler_error(&outsider_item_response.body, "FORBIDDEN", "Access denied");
+            assert_handler_error(
+                &outsider_item_response.body,
+                "FORBIDDEN",
+                "Access denied to this vault",
+            );
         },
     )
     .await;

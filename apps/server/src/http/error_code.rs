@@ -27,6 +27,10 @@ pub enum ErrorCode {
     Forbidden,
     /// 401 — no usable credential was presented.
     Unauthorized,
+    /// 401 — the User signed this device out on another one, so it gives up what it has of them.
+    DeviceSignedOut,
+    /// 401 — the User was removed from their Team, so every device gives up what it has of them.
+    RemovedFromTeam,
     /// 409 — the request conflicts with the current state of the resource.
     Conflict,
     /// 429 — the caller exceeded a rate limit. `Retry-After` says when it works again, if that is known.
@@ -75,8 +79,6 @@ pub enum ErrorCode {
     FieldCannotBeCleared,
     /// The audit search term exceeds the documented length.
     SearchTooLong,
-    /// Travel mode was asked to hide more vaults than the protocol allows.
-    TooManyHiddenVaults,
 
     // Idempotency codes.
     /// `Idempotency-Key` is not 1 to 255 visible ASCII characters.
@@ -106,6 +108,8 @@ impl ErrorCode {
         Self::NotFound,
         Self::Forbidden,
         Self::Unauthorized,
+        Self::DeviceSignedOut,
+        Self::RemovedFromTeam,
         Self::Conflict,
         Self::RateLimited,
         Self::PayloadTooLarge,
@@ -128,7 +132,6 @@ impl ErrorCode {
         Self::AccountDeletionBlocked,
         Self::FieldCannotBeCleared,
         Self::SearchTooLong,
-        Self::TooManyHiddenVaults,
         Self::InvalidIdempotencyKey,
         Self::IdempotencyNotAllowed,
         Self::InvalidOperationId,
@@ -146,6 +149,8 @@ impl ErrorCode {
             Self::NotFound => "NOT_FOUND",
             Self::Forbidden => "FORBIDDEN",
             Self::Unauthorized => "UNAUTHORIZED",
+            Self::DeviceSignedOut => "DEVICE_SIGNED_OUT",
+            Self::RemovedFromTeam => "REMOVED_FROM_TEAM",
             Self::Conflict => "CONFLICT",
             Self::RateLimited => "RATE_LIMITED",
             Self::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
@@ -168,7 +173,6 @@ impl ErrorCode {
             Self::AccountDeletionBlocked => "ACCOUNT_DELETION_BLOCKED",
             Self::FieldCannotBeCleared => "FIELD_CANNOT_BE_CLEARED",
             Self::SearchTooLong => "SEARCH_TOO_LONG",
-            Self::TooManyHiddenVaults => "TOO_MANY_HIDDEN_VAULTS",
             Self::InvalidIdempotencyKey => "INVALID_IDEMPOTENCY_KEY",
             Self::IdempotencyNotAllowed => "IDEMPOTENCY_NOT_ALLOWED",
             Self::InvalidOperationId => "INVALID_OPERATION_ID",

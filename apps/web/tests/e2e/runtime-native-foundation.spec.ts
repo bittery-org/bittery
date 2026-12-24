@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { nativeNetwork } from "../fixtures/native-network";
-import { nativeReadOnlyVault } from "../fixtures/native-read-only-vault";
 import { nativeTravelPolicy } from "../fixtures/native-travel-policy";
 import {
 	captureFixtureAccount,
@@ -32,67 +31,7 @@ test("native Runtime consumes incoming Travel policy while retaining an accepted
 	await nativeFoundationAcceptance(page, true);
 });
 
-test("native Runtime reconciles foreground Travel settings after a lost Disable reply", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "after");
-});
-
-test("native Runtime requires fresh password retry after a lost Disable request", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "before");
-});
-
-test("native Runtime preserves uncertainty until current Travel policy can be read", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "uncertain");
-});
-
-test("native Runtime rejects a wrong Travel password before a separate correct attempt", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "wrongPassword");
-});
-
-test("native Runtime reconciles lost Save and Enable requests without automatic replay", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "selectionBefore");
-});
-
-test("native Runtime reconciles lost Save and Enable replies after Server commit", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "selectionAfter");
-});
-
-test("native Runtime reconciles committed Travel Enable after its caller is dropped", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "callerDrop");
-});
-
-test("a fresh native Runtime reconciles committed Travel Enable after process loss", async ({
-	page,
-}) => {
-	await nativeFoundationAcceptance(page, false, "runtimeLoss");
-});
-
-async function nativeFoundationAcceptance(
-	page: Page,
-	incomingTravel: boolean,
-	foregroundTravel?:
-		| "before"
-		| "after"
-		| "uncertain"
-		| "wrongPassword"
-		| "selectionBefore"
-		| "selectionAfter"
-		| "callerDrop"
-		| "runtimeLoss",
-) {
+async function nativeFoundationAcceptance(page: Page, incomingTravel: boolean) {
 	test.skip(
 		process.env.BITTERY_NATIVE_FOUNDATION !== "1",
 		"Requires the native Desktop toolchain and a usable real OS keychain",
@@ -114,7 +53,6 @@ async function nativeFoundationAcceptance(
 	);
 	const network = await nativeNetwork(directory);
 	let policy: Awaited<ReturnType<typeof nativeTravelPolicy>> | undefined;
-	let readOnlyVault: ReturnType<typeof nativeReadOnlyVault> | undefined;
 	let accepted = false;
 	let cleanupFailed = false;
 	try {
@@ -126,28 +64,7 @@ async function nativeFoundationAcceptance(
 			await sheet.locator("#password").fill("Native-fixture-password-1!");
 		});
 
-		if (foregroundTravel === "wrongPassword") {
-			await createVault(page, "Native Travel shared choice", { type: "team" });
-			readOnlyVault = nativeReadOnlyVault(
-				page,
-				directory,
-				user,
-				captureFixtureAccount,
-				deleteFixtureUser,
-			);
-			await readOnlyVault.prepare();
-		}
 		const targetVaultId = await createVault(page, "Native Move target");
-		if (
-			foregroundTravel === "callerDrop" ||
-			foregroundTravel === "runtimeLoss"
-		) {
-			await createItem(page, "login", async (sheet) => {
-				await sheet.locator("#title").fill("Selected Travel loss plaintext");
-				await sheet.locator("#username").fill("selected-loss-fixture");
-				await sheet.locator("#password").fill("Selected-loss-password-1!");
-			});
-		}
 		if (incomingTravel)
 			policy = await nativeTravelPolicy(page, directory, user);
 		await writeFile(
@@ -159,9 +76,7 @@ async function nativeFoundationAcceptance(
 				networkBlockedMove: network.blockedMove,
 				networkDeletionTarget: network.deletionTarget,
 				networkDeletionReply: network.deletionReply,
-				networkTravelCommitted: network.travelCommitted,
 				incomingTravel,
-				foregroundTravel,
 				policyRequest: policy?.request ?? "",
 				policyAcknowledgement: policy?.acknowledgement ?? "",
 				targetVaultId,
@@ -204,96 +119,6 @@ async function nativeFoundationAcceptance(
 			"Actual native lost DeleteVault reply reconciled after process restart; five exact accepted Item categories rejected by deleted Vault authority";
 		expect(stderr).toContain(deletionEvidence);
 		expect(stderr).toContain("Real native process restart acceptance passed");
-		if (
-			foregroundTravel === "selectionBefore" ||
-			foregroundTravel === "selectionAfter"
-		) {
-			const afterCommit = foregroundTravel === "selectionAfter";
-			const evidence = `Actual native Core Save and Enable reconciled socket loss ${afterCommit ? "after" : "before"} Server mutation without automatic mutation replay`;
-			expect(stderr).toContain(evidence);
-			console.info(evidence);
-			expect(network.travelSelectionEvidence).toMatchObject({
-				saves: 1,
-				enables: 1,
-				requestsPrevented: afterCommit ? 0 : 2,
-				repliesLost: afterCommit ? 2 : 0,
-				successfulMutations: afterCommit ? 2 : 0,
-				passwordStarts: 0,
-				loginFinishes: 0,
-			});
-			expect(
-				network.travelSelectionEvidence.policySuccessfulReadsAfterLoss,
-			).toBeGreaterThanOrEqual(2);
-		} else if (
-			foregroundTravel === "callerDrop" ||
-			foregroundTravel === "runtimeLoss"
-		) {
-			const evidence =
-				foregroundTravel === "callerDrop"
-					? "Actual native caller drop after committed Enable converged through existing policy verification without replay"
-					: "Actual native process loss after committed Enable reopened the same Account and retired selected authority without replay";
-			expect(stderr).toContain(evidence);
-			console.info(evidence);
-			expect(network.travelLossEvidence).toMatchObject({
-				mutations: 1,
-				committedRepliesHeld: 1,
-				passwordStarts: 0,
-				loginFinishes: 0,
-				explicitUnlockStarts: foregroundTravel === "runtimeLoss" ? 1 : 0,
-				explicitUnlockFinishes: foregroundTravel === "runtimeLoss" ? 1 : 0,
-			});
-			expect(
-				network.travelLossEvidence.policySuccessfulReads,
-			).toBeGreaterThanOrEqual(1);
-		} else if (foregroundTravel) {
-			const evidence = {
-				before:
-					"Actual native Core foreground Travel required fresh password retry after a lost Disable request, retained selection and restored fresh Vault authority",
-				after:
-					"Actual native Core foreground Travel saved and enabled selection, reconciled a lost successful Disable reply, retained selection and restored fresh Vault authority",
-				uncertain:
-					"Actual native Core foreground Travel preserved uncertainty while policy reads were unavailable, then reconciled current policy without password or proof replay",
-				wrongPassword:
-					"Actual native Core foreground Travel rejected a wrong password without changing policy, then accepted a separate correct password without finishing login",
-			}[foregroundTravel];
-			expect(stderr).toContain(evidence);
-			console.info(evidence);
-			const secondPassword =
-				foregroundTravel === "before" || foregroundTravel === "wrongPassword";
-			expect(network.travelDisableEvidence).toMatchObject({
-				attempts: secondPassword ? 2 : 1,
-				repliesLost:
-					foregroundTravel === "after" || foregroundTravel === "uncertain"
-						? 1
-						: 0,
-				requestsPrevented: foregroundTravel === "before" ? 1 : 0,
-				successfulReplies: 1,
-				deniedReplies: foregroundTravel === "wrongPassword" ? 1 : 0,
-				passwordStarts: secondPassword ? 2 : 1,
-				loginFinishes: 0,
-			});
-			if (foregroundTravel === "wrongPassword") {
-				expect(stderr).toContain(
-					"Actual native Core and Server saved all-visible and empty Travel selections; empty enable and over100 selection were refused",
-				);
-				expect(
-					network.travelDisableEvidence.policySuccessfulReadsAfterDenial,
-				).toBeGreaterThanOrEqual(1);
-				expect(network.travelDisableEvidence.policyReadsAfterLoss).toBe(0);
-			} else {
-				expect(
-					network.travelDisableEvidence.policyReadsAfterLoss,
-				).toBeGreaterThanOrEqual(1);
-				expect(
-					network.travelDisableEvidence.policySuccessfulReadsAfterLoss,
-				).toBeGreaterThanOrEqual(1);
-			}
-			if (foregroundTravel === "uncertain")
-				expect(
-					network.travelDisableEvidence.policyReadsPrevented,
-				).toBeGreaterThanOrEqual(1);
-			else expect(network.travelDisableEvidence.policyReadsPrevented).toBe(0);
-		}
 		console.info(deletionEvidence);
 		const editEvidence =
 			"Actual native Vault edit accepted offline kept its request through a restart and reached current Vault authority";
@@ -328,11 +153,7 @@ async function nativeFoundationAcceptance(
 			);
 		let userDeletionProven = false;
 		try {
-			const memberDeleted = (await readOnlyVault?.close()) ?? true;
-			// A surviving invited User keeps its credentials and original team owner available
-			// for scoped recovery; deletion of the native fixture follows proven member cleanup.
-			if (memberDeleted)
-				userDeletionProven = await deleteFixtureUser(page, fixtureAccount);
+			userDeletionProven = await deleteFixtureUser(page, fixtureAccount);
 		} catch {
 			/* Retain evidence; original acceptance failure stays authoritative. */
 		}

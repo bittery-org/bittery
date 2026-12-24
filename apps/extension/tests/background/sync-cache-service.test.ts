@@ -465,7 +465,6 @@ describe("sync-cache-service", () => {
 				entityId: "user_alice",
 				userId: "user_alice",
 				vaultId: null,
-				metadata: { enabled: true, hiddenVaultIds: ["vault_hidden"] },
 			}),
 		);
 

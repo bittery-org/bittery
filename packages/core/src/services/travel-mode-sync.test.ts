@@ -11,6 +11,7 @@ import {
 	getTravelModeEnforcer,
 	resetTravelModeEnforcerForTests,
 } from "./travel-mode-enforcer";
+import type { TravelModeApiClient } from "./travel-mode-service";
 import {
 	handleTravelModeSyncEvent,
 	restoreAfterTravelModeDisabled,
@@ -146,7 +147,12 @@ describe("travel-mode-sync", () => {
 					],
 				})),
 			},
-		} as unknown as ApiVaultClient;
+			travelMode: {
+				get: mock(async () => ({
+					data: { enabled: false, stayingVaultIds: [] },
+				})),
+			},
+		} as unknown as ApiVaultClient & TravelModeApiClient;
 
 		const coordinator = {
 			purgeHiddenVaultsForAccount: mock(() => undefined),
@@ -178,13 +184,7 @@ describe("travel-mode-sync", () => {
 		).mockClear();
 
 		await handleTravelModeSyncEvent(
-			{
-				type: "travel_mode_updated",
-				metadata: {
-					enabled: false,
-					hiddenVaultIds: ["vault-1"],
-				},
-			},
+			{ type: "travel_mode_updated" },
 			ACCOUNT_ID,
 			storage,
 			itemCache,
@@ -195,47 +195,5 @@ describe("travel-mode-sync", () => {
 		expect(coordinator.purgeHiddenVaultsForAccount).not.toHaveBeenCalled();
 		expect(coordinator.syncVaultKeys).toHaveBeenCalled();
 		expect(coordinator.refreshFromServer).toHaveBeenCalled();
-	});
-
-	it("preserves enabled state when sync metadata omits enabled", async () => {
-		const { storage, itemCache } = await createLayers({
-			travelModeCache: { enabled: true, hiddenVaultIds: ["vault-1"] },
-		});
-
-		const coordinator = {
-			purgeHiddenVaultsForAccount: mock(() => undefined),
-			syncVaultKeys: mock(async () => undefined),
-			refreshFromServer: mock(async () => undefined),
-		} as unknown as VaultRepository;
-
-		const enforcer = getTravelModeEnforcer(storage, itemCache, coordinator);
-		await enforcer.applyConfig(ACCOUNT_ID, {
-			enabled: true,
-			hiddenVaultIds: ["vault-1"],
-			enabledAt: Date.now(),
-			updatedAt: Date.now(),
-		});
-		(
-			coordinator.purgeHiddenVaultsForAccount as ReturnType<typeof mock>
-		).mockClear();
-
-		await handleTravelModeSyncEvent(
-			{
-				type: "travel_mode_updated",
-				metadata: {
-					hiddenVaultIds: ["vault-2"],
-				},
-			},
-			ACCOUNT_ID,
-			storage,
-			itemCache,
-			coordinator,
-		);
-
-		expect(coordinator.purgeHiddenVaultsForAccount).toHaveBeenLastCalledWith(
-			ACCOUNT_ID,
-			["vault-2"],
-		);
-		expect(enforcer.getConfig(ACCOUNT_ID).enabled).toBe(true);
 	});
 });

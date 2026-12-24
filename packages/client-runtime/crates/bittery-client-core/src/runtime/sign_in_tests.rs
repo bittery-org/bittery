@@ -321,19 +321,20 @@ async fn travel_mode_goes_off_only_with_the_password_and_without_a_new_session()
     assert!(!matches!(
         refused,
         Ok(RuntimeResponse::TravelMode {
-            result: crate::TravelModeCommandResult::Confirmed { .. },
+            result: crate::TravelModeCommandResult::Confirmed,
             ..
         })
     ));
-    assert_eq!(device.server.state().hidden_vaults.len(), 1);
+    assert!(device.server.state().staying.is_some());
 
     let confirmed = device.request(turn_off(PASSWORD)).await.unwrap();
     assert!(matches!(
         confirmed,
         RuntimeResponse::TravelMode {
-            result: crate::TravelModeCommandResult::Confirmed { policy, .. },
+            result: crate::TravelModeCommandResult::Confirmed,
             ..
-        } if !policy.enabled
+        }
     ));
+    assert!(device.server.state().staying.is_none());
     assert_eq!(device.server.state().open_sessions(), sessions);
 }

@@ -23,7 +23,7 @@ use crate::{
     shared::{language::Language, transaction::database_error},
 };
 
-use super::control::require_current_verifier;
+use super::control::{require_current_verifier, sign_out_devices, SignedOutBecause};
 use super::user_agent::parse_user_agent;
 #[cfg(test)]
 use super::user_agent::{build_device_name, detect_platform};
@@ -238,6 +238,23 @@ impl SessionService {
         match &self.backend {
             SessionBackend::Memory(inner) => Ok(verify_memory_token(inner, token)),
             SessionBackend::Postgres(store) => store.verify_token(token).await,
+        }
+    }
+
+    /// Why the Session of this token is over, if its device has to give up what it has.
+    pub(crate) async fn signed_out_because(
+        &self,
+        token: &str,
+    ) -> Result<Option<SignedOutBecause>, AppError> {
+        match &self.backend {
+            SessionBackend::Memory(_) => Ok(None),
+            SessionBackend::Postgres(store) => query_scalar(
+                "SELECT reason FROM ended_session WHERE token_id = $1 AND expires_at > now()",
+            )
+            .bind(hash_token(token))
+            .fetch_optional(&store.pool)
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable")),
         }
     }
 
@@ -701,7 +718,7 @@ impl PostgresSessionStore {
 				os_name,
 				os_version
 			FROM session
-			WHERE id = $1 AND user_id = $2
+			WHERE (id = $1 OR replaced_id = $1) AND user_id = $2
 			LIMIT 1
 			"#,
         )
@@ -719,40 +736,11 @@ impl PostgresSessionStore {
         session_id: &str,
         user_id: &str,
     ) -> Result<Vec<String>, AppError> {
-        let Some(existing_session) = self.get_owned_session(session_id, user_id).await? else {
+        let Some(device) = self.get_owned_session(session_id, user_id).await? else {
             return Ok(Vec::new());
         };
-
-        if is_grouped_client_session(&existing_session) {
-            let grouped_sessions = query_scalar::<_, String>(
-                "SELECT id FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3",
-            )
-            .bind(user_id)
-            .bind(&existing_session.platform)
-            .bind(existing_session.client_id.as_deref())
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-            query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3")
-                .bind(user_id)
-                .bind(&existing_session.platform)
-                .bind(existing_session.client_id.as_deref())
-                .execute(&self.pool)
-                .await
-                .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-            return Ok(grouped_sessions);
-        }
-
-        query("DELETE FROM session WHERE id = $1 AND user_id = $2")
-            .bind(session_id)
-            .bind(user_id)
-            .execute(&self.pool)
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-        Ok(vec![existing_session.id])
+        let reason = SignedOutBecause::SignedOut;
+        sign_out_devices(&self.pool, user_id, Some(&device), reason).await
     }
 
     async fn rename_device(

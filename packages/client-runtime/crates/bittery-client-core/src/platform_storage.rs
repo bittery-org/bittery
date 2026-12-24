@@ -419,48 +419,6 @@ impl DeviceCatalogDocument {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct VerifiedTravelModePolicy {
-    pub(crate) enabled: bool,
-    pub(crate) hidden_vault_ids: Vec<String>,
-    pub(crate) server_enabled_at_ms: Option<u64>,
-    pub(crate) server_updated_at_ms: Option<u64>,
-    #[serde(deserialize_with = "crate::wire::required_nullable")]
-    pub(crate) verified_at_ms: Option<u64>,
-}
-
-impl VerifiedTravelModePolicy {
-    pub(crate) fn validate(&self) -> Result<(), RuntimeError> {
-        validate_travel_hidden_vault_ids(&self.hidden_vault_ids)?;
-        if self.enabled != self.server_enabled_at_ms.is_some() {
-            return Err(platform_storage_invariant(
-                "verified Travel Mode activation timestamp is inconsistent",
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// The Server response, durable document and transient retirement proof share one selection bound.
-pub(crate) fn validate_travel_hidden_vault_ids(ids: &[String]) -> Result<(), RuntimeError> {
-    if ids.len() > 100 {
-        return Err(platform_storage_invariant(
-            "verified Travel Mode selection exceeds the Vault bound",
-        ));
-    }
-    let mut vault_ids = HashSet::new();
-    for vault_id in ids {
-        require_non_empty(vault_id, "verified Travel Mode hidden Vault identity")?;
-        if !vault_ids.insert(vault_id.as_str()) {
-            return Err(platform_storage_invariant(
-                "verified Travel Mode policy contains a duplicate hidden Vault identity",
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Account-scoped local preference; it survives credential generation replacement.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
@@ -717,7 +675,6 @@ pub(crate) struct CurrentSessionDocument {
 }
 
 map_only_serde!(
-    VerifiedTravelModePolicy,
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
     LastActivityDocument,
@@ -2459,47 +2416,6 @@ mod tests {
         let mut invalid_kdf = metadata("account", "generation");
         invalid_kdf.pinned_kdf_profile.iterations = 1;
         assert!(invalid_kdf.validate().is_err());
-    }
-
-    #[test]
-    fn retained_travel_receipt_is_required_nullable_without_changing_existing_values() {
-        for receipt in [serde_json::Value::Null, serde_json::json!(300)] {
-            let encoded = serde_json::json!({
-                "enabled":false,"hiddenVaultIds":[],"serverEnabledAtMs":null,
-                "serverUpdatedAtMs":null,"verifiedAtMs":receipt
-            });
-            let policy: VerifiedTravelModePolicy = serde_json::from_value(encoded.clone()).unwrap();
-            policy.validate().unwrap();
-            assert_eq!(serde_json::to_value(policy).unwrap(), encoded);
-            let mut missing = encoded;
-            missing.as_object_mut().unwrap().remove("verifiedAtMs");
-            assert!(serde_json::from_value::<VerifiedTravelModePolicy>(missing).is_err());
-        }
-    }
-
-    #[test]
-    fn a_travel_policy_names_each_hidden_vault_once_and_when_it_started() {
-        let policy = |enabled, ids: &[&str], enabled_at| VerifiedTravelModePolicy {
-            enabled,
-            hidden_vault_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
-            server_enabled_at_ms: enabled_at,
-            server_updated_at_ms: None,
-            verified_at_ms: Some(300),
-        };
-        for valid in [
-            policy(true, &["vault-a", "vault-b"], Some(100)),
-            policy(false, &["vault-a"], None),
-        ] {
-            valid.validate().unwrap();
-        }
-        for invalid in [
-            policy(true, &[""], Some(100)),
-            policy(true, &["vault-a", "vault-a"], Some(100)),
-            policy(true, &["vault-a"], None),
-            policy(false, &["vault-a"], Some(100)),
-        ] {
-            assert!(invalid.validate().is_err());
-        }
     }
 
     #[test]

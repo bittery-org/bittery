@@ -59,6 +59,7 @@ async fn load_member_vaults(
     pool: &PgPool,
     team_id: &str,
     user_id: &str,
+    admin_id: &str,
 ) -> Result<Vec<MemberVaultRow>, AppError> {
     query_as::<_, MemberVaultRow>(
         "SELECT v.id,
@@ -69,11 +70,12 @@ async fn load_member_vaults(
                 (SELECT COUNT(*) FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count
          FROM vault_key vk
          INNER JOIN vault v ON vk.vault_id = v.id
-         WHERE vk.user_id = $1 AND v.team_id = $2
+         WHERE vk.user_id = $1 AND v.team_id = $2 AND stays_with($3, v.id)
          ORDER BY v.name ASC",
     )
     .bind(user_id)
     .bind(team_id)
+    .bind(admin_id)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load member vaults"))
@@ -220,7 +222,7 @@ pub(crate) async fn get_member_access(
     }
 
     let now = OffsetDateTime::now_utc();
-    let vaults = load_member_vaults(pool, &admin.team_id, &input.user_id).await?;
+    let vaults = load_member_vaults(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
     let sessions = load_member_sessions(pool, &input.user_id).await?;
     let share_rows = load_member_share_links(pool, &input.user_id).await?;
     let share_link_total = count_member_share_links(pool, &input.user_id).await?;

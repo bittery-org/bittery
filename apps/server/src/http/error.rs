@@ -4,7 +4,10 @@ use axum::{
     Json,
 };
 
-use crate::error::{AppError, AppErrorCode};
+use crate::{
+    domains::sessions::control::SignedOutBecause,
+    error::{AppError, AppErrorCode},
+};
 
 use super::{dto::ProblemDetails, error_code::ErrorCode};
 
@@ -104,9 +107,27 @@ impl ApiError {
     }
 
     pub(crate) fn unauthorized(detail: impl Into<String>) -> Self {
+        Self::no_session(ErrorCode::Unauthorized, detail)
+    }
+
+    /// For the token of a Session that somebody else ended.
+    pub(crate) fn signed_out(reason: SignedOutBecause) -> Self {
+        match reason {
+            SignedOutBecause::SignedOut => Self::no_session(
+                ErrorCode::DeviceSignedOut,
+                "This device was signed out on another one.",
+            ),
+            SignedOutBecause::RemovedFromTeam => Self::no_session(
+                ErrorCode::RemovedFromTeam,
+                "The user was removed from their team.",
+            ),
+        }
+    }
+
+    fn no_session(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
-            ErrorCode::Unauthorized,
+            code,
             "Authentication required",
             detail,
             false,

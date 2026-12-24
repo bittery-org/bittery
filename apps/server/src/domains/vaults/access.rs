@@ -1,4 +1,4 @@
-use sqlx::{query_as, AssertSqlSafe, Postgres};
+use sqlx::{query_as, query_scalar, AssertSqlSafe, Postgres};
 
 use crate::{
     db::events::insert_sync_event,
@@ -36,16 +36,25 @@ pub(super) async fn find_vault_access<'e>(
         .map_err(|error| database_error(error, "Failed to verify vault access"))
 }
 
-pub(super) async fn assert_item_read_access<'e>(
+/// Whether the User may be sent anything about this Vault. They may still send what they did in it.
+pub(super) async fn assert_read_access<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    query_vault_access(executor, vault_id, user_id)
-        .await
-        .map_err(|error| database_error(error, "Failed to verify item access"))?
-        .map(|_| ())
-        .ok_or_else(|| AppError::forbidden("Access denied"))
+    let sees_it: bool = query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM vault_key WHERE vault_id = $1 AND user_id = $2 AND stays_with(user_id, vault_id))",
+    )
+    .bind(vault_id)
+    .bind(user_id)
+    .fetch_one(executor)
+    .await
+    .map_err(|error| database_error(error, "Failed to verify vault access"))?;
+    if sees_it {
+        Ok(())
+    } else {
+        Err(AppError::forbidden("Access denied to this vault"))
+    }
 }
 
 async fn query_vault_access<'e>(

@@ -260,13 +260,15 @@ impl ForegroundServerFlow<'_> {
         let invitation = invitations.find(|invitation| invitation.id == invitation_id);
         let before = invitation.ok_or_else(invitation_authority_missing)?;
         let mut requested = self.requested(vaults).await?;
-        // The page does not show a Vault that Travel mode hides, so it cannot mean to take it away.
+        // The page does not show a Vault that is not here yet, so it cannot mean to take it away.
         let before = before.requested_vaults.into_iter();
-        let hidden = before.filter(|vault| self.expected.vault(&vault.vault_id).is_none());
-        requested.extend(hidden.map(|vault| server_contract::RequestedVaultRequest {
-            vault_id: vault.vault_id,
-            role: vault.role,
-        }));
+        let not_here = before.filter(|vault| self.expected.vault(&vault.vault_id).is_none());
+        requested.extend(
+            not_here.map(|vault| server_contract::RequestedVaultRequest {
+                vault_id: vault.vault_id,
+                role: vault.role,
+            }),
+        );
         self.send(&TeamAdminMutationRoute::SetInvitationVaults {
             team_id: &team_id,
             invitation_id: &invitation_id,

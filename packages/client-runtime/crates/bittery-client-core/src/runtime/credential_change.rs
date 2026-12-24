@@ -71,6 +71,18 @@ pub(super) struct Proof {
     vault_keys: Vec<AuthVaultKeyResponse>,
 }
 
+/// The new master unlock key has to wrap the key of every own Vault again. During a journey the Server
+/// does not name them all, and whoever is asked for a password then should not open them either.
+fn require_every_vault(state: &AccountState) -> Result<(), RuntimeError> {
+    if state.is_travelling() {
+        return Err(RuntimeError::new(
+            RuntimeErrorCode::TravelModeOn,
+            "new credentials do not reach a Vault that Travel mode hides",
+        ));
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub(super) async fn change_credentials(
         &self,
@@ -87,6 +99,9 @@ impl Runtime {
         };
         let unlocked = {
             let installed = self.installed_credentials(&account_id).await?;
+            if change != CredentialChange::RecoveryKey {
+                require_every_vault(&installed.state)?;
+            }
             let signing_in = self.begin_signing_in(&account_id);
             let signing_in = installed.alive.run(&cancellation, signing_in).await?;
             let current = installed.credentials(current_master_password);
@@ -149,6 +164,9 @@ impl Runtime {
         kind: AccountKeyKind,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let installed = self.installed_credentials(&account_id).await?;
+        if kind == AccountKeyKind::SecretKey {
+            require_every_vault(&installed.state)?;
+        }
         let typed = derive_keys(
             current_master_password,
             &installed.quick_unlock.secret_key,
@@ -203,6 +221,7 @@ impl Runtime {
             unreachable!("the caller passes a new email")
         };
         let installed = self.installed_credentials(&account_id).await?;
+        require_every_vault(&installed.state)?;
         let alive = &installed.alive;
         let signing_in = self.begin_signing_in(&account_id);
         let _signing_in = alive.run(&cancellation, signing_in).await?;

@@ -116,7 +116,8 @@ async fn a_later_unlock_finds_out_that_the_account_was_deleted() {
         assert!(device.holds(&account_id));
 
         if session_was_refused {
-            device.runtime.mark_reauthentication_required(&account_id);
+            let reason = AccountWaitingReason::ReauthenticationRequired;
+            device.runtime.note_end_of_session(&account_id, reason);
         }
         device
             .request(RuntimeRequest::Lock {

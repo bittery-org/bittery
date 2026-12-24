@@ -39,11 +39,6 @@ export interface VaultKeyRotatedMetadata extends SyncMetadataBase {
 	keyRotationId: string;
 }
 
-export interface TravelModeUpdatedMetadata extends SyncMetadataBase {
-	enabled: boolean;
-	hiddenVaultIds: string[];
-}
-
 /** Default metadata for events that carry no extra fields */
 export interface DefaultSyncMetadata extends SyncMetadataBase {
 	[key: string]: unknown;
@@ -65,7 +60,7 @@ export interface SyncMetadataMap {
 	vault_member_added: VaultMemberAddedMetadata;
 	vault_member_removed: VaultMemberRemovedMetadata;
 	vault_key_rotated: VaultKeyRotatedMetadata;
-	travel_mode_updated: TravelModeUpdatedMetadata;
+	travel_mode_updated: DefaultSyncMetadata;
 	operation_resolved: DefaultSyncMetadata;
 }
 

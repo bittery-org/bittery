@@ -377,9 +377,7 @@ mod tests {
                     200,
                     json!({
                         "enabled": true,
-                        "enabledAt": "2026-08-23T10:00:00Z",
-                        "hiddenVaultIds": ["vault-hidden"],
-                        "updatedAt": "2026-08-23T10:00:00Z"
+                        "stayingVaultIds": ["vault-staying"]
                     }),
                 ));
             }

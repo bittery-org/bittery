@@ -905,7 +905,7 @@ async fn own_open_links_are_listed_over_all_vaults_in_pages() {
         let second = share(&app, "second", owner, &share_token('a'), json!({})).await;
         share(&app, "hidden", owner, &share_token('b'), json!({})).await;
         share(&app, "lost", owner, &share_token('c'), json!({})).await;
-        query("INSERT INTO user_travel_mode (user_id, enabled, hidden_vault_ids) VALUES ($1, true, ARRAY['hidden'])")
+        query("INSERT INTO user_travel_mode (user_id, staying_vault_ids) SELECT $1, array_agg(id) FROM vault WHERE id <> 'hidden'")
             .bind(owner)
             .execute(&app.pool)
             .await

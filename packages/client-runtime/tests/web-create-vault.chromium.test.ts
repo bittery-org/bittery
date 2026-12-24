@@ -316,9 +316,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					state.routes.push("travel-policy");
 					return json({
 						enabled: false,
-						enabledAt: null,
-						hiddenVaultIds: [],
-						updatedAt: "2023-11-14T22:13:20Z",
+						stayingVaultIds: [],
 					});
 				}
 				if (
