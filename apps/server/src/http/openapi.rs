@@ -63,6 +63,7 @@ async fn get_meta(State(state): State<AppState>) -> Result<Json<ApiMetadata>, Ap
             allow_public_signup: registration.allow_public_signup,
         },
         state.config.server.allow_insecure_http,
+        state.config.sends_mail(),
     )))
 }
 
@@ -190,8 +191,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 78);
-        assert_eq!(operation_count, 94);
+        assert_eq!(paths.len(), 79);
+        assert_eq!(operation_count, 95);
     }
 
     #[test]
@@ -444,7 +445,7 @@ mod tests {
             .count();
 
         assert_eq!(public, 15);
-        assert_eq!(bearer, 79);
+        assert_eq!(bearer, 80);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

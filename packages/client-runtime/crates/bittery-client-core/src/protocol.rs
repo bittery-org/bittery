@@ -233,6 +233,11 @@ pub enum RuntimeRequest {
         user_id: String,
         role: crate::server_contract::VaultRole,
     },
+    /// Online-only. The Server takes the address of the admin who asks.
+    SendTestMail {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Online-only, like the four commands below. `image` is the picture file in base64; the
     /// Server decides whether it is one.
     SetTeamImage {
@@ -772,6 +777,7 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::SendTestMail { account_id }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
             | Self::SetVaultImage { account_id, .. }
@@ -1138,6 +1144,7 @@ impl RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::SendTestMail { account_id }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
             | Self::SetVaultImage { account_id, .. }
@@ -2156,6 +2163,10 @@ pub enum RuntimeResponse {
     /// The Server confirmed the change; the host invalidates its Team reads.
     TeamUpdated {
         team_id: String,
+    },
+    /// How the test mail went.
+    TestMail {
+        outcome: crate::server_contract::TestMailOutcome,
     },
     /// The Server confirmed a new picture or type. The Vault itself changes through Sync.
     VaultChanged {

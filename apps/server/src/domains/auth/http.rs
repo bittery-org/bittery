@@ -574,8 +574,13 @@ async fn request_email_change_code(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<EmailChangeCodeRequest>,
 ) -> Result<Json<EmailChangeCodeResponse>, ApiError> {
-    let code_required =
-        auth::request_email_change_code(&state, &request.session, &input.new_email).await?;
+    let code_required = auth::request_email_change_code(
+        &state,
+        &request.session,
+        &input.new_email,
+        request.metadata.language,
+    )
+    .await?;
     Ok(Json(EmailChangeCodeResponse { code_required }))
 }
 
@@ -597,6 +602,7 @@ async fn update_email(
             encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
             kdf_params: input.kdf_params.into(),
         },
+        request.metadata.language,
     )
     .await?;
     Ok(Json(SuccessResponse {

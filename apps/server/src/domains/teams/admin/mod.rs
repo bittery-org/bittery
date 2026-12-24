@@ -5,6 +5,7 @@ use crate::error::AppError;
 use super::audit::load_actor;
 
 pub(crate) mod access;
+pub(crate) mod test_mail;
 
 /// Proof that a caller is the owner/admin of a team.
 ///

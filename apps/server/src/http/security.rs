@@ -28,6 +28,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("updateAttachment", OperationSecurity::Bearer),
     ("createAttachmentDownloadUrl", OperationSecurity::Bearer),
     ("listAuditEvents", OperationSecurity::Bearer),
+    ("sendTestMail", OperationSecurity::Bearer),
     ("checkEmail", OperationSecurity::Public),
     ("startLogin", OperationSecurity::Public),
     ("finishLogin", OperationSecurity::Public),

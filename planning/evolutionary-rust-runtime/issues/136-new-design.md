@@ -1,6 +1,6 @@
 # 136 — A better design for every client
 
-Status: in-progress
+Status: claimed
 Blocked by: none
 
 The maintainer wants Bittery to be the best looking password manager: modern, clean, not crowded, clear without

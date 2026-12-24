@@ -60,6 +60,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { AdminMail } from "@/components/admin-mail";
 import {
 	ServerReadRouteError,
 	ServerReadUnavailable,
@@ -303,6 +304,8 @@ function TeamAdminConsolePage() {
 					</p>
 				</div>
 			</header>
+
+			<AdminMail />
 
 			<Tabs
 				value={tab}

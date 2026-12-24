@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 
 use crate::{
     config::TrustProxyMode, domains::sessions::service::RequestMetadata, http::error::ApiError,
-    AppState,
+    shared::language::Language, AppState,
 };
 
 const AUTHORIZATION_HEADER: &str = "authorization";
@@ -29,6 +29,9 @@ pub async fn request_context_middleware(
         app_platform: header_value(&request, CLIENT_PLATFORM_HEADER),
         user_agent: header_value(&request, "user-agent"),
         ip_address: client_ip_address(state.config.server.trust_proxy_mode, &request),
+        language: header_value(&request, "accept-language")
+            .map(|header| Language::from_accept_language(&header))
+            .unwrap_or_default(),
     };
 
     let auth_token = metadata.auth_token.clone();
@@ -87,7 +90,10 @@ pub(super) fn header_value(request: &Request<axum::body::Body>, name: &str) -> O
 /// caller-controlled and a spoofed value would hand out a fresh limiter budget
 /// per request. Without that opt-in we use the TCP peer address, which the
 /// caller cannot forge.
-fn client_ip_address(mode: TrustProxyMode, request: &Request<axum::body::Body>) -> Option<String> {
+pub(crate) fn client_ip_address(
+    mode: TrustProxyMode,
+    request: &Request<axum::body::Body>,
+) -> Option<String> {
     if mode == TrustProxyMode::Cloudflare {
         if let Some(connecting_ip) = header_value(request, "cf-connecting-ip") {
             return Some(connecting_ip);

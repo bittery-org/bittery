@@ -20,7 +20,7 @@ use crate::{
     db::events::hash_token,
     error::AppError,
     shapes::{refresh_session_shape, session_shape},
-    shared::transaction::database_error,
+    shared::{language::Language, transaction::database_error},
 };
 
 use super::control::require_current_verifier;
@@ -40,6 +40,8 @@ pub struct RequestMetadata {
     pub app_platform: Option<String>,
     pub user_agent: Option<String>,
     pub ip_address: Option<String>,
+    /// For the mails that the request causes.
+    pub language: Language,
 }
 
 #[derive(Clone, Debug)]
@@ -382,6 +384,7 @@ impl SessionService {
                     app_platform: Some(platform.to_string()),
                     user_agent: Some("integration-test".to_string()),
                     ip_address: Some("127.0.0.1".to_string()),
+                    language: Language::default(),
                 };
                 let verifier: String =
                     query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")

@@ -403,6 +403,7 @@ pub(crate) use recovery::{
 pub(crate) use registration::{check_email, registration_status, signup, signup_with_invitation};
 #[cfg(test)]
 use registration::{deterministic_fake_hint, validate_token};
+pub(crate) use request_context::client_ip_address;
 pub use request_context::request_context_middleware;
 #[cfg(test)]
 use request_context::{header_value, parse_bearer_token};
@@ -466,6 +467,8 @@ fn bad_request_handler_error(message: &str) -> AppError {
 
 #[cfg(test)]
 mod email_change_tests;
+#[cfg(test)]
+mod mail_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

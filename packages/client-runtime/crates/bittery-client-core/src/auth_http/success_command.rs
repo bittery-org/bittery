@@ -8,6 +8,7 @@
 use super::team_page::{refused_server_answer, server_problem};
 use super::*;
 use crate::server_contract::SuccessResponse;
+use serde::de::DeserializeOwned;
 
 /// How one command family words its failures.
 pub(crate) struct SuccessCommandWording {
@@ -42,6 +43,31 @@ impl AuthHttpClient<'_> {
         command: &SuccessCommand<'_>,
         cancellation: RequestCancellation,
     ) -> Result<TeamPageHttpAnswer<()>, RuntimeError> {
+        let answer = self
+            .answered_command::<SuccessResponse>(token, command, cancellation)
+            .await?;
+        match answer {
+            TeamPageHttpAnswer::Present(SuccessResponse { success: true }) => {
+                Ok(TeamPageHttpAnswer::Present(()))
+            }
+            TeamPageHttpAnswer::Present(_) => Err(RuntimeError::new(
+                RuntimeErrorCode::AuthorityMissing,
+                command.wording.not_applied,
+            )),
+            TeamPageHttpAnswer::Absent => Ok(TeamPageHttpAnswer::Absent),
+            TeamPageHttpAnswer::ReauthenticationRequired(problem) => {
+                Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem))
+            }
+        }
+    }
+
+    /// The same for a command whose 200 answer says more than that it worked.
+    pub(crate) async fn answered_command<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        command: &SuccessCommand<'_>,
+        cancellation: RequestCancellation,
+    ) -> Result<TeamPageHttpAnswer<T>, RuntimeError> {
         let wording = command.wording;
         let mut headers = self.headers(Some(token))?;
         let body = match &command.body {
@@ -77,17 +103,14 @@ impl AuthHttpClient<'_> {
                 body,
             } => {
                 require_json_content_type(&headers)?;
-                let response: SuccessResponse = serde_json::from_slice(&body).map_err(|_| {
-                    RuntimeError::new(RuntimeErrorCode::AuthenticationUnavailable, wording.invalid)
-                })?;
-                if response.success {
-                    Ok(TeamPageHttpAnswer::Present(()))
-                } else {
-                    Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthorityMissing,
-                        wording.not_applied,
-                    ))
-                }
+                serde_json::from_slice(&body)
+                    .map(TeamPageHttpAnswer::Present)
+                    .map_err(|_| {
+                        RuntimeError::new(
+                            RuntimeErrorCode::AuthenticationUnavailable,
+                            wording.invalid,
+                        )
+                    })
             }
             HttpResponse::Completed {
                 status,

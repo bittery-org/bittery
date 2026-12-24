@@ -70,6 +70,8 @@ export interface ShareItemDialogProps {
 	onCreateShare: (
 		request: CreateShareRequest,
 	) => Promise<CreatedShare | ShareProblem>;
+	/** False on a Server that sends no mail. The code for an address would never arrive. */
+	canLimitToEmails?: boolean;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }
@@ -88,6 +90,7 @@ export function ShareItemDialog({
 	accountId,
 	item,
 	onCreateShare,
+	canLimitToEmails = true,
 	open: controlledOpen,
 	onOpenChange: controlledOnOpenChange,
 }: ShareItemDialogProps) {
@@ -315,7 +318,12 @@ export function ShareItemDialog({
 										</SelectItem>
 										<SelectItem
 											value="email-restricted"
-											description={m.sharing_item_dialog_access_mode_email_restricted_hint()}
+											disabled={!canLimitToEmails}
+											description={
+												canLimitToEmails
+													? m.sharing_item_dialog_access_mode_email_restricted_hint()
+													: m.sharing_item_dialog_access_mode_no_mail()
+											}
 										>
 											{m.sharing_item_dialog_access_mode_email_restricted()}
 										</SelectItem>

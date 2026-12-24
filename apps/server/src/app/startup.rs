@@ -11,7 +11,7 @@ use axum::Router;
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::timeout};
 use tracing::warn;
 
-use crate::config::Config;
+use crate::config::{Config, SmtpTls};
 use crate::integrations::storage::object_storage_from_config;
 use crate::{
     build_rate_limiter, create_app, db, init_redis, validate_sync_fanout_requirement, AppState,
@@ -37,6 +37,13 @@ impl ServerRuntime {
         let config = Arc::new(Config::from_env()?);
         let edge_config =
             EdgeHttpConfig::from_server_config(&config.server).map_err(std::io::Error::other)?;
+        if config
+            .smtp
+            .as_ref()
+            .is_some_and(|smtp| smtp.tls == SmtpTls::None)
+        {
+            warn!("SMTP_TLS=none: mails, their codes and the SMTP password travel without encryption. Use it only for a mail server in the same private network");
+        }
         let bind_address = config.server.bind_address();
         let pool = db::connect_with_config(&config.database).await?;
         db::run_migrations_with_config(&pool, &config.database).await?;

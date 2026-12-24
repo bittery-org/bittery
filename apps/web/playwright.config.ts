@@ -16,7 +16,7 @@ import { MAIL_OUTBOX_PATH } from "./tests/fixtures/mail-outbox";
  * Playwright E2E configuration for the Bittery web app.
  *
  * The web app on :3011 and its API server on :3010, database `bittery_e2e`. A second API server on
- * :3020 has no Account, database `bittery_e2e_empty`. Only `first-signup.spec.ts` uses it.
+ * :3020 has no Account and sends no mail, database `bittery_e2e_empty`. Only `first-signup.spec.ts` uses it.
  *
  * Nothing here may touch :3000 / :3001 or the `bittery` dev database - the dev
  * stack is expected to be running and must survive a suite run untouched.
@@ -84,6 +84,7 @@ function apiServerEnv(options: {
 	port: number;
 	database: string;
 	outboxPath: string;
+	sendsMail: boolean;
 }): Record<string, string> {
 	return {
 		...E2E_SERVER_RATE_LIMITS,
@@ -97,7 +98,7 @@ function apiServerEnv(options: {
 		NODE_ENV: "test",
 		// Specs read the log file, where colour codes would split what they look for.
 		NO_COLOR: "1",
-		BITTERY_ENABLE_DEV_AUTH_STUBS: "true",
+		BITTERY_ENABLE_DEV_AUTH_STUBS: String(options.sendsMail),
 		BITTERY_DEV_MAIL_OUTBOX: options.outboxPath,
 		JWT_SECRET: "e2e-jwt-secret-not-used-outside-tests",
 		BITTERY_STORAGE_ENDPOINT: OBJECT_STORAGE_ENDPOINT,
@@ -144,6 +145,7 @@ function apiServer(name: string, port: number, database: string) {
 			database,
 			outboxPath:
 				port === API_PORT ? MAIL_OUTBOX_PATH : `${MAIL_OUTBOX_PATH}.${name}`,
+			sendsMail: port === API_PORT,
 		}),
 	};
 }

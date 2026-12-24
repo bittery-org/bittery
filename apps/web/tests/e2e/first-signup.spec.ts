@@ -6,12 +6,20 @@ import {
 } from "../fixtures/auth";
 import { EMPTY_E2E_DATABASE, runE2eSql } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
+import { openShareDialog } from "../fixtures/sharing";
 import { memberRow, openTeamPage } from "../fixtures/team";
-import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	createItem,
+	createVault,
+	gotoRoute,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 /**
  * The first person on a new Server becomes its administrator, and nobody can follow without an
  * Invitation.
+ *
+ * This Server sends no mail either, so it also shows what the Web then does not offer.
  *
  * Every other spec needs a Server that has Accounts, so this one has its own: the page is the same,
  * and its requests go to the second API server of `playwright.config.ts`.
@@ -76,6 +84,23 @@ test("the first person becomes the administrator and closes the signup", async (
 	await expect(
 		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(page.getByTestId("admin-mail")).toContainText(
+		uiText("admin_mail_not_set_up"),
+	);
+
+	await createVault(page, "Shared");
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill("Shared without mail");
+	});
+	const dialog = await openShareDialog(page);
+	await dialog.getByRole("combobox").first().click();
+	const limited = page.getByRole("option").filter({
+		hasText: uiText("sharing_item_dialog_access_mode_email_restricted"),
+	});
+	await expect(limited).toContainText(
+		uiText("sharing_item_dialog_access_mode_no_mail"),
+	);
+	await expect(limited).toBeDisabled();
 
 	const second = await browser.newContext();
 	try {
@@ -89,6 +114,13 @@ test("the first person becomes the administrator and closes the signup", async (
 			}),
 		);
 		await expect(secondPage.getByTestId("signup-form")).toHaveCount(0);
+
+		await gotoRoute(
+			secondPage,
+			"/recover",
+			secondPage.getByText(uiText("auth_recover_no_mail")),
+		);
+		await expect(secondPage.locator("#email")).toHaveCount(0);
 	} finally {
 		await second.close();
 	}

@@ -51,6 +51,36 @@ number to the concurrency the instance can actually use. Leave several connectio
 migrations and operator access, and verify that all replica pools together stay below the provider's
 limit.
 
+## Email
+
+Bittery sends email for four things: the code to recover an account, the code to open a share link that
+is limited to certain addresses, the code for a new email address, and the notice to the old one.
+Without these settings it sends none. Nobody can then recover an account with a code or limit a share
+link to addresses, and an email address changes without a code.
+
+Any provider works that offers SMTP. Copy the values from its settings page:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=bittery@example.com
+SMTP_PASSWORD=your-smtp-password
+MAIL_FROM=Bittery <bittery@example.com>
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SMTP_HOST` | — | Name of the mail server. Required for email |
+| `SMTP_PORT` | `587` | Port of the mail server. `465` uses TLS from the start, and every other port has to switch to TLS (STARTTLS) before anything is sent |
+| `SMTP_USERNAME` | — | User name. Leave it out together with the password if the mail server knows your server by its address |
+| `SMTP_PASSWORD` | — | Password. Many providers want an app password or an API key here |
+| `MAIL_FROM` | — | Sender, as an address or as `Name <address>`. Required for email. Your provider has to allow it |
+| `SMTP_TLS` | — | Only `none` is possible. It sends everything unencrypted, including the password and the codes. Use it only for a mail server in the same private network |
+
+The server does not start with only half of these settings. Restart it after a change, then open
+**Admin** in the web app and choose **Send a test email**. It goes to your own address, and the page
+says what is wrong if it fails.
+
 ## Rate limiting
 
 The per-IP limits key on the client address resolved via `TRUST_PROXY_MODE`. With
