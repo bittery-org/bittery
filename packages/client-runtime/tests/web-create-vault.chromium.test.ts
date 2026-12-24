@@ -1255,9 +1255,9 @@ async function withVaultArchive(
 					bootstrapSnapshots.set(
 						cursor,
 						structuredClone({
-							vaults: authority.vaults.filter(
-								(row) => !hiddenVaultIds.includes(String(row.id)),
-							),
+							vaults: authority.vaults
+								.filter((row) => !hiddenVaultIds.includes(String(row.id)))
+								.map((row) => ({ ...row, members: [] })),
 							items: authority.items.filter(
 								(row) => !hiddenVaultIds.includes(String(row.vaultId)),
 							),
