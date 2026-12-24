@@ -575,9 +575,8 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 			if (parts === 1) await route.continue();
 		});
 		await asking.getByTestId("import-tidy-button").click();
-		await expect(card.getByTestId("import-running")).toContainText("400", {
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await expect.poll(() => parts, { timeout: VAULT_READY_TIMEOUT_MS }).toBe(2);
+		await expect(card.getByTestId("import-running")).toContainText("200");
 		await first.close();
 
 		const second = await context.newPage();
@@ -588,7 +587,10 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		const again = await openSetting(second, "import");
-		await expect(again.getByTestId("import-begun")).toContainText("460");
+		// Core had the second part already, and sends it without the page.
+		await expect(again.getByTestId("import-begun")).toContainText(
+			uiText("import_open", { done: 400, total: 460 }),
+		);
 		await chooseProvider(again, "bitwarden");
 		await again.getByTestId("import-file-input").setInputFiles(filePath);
 		await expect(again).toContainText(uiText("import_before_text"));
