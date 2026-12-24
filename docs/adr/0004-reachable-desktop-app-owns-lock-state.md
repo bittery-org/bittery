@@ -7,10 +7,13 @@ on their own would soon disagree, and nobody could tell whether "locked" is true
   Servers, whether each is open, and the colours. There are no single events that could get lost. An address goes over
   without its secret part ([ADR 0018](0018-the-address-opens-the-server.md)).
 - **Locking:** an Account that is locked in the app is locked in the extension, which shows no field for the password. The
-  lock in the extension counts there at once, for every Account, and asks the app to lock as well. The extension does not
-  open again only because the app still says "open": it takes a new unlock in the app or a click of the person.
-- **Unlocking** happens in the app. The extension asks for it only after a click of the person in the extension itself. A
-  website can never cause it.
+  lock in the extension counts there at once, for every Account, and asks the app to lock as well.
+- **Unlocking** once is enough. While an Account is open in the app, the extension fetches its key by itself, also after the
+  start of the browser and after a short break of the connection. Only after a lock by hand in the extension it stays closed
+  until the app has locked as well and is open again, or until a click of the person.
+- **Asking the app to open**, with Touch ID or by its window, happens only after a click of the person in the extension
+  itself. A website can never cause it. At most a website wakes the extension, which then follows what the person has opened
+  in the app already, and still hands out nothing without a click in its list.
 - **Use** in the browser counts as use of the app, reported at most every ten seconds. For an Account that the app has
   opened, only the clock of the app counts.
 - **The end of the connection** locks at once what the app had opened. After that the extension works alone, with its own
@@ -29,7 +32,8 @@ AES-256-GCM. The Secret Key of the Account goes into the derivation: both sides 
 crosses over. So only who is signed in to the Account can open the answer, and a public key that somebody in between puts in
 place of the right one is worth nothing. The id of the extension, the request, the Account, its Server and its user are
 bound to the answer. It opens once, for 30 seconds, and nobody stores it. The app seals only while the Account is open, and a
-lock between question and answer makes the answer worthless.
+lock between question and answer makes the answer worthless. Sealing is no request of the protocol of the Runtime, because the
+window of the app may show the Secret Key and could open the answer with it.
 
 The channel accepts only extensions on a fixed list, checks the program at the other end and its user, lives in a private
 directory and limits the size and number of messages. **It does not protect against a program that runs with the rights of
