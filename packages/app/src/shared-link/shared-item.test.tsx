@@ -60,7 +60,7 @@ const EVERYTHING: Required<SharedItemPayload> = {
 const show = (item: SharedItemPayload) =>
 	render(
 		<I18nProvider>
-			<SharedItem item={item} until={null} opensOnce={false} />
+			<SharedItem item={item} from={null} until={null} opensOnce={false} />
 		</I18nProvider>,
 	).container;
 

@@ -19,10 +19,13 @@ import { useCopyShared } from "./use-copy-shared";
 /** Everything that was shared. */
 export function SharedItem({
 	item,
+	from,
 	until,
 	opensOnce,
 }: {
 	item: SharedItemPayload;
+	/** Who sent it, if they say so. */
+	from: string | null;
 	/** Until when the link opens, in words. */
 	until: string | null;
 	/** This is the only time it is shown. */
@@ -31,6 +34,12 @@ export function SharedItem({
 	const { m } = useI18n();
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+	const about = [
+		from && m.share_page_from({ name: from }),
+		until && !opensOnce && m.share_page_until({ date: until }),
+	]
+		.filter(Boolean)
+		.join(" · ");
 	const main = mainOf(item);
 	const rows = rowsOf(item, main, m);
 	const Sign = itemSigns[item.category];
@@ -50,9 +59,9 @@ export function SharedItem({
 					>
 						{item.title}
 					</h1>
-					{until && !opensOnce && (
-						<p className="mt-0.5 text-ink-quiet text-small">
-							{m.share_page_until({ date: until })}
+					{about && (
+						<p className="mt-0.5 text-ink-quiet text-small [overflow-wrap:anywhere]">
+							{about}
 						</p>
 					)}
 				</div>

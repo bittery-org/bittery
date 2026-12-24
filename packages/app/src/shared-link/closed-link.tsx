@@ -14,17 +14,24 @@ import { SheetMessage, SheetSmallPrint } from "./shared-link-page";
 
 /** Nothing has been asked for yet. It takes this one deliberate click, because it may use the link up. */
 export function ClosedLink({
+	from,
 	opensOnce,
 	isOpening,
 	onOpen,
 }: {
+	/** Who sent it, if they say so. */
+	from: string | null;
 	opensOnce: boolean;
 	isOpening: boolean;
 	onOpen: () => void;
 }) {
 	const { m } = useI18n();
 	return (
-		<SheetMessage sign={<IconMail />} title={m.share_page_sent()}>
+		<SheetMessage
+			sign={<IconMail />}
+			from={from}
+			title={from ? m.share_page_sent_by({ name: from }) : m.share_page_sent()}
+		>
 			<div
 				aria-hidden
 				className="my-6 grid w-full gap-2.5 rounded-in bg-well p-4"
@@ -90,10 +97,13 @@ const ASK: readonly LinkProblem[] = [
 
 export function BrokenLink({
 	problem,
+	from,
 	isTrying,
 	onTryAgain,
 }: {
 	problem: LinkProblem;
+	/** Only known while the link still opens. */
+	from: string | null;
 	isTrying: boolean;
 	onTryAgain: () => void;
 }) {
@@ -152,11 +162,16 @@ export function BrokenLink({
 					size="wide"
 					place="share-ask"
 					onClick={() =>
-						void copyText(m.share_page_ask_text(), {
-							isSecret: false,
-							place: "share-ask",
-							announcement: m.ui_copied(),
-						}).catch(() =>
+						void copyText(
+							from
+								? m.share_page_ask_text_by({ name: from.split(" ")[0] ?? from })
+								: m.share_page_ask_text(),
+							{
+								isSecret: false,
+								place: "share-ask",
+								announcement: m.ui_copied(),
+							},
+						).catch(() =>
 							toast.error(m.vaults_detail_items_copy_toast_failed()),
 						)
 					}

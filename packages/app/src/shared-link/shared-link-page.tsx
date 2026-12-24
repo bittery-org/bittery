@@ -96,12 +96,16 @@ function useUnfold(sheet: { current: HTMLElement | null }, stage: string) {
 /** One thing in the middle of the sheet. Its headline takes the focus, because it replaces what was there. */
 export function SheetMessage({
 	sign,
+	from,
 	title,
 	text,
 	hasField = false,
 	children,
 }: {
+	/** Stands there while nobody knows who sent the link. */
 	sign: ReactNode;
+	/** The name that the sender has chosen. Nobody has checked it, so the page never says so. */
+	from?: string | null;
 	title: string;
 	text?: string;
 	/** Then the field takes the focus. */
@@ -115,16 +119,20 @@ export function SheetMessage({
 	}, [hasField, title]);
 	return (
 		<div className="grid justify-items-center px-7 pt-8 pb-7 text-center">
-			<Avatar sign={sign} className="mb-4 size-16 [&_svg]:size-6" />
+			<Avatar
+				name={from ?? undefined}
+				sign={from ? undefined : sign}
+				className="mb-4 size-16 text-[1.25rem] [&_svg]:size-6"
+			/>
 			<h1
 				ref={heading}
 				tabIndex={-1}
-				className="text-balance font-semibold text-title leading-[1.2] tracking-hero outline-none"
+				className="text-balance font-semibold text-title leading-[1.2] tracking-hero outline-none [overflow-wrap:anywhere]"
 			>
 				{title}
 			</h1>
 			{text && (
-				<p className="mt-2.5 text-pretty text-ink-soft leading-6 not-last:mb-5">
+				<p className="mt-2.5 text-pretty text-ink-soft leading-6 [overflow-wrap:anywhere] not-last:mb-5">
 					{text}
 				</p>
 			)}

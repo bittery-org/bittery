@@ -2210,5 +2210,9 @@
 	"item_value_websites": "Websites",
 	"outside_stopped_title": "Bittery could not start",
 	"outside_stopped_text": "Reload the page. Your data is not affected.",
-	"outside_stopped_action": "Reload"
+	"outside_stopped_action": "Reload",
+	"share_page_sent_by": "{name} is sending you login details",
+	"share_page_from": "From {name}",
+	"share_page_only_you_text_by": "Enter the email address that {name} has for you. You will get a code.",
+	"share_page_ask_text_by": "Hi {name}, your link to the login details no longer opens for me. Could you send me a new one?"
 }

@@ -27,6 +27,7 @@ import {
 	gotoRoute,
 	itemCard,
 	openItem,
+	returnToTab,
 	toastWithText,
 	unlock,
 	VAULT_READY_TIMEOUT_MS,
@@ -913,5 +914,95 @@ test("a stranger learns when the answer was lost, because the link may be used u
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	} finally {
 		await recipient.close();
+	}
+});
+
+/** A link that says who sent it, or that opens once. The dialog cannot make the first one yet. */
+function createShareInCore(
+	page: Page,
+	itemId: string,
+	choices: { showSenderName?: boolean; isOneTimeUse?: boolean },
+): Promise<string> {
+	return page.evaluate(
+		async ({ module, itemId, choices }) => {
+			const { runtimeClient } = await import(module);
+			const answer = await runtimeClient.createShare({
+				accountId: runtimeClient.resolveAccount(),
+				itemId,
+				draft: {
+					accessMode: "anyone",
+					expiresIn: "7days",
+					isOneTimeUse: false,
+					showSenderName: false,
+					includeOneTimeSecret: false,
+					...choices,
+				},
+			});
+			return answer.link.shareUrl as string;
+		},
+		{ module: "/src/lib/runtime.ts", itemId, choices },
+	);
+}
+
+test("a stranger sees who sent the link, before and after opening it", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { itemId, item } = await signInWithItem(page);
+	const shareUrl = await createShareInCore(page, itemId, {
+		showSenderName: true,
+	});
+	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
+		view.getByRole("heading", {
+			name: uiText("share_page_sent_by", { name: user.name }),
+		}),
+	);
+	try {
+		const view = recipient.page;
+		// Everybody chooses their own name. What cannot be chosen is the Server it comes from.
+		await expect(view.locator("footer")).toContainText("localhost:3010");
+		await view.getByTestId("share-reveal-button").click();
+		const shared = view.getByTestId("shared-item");
+		await expect(shared).toContainText(item.title, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expect(shared).toContainText(
+			uiText("share_page_from", { name: user.name }),
+		);
+	} finally {
+		await recipient.close();
+	}
+});
+
+test("what a link opened once stays, also when somebody comes back to the page", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { itemId, item } = await signInWithItem(page);
+	const shareUrl = await createShareInCore(page, itemId, {
+		isOneTimeUse: true,
+	});
+	const context = await browser.newContext();
+	try {
+		const view = await context.newPage();
+		await view.clock.install();
+		const reveal = view.getByTestId("share-reveal-button");
+		await gotoRoute(view, shareUrl, reveal);
+		await reveal.click();
+		const shared = view.getByTestId("shared-item");
+		await expect(shared).toContainText(item.title, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+
+		// Somebody types the password into another tab and needs the user name after that.
+		await view.clock.fastForward("05:00");
+		await returnToTab(view);
+		await view.clock.runFor(2000);
+		await view.waitForTimeout(1500);
+		await expect(shared).toContainText(item.username);
+	} finally {
+		await context.close();
 	}
 });

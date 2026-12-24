@@ -13,10 +13,13 @@ import { SheetMessage, SheetSmallPrint } from "./shared-link-page";
  * nothing is used up before.
  */
 export function LinkForOne({
+	from,
 	opensOnce,
 	onSendCode,
 	onOpen,
 }: {
+	/** Who sent it, if they say so. */
+	from: string | null;
 	opensOnce: boolean;
 	/** Both answer what went wrong, or nothing. */
 	onSendCode: (email: string) => Promise<string | null>;
@@ -47,8 +50,13 @@ export function LinkForOne({
 			<SheetMessage
 				key="address"
 				sign={<IconMail />}
+				from={from}
 				title={m.share_page_only_you()}
-				text={m.share_page_only_you_text()}
+				text={
+					from
+						? m.share_page_only_you_text_by({ name: from })
+						: m.share_page_only_you_text()
+				}
 				hasField
 			>
 				<div className="w-full text-left">
@@ -84,6 +92,7 @@ export function LinkForOne({
 		<SheetMessage
 			key="code"
 			sign={<IconMail />}
+			from={from}
 			title={m.recover_code_title()}
 			text={m.recover_code_text({ email: address })}
 			hasField

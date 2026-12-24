@@ -45,6 +45,9 @@ function SharedLink() {
 	const sendsMail = useServerSendsMail(shareLinkApi);
 	const query = useQuery({
 		...apiQueries.shares.public(api, token),
+		// What is open stays open. A link that opens once is used up by now, and the answer would take the
+		// data away from somebody who only went to another tab.
+		enabled: item === null,
 		retry: (failures, error) => !(error instanceof ApiError) && failures < 1,
 		networkMode: "always",
 		meta: { showsOwnError: true },
@@ -112,6 +115,7 @@ function SharedLink() {
 		hasFailure: failure !== null,
 	});
 	const opensOnce = isOneTimeShareLink(link);
+	const from = link?.senderName?.trim() || null;
 
 	const content = () => {
 		if (stage === "loading") return <div className="h-80" />;
@@ -119,6 +123,7 @@ function SharedLink() {
 			return (
 				<SharedItem
 					item={item}
+					from={from}
 					opensOnce={opensOnce}
 					until={
 						link?.expiresAt
@@ -133,6 +138,7 @@ function SharedLink() {
 		if (stage === "email-verification" && sendsMail !== false)
 			return (
 				<LinkForOne
+					from={from}
 					opensOnce={opensOnce}
 					onSendCode={async (email) => {
 						try {
@@ -153,6 +159,7 @@ function SharedLink() {
 		if (stage === "gate" || stage === "revealing")
 			return (
 				<ClosedLink
+					from={from}
 					opensOnce={opensOnce}
 					isOpening={isOpening}
 					onOpen={() => void openForAnybody()}
@@ -160,6 +167,7 @@ function SharedLink() {
 			);
 		return (
 			<BrokenLink
+				from={from}
 				problem={problemOf(stage, link?.reason, query.error, failure)}
 				isTrying={query.isFetching}
 				onTryAgain={tryAgain}
