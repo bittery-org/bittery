@@ -96,16 +96,12 @@ impl ForegroundServerFlow<'_> {
                 vault_name: state?.vault(&item.vault_id)?.name.clone(),
             })
         };
-        let hides_vaults = state.is_some_and(|state| !state.hidden_vault_ids().is_empty());
         let links = links.into_iter().map(|link| OwnShareLink {
             item: name(&link.item_id),
             item_id: link.item_id.clone(),
             link: link.into(),
         });
-        // Travel mode does not say that something is missing here.
-        Ok(links
-            .filter(|link| link.item.is_some() || !hides_vaults)
-            .collect())
+        Ok(links.collect())
     }
 
     async fn require_link(&self, item_id: &str, link_id: &str) -> Result<(), RuntimeError> {

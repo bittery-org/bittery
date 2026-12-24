@@ -1,0 +1,113 @@
+//! What a device hears whose Session is over, through the routes.
+use axum::http::{Method, StatusCode};
+use sqlx::query;
+
+use crate::{
+    domains::sessions::service::VerifiedSession,
+    jobs::sql::cleanup_expired_sessions,
+    test_support::{
+        assign_user_to_team, authenticated_json_headers, seed_team, seed_user, with_api_test_app,
+        ApiTestApp,
+    },
+};
+
+async fn seed(app: &ApiTestApp) {
+    for user in ["alice", "bob", "carol"] {
+        seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+    }
+    seed_team(&app.pool, "team", "Team", "alice", "organization").await;
+    for (user, role) in [("alice", "owner"), ("bob", "member"), ("carol", "member")] {
+        assign_user_to_team(&app.pool, user, "team", role).await;
+    }
+}
+
+async fn delete(app: &ApiTestApp, session: &VerifiedSession, path: &str) {
+    let headers = authenticated_json_headers(&session.token);
+    let answer = app
+        .api_json(Method::DELETE, &format!("/api/v1/{path}"), None, headers)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+}
+
+/// The same for everything it can ask for.
+async fn hears(app: &ApiTestApp, token: &str) -> String {
+    let mut codes = Vec::new();
+    for (method, path) in [
+        (Method::GET, "sync/events"),
+        (Method::GET, "sync/changes"),
+        (Method::POST, "sessions/current/refresh"),
+    ] {
+        let path = format!("/api/v1/{path}");
+        let headers = authenticated_json_headers(token);
+        let answer = app.api_json(method, &path, None, headers).await;
+        answer.assert_contract_status();
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{path}");
+        codes.push(answer.body["code"].as_str().unwrap().to_owned());
+    }
+    codes.dedup();
+    assert_eq!(codes.len(), 1);
+    codes.remove(0)
+}
+
+#[tokio::test]
+async fn a_device_that_somebody_signed_out_hears_it_until_its_session_would_have_expired() {
+    with_api_test_app("signed_out_device", |app| async move {
+        seed(&app).await;
+        let here = app.issue_session("alice").await;
+        let lost = app.issue_session("alice").await;
+        let renewing = app.issue_session("alice").await;
+        let signs_out = app.issue_session("alice").await;
+        let expired = app.issue_session("alice").await;
+        let sessions = &app.state.sessions;
+        // The list of devices on the other one is older than this.
+        let renewed = sessions.refresh_session(&renewing).await.unwrap();
+        query("UPDATE session SET expires_at = now() WHERE id = $1")
+            .bind(&expired.session_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        delete(&app, &here, &format!("sessions/{}", lost.session_id)).await;
+        delete(&app, &here, &format!("sessions/{}", renewing.session_id)).await;
+        delete(&app, &signs_out, "sessions/current").await;
+
+        assert_eq!(hears(&app, &lost.token).await, "DEVICE_SIGNED_OUT");
+        assert_eq!(hears(&app, &renewed.token).await, "DEVICE_SIGNED_OUT");
+        assert_eq!(hears(&app, &renewing.token).await, "DEVICE_SIGNED_OUT");
+        assert_eq!(hears(&app, &signs_out.token).await, "UNAUTHORIZED");
+        assert_eq!(hears(&app, &expired.token).await, "UNAUTHORIZED");
+        assert_eq!(hears(&app, "a token of nobody").await, "UNAUTHORIZED");
+
+        query("UPDATE ended_session SET expires_at = now()")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(hears(&app, &lost.token).await, "UNAUTHORIZED");
+        cleanup_expired_sessions(&app.pool).await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ended_session")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_removal_from_the_team_is_said_and_leaving_is_not() {
+    with_api_test_app("signed_out_team", |app| async move {
+        seed(&app).await;
+        let alice = app.issue_session("alice").await;
+        let [bob, carol] = [
+            app.issue_session("bob").await,
+            app.issue_session("carol").await,
+        ];
+
+        delete(&app, &alice, "teams/team/members/bob").await;
+        delete(&app, &carol, "teams/team/members/carol").await;
+
+        assert_eq!(hears(&app, &bob.token).await, "REMOVED_FROM_TEAM");
+        assert_eq!(hears(&app, &carol.token).await, "UNAUTHORIZED");
+    })
+    .await;
+}

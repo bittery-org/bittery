@@ -1,4 +1,4 @@
-use sqlx::{query_as, types::Json, AssertSqlSafe, FromRow, PgPool};
+use sqlx::{query_as, query_scalar, types::Json, AssertSqlSafe, FromRow, PgPool};
 
 use crate::{
     db::{
@@ -64,12 +64,13 @@ struct SyncEventPageWeight {
 }
 
 pub async fn fetch_user_vault_ids(pool: &PgPool, user_id: &str) -> Result<Vec<String>, AppError> {
-    let user_vaults =
-        query_as::<_, DbVaultAccessRow>("SELECT vault_id FROM vault_key WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_all(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to load vault access"))?;
+    let user_vaults = query_as::<_, DbVaultAccessRow>(
+        "SELECT vault_id FROM vault_key WHERE user_id = $1 AND stays_with(user_id, vault_id)",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to load vault access"))?;
 
     Ok(user_vaults
         .into_iter()
@@ -77,32 +78,32 @@ pub async fn fetch_user_vault_ids(pool: &PgPool, user_id: &str) -> Result<Vec<St
         .collect())
 }
 
+/// The events that this User ($1) may see: those of the Vaults ($2) they are in and not left behind on a
+/// journey, and those that are about nobody else.
+const VISIBLE: &str = r"(
+    (vault_id = ANY($2) AND event_type NOT IN ('vault_deleted', 'vault_access_revoked',
+        'travel_mode_updated', 'operation_resolved', 'item_favorite_updated'))
+    OR (user_id = $1
+        AND (vault_id IS NULL AND entity_type <> 'vault' OR stays_with($1, coalesce(vault_id, entity_id)))
+        AND event_type IN ('vault_deleted', 'vault_access_revoked',
+            'travel_mode_updated', 'operation_resolved', 'item_favorite_updated'))
+)";
+
 pub async fn fetch_visible_cursor_event(
     pool: &PgPool,
     user_id: &str,
     target_vault_ids: &[String],
     since_id: &str,
 ) -> Result<Option<DbSyncEventCursorRow>, AppError> {
-    if target_vault_ids.is_empty() {
-        return query_as::<_, DbSyncEventCursorRow>(
-			"SELECT id, seq FROM sync_event WHERE id = $1 AND user_id = $2 AND event_type IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type) LIMIT 1",
-		)
-		.bind(since_id)
-		.bind(user_id)
-		.fetch_optional(pool)
-		.await
-		.map_err(|error| database_error(error, "Failed to load sync cursor event"));
-    }
-
-    query_as::<_, DbSyncEventCursorRow>(
-		"SELECT id, seq FROM sync_event WHERE id = $1 AND ((vault_id = ANY($2) AND event_type NOT IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)) OR (user_id = $3 AND event_type IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type))) LIMIT 1",
-	)
-	.bind(since_id)
-	.bind(target_vault_ids)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load sync cursor event"))
+    query_as::<_, DbSyncEventCursorRow>(AssertSqlSafe(format!(
+        "SELECT id, seq FROM sync_event WHERE id = $3 AND {VISIBLE}"
+    )))
+    .bind(user_id)
+    .bind(target_vault_ids)
+    .bind(since_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to load sync cursor event"))
 }
 
 pub async fn fetch_latest_visible_event_id(
@@ -110,26 +111,14 @@ pub async fn fetch_latest_visible_event_id(
     user_id: &str,
     target_vault_ids: &[String],
 ) -> Result<Option<String>, AppError> {
-    if target_vault_ids.is_empty() {
-        return query_as::<_, DbSyncEventIdRow>(
-			"SELECT id FROM sync_event WHERE user_id = $1 AND event_type IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type) ORDER BY seq DESC LIMIT 1",
-		)
-		.bind(user_id)
-		.fetch_optional(pool)
-		.await
-		.map(|row| row.map(|row| row.id))
-		.map_err(|error| database_error(error, "Failed to load latest visible event"));
-    }
-
-    query_as::<_, DbSyncEventIdRow>(
-		"SELECT id FROM sync_event WHERE (vault_id = ANY($1) AND event_type NOT IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)) OR (user_id = $2 AND event_type IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type, 'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)) ORDER BY seq DESC LIMIT 1",
-	)
-	.bind(target_vault_ids)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map(|row| row.map(|row| row.id))
-	.map_err(|error| database_error(error, "Failed to load latest visible event"))
+    query_scalar(AssertSqlSafe(format!(
+        "SELECT id FROM sync_event WHERE {VISIBLE} ORDER BY seq DESC LIMIT 1"
+    )))
+    .bind(user_id)
+    .bind(target_vault_ids)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| database_error(error, "Failed to load latest visible event"))
 }
 
 pub async fn fetch_visible_events_since(
@@ -139,64 +128,30 @@ pub async fn fetch_visible_events_since(
     cursor_seq: i64,
     limit: i32,
 ) -> Result<BoundedSyncEventRows, AppError> {
-    let weights = if target_vault_ids.is_empty() {
-        query_as::<_, SyncEventPageWeight>(
-            r#"WITH candidates AS (
-                SELECT id, ROW_NUMBER() OVER (ORDER BY seq ASC)::bigint AS position,
-                       (4096 + octet_length(id) + octet_length(event_type::text)
-                        + octet_length(entity_id) + octet_length(entity_type::text)
-                        + coalesce(octet_length(vault_id), 0) + coalesce(octet_length(client_id), 0)
-                        + octet_length(user_id) + coalesce(octet_length(metadata), 0))::bigint AS estimated_bytes
-                FROM sync_event
-                WHERE user_id = $1
-                  AND event_type IN ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type,
-                    'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)
-                  AND seq > $2 ORDER BY seq ASC LIMIT $3
-            ), weighted AS (
-                SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                       sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-                FROM candidates
-            )
-            SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-            WHERE cumulative_bytes <= $4 OR position = 1 ORDER BY position"#,
+    let weights = query_as::<_, SyncEventPageWeight>(AssertSqlSafe(format!(
+        r#"WITH candidates AS (
+            SELECT id, ROW_NUMBER() OVER (ORDER BY seq ASC)::bigint AS position,
+                   (4096 + octet_length(id) + octet_length(event_type::text)
+                    + octet_length(entity_id) + octet_length(entity_type::text)
+                    + coalesce(octet_length(vault_id), 0) + coalesce(octet_length(client_id), 0)
+                    + octet_length(user_id) + coalesce(octet_length(metadata), 0))::bigint AS estimated_bytes
+            FROM sync_event
+            WHERE {VISIBLE} AND seq > $3 ORDER BY seq ASC LIMIT $4
+        ), weighted AS (
+            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
+                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
+            FROM candidates
         )
-        .bind(user_id)
-        .bind(cursor_seq)
-        .bind(limit + 1)
-        .bind(BOOTSTRAP_QUERY_BYTES)
-        .fetch_all(pool)
-        .await
-    } else {
-        query_as::<_, SyncEventPageWeight>(
-            r#"WITH candidates AS (
-                SELECT id, ROW_NUMBER() OVER (ORDER BY seq ASC)::bigint AS position,
-                       (4096 + octet_length(id) + octet_length(event_type::text)
-                        + octet_length(entity_id) + octet_length(entity_type::text)
-                        + coalesce(octet_length(vault_id), 0) + coalesce(octet_length(client_id), 0)
-                        + octet_length(user_id) + coalesce(octet_length(metadata), 0))::bigint AS estimated_bytes
-                FROM sync_event
-                WHERE ((vault_id = ANY($1) AND event_type NOT IN
-                  ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type,
-                    'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)) OR (user_id = $2 AND event_type IN
-                  ('vault_deleted'::sync_event_type, 'vault_access_revoked'::sync_event_type,
-                    'travel_mode_updated'::sync_event_type, 'operation_resolved'::sync_event_type, 'item_favorite_updated'::sync_event_type)))
-                  AND seq > $3 ORDER BY seq ASC LIMIT $4
-            ), weighted AS (
-                SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                       sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-                FROM candidates
-            )
-            SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-            WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-        )
-        .bind(target_vault_ids)
-        .bind(user_id)
-        .bind(cursor_seq)
-        .bind(limit + 1)
-        .bind(BOOTSTRAP_QUERY_BYTES)
-        .fetch_all(pool)
-        .await
-    }
+        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
+        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#
+    )))
+    .bind(user_id)
+    .bind(target_vault_ids)
+    .bind(cursor_seq)
+    .bind(limit + 1)
+    .bind(BOOTSTRAP_QUERY_BYTES)
+    .fetch_all(pool)
+    .await
     .map_err(|error| database_error(error, "Failed to size sync event page"))?;
 
     let Some(first) = weights.first() else {
@@ -275,7 +230,8 @@ async fn fetch_scoped_bootstrap_items(
                       FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
                       WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
             FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1)
+            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1
+                AND stays_with(access.user_id, access.vault_id))
               AND ($2::text IS NULL OR i.id > $2)
               AND {item_filter}
             ORDER BY i.id ASC LIMIT $3
@@ -340,7 +296,8 @@ pub async fn fetch_bootstrap_vaults(
                        FROM vault_former_member former WHERE former.vault_id = vk.vault_id))::bigint AS estimated_bytes
             FROM vault_key vk
             INNER JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1 AND ($2::text IS NULL OR vk.vault_id > $2)
+            WHERE vk.user_id = $1 AND stays_with(vk.user_id, vk.vault_id)
+              AND ($2::text IS NULL OR vk.vault_id > $2)
             ORDER BY vk.vault_id ASC LIMIT $3
         ), weighted AS (
             SELECT id, position, count(*) OVER ()::bigint AS candidate_count,

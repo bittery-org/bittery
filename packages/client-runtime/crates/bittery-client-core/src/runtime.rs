@@ -16,8 +16,10 @@ mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
+mod find_server;
 mod foreground_server;
 mod former_members;
+mod freshness;
 mod give_access;
 mod hints;
 mod import;
@@ -25,6 +27,8 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod item_list;
+mod item_search;
 mod item_totp;
 mod known_keys;
 mod leaks;
@@ -38,6 +42,7 @@ mod open;
 mod other_tabs;
 mod outcome;
 mod passkeys;
+mod password_here;
 mod private_item_commands;
 mod projections;
 mod renewal;
@@ -83,6 +88,8 @@ mod device_notes_tests;
 #[cfg(test)]
 mod device_sessions_tests;
 #[cfg(test)]
+mod find_server_tests;
+#[cfg(test)]
 mod former_members_tests;
 #[cfg(test)]
 mod give_access_tests;
@@ -90,6 +97,8 @@ mod give_access_tests;
 mod import_tests;
 #[cfg(test)]
 mod invitation_tests;
+#[cfg(test)]
+mod item_list_tests;
 #[cfg(test)]
 mod item_move_tests;
 #[cfg(test)]
@@ -111,7 +120,7 @@ mod own_share_links_tests;
 #[cfg(test)]
 mod passkeys_tests;
 #[cfg(test)]
-mod policy_tests;
+mod password_here_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
@@ -124,6 +133,8 @@ mod share_management_tests;
 mod share_unsent_tests;
 #[cfg(test)]
 mod sign_in_tests;
+#[cfg(test)]
+mod signed_out_tests;
 #[cfg(test)]
 mod startup_tests;
 #[cfg(test)]
@@ -142,6 +153,8 @@ mod test_runtime;
 mod test_server;
 #[cfg(test)]
 mod test_team;
+#[cfg(test)]
+mod travel_mode_tests;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -185,9 +198,9 @@ use crate::{
         SerializedReplicaExecutor, SerializedReplicaPersistence,
     },
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
-    ItemProjectionStatus, ObservationRequest, ObservationSink, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, TeardownPhase,
-    TeardownScope, TeardownStatus,
+    ItemProjectionStatus, ObservationRequest, ObservationSink, OfflineStatus, RequestCancellation,
+    RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    TeardownPhase, TeardownScope, TeardownStatus,
 };
 use std::{
     collections::HashMap,
@@ -414,6 +427,21 @@ impl Runtime {
         use RuntimeRequest as Request;
         let cancelled = || cancellation.clone();
         let outcome = match request {
+            Request::FindServer {
+                address,
+                insecure_transport_confirmed,
+            } => {
+                self.find_server(&address, insecure_transport_confirmed, cancelled())
+                    .await
+            }
+            Request::ReadSecretKeyHint {
+                server_url,
+                email,
+                insecure_transport_confirmed: confirmed,
+            } => {
+                self.read_secret_key_hint(&server_url, &email, confirmed, cancelled())
+                    .await
+            }
             request @ Request::SignIn { .. } => self.sign_in(request, cancelled()).await,
             request @ (Request::PrepareSignup
             | Request::CompleteSignup { .. }
@@ -625,6 +653,16 @@ impl Runtime {
                 page,
                 account_id,
             } => return self.find_what_to_save(&typed, &page, account_id.as_ref()),
+            Request::SearchItems {
+                account_id,
+                query,
+                vault_id,
+            } => return self.search_items(&account_id, &query, vault_id.as_deref()),
+            Request::ReadItemValue {
+                account_id,
+                item_id,
+                step,
+            } => return self.read_item_value(&account_id, &item_id, step),
             Request::FindPasskeys {
                 origin,
                 rp_id,
@@ -711,7 +749,14 @@ impl Runtime {
                 self.create_passkey(session, account_id, passkey, cancelled())
                     .await
             }
-            Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
+            Request::ExportVaults {
+                vault_ids,
+                master_password,
+                ..
+            } => {
+                self.require_password(session, &master_password).await?;
+                self.export_vaults(session, &vault_ids)
+            }
             Request::ItemTotp { item_id, .. } => self.item_totp(session, &item_id),
             Request::ItemTotpKey { item_id, .. } => self.item_totp_key(session, &item_id),
             Request::MoveItemToAccount {
@@ -840,20 +885,11 @@ impl Runtime {
             | Request::RevokeDeviceSession { .. }) => {
                 self.request_device_sessions(request, cancelled()).await
             }
-            Request::SetTravelModeHiddenVaults {
-                account_id,
-                hidden_vault_ids,
-            } => {
-                let action = travel_commands::TravelSelectionAction::Save;
-                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
-                    .await
-            }
             Request::EnableTravelMode {
                 account_id,
-                hidden_vault_ids,
+                staying_vault_ids,
             } => {
-                let action = travel_commands::TravelSelectionAction::Enable;
-                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
+                self.enable_travel_mode(account_id, staying_vault_ids, cancelled())
                     .await
             }
             Request::DisableTravelMode {
@@ -862,9 +898,6 @@ impl Runtime {
             } => {
                 self.disable_travel_mode(account_id, master_password, cancelled())
                     .await
-            }
-            Request::RefreshTravelMode { account_id } => {
-                self.refresh_travel_mode(account_id, cancelled()).await
             }
             // Everything else is about the Team.
             request => self.request_team_admin(request, cancelled()).await,

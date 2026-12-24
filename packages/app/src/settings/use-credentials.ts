@@ -30,6 +30,11 @@ export type CredentialOutcome =
 export const isWrongPassword = (error: unknown): boolean =>
 	error instanceof RuntimeRequestError && error.code === "CREDENTIALS_REJECTED";
 
+/** The same, or the pause after too many wrong ones. Both belong at the field. */
+export const isAboutPassword = (error: unknown): boolean =>
+	isWrongPassword(error) ||
+	(error instanceof RuntimeRequestError && error.code === "RATE_LIMITED");
+
 export function useCredentials() {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();

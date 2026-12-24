@@ -12,7 +12,7 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
 use super::{
-    access::{assert_item_write_access, insert_item_sync_event, load_item_row, load_vault_access},
+    access::{assert_item_write_access, assert_read_access, insert_item_sync_event, load_item_row},
     key::require_current_vault_key,
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, ItemIdInput, SuccessResponse,
@@ -263,7 +263,7 @@ pub(crate) async fn list_vault_attachments_page(
     limit: i64,
 ) -> Result<Vec<VaultAttachmentResponse>, AppError> {
     let scoped_item = load_item_row(pool, &input.item_id, user_id).await?;
-    let _access = load_vault_access(pool, &scoped_item.vault_id, user_id).await?;
+    assert_read_access(pool, &scoped_item.vault_id, user_id).await?;
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
     let attachment_rows = query_as::<_, DbBootstrapAttachmentRow>(
@@ -286,6 +286,7 @@ pub(crate) async fn get_attachment_download_url(
     input: AttachmentIdInput,
 ) -> Result<AttachmentDownloadResponse, AppError> {
     let attachment = load_attachment_access(pool, &input.attachment_id, user_id).await?;
+    assert_read_access(pool, &attachment.vault_id, user_id).await?;
     let download_url = object_storage
         .presign_download(&attachment.storage_key, Some(300))
         .await

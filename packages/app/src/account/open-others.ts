@@ -6,8 +6,8 @@ import { labelOf } from "./other-accounts";
 type Client = Pick<RuntimeClient, "session" | "quickUnlockAccounts">;
 
 /**
- * The Accounts that have refused the master password of another one, until the app starts again. Each
- * wrong attempt counts at their Server, so nobody tries it a second time on its own.
+ * The Accounts that have refused the master password of another one, until the app starts again. Trying
+ * it takes Core a moment for each of them, so nobody tries it a second time on its own.
  */
 const refused = new Set<string>();
 

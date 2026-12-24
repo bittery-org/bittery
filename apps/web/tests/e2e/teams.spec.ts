@@ -656,18 +656,25 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		// The removal ended the member's Sessions. Unlocking signs in again, and the
-		// Server then hands out neither Vault.
-		await reloadRoute(
-			joined.memberPage,
-			"/vaults",
-			joined.invitee.password,
-			joined.memberPage.getByTestId("new-vault-button"),
+		// The removal signs the member's browser out, so both Vaults leave the open page. The master
+		// password alone does not open it any more, and a full sign-in shows neither Vault.
+		const expectNeitherVault = async () => {
+			for (const vaultId of [firstVaultId, secondVaultId])
+				await expect(
+					joined.memberPage.locator(`a[href="/vaults/${vaultId}"]`),
+				).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+		};
+		await expectNeitherVault();
+		await expect(
+			joined.memberPage.getByRole("heading", {
+				name: uiText("left_team_title"),
+			}),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await signIn(joined.memberPage, joined.invitee);
+		await expect(joined.memberPage.getByTestId("new-vault-button")).toBeVisible(
+			{ timeout: VAULT_READY_TIMEOUT_MS },
 		);
-		for (const vaultId of [firstVaultId, secondVaultId])
-			await expect(
-				joined.memberPage.locator(`a[href="/vaults/${vaultId}"]`),
-			).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+		await expectNeitherVault();
 	} finally {
 		await joined.close();
 	}

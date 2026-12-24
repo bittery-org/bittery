@@ -616,7 +616,7 @@ pub(crate) mod invitation_handlers {
         ensure_team_admin(actor.role)?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
-			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status <> 'accepted' ORDER BY ti.created_at DESC",
+			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id AND stays_with($2, v.id)) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status <> 'accepted' ORDER BY ti.created_at DESC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)

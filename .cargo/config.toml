@@ -2,6 +2,13 @@
 [registry]
 global-min-publish-age = "7 days"
 
+# Android 15 and later may use memory pages of 16 KB. Older ones with 4 KB load these libraries as well.
+[target.'cfg(target_os = "android")']
+rustflags = [
+	"-C", "link-arg=-Wl,-z,max-page-size=16384",
+	"-C", "link-arg=-Wl,-z,common-page-size=16384",
+]
+
 # Fewer and smaller files, because the virus scanner reads everything a build writes. Backtraces keep
 # file and line; for a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
 [profile.dev]

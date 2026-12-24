@@ -45,9 +45,7 @@ Bittery yet, so Desktop and Extension may look half new until their turn, but th
 
 What the prototypes show and Bittery cannot do yet is built as well (maintainer, 2026-12-24), except for what they put
 off themselves ([140](140-for-developers.md)). Each missing function has a small ticket. Core and Server come first, then
-the page. Until then the page leaves the function out; no button does nothing. Web still misses [137](137-data-leaks.md),
-[144](144-what-somebody-could-see.md), [146](146-open-without-a-connection.md),
-[147](147-what-a-device-gives-up.md) and [148](148-which-one-counts.md).
+the page. Until then the page leaves the function out; no button does nothing.
 
 A group is ready when each of its screens stands beside the same screen of the prototype, with the same invented data,
 in light and dark, on a desktop and on a phone, and two people who have not seen it find no difference that matters.

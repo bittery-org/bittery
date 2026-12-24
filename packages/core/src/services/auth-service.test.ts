@@ -672,12 +672,7 @@ describe("storeLoginSession travel mode verification", () => {
 						throw new Error("UNAUTHORIZED");
 					}
 					return {
-						data: {
-							enabled: false,
-							hiddenVaultIds: [],
-							enabledAt: null,
-							updatedAt: new Date().toISOString(),
-						},
+						data: { enabled: false, stayingVaultIds: [] },
 					};
 				}),
 			},

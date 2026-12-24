@@ -166,10 +166,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
         upload("bank", b"what the file says"),
         Request::EnableTravelMode {
             account_id: account_id(),
-            hidden_vault_ids: vec![vault_id],
-        },
-        Request::RefreshTravelMode {
-            account_id: account_id(),
+            staying_vault_ids: vec![vault_id],
         },
         Request::DisableTravelMode {
             account_id: account_id(),
@@ -450,6 +447,7 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
     let secret_answers = [
         RuntimeRequest::ExportVaults {
             account_id: account(),
+            master_password: PASSWORD.into(),
             vault_ids: vec![HOME.into()],
         },
         RuntimeRequest::DeviceSetup {
@@ -638,12 +636,11 @@ async fn a_hidden_vault_goes_in_the_same_step_that_stores_the_policy() {
     };
 
     device.server.hide_vaults(&[HOME]);
-    while device
+    while !device
         .runtime
         .require_snapshot(&account())
         .unwrap()
-        .hidden_vault_ids()
-        .is_empty()
+        .is_travelling()
     {
         tokio::task::yield_now().await;
     }
@@ -674,7 +671,7 @@ async fn turning_travel_mode_on_answers_when_nothing_of_the_vault_is_left() {
 
     let enabled = device.request(RuntimeRequest::EnableTravelMode {
         account_id: account(),
-        hidden_vault_ids: vec![HOME.into()],
+        staying_vault_ids: vec![WORK.into()],
     });
     soon("Travel mode", enabled).await.unwrap();
 

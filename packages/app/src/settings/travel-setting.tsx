@@ -20,17 +20,12 @@ import { useSettings } from "./settings-context";
 import { isWrongPassword } from "./use-credentials";
 import { VaultsField } from "./vaults-field";
 
-/** So many Vaults the Server can hide. */
-const MOST_HIDDEN = 100;
-
 /** Only this setting says that Travel mode is on. Nothing else in the app may tell that something is missing. */
 export function TravelSetting() {
 	const { m } = useI18n();
 	const { accountId } = useItems();
 	const travel = useRuntimeTravelMode(accountId);
-	const isOn =
-		travel.state === "ready" &&
-		travel.value.lastVerifiedPolicy?.enabled === true;
+	const isOn = travel.state === "ready" && travel.value.isOn;
 	return (
 		<SettingRow
 			id="travel"
@@ -51,17 +46,14 @@ function BeginTravel() {
 	const [staying, setStaying] = useState<readonly string[]>(() =>
 		sortedVaults.filter(({ type }) => type === "personal").map(({ id }) => id),
 	);
-	const hiddenVaultIds = sortedVaults
-		.map(({ id }) => id)
-		.filter((id) => !staying.includes(id));
-	const isTooMuch = hiddenVaultIds.length > MOST_HIDDEN;
+	const going = sortedVaults.filter(({ id }) => !staying.includes(id)).length;
 	const starting = useAttempt();
 	const start = () =>
 		starting.run(async () => {
 			try {
 				const { type } = await runtime.enableTravelMode({
 					accountId: accountId ?? "",
-					hiddenVaultIds,
+					stayingVaultIds: [...staying],
 				});
 				if (type !== "confirmed") return void toast.error(m.travel_unknown());
 				close();
@@ -79,19 +71,11 @@ function BeginTravel() {
 				vaultIds={staying}
 				onChange={setStaying}
 				hint={
-					hiddenVaultIds.length === 0
+					going === 0
 						? m.travel_nothing_goes()
-						: hiddenVaultIds.length === 1
+						: going === 1
 							? m.travel_goes_one()
-							: m.travel_goes({ count: hiddenVaultIds.length })
-				}
-				error={
-					isTooMuch
-						? m.travel_too_much({
-								most: MOST_HIDDEN,
-								count: hiddenVaultIds.length - MOST_HIDDEN,
-							})
-						: undefined
+							: m.travel_goes({ count: going })
 				}
 			/>
 			<SettingEnd>
@@ -99,7 +83,7 @@ function BeginTravel() {
 					type="submit"
 					variant="main"
 					data-first-focus
-					disabled={hiddenVaultIds.length === 0 || isTooMuch}
+					disabled={going === 0}
 					busy={starting.isRunning && m.travel_begin_busy()}
 				>
 					{m.travel_begin()}

@@ -1,7 +1,7 @@
 # 128 — Native Android app
 
 Status: claimed
-Blocked by: 146 for unlocking without a connection
+Blocked by: none
 
 The whole app in Kotlin and Jetpack Compose on the shared Runtime: the phone version of the new design with Android's own
 behaviour. Design, security, additions to Core and the tests: [android-design.md](../android-design.md).

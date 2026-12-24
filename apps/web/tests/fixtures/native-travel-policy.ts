@@ -22,9 +22,14 @@ export async function nativeTravelPolicy(
 	const device = await coreDevice(browser, new URL(page.url()).origin, user);
 	const { accountId } = device;
 	const apply = async (action: string, vaultId: string) => {
+		const vaultIds = await device.vaultIds();
 		const answer = await device.request(
 			action === "enable"
-				? { type: "enableTravelMode", accountId, hiddenVaultIds: [vaultId] }
+				? {
+						type: "enableTravelMode",
+						accountId,
+						stayingVaultIds: vaultIds.filter((id) => id !== vaultId),
+					}
 				: {
 						type: "disableTravelMode",
 						accountId,

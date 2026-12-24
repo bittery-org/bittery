@@ -11,17 +11,19 @@ import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeProjection
+import com.bittery.mobile.core.protocol.RuntimeRequest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** What the whole app is about at this moment. Everything else lies behind it. */
 sealed interface Root {
@@ -33,14 +35,23 @@ sealed interface Root {
 	data class Stopped(val code: RuntimeErrorCode) : Root
 
 	/** No Account on this Device, or one that needs its Secret Key again. */
-	data class SignIn(val account: AccountStatus?) : Root
+	data class SignIn(
+		val account: AccountStatus?,
+		/** One more Account was asked for, and there is a way back to the others. */
+		val isOneMore: Boolean = false,
+	) : Root
 
-	data class Unlock(val account: AccountStatus) : Root
+	data class Unlock(val account: AccountStatus, val all: List<AccountStatus>) : Root
 
-	data class Main(val account: AccountStatus) : Root
+	data class Main(val account: AccountStatus, val all: List<AccountStatus>) : Root
 }
 
-class RootViewModel(core: CoreClient, private val activeAccount: ActiveAccount) : ViewModel() {
+class RootViewModel(private val core: CoreClient, private val activeAccount: ActiveAccount) : ViewModel() {
+	private val isAdding = MutableStateFlow(false)
+
+	/** Somebody pressed "Lock", so nothing opens by itself. */
+	var isLockedByHand = false
+		private set
 	private val tries = MutableStateFlow(0)
 
 	@OptIn(ExperimentalCoroutinesApi::class)
@@ -50,7 +61,9 @@ class RootViewModel(core: CoreClient, private val activeAccount: ActiveAccount) 
 				core
 					.observe(ObservationRequest.RuntimeStatus(accountId = null))
 					.filterNotNull()
-					.map(::rootOf)
+					.combine(combine(activeAccount.id, isAdding, ::Pair)) { status, (activeId, isAdding) ->
+						if (isAdding) Root.SignIn(null, isOneMore = true) else rootOf(status, activeId)
+					}
 					.onStart { emit(Root.Loading) }
 					.catch { failure -> emit(rootOf(failure as? CoreFailure ?: throw failure)) }
 			}
@@ -59,15 +72,35 @@ class RootViewModel(core: CoreClient, private val activeAccount: ActiveAccount) 
 	/** Opens the storage again, also after it was reset. */
 	fun retry() = tries.update { it + 1 }
 
-	private fun rootOf(projection: RuntimeProjection): Root {
+	fun choose(accountId: String) {
+		isAdding.value = false
+		activeAccount.choose(accountId)
+	}
+
+	fun addAccount(isWanted: Boolean) {
+		isAdding.value = isWanted
+	}
+
+	/** Locks every open Account of this phone. The page changes as soon as Core says so. */
+	fun lock(all: List<AccountStatus>) {
+		isLockedByHand = true
+		viewModelScope.launch {
+			for (account in all) if (account.access == AccountAccessState.Unlocked) core.request(RuntimeRequest.Lock(account.accountId))
+		}
+	}
+
+	private fun rootOf(projection: RuntimeProjection, activeId: String?): Root {
 		val status = (projection as RuntimeProjection.RuntimeStatus).value
 		if (status.closed) return Root.Stopped(RuntimeErrorCode.RuntimeClosed)
-		val account = status.accounts.active(activeAccount.id)
+		val account = status.accounts.active(activeId)
 		return when (account?.access) {
 			null,
 			AccountAccessState.SignedOut -> Root.SignIn(account)
-			AccountAccessState.Locked -> Root.Unlock(account)
-			AccountAccessState.Unlocked -> Root.Main(account)
+			AccountAccessState.Locked -> Root.Unlock(account, status.accounts)
+			AccountAccessState.Unlocked -> {
+				isLockedByHand = false
+				Root.Main(account, status.accounts)
+			}
 		}
 	}
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::{DeviceLeaseMode, NativeDeviceLease};
 use std::sync::Mutex;
 
 /// A Device whose keys are only a number. Replacing the number loses everything sealed before.
@@ -127,6 +128,101 @@ fn broken_databases_are_told_and_a_reset_brings_an_empty_one() {
     let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
     core.observe(STATUS.into(), Arc::new(Seen::default()))
         .unwrap();
+}
+
+/// Answers one request like this and says what it was asked.
+fn answers(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/favicon/github.com", server.local_addr().unwrap());
+    let asked = std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let mut request = vec![0; 4096];
+        let length = stream.read(&mut request).unwrap();
+        // Whoever has seen enough hangs up.
+        let _ = stream.write_all(&answer);
+        String::from_utf8_lossy(&request[..length]).into_owned()
+    });
+    (url, asked)
+}
+
+#[test]
+fn a_picture_is_loaded_and_anything_else_is_none() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let load = |head: &str, body: &[u8]| {
+        let length = body.len();
+        let head = format!("HTTP/1.1 {head}\r\nContent-Length: {length}\r\n\r\n");
+        let (url, asked) = answers([head.as_bytes(), body].concat());
+        let picture = run(core.picture(url));
+        assert!(asked.join().unwrap().starts_with("GET /favicon/github.com"));
+        picture
+    };
+    let image = "200 OK\r\nContent-Type: image/png";
+    assert_eq!(load(image, b"picture").unwrap(), b"picture");
+    assert!(load("200 OK\r\nContent-Type: text/html", b"a page").is_none());
+    assert!(load("404 Not Found\r\nContent-Type: image/png", b"no").is_none());
+    assert!(load(image, &vec![0; 600 * 1024]).is_none());
+    assert!(run(core.picture("file:///etc/hosts".into())).is_none());
+}
+
+const SET_TIME: &str = r#"{"type":"setMasterPasswordReentryPeriod","periodMs":"1209600000"}"#;
+
+#[test]
+fn a_sleeping_app_locks_no_file_and_stores_only_after_it_is_back() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let is_free = || {
+        let alone = DeviceLeaseMode::Exclusive;
+        let lease = NativeDeviceLease::try_acquire(directory.path(), alone);
+        lease.unwrap().is_some()
+    };
+    assert!(!is_free());
+    run(core.sleep()).unwrap();
+    run(core.sleep()).unwrap();
+    assert!(is_free());
+
+    let (done, answer) = std::sync::mpsc::channel();
+    let asking = core.clone();
+    let waiting = std::thread::spawn(move || {
+        let _ = done.send(run(asking.request(SET_TIME.into())));
+    });
+    let early = answer.recv_timeout(std::time::Duration::from_millis(200));
+    assert!(early.is_err(), "nothing may be stored while the app sleeps");
+    run(core.wake()).unwrap();
+    assert!(answer.recv().unwrap().contains("succeeded"));
+    waiting.join().unwrap();
+    assert!(!is_free());
+}
+
+#[test]
+fn whoever_slept_through_a_reset_of_another_process_begins_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    run(core.sleep()).unwrap();
+
+    std::fs::write(directory.path().join("replica.sqlite"), b"not a database").unwrap();
+    let other = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let reset = run(other.request(r#"{"type":"resetLocalData"}"#.into()));
+    assert!(reset.contains("localDataReset"), "{reset}");
+    run(other.shutdown()).unwrap();
+
+    let refused = run(core.wake()).unwrap_err();
+    assert_eq!(refused.to_string(), "STORAGE_UNAVAILABLE");
+    let late = run(core.request(SET_TIME.into()));
+    assert!(late.contains("STORAGE_UNAVAILABLE"), "{late}");
+    let _ = run(core.shutdown());
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    core.observe(STATUS.into(), Arc::new(Seen::default()))
+        .unwrap();
+}
+
+#[test]
+fn an_app_can_end_while_it_sleeps() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    run(core.sleep()).unwrap();
+    run(core.shutdown()).unwrap();
 }
 
 #[test]

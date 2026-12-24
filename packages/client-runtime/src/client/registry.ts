@@ -230,20 +230,9 @@ export class ObservationRegistry {
 	}
 }
 
-function observationKey(request: ObservationRequest): string {
-	switch (request.type) {
-		case "writableVaultCatalog":
-			return "writableVaultCatalog";
-		case "items":
-			return `items:${request.accountId}`;
-		case "travelMode":
-			return `travelMode:${request.accountId}`;
-		case "operations":
-			return `operations:${request.accountId}`;
-		case "runtimeStatus":
-			return `runtimeStatus:${request.accountId ?? ""}`;
-	}
-}
+/** Whoever asks for the same shares one observation. */
+const observationKey = (request: ObservationRequest): string =>
+	JSON.stringify(request);
 
 function projectionTypeFor(
 	request: ObservationRequest,

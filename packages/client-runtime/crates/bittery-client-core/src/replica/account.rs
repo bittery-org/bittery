@@ -1,12 +1,15 @@
 //! One Account as this Device stores it: what the Server last sent, and what waits to be sent.
 use super::work::{AppliedOperation, OperationKind, OperationRecord, RejectionCode, SealedUnder};
 use crate::{
-    account_keys::is_owner_vault_key, platform_storage::VerifiedTravelModePolicy,
-    protocol::Incarnation, server_contract::VaultColor, AccountId, RuntimeError, RuntimeErrorCode,
+    account_keys::is_owner_vault_key, protocol::Incarnation, server_contract::VaultColor,
+    AccountId, RuntimeError, RuntimeErrorCode,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// Rows are shared, so a copy of a large Account is cheap and an unchanged row is recognised.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +29,9 @@ pub(crate) struct AccountState {
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
-    pub travel_policy: Option<VerifiedTravelModePolicy>,
+    pub travel_policy: Option<TravelPolicy>,
+    /// When nothing was missing here. A few minutes old at most while the Server answers.
+    pub complete_at_ms: Option<u64>,
     /// Unsent changes that could not be read any more, until the person has seen the notice.
     pub lost_changes: u32,
     /// The last answers of the Server, for every tab that waits for one.
@@ -41,6 +46,25 @@ pub(crate) struct AccountState {
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
+}
+
+/// What Travel mode leaves on the Devices of this person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TravelPolicy {
+    Off,
+    /// Nothing of any other Vault may be here, also not of one that somebody shares later.
+    Only(BTreeSet<String>),
+}
+
+impl From<crate::server_contract::TravelModeResponse> for TravelPolicy {
+    fn from(answer: crate::server_contract::TravelModeResponse) -> Self {
+        if answer.enabled {
+            Self::Only(answer.staying_vault_ids.into_iter().collect())
+        } else {
+            Self::Off
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +261,7 @@ impl AccountState {
             cursor: SyncCursor::Cold,
             needs_refresh: true,
             travel_policy: None,
+            complete_at_ms: None,
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
@@ -399,14 +424,23 @@ impl AccountState {
         self.applied.drain(..surplus);
     }
 
-    pub(crate) fn hidden_vault_ids(&self) -> &[String] {
-        match &self.travel_policy {
-            Some(policy) if policy.enabled => &policy.hidden_vault_ids,
-            _ => &[],
-        }
+    pub(crate) fn is_travelling(&self) -> bool {
+        matches!(self.travel_policy, Some(TravelPolicy::Only(_)))
     }
 
-    /// Refused changes, until the person has decided about them. A hidden Vault has none.
+    /// Whether anything of this Vault may be here. A Vault that the person creates on the way stays,
+    /// also before the Server knows it.
+    pub(crate) fn stays(&self, vault_id: &str) -> bool {
+        let Some(TravelPolicy::Only(staying)) = &self.travel_policy else {
+            return true;
+        };
+        let creates_it = |work: &Arc<OperationRecord>| {
+            work.kind == OperationKind::CreateVault && work.vault_id() == vault_id
+        };
+        staying.contains(vault_id) || self.waiting().any(creates_it)
+    }
+
+    /// Refused changes, until the person has decided about them. A Vault that does not stay has none.
     pub(crate) fn unsaved(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
         let operations = self.operations.values();
         operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
@@ -414,8 +448,7 @@ impl AccountState {
 
     /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
-        let hidden = self.hidden_vault_ids();
-        !hidden.is_empty() && operation.vault_ids().iter().any(|id| hidden.contains(id))
+        operation.vault_ids().iter().any(|id| !self.stays(id))
     }
 
     pub(crate) fn require_vault_accepting_work(&self, vault_id: &str) -> Result<(), RuntimeError> {
@@ -548,26 +581,52 @@ impl AccountState {
         self.needs_refresh = false;
     }
 
-    /// Stores the Travel policy and removes in the same step what it hides, with every key that
-    /// opens it. Encrypted work of a hidden Vault stays and is still sent.
-    pub(crate) fn apply_travel_policy(&mut self, policy: VerifiedTravelModePolicy) {
-        let was_hidden = self.hidden_vault_ids().to_vec();
+    /// Stores the Travel policy and removes in the same step whatever does not stay, with every key that
+    /// opens it. Encrypted work of another Vault remains and is still sent.
+    pub(crate) fn apply_travel_policy(&mut self, policy: TravelPolicy) {
+        self.needs_refresh |= match (&self.travel_policy, &policy) {
+            (Some(TravelPolicy::Only(_)), TravelPolicy::Off) => true,
+            (Some(TravelPolicy::Only(before)), TravelPolicy::Only(now)) => !now.is_subset(before),
+            _ => false,
+        };
         self.travel_policy = Some(policy);
-        let hidden = self.hidden_vault_ids().to_vec();
-        self.vaults.retain(|id, _| !hidden.contains(id));
-        self.device_notes.retain(|id, _| !hidden.contains(id));
-        self.items
-            .retain(|_, item| !hidden.contains(&item.vault_id));
-        for operation in self.operations.values_mut() {
-            if operation.sealed_under.is_some()
-                && hidden.iter().any(|id| id == operation.vault_id())
-            {
-                Arc::make_mut(operation).sealed_under = None;
+        if !self.is_travelling() {
+            return;
+        }
+        let vaults = self.vaults.keys().chain(self.device_notes.keys());
+        let vaults = vaults.chain(self.items.values().map(|item| &item.vault_id));
+        let goes: BTreeSet<_> = vaults.filter(|id| !self.stays(id)).cloned().collect();
+        self.vaults.retain(|id, _| !goes.contains(id));
+        self.device_notes.retain(|id, _| !goes.contains(id));
+        self.items.retain(|_, item| !goes.contains(&item.vault_id));
+        let hidden = self
+            .operations
+            .values()
+            .filter(|work| !self.stays(work.vault_id()));
+        let hidden: Vec<_> = hidden.map(|work| work.operation_id.clone()).collect();
+        for id in hidden {
+            let work = self
+                .operations
+                .get_mut(&id)
+                .expect("it was listed just now");
+            if work.sealed_under.is_some() {
+                Arc::make_mut(work).sealed_under = None;
             }
         }
-        if was_hidden.iter().any(|id| !hidden.contains(id)) {
-            self.needs_refresh = true;
-        }
+    }
+
+    /// What a Sign out leaves of an Account: its name, the settings of this Device, and which Vault keys it
+    /// trusts. After the next sign-in everything is fetched again.
+    pub(crate) fn forget_everything(&mut self) {
+        self.device_notes.clear();
+        self.vaults.clear();
+        self.items.clear();
+        self.operations.clear();
+        self.applied.clear();
+        self.lost_changes = 0;
+        self.complete_at_ms = None;
+        self.cursor = SyncCursor::Cold;
+        self.needs_refresh = true;
     }
 }
 

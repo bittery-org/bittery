@@ -453,8 +453,7 @@ impl SetupServer {
             "travel-mode" => (
                 200,
                 json!({
-                    "enabled": false, "enabledAt": null, "hiddenVaultIds": [],
-                    "updatedAt": "2029-01-02T00:00:00Z"
+                    "enabled": false, "stayingVaultIds": []
                 }),
             ),
             _ => (503, json!({})),
@@ -1100,7 +1099,7 @@ async fn a_waiting_vault_opens_with_the_new_password() {
         let waiting = device.runtime.require_snapshot(&account_id).unwrap();
         let edit = waiting.operation("offline-edit").unwrap().clone();
         device
-            .request(RuntimeRequest::SignOut {
+            .request(RuntimeRequest::Lock {
                 account_id: account_id.clone(),
             })
             .await

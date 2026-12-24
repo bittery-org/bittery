@@ -185,6 +185,10 @@ pub(super) struct AccountAccess {
     pub(super) closed_as: AccountAccessState,
     pub(super) identity: Option<AccountDisplayIdentity>,
     pub(super) waiting_reason: Option<AccountWaitingReason>,
+    pub(super) wrong_passwords: super::password_here::WrongPasswords,
+    /// The Server refused a password that fits here, so somebody has changed it elsewhere.
+    pub(super) has_other_password: bool,
+    pub(super) contact: super::freshness::Contact,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -197,6 +201,9 @@ impl Default for AccountAccess {
             closed_as: AccountAccessState::SignedOut,
             identity: None,
             waiting_reason: None,
+            wrong_passwords: Default::default(),
+            has_other_password: false,
+            contact: Default::default(),
             is_leaving: false,
         }
     }
@@ -280,7 +287,16 @@ impl Access {
 
     /// Takes back what no host has read yet. Whatever may still be seen comes again.
     fn show_items_again(&mut self, account_id: &AccountId) {
-        let of_the_account = |request: &ObservationRequest| matches!(request, ObservationRequest::Items { account_id: shown } if shown == account_id);
+        let of_the_account = |request: &ObservationRequest| {
+            matches!(
+                request,
+                ObservationRequest::Items { account_id: shown }
+                    | ObservationRequest::ItemList { account_id: shown, .. }
+                    | ObservationRequest::ItemPlaces { account_id: shown }
+                    | ObservationRequest::OpenItem { account_id: shown, .. }
+                    if shown == account_id
+            )
+        };
         for observer in self.observers.values_mut() {
             if of_the_account(&observer.request) {
                 observer.sink.retract();
@@ -450,6 +466,7 @@ impl Runtime {
         }
         let account = access.account(account_id);
         account.waiting_reason = None;
+        account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
         // Somebody whose Session at the Server ended enters the password while the Account is open.
         // Then everything goes on, unless the credentials are new.
@@ -546,6 +563,10 @@ impl Runtime {
             {
                 continue;
             }
+            if self.has_same_list(access, &observer.request, &observer.parts) {
+                observer.seen = revision;
+                continue;
+            }
             let parts = &mut observer.parts;
             if let Ok(projection) = self.projection(access, &observer.request, parts) {
                 if !is_empty_update(&projection) {
@@ -559,7 +580,10 @@ impl Runtime {
 
     fn revision_of(&self, access: &Access, request: &ObservationRequest) -> Option<u64> {
         match request {
-            ObservationRequest::Items { account_id } => {
+            ObservationRequest::Items { account_id }
+            | ObservationRequest::ItemList { account_id, .. }
+            | ObservationRequest::ItemPlaces { account_id }
+            | ObservationRequest::OpenItem { account_id, .. } => {
                 let session = access.session(account_id)?;
                 let shown = session.shown();
                 shown.state.as_ref().map(|state| state.revision)

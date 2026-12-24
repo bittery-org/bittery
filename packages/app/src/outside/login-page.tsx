@@ -1,9 +1,12 @@
+import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
+import { whyGivenUp } from "../account/given-up";
+import { useForgottenImports } from "../import/import-memory";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
 import { WaitingPage } from "./outside-page";
@@ -24,6 +27,8 @@ export function LoginPage({
 }) {
 	const { state, accountId } = useRuntimeSession();
 	const navigate = useNavigate();
+	useForgottenImports();
+	const givenUp = useGivenUp();
 	// What let somebody in stays until the next page is there.
 	const [shown, setShown] = useState(state);
 	if (state !== "unlocked" && state !== shown) setShown(state);
@@ -42,7 +47,22 @@ export function LoginPage({
 		);
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
 	if (shown === "unavailable") return <StoppedPage />;
-	return <SignIn returnTo={returnTo} onOpen={open} />;
+	return <SignIn {...givenUp} returnTo={returnTo} onOpen={open} />;
+}
+
+/** Another Device or the Team ended this one. The person did nothing here, so the page says what happened. */
+function useGivenUp() {
+	const { m } = useI18n();
+	const session = useRuntimeSession();
+	const reason = whyGivenUp(session);
+	if (!reason) return {};
+	return {
+		email: deriveActiveAccountDisplayIdentity(session)?.email,
+		why:
+			reason === "deviceSignedOut"
+				? { title: m.signed_out_title(), text: m.signed_out_text() }
+				: { title: m.left_team_title(), text: m.left_team_text() },
+	};
 }
 
 /** One more Account beside the ones that are here already. */
@@ -81,7 +101,10 @@ function StoppedPage() {
 function SignIn({
 	returnTo,
 	onOpen,
+	...given
 }: {
+	email?: string;
+	why?: { title: string; text: string };
 	returnTo: string;
 	onOpen: () => void;
 }) {
@@ -105,5 +128,5 @@ function SignIn({
 			/>
 		);
 	if (signUp.isOpen !== false) return <WaitingPage />;
-	return <SignInSteps key={url} onOpen={onOpen} />;
+	return <SignInSteps key={url} {...given} onOpen={onOpen} />;
 }

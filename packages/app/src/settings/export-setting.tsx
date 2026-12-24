@@ -12,6 +12,7 @@ import {
 } from "../export/vault-archive";
 import { useItems } from "../items/items-provider";
 import { saveFile } from "../items/save-file";
+import { MasterPasswordField } from "./master-password-field";
 import {
 	SettingEnd,
 	SettingForm,
@@ -19,6 +20,7 @@ import {
 	SettingText,
 } from "./setting-row";
 import { useSettings } from "./settings-context";
+import { isAboutPassword } from "./use-credentials";
 import { VaultsField } from "./vaults-field";
 
 export function ExportSetting() {
@@ -48,6 +50,8 @@ function ExportForm() {
 	/** `null` is all of them, also the ones that come later. */
 	const [vaultIds, setVaultIds] = useState<readonly string[] | null>(null);
 	const [progress, setProgress] = useState<ExportProgress | null>(null);
+	const [masterPassword, setMasterPassword] = useState("");
+	const [error, setError] = useState<string>();
 	const attempt = useRef<AbortController | null>(null);
 	useEffect(() => () => attempt.current?.abort(), []);
 
@@ -55,12 +59,14 @@ function ExportForm() {
 		({ vaultId }) => vaultIds === null || vaultIds.includes(vaultId),
 	).length;
 	const download = async () => {
+		if (masterPassword === "") return setError(m.master_password_missing());
 		const controller = new AbortController();
 		attempt.current = controller;
 		setProgress(NO_EXPORT);
 		try {
 			const archive = await createVaultArchive(
 				runtime,
+				masterPassword,
 				setProgress,
 				controller.signal,
 				vaultIds ?? undefined,
@@ -69,7 +75,8 @@ function ExportForm() {
 			close();
 			toast(m.export_done());
 		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
+			if (isAboutPassword(error)) setError(errorText(error));
+			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			setProgress(null);
 		}
@@ -88,6 +95,16 @@ function ExportForm() {
 				title={m.export_choose()}
 				vaultIds={vaultIds}
 				onChange={(next) => setVaultIds(next.length > 0 ? next : null)}
+			/>
+			<MasterPasswordField
+				id="export-password"
+				isFirst
+				value={masterPassword}
+				onChange={(next) => {
+					setError(undefined);
+					setMasterPassword(next);
+				}}
+				error={error}
 			/>
 			{progress && progress.totalAttachments > 0 && (
 				<p role="status" className="text-ink-quiet text-small tabular-nums">

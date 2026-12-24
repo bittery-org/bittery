@@ -116,7 +116,8 @@ async fn a_later_unlock_finds_out_that_the_account_was_deleted() {
         assert!(device.holds(&account_id));
 
         if session_was_refused {
-            device.runtime.mark_reauthentication_required(&account_id);
+            let reason = AccountWaitingReason::ReauthenticationRequired;
+            device.runtime.note_end_of_session(&account_id, reason);
         }
         device
             .request(RuntimeRequest::Lock {
@@ -124,11 +125,8 @@ async fn a_later_unlock_finds_out_that_the_account_was_deleted() {
             })
             .await
             .unwrap();
-        // The first sign-in finds the Server away, so nobody can say anything yet.
-        assert_eq!(
-            device.unlock(&account_id, PASSWORD).await,
-            Some(RuntimeErrorCode::ConnectionRequired)
-        );
+        // The Server is away, so nobody can say anything yet and the Account opens as it was.
+        assert_eq!(device.unlock(&account_id, PASSWORD).await, None);
         assert!(device.holds(&account_id));
 
         server.set_offline(false);

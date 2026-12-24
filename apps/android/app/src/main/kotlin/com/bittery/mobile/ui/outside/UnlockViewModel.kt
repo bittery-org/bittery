@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.outside
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -7,10 +8,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.BiometricFailure
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.ui.text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,12 +36,65 @@ sealed interface Unlock {
 	data object Rested : Unlock
 }
 
-class UnlockViewModel(private val core: CoreClient, private val accountId: String) : ViewModel() {
+/** What the finger or the face can do here. */
+enum class Biometrics { Off, Ready, PasswordDue }
+
+class UnlockViewModel(
+	private val core: CoreClient,
+	private val accountId: String,
+	/** What the prompt of the system says. */
+	private val prompt: String,
+	/** Whoever has locked by hand wants it locked. Everybody else is asked at once. */
+	asksAtOnce: Boolean,
+	/** Goes on while the phone sleeps. */
+	private val clock: () -> Long = SystemClock::elapsedRealtime,
+) : ViewModel() {
 	/** Only here, and only until it is sent. */
 	val masterPassword = TextFieldState()
 	private val state = MutableStateFlow<Unlock>(Unlock.Asking)
 	val unlock: StateFlow<Unlock> = state
 	private var tries = 0
+	private val finger = MutableStateFlow(Biometrics.Off)
+	val biometrics: StateFlow<Biometrics> = finger
+
+	init {
+		viewModelScope.launch {
+			lookAtBiometrics()
+			if (asksAtOnce && finger.value == Biometrics.Ready) unlockWithBiometrics()
+		}
+	}
+
+	private suspend fun lookAtBiometrics() {
+		val answer = core.request(RuntimeRequest.BiometricAvailability(listOf(accountId))) as? RuntimeOutcome.Succeeded
+		val own = (answer?.value as? RuntimeResponse.BiometricAvailability)?.accounts?.find { it.accountId == accountId }
+		finger.value =
+			when {
+				own?.enabled != true -> Biometrics.Off
+				own.failure == null -> Biometrics.Ready
+				own.failure == BiometricFailure.PasswordRequired -> Biometrics.PasswordDue
+				else -> Biometrics.Off
+			}
+	}
+
+	fun unlockWithBiometrics() {
+		if (state.value is Unlock.Working || state.value is Unlock.Paused) return
+		state.value = Unlock.Working
+		viewModelScope.launch {
+			when (val outcome = core.request(RuntimeRequest.BiometricUnlock(accountId, prompt))) {
+				is RuntimeOutcome.Failed -> onFailure(outcome.value)
+				is RuntimeOutcome.Succeeded -> {
+					val answer = outcome.value as RuntimeResponse.BiometricUnlock
+					when (answer.accounts.find { it.accountId == accountId }?.failure) {
+						// The gate opens as soon as Core says so, and this page goes with it.
+						null -> Unit
+						BiometricFailure.Cancelled -> state.value = Unlock.Asking
+						else -> refuse(R.string.unlock_biometric_failed)
+					}
+				}
+			}
+			lookAtBiometrics()
+		}
+	}
 
 	fun unlock() {
 		if (state.value is Unlock.Working || state.value is Unlock.Paused) return
@@ -72,8 +128,11 @@ class UnlockViewModel(private val core: CoreClient, private val accountId: Strin
 	}
 
 	private suspend fun pause(seconds: Int) {
-		for (left in seconds downTo 1) {
-			state.value = Unlock.Paused(left)
+		val end = clock() + seconds * 1_000L
+		while (true) {
+			val left = (end - clock() + 999) / 1_000
+			if (left <= 0) break
+			state.value = Unlock.Paused(left.toInt())
 			delay(1_000)
 		}
 		state.value = Unlock.Rested

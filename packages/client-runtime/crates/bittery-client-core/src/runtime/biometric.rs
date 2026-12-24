@@ -5,10 +5,9 @@ use super::session::ended_meanwhile;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
-    authentication_installation::{prepare_verified_travel_policy, unwrap_master_unlock_key},
+    authentication_installation::unwrap_master_unlock_key,
     platform_storage::{
         BiometricUnlockDocument, CurrentSessionDocument, QuickUnlockDocument, StoredDeviceKey,
-        VerifiedTravelModePolicy,
     },
     ports::HostPort,
     BiometricFailure, BiometricHardware,
@@ -457,8 +456,22 @@ impl Runtime {
             .biometric_material(account_id, &hardware, period)
             .await?;
         // With the Session that is here. This never makes or renews one.
-        let policy = alive.run(cancellation, self.ask_for_travel_policy(&session));
-        let policy = policy.await.map_err(local_failure)?;
+        let asked = async { Ok(self.ask_for_travel_policy(&session).await) };
+        let asked = alive.run(cancellation, asked).await;
+        // `None` when the Server does not answer. Then the last policy counts.
+        let policy = match asked.map_err(local_failure)? {
+            Ok(policy) => Some(policy),
+            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => {
+                self.note_silence(account_id);
+                None
+            }
+            Err(failure) => {
+                if let Reaction::GiveUp(reason) = react(&failure, About::Everything) {
+                    self.note_end_of_session(account_id, reason);
+                }
+                return Err(local_failure(failure.into()));
+            }
+        };
         if policy.is_none() && before.travel_policy.is_none() {
             return Err(BiometricFailure::TravelUnverified);
         }
@@ -493,28 +506,6 @@ impl Runtime {
             .map_err(local_failure)?;
         self.share_unlock().await;
         Ok(())
-    }
-
-    /// `None` when the Server does not answer. Then the last policy counts.
-    async fn ask_for_travel_policy(
-        &self,
-        session: &CurrentSessionDocument,
-    ) -> Result<Option<VerifiedTravelModePolicy>, RuntimeError> {
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(&session.account_id, &session.incarnation)
-            .await?
-            .ok_or_else(super::local_access::sign_in_required)?;
-        let http = self.sessionless_http(
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-        )?;
-        let answer = http.get_travel_mode(&session.token, RequestCancellation::new());
-        match answer.await {
-            Ok(policy) => prepare_verified_travel_policy(&policy, self.clock.now_ms()?).map(Some),
-            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => Ok(None),
-            Err(failure) => Err(failure.into()),
-        }
     }
 }
 

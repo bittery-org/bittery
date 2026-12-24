@@ -322,7 +322,7 @@ pub(crate) async fn load_auth_vault_keys_page(
                     + coalesce(octet_length(v.image_key), 0) + octet_length(vk.encrypted_vault_key)
                     + octet_length(vk.role::text))::bigint AS estimated_bytes
             FROM vault_key vk JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1
+            WHERE vk.user_id = $1 AND stays_with(vk.user_id, vk.vault_id)
               AND ($2::timestamptz IS NULL OR (v.created_at, vk.vault_id) > ($2, $3))
             ORDER BY v.created_at, vk.vault_id LIMIT $4
         ), weighted AS (

@@ -80,8 +80,8 @@ async fn wrong_credentials_change_nothing() {
         assert_eq!(refused, RuntimeErrorCode::CredentialsRejected);
     }
     device.server.state().offline = true;
-    let silent = code(device.enter_password(PASSWORD).await);
-    assert_eq!(silent, RuntimeErrorCode::ConnectionRequired);
+    let refused = code(device.enter_password(NEW_PASSWORD).await);
+    assert_eq!(refused, RuntimeErrorCode::CredentialsRejected);
     assert_eq!(device.everything_stored().await, before);
     assert_eq!(device.status().access, AccountAccessState::Locked);
 }
@@ -267,6 +267,63 @@ async fn several_accounts_open_with_one_password_and_say_what_failed() {
     assert_eq!(device.runtime.unlocked_accounts(), [account()]);
 }
 
+/// The old password still fits here, so only the Server can say that it was changed. It is asked once.
+#[tokio::test]
+async fn an_account_with_a_new_password_elsewhere_is_tried_once() {
+    let (server, other) = (server(), server());
+    let device = TestRuntime::start_with_two_accounts(&server, &other).await;
+    let account_id = other_account();
+    device
+        .request(RuntimeRequest::Lock { account_id })
+        .await
+        .unwrap();
+    other.state().change_password(NEW_PASSWORD);
+    let attempts = || {
+        let state = other.state();
+        let asked = state.received.iter();
+        asked.filter(|it| it.path.ends_with("/finish")).count()
+    };
+    let before = attempts();
+    for _ in 0..2 {
+        let request = RuntimeRequest::QuickUnlockAccounts {
+            account_ids: vec![other_account()],
+            master_password: PASSWORD.into(),
+        };
+        let answer = device.request(request).await.unwrap();
+        let RuntimeResponse::AccountsUnlocked { accounts } = answer else {
+            panic!("it answers for every Account")
+        };
+        let failure = accounts[0].failure;
+        assert_eq!(failure, Some(RuntimeErrorCode::CredentialsRejected));
+    }
+    assert_eq!(attempts(), before + 1);
+}
+
+/// Whoever opens one Account does not try its password at the Servers of all others.
+#[tokio::test]
+async fn a_password_that_does_not_fit_here_is_not_tried_at_another_server() {
+    let (server, other) = (server(), server());
+    let device = TestRuntime::start_with_two_accounts(&server, &other).await;
+    device
+        .request(RuntimeRequest::Lock {
+            account_id: other_account(),
+        })
+        .await
+        .unwrap();
+    let before = other.state().received.len();
+    let request = RuntimeRequest::QuickUnlockAccounts {
+        account_ids: vec![other_account()],
+        master_password: NEW_PASSWORD.into(),
+    };
+    let RuntimeResponse::AccountsUnlocked { accounts } = device.request(request).await.unwrap()
+    else {
+        panic!("it answers for every Account")
+    };
+    let failure = accounts[0].failure;
+    assert_eq!(failure, Some(RuntimeErrorCode::CredentialsRejected));
+    assert_eq!(other.state().received.len(), before);
+}
+
 /// The Lock of the second Account comes while the first one is still asked for.
 #[tokio::test]
 async fn a_lock_counts_for_an_account_whose_turn_has_not_come() {
@@ -321,19 +378,20 @@ async fn travel_mode_goes_off_only_with_the_password_and_without_a_new_session()
     assert!(!matches!(
         refused,
         Ok(RuntimeResponse::TravelMode {
-            result: crate::TravelModeCommandResult::Confirmed { .. },
+            result: crate::TravelModeCommandResult::Confirmed,
             ..
         })
     ));
-    assert_eq!(device.server.state().hidden_vaults.len(), 1);
+    assert!(device.server.state().staying.is_some());
 
     let confirmed = device.request(turn_off(PASSWORD)).await.unwrap();
     assert!(matches!(
         confirmed,
         RuntimeResponse::TravelMode {
-            result: crate::TravelModeCommandResult::Confirmed { policy, .. },
+            result: crate::TravelModeCommandResult::Confirmed,
             ..
-        } if !policy.enabled
+        }
     ));
+    assert!(device.server.state().staying.is_none());
     assert_eq!(device.server.state().open_sessions(), sessions);
 }

@@ -16,8 +16,10 @@ let card: { view: string | undefined; openId: string } = {
 	view: "share",
 	openId: "a",
 };
+let offline: { completeAt: string | null } | null = null;
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ createShare }),
+	useRuntimeSession: () => ({ offline }),
 	useAccountPresentationState: () => {
 		const [value, setValue] = useState<unknown>(null);
 		const current = useRef(value);
@@ -73,6 +75,7 @@ afterEach(() => {
 	asked.mockClear();
 	card = { view: "share", openId: "a" };
 	more = {};
+	offline = null;
 });
 
 let more: Partial<Item> = {};
@@ -273,4 +276,12 @@ test("a link names the sender, and takes a one-time code along only if somebody 
 	render(page());
 	expect(screen.queryByTestId("share-code")).toBeNull();
 	expect(await sent()).toMatchObject({ includeOneTimeSecret: true });
+});
+
+test("without a connection nobody waits for a link that cannot come", () => {
+	offline = { completeAt: "2026-12-24T10:12:00Z" };
+	render(page());
+	expect(screen.getByText("share_offline")).toBeTruthy();
+	submit();
+	expect(createShare).not.toHaveBeenCalled();
 });

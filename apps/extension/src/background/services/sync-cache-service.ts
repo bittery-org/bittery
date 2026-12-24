@@ -9,7 +9,10 @@
  */
 
 import { AccountResolver } from "@bittery/core/services/account-resolver";
-import { handleTravelModeSyncEvent } from "@bittery/core/services/travel-mode-sync";
+import {
+	handleTravelModeSyncEvent,
+	type TravelModeSyncRestoreOptions,
+} from "@bittery/core/services/travel-mode-sync";
 import type { VaultRepository } from "@bittery/core/services/vault-repository";
 import {
 	createAccountApiClient,
@@ -66,7 +69,8 @@ export interface SyncCacheDesktopClient {
 	clearCache: () => void;
 }
 
-export type SyncEventApiClient = SyncApiClient;
+export type SyncEventApiClient = SyncApiClient &
+	TravelModeSyncRestoreOptions["apiClient"];
 
 export interface SyncCacheServiceDeps {
 	storage: SyncCacheStorage;

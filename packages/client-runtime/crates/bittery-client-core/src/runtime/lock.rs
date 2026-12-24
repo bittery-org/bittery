@@ -1,7 +1,8 @@
 //! Lock and Sign out. Both take the Session away in one step and then wait until nothing of it is
 //! left. They differ only in what the Device keeps.
 //!
-//! Neither touches the accepted work: it is encrypted, still waits here, and is sent all the same.
+//! A Lock does not touch the accepted work: it is encrypted, still waits here, and is sent all the same.
+//! After a Sign out nothing is left of it.
 use super::session::{AccountAccess, Ended};
 use super::*;
 
@@ -44,28 +45,59 @@ impl Runtime {
         result
     }
 
-    /// Also forgets how the Account is opened with the password alone. The Session at the Server ends
-    /// as well, if the Server can be reached now.
+    /// Also forgets how the Account is opened with the password alone, its Vaults and Items, and what was
+    /// not sent yet. `AccountStatus::unsent_changes` says before how much that is. The Session at the
+    /// Server ends as well, if the Server can be reached now.
     pub(super) async fn sign_out(
         &self,
         account_id: &AccountId,
     ) -> Result<AccountAccessState, RuntimeError> {
+        self.close_for_good(account_id, None).await?;
+        Ok(AccountAccessState::SignedOut)
+    }
+
+    /// The same because the Server said that this Device must not keep anything of the Account. That needs
+    /// no key, so it also works while the Account is locked.
+    pub(super) async fn give_up(
+        &self,
+        account_id: &AccountId,
+        reason: AccountWaitingReason,
+    ) -> Result<(), RuntimeError> {
+        self.close_for_good(account_id, Some(reason)).await
+    }
+
+    async fn close_for_good(
+        &self,
+        account_id: &AccountId,
+        given_up: Option<AccountWaitingReason>,
+    ) -> Result<(), RuntimeError> {
         // No key is left when this answers, and the request to the Server goes on without the host.
         let signed_out = AccountAccessState::SignedOut;
         let Some((held_number, ended)) = self.take_session(account_id, Some(signed_out))? else {
-            return Ok(signed_out);
+            return Ok(());
         };
         ended.gone().await;
         let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
         // First, so that no other tab stays open when this one is interrupted.
-        self.raise_lock_number(account_id, held_number, |state| state.device_notes.clear())
+        self.raise_lock_number(account_id, held_number, AccountState::forget_everything)
             .await?;
-        self.forget_sign_in(account_id, &state.incarnation).await?;
-        // A sign-in that was storing its result at that moment has called it locked.
-        self.access().account(account_id).closed_as = signed_out;
+        if given_up.is_none() {
+            self.end_stored_session(account_id, &state.incarnation)
+                .await;
+        }
+        self.remove_what_opens(account_id, &state.incarnation)
+            .await?;
+        {
+            let mut access = self.access();
+            let account = access.account(account_id);
+            // A sign-in that was storing its result at that moment has called it locked.
+            account.closed_as = signed_out;
+            account.waiting_reason = given_up;
+            account.contact = Default::default();
+        }
         self.publish_change();
-        Ok(signed_out)
+        Ok(())
     }
 
     /// `None` when there is no such Account.
@@ -123,6 +155,22 @@ impl Runtime {
         account_id: &AccountId,
         incarnation: &crate::Incarnation,
     ) -> Result<(), RuntimeError> {
+        self.end_stored_session(account_id, incarnation).await;
+        self.remove_what_opens(account_id, incarnation).await
+    }
+
+    async fn remove_what_opens(
+        &self,
+        account_id: &AccountId,
+        incarnation: &crate::Incarnation,
+    ) -> Result<(), RuntimeError> {
+        self.biometric_port().forget(account_id).await;
+        self.platform_storage
+            .remove_unlock_material(account_id, incarnation)
+            .await
+    }
+
+    async fn end_stored_session(&self, account_id: &AccountId, incarnation: &crate::Incarnation) {
         let storage = &self.platform_storage;
         let session = storage.load_current_session(account_id, incarnation).await;
         let metadata = storage.load_account_metadata(account_id, incarnation).await;
@@ -145,10 +193,6 @@ impl Runtime {
                 token: session.token.clone(),
             });
         }
-        self.biometric_port().forget(account_id).await;
-        storage
-            .remove_unlock_material(account_id, incarnation)
-            .await
     }
 
     /// Tells the Server which Sessions ended here. Each has one attempt, and nothing of it is stored.

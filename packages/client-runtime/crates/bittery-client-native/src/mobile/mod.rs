@@ -1,7 +1,10 @@
 //! The Runtime for an app in Kotlin or Swift. Requests, answers and projections cross as the JSON of the
 //! Runtime protocol, so no type is written a second time. The app supplies a folder and `DeviceKeys`.
 
+#[cfg(target_os = "android")]
+mod android;
 mod keys;
+mod picture;
 
 use crate::{device_id, works_without_storage, NativeRuntime};
 use bittery_client_core::{
@@ -10,8 +13,9 @@ use bittery_client_core::{
 };
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
 use keys::{BoundBiometrics, SealedSecrets};
+use picture::Pictures;
 use std::{path::PathBuf, sync::Arc};
-use tokio::sync::oneshot;
+use tokio::{sync::oneshot, task::JoinHandle};
 use zeroize::Zeroizing;
 
 /// Two threads are enough: one may talk to the app while the other goes on. What blocks has its own.
@@ -99,6 +103,7 @@ pub struct Observation {
 pub struct BitteryCore {
     /// Both are there until the end.
     parts: Option<(Arc<NativeRuntime>, tokio::runtime::Runtime)>,
+    pictures: Arc<Pictures>,
 }
 
 #[uniffi::export]
@@ -116,6 +121,7 @@ impl BitteryCore {
             .enable_all()
             .build()
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let pictures = Arc::new(Pictures::new()?);
         let opening = workers.spawn(open_native(config, keys));
         let native = opening
             .await
@@ -130,6 +136,7 @@ impl BitteryCore {
         };
         Ok(Arc::new(Self {
             parts: Some((Arc::new(native), workers)),
+            pictures,
         }))
     }
 
@@ -164,17 +171,43 @@ impl BitteryCore {
         Ok(Arc::new(Observation { _handle: handle }))
     }
 
+    /// The sign of a website or the picture of a Vault. `None` when there is none.
+    pub async fn picture(&self, url: String) -> Option<Vec<u8>> {
+        let (_, workers) = self.parts();
+        let pictures = self.pictures.clone();
+        let loading = workers.spawn(async move { pictures.load(&url).await });
+        loading.await.ok()?
+    }
+
+    /// The app sleeps soon. Until `wake`, no file is locked, others may use the databases, and whatever
+    /// wants to store something waits. Android needs neither: its databases belong to one process.
+    pub async fn sleep(&self) -> Result<(), CoreError> {
+        let (native, workers) = self.parts();
+        let native = native.clone();
+        ended(workers.spawn(async move { native.sleep().await })).await
+    }
+
+    /// Comes before anything else once somebody is back. `recheckDevice` then says what may still be
+    /// seen. `STORAGE_UNAVAILABLE` means that another process has reset the databases: the app shuts this
+    /// one down and opens a new one, as after a reset of its own.
+    pub async fn wake(&self) -> Result<(), CoreError> {
+        let (native, workers) = self.parts();
+        let native = native.clone();
+        ended(workers.spawn(async move { native.wake().await })).await
+    }
+
     /// Ends all work and lets others at the databases. Apart from tests, only a reset needs it: a process
     /// that ends loses nothing.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         let (native, workers) = self.parts();
         let native = native.clone();
-        let ended = workers.spawn(async move { native.shutdown().await });
-        let ended = ended
-            .await
-            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
-        Ok(ended?)
+        ended(workers.spawn(async move { native.shutdown().await })).await
     }
+}
+
+async fn ended(work: JoinHandle<Result<(), RuntimeError>>) -> Result<(), CoreError> {
+    let end = work.await;
+    Ok(end.map_err(|_| failure(RuntimeErrorCode::InvariantViolation))??)
 }
 
 type Begun = (oneshot::Receiver<Zeroizing<String>>, CancelOnDrop);

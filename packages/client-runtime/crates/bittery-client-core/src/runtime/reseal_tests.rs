@@ -323,10 +323,7 @@ impl SerializedHttpExecutor for KeyServer {
                 None => completed(404, b"{}".to_vec()),
             }
         } else if path.ends_with("/travel-mode") {
-            answer(
-                &json!({ "enabled": false, "hiddenVaultIds": [], "enabledAt": null,
-                "updatedAt": "2023-11-14T22:13:20Z" }),
-            )
+            answer(&json!({ "enabled": false, "stayingVaultIds": [] }))
         } else if path.ends_with("/sync/changes") {
             let events = std::mem::take(&mut state.events);
             let cursor = events.last().map(|event| json!({ "id": event["id"] }));

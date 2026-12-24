@@ -2,12 +2,9 @@
 //!
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
-use super::account::{invariant, AccountState, KnownKey, SyncCursor};
+use super::account::{invariant, AccountState, KnownKey, SyncCursor, TravelPolicy};
 use super::work::AppliedOperation;
-use crate::{
-    platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, wire::decimal_u64,
-    AccountId, RuntimeError,
-};
+use crate::{protocol::Incarnation, wire::decimal_u64, AccountId, RuntimeError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -143,7 +140,8 @@ struct Head {
     opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
-    travel_policy: Option<VerifiedTravelModePolicy>,
+    travel_policy: Option<TravelPolicy>,
+    complete_at_ms: Option<u64>,
     lost_changes: u32,
     applied: Vec<AppliedOperation>,
     known_keys: BTreeMap<String, KnownKey>,
@@ -174,6 +172,7 @@ pub(super) fn difference(
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
                 travel_policy: after.travel_policy.clone(),
+                complete_at_ms: after.complete_at_ms,
                 lost_changes: after.lost_changes,
                 applied: after.applied.clone(),
                 known_keys: after.known_keys.clone(),
@@ -232,6 +231,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,
         travel_policy: head.travel_policy,
+        complete_at_ms: head.complete_at_ms,
         lost_changes: head.lost_changes,
         applied: head.applied,
         known_keys: head.known_keys,

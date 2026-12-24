@@ -15,6 +15,7 @@
 import type {
 	AccountStatus,
 	AccountWaitingReason,
+	OfflineStatus,
 	RuntimeErrorCode,
 	RuntimeStatusProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -38,6 +39,13 @@ export interface RuntimeSessionSnapshot {
 	/** Every Account this Device holds, so a host can offer a switch. */
 	readonly accounts: readonly AccountStatus[];
 	readonly waitingReason: AccountWaitingReason | null;
+	/** Changes that the Server does not have yet. A sign-out here or elsewhere loses them. */
+	readonly unsentChanges: number;
+	/**
+	 * Set while the Server does not answer. The person sees what was complete at `completeAt`, or has
+	 * never had everything here if that is `null`.
+	 */
+	readonly offline: OfflineStatus | null;
 	/**
 	 * The semantic code the UI branches on when the observation failed.
 	 * The Rust `message` never travels with it; it is diagnostic text and is not localized.
@@ -95,6 +103,8 @@ export const LOADING_SESSION: RuntimeSessionSnapshot = Object.freeze({
 	accountId: null,
 	accounts: Object.freeze([]) as readonly AccountStatus[],
 	waitingReason: null,
+	unsentChanges: 0,
+	offline: null,
 	code: null,
 });
 
@@ -148,6 +158,8 @@ export function deriveSession(
 		accountId,
 		accounts,
 		waitingReason: account?.waitingReason ?? null,
+		unsentChanges: account?.unsentChanges ?? 0,
+		offline: account?.offline ?? null,
 	});
 }
 

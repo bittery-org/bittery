@@ -1,8 +1,10 @@
 // This file is generated. Do not edit.
 package com.bittery.mobile.core.protocol
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
 
 @Serializable
 enum class AccountAccessState {
@@ -32,8 +34,10 @@ data class AccountStatus(
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
 	val lostChanges: Long = 0,
+	val offline: OfflineStatus? = null,
 	val replicaRevision: String,
 	val unsavedChanges: Long = 0,
+	val unsentChanges: Long = 0,
 	val waitingReason: AccountWaitingReason? = null,
 ) {
 	override fun toString() = "AccountStatus"
@@ -43,6 +47,73 @@ data class AccountStatus(
 enum class AccountWaitingReason {
 	@SerialName("reauthenticationRequired")
 	ReauthenticationRequired,
+	@SerialName("deviceSignedOut")
+	DeviceSignedOut,
+	@SerialName("removedFromTeam")
+	RemovedFromTeam,
+}
+
+@Serializable
+enum class ActivityKind {
+	@SerialName("interaction")
+	Interaction,
+	@SerialName("focus")
+	Focus,
+	@SerialName("blur")
+	Blur,
+}
+
+@Serializable
+data class Address(
+	val city: String,
+	val country: String,
+	val id: String,
+	val state: String,
+	val street: String,
+	val zip: String,
+) {
+	override fun toString() = "Address"
+}
+
+@Serializable
+data class AttachmentProjection(
+	val accountId: String,
+	val attachmentId: String,
+	val contentType: String,
+	val createdAt: String,
+	val fileSize: Int,
+	val itemId: String,
+	val name: String,
+	val uploadedBy: String,
+	val vaultId: String,
+) {
+	override fun toString() = "AttachmentProjection"
+}
+
+@Serializable
+data class AuthenticatorItemData(
+	val customFields: List<CustomField> = emptyList(),
+	val linkedItemId: String? = null,
+	val notes: String? = null,
+	val tags: List<String> = emptyList(),
+	val title: String,
+	val totpAccountName: String? = null,
+	val totpAlgorithm: TotpAlgorithm? = null,
+	val totpDigits: Int? = null,
+	val totpIssuer: String? = null,
+	val totpPeriod: Long? = null,
+	val totpSecret: String,
+) {
+	override fun toString() = "AuthenticatorItemData"
+}
+
+@Serializable
+data class BiometricAccountAvailability(
+	val accountId: String,
+	val enabled: Boolean,
+	val failure: BiometricFailure?,
+) {
+	override fun toString() = "BiometricAccountAvailability"
 }
 
 @Serializable
@@ -80,6 +151,112 @@ enum class BiometricFailure {
 }
 
 @Serializable
+data class BiometricHardware(
+	val hasHardware: Boolean,
+	val isEnrolled: Boolean,
+	val kind: BiometricKind?,
+) {
+	override fun toString() = "BiometricHardware"
+}
+
+@Serializable
+enum class BiometricKind {
+	@SerialName("touchId")
+	TouchId,
+	@SerialName("faceId")
+	FaceId,
+	@SerialName("windowsHello")
+	WindowsHello,
+	@SerialName("fingerprint")
+	Fingerprint,
+	@SerialName("face")
+	Face,
+	@SerialName("other")
+	Other,
+}
+
+@Serializable
+enum class CardScheme {
+	@SerialName("visa")
+	Visa,
+	@SerialName("mastercard")
+	Mastercard,
+}
+
+@Serializable
+data class CreditCardItemData(
+	val billingAddress: String? = null,
+	val cardNumber: String? = null,
+	val cardholderName: String? = null,
+	val customFields: List<CustomField> = emptyList(),
+	val cvv: String? = null,
+	val expiryDate: String? = null,
+	val notes: String? = null,
+	val pin: String? = null,
+	val tags: List<String> = emptyList(),
+	val title: String,
+	val totpAccountName: String? = null,
+	val totpAlgorithm: TotpAlgorithm? = null,
+	val totpDigits: Int? = null,
+	val totpIssuer: String? = null,
+	val totpPeriod: Long? = null,
+	val totpSecret: String? = null,
+) {
+	override fun toString() = "CreditCardItemData"
+}
+
+@Serializable
+data class CustomField(
+	val id: String,
+	val label: String,
+	val type: CustomFieldKind,
+	val value: String,
+) {
+	override fun toString() = "CustomField"
+}
+
+@Serializable
+enum class CustomFieldKind {
+	@SerialName("text")
+	Text,
+	@SerialName("password")
+	Password,
+	@SerialName("email")
+	Email,
+	@SerialName("url")
+	Url,
+}
+
+@Serializable
+sealed interface DuplicateSourceGuard {
+	@Serializable
+	@SerialName("authoritative")
+	data class Authoritative(
+		val itemVersion: Int,
+	) : DuplicateSourceGuard {
+		override fun toString() = "Authoritative"
+	}
+
+	@Serializable
+	@SerialName("acceptedOverlay")
+	data class AcceptedOverlay(
+		val operationId: String,
+	) : DuplicateSourceGuard {
+		override fun toString() = "AcceptedOverlay"
+	}
+}
+
+@Serializable
+data class EmergencyKit(
+	val email: String,
+	val recoveryKey: String? = null,
+	val secretKey: String? = null,
+	val serverUrl: String,
+) {
+	override fun toString() = "EmergencyKit"
+}
+
+@Serializable
 enum class ErrorCode {
 	@SerialName("INTERNAL_ERROR")
 	InternalError,
@@ -91,6 +268,10 @@ enum class ErrorCode {
 	Forbidden,
 	@SerialName("UNAUTHORIZED")
 	Unauthorized,
+	@SerialName("DEVICE_SIGNED_OUT")
+	DeviceSignedOut,
+	@SerialName("REMOVED_FROM_TEAM")
+	RemovedFromTeam,
 	@SerialName("CONFLICT")
 	Conflict,
 	@SerialName("RATE_LIMITED")
@@ -135,8 +316,6 @@ enum class ErrorCode {
 	FieldCannotBeCleared,
 	@SerialName("SEARCH_TOO_LONG")
 	SearchTooLong,
-	@SerialName("TOO_MANY_HIDDEN_VAULTS")
-	TooManyHiddenVaults,
 	@SerialName("INVALID_IDEMPOTENCY_KEY")
 	InvalidIdempotencyKey,
 	@SerialName("IDEMPOTENCY_NOT_ALLOWED")
@@ -156,6 +335,329 @@ enum class ErrorCode {
 }
 
 @Serializable
+data class HitReason(
+	val after: String,
+	val before: String,
+	val found: String,
+) {
+	override fun toString() = "HitReason"
+}
+
+@Serializable
+data class IdentityItemData(
+	val addresses: List<Address> = emptyList(),
+	val customFields: List<CustomField> = emptyList(),
+	val dateOfBirth: String? = null,
+	val driversLicense: String? = null,
+	val email: String? = null,
+	val firstName: String? = null,
+	val identityCardNumber: String? = null,
+	val lastName: String? = null,
+	val middleName: String? = null,
+	val notes: String? = null,
+	val passportNumber: String? = null,
+	val phoneNumbers: List<PhoneNumber> = emptyList(),
+	val ssn: String? = null,
+	val tags: List<String> = emptyList(),
+	val title: String,
+	val totpAccountName: String? = null,
+	val totpAlgorithm: TotpAlgorithm? = null,
+	val totpDigits: Int? = null,
+	val totpIssuer: String? = null,
+	val totpPeriod: Long? = null,
+	val totpSecret: String? = null,
+) {
+	override fun toString() = "IdentityItemData"
+}
+
+@Serializable
+sealed interface ItemAuthor {
+	@Serializable
+	@SerialName("you")
+	data object You : ItemAuthor
+
+	@Serializable
+	@SerialName("member")
+	data class Member(
+		val name: String,
+	) : ItemAuthor {
+		override fun toString() = "Member"
+	}
+
+	@Serializable
+	@SerialName("formerMember")
+	data object FormerMember : ItemAuthor
+}
+
+@Serializable
+enum class ItemCategory {
+	@SerialName("login")
+	Login,
+	@SerialName("secure-note")
+	SecureNote,
+	@SerialName("credit-card")
+	CreditCard,
+	@SerialName("identity")
+	Identity,
+	@SerialName("authenticator")
+	Authenticator,
+}
+
+@Serializable
+sealed interface ItemDetail {
+	@Serializable
+	@SerialName("text")
+	data class Text(
+		val value: String,
+	) : ItemDetail {
+		override fun toString() = "Text"
+	}
+
+	@Serializable
+	@SerialName("cardEnd")
+	data class CardEnd(
+		val value: String,
+	) : ItemDetail {
+		override fun toString() = "CardEnd"
+	}
+}
+
+@Serializable
+data class ItemDuplicateGuard(
+	val accountId: String,
+	val incarnationId: String,
+	val lockEpoch: String,
+	val source: DuplicateSourceGuard,
+	val sourceItemId: String,
+	val vaultId: String,
+) {
+	override fun toString() = "ItemDuplicateGuard"
+}
+
+@Serializable
+data class ItemEditGuard(
+	val contentId: String,
+	val itemId: String,
+	val vaultId: String,
+) {
+	override fun toString() = "ItemEditGuard"
+}
+
+@Serializable
+sealed interface ItemHeading {
+	@Serializable
+	@SerialName("inVault")
+	data class InVault(
+		val vaultId: String,
+	) : ItemHeading {
+		override fun toString() = "InVault"
+	}
+
+	@Serializable
+	@SerialName("letter")
+	data class Letter(
+		val letter: String,
+	) : ItemHeading {
+		override fun toString() = "Letter"
+	}
+
+	@Serializable
+	@SerialName("today")
+	data object Today : ItemHeading
+
+	@Serializable
+	@SerialName("yesterday")
+	data object Yesterday : ItemHeading
+
+	@Serializable
+	@SerialName("lastWeek")
+	data object LastWeek : ItemHeading
+
+	@Serializable
+	@SerialName("month")
+	data class Month(
+		val isNow: Boolean,
+		val month: Long,
+		val year: Int,
+	) : ItemHeading {
+		override fun toString() = "Month"
+	}
+
+	@Serializable
+	@SerialName("neverUsed")
+	data object NeverUsed : ItemHeading
+}
+
+@Serializable
+data class ItemHit(
+	val item: ListedItem,
+	val reason: HitReason? = null,
+) {
+	override fun toString() = "ItemHit"
+}
+
+@Serializable
+data class ItemListProjection(
+	val accountId: String,
+	val sections: List<ItemSection>,
+	val sorting: ItemSorting,
+	val unreadable: Long,
+	val usedSections: Long,
+) {
+	override fun toString() = "ItemListProjection"
+}
+
+@Serializable
+sealed interface ItemPlace {
+	@Serializable
+	@SerialName("everything")
+	data object Everything : ItemPlace
+
+	@Serializable
+	@SerialName("favorites")
+	data object Favorites : ItemPlace
+
+	@Serializable
+	@SerialName("vault")
+	data class Vault(
+		val vaultId: String,
+	) : ItemPlace {
+		override fun toString() = "Vault"
+	}
+
+	@Serializable
+	@SerialName("tag")
+	data class Tag(
+		val tag: String,
+	) : ItemPlace {
+		override fun toString() = "Tag"
+	}
+
+	@Serializable
+	@SerialName("trash")
+	data object Trash : ItemPlace
+}
+
+@Serializable
+data class ItemPlacesProjection(
+	val accountId: String,
+	val itemCount: Long,
+	val nextVaultColor: VaultColor,
+	val recentVaultIds: List<String>,
+	val tags: List<TagLook>,
+	val vaults: List<VaultProjection>,
+) {
+	override fun toString() = "ItemPlacesProjection"
+}
+
+@Serializable
+data class ItemProjection(
+	val accountId: String,
+	val attachments: List<AttachmentProjection> = emptyList(),
+	val changedBy: ItemAuthor,
+	val createdAt: String,
+	val data: PublicItemDraft,
+	val deletedAt: String? = null,
+	val duplicateSourceGuard: ItemDuplicateGuard? = null,
+	val editGuard: ItemEditGuard? = null,
+	val favorite: Boolean,
+	val hasTotp: Boolean = false,
+	val itemId: String,
+	val ownVersion: OwnVersion? = null,
+	val status: ItemProjectionStatus,
+	val unsaved: UnsavedMark? = null,
+	val updatedAt: String,
+	val vaultId: String,
+) {
+	override fun toString() = "ItemProjection"
+}
+
+@Serializable
+enum class ItemProjectionStatus {
+	@SerialName("pending")
+	Pending,
+	@SerialName("authoritative")
+	Authoritative,
+	@SerialName("failed")
+	Failed,
+}
+
+@Serializable
+data class ItemSearchResult(
+	val deleted: List<ListedItem>,
+	val elsewhere: List<ItemHit>,
+	val elsewhereCount: Long,
+	val here: List<ItemHit>,
+	val hereCount: Long,
+	val isPlaceMeant: Boolean,
+	val marked: String,
+	val near: List<ListedItem>,
+	val tags: List<String>,
+	val vaults: List<VaultHit>,
+) {
+	override fun toString() = "ItemSearchResult"
+}
+
+@Serializable
+data class ItemSection(
+	val heading: ItemHeading? = null,
+	val items: List<ListedItem>,
+) {
+	override fun toString() = "ItemSection"
+}
+
+@Serializable
+enum class ItemSorting {
+	@SerialName("byVault")
+	ByVault,
+	@SerialName("byUse")
+	ByUse,
+	@SerialName("byName")
+	ByName,
+	@SerialName("byChange")
+	ByChange,
+}
+
+@Serializable
+enum class ItemStep {
+	@SerialName("username")
+	Username,
+	@SerialName("password")
+	Password,
+	@SerialName("code")
+	Code,
+	@SerialName("number")
+	Number,
+	@SerialName("expiry")
+	Expiry,
+	@SerialName("cvv")
+	Cvv,
+	@SerialName("note")
+	Note,
+	@SerialName("postalAddress")
+	PostalAddress,
+	@SerialName("address")
+	Address,
+}
+
+@Serializable
+data class ListedItem(
+	val card: CardScheme? = null,
+	val category: ItemCategory,
+	val deletedAt: String? = null,
+	val detail: ItemDetail? = null,
+	val favorite: Boolean,
+	val itemId: String,
+	val status: ItemProjectionStatus,
+	val steps: List<ItemStep>,
+	val title: String,
+	val vaultId: String,
+	val website: String? = null,
+) {
+	override fun toString() = "ListedItem"
+}
+
+@Serializable
 data class LocalDataAccount(
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity?,
@@ -167,12 +669,201 @@ data class LocalDataAccount(
 @Serializable
 sealed interface ObservationRequest {
 	@Serializable
+	@SerialName("itemList")
+	data class ItemList(
+		val accountId: String,
+		val place: ItemPlace,
+		val sorting: ItemSorting?,
+		val utcOffsetMinutes: Int,
+	) : ObservationRequest {
+		override fun toString() = "ItemList"
+	}
+
+	@Serializable
+	@SerialName("itemPlaces")
+	data class ItemPlaces(
+		val accountId: String,
+	) : ObservationRequest {
+		override fun toString() = "ItemPlaces"
+	}
+
+	@Serializable
+	@SerialName("openItem")
+	data class OpenItem(
+		val accountId: String,
+		val itemId: String,
+	) : ObservationRequest {
+		override fun toString() = "OpenItem"
+	}
+
+	@Serializable
 	@SerialName("runtimeStatus")
 	data class RuntimeStatus(
 		val accountId: String?,
 	) : ObservationRequest {
 		override fun toString() = "RuntimeStatus"
 	}
+}
+
+@Serializable
+data class OfflineStatus(
+	val completeAt: String?,
+) {
+	override fun toString() = "OfflineStatus"
+}
+
+@Serializable
+data class OpenItemProjection(
+	val accountId: String,
+	val item: OpenedItem? = null,
+) {
+	override fun toString() = "OpenItemProjection"
+}
+
+@Serializable
+data class OpenedItem(
+	val content: ItemProjection,
+	val listed: ListedItem,
+) {
+	override fun toString() = "OpenedItem"
+}
+
+@Serializable
+data class OwnVersion(
+	val changedAt: String,
+	val data: PublicItemDraft,
+	val differs: List<String>,
+	val hasTotp: Boolean = false,
+	val operationId: String,
+) {
+	override fun toString() = "OwnVersion"
+}
+
+@Serializable
+enum class PasskeyStatus {
+	@SerialName("active")
+	Active,
+	@SerialName("suspect")
+	Suspect,
+}
+
+@Serializable
+enum class PasskeyStatusReason {
+	@SerialName("manual")
+	Manual,
+	@SerialName("unknown-credential")
+	UnknownCredential,
+	@SerialName("signing-error")
+	SigningError,
+	@SerialName("other")
+	Other,
+}
+
+@Serializable
+data class PasswordHistoryEntry(
+	val changedAt: String,
+	val password: String,
+) {
+	override fun toString() = "PasswordHistoryEntry"
+}
+
+@Serializable
+data class PhoneNumber(
+	val id: String,
+	val label: String,
+	val number: String,
+) {
+	override fun toString() = "PhoneNumber"
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("category")
+@Serializable
+sealed interface PublicItemDraft {
+	@Serializable
+	@SerialName("login")
+	data class Login(
+		val data: PublicLoginItemData,
+	) : PublicItemDraft {
+		override fun toString() = "Login"
+	}
+
+	@Serializable
+	@SerialName("secure-note")
+	data class SecureNote(
+		val data: SecureNoteItemData,
+	) : PublicItemDraft {
+		override fun toString() = "SecureNote"
+	}
+
+	@Serializable
+	@SerialName("credit-card")
+	data class CreditCard(
+		val data: CreditCardItemData,
+	) : PublicItemDraft {
+		override fun toString() = "CreditCard"
+	}
+
+	@Serializable
+	@SerialName("identity")
+	data class Identity(
+		val data: IdentityItemData,
+	) : PublicItemDraft {
+		override fun toString() = "Identity"
+	}
+
+	@Serializable
+	@SerialName("authenticator")
+	data class Authenticator(
+		val data: AuthenticatorItemData,
+	) : PublicItemDraft {
+		override fun toString() = "Authenticator"
+	}
+}
+
+@Serializable
+data class PublicLoginItemData(
+	val customFields: List<CustomField> = emptyList(),
+	val note: String? = null,
+	val notes: String? = null,
+	val passkeys: List<PublicPasskey> = emptyList(),
+	val password: String? = null,
+	val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
+	val tags: List<String> = emptyList(),
+	val title: String,
+	val totpAccountName: String? = null,
+	val totpAlgorithm: TotpAlgorithm? = null,
+	val totpDigits: Int? = null,
+	val totpIssuer: String? = null,
+	val totpPeriod: Long? = null,
+	val totpSecret: String? = null,
+	val url: String? = null,
+	val urls: List<String> = emptyList(),
+	val username: String? = null,
+) {
+	override fun toString() = "PublicLoginItemData"
+}
+
+@Serializable
+data class PublicPasskey(
+	val algorithm: Int,
+	val createdAt: String,
+	val credentialId: String,
+	val lastUsedAt: String? = null,
+	val publicKey: String,
+	val publicKeyFingerprint: String,
+	val rpId: String,
+	val rpName: String,
+	val signCount: Long,
+	val status: PasskeyStatus? = null,
+	val statusReason: PasskeyStatusReason? = null,
+	val statusUpdatedAt: String? = null,
+	val transports: List<String>,
+	val userDisplayName: String,
+	val userHandle: String,
+	val userName: String,
+) {
+	override fun toString() = "PublicPasskey"
 }
 
 @Serializable
@@ -242,6 +933,8 @@ enum class RuntimeErrorCode {
 	VaultMembersChanged,
 	@SerialName("VAULT_KEY_UNCONFIRMED")
 	VaultKeyUnconfirmed,
+	@SerialName("TRAVEL_MODE_ON")
+	TravelModeOn,
 }
 
 @Serializable
@@ -266,6 +959,30 @@ sealed interface RuntimeOutcome {
 @Serializable
 sealed interface RuntimeProjection {
 	@Serializable
+	@SerialName("itemList")
+	data class ItemList(
+		val value: ItemListProjection,
+	) : RuntimeProjection {
+		override fun toString() = "ItemList"
+	}
+
+	@Serializable
+	@SerialName("itemPlaces")
+	data class ItemPlaces(
+		val value: ItemPlacesProjection,
+	) : RuntimeProjection {
+		override fun toString() = "ItemPlaces"
+	}
+
+	@Serializable
+	@SerialName("openItem")
+	data class OpenItem(
+		val value: OpenItemProjection,
+	) : RuntimeProjection {
+		override fun toString() = "OpenItem"
+	}
+
+	@Serializable
 	@SerialName("runtimeStatus")
 	data class RuntimeStatus(
 		val value: RuntimeStatusProjection,
@@ -277,12 +994,39 @@ sealed interface RuntimeProjection {
 @Serializable
 sealed interface RuntimeRequest {
 	@Serializable
+	@SerialName("readEmergencyKit")
+	data class ReadEmergencyKit(
+		val text: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadEmergencyKit"
+	}
+
+	@Serializable
 	@SerialName("inspectLocalData")
 	data object InspectLocalData : RuntimeRequest
 
 	@Serializable
 	@SerialName("resetLocalData")
 	data object ResetLocalData : RuntimeRequest
+
+	@Serializable
+	@SerialName("findServer")
+	data class FindServer(
+		val address: String,
+		val insecureTransportConfirmed: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "FindServer"
+	}
+
+	@Serializable
+	@SerialName("readSecretKeyHint")
+	data class ReadSecretKeyHint(
+		val email: String,
+		val insecureTransportConfirmed: Boolean,
+		val serverUrl: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadSecretKeyHint"
+	}
 
 	@Serializable
 	@SerialName("signIn")
@@ -297,6 +1041,23 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("biometricAvailability")
+	data class BiometricAvailability(
+		val accountIds: List<String>,
+	) : RuntimeRequest {
+		override fun toString() = "BiometricAvailability"
+	}
+
+	@Serializable
+	@SerialName("setBiometricEnabled")
+	data class SetBiometricEnabled(
+		val accountId: String,
+		val enabled: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "SetBiometricEnabled"
+	}
+
+	@Serializable
 	@SerialName("biometricUnlock")
 	data class BiometricUnlock(
 		val accountId: String,
@@ -304,6 +1065,48 @@ sealed interface RuntimeRequest {
 	) : RuntimeRequest {
 		override fun toString() = "BiometricUnlock"
 	}
+
+	@Serializable
+	@SerialName("setMasterPasswordReentryPeriod")
+	data class SetMasterPasswordReentryPeriod(
+		val periodMs: String,
+	) : RuntimeRequest {
+		override fun toString() = "SetMasterPasswordReentryPeriod"
+	}
+
+	@Serializable
+	@SerialName("localSecuritySettings")
+	data class LocalSecuritySettings(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "LocalSecuritySettings"
+	}
+
+	@Serializable
+	@SerialName("setInactivityTimeout")
+	data class SetInactivityTimeout(
+		val accountId: String,
+		val timeoutMs: String,
+	) : RuntimeRequest {
+		override fun toString() = "SetInactivityTimeout"
+	}
+
+	@Serializable
+	@SerialName("recordActivity")
+	data class RecordActivity(
+		val accountId: String,
+		val kind: ActivityKind,
+	) : RuntimeRequest {
+		override fun toString() = "RecordActivity"
+	}
+
+	@Serializable
+	@SerialName("recheckDevice")
+	data object RecheckDevice : RuntimeRequest
+
+	@Serializable
+	@SerialName("networkReturned")
+	data object NetworkReturned : RuntimeRequest
 
 	@Serializable
 	@SerialName("quickUnlock")
@@ -337,16 +1140,160 @@ sealed interface RuntimeRequest {
 	) : RuntimeRequest {
 		override fun toString() = "RemoveAccount"
 	}
+
+	@Serializable
+	@SerialName("setItemFavorite")
+	data class SetItemFavorite(
+		val accountId: String,
+		val favorite: Boolean,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "SetItemFavorite"
+	}
+
+	@Serializable
+	@SerialName("searchItems")
+	data class SearchItems(
+		val accountId: String,
+		val query: String,
+		val vaultId: String?,
+	) : RuntimeRequest {
+		override fun toString() = "SearchItems"
+	}
+
+	@Serializable
+	@SerialName("readItemValue")
+	data class ReadItemValue(
+		val accountId: String,
+		val itemId: String,
+		val step: ItemStep,
+	) : RuntimeRequest {
+		override fun toString() = "ReadItemValue"
+	}
+
+	@Serializable
+	@SerialName("noteItemUsed")
+	data class NoteItemUsed(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "NoteItemUsed"
+	}
+
+	@Serializable
+	@SerialName("noteVaultOpened")
+	data class NoteVaultOpened(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "NoteVaultOpened"
+	}
+
+	@Serializable
+	@SerialName("restoreItem")
+	data class RestoreItem(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "RestoreItem"
+	}
+
+	@Serializable
+	@SerialName("permanentlyDeleteItem")
+	data class PermanentlyDeleteItem(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "PermanentlyDeleteItem"
+	}
+
+	@Serializable
+	@SerialName("itemTotp")
+	data class ItemTotp(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ItemTotp"
+	}
 }
 
 @Serializable
 sealed interface RuntimeResponse {
+	@Serializable
+	@SerialName("itemTotp")
+	data class ItemTotp(
+		val code: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemTotp"
+	}
+
+	@Serializable
+	@SerialName("emergencyKitRead")
+	data class EmergencyKitRead(
+		val kit: EmergencyKit?,
+	) : RuntimeResponse {
+		override fun toString() = "EmergencyKitRead"
+	}
+
+	@Serializable
+	@SerialName("activityRecorded")
+	data object ActivityRecorded : RuntimeResponse
+
+	@Serializable
+	@SerialName("networkReturnNoted")
+	data object NetworkReturnNoted : RuntimeResponse
+
+	@Serializable
+	@SerialName("deviceRechecked")
+	data class DeviceRechecked(
+		val restartRequired: Boolean,
+	) : RuntimeResponse {
+		override fun toString() = "DeviceRechecked"
+	}
+
+	@Serializable
+	@SerialName("localSecuritySettings")
+	data class LocalSecuritySettings(
+		val accountId: String,
+		val inactivityTimeoutMs: String,
+		val masterPasswordReentryPeriodMs: String,
+	) : RuntimeResponse {
+		override fun toString() = "LocalSecuritySettings"
+	}
+
+	@Serializable
+	@SerialName("biometricAvailability")
+	data class BiometricAvailability(
+		val accounts: List<BiometricAccountAvailability>,
+		val hardware: BiometricHardware,
+		val masterPasswordReentryPeriodMs: String,
+	) : RuntimeResponse {
+		override fun toString() = "BiometricAvailability"
+	}
+
+	@Serializable
+	@SerialName("biometricEnabled")
+	data class BiometricEnabled(
+		val accountId: String,
+		val enabled: Boolean,
+	) : RuntimeResponse {
+		override fun toString() = "BiometricEnabled"
+	}
+
 	@Serializable
 	@SerialName("biometricUnlock")
 	data class BiometricUnlock(
 		val accounts: List<BiometricAccountUnlock>,
 	) : RuntimeResponse {
 		override fun toString() = "BiometricUnlock"
+	}
+
+	@Serializable
+	@SerialName("masterPasswordReentryPeriod")
+	data class MasterPasswordReentryPeriod(
+		val periodMs: String,
+	) : RuntimeResponse {
+		override fun toString() = "MasterPasswordReentryPeriod"
 	}
 
 	@Serializable
@@ -360,6 +1307,22 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("localDataReset")
 	data object LocalDataReset : RuntimeResponse
+
+	@Serializable
+	@SerialName("serverSearched")
+	data class ServerSearched(
+		val answer: ServerSearch,
+	) : RuntimeResponse {
+		override fun toString() = "ServerSearched"
+	}
+
+	@Serializable
+	@SerialName("secretKeyHintRead")
+	data class SecretKeyHintRead(
+		val hint: String?,
+	) : RuntimeResponse {
+		override fun toString() = "SecretKeyHintRead"
+	}
 
 	@Serializable
 	@SerialName("signedIn")
@@ -377,6 +1340,36 @@ sealed interface RuntimeResponse {
 		val accountId: String,
 	) : RuntimeResponse {
 		override fun toString() = "AccessChanged"
+	}
+
+	@Serializable
+	@SerialName("accepted")
+	data class Accepted(
+		val itemId: String,
+		val operationId: String,
+		val replicaRevision: String,
+	) : RuntimeResponse {
+		override fun toString() = "Accepted"
+	}
+
+	@Serializable
+	@SerialName("noted")
+	data object Noted : RuntimeResponse
+
+	@Serializable
+	@SerialName("itemsFound")
+	data class ItemsFound(
+		val found: ItemSearchResult,
+	) : RuntimeResponse {
+		override fun toString() = "ItemsFound"
+	}
+
+	@Serializable
+	@SerialName("itemValueRead")
+	data class ItemValueRead(
+		val value: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemValueRead"
 	}
 
 	@Serializable
@@ -398,6 +1391,48 @@ data class RuntimeStatusProjection(
 	val revision: String,
 ) {
 	override fun toString() = "RuntimeStatusProjection"
+}
+
+@Serializable
+data class SecureNoteItemData(
+	val customFields: List<CustomField> = emptyList(),
+	val note: String,
+	val notes: String? = null,
+	val tags: List<String> = emptyList(),
+	val title: String,
+) {
+	override fun toString() = "SecureNoteItemData"
+}
+
+@Serializable
+sealed interface ServerSearch {
+	@Serializable
+	@SerialName("found")
+	data class Found(
+		val serverUrl: String,
+	) : ServerSearch {
+		override fun toString() = "Found"
+	}
+
+	@Serializable
+	@SerialName("notEncrypted")
+	data object NotEncrypted : ServerSearch
+
+	@Serializable
+	@SerialName("noBittery")
+	data object NoBittery : ServerSearch
+
+	@Serializable
+	@SerialName("silent")
+	data object Silent : ServerSearch
+}
+
+@Serializable
+data class TagLook(
+	val color: Long,
+	val name: String,
+) {
+	override fun toString() = "TagLook"
 }
 
 @Serializable
@@ -450,4 +1485,100 @@ enum class TeardownStatus {
 	Complete,
 	@SerialName("incomplete")
 	Incomplete,
+}
+
+@Serializable
+enum class TotpAlgorithm {
+	@SerialName("SHA1")
+	Sha1,
+	@SerialName("SHA256")
+	Sha256,
+	@SerialName("SHA512")
+	Sha512,
+}
+
+@Serializable
+data class UnsavedMark(
+	val itemCount: Long,
+	val operationId: String,
+	val rejectionCode: String,
+) {
+	override fun toString() = "UnsavedMark"
+}
+
+@Serializable
+enum class VaultColor {
+	@SerialName("teal")
+	Teal,
+	@SerialName("blue")
+	Blue,
+	@SerialName("green")
+	Green,
+	@SerialName("ochre")
+	Ochre,
+	@SerialName("orange")
+	Orange,
+	@SerialName("red")
+	Red,
+	@SerialName("pink")
+	Pink,
+	@SerialName("gray")
+	Gray,
+}
+
+@Serializable
+data class VaultHit(
+	val isNamed: Boolean,
+	val itemCount: Long,
+	val vaultId: String,
+) {
+	override fun toString() = "VaultHit"
+}
+
+@Serializable
+data class VaultMemberProjection(
+	val email: String,
+	val isYou: Boolean,
+	val name: String,
+	val role: VaultProjectionRole,
+	val userId: String,
+) {
+	override fun toString() = "VaultMemberProjection"
+}
+
+@Serializable
+data class VaultProjection(
+	val color: VaultColor,
+	val icon: String? = null,
+	val imageUrl: String? = null,
+	val keyRotationDue: Boolean,
+	val members: List<VaultMemberProjection>,
+	val name: String,
+	val role: VaultProjectionRole,
+	val shortForm: String? = null,
+	val unconfirmedKeyId: String? = null,
+	val vaultId: String,
+	val vaultType: VaultProjectionType,
+) {
+	override fun toString() = "VaultProjection"
+}
+
+@Serializable
+enum class VaultProjectionRole {
+	@SerialName("owner")
+	Owner,
+	@SerialName("admin")
+	Admin,
+	@SerialName("member")
+	Member,
+	@SerialName("read-only")
+	ReadOnly,
+}
+
+@Serializable
+enum class VaultProjectionType {
+	@SerialName("personal")
+	Personal,
+	@SerialName("team")
+	Team,
 }

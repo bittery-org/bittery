@@ -77,10 +77,8 @@ test("a change that another device was faster with is a question, and one of the
 		await meet("Bank", "Mine", "Theirs");
 		await openItem(page, "Theirs");
 		const question = page.getByTestId("version-question");
-		await expect(question).toContainText(uiText("version_question_device"));
-		await question
-			.getByRole("button", { name: uiText("version_keep_own") })
-			.click();
+		await expect(question).toContainText(uiText("version_several_device"));
+		await question.getByTestId("version-take-own").click();
 		await expect(toastWithText(page, uiText("version_chosen"))).toBeVisible();
 		await expect(question).toHaveCount(0);
 		await expect(notice).toBeEmpty();

@@ -18,6 +18,7 @@ import { useOpenCard } from "../frame/open-card";
 import { useItems } from "../items/items-provider";
 import { AsideTitle } from "../pages/aside-page";
 import { ServerProblem } from "../pages/server-problem";
+import { FormerMemberNotices } from "./former-member-notice";
 import { LeaveQuestion, RemoveQuestion } from "./leaving-the-team";
 import { NewcomerNotice } from "./newcomers";
 import { OpenInvitations } from "./open-invitations";
@@ -93,6 +94,7 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 				.map((person) => (
 					<NewcomerNotice key={person.userId} person={person} />
 				))}
+			<FormerMemberNotices />
 			<Paper aria-label={m.nav_item_team()}>
 				{people.map((person) => (
 					<PersonRow

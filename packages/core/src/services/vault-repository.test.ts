@@ -48,16 +48,9 @@ async function unlock(
 	}
 }
 
-function makeTravelModeClient(hiddenVaultIds: string[] = []) {
+function makeTravelModeClient() {
 	return {
-		get: mock(async () => ({
-			data: {
-				enabled: hiddenVaultIds.length > 0,
-				hiddenVaultIds,
-				enabledAt: null,
-				updatedAt: new Date(0).toISOString(),
-			},
-		})),
+		get: mock(async () => ({ data: { enabled: false, stayingVaultIds: [] } })),
 	};
 }
 

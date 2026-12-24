@@ -426,6 +426,13 @@ test("Travel mode leaves only what stays, and ends with the master password", as
 	await expect(link).toHaveCount(0);
 
 	await openSettings(page);
+	// New credentials need every Vault, so the card says it before somebody fills anything in.
+	const blocked = await openSetting(page, "password");
+	await expect(blocked).toContainText(uiText("travel_first"));
+	await expect(blocked.locator("input")).toHaveCount(0);
+	const email = await openSetting(page, "person");
+	await expect(email.locator("#setting-email")).toBeDisabled();
+	await expect(email).toContainText(uiText("travel_first_email"));
 	const end = await openSetting(page, "travel");
 	const password = end.locator("#travel-password");
 	await password.fill("not the master password");
@@ -658,6 +665,11 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	await expect(page.getByTestId("new-kit")).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
+	const kitChecked = page.waitForResponse(
+		(response) =>
+			response.url().endsWith("/users/me/kit-check") && response.ok(),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
 	expect((await saveEmergencyKit(page)).secretKey).toBe(nextSecretKey);
 	await expect(toastWithText(page, uiText("secret_key_done"))).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
@@ -668,6 +680,8 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	expect(nextSecretKey).not.toBe(previousSecretKey);
 	user = { ...user, secretKey: nextSecretKey };
 
+	// The Server hears of the check on its own, after the page has said that it is done.
+	await kitChecked;
 	await reloadRoute(page, "/settings", user.password, settingsPage(page));
 	await expect(page.getByTestId("setting-kit")).toContainText(
 		uiText("kit_checked_today"),

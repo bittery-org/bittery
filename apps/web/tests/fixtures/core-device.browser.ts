@@ -1,5 +1,6 @@
 import { decodeOutcome } from "@bittery/client-runtime/client";
 import type {
+	RuntimeProjection,
 	RuntimeRequest,
 	RuntimeResponse,
 } from "@bittery/client-runtime/protocol";
@@ -44,4 +45,20 @@ export async function signIn(user: TestUser): Promise<string> {
 	if (answer.type !== "signedIn")
 		throw new Error("The other Device could not sign in");
 	return answer.accountId;
+}
+
+export function vaultIds(accountId: string): Promise<string[]> {
+	const observationId = crypto.randomUUID();
+	return new Promise<string[]>((resolve, reject) => {
+		const seen = (json: string) => {
+			const projection = JSON.parse(json) as RuntimeProjection;
+			if (projection.type !== "items" || !projection.value.vaults.length)
+				return;
+			resolve(projection.value.vaults.map(({ vaultId }) => vaultId));
+		};
+		const items = JSON.stringify({ type: "items", accountId });
+		runtime
+			.observe(observationId, items, seen, { onError: reject })
+			.catch(reject);
+	}).finally(() => runtime.unobserve(observationId));
 }

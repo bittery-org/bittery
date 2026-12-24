@@ -1,4 +1,5 @@
 //! What a host sees of the Accounts. Everything here runs under the mutex of `session.rs`.
+use super::item_list::{item_list, item_places, open_item, Visit, Wanted};
 use super::session::Access;
 use super::shown_items::{ShownItems, ShownVaults};
 use super::*;
@@ -21,6 +22,9 @@ type SeenItems = (u64, Arc<LastUsed>, Arc<Vec<FormerMember>>, Arc<LeakCheck>);
 pub(super) struct SeenParts {
     vaults: Vec<VaultsOf>,
     items: Option<SeenItems>,
+    /// Of a list: which Items it was made of, and where its rows were as somebody came to it.
+    list: Option<u64>,
+    visit: Visit,
 }
 
 impl SeenParts {
@@ -60,13 +64,10 @@ impl Runtime {
     ) -> Result<RuntimeProjection, RuntimeError> {
         Ok(match request {
             ObservationRequest::TravelMode { account_id } => {
-                let state = self.require_snapshot(account_id)?;
-                let policy = state.travel_policy.as_ref();
                 RuntimeProjection::TravelMode(crate::TravelModeProjection {
                     account_id: account_id.clone(),
                     revision: access.revision,
-                    enforcement: travel_commands::travel_enforcement(&state),
-                    last_verified_policy: policy.map(travel_commands::policy_projection),
+                    is_on: self.require_snapshot(account_id)?.is_travelling(),
                 })
             }
             ObservationRequest::WritableVaultCatalog => {
@@ -86,6 +87,44 @@ impl Runtime {
                 })
             }
             ObservationRequest::Items { account_id } => self.items(access, account_id, seen)?,
+            ObservationRequest::ItemList {
+                account_id,
+                place,
+                sorting,
+                utc_offset_minutes,
+            } => {
+                let state = self.require_snapshot(account_id)?;
+                let session = access.session(account_id).ok_or_else(locked)?;
+                let shown = session.shown();
+                let vaults = vaults_that_are_here(&shown, &state);
+                seen.take_over(vec![(account_id.clone(), vaults.clone())]);
+                seen.list = Some(shown.items_number);
+                let wanted = Wanted {
+                    place,
+                    sorting: *sorting,
+                    utc_offset_minutes: *utc_offset_minutes,
+                    now_ms: self.now(),
+                };
+                let visit = &mut seen.visit;
+                let list = item_list(account_id, &shown, &vaults.list, &wanted, visit);
+                RuntimeProjection::ItemList(list)
+            }
+            ObservationRequest::ItemPlaces { account_id } => {
+                let state = self.require_snapshot(account_id)?;
+                let session = access.session(account_id).ok_or_else(locked)?;
+                let shown = session.shown();
+                let vaults = vaults_that_are_here(&shown, &state);
+                RuntimeProjection::ItemPlaces(item_places(account_id, &shown, &vaults, &state))
+            }
+            ObservationRequest::OpenItem {
+                account_id,
+                item_id,
+            } => {
+                let state = self.require_snapshot(account_id)?;
+                let session = access.session(account_id).ok_or_else(locked)?;
+                let item = open_item(account_id, &session.shown(), &state, item_id);
+                RuntimeProjection::OpenItem(Box::new(item))
+            }
             ObservationRequest::RuntimeStatus { account_id } => {
                 let accounts = self.statuses(access, account_id.as_ref());
                 if account_id.is_some() && accounts.is_empty() {
@@ -109,12 +148,7 @@ impl Runtime {
         seen: &mut SeenParts,
     ) -> Result<RuntimeProjection, RuntimeError> {
         let state = self.require_snapshot(account_id)?;
-        let session = access.session(account_id).ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "the selected Account is signed out or locked",
-            )
-        })?;
+        let session = access.session(account_id).ok_or_else(locked)?;
         let shown = session.shown();
         let shown_state = shown.state.as_ref().unwrap_or(&state);
         let (account_id, replica_revision) = (account_id.clone(), shown_state.revision);
@@ -187,6 +221,25 @@ impl Runtime {
         }))
     }
 
+    /// Whether this observer got the same list already. A use changes no row, and rows keep their place.
+    pub(super) fn has_same_list(
+        &self,
+        access: &Access,
+        request: &ObservationRequest,
+        seen: &SeenParts,
+    ) -> bool {
+        let ObservationRequest::ItemList { account_id, .. } = request else {
+            return false;
+        };
+        let state = self.replica.snapshot(account_id);
+        let (Some(state), Some(session)) = (state, access.session(account_id)) else {
+            return false;
+        };
+        let shown = session.shown();
+        let vaults = vaults_that_are_here(&shown, &state);
+        seen.list == Some(shown.items_number) && seen.has(&[(account_id.clone(), vaults)])
+    }
+
     /// The Vaults of every Account that is open.
     pub(super) fn open_vaults(&self, access: &Access) -> Vec<VaultsOf> {
         let open = |state: Arc<AccountState>| {
@@ -214,10 +267,20 @@ impl Runtime {
                 waiting_reason: account.and_then(|account| account.waiting_reason),
                 lost_changes: state.lost_changes,
                 unsaved_changes: u32::try_from(state.unsaved().count()).unwrap_or(u32::MAX),
+                unsent_changes: u32::try_from(state.waiting().filter(|work| !work.applied).count())
+                    .unwrap_or(u32::MAX),
+                offline: account.and_then(|account| account.contact.offline(&state)),
             }
         };
         states.map(status).collect()
     }
+}
+
+fn locked() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthenticationRequired,
+        "the selected Account is signed out or locked",
+    )
 }
 
 /// What is shown may be one change behind, and nothing of a Vault that is gone meanwhile may be.

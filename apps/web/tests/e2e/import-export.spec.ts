@@ -3,7 +3,13 @@ import type { VaultExportPayload } from "@bittery/app";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import JSZip from "jszip";
 import { nanoid } from "nanoid";
-import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
+import {
+	expect,
+	generateTestUser,
+	signUp,
+	type TestUser,
+	test,
+} from "../fixtures/auth";
 import {
 	buildOnePasswordArchive,
 	createFixtureScratchDir,
@@ -65,6 +71,7 @@ const seed = {
 
 let context: BrowserContext;
 let page: Page;
+let user: TestUser;
 let scratchDir: string;
 
 test.beforeAll(async ({ browser }) => {
@@ -72,7 +79,7 @@ test.beforeAll(async ({ browser }) => {
 	scratchDir = createFixtureScratchDir();
 	context = await browser.newContext();
 	page = await context.newPage();
-	await signUp(page, generateTestUser());
+	user = await signUp(page, generateTestUser());
 
 	await createVault(page, seed.vaultName);
 	await createItem(page, "login", async (sheet) => {
@@ -188,6 +195,11 @@ async function confirmImport(
 async function downloadExport(name: string): Promise<string> {
 	const card = await openData("export");
 	const downloading = page.waitForEvent("download");
+	// Nothing leaves Core before the master password is right.
+	await card.locator("#export-password").fill("not the password");
+	await card.getByTestId("export-confirm-button").click();
+	await expect(card).toContainText(uiText("error_master_password_wrong"));
+	await card.locator("#export-password").fill(user.password);
 	await card.getByTestId("export-confirm-button").click();
 	const download = await downloading;
 	expect(download.suggestedFilename()).toBe("bittery-export.bttrx");

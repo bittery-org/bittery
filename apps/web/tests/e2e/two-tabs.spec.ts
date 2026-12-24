@@ -13,6 +13,7 @@ import { createSyncTransportProxy } from "../fixtures/sync-transport-proxy";
 import {
 	createItem,
 	createVault,
+	expectAllSent,
 	gotoRoute,
 	itemRow,
 	openSetting,
@@ -112,6 +113,30 @@ const deviceList = async (tab: Page) =>
 		{ accountId: await accountId(tab) },
 	);
 
+async function currentSession(tab: Page): Promise<string> {
+	const devices = await deviceList(tab);
+	const current = devices.find((device) => device.isCurrentSession);
+	if (!current) throw new Error("The Server does not know this Session.");
+	return current.id;
+}
+
+/** Everything of an Account in the database of this browser but the Account itself. */
+const storedRows = (tab: Page) =>
+	tab.evaluate(async () => {
+		const settled = <T>(request: IDBRequest<T>) =>
+			new Promise<T>((resolve, reject) => {
+				request.onsuccess = () => resolve(request.result);
+				request.onerror = () => reject(request.error);
+			});
+		const database = await settled(indexedDB.open("bittery_replica"));
+		try {
+			const rows = database.transaction("rows").objectStore("rows");
+			return await settled(rows.count());
+		} finally {
+			database.close();
+		}
+	});
+
 /** One tab at a time talks to the Server. A turn that nobody ends would slow down every tab. */
 const nobodyHasTheTurn = (tab: Page) =>
 	expect
@@ -209,7 +234,7 @@ test("a duplicated tab gets a Session of its own", async ({ context }) => {
 	await expect(notice(copy)).toBeHidden();
 });
 
-test("a revoked Session keeps the page, and its changes are sent after the password", async ({
+test("a Session that is over keeps the page, and its changes are sent after the password", async ({
 	context,
 	browser,
 }) => {
@@ -218,11 +243,8 @@ test("a revoked Session keeps the page, and its changes are sent after the passw
 	const otherContext = await browser.newContext();
 	try {
 		const other = await signedInTab(otherContext);
-		const current = await deviceList(page);
-		await runtime(other, "revokeDeviceSession", {
-			accountId: await accountId(other),
-			sessionId: current.find((device) => device.isCurrentSession)?.id,
-		});
+		const session = await currentSession(page);
+		runE2eSql(`DELETE FROM session WHERE id = '${sqlString(session)}'`);
 
 		await expect(notice(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await createLogin(page, "Written without a Session");
@@ -252,6 +274,43 @@ test("a revoked Session keeps the page, and its changes are sent after the passw
 		await expect(itemRow(other, "Written without a Session")).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
+	} finally {
+		await otherContext.close();
+	}
+});
+
+test("a device that was signed out while it was locked and offline keeps nothing", async ({
+	context,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const lost = await signedInTab(context);
+	await createLogin(lost, "On the lost device");
+	await expectAllSent(lost);
+	const session = await currentSession(lost);
+	await lockInMenu(lost);
+	await onLockScreen(lost);
+	await context.setOffline(true);
+	const otherContext = await browser.newContext();
+	try {
+		const other = await signedInTab(otherContext);
+		await expect(itemRow(other, "On the lost device")).toBeVisible();
+		await runtime(other, "revokeDeviceSession", {
+			accountId: await accountId(other),
+			sessionId: session,
+		});
+		expect(await storedRows(lost)).toBeGreaterThan(0);
+
+		await context.setOffline(false);
+		await expect
+			.poll(() => storedRows(lost), { timeout: VAULT_READY_TIMEOUT_MS })
+			.toBe(0);
+		// The master password alone opens nothing here any more.
+		await expect(lost.getByTestId("signin-form")).toBeVisible();
+		await expect(
+			lost.getByRole("heading", { name: uiText("signed_out_title") }),
+		).toBeVisible();
+		await expect(itemRow(other, "On the lost device")).toBeVisible();
 	} finally {
 		await otherContext.close();
 	}

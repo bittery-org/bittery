@@ -17,6 +17,9 @@ const PROTECTS = [
 ] as const;
 
 export type Protected = (typeof PROTECTS)[number][0];
+export const PROTECTION_ORDER: readonly Protected[] = PROTECTS.map(
+	([name]) => name,
+);
 
 const rankOf = ({ title, tags }: Pick<Item, "title" | "tags">) => {
 	const words = plain([title, ...tags].join(" "));

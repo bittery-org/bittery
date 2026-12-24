@@ -13,15 +13,22 @@ mod current_user;
 mod device_sessions;
 mod give_access;
 mod invitations;
+mod item_list;
 mod logins;
 mod my_invitations;
 mod passkeys;
+mod server_search;
 mod team_admin;
 mod team_page;
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
+pub use item_list::{
+    CardScheme, HitReason, ItemDetail, ItemHeading, ItemHit, ItemListProjection, ItemPlace,
+    ItemPlacesProjection, ItemSearchResult, ItemSection, ItemSorting, ItemStep, ListedItem,
+    OpenItemProjection, OpenedItem, TagLook, VaultHit,
+};
 pub use logins::{
     FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin, TypedLogin, WhatToSave,
 };
@@ -29,6 +36,7 @@ pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
 };
+pub use server_search::ServerSearch;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -325,16 +333,8 @@ pub enum RuntimeRequest {
     EnableTravelMode {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        hidden_vault_ids: Vec<String>,
-    },
-    SetTravelModeHiddenVaults {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        hidden_vault_ids: Vec<String>,
-    },
-    RefreshTravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
+        /// Everything else goes from every Device, also what somebody shares later.
+        staying_vault_ids: Vec<String>,
     },
     /// The Accounts of this Device and what each would lose in a reset.
     InspectLocalData,
@@ -365,6 +365,18 @@ pub enum RuntimeRequest {
         operation_id: String,
         keep: VersionToKeep,
         guard: ItemEditGuard,
+    },
+    /// Looks whether a Bittery answers at what somebody typed as its address.
+    FindServer {
+        address: String,
+        /// The person allows plain HTTP to another computer.
+        insecure_transport_confirmed: bool,
+    },
+    /// How the Secret Key for this address begins, for somebody who has two Emergency Kits.
+    ReadSecretKeyHint {
+        server_url: String,
+        email: String,
+        insecure_transport_confirmed: bool,
     },
     SignIn {
         server_url: String,
@@ -685,6 +697,21 @@ pub enum RuntimeRequest {
         item_id: String,
         favorite: bool,
     },
+    /// Looks for Items, Vaults and tags. Nothing secret is searched or answered.
+    SearchItems {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        query: String,
+        /// The Vault that somebody looks at. What is in it comes first.
+        vault_id: Option<String>,
+    },
+    /// One value of an Item to copy it, for a host whose list has none. A code has a request of its own.
+    ReadItemValue {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        step: ItemStep,
+    },
     /// Somebody copied a secret of this Item, filled it in, signed in with it or opened its website.
     /// Looking at it does not count. Only this Device remembers it.
     NoteItemUsed {
@@ -782,10 +809,12 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         attachment_id: String,
     },
-    /// Everything in these Vaults in the clear.
+    /// Everything in these Vaults in the clear, for somebody who enters the master password again.
     ExportVaults {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        master_password: crate::SecretString,
         vault_ids: Vec<String>,
     },
     /// The code of this moment. A list says only that an Item has one, so nobody but Core needs the key.
@@ -880,11 +909,12 @@ impl fmt::Debug for RuntimeRequest {
             Self::ExportVaults {
                 account_id,
                 vault_ids,
+                ..
             } => formatter
                 .debug_struct("ExportVaults")
                 .field("account_id", account_id)
                 .field("vault_ids", vault_ids)
-                .finish(),
+                .finish_non_exhaustive(),
             Self::ItemTotp {
                 account_id,
                 item_id,
@@ -979,30 +1009,14 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("TeamAdmin")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
-            Self::SetTravelModeHiddenVaults {
-                account_id,
-                hidden_vault_ids,
-            } => formatter
-                .debug_struct("SetTravelModeHiddenVaults")
-                .field("account_id", account_id)
-                .field("hidden_vault_count", &hidden_vault_ids.len())
-                .finish(),
-            Self::EnableTravelMode {
-                account_id,
-                hidden_vault_ids,
-            } => formatter
+            Self::EnableTravelMode { account_id, .. } => formatter
                 .debug_struct("EnableTravelMode")
                 .field("account_id", account_id)
-                .field("hidden_vault_count", &hidden_vault_ids.len())
-                .finish(),
+                .finish_non_exhaustive(),
             Self::DisableTravelMode { account_id, .. } => formatter
                 .debug_struct("DisableTravelMode")
                 .field("account_id", account_id)
                 .field("master_password", &"[redacted]")
-                .finish(),
-            Self::RefreshTravelMode { account_id } => formatter
-                .debug_struct("RefreshTravelMode")
-                .field("account_id", account_id)
                 .finish(),
             Self::InspectLocalData => formatter.write_str("InspectLocalData"),
             Self::ResetLocalData => formatter.write_str("ResetLocalData"),
@@ -1039,6 +1053,8 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("operation_id", operation_id)
                 .finish(),
+            Self::FindServer { .. } => formatter.write_str("FindServer([redacted])"),
+            Self::ReadSecretKeyHint { .. } => formatter.write_str("ReadSecretKeyHint([redacted])"),
             Self::SignIn {
                 server_url, email, ..
             } => formatter
@@ -1215,6 +1231,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NotePasswordHandled { .. } => {
                 formatter.write_str("NotePasswordHandled([redacted])")
             }
+            Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
+            Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::TrashItem {
                 account_id,
                 item_id,
@@ -1387,8 +1405,6 @@ impl RuntimeRequest {
             | Self::ConvertVaultType { account_id, .. } => Some(account_id),
             Self::DisableTravelMode { account_id, .. }
             | Self::EnableTravelMode { account_id, .. }
-            | Self::SetTravelModeHiddenVaults { account_id, .. }
-            | Self::RefreshTravelMode { account_id }
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
@@ -1400,6 +1416,8 @@ impl RuntimeRequest {
             | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
+            | Self::FindServer { .. }
+            | Self::ReadSecretKeyHint { .. }
             | Self::PrepareSignup
             | Self::MakePassword { .. }
             | Self::WriteEmergencyKit { .. }
@@ -1447,6 +1465,8 @@ impl RuntimeRequest {
             | Self::NoteVaultOpened { account_id, .. }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
+            | Self::SearchItems { account_id, .. }
+            | Self::ReadItemValue { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2659,6 +2679,13 @@ pub enum RuntimeResponse {
         account_id: AccountId,
         operation_id: String,
     },
+    ServerSearched {
+        answer: ServerSearch,
+    },
+    SecretKeyHintRead {
+        /// Absent when the Server says none.
+        hint: Option<String>,
+    },
     SignedIn {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2794,6 +2821,13 @@ pub enum RuntimeResponse {
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,
+    },
+    ItemsFound {
+        found: ItemSearchResult,
+    },
+    ItemValueRead {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        value: crate::SecretString,
     },
     LoginsFound {
         logins: LoginsForPage,
@@ -2961,6 +2995,29 @@ pub enum ObservationRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The same Items as a list in its order, without anything secret. It is for a host that opens
+    /// one of them at a time.
+    ItemList {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        place: ItemPlace,
+        /// Absent as long as nobody has chosen one.
+        sorting: Option<ItemSorting>,
+        /// Days begin at midnight where the person is.
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
+        utc_offset_minutes: i32,
+    },
+    /// The Vaults and tags that lead to a list.
+    ItemPlaces {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// One Item with everything in it.
+    OpenItem {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+    },
     Operations {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2976,6 +3033,9 @@ impl ObservationRequest {
         match self {
             Self::TravelMode { account_id }
             | Self::Items { account_id }
+            | Self::ItemList { account_id, .. }
+            | Self::ItemPlaces { account_id }
+            | Self::OpenItem { account_id, .. }
             | Self::Operations { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
             Self::WritableVaultCatalog => None,
@@ -2995,51 +3055,19 @@ pub struct TravelModeProjection {
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub revision: u64,
-    pub last_verified_policy: Option<TravelModePolicy>,
-    pub enforcement: TravelModeEnforcement,
-}
-
-/// Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TravelModePolicy {
-    pub enabled: bool,
-    pub hidden_vault_ids: Vec<String>,
-    pub server_enabled_at_ms: Option<String>,
-    pub server_updated_at_ms: Option<String>,
-    #[serde(deserialize_with = "crate::wire::required_nullable")]
-    pub verified_at_ms: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum TravelModeEnforcement {
-    Unverified,
-    Ready,
-    Refreshing,
+    /// Nothing says which Vaults are missing, or how many.
+    pub is_on: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum TravelModeCommandResult {
-    Confirmed {
-        policy: TravelModePolicy,
-        enforcement: TravelModeEnforcement,
-    },
-    RetryRequired {
-        policy: TravelModePolicy,
-    },
-    Uncertain {
-        last_verified_policy: Option<TravelModePolicy>,
-    },
+    Confirmed,
+    /// The Server says something else than what was asked, so the person has to ask again.
+    RetryRequired,
+    /// Nobody can say. Core finds out with the next answer of the Server.
+    Uncertain,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3050,32 +3078,11 @@ pub enum RuntimeProjection {
     WritableVaultCatalog(WritableVaultCatalogProjection),
     Items(ItemsProjection),
     ItemsUpdate(ItemsUpdate),
+    ItemList(ItemListProjection),
+    ItemPlaces(ItemPlacesProjection),
+    OpenItem(Box<OpenItemProjection>),
     Operations(OperationsProjection),
     RuntimeStatus(RuntimeStatusProjection),
-}
-
-impl RuntimeProjection {
-    pub fn revision(&self) -> u64 {
-        match self {
-            Self::TravelMode(value) => value.revision,
-            Self::WritableVaultCatalog(value) => value.revision,
-            Self::Items(value) => value.replica_revision,
-            Self::ItemsUpdate(value) => value.replica_revision,
-            Self::Operations(value) => value.replica_revision,
-            Self::RuntimeStatus(value) => value.revision,
-        }
-    }
-
-    pub fn item_count(&self) -> usize {
-        match self {
-            Self::TravelMode(_) => 0,
-            Self::WritableVaultCatalog(_) => 0,
-            Self::Items(value) => value.items.len(),
-            Self::ItemsUpdate(value) => value.items.as_ref().map_or(0, Vec::len),
-            Self::Operations(_) => 0,
-            Self::RuntimeStatus(_) => 0,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3671,6 +3678,22 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub unsaved_changes: u32,
+    /// Accepted changes that the Server does not have yet. A Sign out loses them, and `unsaved_changes`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub unsent_changes: u32,
+    /// Set while the Server does not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline: Option<OfflineStatus>,
+}
+
+/// The person sees what was complete at some time. A change after that may be missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OfflineStatus {
+    /// `None` when this Device never had everything.
+    pub complete_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3720,6 +3743,10 @@ pub struct AccountDisplayIdentity {
 #[serde(rename_all = "camelCase")]
 pub enum AccountWaitingReason {
     ReauthenticationRequired,
+    /// Somebody signed this Device out on another one, so nothing of the Account is left here.
+    DeviceSignedOut,
+    /// The person is not in the Team any more, so nothing of the Account is left here.
+    RemovedFromTeam,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3831,6 +3858,8 @@ pub enum RuntimeErrorCode {
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,
+    /// New credentials have to reach every Vault, and Travel mode hides some.
+    TravelModeOn,
     QuotaExceeded,
     SizeRejected,
     SourceFailure,

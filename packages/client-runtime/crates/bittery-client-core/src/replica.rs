@@ -24,7 +24,7 @@ use account::invariant;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
     AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
-    FormerMemberRecord, SyncCursor, VaultMember,
+    FormerMemberRecord, SyncCursor, TravelPolicy, VaultMember,
 };
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]
@@ -159,7 +159,7 @@ impl Replica {
         account_id: AccountId,
         user_id: String,
         incarnation: Incarnation,
-        travel_policy: Option<&crate::platform_storage::VerifiedTravelModePolicy>,
+        travel_policy: Option<&TravelPolicy>,
     ) -> Result<Arc<AccountState>, RuntimeError> {
         if account_id.as_str().is_empty() || user_id.is_empty() || incarnation.as_str().is_empty() {
             return Err(invariant("an installed Account needs its identities"));

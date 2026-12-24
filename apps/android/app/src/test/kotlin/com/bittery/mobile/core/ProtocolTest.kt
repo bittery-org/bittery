@@ -7,6 +7,8 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ProtocolTest {
@@ -35,6 +37,13 @@ class ProtocolTest {
 		val json = """{"type":"failed","value":{"code":"RATE_LIMITED","message":"slow down"}}"""
 		val failed = Json.decodeFromString<RuntimeOutcome>(json) as RuntimeOutcome.Failed
 		assertEquals(RuntimeErrorCode.RateLimited, failed.value.code)
+	}
+
+	@Test
+	fun `an answer that nobody understands is not repeated in the failure`() {
+		val answer = """{"type":"succeeded","value":{"type":"ofTomorrow","value":"correct horse"}}"""
+		val failure = assertThrows(CoreFailure::class.java) { read<RuntimeOutcome>(answer) }
+		assertFalse(failure.stackTraceToString().contains("horse"))
 	}
 
 	@Test

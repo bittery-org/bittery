@@ -39,8 +39,7 @@ impl SerializedHttpExecutor for MyInvitationServer {
                 "teamId": if self.pending.load(Ordering::SeqCst) {Value::Null} else {json!("team-2")}
             }),
             ("GET", "/api/v1/travel-mode") => json!({
-                "enabled":false, "hiddenVaultIds":[], "enabledAt":null,
-                "updatedAt":"2023-11-14T22:13:20Z"
+                "enabled":false, "stayingVaultIds":[]
             }),
             (
                 "POST",
