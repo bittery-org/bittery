@@ -75,6 +75,7 @@ test("somebody signs in, locks and unlocks", async () => {
 			await window.client.completeSignup({
 				...input,
 				name: "Mira Sommer",
+				vaultName: "Personal",
 				invitationToken: null,
 				insecureTransportConfirmed: true,
 			});
@@ -398,7 +399,9 @@ test("a login goes from the window only into the page that somebody means", asyn
 				const items = window.client.items(accountId);
 				const vaultId = await new Promise<string>((resolve) => {
 					const look = () => {
-						const vault = items.getSnapshot().value?.vaults[0];
+						const shown = items.getSnapshot();
+						const vault =
+							shown.state === "ready" ? shown.value.vaults[0] : undefined;
 						if (vault) resolve(vault.vaultId);
 					};
 					items.subscribe(look);
