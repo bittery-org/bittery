@@ -1,18 +1,16 @@
-import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
+import type { RuntimeListItem } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
-import type { AttachmentItem } from "../items/form/item-attachments";
 
-interface RuntimeAttachmentOwner {
-	vaultId: string;
-	id: string;
-	accountId?: string;
-	attachments?: AttachmentItem[];
-	/** The Server takes no file for an Item it does not have yet. */
-	runtimeStatus?: ItemProjectionStatus;
-}
+/** A file of an Item, as Core shows it. */
+type AttachmentItem = NonNullable<RuntimeListItem["attachments"]>[number];
+
+type AttachmentOwner = Pick<
+	RuntimeListItem,
+	"id" | "accountId" | "attachments"
+>;
 
 function nameOf(attachment: AttachmentItem): string {
 	if (!attachment.name)
@@ -20,29 +18,42 @@ function nameOf(attachment: AttachmentItem): string {
 	return attachment.name;
 }
 
-/** The files of an Item. Everything that runs ends when the Account is locked or left. */
-export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
+/** Stores a file at an Item, also at one that is still on its way to the Server. */
+export function useUploadFile() {
 	const runtime = useRuntimeClient();
-	const owner = () => item?.accountId;
-	const target = () => {
-		if (!item?.accountId)
-			throw new Error("Runtime Item authority is unavailable");
-		return { accountId: item.accountId, itemId: item.id };
-	};
-
-	const upload = useRuntimeMutation({
-		accountId: owner,
-		mutationFn: (file: File & { displayName?: string }, signal) =>
+	return useRuntimeMutation({
+		accountId: ({ accountId }: FileUpload) => accountId,
+		mutationFn: ({ accountId, itemId, name, file }: FileUpload, signal) =>
 			runtime.uploadAttachment(
 				{
-					...target(),
-					name: file.displayName?.trim() || file.name,
+					accountId,
+					itemId,
+					name: name.trim() || file.name,
 					contentType: file.type.trim() || "application/octet-stream",
 				},
 				file,
 				{ signal },
 			),
 	});
+}
+
+interface FileUpload {
+	accountId: string;
+	itemId: string;
+	name: string;
+	file: File;
+}
+
+/** The files of an Item. Everything that runs ends when the Account is locked or left. */
+export function useRuntimeItemAttachments(item: AttachmentOwner | null) {
+	const runtime = useRuntimeClient();
+	const owner = () => item?.accountId;
+	const target = () => {
+		if (!item?.accountId)
+			throw new Error("Runtime Item authority is unavailable");
+		return { accountId: item.accountId };
+	};
+
 	const download = useRuntimeMutation({
 		accountId: owner,
 		mutationFn: async (attachment: AttachmentItem, signal) => {
@@ -78,12 +89,7 @@ export function useRuntimeItemAttachments(item: RuntimeAttachmentOwner | null) {
 
 	return {
 		attachments: item?.attachments ?? [],
-		isLoading: false,
-		attachmentUploadAvailable: item?.runtimeStatus !== "pending",
-		decryptMeta: async (attachment: AttachmentItem) => ({
-			name: nameOf(attachment),
-		}),
-		upload,
+		upload: useUploadFile(),
 		download,
 		rename,
 		remove,

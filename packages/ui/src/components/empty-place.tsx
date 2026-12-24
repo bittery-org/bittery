@@ -96,7 +96,12 @@ export function QuietPlace({
 	sign,
 	isGood = false,
 	...words
-}: PlaceProps & { sign: ReactNode; isGood?: boolean }) {
+}: Omit<PlaceProps, "title"> & {
+	/** Below the title of a page one sentence is enough. */
+	title?: string;
+	sign: ReactNode;
+	isGood?: boolean;
+}) {
 	return (
 		<section className="grid justify-items-center pt-[clamp(2.5rem,13dvh,7.5rem)] text-center">
 			<span
@@ -148,7 +153,11 @@ function Words({
 	actions,
 	isWelcome,
 	className,
-}: PlaceProps & { isWelcome?: boolean; className?: string }) {
+}: Omit<PlaceProps, "title"> & {
+	title?: string;
+	isWelcome?: boolean;
+	className?: string;
+}) {
 	return (
 		<div
 			className={cn(
@@ -156,14 +165,16 @@ function Words({
 				className,
 			)}
 		>
-			<h2
-				className={cn(
-					"text-balance font-semibold leading-[1.3] [overflow-wrap:anywhere]",
-					isWelcome ? "text-hero tracking-hero" : "text-title tracking-title",
-				)}
-			>
-				{title}
-			</h2>
+			{title && (
+				<h2
+					className={cn(
+						"text-balance font-semibold leading-[1.3] [overflow-wrap:anywhere]",
+						isWelcome ? "text-hero tracking-hero" : "text-title tracking-title",
+					)}
+				>
+					{title}
+				</h2>
+			)}
 			{children && (
 				<div className="mt-1.5 text-balance text-ink-soft">{children}</div>
 			)}

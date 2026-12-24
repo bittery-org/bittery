@@ -6,7 +6,7 @@ import type { Item } from "./items-provider";
 const MANY_ITEMS = 100;
 const MANY_VAULTS = 8;
 
-const SORTINGS: readonly string[] = ["vault", "name", "changed"];
+const SORTINGS: readonly string[] = ["vault", "used", "name", "changed"];
 const listeners = new Set<() => void>();
 /** Holds the choice where the browser forbids storage. */
 const chosen = new Map<string, Sorting>();
@@ -42,7 +42,7 @@ export function useSorting(
 		() => null,
 	);
 	const isMuch = counts.items > MANY_ITEMS || counts.vaults > MANY_VAULTS;
-	const start = where === "list" && isMuch ? "vault" : "name";
+	const start = where === "vault" ? "used" : isMuch ? "vault" : "name";
 	const choose = (sorting: Sorting) => {
 		chosen.set(key, sorting);
 		try {
@@ -55,13 +55,21 @@ export function useSorting(
 	return [stored ?? start, choose];
 }
 
+type Times = Pick<Item, "lastUsedAt" | "updatedAt">;
+
 /**
- * When an Item was changed, as of the moment somebody came to this list. Rows keep their place while
+ * When Items were used and changed, as of the moment somebody came here. Rows keep their place while
  * somebody works with them, and only the next visit puts them where they belong now.
  */
-export function useChangedAtArrival(items: readonly Item[]) {
-	const [arrival] = useState(() => new Map<string, string>());
-	for (const item of items)
-		if (!arrival.has(item.id)) arrival.set(item.id, item.updatedAt);
-	return (item: Item) => arrival.get(item.id) ?? item.updatedAt;
+export function useArrival(items: readonly Item[], visit: string) {
+	const [last, setLast] = useState({ visit, times: new Map<string, Times>() });
+	const now = last.visit === visit ? last : { visit, times: new Map() };
+	if (now !== last) setLast(now);
+	for (const { id, lastUsedAt, updatedAt } of items)
+		if (!now.times.has(id)) now.times.set(id, { lastUsedAt, updatedAt });
+	const timesOf = (item: Item): Times => now.times.get(item.id) ?? item;
+	return {
+		usedAt: (item: Item) => timesOf(item).lastUsedAt,
+		changedAt: (item: Item) => timesOf(item).updatedAt,
+	};
 }

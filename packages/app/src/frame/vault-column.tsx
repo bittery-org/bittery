@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Chooser, cn, TagDot } from "@bittery/ui";
 import {
 	IconLayers,
+	IconLink,
 	IconPlus,
 	IconSearch,
 	IconStar,
@@ -16,7 +17,7 @@ import {
 import { type ReactNode, useSyncExternalStore } from "react";
 import { useItems } from "../items/items-provider";
 import { tagChoices } from "../items/tag-choices";
-import { VaultSign, vaultChoices } from "../vaults/vault-look";
+import { MOST_RECENT, VaultSign, vaultChoices } from "../vaults/vault-look";
 import { useFrame } from "./frame-context";
 
 const line =
@@ -39,8 +40,7 @@ export function VaultColumn({ isSearching }: { isSearching: boolean }) {
 				<ColumnLink to="/vaults/favorites" sign={<IconStar />}>
 					{m.favorites()}
 				</ColumnLink>
-				<Heading>{m.vaults()}</Heading>
-				{state === "ready" && <Vaults />}
+				{state === "ready" ? <Vaults /> : <Heading>{m.vaults()}</Heading>}
 				<button
 					type="button"
 					onClick={newVault}
@@ -53,6 +53,9 @@ export function VaultColumn({ isSearching }: { isSearching: boolean }) {
 			</nav>
 			{state === "ready" && <Tags />}
 			<nav aria-label={m.nav_more()} className="mt-7">
+				<ColumnLink to="/vaults/links" sign={<IconLink />}>
+					{m.item_share_history()}
+				</ColumnLink>
 				<ColumnLink to="/vaults/trash" sign={<IconTrash />}>
 					{m.trash()}
 				</ColumnLink>
@@ -64,12 +67,17 @@ export function VaultColumn({ isSearching }: { isSearching: boolean }) {
 function Vaults() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const { sortedVaults, tags } = useItems();
+	const { sortedVaults, recentVaultIds, tags } = useItems();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
 	const room = useRoom();
 	const free = room - Math.min(tags.length, 3) - 1;
 	const doFit = sortedVaults.length <= Math.max(4, free);
-	const few = sortedVaults.slice(0, Math.max(4, Math.min(7, free - 1)));
+	const first = new Set([
+		...recentVaultIds,
+		...sortedVaults.map(({ id }) => id),
+	]);
+	const fewIds = [...first].slice(0, Math.max(4, Math.min(7, free - 1)));
+	const few = sortedVaults.filter(({ id }) => fewIds.includes(id));
 	const current = sortedVaults.find(({ id }) => id === vaultId);
 	// The Vault somebody is in always stands here, whichever others there is room for.
 	const shown = doFit
@@ -79,6 +87,9 @@ function Vaults() {
 			: few;
 	return (
 		<>
+			<Heading>
+				{doFit || recentVaultIds.length === 0 ? m.vaults() : m.used_last()}
+			</Heading>
 			{shown.map((vault) => (
 				<ColumnLink
 					key={vault.id}
@@ -97,6 +108,7 @@ function Vaults() {
 					title={m.vault_open()}
 					ask={m.vault_find()}
 					options={vaultChoices(sortedVaults)}
+					first={recentVaultIds.slice(0, MOST_RECENT)}
 					value={vaultId ?? null}
 					onChoose={(id) =>
 						navigate({ to: "/vaults/$vaultId", params: { vaultId: id } })

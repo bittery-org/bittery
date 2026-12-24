@@ -22,6 +22,7 @@ import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/ind
 import { Route as AppTeamIndexRouteImport } from './routes/_app/team/index'
 import { Route as AppVaultsIndexRouteImport } from './routes/_app/vaults/index'
 import { Route as AppVaultsFavoritesRouteImport } from './routes/_app/vaults/favorites'
+import { Route as AppVaultsLinksRouteImport } from './routes/_app/vaults/links'
 import { Route as AppVaultsTrashRouteImport } from './routes/_app/vaults/trash'
 import { Route as AuthInviteTokenRouteImport } from './routes/_auth/invite.$token'
 import { Route as AppVaultsVaultIdIndexRouteImport } from './routes/_app/vaults/$vaultId/index'
@@ -90,6 +91,11 @@ const AppVaultsFavoritesRoute = AppVaultsFavoritesRouteImport.update({
   path: '/vaults/favorites',
   getParentRoute: () => AppRoute,
 } as any)
+const AppVaultsLinksRoute = AppVaultsLinksRouteImport.update({
+  id: '/vaults/links',
+  path: '/vaults/links',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppVaultsTrashRoute = AppVaultsTrashRouteImport.update({
   id: '/vaults/trash',
   path: '/vaults/trash',
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof AuthSignupRoute
   '/share/$token': typeof ShareTokenRoute
   '/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/vaults/links': typeof AppVaultsLinksRoute
   '/vaults/trash': typeof AppVaultsTrashRoute
   '/invite/$token': typeof AuthInviteTokenRoute
   '/admin/': typeof AppAdminIndexRoute
@@ -136,6 +143,7 @@ export interface FileRoutesByTo {
   '/signup': typeof AuthSignupRoute
   '/share/$token': typeof ShareTokenRoute
   '/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/vaults/links': typeof AppVaultsLinksRoute
   '/vaults/trash': typeof AppVaultsTrashRoute
   '/invite/$token': typeof AuthInviteTokenRoute
   '/admin': typeof AppAdminIndexRoute
@@ -156,6 +164,7 @@ export interface FileRoutesById {
   '/_auth/signup': typeof AuthSignupRoute
   '/share/$token': typeof ShareTokenRoute
   '/_app/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/_app/vaults/links': typeof AppVaultsLinksRoute
   '/_app/vaults/trash': typeof AppVaultsTrashRoute
   '/_auth/invite/$token': typeof AuthInviteTokenRoute
   '/_app/admin/': typeof AppAdminIndexRoute
@@ -175,6 +184,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/share/$token'
     | '/vaults/favorites'
+    | '/vaults/links'
     | '/vaults/trash'
     | '/invite/$token'
     | '/admin/'
@@ -192,6 +202,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/share/$token'
     | '/vaults/favorites'
+    | '/vaults/links'
     | '/vaults/trash'
     | '/invite/$token'
     | '/admin'
@@ -211,6 +222,7 @@ export interface FileRouteTypes {
     | '/_auth/signup'
     | '/share/$token'
     | '/_app/vaults/favorites'
+    | '/_app/vaults/links'
     | '/_app/vaults/trash'
     | '/_auth/invite/$token'
     | '/_app/admin/'
@@ -321,6 +333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppVaultsFavoritesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/vaults/links': {
+      id: '/_app/vaults/links'
+      path: '/vaults/links'
+      fullPath: '/vaults/links'
+      preLoaderRoute: typeof AppVaultsLinksRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/vaults/trash': {
       id: '/_app/vaults/trash'
       path: '/vaults/trash'
@@ -355,6 +374,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppSecurityRoute: typeof AppSecurityRoute
   AppVaultsFavoritesRoute: typeof AppVaultsFavoritesRoute
+  AppVaultsLinksRoute: typeof AppVaultsLinksRoute
   AppVaultsTrashRoute: typeof AppVaultsTrashRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
@@ -367,6 +387,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppSecurityRoute: AppSecurityRoute,
   AppVaultsFavoritesRoute: AppVaultsFavoritesRoute,
+  AppVaultsLinksRoute: AppVaultsLinksRoute,
   AppVaultsTrashRoute: AppVaultsTrashRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,

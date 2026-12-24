@@ -8,7 +8,7 @@
 	],
 	"exports": {
 		".": "./src/index.ts",
-		"./dialogs": "./src/dialogs.ts",
+		"./for-desktop": "./src/for-desktop.ts",
 		"./shared-link": "./src/shared-link/index.ts"
 	},
 	"scripts": {
@@ -22,10 +22,9 @@
 		"@bittery/shared": "workspace:*",
 		"@bittery/types": "workspace:*",
 		"@bittery/ui": "workspace:*",
-		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
 		"@tanstack/react-router": "catalog:",
-		"nanoid": "catalog:",
+		"jszip": "^3.10.2",
 		"next-themes": "catalog:",
 		"pdf-lib": "^1.17.1"
 	},

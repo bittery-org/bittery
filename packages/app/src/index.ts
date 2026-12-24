@@ -1,3 +1,9 @@
+export type { VaultExportPayload } from "./export/archive-format";
+export {
+	createVaultArchive,
+	type ExportProgress,
+	NO_EXPORT,
+} from "./export/vault-archive";
 export { AppFrame } from "./frame/app-frame";
 export { ItemTile } from "./items/item-tile";
 export type { OpenItemSearch } from "./items/open-item";
@@ -11,6 +17,7 @@ export {
 	TagPage,
 	VaultPage,
 } from "./pages/item-pages";
+export { LinksPage } from "./pages/links-page";
 export { TrashPage } from "./pages/trash-page";
 export { type Platform, PlatformProvider } from "./platform";
 export { waitForRuntimeOperation } from "./runtime/runtime-import-progress";
@@ -20,4 +27,4 @@ export {
 	RecipientKeyVerificationProvider,
 	useRecipientKeyVerification,
 } from "./vaults/recipient-key-verification-provider";
-export { VAULT_MEMBER_KEYS } from "./vaults/vault-member-list";
+export { VAULT_MEMBER_KEYS } from "./vaults/use-vault-members";

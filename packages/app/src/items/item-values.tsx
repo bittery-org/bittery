@@ -105,6 +105,7 @@ function useValues(item: Item): Value[] {
 			];
 		case "credit-card":
 			return [
+				...value(m.item_value_pin(), item.pin, { isSecret: true }),
 				...value(m.item_value_holder(), item.cardholderName),
 				...value(m.item_value_billing_address(), item.billingAddress, {
 					isLong: true,
@@ -123,6 +124,9 @@ function useValues(item: Item): Value[] {
 				),
 				...value(m.item_value_email(), item.email),
 				...value(m.item_value_ssn(), item.ssn, { isSecret: true }),
+				...value(m.item_value_id_card(), item.identityCardNumber, {
+					isSecret: true,
+				}),
 				...value(m.item_value_passport(), item.passportNumber, {
 					isSecret: true,
 				}),
@@ -178,7 +182,7 @@ function ValueLine({
 	const { copyValue } = useCopy();
 	const place = placeOf(item, label);
 	const copied = useCopied(place);
-	const copy = () => void copyValue(text, label, place, isSecret);
+	const copy = () => void copyValue(item, text, label, place, isSecret);
 	return (
 		<div
 			className={cn(
@@ -305,6 +309,7 @@ function Files({ item }: { item: Item }) {
 					<li
 						key={attachment.id}
 						data-testid="card-file"
+						data-attachment-id={attachment.id}
 						className="flex min-h-tap items-center justify-between gap-2 phone:min-h-10"
 					>
 						<span className="min-w-0 [overflow-wrap:anywhere]">

@@ -12,14 +12,19 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	addLine,
 	closeItem,
 	createItem,
 	createVault,
 	detailRow,
+	editItem,
+	fileButton,
 	itemCard,
 	itemRow,
 	openItem,
 	openItemId,
+	openNewItem,
+	reloadRoute,
 	revealValue,
 	toastWithText,
 	trashItem,
@@ -72,22 +77,13 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 		await sheet.locator("#username").fill(item.username);
 		await sheet.locator("#password").fill(item.password);
 		await sheet.locator("#url").fill(item.url);
+		await addLine(page, uiText("item_step_note"));
 		await sheet.locator("#notes").fill(item.notes ?? "");
-		await sheet
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_form_login_action_add_custom_field"),
-			})
-			.click();
-		await sheet
-			.getByPlaceholder(
-				uiText("vaults_detail_items_form_login_placeholder_custom_field_label"),
-			)
-			.fill("API Key");
-		await sheet
-			.getByPlaceholder(
-				uiText("vaults_detail_items_form_login_placeholder_custom_field_value"),
-			)
-			.fill(customFieldValue);
+		await addLine(page, uiText("form_own_field"));
+		// The name of the field has the focus, and Tab leads to its value.
+		await page.keyboard.type("API Key");
+		await page.keyboard.press("Tab");
+		await page.keyboard.type(customFieldValue);
 	});
 
 	const pane = itemCard(page);
@@ -109,13 +105,10 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 
 	const editedTitle = `${item.title} edited`;
 	const editedUsername = `${item.username}-edited`;
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#title").fill(editedTitle);
-	await editSheet.locator("#username").fill(editedUsername);
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, async (form) => {
+		await form.locator("#title").fill(editedTitle);
+		await form.locator("#username").fill(editedUsername);
+	});
 
 	await expect(itemRow(page, editedTitle)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
@@ -137,35 +130,51 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 	});
 });
 
-test("a click beside or Escape closes only the password generator, not the form below", async ({
+test("a password can be made, adjusted and made of words, and the form asks before it is lost", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	await createVault(page, `Layers ${nanoid(6)}`);
-	await page.getByTestId("new-item-button").click();
-	const sheet = page.getByTestId("create-item-sheet");
-	await sheet.getByTestId("item-category-login").click();
-	await sheet.locator("#title").fill("Not lost");
+	await createVault(page, `Made ${nanoid(6)}`);
+	const form = await openNewItem(page, "login");
+	await form.locator("#title").fill("Not lost");
+	const password = form.locator("#password");
 
-	const opener = sheet.getByRole("button", {
-		name: uiText("vaults_detail_items_form_login_action_generate_password"),
-	});
-	const generator = page.getByText(uiText("password_generator_title"));
-	for (const close of [
-		() => page.mouse.click(5, 5),
-		() => page.keyboard.press("Escape"),
-	]) {
-		await opener.click();
-		await expect(generator).toBeVisible();
-		await close();
-		await expect(generator).toBeHidden();
-		await expect(sheet.locator("#title")).toHaveValue("Not lost");
-	}
-	await expect(opener).toBeFocused();
+	await form.getByTestId("make-password").click();
+	await expect(password).toHaveValue(/^\S{16}$/);
+	const first = await password.inputValue();
+	await form
+		.getByRole("button", { name: uiText("form_password_another") })
+		.click();
+	await expect(password).not.toHaveValue(first);
+
+	await form
+		.getByRole("button", { name: uiText("form_password_adjust") })
+		.click();
+	await form
+		.getByRole("slider", { name: uiText("form_password_length") })
+		.fill("30");
+	await expect(password).toHaveValue(/^\S{30}$/);
+	await form
+		.getByRole("radio", { name: uiText("form_password_words") })
+		.click();
+	await expect(password).toHaveValue(/^[a-z]+(-[a-z]+){3}-\d\d$/);
+
+	// A menu takes the first Escape for itself.
+	await form.getByTestId("form-more").click();
+	await expect(page.getByRole("menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("menu")).toHaveCount(0);
+	const question = page.getByTestId("loss-question");
+	await expect(question).toHaveCount(0);
 
 	await page.keyboard.press("Escape");
-	await expect(sheet).toBeHidden();
+	await question.getByRole("button", { name: uiText("form_stay") }).click();
+	await expect(form.locator("#title")).toHaveValue("Not lost");
+	await page.keyboard.press("Escape");
+	await question.getByRole("button", { name: uiText("form_leave") }).click();
+	await expect(form).toBeHidden();
+	await expect(itemRow(page, "Not lost")).toHaveCount(0);
 });
 
 test("a secure note is created, edited, and moved to trash", async ({
@@ -188,12 +197,7 @@ test("a secure note is created, edited, and moved to trash", async ({
 	await expect(body).toHaveText(note.note);
 
 	const editedNote = `${note.note}\nAppended by the edit.`;
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#note").fill(editedNote);
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, (form) => form.locator("#note").fill(editedNote));
 	await expect(body).toHaveText(editedNote, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
@@ -234,12 +238,9 @@ test("a credit card is created, its number revealed, edited, and moved to trash"
 	await expect(numberRow).toContainText(shownNumber);
 
 	const editedCardholder = `${card.cardholderName} II`;
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#cardholderName").fill(editedCardholder);
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, (form) =>
+		form.locator("#cardholderName").fill(editedCardholder),
+	);
 	await expect(detailRow(pane, uiText("item_value_holder"))).toContainText(
 		editedCardholder,
 		{ timeout: VAULT_READY_TIMEOUT_MS },
@@ -272,12 +273,7 @@ test("an identity is created, edited, and moved to trash", async ({ page }) => {
 		email,
 	);
 
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#lastName").fill("Byron");
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, (form) => form.locator("#lastName").fill("Byron"));
 	await expect(detailRow(pane, uiText("item_value_name"))).toContainText(
 		"Ada Byron",
 		{ timeout: VAULT_READY_TIMEOUT_MS },
@@ -292,22 +288,19 @@ test("an authenticator is created from a setup key, edited, and moved to trash",
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
 	await createVault(page, `Authenticators ${nanoid(6)}`);
-	// Every letter of an ordinary word can be part of a setup key. The form asks before it reads this.
-	await page.evaluate(() => navigator.clipboard.writeText("hello"));
 
 	const title = `Test Authenticator ${nanoid(6)}`;
 	await createItem(page, "totp", async (sheet) => {
-		// The category opens on an import screen; typing a key is behind this.
-		await sheet
-			.getByRole("button", {
-				name: uiText(
-					"vaults_detail_items_form_totp_action_enter_setup_key_manually",
-				),
-			})
-			.click();
 		await sheet.locator("#title").fill(title);
-		await sheet.locator("#totpSecret").fill(TOTP_SECRET);
-		await sheet.locator("#totpIssuer").fill("Test Issuer");
+		// What stands behind a QR code goes into the same field, and fills in all it knows.
+		await sheet
+			.locator("#totpSecret")
+			.fill(
+				`otpauth://totp/lena@example.org?secret=${TOTP_SECRET}&issuer=Test%20Issuer`,
+			);
+		await expect(sheet.locator("#totpAccountName")).toHaveValue(
+			"lena@example.org",
+		);
 	});
 
 	const pane = itemCard(page);
@@ -317,12 +310,9 @@ test("an authenticator is created from a setup key, edited, and moved to trash",
 	await expect(pane.getByText(/^\d{3}$/)).toHaveCount(2);
 	await expect(pane).not.toContainText(TOTP_SECRET);
 
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#totpIssuer").fill("Edited Issuer");
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, (form) =>
+		form.locator("#totpIssuer").fill("Edited Issuer"),
+	);
 	await expect(pane.getByText("Edited Issuer")).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
@@ -352,12 +342,9 @@ test("changing a login's password records the old one in history, and restoring 
 	});
 	await expect(earlier).toHaveCount(0);
 
-	await page.getByTestId("item-edit-button").click();
-	const editSheet = page.getByTestId("edit-item-dialog");
-	await expect(editSheet).toBeVisible();
-	await editSheet.locator("#password").fill(secondPassword);
-	await editSheet.getByTestId("item-form-submit-button").click();
-	await expect(editSheet).toBeHidden();
+	await editItem(page, (form) =>
+		form.locator("#password").fill(secondPassword),
+	);
 	await revealValue(passwordRow);
 	await expect(passwordRow).toContainText(secondPassword, {
 		timeout: VAULT_READY_TIMEOUT_MS,
@@ -416,4 +403,76 @@ test("a login can be starred, its password revealed, and its password copied to 
 	await expect
 		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 		.toBe(item.password);
+});
+
+test("a card is saved with its PIN and a file in one go, and both are there after a reload", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	const vaultId = await createVault(page, `Whole ${nanoid(6)}`);
+	const card = generateTestCreditCard();
+	await createItem(page, "credit-card", async (form) => {
+		await form.locator("#title").fill(card.title);
+		await form.locator("#cardNumber").fill(card.cardNumber);
+		await form.locator("#expiryDate").fill(card.expiryDate);
+		await form.locator("#pin").fill("4071");
+		const choosing = page.waitForEvent("filechooser");
+		await addLine(page, uiText("item_value_file"));
+		await (await choosing).setFiles({
+			name: "contract.txt",
+			mimeType: "text/plain",
+			buffer: Buffer.from("The contract of the card"),
+		});
+		await expect(form.getByTestId("file-line")).toContainText("contract.txt");
+	});
+
+	await reloadRoute(
+		page,
+		`/vaults/${vaultId}`,
+		user.password,
+		itemRow(page, card.title),
+	);
+	await openItem(page, card.title);
+	const pin = detailRow(itemCard(page), uiText("item_value_pin"));
+	await expect(pin).not.toContainText("4071");
+	await revealValue(detailRow(itemCard(page), uiText("item_step_number")));
+	await expect(pin).toContainText("4071");
+	const downloading = page.waitForEvent("download");
+	await fileButton(page, "contract.txt").click();
+	expect((await downloading).suggestedFilename()).toBe("contract.txt");
+});
+
+test("a file of a new Item that finds no connection is not lost unnoticed", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await createVault(page, `Offline file ${nanoid(6)}`);
+	const title = `With file ${nanoid(6)}`;
+	const form = await openNewItem(page, "login");
+	await form.locator("#title").fill(title);
+	await form.getByTestId("file-input").setInputFiles({
+		name: "ticket.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("Row 7"),
+	});
+	await context.setOffline(true);
+	await form.getByTestId("item-form-submit-button").click();
+	const left = page.getByTestId("files-left");
+	await expect(left).toContainText("ticket.txt", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await page.keyboard.press("Escape");
+	await page
+		.getByTestId("loss-question")
+		.getByRole("button", { name: uiText("form_stay") })
+		.click();
+	await context.setOffline(false);
+	await page.getByRole("button", { name: uiText("files_left_again") }).click();
+	await expect(left).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(fileButton(page, "ticket.txt")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 });

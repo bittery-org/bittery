@@ -1,11 +1,11 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Button, cn, Wordmark } from "@bittery/ui";
 import { IconPlus } from "@bittery/ui/icons";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useItemActions } from "../items/item-actions";
 import { useWeakPasswordCount } from "../security/weak-password-count";
 import { AccountMenu } from "./account-menu";
-import { places } from "./places";
+import { isAside, places } from "./places";
 
 export function Header() {
 	const { m } = useI18n();
@@ -37,9 +37,13 @@ export function Header() {
 	);
 }
 
+const useIsAside = () =>
+	useLocation({ select: ({ pathname }) => isAside(pathname) });
+
 function Places() {
 	const { m } = useI18n();
 	const toDo = useWeakPasswordCount();
+	const isElsewhere = useIsAside();
 	return (
 		<nav
 			aria-label={m.nav_places()}
@@ -51,7 +55,7 @@ function Places() {
 					<Link
 						key={to}
 						to={to}
-						activeOptions={{ includeSearch: false }}
+						activeOptions={{ includeSearch: false, exact: isElsewhere }}
 						className="inline-flex h-7 items-center whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:bg-hover hover:text-ink aria-[current]:bg-transparent aria-[current]:font-semibold aria-[current]:text-ink columns:h-9 columns:px-2.5 columns:text-row shelf:px-3"
 					>
 						{/* The bold word has its room from the start, so its neighbours never move. */}
@@ -81,6 +85,7 @@ function Places() {
 export function Dock({ isHidden }: { isHidden: boolean }) {
 	const { m } = useI18n();
 	const { create } = useItemActions();
+	const isElsewhere = useIsAside();
 	const look =
 		"pointer-events-auto h-15 rounded-full bg-lift bg-sheet shadow-float";
 	return (
@@ -93,7 +98,7 @@ export function Dock({ isHidden }: { isHidden: boolean }) {
 					<Link
 						key={to}
 						to={to}
-						activeOptions={{ includeSearch: false }}
+						activeOptions={{ includeSearch: false, exact: isElsewhere }}
 						className="grid content-center justify-items-center gap-1 rounded-full font-medium text-ink-quiet text-tiny leading-none tracking-normal transition-colors aria-[current]:bg-quiet aria-[current]:text-ink"
 					>
 						<Sign className="size-6 stroke-[1.6]" />

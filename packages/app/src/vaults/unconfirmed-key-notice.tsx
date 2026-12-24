@@ -1,55 +1,41 @@
-import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Notice, toast } from "@bittery/ui";
-import { IconKey as Key } from "@bittery/ui/icons";
-import { useState } from "react";
+import { Button, Notice } from "@bittery/ui";
+import { IconPasskey } from "@bittery/ui/icons";
+import { firstNameOf, hostOf } from "./people";
+import { useRefusedKeys } from "./refused-keys";
+import { useVaultKeyTalk } from "./vault-key-talk";
 
-interface UnconfirmedKeyNoticeProps {
-	accountId: string;
-	vaultId: string;
-	keyId: string;
-}
-
-/** Asks the person about a new Vault key that Bittery could not check. */
+/** A Vault has a new key, and Bittery could not check who made it. Until somebody has asked, nothing is saved here. */
 export function UnconfirmedKeyNotice({
-	accountId,
-	vaultId,
+	vault,
 	keyId,
-}: UnconfirmedKeyNoticeProps) {
-	const client = useRuntimeClient();
-	const [isConfirming, setIsConfirming] = useState(false);
+}: {
+	vault: RuntimeVaultOption;
+	keyId: string;
+}) {
 	const { m } = useI18n();
-
-	const handleConfirm = async () => {
-		setIsConfirming(true);
-		try {
-			await client.confirmVaultKey({ accountId, vaultId, keyId });
-			toast.success(m.vault_key_unconfirmed_toast_confirmed());
-		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
-		} finally {
-			setIsConfirming(false);
-		}
-	};
-
+	const ask = useVaultKeyTalk();
+	const isRefused = useRefusedKeys().isRefused(keyId);
+	const host = hostOf(vault);
+	const name = host && firstNameOf(host);
 	return (
 		<Notice
 			role="status"
 			data-testid="unconfirmed-key-notice"
-			sign={<Key />}
-			title={m.vault_key_unconfirmed_title()}
+			sign={<IconPasskey />}
+			title={isRefused ? m.key_notice_refused() : m.key_notice_new()}
 			action={
-				<Button
-					variant="main"
-					onClick={handleConfirm}
-					busy={isConfirming && m.vault_key_unconfirmed_action_confirm()}
-				>
-					{m.vault_key_unconfirmed_action_confirm()}
+				<Button variant="main" onClick={() => void ask(vault)}>
+					{isRefused ? m.key_notice_ask_again() : m.key_notice_ask()}
 				</Button>
 			}
 		>
-			{m.vault_key_unconfirmed_description()}
+			{isRefused
+				? m.key_notice_refused_text()
+				: name
+					? m.key_notice_new_text({ name })
+					: m.key_notice_new_text_somebody()}
 		</Notice>
 	);
 }

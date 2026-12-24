@@ -1,31 +1,30 @@
-import { errorText } from "@bittery/client-runtime/presentation";
-import { useAccountPresentationState } from "@bittery/client-runtime/react";
-import { formatDate } from "@bittery/i18n/format/browser";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	IconButton,
 	LoadingRows,
-	Paper,
 	Question,
 	QuietPlace,
 	Row,
 	toast,
 } from "@bittery/ui";
 import { IconTrash } from "@bittery/ui/icons";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useItemActions } from "../items/item-actions";
 import { ItemTile } from "../items/item-tile";
 import { type Item, useItems } from "../items/items-provider";
+import { accountOf } from "../items/steps";
 import { usePermanentDeleteItem } from "../runtime/use-runtime-item-mutations";
+import { AsideRows, AsideTitle, asideColumns } from "./aside-page";
+import { daysInTrash, daysLeft } from "./trash-days";
 
-/** Deleted Items, until somebody brings them back or deletes them for good. */
+/** Deleted Items, until somebody brings them back, deletes them for good, or the Server does. */
 export function TrashPage() {
 	const { m } = useI18n();
-	const { trashedItems, state, accountId, vaultById } = useItems();
-	const { restore } = useItemActions();
-	const deleteForever = usePermanentDeleteItem();
-	const [doomed, setDoomed] = useAccountPresentationState<Item>(accountId);
+	const { trashedItems, state } = useItems();
+	/** One of them, or all. */
+	const [doomed, setDoomed] = useState<readonly Item[]>([]);
 	const items = useMemo(
 		() =>
 			[...trashedItems].sort((a, b) =>
@@ -33,84 +32,172 @@ export function TrashPage() {
 			),
 		[trashedItems],
 	);
-	const deleteItem = async ({ id, vaultId, accountId }: Item) => {
-		try {
-			await deleteForever.mutateAsync({ itemId: id, vaultId, accountId });
-			toast(m.vaults_trash_toast_permanent_delete_success());
-		} catch (error) {
-			toast.error(errorText(error));
-		}
-	};
-
 	if (state === "loading") return <LoadingRows label={m.items_loading()} />;
+	const isEmpty = items.length === 0;
 	return (
 		<>
-			<h1 className="mt-3 mb-3 flex min-h-9 items-center px-inset font-semibold text-title leading-[1.3] tracking-title">
-				{m.trash()}
-			</h1>
-			{items.length === 0 ? (
-				<QuietPlace sign={<IconTrash />} title={m.vaults_trash_empty_title()}>
-					{m.vaults_trash_empty_description()}
-				</QuietPlace>
+			<AsideTitle title={m.trash()}>
+				{!isEmpty && (
+					<Button
+						onClick={() => setDoomed(items)}
+						data-testid="empty-trash-button"
+					>
+						<IconTrash />
+						{m.trash_empty()}
+					</Button>
+				)}
+			</AsideTitle>
+			{isEmpty ? (
+				<QuietPlace sign={<IconTrash />}>{m.trash_nothing()}</QuietPlace>
 			) : (
-				<Paper aria-label={m.trash()}>
-					{items.map((item) => {
-						const title = item.title || m.vaults_trash_item_untitled();
-						return (
-							<Row
-								key={item.id}
-								id={item.id}
-								picture={<ItemTile item={item} />}
-								title={title}
-								detail={[
-									vaultById.get(item.vaultId)?.name,
-									item.deletedAt &&
-										m.trash_deleted_on({
-											date: formatDate(new Date(item.deletedAt), {
-												day: "numeric",
-												month: "long",
-											}),
-										}),
-								]
-									.filter(Boolean)
-									.join(" · ")}
-								actions={
-									<span className="-mr-1.5 flex items-center gap-1">
-										<Button
-											variant="quiet"
-											aria-label={m.trash_restore_named({ title })}
-											data-testid="trash-restore-button"
-											data-item-id={item.id}
-											onClick={() => void restore(item)}
-										>
-											{m.restore()}
-										</Button>
-										<IconButton
-											label={m.vaults_trash_item_action_delete_forever()}
-											disabled={deleteForever.isPending}
-											data-testid="trash-delete-forever-button"
-											data-item-id={item.id}
-											onClick={() => setDoomed(item)}
-										>
-											<IconTrash />
-										</IconButton>
-									</span>
-								}
-							/>
-						);
-					})}
-				</Paper>
+				<AsideRows
+					title={m.trash()}
+					lead={m.trash_lead()}
+					className="[--spacing-row:3.25rem] phone:[--spacing-row:4.5rem]"
+				>
+					{items.map((item) => (
+						<TrashRow
+							key={item.id}
+							item={item}
+							onDelete={() => setDoomed([item])}
+						/>
+					))}
+				</AsideRows>
 			)}
-			<Question
-				open={doomed !== null}
-				onOpenChange={(open) => !open && setDoomed(null)}
-				title={m.trash_delete_question({ title: doomed?.title ?? "" })}
-				description={m.trash_delete_text()}
-				cancelLabel={m.cancel()}
-				confirmLabel={m.vaults_trash_delete_dialog_action_confirm()}
-				isDangerous
-				onConfirm={() => doomed && void deleteItem(doomed)}
-			/>
+			<DeleteQuestion items={doomed} onClose={() => setDoomed([])} />
 		</>
+	);
+}
+
+function TrashRow({ item, onDelete }: { item: Item; onDelete: () => void }) {
+	const { m } = useI18n();
+	const { vaultById } = useItems();
+	const { restore } = useItemActions();
+	const vault = vaultById.get(item.vaultId)?.name;
+	const title = item.title || m.untitled();
+	const days = daysInTrash(item.deletedAt);
+	const left = daysLeft(item.deletedAt);
+	const gone =
+		days === 0
+			? m.trash_gone_today()
+			: days === 1
+				? m.trash_gone_yesterday()
+				: m.trash_gone_days({ count: days });
+	const leftWord =
+		left > 1
+			? m.trash_left_days({ count: left })
+			: left === 1
+				? m.trash_left_day()
+				: m.trash_left_none();
+	return (
+		<Row
+			id={item.id}
+			testId="trash-row"
+			picture={<ItemTile item={item} />}
+			title={
+				<>
+					{title}
+					{vault && (
+						<span className="font-normal text-ink-quiet phone:hidden">
+							{" "}
+							{m.trash_in({ vault })}
+						</span>
+					)}
+				</>
+			}
+			titleText={title}
+			columns={asideColumns}
+			detail={
+				<>
+					<span className="block truncate leading-4.5 phone:hidden">
+						{accountOf(item)}
+					</span>
+					<span className="hidden truncate leading-4.5 phone:block">
+						{vault}
+					</span>
+					<span className="block truncate text-ink-quiet text-tiny leading-4 phone:leading-4.5">
+						<span className="phone:hidden">{gone}, </span>
+						{leftWord}
+					</span>
+				</>
+			}
+			actions={
+				<span className="relative flex items-center gap-1">
+					<Button
+						variant="quiet"
+						aria-label={m.trash_restore_named({ title })}
+						data-testid="trash-restore-button"
+						data-item-id={item.id}
+						onClick={() => void restore(item)}
+						className="phone:h-11"
+					>
+						{m.restore()}
+					</Button>
+					<IconButton
+						label={m.delete_for_good_named({ title })}
+						data-testid="trash-delete-button"
+						data-item-id={item.id}
+						onClick={onDelete}
+						className="text-ink-quiet phone:size-11"
+					>
+						<IconTrash />
+					</IconButton>
+				</span>
+			}
+		/>
+	);
+}
+
+/** Nobody can take this back, so it is asked, for one Item and for all of them. */
+function DeleteQuestion({
+	items,
+	onClose,
+}: {
+	items: readonly Item[];
+	onClose: () => void;
+}) {
+	const { m } = useI18n();
+	const deleteForGood = usePermanentDeleteItem();
+	const [isDeleting, setIsDeleting] = useState(false);
+	// The words stay while the question goes away.
+	const [asked, setAsked] = useState(items);
+	if (items.length > 0 && items !== asked) setAsked(items);
+	const [first] = asked;
+	const isAll = asked.length > 1;
+	const run = async () => {
+		setIsDeleting(true);
+		try {
+			for (const { id, vaultId, accountId } of items)
+				await deleteForGood.mutateAsync({ itemId: id, vaultId, accountId });
+			toast(isAll ? m.trash_emptied() : m.deleted_for_good());
+			onClose();
+		} catch (error) {
+			if (!isCancelled(error)) toast.error(errorText(error));
+		} finally {
+			setIsDeleting(false);
+		}
+	};
+	return (
+		<Question
+			open={items.length > 0}
+			onOpenChange={(open) => !open && onClose()}
+			title={
+				isAll
+					? m.trash_empty_title()
+					: m.trash_delete_question({ title: first?.title || m.untitled() })
+			}
+			description={
+				isAll
+					? m.trash_empty_text({ count: asked.length })
+					: m.trash_delete_text()
+			}
+			cancelLabel={m.cancel()}
+			confirmLabel={m.delete_for_good()}
+			isDangerous
+			staysOpen
+			busy={isDeleting && m.trash_deleting()}
+			testId="delete-for-good-question"
+			onConfirm={() => void run()}
+		/>
 	);
 }

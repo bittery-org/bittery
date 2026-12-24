@@ -1,4 +1,10 @@
 import {
+	createVaultArchive,
+	type ExportProgress,
+	NO_EXPORT,
+	saveFile,
+} from "@bittery/app";
+import {
 	errorText,
 	observeAccountDeparture,
 } from "@bittery/client-runtime/presentation";
@@ -8,11 +14,6 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-	createVaultArchive,
-	type ExportProgress,
-	NO_EXPORT,
-} from "@/lib/runtime-vault-export";
 
 /** One export at a time. The finished file goes with the dialog, and when the Account is locked or left. */
 export function useVaultExport() {
@@ -58,12 +59,7 @@ export function useVaultExport() {
 	}, [runtime, reset]);
 	const downloadArchive = useCallback(() => {
 		if (archive.current === null) return;
-		const url = URL.createObjectURL(archive.current);
-		const anchor = document.createElement("a");
-		anchor.href = url;
-		anchor.download = "bittery-export.bttrx";
-		anchor.click();
-		URL.revokeObjectURL(url);
+		saveFile(archive.current, "bittery-export.bttrx");
 	}, []);
 	return { progress, error, reset, startExport, downloadArchive };
 }

@@ -22,6 +22,8 @@ const buttonVariants = cva(
 					"bg-danger text-on-main hover:brightness-108 disabled:opacity-45",
 				quietDanger:
 					"text-danger-ink hover:bg-quiet-strong disabled:opacity-45",
+				quietLink:
+					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-8",
 				link: "h-auto rounded-in px-0 text-brand hover:underline hover:underline-offset-[0.2em] disabled:opacity-45",
 			},
 			size: {

@@ -1,9 +1,4 @@
 import {
-	CreateItemSheet,
-	DeleteVaultDialog,
-	EditVaultDialog,
-} from "@bittery/app/dialogs";
-import {
 	useAccountMetadataSyncAll,
 	useAllVaultKeys,
 	useCreateItem,
@@ -33,6 +28,9 @@ import {
 import { storage } from "@/lib/storage";
 import { resolveVaultRouteAccess } from "@/lib/vault-route-access";
 
+import { DeleteVaultDialog } from "../../components/old-ui/delete-vault-dialog";
+import { EditVaultDialog } from "../../components/old-ui/edit-vault-dialog";
+import { CreateItemSheet } from "../../components/old-ui/item-form/create-item-sheet";
 import { VaultHeader } from "../../components/vault/vault-header";
 import { VaultSidebar } from "../../components/vault/vault-sidebar";
 import { VaultDndProvider } from "../../providers/dnd-provider";

@@ -24,6 +24,7 @@ import {
 } from "../fixtures/team";
 import {
 	attachFile,
+	closeVaultMembers,
 	createItem,
 	createVault,
 	fileButton,
@@ -32,6 +33,7 @@ import {
 	itemRow,
 	openItem,
 	openVault,
+	openVaultMembers,
 	reloadRoute,
 	returnToTab,
 	toastWithText,
@@ -190,75 +192,30 @@ async function expectAttachmentDownload(
 	expect(Buffer.from(result.bytes).toString("utf8")).toBe(expectedContents);
 }
 
-/** Open the members dialog of the vault the page is showing. */
-async function openVaultMembers(page: Page) {
-	await page.getByTestId("vault-menu-button").click();
-	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_detail_tab_members"),
-			exact: true,
-		})
-		.click();
-	const dialog = page.getByRole("dialog", {
-		name: uiText("vaults_nav_members_dialog_title"),
-	});
-	await expect(dialog).toBeVisible();
-	return dialog;
-}
-
-/**
- * Close the members dialog. A list that is still closing inside it takes the first Escape, and hides
- * the dialog from a query by role while it does.
- */
-async function closeVaultMembers(page: Page): Promise<void> {
-	await expect(async () => {
-		await page.keyboard.press("Escape");
-		await expect(page.getByRole("dialog", { includeHidden: true })).toHaveCount(
-			0,
-			{ timeout: 1000 },
-		);
-	}).toPass();
-}
-
 /** Grant a team member access to the vault the members dialog belongs to. */
 async function addVaultMember(
 	page: Page,
 	email: string,
 	membersAfter = 2,
 ): Promise<void> {
-	const success = toastWithText(
-		page,
-		uiText("vaults_add_member_dialog_toast_member_added"),
-	);
-	// The message of an earlier addition would pass for this one.
-	await expect(success).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 	const membersDialog = await openVaultMembers(page);
-	await membersDialog
-		.getByRole("button", { name: uiText("vaults_add_member_dialog_trigger") })
+	const missing = membersDialog.locator(
+		`[data-testid="missing-member"][data-member-email="${email}"]`,
+	);
+	await expect(missing).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await missing
+		.getByRole("button", { name: uiText("members_add"), exact: true })
 		.click();
-	const addDialog = page.getByRole("dialog", {
-		name: uiText("vaults_add_member_dialog_title"),
-	});
-	await expect(addDialog.getByText(email)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await addDialog
-		.getByText(email, { exact: true })
-		.locator("xpath=../..")
-		.getByRole("button", {
-			name: uiText("vaults_add_member_dialog_action_add"),
-			exact: true,
-		})
-		.click();
+	const added = memberRow(page, email);
 	const verification = page.getByRole("dialog", {
 		name: uiText("recipient_key_verify_title"),
 		exact: true,
 	});
-	await expect(verification.or(success)).toBeVisible();
+	await expect(verification.or(added)).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 	if (await verification.isVisible()) await verifyRecipientPrompt(page, email);
-	await expect(success).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(addDialog).toBeHidden();
+	await expect(added).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(membersDialog.getByTestId("member-row")).toHaveCount(
 		membersAfter,
 		{
@@ -579,27 +536,20 @@ test("removing a Vault member ends access and replaces the key", async ({
 		await openVault(page, vaultId);
 		const membersDialog = await openVaultMembers(page);
 		await memberRow(page, joined.invitee.email)
-			.getByRole("button", {
-				name: uiText("vaults_member_list_remove_dialog_title"),
-			})
+			.getByTestId("member-role")
 			.click();
-		const confirm = page.getByRole("alertdialog");
+		await page.getByTestId("member-remove").click();
+		const confirm = page.getByTestId("remove-member-question");
+		const name = joined.invitee.name.split(" ")[0] ?? "";
+		// It ends at once, but whoever could read a password may still know it.
+		await expect(confirm).toContainText(uiText("members_remove_at_once"));
 		await expect(confirm).toContainText(
-			uiText("vaults_member_list_remove_dialog_description", {
-				name: joined.invitee.name,
-			}),
-		);
-		await expect(confirm).toContainText(
-			uiText("vaults_member_list_remove_dialog_rotation_notice"),
+			uiText("members_could_see_one", { name }),
 		);
 		await confirm
-			.getByRole("button", {
-				name: uiText("vaults_member_list_remove_dialog_action_confirm"),
-			})
+			.getByRole("button", { name: uiText("members_remove", { name }) })
 			.click();
-		await expect(
-			toastWithText(page, uiText("vaults_member_list_toast_member_removed")),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(confirm).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(membersDialog.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
@@ -680,19 +630,17 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 
 		// Vault roles are the only roles the product lets an owner change.
 		const vaultRow = memberRow(page, joined.invitee.email);
-		const roleSelect = vaultRow.getByTestId("member-role-select");
-		await expect(roleSelect).toContainText(uiText("vaults_common_role_member"));
-		await roleSelect.click();
+		const role = vaultRow.getByTestId("member-role");
+		await expect(role).toContainText(uiText("vaults_common_role_member"));
+		await role.click();
 		await page
-			.getByRole("option", { name: uiText("vaults_common_role_read_only") })
+			.getByRole("menuitemradio", {
+				name: uiText("vaults_common_role_read_only"),
+			})
 			.click();
-		await expect(
-			toastWithText(page, uiText("vaults_member_list_toast_role_updated")),
-		).toBeVisible();
-		await expect(roleSelect).toContainText(
-			uiText("vaults_common_role_read_only"),
-			{ timeout: VAULT_READY_TIMEOUT_MS },
-		);
+		await expect(role).toContainText(uiText("vaults_common_role_read_only"), {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await addVaultMember(page, joined.invitee.email);
@@ -892,8 +840,14 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await expect(itemRow(staying.memberPage, itemTitle)).toBeVisible();
 		await expect(itemRow(other, writtenOffline)).toHaveCount(0);
 		await question
+			.getByRole("button", { name: uiText("key_notice_ask") })
+			.click();
+		await staying.memberPage
+			.getByTestId("vault-key-talk")
 			.getByRole("button", {
-				name: uiText("vault_key_unconfirmed_action_confirm"),
+				name: uiText("key_talk_yes", {
+					name: owner.name.split(" ")[0] ?? "",
+				}),
 			})
 			.click();
 		await expect(question).toHaveCount(0);

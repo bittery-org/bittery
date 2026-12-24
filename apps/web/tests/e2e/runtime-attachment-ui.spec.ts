@@ -6,9 +6,10 @@ import {
 	attachFile,
 	createItem,
 	createVault,
+	editItem,
 	fileButton,
+	itemCard,
 	openAllItems,
-	openFiles,
 	openItem,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -31,47 +32,51 @@ test("foreground Attachment upload, download, rename and delete use the live Run
 	const attachmentId = await attachFile(page, "original.txt", bytes);
 	await expect(fileButton(page, "original.txt")).toBeVisible();
 
-	let dialog = await openFiles(page);
-	const row = page.locator(
-		`[data-testid="attachment-row"][data-attachment-id="${attachmentId}"]`,
-	);
 	const downloading = page.waitForEvent("download");
-	await row
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_download"),
-		})
-		.click();
+	await fileButton(page, "original.txt").click();
 	const download = await downloading;
 	expect(download.suggestedFilename()).toBe("original.txt");
 	const path = await download.path();
 	if (!path) throw new Error("Attachment download did not produce a file");
 	expect(await readFile(path)).toEqual(bytes);
-	await row
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_rename_attachment"),
-		})
-		.click();
-	await row.locator("input").fill("renamed.txt");
-	await row.locator("input").press("Enter");
-	await expect(dialog.getByText("renamed.txt", { exact: true })).toBeVisible({
+
+	// The Item changes along with its file, in one go.
+	await editItem(page, async (form) => {
+		await form.locator("#username").fill("lena");
+		await form
+			.getByRole("button", {
+				name: uiText("form_file_rename", { name: "original.txt" }),
+			})
+			.click();
+		const name = form.getByRole("textbox", { name: uiText("form_file_name") });
+		await name.fill("renamed.txt");
+		await name.press("Enter");
+	});
+	await expect(fileButton(page, "renamed.txt")).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
+	await expect(itemCard(page)).toContainText("lena");
 	await openAllItems(page);
 	await openItem(page, title);
-	await expect(fileButton(page, "renamed.txt")).toBeVisible();
+	await expect(
+		page.locator(
+			`[data-testid="card-file"][data-attachment-id="${attachmentId}"]`,
+		),
+	).toContainText("renamed.txt");
 	await expect(fileButton(page, "original.txt")).toHaveCount(0);
-	dialog = await openFiles(page);
 
-	await row
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_delete_attachment"),
-		})
-		.click();
-	await expect(row).toHaveCount(0);
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
+	// What goes only goes when the form is saved.
+	await editItem(page, async (form) => {
+		const remove = form.getByRole("button", {
+			name: uiText("form_remove", { name: "renamed.txt" }),
+		});
+		await remove.click();
+		await form.getByRole("button", { name: uiText("form_bring_back") }).click();
+		await remove.click();
+		await expect(form.getByTestId("file-line")).toContainText(
+			uiText("form_goes_when_saved"),
+		);
+	});
 	await openAllItems(page);
 	await openItem(page, title);
 	await expect(fileButton(page, "renamed.txt")).toHaveCount(0);

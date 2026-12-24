@@ -4,6 +4,7 @@ import {
 	type KeyboardEvent,
 	type ReactElement,
 	type ReactNode,
+	type RefObject,
 	useRef,
 	useState,
 } from "react";
@@ -30,6 +31,8 @@ export interface Choice {
 	sign?: ReactNode;
 	/** Quiet, at the right end. */
 	note?: string;
+	/** Leads here too, typed as a whole, like the short form of a Vault. */
+	alias?: string;
 }
 
 interface ChooserProps {
@@ -46,8 +49,8 @@ interface ChooserProps {
 		label: (name: string) => string;
 		onCreate: (name: string) => void;
 	};
-	/** The button that opens it. */
-	trigger: ReactElement;
+	/** The button that opens it. Without one, `opened` does. */
+	trigger?: ReactElement;
 	/** In the left column it opens beside the button, everywhere else below. */
 	side?: "bottom" | "right";
 }
@@ -60,16 +63,31 @@ interface Group {
 	items: Choice[];
 }
 
+const foot =
+	"-mx-1.5 mt-1.5 -mb-1.5 flex items-center gap-1 border-t py-2 pr-2 pl-4";
+
 /** One of many: Vaults, tags or people. Type to find, arrows and Enter to choose. */
 export function Chooser({
 	value,
 	onChoose,
+	opened,
+	more,
 	...props
 }: ChooserProps & {
 	value: string | null;
 	onChoose: (value: string) => void;
+	/** A button below the list, for what is not chosen but made, like a new Vault. */
+	more?: { label: string; onClick: () => void };
+	/** For a menu that leads here: the list stands beside the button of the menu. */
+	opened?: {
+		isOpen: boolean;
+		onChange: (isOpen: boolean) => void;
+		at: RefObject<HTMLElement | null>;
+	};
 }) {
-	const [open, setOpen] = useState(false);
+	const [isOpen, setIsOpen] = useState(false);
+	const open = opened?.isOpen ?? isOpen;
+	const setOpen = opened?.onChange ?? setIsOpen;
 	const list = useChoices(props, []);
 	return (
 		<Combobox.Root
@@ -84,7 +102,28 @@ export function Chooser({
 				option && onChoose(option.value)
 			}
 		>
-			<ChooserLayer {...props} {...list} close={() => setOpen(false)} />
+			<ChooserLayer
+				{...props}
+				{...list}
+				at={opened?.at}
+				close={() => setOpen(false)}
+				footer={
+					more && (
+						<div className={cn(foot, "justify-end")}>
+							<Button
+								className="phone:h-11 phone:text-row"
+								onClick={() => {
+									setOpen(false);
+									more.onClick();
+								}}
+							>
+								<IconPlus />
+								{more.label}
+							</Button>
+						</div>
+					)
+				}
+			/>
 		</Combobox.Root>
 	);
 }
@@ -95,9 +134,12 @@ export function ManyChooser({
 	onApply,
 	applyLabel,
 	createLabel,
+	startsOpen = false,
 	...rest
 }: Omit<ChooserProps, "create"> & {
 	values: readonly string[];
+	/** For a field that somebody has just added in order to choose something. */
+	startsOpen?: boolean;
 	/** With `createLabel` there can be values among them that were no option before. */
 	onApply: (values: string[]) => void;
 	applyLabel: string;
@@ -105,7 +147,9 @@ export function ManyChooser({
 	createLabel?: (name: string) => string;
 }) {
 	const { m } = useI18n();
-	const [draft, setDraft] = useState<string[] | null>(null);
+	const [draft, setDraft] = useState<string[] | null>(
+		startsOpen ? [...values] : null,
+	);
 	const [added, setAdded] = useState<Choice[]>([]);
 	const chosen = draft ?? values;
 	const props = {
@@ -167,7 +211,7 @@ export function ManyChooser({
 					)
 				}
 				footer={
-					<div className="-mx-1.5 mt-1.5 -mb-1.5 flex items-center gap-1 border-t py-2 pr-2 pl-4">
+					<div className={foot}>
 						<span
 							aria-live="polite"
 							className="min-w-0 flex-1 truncate text-ink-soft text-small tabular-nums"
@@ -211,8 +255,19 @@ function useChoices(
 		const pick = (values: readonly string[]) =>
 			values.flatMap((value) => byValue.get(value) ?? []);
 		if (query.trim()) {
-			const found = options.filter((option) => fits(option.label, query));
-			const top = pick(first).filter((option) => found.includes(option));
+			const word = plain(query.trim());
+			const named = options.filter(
+				({ alias }) => alias && plain(alias) === word,
+			);
+			const found = options.filter(
+				(option) => named.includes(option) || fits(option.label, query),
+			);
+			const top = [
+				...named,
+				...pick(first).filter(
+					(option) => found.includes(option) && !named.includes(option),
+				),
+			];
 			return [{ items: [...top, ...found.filter((o) => !top.includes(o))] }];
 		}
 		if (options.length <= FEW) return [{ items: [...options] }];
@@ -262,9 +317,11 @@ function ChooserLayer({
 	isMany = false,
 	above,
 	footer,
+	at,
 	close,
 }: ChooserProps &
 	ReturnType<typeof useChoices> & {
+		at?: RefObject<HTMLElement | null>;
 		isMany?: boolean;
 		above?: ReactNode;
 		footer?: ReactNode;
@@ -301,9 +358,12 @@ function ChooserLayer({
 	return (
 		<>
 			{/* A combobox takes no name from its words, a button does. */}
-			<Combobox.Trigger role="button" render={trigger} />
+			{trigger && <Combobox.Trigger role="button" render={trigger} />}
 			<Combobox.Portal className={portalLayer}>
 				<Combobox.Positioner
+					anchor={at}
+					// Before it has its place it must not lie below the page, or the focus scrolls there.
+					positionMethod="fixed"
 					align="start"
 					side={side}
 					sideOffset={6}
@@ -319,12 +379,19 @@ function ChooserLayer({
 						aria-label={title}
 						// On the phone nobody wants the keyboard before they have seen the list.
 						initialFocus={() => (matches("phone") ? popup.current : true)}
+						finalFocus={at}
 						className={cn(
 							floatingSurface,
 							"flex max-h-[min(30rem,var(--available-height))] w-[max(21rem,var(--anchor-width))] flex-col p-1.5 phone:h-full phone:max-h-none phone:w-full",
 						)}
 					>
-						<p className="hidden px-3.5 pt-3 pb-1 font-medium text-ink-quiet text-tiny phone:block">
+						<p
+							className={cn(
+								"px-2.5 pt-1.5 pb-1.5 font-medium text-ink-quiet text-tiny phone:block phone:px-3.5 phone:pt-3 phone:pb-1",
+								// A button that opens it says already what is chosen here.
+								trigger && "hidden",
+							)}
+						>
 							{title}
 						</p>
 						<div

@@ -123,6 +123,22 @@ test("typing narrows the list and Enter takes the first hit", async () => {
 	expect(chosen).toEqual(["vault-42"]);
 });
 
+test("a short form that is typed as a whole comes before every name", async () => {
+	const chosen: string[] = [];
+	const options = [
+		...vaults,
+		{ value: "abacus", label: "AB Abacus" },
+		{ value: "lindenhof", label: "Lindenhof", alias: "AB" },
+	];
+	show(<OneVault options={options} onChoose={(id) => chosen.push(id)} />);
+	const input = await open();
+	fireEvent.change(input, { target: { value: "ab" } });
+	await waitFor(() => expect(names()).toEqual(["Lindenhof", "AB Abacus"]));
+	await waitFor(() => expect(highlighted()).toBe("Lindenhof"));
+	press("Enter");
+	expect(chosen).toEqual(["lindenhof"]);
+});
+
 test("Escape closes the list, changes nothing and gives the focus back", async () => {
 	const chosen: string[] = [];
 	show(<OneVault onChoose={(id) => chosen.push(id)} />);

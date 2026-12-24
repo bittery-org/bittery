@@ -73,7 +73,7 @@ export function MenuChoice<Value extends string>({
 }: {
 	value: Value;
 	onChange: (value: Value) => void;
-	options: readonly { value: Value; label: string }[];
+	options: readonly { value: Value; label: string; sign?: ReactNode }[];
 }) {
 	return (
 		<BaseMenu.RadioGroup value={value} onValueChange={onChange}>
@@ -84,6 +84,7 @@ export function MenuChoice<Value extends string>({
 					closeOnClick
 					className={item}
 				>
+					{option.sign}
 					<span className="flex-1">{option.label}</span>
 					<BaseMenu.RadioItemIndicator>
 						<IconCheck />

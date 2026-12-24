@@ -17,7 +17,8 @@ import { useRuntimeSession } from "../hooks";
  * same Account, never another Account's, even for a moment. `rereadOnOpen` asks the Server every
  * time a screen shows the read, however fresh the host's cache considers the last answer.
  * `isDecrypted` says that the answer holds what only an open Vault may show, so the cache drops it
- * as soon as no screen shows it.
+ * as soon as no screen shows it. `showsOwnError` says that every screen of this read shows a failure
+ * itself, so the host does not announce it as well.
  */
 export interface ServerReadOptions {
 	variables?: unknown;
@@ -25,6 +26,7 @@ export interface ServerReadOptions {
 	keepPreviousOfAccount?: boolean;
 	rereadOnOpen?: boolean;
 	isDecrypted?: boolean;
+	showsOwnError?: boolean;
 }
 
 /** Whether a newer attempt of the read is in flight, e.g. behind a kept previous answer. */
@@ -61,6 +63,7 @@ export function useRuntimeServerRead<T>(
 		enabled: definition !== null && (options.enabled ?? true),
 		refetchOnMount: options.rereadOnOpen ? "always" : true,
 		...(options.isDecrypted && { gcTime: 0 }),
+		meta: { showsOwnError: options.showsOwnError ?? false },
 		// The Account id is the key's third segment: a kept answer never crosses Accounts.
 		placeholderData: options.keepPreviousOfAccount
 			? (previous, previousQuery) =>

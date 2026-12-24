@@ -4,6 +4,7 @@ import { IconChevronRight, IconSearch } from "@bittery/ui/icons";
 import { ItemRow } from "../items/item-row";
 import { ItemTile } from "../items/item-tile";
 import { useItems } from "../items/items-provider";
+import { ShortForm } from "../vaults/short-form";
 import { VaultSign } from "../vaults/vault-look";
 import type { Entry } from "./sections";
 
@@ -116,7 +117,14 @@ export function ResultRow({
 		<Row
 			id={entry.id}
 			picture={picture}
-			title={<FoundText query={query}>{name}</FoundText>}
+			title={
+				<>
+					<FoundText query={query}>{name}</FoundText>
+					{entry.kind === "vault" && entry.isNamed && entry.vault.shortForm && (
+						<ShortForm isFound>{entry.vault.shortForm}</ShortForm>
+					)}
+				</>
+			}
 			titleText={name}
 			detail={detail}
 			actions={

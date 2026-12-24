@@ -6,7 +6,13 @@ import {
 	signUp,
 	test,
 } from "../fixtures/auth";
-import { itemRow, openAllItems, unlock } from "../fixtures/vault";
+import {
+	createItem,
+	createVault,
+	itemRow,
+	openAllItems,
+	unlock,
+} from "../fixtures/vault";
 
 /**
  * Proves the harness end to end: a fresh database, the dev mail outbox, real
@@ -36,29 +42,14 @@ test("signup, vault, item, sign out, full sign-in", async ({
 	}
 	await restartIntoVaults();
 
-	const newVaultButton = page.getByTestId("new-vault-button");
-	await expect(newVaultButton).toBeVisible({ timeout: 30000 });
-	await newVaultButton.click();
-
-	const createVaultDialog = page.getByTestId("create-vault-dialog");
-	await expect(createVaultDialog).toBeVisible();
-	const vaultName = `Smoke Vault ${Date.now()}`;
-	await createVaultDialog.locator("#name").fill(vaultName);
-	await page.getByTestId("create-vault-submit-button").click();
-	await expect(createVaultDialog).toBeHidden();
-	await page.waitForURL(/\/vaults\/[^/?]+/);
-
+	await createVault(page, `Smoke Vault ${Date.now()}`);
 	const item = generateTestLoginItem();
-	await page.getByTestId("new-item-button").click();
-	const createItemSheet = page.getByTestId("create-item-sheet");
-	await expect(createItemSheet).toBeVisible();
-	await page.getByTestId("item-category-login").click();
-	await createItemSheet.locator("#title").fill(item.title);
-	await createItemSheet.locator("#username").fill(item.username);
-	await createItemSheet.locator("#password").fill(item.password);
-	await createItemSheet.locator("#url").fill(item.url);
-	await page.getByTestId("item-form-submit-button").click();
-	await expect(createItemSheet).toBeHidden();
+	await createItem(page, "login", async (form) => {
+		await form.locator("#title").fill(item.title);
+		await form.locator("#username").fill(item.username);
+		await form.locator("#password").fill(item.password);
+		await form.locator("#url").fill(item.url);
+	});
 
 	const row = itemRow(page, item.title);
 	await expect(row).toBeVisible({ timeout: 30000 });

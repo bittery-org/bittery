@@ -1,3 +1,4 @@
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { getDomainFromUrl } from "@bittery/shared/favicon";
 import {
@@ -18,46 +19,84 @@ import {
 	IconEllipsis,
 	IconFolderInput,
 	IconLink,
-	IconPaperclip,
 	IconPencil,
 	IconShare,
 	IconStar,
 	IconTrash,
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { LinksView } from "../sharing/links-view";
+import { ShareView } from "../sharing/share-view";
+import { peopleCount } from "../vaults/people";
 import { VaultSign } from "../vaults/vault-look";
-import { useItemActions } from "./item-actions";
+import { EditView } from "./edit-view";
+import { type CardView, useItemActions } from "./item-actions";
+import { kindName } from "./item-kind";
 import { ItemValues } from "./item-values";
 import { type Item, useItems } from "./items-provider";
+import { MoveChooser } from "./move-chooser";
+import { noteItemUsed } from "./note-use";
+import { useOpenItem } from "./open-item";
 import { MainValue, SignInSteps } from "./sign-in-steps";
 import { longDate } from "./time-word";
 import { UnsavedItemBar } from "./unsaved-item-bar";
 
-/** What a row shows once its Item is open. */
-export function itemCard(item: Item, onClose: () => void): RowCard {
+/** The open Item of a list, and what its row shows then. */
+export function useItemCards() {
+	const { m } = useI18n();
+	const { openId, open, close } = useOpenItem();
+	const { view, closeView } = useItemActions();
+	const onClose = view ? closeView : close;
 	return {
-		under: <Under item={item} />,
-		tools: item.unsaved ? undefined : <Tools item={item} />,
-		content: <Content item={item} />,
-		onClose,
-		testId: "item-card",
+		openId,
+		view,
+		open,
+		close: onClose,
+		cardOf: (item: Item): RowCard | null =>
+			item.id !== openId
+				? null
+				: view
+					? {
+							under: viewName[view](m),
+							content: <CardContent item={item} view={view} />,
+							onClose,
+							backWord: view === "edit" ? m.cancel() : undefined,
+							testId: "item-card",
+						}
+					: {
+							under: <Under item={item} />,
+							tools: item.unsaved ? undefined : <Tools item={item} />,
+							content: <Content item={item} />,
+							onClose,
+							testId: "item-card",
+						},
 	};
 }
 
-export const kindName = {
-	login: (m) => m.item_kind_login(),
-	"secure-note": (m) => m.item_kind_note(),
-	"credit-card": (m) => m.item_kind_card(),
-	identity: (m) => m.item_kind_identity(),
-	totp: (m) => m.item_kind_authenticator(),
-} satisfies Record<
-	Item["category"],
+const viewName: Record<
+	CardView,
 	(m: ReturnType<typeof useI18n>["m"]) => string
->;
+> = {
+	edit: (m) => m.item_edit(),
+	share: (m) => m.item_share_with_link(),
+	links: (m) => m.item_share_history(),
+};
+
+function CardContent({ item, view }: { item: Item; view: CardView }) {
+	switch (view) {
+		case "edit":
+			return <EditView item={item} />;
+		case "share":
+			return <ShareView item={item} />;
+		case "links":
+			return <LinksView item={item} />;
+	}
+}
 
 function Under({ item }: { item: Item }) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
 	const vault = useItems().vaultById.get(item.vaultId);
 	const website = item.url ? getDomainFromUrl(item.url) : null;
 	return (
@@ -67,6 +106,7 @@ function Under({ item }: { item: Item }) {
 					href={item.url?.startsWith("http") ? item.url : `https://${item.url}`}
 					target="_blank"
 					rel="noreferrer noopener"
+					onClick={() => noteItemUsed(runtime, item)}
 					aria-label={m.item_open_website({ website })}
 					className="inline-flex items-center gap-1 rounded-in font-quiet text-ink-soft hover:text-ink [&_svg]:size-3.5 [&_svg]:text-ink-quiet"
 				>
@@ -80,6 +120,11 @@ function Under({ item }: { item: Item }) {
 				<span className="inline-flex items-center gap-1.5">
 					<VaultSign vault={vault} className="size-3.5" />
 					{vault.name}
+					{peopleCount(vault) > 1 && (
+						<span className="before:content-['·_']">
+							{m.vault_people({ count: peopleCount(vault) })}
+						</span>
+					)}
 				</span>
 			)}
 		</>
@@ -103,7 +148,8 @@ function Tools({ item }: { item: Item }) {
 			</IconButton>
 			<Button
 				variant="quiet"
-				onClick={() => actions.share(item)}
+				onClick={() => actions.show("share", item)}
+				data-opens="share"
 				data-testid="item-share-button"
 				className={wordButton}
 			>
@@ -113,7 +159,8 @@ function Tools({ item }: { item: Item }) {
 			{canWrite && (
 				<Button
 					variant="quiet"
-					onClick={() => actions.edit(item)}
+					onClick={() => actions.show("edit", item)}
+					data-opens="edit"
 					data-testid="item-edit-button"
 					className={wordButton}
 				>
@@ -121,10 +168,27 @@ function Tools({ item }: { item: Item }) {
 					<span>{m.item_edit()}</span>
 				</Button>
 			)}
+			<MoreActions item={item} canWrite={canWrite} />
+		</>
+	);
+}
+
+function MoreActions({ item, canWrite }: { item: Item; canWrite: boolean }) {
+	const { m } = useI18n();
+	const actions = useItemActions();
+	const button = useRef<HTMLButtonElement>(null);
+	const [isMoving, setIsMoving] = useState(false);
+	return (
+		<>
 			<Menu>
 				<MenuTrigger
 					render={
-						<IconButton label={m.item_more()} data-testid="item-menu-button">
+						<IconButton
+							ref={button}
+							label={m.item_more()}
+							data-opens="links"
+							data-testid="item-menu-button"
+						>
 							<IconEllipsis />
 						</IconButton>
 					}
@@ -133,7 +197,7 @@ function Tools({ item }: { item: Item }) {
 					{canWrite && (
 						<>
 							<MenuItem
-								onClick={() => actions.move(item)}
+								onClick={() => setIsMoving(true)}
 								data-testid="item-move-button"
 							>
 								<IconFolderInput />
@@ -143,16 +207,9 @@ function Tools({ item }: { item: Item }) {
 								<IconDuplicate />
 								{m.item_duplicate()}
 							</MenuItem>
-							<MenuItem
-								onClick={() => actions.manageFiles(item)}
-								data-testid="item-files-button"
-							>
-								<IconPaperclip />
-								{m.item_files()}
-							</MenuItem>
 						</>
 					)}
-					<MenuItem onClick={() => actions.showShareHistory(item)}>
+					<MenuItem onClick={() => actions.show("links", item)}>
 						<IconLink />
 						{m.item_share_history()}
 					</MenuItem>
@@ -171,6 +228,12 @@ function Tools({ item }: { item: Item }) {
 					)}
 				</MenuContent>
 			</Menu>
+			<MoveChooser
+				item={item}
+				isOpen={isMoving}
+				onChange={setIsMoving}
+				at={button}
+			/>
 		</>
 	);
 }
@@ -180,7 +243,7 @@ const HAS_STEPS = new Set<Item["category"]>(["login", "credit-card"]);
 
 function Content({ item }: { item: Item }) {
 	const { m } = useI18n();
-	const { canWrite, edit } = useItemActions();
+	const { canWrite, show } = useItemActions();
 	// Only until the card closes: the next one starts hidden again.
 	const [isShown, setIsShown] = useState(false);
 	const shown = { isShown, onToggleShown: () => setIsShown(!isShown) };
@@ -200,7 +263,7 @@ function Content({ item }: { item: Item }) {
 			{HAS_STEPS.has(item.category) ? (
 				<SignInSteps
 					item={item}
-					onAddPassword={canWrite(item) ? () => edit(item) : undefined}
+					onAddPassword={canWrite(item) ? () => show("edit", item) : undefined}
 					{...shown}
 				/>
 			) : (

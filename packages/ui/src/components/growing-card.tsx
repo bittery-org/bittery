@@ -14,6 +14,8 @@ import { CardMovement } from "./growing-card-movement";
 interface CardListProps {
 	/** The row that is open as a card. There is only ever one. */
 	openId: string | null;
+	/** What the open card shows, if that is not what it shows first: its form, for example. */
+	view?: string;
 	/** X, Escape and a click beside the card. */
 	onClose: () => void;
 	/** Arrow up on the first row. The search lies there. */
@@ -28,6 +30,7 @@ interface CardListProps {
  */
 export function CardList({
 	openId,
+	view,
 	onClose,
 	onLeaveTop,
 	children,
@@ -52,7 +55,7 @@ export function CardList({
 	};
 
 	return (
-		<MeasuredChange movement={movement} openId={openId}>
+		<MeasuredChange movement={movement} openId={openId} view={view}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside */}
 			<div ref={root} onKeyDown={moveFocus} className={className}>
 				{children}
@@ -62,27 +65,33 @@ export function CardList({
 }
 
 /** A class, because only `getSnapshotBeforeUpdate` sees the page before React changes it. */
-class MeasuredChange extends Component<{
-	movement: CardMovement;
-	openId: string | null;
-	children: ReactNode;
-}> {
-	override getSnapshotBeforeUpdate({ openId }: { openId: string | null }) {
-		return openId === this.props.openId
+class MeasuredChange extends Component<
+	Shown & {
+		movement: CardMovement;
+		children: ReactNode;
+	}
+> {
+	override getSnapshotBeforeUpdate({ openId, view }: Shown) {
+		return openId === this.props.openId && view === this.props.view
 			? null
 			: this.props.movement.measure([openId, this.props.openId]);
 	}
 	override componentDidUpdate(
-		{ openId }: { openId: string | null },
+		{ openId, view }: Shown,
 		_: unknown,
 		before: ReturnType<CardMovement["measure"]> | null,
 	) {
-		if (before) this.props.movement.play(before, openId, this.props.openId);
+		if (!before) return;
+		const { movement, openId: nowOpenId, view: nowView } = this.props;
+		if (openId !== nowOpenId) movement.play(before, openId, nowOpenId);
+		else if (openId) movement.turn(before, openId, view, nowView);
 	}
 	override render() {
 		return this.props.children;
 	}
 }
+
+type Shown = Pick<CardListProps, "openId" | "view">;
 
 /** What a click does something with already. It does not close the card on top of that. */
 const ACTS =

@@ -2,21 +2,31 @@ import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { fits, plain } from "@bittery/ui";
 import { useMemo, useState } from "react";
-import { kindName } from "../items/item-card";
+import { latestFirst } from "../items/arrange";
+import { kindName } from "../items/item-kind";
 import { type Item, useItems } from "../items/items-provider";
+import { useArrival } from "../items/sorting";
 import { type Command, findCommands, useCommands } from "./commands";
-import { type ItemHit, ItemSearch } from "./find-items";
+import { type ItemHit, ItemSearch, readShortForm } from "./find-items";
 
 /** More than this nobody reads. Another letter helps more. */
 const MOST_HITS = 60;
 const MOST_VAULTS = 6;
+const MOST_RECENT_ITEMS = 3;
 const MOST_TAGS = 3;
 const MOST_DELETED = 3;
 
 /** One row among the hits. */
 export type Entry =
 	| { kind: "item"; id: string; hit: ItemHit; where: "found" | "foundInVault" }
-	| { kind: "vault"; id: string; vault: RuntimeVaultOption; count: number }
+	| {
+			kind: "vault";
+			id: string;
+			vault: RuntimeVaultOption;
+			/** Somebody has typed its short form. */
+			isNamed: boolean;
+			count: number;
+	  }
 	| { kind: "tag"; id: string; tag: string }
 	| { kind: "command"; id: string; command: Command }
 	| { kind: "deleted"; id: string; item: Item }
@@ -36,15 +46,31 @@ export function useSections(query: string, vaultId: string | undefined) {
 		useItems();
 	const commands = useCommands();
 	const [wideFor, setWideFor] = useState<string | null>(null);
+	const { usedAt } = useArrival(listedItems, "search");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `usedAt` answers the same for the same Items
 	const search = useMemo(
 		() =>
 			new ItemSearch(listedItems, {
+				usedAt,
 				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
 				kindName: (item) => kindName[item.category](m),
 			}),
 		[listedItems, vaultById, m],
 	);
-	const hits = useMemo(() => search.find(query), [search, query]);
+	const { vaultIds: named, rest } = useMemo(
+		() => readShortForm(query, sortedVaults),
+		[query, sortedVaults],
+	);
+	const inNamed = useMemo(
+		() => (named.size > 0 ? search.find(rest, named) : []),
+		[search, rest, named],
+	);
+	const isInNamed = inNamed.length > 0;
+	const everywhere = useMemo(
+		() => (isInNamed ? [] : search.find(query)),
+		[search, query, isInNamed],
+	);
+	const hits = isInNamed ? inNamed : everywhere;
 	const near = useMemo(
 		() => (query && hits.length === 0 ? search.near(query) : []),
 		[search, query, hits],
@@ -56,11 +82,16 @@ export function useSections(query: string, vaultId: string | undefined) {
 
 	const vaults = query
 		? sortedVaults
-				.filter((vault) => vault.id !== vaultId && fits(vault.name, query))
+				.filter(
+					({ id, name }) =>
+						id !== vaultId && (named.has(id) || fits(name, query)),
+				)
 				.sort(
 					(a, b) =>
+						Number(named.has(b.id)) - Number(named.has(a.id)) ||
 						Number(plain(b.name).startsWith(small)) -
-						Number(plain(a.name).startsWith(small)),
+							Number(plain(a.name).startsWith(small)) ||
+						latestFirst(a.lastUsedAt, b.lastUsedAt),
 				)
 				.slice(0, MOST_VAULTS)
 		: [];
@@ -81,6 +112,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 					kind: "vault",
 					id: `vault:${vault.id}`,
 					vault,
+					isNamed: named.has(vault.id),
 					count: items.filter((each) => each.vaultId === vault.id).length,
 				}),
 			),
@@ -89,10 +121,13 @@ export function useSections(query: string, vaultId: string | undefined) {
 			),
 		],
 	};
+	// The short form alone means the Vault. With another word it means something in it.
 	const isPlaceMeant =
-		vaults.some((vault) => plain(vault.name).startsWith(small)) ||
-		(places.entries.length > 0 &&
-			!hits.some((hit) => fits(hit.item.title, query)));
+		named.size > 0 && (rest === "" || isInNamed)
+			? rest === "" && vaults.length > 0
+			: vaults.some((vault) => plain(vault.name).startsWith(small)) ||
+				(places.entries.length > 0 &&
+					!hits.some((hit) => fits(hit.item.title, query)));
 
 	const here = vaultId
 		? hits.filter((hit) => hit.item.vaultId === vaultId)
@@ -118,8 +153,10 @@ export function useSections(query: string, vaultId: string | undefined) {
 			: {
 					title: vaultId
 						? m.search_elsewhere()
-						: areInOneVault && !isPlaceMeant
-							? m.search_in({ vault: vaultName(only) })
+						: areInOneVault
+							? isPlaceMeant
+								? m.items()
+								: m.search_in({ vault: vaultName(only) })
 							: hits.length === 1
 								? m.items_count_one()
 								: m.items_count({ count: hits.length }),
@@ -134,7 +171,17 @@ export function useSections(query: string, vaultId: string | undefined) {
 					.filter((each) => fits(each.title, query))
 					.slice(0, MOST_DELETED)
 			: [];
+	const recent = query
+		? []
+		: listedItems
+				.filter((each) => usedAt(each) !== null)
+				.sort((a, b) => latestFirst(usedAt(a), usedAt(b)))
+				.slice(0, MOST_RECENT_ITEMS);
 	const sections: Section[] = [
+		{
+			title: m.used_last(),
+			entries: recent.map((each) => item("found")({ item: each })),
+		},
 		{
 			title: m.search_in({ vault: vaultName(vaultId) }),
 			entries: here.slice(0, MOST_HITS).map(item("foundInVault")),
@@ -173,6 +220,8 @@ export function useSections(query: string, vaultId: string | undefined) {
 	return {
 		sections: isGuess ? [guess] : found,
 		isGuess,
+		/** What shall be bright in the hits. */
+		marked: isInNamed ? rest : query,
 		widen: () => setWideFor(query),
 	};
 }

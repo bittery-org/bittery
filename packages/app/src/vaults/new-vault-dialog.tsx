@@ -1,18 +1,30 @@
-import {
-	useCreateVault,
-	useRuntimeClient,
-	useRuntimeSession,
-} from "@bittery/client-runtime/react";
+import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
-import { useNavigate } from "@tanstack/react-router";
-import { finishVaultCreation } from "../runtime/vault-creation";
 import {
-	CreateVaultDialog,
-	type CreateVaultFormValue,
-} from "./create-vault-dialog";
+	Avatar,
+	Button,
+	ChosenManyField,
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+	FieldGroup,
+	ManyChooser,
+} from "@bittery/ui";
+import { IconPlus } from "@bittery/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { useItems } from "../items/items-provider";
+import { useTeamPeople } from "../team/use-team-people";
+import { firstNameOf, peopleWord } from "./people";
+import { useMakeVault } from "./use-make-vault";
+import { useAddMembers } from "./use-vault-members";
+import { VaultForm } from "./vault-form";
 
-/** Makes a Vault and goes there. */
+const look = "w-[min(32rem,100%-2rem)] [--form-label:6.25rem]";
+export const vaultDialogLook = look;
+
+/** Makes a Vault and goes there. Whoever is to see it gets it as soon as the Server has it. */
 export function NewVaultDialog({
 	open,
 	onOpenChange,
@@ -21,47 +33,125 @@ export function NewVaultDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { m } = useI18n();
-	const runtime = useRuntimeClient();
-	const session = useRuntimeSession();
-	const navigate = useNavigate();
-	const createVault = useCreateVault();
-	const accounts = session.accounts.flatMap((account) =>
-		account.access === "unlocked" && account.displayIdentity
-			? [{ accountId: account.accountId, email: account.displayIdentity.email }]
-			: [],
-	);
-
-	const create = async (data: CreateVaultFormValue) => {
-		const { accountId } = data;
-		const vault = await createVault.mutateAsync({
-			accountId,
-			name: data.name,
-			vaultType: data.type === "team" ? "shared" : "personal",
-			icon: data.icon,
-		});
-		void navigate({
-			to: "/vaults/$vaultId",
-			params: { vaultId: vault.vaultId },
-		});
-		void finishVaultCreation(
-			runtime,
-			{ accountId, ...vault },
-			data.imageFile,
-		).then((result) => {
-			if (result === "rejected")
-				toast.error(m.vaults_create_dialog_toast_create_failed());
-			if (result === "withoutPicture")
-				toast.error(m.vaults_create_dialog_toast_image_failed());
-		});
-	};
-
 	return (
-		<CreateVaultDialog
-			open={open}
-			onOpenChange={onOpenChange}
-			onSubmit={create}
-			accounts={accounts}
-			defaultAccountId={session.accountId ?? ""}
-		/>
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent
+				className={look}
+				initialFocus={() => document.getElementById("vault-name")}
+				data-testid="new-vault-dialog"
+			>
+				<DialogHeader>
+					<DialogTitle>{m.vault_new()}</DialogTitle>
+				</DialogHeader>
+				<NewVault onDone={() => onOpenChange(false)} />
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function NewVault({ onDone }: { onDone: () => void }) {
+	const { m } = useI18n();
+	const navigate = useNavigate();
+	const { accountId } = useItems();
+	const makeVault = useMakeVault();
+	const { add } = useAddMembers();
+	const people = useTeamPeople();
+	const { nextVaultColor } = useRuntimeItemsView();
+	const [chosen, setChosen] = useState<string[]>([]);
+	return (
+		<VaultForm
+			start={{
+				name: "",
+				color: nextVaultColor ?? "teal",
+				icon: "folder",
+				shortForm: "",
+				picture: null,
+			}}
+			saveLabel={m.vault_make()}
+			testId="vault-form"
+			onCancel={onDone}
+			onSave={async ({ picture, ...look }) => {
+				const vaultId = await makeVault(
+					{
+						...look,
+						picture: picture instanceof File ? picture : undefined,
+						isShared: chosen.length > 0,
+					},
+					(id) => {
+						if (accountId && chosen.length > 0)
+							void add({ accountId, id, name: look.name }, chosen);
+					},
+				);
+				if (!vaultId) return;
+				onDone();
+				await navigate({ to: "/vaults/$vaultId", params: { vaultId } });
+			}}
+		>
+			{people.length > 0 && (
+				<Access people={people} chosen={chosen} onChange={setChosen} />
+			)}
+		</VaultForm>
+	);
+}
+
+/** Who sees the Vault besides the person who makes it. */
+function Access({
+	people,
+	chosen,
+	onChange,
+}: {
+	people: ReturnType<typeof useTeamPeople>;
+	chosen: string[];
+	onChange: (userIds: string[]) => void;
+}) {
+	const { m } = useI18n();
+	const options = people.map(({ userId, name }) => ({
+		value: userId,
+		label: name,
+		sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
+	}));
+	const names = people
+		.filter(({ userId }) => chosen.includes(userId))
+		.map(({ name }) => firstNameOf(name));
+	return (
+		<FieldGroup
+			hasLines
+			label={m.vault_access()}
+			hint={
+				names.length === 0
+					? m.vault_access_only_you()
+					: names.length === 1
+						? m.vault_access_one({ person: names[0] ?? "" })
+						: m.vault_access_many({ people: peopleWord(names) })
+			}
+		>
+			<ChosenManyField
+				choices={options
+					.filter(({ value }) => chosen.includes(value))
+					.map(({ value, label }) => ({ value, label }))}
+				onRemove={(userId) => onChange(chosen.filter((id) => id !== userId))}
+				removeLabel={({ label }) => m.form_remove({ name: label })}
+				addButton={(more) => (
+					<ManyChooser
+						title={m.members_choose()}
+						ask={m.members_find()}
+						options={options}
+						values={chosen}
+						onApply={onChange}
+						applyLabel={m.ui_apply()}
+						trigger={
+							<Button variant="quiet" className="h-7 px-2 phone:h-9">
+								<IconPlus />
+								{more > 0
+									? m.ui_and_more({ count: more })
+									: chosen.length > 0
+										? m.members_person()
+										: m.members_add_person()}
+							</Button>
+						}
+					/>
+				)}
+			/>
+		</FieldGroup>
 	);
 }
