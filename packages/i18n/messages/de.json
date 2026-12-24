@@ -1412,6 +1412,7 @@
 	"sharing_item_dialog_description": "Erstelle einen Freigabelink für \"{itemTitle}\", um ihn an andere zu senden.",
 	"sharing_item_dialog_toast_create_success": "Freigabelink erfolgreich erstellt!",
 	"sharing_item_dialog_problem_offline": "Zum Erstellen eines Freigabelinks ist eine Verbindung zum Server nötig. Versuche es erneut, sobald du wieder online bist. Falls der Freigabeverlauf einen Link zeigt, den du nicht erhalten hast, widerrufe ihn.",
+	"sharing_item_dialog_problem_only_code": "Dieser Eintrag hat nur einen Einmalcode, und der wird nur geteilt, wenn du das auswählst.",
 	"sharing_item_dialog_toast_invalid_email": "Bitte gib eine gültige E-Mail-Adresse ein",
 	"sharing_item_dialog_toast_email_already_added": "E-Mail bereits hinzugefügt",
 	"sharing_item_dialog_generated_title": "Link erstellt!",

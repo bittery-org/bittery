@@ -770,7 +770,17 @@
         "expiresIn": {
           "$ref": "#/$defs/ShareExpiration"
         },
+        "includeOneTimeSecret": {
+          "description": "Whoever opens the link can then make one-time codes for good. An Authenticator has nothing\nelse to share.",
+          "type": "boolean",
+          "default": false
+        },
         "isOneTimeUse": {
+          "type": "boolean",
+          "default": false
+        },
+        "showSenderName": {
+          "description": "Everybody with the link then sees the name of the Account before opening it.",
           "type": "boolean",
           "default": false
         }
@@ -778,7 +788,9 @@
       "required": [
         "accessMode",
         "expiresIn",
-        "isOneTimeUse"
+        "isOneTimeUse",
+        "showSenderName",
+        "includeOneTimeSecret"
       ]
     },
     "CreateVaultType": {
@@ -2382,6 +2394,34 @@
         "accountId",
         "replicaRevision",
         "operations"
+      ]
+    },
+    "OwnShareLink": {
+      "description": "An open link that this person made, with what only this Device can say about its Item.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "description": "Absent while the Item is not here yet.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SharedItemName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "link": {
+          "$ref": "#/$defs/ShareLinkSummary"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "link"
       ]
     },
     "Passkey": {
@@ -5087,6 +5127,24 @@
           ]
         },
         {
+          "description": "The open links of this person, over all Vaults.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "listOwnShareLinks"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6861,6 +6919,27 @@
           ]
         },
         {
+          "description": "The newest first.",
+          "type": "object",
+          "properties": {
+            "links": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/OwnShareLink"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "ownShareLinks"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "links"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -7240,10 +7319,39 @@
       ]
     },
     "ShareRefusal": {
-      "type": "string",
-      "enum": [
-        "itemMissing",
-        "readOnly"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "itemMissing",
+            "readOnly"
+          ]
+        },
+        {
+          "description": "An Authenticator without its secret says nothing.",
+          "type": "string",
+          "const": "nothingToShare"
+        }
+      ]
+    },
+    "SharedItemName": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        },
+        "vaultName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "vaultId",
+        "vaultName"
       ]
     },
     "TeamAdminData": {

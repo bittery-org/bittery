@@ -616,6 +616,11 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         item_id: String,
     },
+    /// The open links of this person, over all Vaults.
+    ListOwnShareLinks {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     ListShareAccessLogs {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1079,6 +1084,10 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("item_id", item_id)
                 .finish(),
+            Self::ListOwnShareLinks { account_id } => formatter
+                .debug_struct("ListOwnShareLinks")
+                .field("account_id", account_id)
+                .finish(),
             Self::ListShareAccessLogs {
                 account_id,
                 item_id,
@@ -1234,6 +1243,7 @@ impl RuntimeRequest {
             | Self::ExportVaults { account_id, .. }
             | Self::CreateShare { account_id, .. }
             | Self::ListItemShareLinks { account_id, .. }
+            | Self::ListOwnShareLinks { account_id }
             | Self::ListShareAccessLogs { account_id, .. }
             | Self::RevokeShareLink { account_id, .. }
             | Self::RenameAttachment { account_id, .. }
@@ -1262,6 +1272,13 @@ pub struct CreateShareDraft {
     pub is_one_time_use: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_emails: Vec<String>,
+    /// Everybody with the link then sees the name of the Account before opening it.
+    #[serde(default)]
+    pub show_sender_name: bool,
+    /// Whoever opens the link can then make one-time codes for good. An Authenticator has nothing
+    /// else to share.
+    #[serde(default)]
+    pub include_one_time_secret: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1291,6 +1308,42 @@ pub struct ShareLinkSummary {
     pub created_at: String,
     pub last_accessed_at: Option<String>,
 }
+/// An open link that this person made, with what only this Device can say about its Item.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnShareLink {
+    pub item_id: String,
+    /// Absent while the Item is not here yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<SharedItemName>,
+    pub link: ShareLinkSummary,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedItemName {
+    pub title: String,
+    pub vault_id: String,
+    pub vault_name: String,
+}
+
+impl Drop for SharedItemName {
+    fn drop(&mut self) {
+        self.title.zeroize();
+    }
+}
+
+impl fmt::Debug for OwnShareLink {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OwnShareLink")
+            .field("link", &self.link.id)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -2437,6 +2490,10 @@ pub enum RuntimeResponse {
         links: Vec<ShareLinkSummary>,
         base_share_url: String,
     },
+    /// The newest first.
+    OwnShareLinks {
+        links: Vec<OwnShareLink>,
+    },
     ShareAccessLogs {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2760,6 +2817,8 @@ impl fmt::Debug for CreatedShareLink {
 pub enum ShareRefusal {
     ItemMissing,
     ReadOnly,
+    /// An Authenticator without its secret says nothing.
+    NothingToShare,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

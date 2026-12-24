@@ -311,6 +311,9 @@ itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
+links: OwnShareLink[]
+type: "ownShareLinks"
+} | {
 accountId: string
 linkId: string
 logs: ShareAccessLog[]
@@ -418,7 +421,7 @@ type: "blocked"
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("platformStorage" | "replica")
-export type ShareRefusal = ("itemMissing" | "readOnly")
+export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type TeardownScope = ({
@@ -887,6 +890,9 @@ type: "createShare"
 accountId: string
 itemId: string
 type: "listItemShareLinks"
+} | {
+accountId: string
+type: "listOwnShareLinks"
 } | {
 accountId: string
 itemId: string
@@ -1446,6 +1452,22 @@ export interface ShareAllowedEmail {
 email: string
 verified: boolean
 }
+/**
+ * An open link that this person made, with what only this Device can say about its Item.
+ */
+export interface OwnShareLink {
+/**
+ * Absent while the Item is not here yet.
+ */
+item?: (SharedItemName | null)
+itemId: string
+link: ShareLinkSummary
+}
+export interface SharedItemName {
+title: string
+vaultId: string
+vaultName: string
+}
 export interface ShareAccessLog {
 accessedAt: string
 accessedByEmail: (string | null)
@@ -1757,5 +1779,14 @@ export interface CreateShareDraft {
 accessMode: ShareAccessMode
 allowedEmails?: string[]
 expiresIn: ShareExpiration
+/**
+ * Whoever opens the link can then make one-time codes for good. An Authenticator has nothing
+ * else to share.
+ */
+includeOneTimeSecret: boolean
 isOneTimeUse: boolean
+/**
+ * Everybody with the link then sees the name of the Account before opening it.
+ */
+showSenderName: boolean
 }

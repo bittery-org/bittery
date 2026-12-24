@@ -24,6 +24,7 @@ pub(super) enum TeamPageListKind {
     AvailableVaultMembers,
     VaultMembers,
     DeviceSessions,
+    OwnShareLinks,
 }
 
 impl TeamPageListKind {
@@ -36,6 +37,7 @@ impl TeamPageListKind {
             Self::AvailableVaultMembers => TeamPageHttpRoute::AvailableVaultMembers(id, cursor),
             Self::VaultMembers => TeamPageHttpRoute::VaultMembers(id, cursor),
             Self::DeviceSessions => TeamPageHttpRoute::DeviceSessions(cursor),
+            Self::OwnShareLinks => TeamPageHttpRoute::OwnShareLinks(cursor),
         }
     }
 }
