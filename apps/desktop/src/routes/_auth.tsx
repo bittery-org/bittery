@@ -18,7 +18,7 @@ interface OutsideSearch {
 	/** The page to open afterwards. */
 	redirect?: string;
 	/** Somebody signs in to one more Account. The others stay as they are. */
-	isAdding?: true;
+	isAdding?: true | undefined;
 }
 
 /** The pages before the app. An Account knows its Server, and everybody else is asked for it. */
@@ -50,7 +50,12 @@ function OutsideLayout() {
 				suggestion={serverUrl ?? import.meta.env.VITE_SERVER_URL}
 				onBack={
 					isAdding
-						? () => void navigate({ to: "/login", search: {} })
+						? () =>
+								void navigate({
+									to: "/login",
+									// Without its name it would be kept.
+									search: { isAdding: undefined },
+								})
 						: undefined
 				}
 			>
