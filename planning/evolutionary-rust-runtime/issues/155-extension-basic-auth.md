@@ -19,9 +19,9 @@ Test systems of customers often ask with HTTP Basic Auth. Bittery answers before
   the page again and answers this time, so the browser's window goes away.
 
 **A login that is not saved yet.** The decision was to read what somebody types into the browser's window from the next
-request. Chrome does not allow this: its source adds the `Authorization` header after the last event an extension sees,
-and its documentation names it among the hidden ones. A short trial confirms it before this is built. So Bittery asks
-first: its window has a field for user name and password and "Save" switched on, and answers the server with them. It
+request. A trial in Chrome 160 (2026-12-24) shows that this does not work: the browser sends the `Authorization` header
+with this and every later request, and an extension sees it in none of them, also with `extraHeaders`. Answering the
+request itself worked at once. So Bittery asks first: its window has a field for user name and password and "Save" switched on, and answers the server with them. It
 saves only after the server has let the person in. Whoever wants the browser's window gets it with one click.
 
 This needs Chrome 127, because before that an extension could not open its window by itself. Bittery then asks for 127
