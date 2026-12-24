@@ -217,6 +217,38 @@ async fn files_wait_for_a_change_that_is_still_to_be_sent() {
     assert_eq!(sent(&device, "POST", "/attachment-uploads"), 0);
 }
 
+/// Somebody chooses a file while they still fill in a new Item.
+#[tokio::test]
+async fn a_file_follows_the_new_item_it_was_chosen_for() {
+    let (device, storage) = device().await;
+    let item_id = device.accept(create(HOME, "Card")).await.item_ids.remove(0);
+    assert!(device.has_pending_work());
+    device.upload(&item_id, CONTENT).await.unwrap();
+
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    device.settle().await;
+    let files = device.item(&item_id).unwrap().attachments;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "report.txt");
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn without_a_connection_a_new_item_is_saved_and_its_file_is_not() {
+    let (device, storage) = device().await;
+    device.server.state().offline = true;
+    let item_id = device.accept(create(HOME, "Card")).await.item_ids.remove(0);
+    let refused = device.upload(&item_id, CONTENT).await;
+    assert_eq!(code(refused), RuntimeErrorCode::RetryableTransport);
+
+    device.server.change(|state| state.offline = false);
+    device.deliver().await;
+    assert!(device.item(&item_id).unwrap().attachments.is_empty());
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
+    assert!(!device.everything_stored().await.contains("report.txt"));
+}
+
 /// A rename changes the version of its Item, so an edit in the same moment has to come after it.
 #[tokio::test]
 async fn an_edit_waits_for_the_answer_to_a_rename() {
