@@ -32,6 +32,7 @@ const TEST_DIRS = [
 	"tests/content-script",
 	"tests/lib",
 	"tests/runtime",
+	"tests/window",
 ];
 
 const files = TEST_DIRS.flatMap((dir) =>

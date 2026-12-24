@@ -9,6 +9,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./for-desktop": "./src/for-desktop.ts",
+		"./for-extension": "./src/for-extension.ts",
 		"./shared-link": "./src/shared-link/index.ts"
 	},
 	"scripts": {

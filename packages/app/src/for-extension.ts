@@ -1,0 +1,20 @@
+/** The parts that the small window of the Extension shows in its own frame. */
+export { latestFirst } from "./items/arrange";
+export { CodeRing } from "./items/code-ring";
+export { CopyClock } from "./items/copy-clock";
+export { placeOf, useCopy } from "./items/copying";
+export { kindName } from "./items/item-kind";
+export { ItemTile } from "./items/item-tile";
+export { ItemValues } from "./items/item-values";
+export { type Item, ItemsProvider, useItems } from "./items/items-provider";
+export { noteItemUsed } from "./items/note-use";
+export { useOneTimeCode } from "./items/one-time-code";
+export { QuickCopies } from "./items/quick-copy";
+export { accountOf, type Step, stepLabel, stepsOf } from "./items/steps";
+export { websiteOf } from "./items/website";
+export { hasOnlyKeySigns, isComplete, SECRET_KEY } from "./kit/keys";
+export { useAttempt } from "./outside/use-attempt";
+export { pauseAfter, usePause } from "./outside/use-pause";
+export { type Platform, PlatformProvider, usePlatform } from "./platform";
+export { ItemSearch, readShortForm } from "./search/find-items";
+export { VaultSign } from "./vaults/vault-look";

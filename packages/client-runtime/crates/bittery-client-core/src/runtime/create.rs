@@ -161,6 +161,11 @@ pub(super) enum ExistingItemIntent {
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
     },
+    /// A website that belongs to the Login from now on, or does not any more.
+    SetAddress {
+        address: String,
+        belongs: bool,
+    },
     PrivateUpdate {
         draft: Box<ItemDraft>,
     },
@@ -220,6 +225,15 @@ impl ItemChange {
                     credential_id,
                     public_key_fingerprint,
                 };
+                (account_id, item_id, intent)
+            }
+            Request::SetLoginAddress {
+                account_id,
+                item_id,
+                address,
+                belongs,
+            } => {
+                let intent = ExistingItemIntent::SetAddress { address, belongs };
                 (account_id, item_id, intent)
             }
             Request::TrashItem {
@@ -456,6 +470,19 @@ impl Runtime {
             }
         };
         let intent = match intent {
+            ExistingItemIntent::SetAddress { address, belongs } => {
+                let page = crate::websites::page(&address);
+                let page = page.ok_or_else(|| invalid("this address is no website"))?;
+                let website = crate::websites::website(&page);
+                let mut login = open_login()?;
+                login.urls.retain(|saved| *saved != website);
+                if belongs && login.url.as_ref() != Some(&website) {
+                    login.urls.push(website);
+                }
+                ExistingItemIntent::PrivateUpdate {
+                    draft: Box::new(ItemDraft::Login(login)),
+                }
+            }
             ExistingItemIntent::AddPasskey { passkey } => {
                 let mut login = open_login()?;
                 login.passkeys.push(crate::Passkey::clone(&passkey));
@@ -752,8 +779,10 @@ impl Runtime {
                     item.vault_id.clone(),
                 )
             }
-            ExistingItemIntent::AddPasskey { .. } | ExistingItemIntent::RemovePasskey { .. } => {
-                unreachable!("a change of the credentials was normalized to a private Update")
+            ExistingItemIntent::AddPasskey { .. }
+            | ExistingItemIntent::RemovePasskey { .. }
+            | ExistingItemIntent::SetAddress { .. } => {
+                unreachable!("a change of one part was normalized to a private Update")
             }
         };
         headers.push(if_match);

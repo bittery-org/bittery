@@ -28,6 +28,7 @@ mod last_used;
 mod local_access;
 mod local_data;
 mod lock;
+mod logins;
 mod my_invitations;
 mod open;
 mod other_tabs;
@@ -84,6 +85,8 @@ mod invitation_tests;
 mod item_move_tests;
 #[cfg(test)]
 mod last_used_tests;
+#[cfg(test)]
+mod logins_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -581,6 +584,7 @@ impl Runtime {
                 account_id,
                 vault_id,
             } => self.note_vault_opened(account_id, &vault_id).await,
+            Request::FindLogins { address } => return self.find_logins(&address),
             Request::FindPasskeys {
                 origin,
                 rp_id,
