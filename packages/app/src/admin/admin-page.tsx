@@ -1,0 +1,156 @@
+import {
+	AUDIT_LOG_PAGE_SIZE,
+	canLoadMoreAuditEvents,
+	deriveAuditLogQuery,
+} from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeAuditLog,
+	useRuntimeTeamAdmin,
+} from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import {
+	Avatar,
+	Button,
+	Chooser,
+	LoadingRows,
+	Menu,
+	MenuChoice,
+	MenuContent,
+	MenuTrigger,
+	QuietPlace,
+} from "@bittery/ui";
+import { IconChevronDown, IconHistory } from "@bittery/ui/icons";
+import { useState } from "react";
+import { AsideLead, AsideTitle } from "../pages/aside-page";
+import { firstNameOf } from "../vaults/people";
+import { Events } from "./events";
+import { MailRow } from "./mail-row";
+
+const EVERYBODY = "all";
+
+/** What somebody looks for. Each is one question to the Server. */
+const KINDS = [
+	"all",
+	"failure",
+	"auth",
+	"team",
+	"vault",
+	"item",
+	"share",
+] as const;
+type Kind = (typeof KINDS)[number];
+
+/** Who did what and when, and whether this Server can send emails. */
+export function AdminPage() {
+	const { m } = useI18n();
+	const [person, setPerson] = useState(EVERYBODY);
+	const [kind, setKind] = useState<Kind>("all");
+	const [limit, setLimit] = useState(AUDIT_LOG_PAGE_SIZE);
+	const team = useRuntimeTeamAdmin();
+	const people = team.status === "ready" ? team.data.members : [];
+	const log = useRuntimeAuditLog(
+		deriveAuditLogQuery(
+			{
+				actionGroup: kind === "failure" ? "all" : kind,
+				result: kind === "failure" ? "failure" : "all",
+				actorUserId: person,
+				search: "",
+				from: null,
+				to: null,
+			},
+			limit,
+		),
+	);
+	const kindName: Record<Kind, string> = {
+		all: m.admin_all_events(),
+		failure: m.admin_failed_only(),
+		auth: m.admin_only_access(),
+		team: m.admin_only_team(),
+		vault: m.admin_only_vaults(),
+		item: m.admin_only_items(),
+		share: m.admin_only_links(),
+	};
+	const chosen = people.find(({ userId }) => userId === person);
+	return (
+		<>
+			<AsideTitle title={m.admin_title()} />
+			<AsideLead>{m.admin_lead()}</AsideLead>
+			<MailRow />
+			<div className="mt-5 -mb-10 relative z-5 flex h-10 items-center justify-end gap-1 pointer-events-none *:pointer-events-auto phone:mb-0">
+				<Chooser
+					title={m.admin_all_people()}
+					ask={m.admin_find_person()}
+					options={[
+						{ value: EVERYBODY, label: m.admin_all_people() },
+						...people.map(({ userId, name }) => ({
+							value: userId,
+							label: name,
+							sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
+						})),
+					]}
+					value={person}
+					onChoose={(next) => {
+						setPerson(next);
+						setLimit(AUDIT_LOG_PAGE_SIZE);
+					}}
+					trigger={
+						<FilterButton>
+							{chosen ? firstNameOf(chosen.name) : m.admin_all_people()}
+						</FilterButton>
+					}
+				/>
+				<Menu>
+					<MenuTrigger render={<FilterButton>{kindName[kind]}</FilterButton>} />
+					<MenuContent>
+						<MenuChoice
+							value={kind}
+							onChange={(next) => {
+								setKind(next);
+								setLimit(AUDIT_LOG_PAGE_SIZE);
+							}}
+							options={KINDS.map((value) => ({
+								value,
+								label: kindName[value],
+							}))}
+						/>
+					</MenuContent>
+				</Menu>
+			</div>
+			{log.status !== "ready" ? (
+				<LoadingRows label={m.admin_loading()} />
+			) : log.data.events.length === 0 ? (
+				<QuietPlace sign={<IconHistory />}>{m.admin_nothing()}</QuietPlace>
+			) : (
+				<>
+					<Events events={log.data.events} people={people} />
+					{canLoadMoreAuditEvents(log.data, limit) && (
+						<div className="flex justify-center py-4">
+							<Button
+								busy={log.fetching && m.admin_loading()}
+								onClick={() => setLimit(limit + AUDIT_LOG_PAGE_SIZE)}
+							>
+								{m.admin_more()}
+							</Button>
+						</div>
+					)}
+				</>
+			)}
+		</>
+	);
+}
+
+function FilterButton({
+	children,
+	...props
+}: Parameters<typeof Button>[0] & { children: string }) {
+	return (
+		<Button
+			variant="quiet"
+			className="h-7 px-2.5 font-quiet text-ink-quiet phone:h-10"
+			{...props}
+		>
+			{children}
+			<IconChevronDown className="size-3.5" />
+		</Button>
+	);
+}
