@@ -107,4 +107,5 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 
 Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
-Server that strangers cannot reach.
+Server that strangers cannot reach, then [159](issues/159-railway-template.md) the template for Railway, and
+[158](issues/158-lock-an-account.md) locking the Account of somebody who left.
