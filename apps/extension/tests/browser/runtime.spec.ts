@@ -29,8 +29,6 @@ test.beforeAll(async () => {
 	profile = mkdtempSync(path.join(tmpdir(), "bittery-extension-"));
 	browser = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
-		// For the oldest version that Bittery supports.
-		executablePath: process.env.BITTERY_CHROME,
 		args: [
 			`--disable-extensions-except=${BUILT_EXTENSION}`,
 			`--load-extension=${BUILT_EXTENSION}`,
