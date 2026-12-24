@@ -49,7 +49,31 @@ export function useOneTimeCode(item: Item): [string, string] | null {
 	);
 }
 
-/** The same for an Item that somebody has shared. Whoever opens a link has no Core, only the key. */
+/**
+ * The Item with the key of its codes, for the form and for the preview of a link. The list never has it.
+ * Nothing until Core has answered.
+ */
+export function useWithCodeKey(item: Item): Item | null {
+	const runtime = useRuntimeClient();
+	const [key, setKey] = useState<string | null>(null);
+	const { accountId, id: itemId, hasTotp } = item;
+	useEffect(() => {
+		if (!hasTotp) return;
+		let isShown = true;
+		runtime.itemTotpKey({ accountId, itemId }).then(
+			(key) => isShown && setKey(key),
+			// A form works without it. Core keeps the key that nobody has touched.
+			() => isShown && setKey(""),
+		);
+		return () => {
+			isShown = false;
+		};
+	}, [runtime, accountId, itemId, hasTotp]);
+	if (hasTotp && key === null) return null;
+	return key ? { ...item, totpSecret: key } : item;
+}
+
+/** The code of an Item that somebody has shared. Whoever opens a link has no Core, only the key. */
 export function useSharedCode(
 	item: SharedItemPayload,
 ): [string, string] | null {

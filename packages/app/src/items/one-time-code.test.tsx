@@ -6,10 +6,12 @@ const itemTotp = mock(
 	async ({ itemId }: { accountId: string; itemId: string }) =>
 		itemId === "broken" ? Promise.reject(new Error("no code")) : "123456",
 );
+const itemTotpKey = mock(async () => "JBSW");
+const client = { itemTotp, itemTotpKey };
 mock.module("@bittery/client-runtime/react", () => ({
-	useRuntimeClient: () => ({ itemTotp }),
+	useRuntimeClient: () => client,
 }));
-const { useOneTimeCode } = await import("./one-time-code");
+const { useOneTimeCode, useWithCodeKey } = await import("./one-time-code");
 
 const now = Date.now;
 afterEach(() => {
@@ -51,4 +53,16 @@ test("an Item whose key is damaged shows no code", async () => {
 	const { result } = renderHook(() => useOneTimeCode(item("broken")));
 	await settle();
 	expect(result.current).toBeNull();
+});
+
+test("the key is asked for only where somebody needs it, and only for an Item with codes", async () => {
+	const without = renderHook(() => useWithCodeKey(item("mail")));
+	expect(without.result.current?.id).toBe("mail");
+	expect(itemTotpKey).not.toHaveBeenCalled();
+
+	const withCode = { ...item("mail"), hasTotp: true };
+	const { result } = renderHook(() => useWithCodeKey(withCode));
+	expect(result.current).toBeNull();
+	await settle();
+	expect(result.current?.totpSecret).toBe("JBSW");
 });
