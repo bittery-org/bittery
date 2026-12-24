@@ -4,6 +4,7 @@ import {
 	kindName,
 	labelOf,
 	latestFirst,
+	NewAddressNotice,
 	readShortForm,
 	useCopyKeys,
 	useItems,
@@ -214,6 +215,7 @@ export function Home({
 				</AccountMenu>
 			</header>
 			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
+				<NewAddressNotice />
 				{vault && (
 					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>

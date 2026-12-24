@@ -14,7 +14,7 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { Avatar, Button, cn } from "@bittery/ui";
+import { Avatar, Button, cn, toast } from "@bittery/ui";
 import { IconChevronDown, IconFingerprint } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
@@ -112,6 +112,9 @@ function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 				await runtime.quickUnlock({ accountId, masterPassword });
 			} catch (error) {
 				if (isCancelled(error)) return;
+				// The Account is gone from here, and this page with it.
+				if (transportErrorCode(error) === "ACCOUNT_LOCKED")
+					return void toast.error(errorText(error));
 				input.current?.select();
 				const seconds = pauseAfter(error);
 				if (seconds !== null) {

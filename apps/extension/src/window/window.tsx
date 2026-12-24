@@ -84,18 +84,24 @@ function Pages() {
 	const identity = deriveActiveAccountDisplayIdentity(session);
 	const serverUrl = identity?.serverUrl ?? "";
 	const runtime = useRuntimeClient();
-	const [isAdding, setIsAdding] = useState(false);
-	const platform = useMemo(() => platformOf(serverUrl), [serverUrl]);
-	const add = () => setIsAdding(true);
+	/** Whose sign-in stands there although there is an open Account. */
+	const [signsIn, setSignsIn] = useState<"another" | "again" | null>(null);
+	const pictureKey = identity?.pictureKey ?? undefined;
+	const platform = useMemo(
+		() => platformOf(serverUrl, pictureKey, () => setSignsIn("again")),
+		[serverUrl, pictureKey],
+	);
+	const add = () => setSignsIn("another");
 	const other = session.accounts.find(
 		({ accountId, access }) =>
 			accountId !== session.accountId && access !== "signedOut",
 	);
-	if (isAdding)
+	if (signsIn)
 		return (
 			<Start
-				onDone={() => setIsAdding(false)}
-				onCancel={() => setIsAdding(false)}
+				account={signsIn === "again" ? identity : null}
+				onDone={() => setSignsIn(null)}
+				onCancel={() => setSignsIn(null)}
 			/>
 		);
 	switch (
@@ -138,8 +144,14 @@ function Pages() {
 	}
 }
 
-const platformOf = (serverUrl: string) => ({
+const platformOf = (
+	serverUrl: string,
+	pictureKey: string | undefined,
+	onNewAddress: () => void,
+) => ({
 	serverUrl,
+	pictureKey,
+	onNewAddress,
 	publicApi: () =>
 		createApiClientForServer(serverUrl, undefined, {
 			clientPlatform: "extension",

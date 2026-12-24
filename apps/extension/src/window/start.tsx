@@ -7,9 +7,8 @@ import {
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { createApiClientForServer } from "@bittery/shared/api-client-factory";
+import { readServerAddress } from "@bittery/shared/server-address";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
-import { normalizeServerUrl } from "@bittery/shared/server-url";
 import {
 	Button,
 	Field,
@@ -22,10 +21,14 @@ import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { Door } from "./frame";
 
-/** The window closes when somebody looks for their kit. What is no secret is still there afterwards. */
+/**
+ * The window closes when somebody looks for their kit. What is no secret is still there afterwards. The part
+ * behind the `#` of an address is one, so it stays out.
+ */
 const REMEMBERED = "bittery_window_start";
 
 interface Known {
+	/** What somebody has typed. */
 	address: string;
 	email: string;
 }
@@ -66,35 +69,43 @@ export function Start({
 	const [masterPassword, setMasterPassword] = useState("");
 	const [secretKey, setSecretKey] = useState("");
 	const [error, setError] = useState<string>();
+	/** The whole address of the Server that has answered. Only its host is ever shown. */
+	const [serverUrl, setServerUrl] = useState("");
+	const [isClosed, setIsClosed] = useState(false);
 	const { address, email } = known;
-	const serverUrl = normalizeServerUrl(address, {
-		operatorEnabled: true,
-		accountConfirmed: true,
-	});
-	const needsConsent = serverUrl !== null && isRemoteHttpServer(serverUrl);
+	const typed = readServerAddress(address);
+	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
 
 	const know = (next: Partial<Known>) => {
 		setError(undefined);
+		setIsClosed(false);
 		setKnown({ ...known, ...next });
 	};
 	const goTo = (next: number) => {
-		localStorage.setItem(REMEMBERED, JSON.stringify(known));
+		const remembered: Known = { address: typed?.url ?? "", email };
+		localStorage.setItem(REMEMBERED, JSON.stringify(remembered));
 		setError(undefined);
 		setStep(next);
 	};
 	const next = () =>
 		attempt.run(async () => {
-			if (serverUrl === null) return setError(m.server_step_nobody());
 			if (step === 1) {
-				try {
-					await createApiClientForServer(serverUrl, undefined, {
-						insecureTransportConfirmed: allowsHttp,
-						clientPlatform: "extension",
-					}).meta.get();
-				} catch {
-					return setError(m.server_step_nobody());
+				const answer = await runtime
+					.findServer({ address, insecureTransportConfirmed: allowsHttp })
+					.catch(() => null);
+				if (answer?.type === "found") {
+					setServerUrl(answer.serverUrl);
+					return goTo(2);
 				}
-				return goTo(2);
+				if (answer?.type !== "closed") return setError(m.server_step_nobody());
+				setIsClosed(true);
+				return setError(
+					answer.hasSecret
+						? m.closed_refused()
+						: typed?.hasSecondPart
+							? m.closed_cut_off()
+							: m.closed_part_missing(),
+				);
 			}
 			if (step === 2) {
 				if (!/^\S+@\S+$/.test(email.trim()))
@@ -137,11 +148,19 @@ export function Start({
 						<Input
 							autoFocus
 							inputMode="url"
+							autoCapitalize="off"
+							autoComplete="off"
+							spellCheck={false}
 							placeholder={m.server_step_placeholder()}
 							value={address}
 							onValueChange={(address) => know({ address })}
 						/>
 					</Field>
+					{isClosed && (
+						<p className="text-ink-soft text-small">
+							{m.window_address_where()}
+						</p>
+					)}
 					{needsConsent && (
 						// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is one
 						<label className="flex cursor-pointer items-start gap-3 rounded-in bg-quiet px-4 py-3 text-small">
@@ -156,7 +175,7 @@ export function Start({
 		},
 		2: {
 			title: m.window_sign_in_title(),
-			text: serverUrl && new URL(serverUrl).host,
+			text: typed && new URL(typed.url).host,
 			isReady: email.trim() !== "" && masterPassword !== "",
 			fields: (
 				<>

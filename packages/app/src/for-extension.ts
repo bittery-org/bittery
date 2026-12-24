@@ -2,6 +2,7 @@
 export { wayOf } from "./account/biometrics";
 export { LogOutQuestion } from "./account/log-out-question";
 export { labelOf, OtherAccounts } from "./account/other-accounts";
+export { NewAddressNotice } from "./door/new-address-notice";
 export { useCopyKeys } from "./frame/use-copy-keys";
 export { latestFirst } from "./items/arrange";
 export { CodeRing } from "./items/code-ring";
