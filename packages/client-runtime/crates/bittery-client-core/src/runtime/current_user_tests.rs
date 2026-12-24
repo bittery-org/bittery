@@ -175,7 +175,10 @@ async fn current_user_reads_one_exact_route_and_returns_no_key_material() {
         value,
         json!({
             "type": "currentUser",
-            "user": { "role": "admin", "hasRecoveryKey": true }
+            "user": {
+                "role": "admin", "hasRecoveryKey": true,
+                "passwordChangedAt": "2026-01-01T00:00:00Z"
+            }
         })
     );
     let RuntimeResponse::CurrentUser { user } = answer else {

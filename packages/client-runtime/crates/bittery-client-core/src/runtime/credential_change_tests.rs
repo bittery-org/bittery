@@ -144,7 +144,7 @@ impl Device {
                 kind,
             })
             .await;
-        let RuntimeResponse::AccountKeyPrepared { key } = prepared.unwrap() else {
+        let RuntimeResponse::AccountKeyPrepared { key, .. } = prepared.unwrap() else {
             panic!("the key must be answered")
         };
         key.to_string()
@@ -821,6 +821,12 @@ async fn no_secret_of_a_change_leaves_core_except_the_new_key() {
     };
     let prepared = RuntimeResponse::AccountKeyPrepared {
         key: secret_key.as_str().into(),
+        kit: crate::EmergencyKit {
+            server_url: "https://vault.example.com".into(),
+            email: EMAIL.into(),
+            secret_key: Some(secret_key.as_str().into()),
+            recovery_key: None,
+        },
     };
     let visible = format!(
         "{} {} {request:?} {prepared:?} {changed:?} {unknown:?} {unknown}",

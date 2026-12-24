@@ -14,6 +14,7 @@ mod authentication;
 mod authentication_installation;
 // Ticket 21 slice B needs a wall clock the Runtime can wait on, not only read.
 mod device_timer;
+mod emergency_kit;
 #[cfg(feature = "binding-test-harness")]
 #[doc(hidden)]
 pub use device_timer::sleep_device_timer_for_test;
@@ -70,7 +71,7 @@ pub use protocol::{
     BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
     BiometricKind, CreateShareDraft, CreateVaultType, CreatedShareLink, CredentialChange,
     CreditCardItemData, CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure,
-    DuplicateSourceGuard, EditableItemDraft, EditableLoginItemData, IdentityItemData,
+    DuplicateSourceGuard, EditableItemDraft, EditableLoginItemData, EmergencyKit, IdentityItemData,
     ImportItemDraft, Incarnation, InvitationAdminAction, InvitationCandidate, InvitationToken,
     InvitationUncertainPhase, ItemAuthor, ItemCategory, ItemDraft, ItemDuplicateGuard,
     ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection, ItemsUpdate, LastUsed,

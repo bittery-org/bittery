@@ -17,7 +17,7 @@ mod rotation;
 mod team_admin;
 mod team_page;
 mod vault_members;
-pub use current_user::CurrentUserData;
+pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
@@ -189,6 +189,26 @@ pub enum RuntimeRequest {
     ReadCurrentUser {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
+    },
+    /// 1 to 100 characters. Others see it with their next Sync.
+    ChangeName {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        name: String,
+    },
+    /// The person types the last five characters of the Secret Key from their Emergency Kit. After a
+    /// right answer the Server stores the date.
+    CheckEmergencyKit {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        last_characters: crate::SecretString,
+    },
+    /// The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.
+    WriteEmergencyKit { kit: EmergencyKit },
+    ReadEmergencyKit {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        text: crate::SecretString,
     },
     ReadDeviceSessions {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -806,6 +826,10 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadTeamPage")
                 .field("account_id", account_id)
                 .finish(),
+            Self::ChangeName { .. } => formatter.write_str("ChangeName([redacted])"),
+            Self::CheckEmergencyKit { .. } => formatter.write_str("CheckEmergencyKit([redacted])"),
+            Self::WriteEmergencyKit { .. } => formatter.write_str("WriteEmergencyKit([redacted])"),
+            Self::ReadEmergencyKit { .. } => formatter.write_str("ReadEmergencyKit([redacted])"),
             Self::ReadCurrentUser { account_id } => formatter
                 .debug_struct("ReadCurrentUser")
                 .field("account_id", account_id)
@@ -1186,7 +1210,9 @@ impl RuntimeRequest {
             Self::CancelTeamInvitation { account_id, .. }
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
-            Self::ReadCurrentUser { account_id } => Some(account_id),
+            Self::ReadCurrentUser { account_id }
+            | Self::ChangeName { account_id, .. }
+            | Self::CheckEmergencyKit { account_id, .. } => Some(account_id),
             Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
@@ -1220,6 +1246,8 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::PrepareSignup
+            | Self::WriteEmergencyKit { .. }
+            | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
             | Self::VerifyRecovery { .. }
             | Self::RecoverAccount { .. }
@@ -2250,6 +2278,18 @@ pub enum RuntimeResponse {
     CurrentUser {
         user: CurrentUserData,
     },
+    NameChanged,
+    EmergencyKitChecked {
+        is_right: bool,
+    },
+    EmergencyKitWritten {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        text: crate::SecretString,
+    },
+    /// `None` when the text is no Emergency Kit.
+    EmergencyKitRead {
+        kit: Option<EmergencyKit>,
+    },
     DeviceSessions {
         sessions: Vec<DeviceSession>,
     },
@@ -2411,6 +2451,8 @@ pub enum RuntimeResponse {
     AccountKeyPrepared {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
+        /// The whole sheet. A new Recovery Key stands on it beside the Secret Key that stays.
+        kit: EmergencyKit,
     },
     /// Without `code_required` the Server sends no mail, and the change needs no code. The answer never
     /// tells whether another Account has the address.

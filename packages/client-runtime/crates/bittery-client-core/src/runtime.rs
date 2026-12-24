@@ -52,6 +52,8 @@ mod vault_mutation;
 mod worker;
 
 #[cfg(test)]
+mod account_page_tests;
+#[cfg(test)]
 mod account_setup_tests;
 #[cfg(test)]
 mod attachment_tests;
@@ -443,6 +445,15 @@ impl Runtime {
             request @ (Request::LocalSecuritySettings { .. }
             | Request::SetInactivityTimeout { .. }
             | Request::RecordActivity { .. }) => self.request_local_security(request).await,
+            Request::WriteEmergencyKit { kit } => match crate::emergency_kit::write(&kit) {
+                Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
+                    text: text.as_str().into(),
+                }),
+                None => Err(startup_invariant("this is no Emergency Kit")),
+            },
+            Request::ReadEmergencyKit { text } => Ok(RuntimeResponse::EmergencyKitRead {
+                kit: crate::emergency_kit::read(&text),
+            }),
             Request::RecheckDevice => self.recheck_device().await,
             Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
@@ -719,6 +730,16 @@ impl Runtime {
             }
             Request::ReadCurrentUser { account_id } => {
                 self.read_current_user(account_id, cancelled()).await
+            }
+            Request::ChangeName { account_id, name } => {
+                self.change_name(account_id, &name, cancelled()).await
+            }
+            Request::CheckEmergencyKit {
+                account_id,
+                last_characters,
+            } => {
+                self.check_emergency_kit(account_id, &last_characters, cancelled())
+                    .await
             }
             request @ (Request::ReadDeviceSessions { .. }
             | Request::RenameDeviceSession { .. }

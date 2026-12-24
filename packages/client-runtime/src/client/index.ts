@@ -480,6 +480,12 @@ export interface RuntimeCallOptions {
 	signal?: AbortSignal;
 }
 
+/** What stands on an Emergency Kit. A sheet for one new key has only that one. */
+export type EmergencyKit = Extract<
+	RuntimeRequest,
+	{ type: "writeEmergencyKit" }
+>["kit"];
+
 export interface RuntimeClient {
 	listAvailableVaultMembers(
 		input: Omit<
@@ -580,6 +586,23 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "readCurrentUser" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCurrentUser>;
+	/** 1 to 100 characters. The own name is new at once, and others see it with their next Sync. */
+	changeName(
+		input: { accountId: string; name: string },
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/**
+	 * Whether these are the last five characters of the Secret Key. After a right answer
+	 * `readCurrentUser` has a new `kitCheckedAt`.
+	 */
+	checkEmergencyKit(
+		input: { accountId: string; lastCharacters: string },
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
+	/** The text for the QR code of a sheet, and for its file. Needs no Account. */
+	writeEmergencyKit(kit: EmergencyKit): Promise<string>;
+	/** What a camera or a file found, or `null` when that is no Emergency Kit. */
+	readEmergencyKit(text: string): Promise<EmergencyKit | null>;
 	readDeviceSessions(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "readDeviceSessions" }>,
@@ -707,6 +730,11 @@ export interface RuntimeClient {
 		input: PrepareAccountKeyInput,
 		options?: RuntimeCallOptions,
 	): Promise<string>;
+	/** The same, answered as the whole sheet that the person needs from then on. */
+	prepareEmergencyKit(
+		input: PrepareAccountKeyInput,
+		options?: RuntimeCallOptions,
+	): Promise<EmergencyKit>;
 	/**
 	 * Has a code sent to the new address and answers whether the change needs it. A Server without mail
 	 * asks for none. `CREDENTIALS_REJECTED` means that the master password is wrong.
@@ -1280,6 +1308,41 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return key;
+		},
+		async prepareEmergencyKit(input, callOptions) {
+			const { kit } = await call(
+				{ type: "prepareAccountKey", ...input },
+				"accountKeyPrepared",
+				callOptions,
+			);
+			return kit;
+		},
+		async changeName(input, callOptions) {
+			await call({ type: "changeName", ...input }, "nameChanged", callOptions);
+		},
+		async checkEmergencyKit(input, callOptions) {
+			const { isRight } = await call(
+				{ type: "checkEmergencyKit", ...input },
+				"emergencyKitChecked",
+				callOptions,
+			);
+			return isRight;
+		},
+		async writeEmergencyKit(kit) {
+			const { text } = await call(
+				{ type: "writeEmergencyKit", kit },
+				"emergencyKitWritten",
+				undefined,
+			);
+			return text;
+		},
+		async readEmergencyKit(text) {
+			const { kit } = await call(
+				{ type: "readEmergencyKit", text },
+				"emergencyKitRead",
+				undefined,
+			);
+			return kit ?? null;
 		},
 		async prepareEmailChange(input, callOptions) {
 			const { codeRequired } = await call(
