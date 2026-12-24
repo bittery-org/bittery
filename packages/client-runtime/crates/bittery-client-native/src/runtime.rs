@@ -6,6 +6,7 @@ use crate::{
     local_databases::NativeLocalDatabases,
     object_storage::NativeObjectStorage,
     storage::{DeviceSecrets, NativePlatformStorage, OpenedStorage},
+    storage_gate::{Gated, StorageGate},
 };
 use bittery_client_core::{
     AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, RuntimeRequest,
@@ -31,6 +32,7 @@ pub struct NativeRuntime {
     shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
     startup_error: Option<RuntimeError>,
     databases: Arc<NativeLocalDatabases>,
+    gate: StorageGate,
 }
 
 impl NativeRuntime {
@@ -56,15 +58,19 @@ impl NativeRuntime {
         .await
         .map_err(|_| storage_unavailable())??;
         let mut startup_error = platform.as_ref().err().cloned();
-        let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
-        let platform = Arc::new(OpenedStorage(platform));
+        let gate = StorageGate::default();
+        let databases = NativeLocalDatabases::new(&directory, device_lease, gate.clone())?;
+        let databases = Arc::new(databases);
+        let platform = Arc::new(Gated {
+            gate: gate.clone(),
+            storage: Arc::new(OpenedStorage(platform)),
+        });
+        let replica = Arc::new(Gated {
+            gate: gate.clone(),
+            storage: databases.replica.clone(),
+        });
         let http = Arc::new(NativeHttpExecutor::new()?);
-        let core = Runtime::with_configured_serialized_executors(
-            databases.replica.clone(),
-            platform,
-            http,
-            config,
-        );
+        let core = Runtime::with_configured_serialized_executors(replica, platform, http, config);
         core.install_local_databases(databases.clone());
         core.install_object_storage(Arc::new(NativeObjectStorage::new(&directory)?));
         if startup_error.is_none() {
@@ -84,6 +90,7 @@ impl NativeRuntime {
             shutdown_result: watch::channel(None).0,
             startup_error,
             databases,
+            gate,
         })
     }
 
@@ -93,6 +100,18 @@ impl NativeRuntime {
 
     pub fn startup_error(&self) -> Option<&RuntimeError> {
         self.startup_error.as_ref()
+    }
+
+    /// For a system that ends an app which sleeps with a lock on a shared file. Waits until nothing uses
+    /// the databases and lets other processes at them. Whatever wants to store something waits then.
+    pub async fn sleep(&self) -> Result<(), RuntimeError> {
+        self.gate.sleep(|| self.databases.release()).await
+    }
+
+    /// Fails when another process has replaced the databases meanwhile, or still does. Then this Runtime
+    /// knows too much that is gone, and only a new one can show what is stored now.
+    pub async fn wake(&self) -> Result<(), RuntimeError> {
+        self.gate.wake(self.databases.take_back()).await
     }
 
     pub async fn shutdown(&self) -> Result<(), RuntimeError> {
@@ -120,6 +139,7 @@ impl NativeRuntime {
         };
         let core = self.core.clone();
         let databases = self.databases.clone();
+        let gate = self.gate.clone();
         let completion = self.shutdown_result.clone();
         // A single owned job outlives a dropped shutdown waiter and the original Tokio executor.
         // Keep all capability guards until Core retires its work; never abort accepted work here.
@@ -130,6 +150,9 @@ impl NativeRuntime {
                     .build()
                     .map_err(|_| storage_unavailable())?;
                 executor.block_on(async {
+                    if gate.wake(databases.take_back()).await.is_err() {
+                        gate.give_up().await;
+                    }
                     core.close().await;
                     let mut failure = None;
                     for runner in runners {
