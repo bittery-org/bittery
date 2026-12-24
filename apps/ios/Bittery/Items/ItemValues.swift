@@ -7,12 +7,15 @@ struct ItemValues: View {
 	let isShown: Bool
 	@State private var showsEarlier = false
 	@Environment(\.look) private var look
+	@Environment(\.isSceneCaptured) private var isCaptured
 
 	var body: some View {
 		let values = item.content.data.values
 		VStack(alignment: .leading, spacing: 0) {
 			if let notes = item.content.data.notes, !notes.isEmpty {
-				line(.itemValueNote, isFirst: true) { Text(verbatim: notes).writing(.value).textSelection(.enabled) }
+				line(.itemValueNote) {
+					if isCaptured { HiddenSecret() } else { Text(verbatim: notes).writing(.value).textSelection(.enabled) }
+				}
 			}
 			ForEach(values) { value in
 				ValueLine(
@@ -43,6 +46,9 @@ struct ItemValues: View {
 			}
 			if case .login(let login) = item.content.data, !login.passwordHistory.isEmpty { earlier(login.passwordHistory) }
 		}
+		// Lines stand between the values, and the first one has none above it.
+		.padding(.top, -1)
+		.clipShape(Rectangle().inset(by: 0).offset(y: 1))
 	}
 
 	/// The word for showing stands at the first secret, unless there is one above already.
@@ -51,7 +57,7 @@ struct ItemValues: View {
 	}
 
 	private func line(
-		_ label: LocalizedStringResource, isFirst: Bool = false, @ViewBuilder content: () -> some View
+		_ label: LocalizedStringResource, @ViewBuilder content: () -> some View
 	) -> some View {
 		VStack(alignment: .leading, spacing: 2) {
 			Text(label).writing(.tiny).foregroundStyle(look.inkQuiet)
@@ -59,7 +65,7 @@ struct ItemValues: View {
 		}
 		.padding(.vertical, 10)
 		.frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-		.overlay(alignment: .top) { if !isFirst { look.line.frame(height: 1) } }
+		.overlay(alignment: .top) { look.line.frame(height: 1) }
 		.padding(.leading, 16)
 		.accessibilityElement(children: .combine)
 	}
@@ -99,17 +105,13 @@ private struct ValueLine: View {
 		let place = Copier.place(itemId, name)
 		HStack(spacing: 8) {
 			VStack(alignment: .leading, spacing: 2) {
-				HStack(spacing: 10) {
-					Text(verbatim: value.label).writing(.tiny)
-					CopyClock(place: place)
-				}
-				.foregroundStyle(look.inkQuiet)
+				ValueLabel(text: value.label, place: place)
 				if !value.isSecret { Text(verbatim: value.text).writing(.value) }
 				else if isShown { ShownSecret(text: value.text) }
 				else { HiddenSecret() }
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 			.accessibilityElement(children: .combine)
-			Spacer(minLength: 0)
 			if let onToggle {
 				Button(action: onToggle) {
 					Sign(isShown ? .lucideEyeOff : .lucideEye).foregroundStyle(look.inkQuiet).frame(width: 44, height: 44).contentShape(.rect)

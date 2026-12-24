@@ -37,26 +37,18 @@ private struct StepLine: View {
 	let isNext: Bool
 	@Environment(Copier.self) private var copier
 	@Environment(\.look) private var look
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	var body: some View {
 		let place = Copier.place(item.listed.itemId, step.rawValue)
 		HStack(spacing: 14) {
 			VStack(alignment: .leading, spacing: 0) {
-				HStack(spacing: 10) {
-					Text(step.label).writing(.tiny)
-					CopyClock(place: place)
-				}
-				.foregroundStyle(look.inkQuiet)
+			ValueLabel(text: String(localized: step.label), place: place)
 				value
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 			.accessibilityElement(children: .combine)
-			Spacer(minLength: 0)
-			if step == firstSecret {
-				Button { model.isShown.toggle() } label: {
-					Text(model.isShown ? .uiHide : .uiShow).writing(.row.medium).frame(minHeight: 44).contentShape(.rect)
-				}
-				.buttonStyle(PressedStyle())
-			}
+			if step == firstSecret { showButton }
 			Button(action: copy) {
 				CopySign(place: place)
 					.foregroundStyle(isNext ? look.onMain : look.inkSoft)
@@ -72,6 +64,20 @@ private struct StepLine: View {
 		.contentShape(.rect)
 		.onTapGesture(perform: copy)
 		.overlay(alignment: .bottom) { CopyDrain(place: place) }
+	}
+
+	/// Very large words would leave no room for what they stand beside.
+	private var showButton: some View {
+		Button { model.isShown.toggle() } label: {
+			Group {
+				if typeSize.isAccessibilitySize { Sign(model.isShown ? .lucideEyeOff : .lucideEye, size: 24) }
+				else { Text(model.isShown ? .uiHide : .uiShow).writing(.row.medium).fixedSize() }
+			}
+			.frame(minWidth: 44, minHeight: 44)
+			.contentShape(.rect)
+		}
+		.buttonStyle(PressedStyle())
+		.accessibilityLabel(Text(model.isShown ? .uiHide : .uiShow))
 	}
 
 	private var ground: Ground {
@@ -92,6 +98,7 @@ private struct StepLine: View {
 		case .cvv where !isShown: HiddenSecret(isBig: true, length: text.count)
 		case .password where !isShown: HiddenSecret(isBig: true)
 		case .password, .cvv: ShownSecret(text: text, writing: .lead.with { ($0.isMono, $0.weight) = (true, 450) })
+		case .expiry: Text(verbatim: text.replacing("/", with: " / ")).writing(.value.medium)
 		default: Text(verbatim: text).writing(.value.medium)
 		}
 	}
@@ -108,16 +115,14 @@ private struct MainValue: View {
 	let model: OpenItemModel
 	@Environment(Copier.self) private var copier
 	@Environment(\.look) private var look
+	@Environment(\.isSceneCaptured) private var isCaptured
 
 	var body: some View {
 		let place = Copier.place(item.listed.itemId, step.rawValue)
 		VStack(alignment: .leading, spacing: 0) {
-			HStack(spacing: 10) {
-				Text(step.label).writing(.tiny)
-				CopyClock(place: place)
-			}
-			.foregroundStyle(look.inkQuiet)
+			ValueLabel(text: String(localized: step.label), place: place)
 			if step == .code { OneTimeCode(model: model, item: item.content, writing: .hero) }
+			else if step.isSecret, isCaptured { HiddenSecret() }
 			else { Text(verbatim: item.content.data.value(of: step) ?? "").writing(.value).textSelection(.enabled) }
 			Button { Task { await copier.copy(step, of: item.listed) } } label: {
 				HStack(spacing: 6) {
@@ -144,6 +149,7 @@ private struct OneTimeCode: View {
 	let item: ItemProjection
 	var writing: Writing = .big
 	@Environment(\.look) private var look
+	@Environment(\.isSceneCaptured) private var isCaptured
 
 	var body: some View {
 		let period = item.data.totpPeriod
@@ -152,6 +158,7 @@ private struct OneTimeCode: View {
 			let left = period - now % period
 			HStack(spacing: 14) {
 				if model.isCodeBroken { Text(.itemCodeBroken).writing(.row).foregroundStyle(look.inkSoft) }
+				else if isCaptured { HiddenSecret(isBig: true) }
 				else {
 					Text(verbatim: halves).writing(writing.tabular).speechSpellsOutCharacters()
 					ring(left, of: period)

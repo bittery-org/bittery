@@ -57,7 +57,7 @@ struct ItemRow: View {
 		}
 		.writing(.small)
 		.foregroundStyle(look.inkSoft)
-		.lineLimit(1)
+		.lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
 	}
 
 	@ViewBuilder private var about: some View {

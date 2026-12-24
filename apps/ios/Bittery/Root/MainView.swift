@@ -153,8 +153,10 @@ private struct Dock: View {
 		.sensoryFeedback(.selection, trigger: places.main)
 	}
 
-	/// None of the three while something else is open.
-	private var here: MainPlace? { places.path.isEmpty ? places.main : nil }
+	/// None of the three while another page is open. An open Item belongs to its list.
+	private var here: MainPlace? {
+		places.path.allSatisfy { if case .item = $0 { true } else { false } } ? places.main : nil
+	}
 
 	private func word(_ one: MainPlace) -> some View {
 		VStack(spacing: 4) {

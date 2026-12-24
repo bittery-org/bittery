@@ -82,7 +82,7 @@ struct OpenItemView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			look.line.frame(height: 1).padding(.top, 12)
 			ViewThatFits(in: .horizontal) {
-				HStack(spacing: 14) { footParts(item) }
+				HStack(spacing: 14) { footParts(item) }.lineLimit(1)
 				VStack(alignment: .leading, spacing: 10) { footParts(item) }
 			}
 			.padding(.leading, 16)
@@ -107,7 +107,7 @@ struct OpenItemView: View {
 			.buttonStyle(PressedStyle())
 			.accessibilityLabel(Text(.tagNamed(tag: tag)))
 		}
-		Text(.itemChangedOn(date: longDate(item.updatedAt))).writing(.tiny).foregroundStyle(look.inkQuiet).fixedSize()
+		Text(.itemChangedOn(date: longDate(item.updatedAt))).writing(.tiny).foregroundStyle(look.inkQuiet)
 	}
 }
 

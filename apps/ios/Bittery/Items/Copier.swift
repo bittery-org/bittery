@@ -105,8 +105,28 @@ struct CopySign: View {
 	}
 }
 
-/// How long a copied secret is still there: "kopiert, noch 23 s".
-struct CopyClock: View {
+/// What a value is called, and beside it how long a copy of it is still there.
+struct ValueLabel: View {
+	let text: String
+	let place: String
+	@Environment(\.look) private var look
+
+	var body: some View {
+		ViewThatFits(in: .horizontal) {
+			HStack(spacing: 10) { parts }
+			VStack(alignment: .leading, spacing: 0) { parts }
+		}
+		.foregroundStyle(look.inkQuiet)
+	}
+
+	@ViewBuilder private var parts: some View {
+		Text(verbatim: text).writing(.tiny)
+		CopyClock(place: place)
+	}
+}
+
+/// "kopiert, noch 23 s"
+private struct CopyClock: View {
 	let place: String
 	@Environment(Copier.self) private var copier
 
@@ -114,7 +134,7 @@ struct CopyClock: View {
 		if let last = copier.last, last.place == place, last.isSecret {
 			TimelineView(.periodic(from: last.at, by: 1)) { time in
 				let left = Int((Clipboard.seconds - time.date.timeIntervalSince(last.at)).rounded(.up))
-				if left > 0 { Text(.itemCopiedFor(seconds: "\(left)")).writing(.tiny.tabular).accessibilityHidden(true) }
+				if left > 0 { Text(.itemCopiedFor(seconds: "\(left)")).writing(.tiny.tabular).lineLimit(1).accessibilityHidden(true) }
 			}
 		}
 	}
