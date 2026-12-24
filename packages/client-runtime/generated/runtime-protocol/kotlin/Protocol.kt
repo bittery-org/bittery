@@ -1423,6 +1423,25 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("renameAttachment")
+	data class RenameAttachment(
+		val accountId: String,
+		val attachmentId: String,
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "RenameAttachment"
+	}
+
+	@Serializable
+	@SerialName("deleteAttachment")
+	data class DeleteAttachment(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DeleteAttachment"
+	}
+
+	@Serializable
 	@SerialName("itemTotp")
 	data class ItemTotp(
 		val accountId: String,
@@ -1438,6 +1457,27 @@ sealed interface RuntimeRequest {
 		val itemId: String,
 	) : RuntimeRequest {
 		override fun toString() = "ItemTotpKey"
+	}
+
+	@Serializable
+	@SerialName("downloadAttachment")
+	data class DownloadAttachment(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DownloadAttachment"
+	}
+
+	@Serializable
+	@SerialName("uploadAttachment")
+	data class UploadAttachment(
+		val accountId: String,
+		val contentType: String,
+		val fileSize: String,
+		val itemId: String,
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "UploadAttachment"
 	}
 }
 
@@ -1659,6 +1699,42 @@ sealed interface RuntimeResponse {
 		val setup: TotpSetup?,
 	) : RuntimeResponse {
 		override fun toString() = "TotpLinkRead"
+	}
+
+	@Serializable
+	@SerialName("attachmentRenamed")
+	data class AttachmentRenamed(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentRenamed"
+	}
+
+	@Serializable
+	@SerialName("attachmentDeleted")
+	data class AttachmentDeleted(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentDeleted"
+	}
+
+	@Serializable
+	@SerialName("attachmentDownloaded")
+	data class AttachmentDownloaded(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentDownloaded"
+	}
+
+	@Serializable
+	@SerialName("attachmentUploaded")
+	data class AttachmentUploaded(
+		val attachmentId: String,
+		val replicaRevision: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentUploaded"
 	}
 
 	@Serializable

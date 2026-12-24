@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.root
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -63,6 +66,9 @@ import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.platform.OpenedFiles
+import com.bittery.mobile.platform.SaveWhere
+import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.MessageLine
@@ -143,7 +149,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 								model,
 								ways?.vaults.orEmpty(),
 								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
-								itemActions(graph.copying, accountId, model) { tag ->
+								itemActions(graph.copying, graph.openedFiles, accountId, model) { tag ->
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
@@ -258,12 +264,23 @@ private fun rowCopies(copying: Copying, accountId: String): RowCopies {
 }
 
 @Composable
-private fun itemActions(copying: Copying, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
+private fun itemActions(copying: Copying, openedFiles: OpenedFiles, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
 	val rows = rowCopies(copying, accountId)
 	val scope = rememberCoroutineScope()
 	val haptics = LocalHapticFeedback.current
 	val browser = LocalUriHandler.current
 	val say = sayProblem()
+	val messages = LocalMessages.current
+	val words = LocalResources.current
+	val files = LocalContext.current.contentResolver
+	val busyFile by model.busyFile.collectAsStateWithLifecycle()
+	// The app may have to begin anew while somebody chooses the place.
+	var wantedFile by rememberSaveable { mutableStateOf<String?>(null) }
+	val saveFile = rememberLauncherForActivityResult(SaveWhere) { place ->
+		val file = wantedFile
+		if (place != null && file != null)
+			scope.launch { files.save(place) { model.download(file, it) }?.let(say) ?: messages.say(Message(words.getString(R.string.mobile_file_saved))) }
+	}
 	return ItemActions(
 		rows.copied,
 		rows.next,
@@ -279,6 +296,17 @@ private fun itemActions(copying: Copying, accountId: String, model: OpenItemView
 			item.address?.let(browser::openUri)
 		},
 		onTag = onTag,
+		busyFile = busyFile,
+		onOpenFile = { file ->
+			scope.launch {
+				val noApp = { messages.say(Message(words.getString(R.string.mobile_no_app_for_file), isProblem = true)) }
+				model.whileBusy(file.attachmentId) { openedFiles.open(file, noApp) }?.let(say)
+			}
+		},
+		onSaveFile = {
+			wantedFile = it.attachmentId
+			saveFile.launch(it)
+		},
 	)
 }
 

@@ -2,6 +2,7 @@ package com.bittery.mobile.ui
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
+import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.Address
 import com.bittery.mobile.core.protocol.CreditCardItemData
@@ -25,6 +26,8 @@ import com.bittery.mobile.core.protocol.OpenedItem
 import com.bittery.mobile.core.protocol.PhoneNumber
 import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.PublicLoginItemData
+import com.bittery.mobile.core.protocol.RuntimeError
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -33,8 +36,10 @@ import com.bittery.mobile.core.protocol.TotpAlgorithm
 import com.bittery.mobile.core.protocol.TotpSetup
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.ui.items.entry.AnotherWebsite
+import com.bittery.mobile.ui.items.entry.AttachedFile
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Line
+import com.bittery.mobile.ui.items.entry.NewFile
 import com.bittery.mobile.ui.items.entry.Saved
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +86,14 @@ class EntryViewModelTest {
 			return flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content, listed))))
 		}
 
+		var isOnline = true
+
+		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
+			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
+			saved += request
+			return RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded("file-$file", "3"))
+		}
+
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
 			val answer =
 				when (request) {
@@ -95,6 +108,10 @@ class EntryViewModelTest {
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
+					}
+					is RuntimeRequest.RenameAttachment -> {
+						saved += request
+						RuntimeResponse.AttachmentRenamed("lena", request.attachmentId)
 					}
 					else -> error("not asked here: $request")
 				}
@@ -255,5 +272,39 @@ class EntryViewModelTest {
 		model.write(Line.Password, "made-by-me")
 		assertNull(model.maker.recipe)
 		assertEquals(NewPasswordStrength.Weak, model.maker.strength)
+	}
+
+	private fun picked(name: String) = NewFile(name, 8, "application/pdf") { 7 }.let { AttachedFile(name = it.name, size = it.size, new = it) }
+
+	@Test
+	fun `a new Item does not wait for its files, and what is left can be sent again`() = runTest {
+		val core = Notebook().apply { isOnline = false }
+		val model = open(core)
+		model.write(Line.Title, "Passport")
+		model.form.add(picked("one.pdf"))
+		model.form.add(picked("two.pdf"))
+		assertNull(model.save())
+		assertEquals(R.string.files_left_offline, model.left?.problem)
+		assertEquals(2, model.left?.files?.size)
+		core.isOnline = true
+		assertEquals("new", (model.sendAgain() as Saved.Done).itemId)
+		assertEquals(1, core.saved.count { it is RuntimeRequest.CreateItem })
+		assertEquals(listOf("one.pdf", "two.pdf"), core.saved.filterIsInstance<RuntimeRequest.UploadAttachment>().map { it.name })
+	}
+
+	@Test
+	fun `a file that is stored already is not sent twice when the form has to stay`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core, "item")
+		model.form.add(picked("one.pdf"))
+		assertTrue(model.isChanged)
+		model.save()
+		assertFalse(model.isChanged)
+		model.form.files.single().name.setTextAndPlaceCursorAtEnd("other.pdf")
+		model.save()
+		assertEquals(
+			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "file-7", "other.pdf")),
+			core.saved,
+		)
 	}
 }

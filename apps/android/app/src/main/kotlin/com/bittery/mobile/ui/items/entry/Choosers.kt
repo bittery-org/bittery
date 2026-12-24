@@ -203,7 +203,7 @@ private fun addableTo(form: EntryForm): List<Addable> {
 }
 
 @Composable
-fun MoreLines(form: EntryForm) {
+fun MoreLines(form: EntryForm, onChooseFile: () -> Unit) {
 	var isOpen by remember { mutableStateOf(false) }
 	val name = stringResource(R.string.form_more)
 	Button(name, { isOpen = true }, Modifier.offset(x = (-4).dp), ButtonKind.Quiet, sign = R.drawable.lucide_plus)
@@ -215,6 +215,10 @@ fun MoreLines(form: EntryForm) {
 					isOpen = false
 					form.add(addable.part())
 				})
+			SheetEntry(R.drawable.lucide_paperclip, R.string.item_value_file, {
+				isOpen = false
+				onChooseFile()
+			})
 		}
 }
 

@@ -20,6 +20,7 @@ import com.bittery.mobile.core.protocol.ItemSuggestions
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.OpenedItem
+import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
@@ -36,6 +37,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+
+/** The Item is saved, and these files of it are not. Nobody should find that out later. */
+class FilesLeft(val item: Saved.Done, val files: List<AttachedFile>, @StringRes val problem: Int, val isSending: Boolean = false)
 
 /** How saving ended. */
 sealed interface Saved {
@@ -88,13 +92,21 @@ class EntryViewModel(
 	var isSaving by mutableStateOf(false)
 		private set
 
+	var left by mutableStateOf<FilesLeft?>(null)
+		private set
+
+	private val areFilesChanged
+		get() = form.files.any { it.new != null || it in form.removed || it.name.text.toString() != namesBefore[it.id] }
+
 	/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
-	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || form.draft(start, dates) != first) }
+	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || areFilesChanged || form.draft(start, dates) != first) }
 
 	/** A new Item needs at least a name, or a card its number. */
 	val isNothingYet by derivedStateOf {
 		isNew && form.text(Line.Title).text.isBlank() && form.text(Line.CardNumber).text.isEmpty()
 	}
+
+	private var namesBefore = emptyMap<String, String>()
 
 	/** What Core said about a line. Whatever else stands there was written by the person, and it stays. */
 	private val guessed = mutableMapOf<Line, String>()
@@ -131,6 +143,8 @@ class EntryViewModel(
 		form.vaultId = opened.content.vaultId
 		firstVaultId = opened.content.vaultId
 		beginWith(start)
+		namesBefore = opened.content.attachments.associate { it.attachmentId to it.name }
+		form.files += opened.content.attachments.map { AttachedFile(it.attachmentId, it.name, it.fileSize.toLong()) }
 		before = opened
 	}
 
@@ -234,6 +248,7 @@ class EntryViewModel(
 		try {
 			val draft = form.draft(start, dates)
 			val opened = before
+			if (opened != null) changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
 			val outcome =
 				when {
 					opened == null -> core.request(RuntimeRequest.CreateItem(accountId, draft, vaultId))
@@ -249,7 +264,7 @@ class EntryViewModel(
 					null
 				}
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
-				opened == null -> Saved.Done((answer as RuntimeResponse.Accepted).itemId, title)
+				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
 				vaultId == firstVaultId -> Saved.Done(opened.content.itemId, title)
 				else -> move(opened.content.itemId, vaultId) ?: Saved.Done(opened.content.itemId, title)
 			}
@@ -257,6 +272,63 @@ class EntryViewModel(
 			isSaving = false
 		}
 	}
+
+	/**
+	 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits to
+	 * be sent. So they go first. The form knows what is done already, whatever becomes of the rest.
+	 */
+	private suspend fun changeFiles(itemId: String): RuntimeErrorCode? {
+		for (file in form.files.toList()) {
+			val name = file.name.text.trim().toString()
+			val before = namesBefore[file.id]
+			when {
+				file in form.removed -> {
+					codeOf(core.request(RuntimeRequest.DeleteAttachment(accountId, file.id)))?.let { return it }
+					form.removed -= file
+					form.files -= file
+				}
+				file.new != null -> {
+					val outcome = upload(itemId, file)
+					val id = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.AttachmentUploaded)?.attachmentId
+					if (id == null) return codeOf(outcome) ?: RuntimeErrorCode.InvariantViolation
+					namesBefore = namesBefore + (id to file.shownName)
+					form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
+				}
+				name.isNotEmpty() && name != before -> {
+					codeOf(core.request(RuntimeRequest.RenameAttachment(accountId, file.id, name)))?.let { return it }
+					namesBefore = namesBefore + (file.id to name)
+				}
+			}
+		}
+		return null
+	}
+
+	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
+	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
+		files.forEachIndexed { index, file ->
+			val code = codeOf(upload(item.itemId, file)) ?: return@forEachIndexed
+			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
+			left = FilesLeft(item, files.drop(index), if (isUnreachable) R.string.files_left_offline else code.text)
+			return null
+		}
+		return item
+	}
+
+	suspend fun sendAgain(): Saved? {
+		val now = left?.takeIf { !it.isSending } ?: return null
+		left = FilesLeft(now.item, now.files, now.problem, isSending = true)
+		return send(now.files, now.item)
+	}
+
+	private suspend fun upload(itemId: String, file: AttachedFile): RuntimeOutcome {
+		val new = checkNotNull(file.new)
+		val opened = new.open() ?: return unreadable
+		return core.request(RuntimeRequest.UploadAttachment(accountId, new.type, new.size.toString(), itemId, file.shownName), opened)
+	}
+
+	private val AttachedFile.shownName get() = name.text.trim().toString().ifEmpty { new?.name.orEmpty() }
+
+	private fun codeOf(outcome: RuntimeOutcome) = (outcome as? RuntimeOutcome.Failed)?.value?.code
 
 	private suspend fun move(itemId: String, vaultId: String): Saved? =
 		(core.request(RuntimeRequest.MoveItem(accountId, itemId, vaultId)) as? RuntimeOutcome.Failed)?.let { Saved.Problem(it.value.code.text) }
@@ -267,6 +339,7 @@ class EntryViewModel(
 	override fun onCleared() = form.forget()
 
 	private companion object {
+		val unreadable = RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.SourceFailure, ""))
 		val gone = Saved.Problem(RuntimeErrorCode.AuthorityMissing.text)
 		val OpenedItem.guard: ItemEditGuard? get() = content.editGuard
 	}

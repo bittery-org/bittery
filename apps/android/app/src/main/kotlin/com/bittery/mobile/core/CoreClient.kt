@@ -13,6 +13,12 @@ interface CoreClient {
 	suspend fun request(request: RuntimeRequest): RuntimeOutcome
 
 	/**
+	 * An upload reads [file] and a download writes it. The descriptor is given away: it is closed whatever
+	 * becomes of the request.
+	 */
+	suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome = error("no files here")
+
+	/**
 	 * Every value is the whole state. `null` says that nothing of the last one may be shown any more, because
 	 * the Account locked. Ends with a [CoreFailure] when there is nothing to observe, such as storage that
 	 * cannot be read.

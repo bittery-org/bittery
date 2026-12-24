@@ -43,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AttachmentProjection
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemProjectionStatus
 import com.bittery.mobile.core.protocol.ItemStep
@@ -51,6 +52,7 @@ import com.bittery.mobile.core.protocol.PasswordHistoryEntry
 import com.bittery.mobile.core.protocol.PublicPasskey
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.platform.Copied
+import com.bittery.mobile.platform.fileSize
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
@@ -59,6 +61,7 @@ import com.bittery.mobile.ui.components.QuietPlace
 import com.bittery.mobile.ui.components.Secret
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
+import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.VaultSign
 import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.theme.Shapes
@@ -77,6 +80,9 @@ class ItemActions(
 	val onFavorite: (OpenedItem) -> Unit,
 	val onWebsite: (OpenedItem) -> Unit,
 	val onTag: (String) -> Unit,
+	val busyFile: String?,
+	val onOpenFile: (AttachmentProjection) -> Unit,
+	val onSaveFile: (AttachmentProjection) -> Unit,
 )
 
 @Composable
@@ -351,6 +357,8 @@ private fun Rest(
 			if (!rest.notes.isNullOrEmpty()) add { Said(stringResource(R.string.item_value_note)) { Text(rest.notes, style = Type.value) } }
 			for (value in rest.values) add { ValueLine(item, value, isShown, actions, onToggle.takeIf { needsShow && value === firstSecret }) }
 			if (rest.passkeys.isNotEmpty()) add { Passkeys(rest.passkeys) }
+			val files = item.content.attachments
+			if (files.isNotEmpty()) add { Files(files, actions) }
 			if (rest.earlier.isNotEmpty()) add { Earlier(rest.earlier, isShown) }
 		}
 	Column(Modifier.padding(top = 12.dp)) {
@@ -405,6 +413,30 @@ private fun Said(label: String, content: @Composable ColumnScope.() -> Unit) {
 	Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 10.dp).semantics(mergeDescendants = true) {}) {
 		Text(label, color = look.inkQuiet, style = Type.small)
 		content()
+	}
+}
+
+/** A file opens in another app, or goes where somebody wants it. */
+@Composable
+private fun Files(files: List<AttachmentProjection>, actions: ItemActions) {
+	val locale = LocalResources.current.configuration.locales[0]
+	Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp)) {
+		Text(stringResource(if (files.size == 1) R.string.item_value_file else R.string.item_value_files), color = look.inkQuiet, style = Type.small)
+		for (file in files)
+			Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+				Column(
+					Modifier.weight(1f).clip(Shapes.inner).clickable(
+						actions.busyFile == null,
+						onClickLabel = stringResource(R.string.mobile_open_file),
+						role = Role.Button,
+					) { actions.onOpenFile(file) },
+				) {
+					Text(file.name, style = Type.value)
+					Text(fileSize(file.fileSize.toLong(), locale), color = look.inkQuiet, style = Type.small)
+				}
+				if (actions.busyFile == file.attachmentId) Box(Modifier.size(48.dp), Alignment.Center) { Spinner() }
+				else SignButton(R.drawable.lucide_download, stringResource(R.string.item_file_download, file.name), { actions.onSaveFile(file) }, tint = look.inkQuiet)
+			}
 	}
 }
 

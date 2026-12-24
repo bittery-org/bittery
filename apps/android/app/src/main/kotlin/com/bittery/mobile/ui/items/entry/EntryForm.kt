@@ -81,6 +81,19 @@ class OwnField(val isSecret: Boolean, val id: String = newId(), label: String = 
 	val value = TextFieldState(value)
 }
 
+/** What somebody picked on this phone. It is only opened when the form is saved. */
+class NewFile(val name: String, val size: Long, val type: String, val open: suspend () -> Int?)
+
+class AttachedFile(
+	val id: String = newId(),
+	name: String,
+	val size: Long,
+	/** Nothing for one that the Item has already. */
+	val new: NewFile? = null,
+) : Part {
+	val name = TextFieldState(name)
+}
+
 data class CodeSettings(val algorithm: TotpAlgorithm = TotpAlgorithm.Sha1, val digits: Int = 6, val period: Long = 30)
 
 private fun newId() = UUID.randomUUID().toString()
@@ -103,6 +116,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 	val phones = mutableStateListOf<Phone>()
 	val addresses = mutableStateListOf<PostalAddress>()
 	val fields = mutableStateListOf<OwnField>()
+	val files = mutableStateListOf<AttachedFile>()
 	val tags = mutableStateListOf<String>()
 	var code by mutableStateOf(CodeSettings())
 
@@ -162,6 +176,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is Phone -> phones += part
 			is PostalAddress -> addresses += part
 			is OwnField -> fields += part
+			is AttachedFile -> files += part
 		}
 		fresh = part
 	}
@@ -184,6 +199,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is Phone -> phones -= part
 			is PostalAddress -> addresses -= part
 			is OwnField -> fields -= part
+			is AttachedFile -> files -= part
 		}
 	}
 
@@ -205,6 +221,8 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is Phone -> part.number.text.isBlank()
 			is PostalAddress -> part.parts.all { it.text.isBlank() }
 			is OwnField -> part.label.text.isBlank() && part.value.text.isEmpty()
+			// Only this phone has it, and nothing is lost there.
+			is AttachedFile -> part.new != null
 		}
 
 	/** From here on, everything that is in the form counts as known. */

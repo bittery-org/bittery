@@ -1,6 +1,8 @@
 package com.bittery.mobile.ui.items.entry
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +49,7 @@ import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.platform.Picture
+import com.bittery.mobile.platform.chosen
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
@@ -75,6 +79,10 @@ fun EntryScreen(model: EntryViewModel, places: ItemPlacesProjection?, onBack: ()
 	val form = model.form
 	val scope = rememberCoroutineScope()
 	val focus = LocalFocusManager.current
+	val files = LocalContext.current.contentResolver
+	val chooseFile = rememberLauncherForActivityResult(OpenMultipleDocuments()) { chosen ->
+		scope.launch { for (file in chosen) files.chosen(file)?.let { form.files += AttachedFile(name = it.name, size = it.size, new = it) } }
+	}
 	var isLeaving by remember { mutableStateOf(false) }
 	fun leave() {
 		if (model.isChanged) isLeaving = true else onBack()
@@ -84,6 +92,8 @@ fun EntryScreen(model: EntryViewModel, places: ItemPlacesProjection?, onBack: ()
 		focus.clearFocus()
 		scope.launch { model.save()?.let(onSaved) }
 	}
+	val left = model.left
+	if (left != null) return FilesLeftPage(left, onSend = { scope.launch { model.sendAgain()?.let(onSaved) } }, onGoWithout = { onSaved(left.item) })
 	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(look.sheet, look.sheetEnd))).safeDrawingPadding().imePadding()) {
 		if (!model.isOpen || places == null) return@Box Head(model, ::leave)
 		Column(
@@ -101,9 +111,10 @@ fun EntryScreen(model: EntryViewModel, places: ItemPlacesProjection?, onBack: ()
 			}
 			if (form.category != ItemCategory.SecureNote) OptionalParagraph(form, Line.Note)
 			OwnFields(form)
+			FileLines(form)
 			TagsLine(form, places)
 			VaultLine(form, places)
-			MoreLines(form)
+			MoreLines(form) { chooseFile.launch(arrayOf("*/*")) }
 		}
 		Box(
 			Modifier.align(Alignment.BottomCenter)
