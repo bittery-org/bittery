@@ -23,7 +23,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						serverUrl: "https://vault.example.test",
 						secretKeyHint: "A3-A••••",
 					},
-					failure: null,
 					replicaRevision: "1",
 					unlockCapabilities: {
 						password: false,
@@ -42,7 +41,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						serverUrl: "https://vault.example.test",
 						secretKeyHint: "A3-A••••",
 					},
-					failure: null,
 					replicaRevision: "1",
 					unlockCapabilities: {
 						password: false,
@@ -68,7 +66,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 				{
 					accountId: "account-recovery",
 					access: "signedOut",
-					failure: "INVARIANT_VIOLATION",
 					replicaRevision: "0",
 					unlockCapabilities: {
 						password: false,
@@ -148,7 +145,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						serverUrl: "https://vault.example.test",
 						secretKeyHint: "A3-A••••",
 					},
-					failure: null,
 					replicaRevision: "1",
 					unlockCapabilities: {
 						password: false,
@@ -167,7 +163,6 @@ describe("Settings deletion Runtime identity wiring", () => {
 						serverUrl: "https://vault.example.test",
 						secretKeyHint: "A3-A••••",
 					},
-					failure: null,
 					replicaRevision: "1",
 					unlockCapabilities: {
 						password: false,

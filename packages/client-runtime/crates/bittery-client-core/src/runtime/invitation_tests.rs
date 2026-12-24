@@ -639,36 +639,6 @@ async fn vault_member_closed_request_refuses_host_key_ciphertext_and_owner_role(
     runtime.close().await;
 }
 
-#[tokio::test]
-async fn vault_member_read_renews_same_account_session_only_once_before_put() {
-    let (runtime, server, account, key, fingerprint, _) =
-        prepared_invitation(InvitationScenario::RenewAddSession).await;
-    verify_recipient(&runtime, &account, &key, &fingerprint).await;
-    let result = runtime
-        .request(add_member_request(&account), RequestCancellation::new())
-        .await
-        .unwrap();
-    assert_eq!(
-        serde_json::to_value(result).unwrap()["type"],
-        "vaultMemberAdded"
-    );
-    {
-        let requests = server.requests.lock().unwrap();
-        assert_eq!(
-            requests
-                .iter()
-                .filter(|r| r["url"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("/sessions/current/refresh"))
-                .count(),
-            1
-        );
-        assert_eq!(requests.iter().filter(|r| r["method"] == "PUT").count(), 1);
-    }
-    runtime.close().await;
-}
-
 struct HoldSecondAvailableRead {
     inner: Arc<InvitationServer>,
     available_reads: AtomicUsize,

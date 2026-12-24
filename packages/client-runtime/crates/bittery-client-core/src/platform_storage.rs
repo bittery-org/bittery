@@ -724,6 +724,9 @@ pub(crate) struct CurrentSessionDocument {
     pub(crate) expires_at_ms: u64,
     #[zeroize(skip)]
     pub(crate) server_expires_at_ms: Option<u64>,
+    /// Half of the time is over then.
+    #[zeroize(skip)]
+    pub(crate) renew_at_ms: u64,
     #[zeroize(skip)]
     pub(crate) encrypted_private_key: String,
     /// The deletion of the Account that was sent with this Session and has no answer yet.
@@ -763,11 +766,20 @@ impl CurrentSessionDocument {
             session_id,
             expires_at_ms,
             server_expires_at_ms,
+            renew_at_ms: server_expires_at_ms.unwrap_or(expires_at_ms),
             encrypted_private_key,
             deletion_request_id: None,
         };
         document.validate()?;
         Ok(document)
+    }
+
+    /// Never at once, so that a wrong clock does not renew without a pause.
+    pub(crate) fn renew_halfway(&mut self, now_ms: u64) {
+        const MINUTE_MS: u64 = 60_000;
+        let ends_at_ms = self.server_expires_at_ms.unwrap_or(self.expires_at_ms);
+        let half_ms = ends_at_ms.saturating_sub(now_ms) / 2;
+        self.renew_at_ms = now_ms.saturating_add(half_ms.max(MINUTE_MS));
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
@@ -2461,6 +2473,7 @@ mod tests {
             "sessionId": "session-id",
             "expiresAtMs": 1_000,
             "serverExpiresAtMs": 2_000,
+            "renewAtMs": 1_500,
             "encryptedPrivateKey": "encrypted-private-key",
         });
 

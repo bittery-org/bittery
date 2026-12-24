@@ -25,7 +25,6 @@ function account(
 	return {
 		accountId,
 		access,
-		failure: null,
 		replicaRevision: "1",
 		unlockCapabilities: { password: false, desktop: false, signIn: false },
 		...extra,
@@ -195,14 +194,13 @@ describe("Device session states", () => {
 			status([
 				account("account-1", "locked", {
 					waitingReason: "reauthenticationRequired",
-					failure: "AUTHENTICATION_REQUIRED",
 				}),
 			]),
 		);
 		expect(session.getSnapshot()).toMatchObject({
 			state: "locked",
 			waitingReason: "reauthenticationRequired",
-			code: "AUTHENTICATION_REQUIRED",
+			code: null,
 		});
 		release();
 	});

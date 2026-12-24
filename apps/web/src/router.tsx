@@ -45,7 +45,15 @@ export const queryClient = new QueryClient({
 			});
 		},
 	}),
-	defaultOptions: { queries: { staleTime: 60 * 1000 } },
+	defaultOptions: {
+		queries: {
+			staleTime: 60 * 1000,
+			// Core has already waited for the Server as long as it makes sense. Asking again on its
+			// own would only keep the person waiting before they learn of it.
+			retry: (failures, error) =>
+				!(error instanceof RuntimeRequestError) && failures < 3,
+		},
+	},
 });
 
 export const getRouter = () => {

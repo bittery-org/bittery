@@ -8,7 +8,7 @@ use crate::replica::{AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultTyp
 #[cfg(any(test, feature = "binding-test-harness"))]
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
-    replica::{ImmutableHttpRequest, OperationKind, OperationRecord, OperationSchedulingState},
+    replica::{ImmutableHttpRequest, OperationKind, OperationRecord},
 };
 use bittery_crypto_core::{encrypt_vault_key_with_muk, VaultKeyWrapContext};
 
@@ -67,6 +67,7 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
     OperationRecord {
         operation_id: operation_id.to_owned(),
         accepted_as: None,
+        stands_for: Vec::new(),
         accepted_at: "2026-08-23T00:00:00Z".to_owned(),
         kind: OperationKind::CreateItem,
         target: crate::replica::ResourceRef::Item {
@@ -100,7 +101,7 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         sealed_under: None,
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     }
 }
 

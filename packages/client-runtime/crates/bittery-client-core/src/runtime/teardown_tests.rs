@@ -824,7 +824,7 @@ async fn incomplete_teardown_keeps_the_selected_account_fenced_until_identical_r
         .unwrap();
     assert!(matches!(other, RuntimeResponse::AccessChanged { .. }));
     let platform_invocations = harness.platform.invocations.load(Ordering::SeqCst);
-    let _ = harness.runtime.dispatch_eligible_operations().await;
+    let _ = harness.runtime.work_once(&account).await;
     assert_eq!(
         harness.platform.invocations.load(Ordering::SeqCst),
         platform_invocations,

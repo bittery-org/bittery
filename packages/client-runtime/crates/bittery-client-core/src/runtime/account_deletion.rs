@@ -9,7 +9,7 @@ use super::account_setup::{not_applied, outcome_unknown, require_not_cancelled, 
 use super::credential_change::{needs_recent_sign_in, Installed};
 use super::*;
 use crate::{
-    auth_http::{AuthenticatedOutcome, DeletionAnswer},
+    auth_http::{DeletionAnswer, Failure},
     authentication::credentials_rejected,
     protocol::AccountDeletionOutcome,
     SecretString,
@@ -33,8 +33,7 @@ impl Runtime {
             else {
                 unreachable!("only a deletion enters this module")
             };
-            let lock = self.account_execution_lock(&account_id)?;
-            let _execution = lock.lock().await;
+            let _signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
             let installed = self.installed_credentials(&account_id).await?;
             // Lock and removal cancel the requests instead of waiting for them.
             let lifetime = RequestCancellation::new();
@@ -143,11 +142,11 @@ impl Runtime {
         };
         match http
             .account_identity(&session.token, cancellation.clone())
-            .await?
+            .await
         {
-            AuthenticatedOutcome::Ok(_) => return Ok(false),
-            AuthenticatedOutcome::Transient => return Err(no_answer()),
-            AuthenticatedOutcome::ReauthenticationRequired => {}
+            Ok(_) => return Ok(false),
+            Err(Failure::Refused { status: 401, .. }) => {}
+            Err(_) => return Err(no_answer()),
         }
         match http
             .delete_account(&session.token, request_id, email, cancellation)

@@ -1,29 +1,29 @@
 //! Bringing an Account up to date: a refresh fetches everything, a catch-up the changes since then.
+//!
+//! Only the worker does this. While it waits for an answer, other tabs and the person go on, so each
+//! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
 use super::confirmed_keys::confirm_keys;
+use super::failure::{react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
-use super::outcome::OutcomeResolutionAuthBudget;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
+use super::worker::Link;
 use super::*;
 use crate::{
-    auth_http::{AuthenticatedOutcome, CurrentAuthority},
-    authentication_installation::parse_session_expiry_ms,
-    platform_storage::CurrentSessionDocument,
+    auth_http::Failure,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
         AuthorityVaultType, SyncCursor,
     },
     server_contract::{
         BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
-        BootstrapVaultSummary, SyncCursorResponse, SyncEntityType, SyncEventType, VaultRole,
-        VaultType,
+        BootstrapVaultSummary, SyncChangesResponse, SyncCursorResponse, SyncEntityType,
+        SyncEventType, VaultRole, VaultType,
     },
 };
+use std::collections::BTreeMap;
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
-
-/// How often one pass may start over before it waits for the next attempt.
-const MAX_REFRESHES: usize = 3;
 
 /// Everything the Server has for this Account, read in pages that belong together.
 struct Refresh {
@@ -32,193 +32,138 @@ struct Refresh {
     cursor: SyncCursor,
 }
 
-/// What one Item looks like on the Server now.
-pub(super) type FetchedItem = CurrentAuthority<AuthorityItemRecord>;
+/// How far one step brought the Account.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Fetched {
+    Everything,
+    /// A part is stored, and there may be more.
+    Page,
+    /// The Server or another tab was faster, or everything has to be fetched as a whole.
+    StartAgain,
+}
 
-enum CatchUp {
-    Complete,
-    /// The Vaults and Items have to be fetched as a whole.
-    NeedsRefresh,
-    /// The Server gave no usable answer. A later attempt goes on from here.
-    Later,
+/// What one Item looks like on the Server now.
+pub(super) enum FetchedItem {
+    Here(Box<AuthorityItemRecord>),
+    Gone,
+    /// The answer does not fit what is here, so only a refresh can tell.
+    Unusable,
 }
 
 impl Runtime {
-    pub(crate) async fn bootstrap_account(
+    /// One step towards what the Server has now. `applied` names the work whose effect only a refresh
+    /// brings, such as a new Vault. It ends together with that refresh.
+    pub(super) async fn fetch(
         &self,
-        account_id: &AccountId,
-        cancellation: RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "authentication is not configured for this Runtime",
-            )
-        })?;
-        let execution_lock = self.account_execution_lock(account_id)?;
-        let _execution_guard = execution_lock.lock().await;
-        self.ensure_open()?;
-        let incarnation = self.require_snapshot(account_id)?.incarnation.clone();
-        let required =
-            |message| RuntimeError::new(RuntimeErrorCode::AuthenticationRequired, message);
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account_id, &incarnation)
-            .await?
-            .ok_or_else(|| required("Account metadata is missing"))?;
-        let session = self
-            .effective_session(account_id, &incarnation)
-            .await?
-            .ok_or_else(|| required("Current Session is missing"))?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        )?;
-        let result = self
-            .run_bootstrap(account_id, &http, session, cancellation)
-            .await;
-        if matches!(&result, Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired) {
-            self.mark_reauthentication_required(account_id);
+        link: &Link<'_>,
+        applied: &mut Vec<String>,
+    ) -> Result<Fetched, Failure> {
+        let before = self.require_snapshot(&link.scope.account_id)?;
+        if before.needs_refresh {
+            return self.refresh(link, &before, applied).await;
         }
-        result.map(|_| ())
-    }
-
-    /// Brings the Account up to date and answers whether it is. The caller holds Account execution.
-    pub(super) async fn run_bootstrap(
-        &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        mut session: CurrentSessionDocument,
-        cancellation: RequestCancellation,
-    ) -> Result<bool, RuntimeError> {
-        let mut renewal = OutcomeResolutionAuthBudget::default();
-        let scope = AccountScope::from(&self.require_snapshot(account_id)?);
-        let mut refreshes = 0;
-        loop {
-            if self.require_snapshot(account_id)?.needs_refresh {
-                refreshes += 1;
-                if refreshes > MAX_REFRESHES
-                    || !self
-                        .refresh(&scope, http, &mut session, &cancellation, &mut renewal)
-                        .await?
-                {
-                    return Ok(false);
-                }
+        match self.catch_up(link, &before).await {
+            Err(failure) if react(&failure, About::Changes) == Reaction::Refetch => {
+                self.change_account(&link.scope, |state| {
+                    state.needs_refresh = true;
+                    Ok(())
+                })
+                .await?;
+                Ok(Fetched::StartAgain)
             }
-            match self
-                .catch_up(&scope, http, &mut session, &cancellation, &mut renewal)
-                .await?
-            {
-                CatchUp::NeedsRefresh => {}
-                CatchUp::Complete => return Ok(true),
-                CatchUp::Later => return Ok(false),
-            }
+            step => step,
         }
     }
 
     /// Fetches everything again and replaces what is here in one step. Until then the old Vaults
-    /// and Items stay readable and writable. Answers whether nothing is left to refresh.
+    /// and Items stay readable and writable.
     async fn refresh(
         &self,
-        scope: &AccountScope,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-        renewal: &mut OutcomeResolutionAuthBudget,
-    ) -> Result<bool, RuntimeError> {
-        let account_id = &scope.account_id;
-        let refresh = self
-            .fetch_everything(account_id, http, session, cancellation, renewal)
-            .await?;
+        link: &Link<'_>,
+        before: &AccountState,
+        applied: &mut Vec<String>,
+    ) -> Result<Fetched, Failure> {
+        let refresh = self.fetch_everything(link).await?;
         // Read after the pages: a change of the policy that they do not cover is a later event.
-        let policy = match self
-            .read_travel_policy(account_id, http, session, cancellation.clone(), renewal)
-            .await
-        {
-            Ok(policy) => Some(policy),
+        let policy = self.read_travel_policy(link).await;
+        if let Err(failure) = &policy {
             // The previous policy stays in force until a later refresh can read it.
-            Err(error)
-                if error.code != RuntimeErrorCode::AuthenticationRequired
-                    && self.require_snapshot(account_id)?.travel_policy.is_some() =>
+            if before.travel_policy.is_none()
+                || react(failure, About::Everything) == Reaction::SignIn
             {
-                None
+                return Err(failure.clone());
             }
-            Err(error) => return Err(error),
-        };
-        let material = self.copy_live_vault_key_material(account_id, &scope.incarnation);
-        self.change_account(scope, |state| {
-            if let Some(policy) = &policy {
-                state.apply_travel_policy(policy.clone());
-            }
-            let hidden = state.hidden_vault_ids();
-            let mut vaults = refresh.vaults.clone();
-            let mut items = refresh.items.clone();
-            vaults.retain(|vault| !hidden.contains(&vault.id));
-            items.retain(|item| !hidden.contains(&item.vault_id));
-            let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, material.as_ref());
-            state.replace_cache(vaults, items, refresh.cursor.clone());
-            state.needs_refresh = waits_for_unlock || policy.is_none();
-            self.seal_waiting_work_again(state, material.as_ref());
-            Ok(())
-        })
-        .await?;
-        self.wake_dispatch();
-        Ok(!self.require_snapshot(account_id)?.needs_refresh)
+        }
+        // The key of a Vault may be newer than its Items here, or the other way round. Without an
+        // event about a Vault both belong together, and an Item that does not open never will.
+        let later = self.fetch_changes(link, &refresh.cursor).await?;
+        if later.requires_full_refresh || concerns_vaults(&later) {
+            return Ok(Fetched::StartAgain);
+        }
+        let account_id = &link.scope.account_id;
+        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+        let is_stored = self
+            .change_account(&link.scope, |state| {
+                if state.cursor != before.cursor
+                    || state.travel_policy != before.travel_policy
+                    || !state.needs_refresh
+                {
+                    return Ok(false);
+                }
+                if let Ok(policy) = &policy {
+                    state.apply_travel_policy(policy.clone());
+                }
+                let hidden = state.hidden_vault_ids();
+                let mut vaults = refresh.vaults.clone();
+                let mut items = refresh.items.clone();
+                vaults.retain(|vault| !hidden.contains(&vault.id));
+                items.retain(|item| !hidden.contains(&item.vault_id));
+                let waits_for_unlock =
+                    confirm_keys(state, &mut vaults, &mut items, material.as_ref());
+                state.replace_cache(vaults, items, refresh.cursor.clone());
+                state.needs_refresh = waits_for_unlock || policy.is_err();
+                self.seal_waiting_work_again(state, material.as_ref());
+                for operation_id in applied.iter() {
+                    state.end_applied(operation_id);
+                }
+                Ok(true)
+            })
+            .await?;
+        if !is_stored {
+            return Ok(Fetched::StartAgain);
+        }
+        applied.clear();
+        policy.map(|_| Fetched::Page)
     }
 
-    async fn fetch_everything(
-        &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-        renewal: &mut OutcomeResolutionAuthBudget,
-    ) -> Result<Refresh, RuntimeError> {
+    async fn fetch_everything(&self, link: &Link<'_>) -> Result<Refresh, Failure> {
         let mut refresh = Refresh {
             vaults: Vec::new(),
             items: Vec::new(),
             cursor: SyncCursor::Cold,
         };
         for phase in ["vaults", "items"] {
-            let mut next = None;
-            let mut pages = 0;
-            loop {
-                pages += 1;
-                if pages > MAX_BOOTSTRAP_PAGES {
-                    return Err(sync_failure("a refresh exceeded the page bound"));
-                }
-                let pinned = match &refresh.cursor {
-                    SyncCursor::CapturedValue { id } => Some(id.clone()),
-                    _ => None,
-                };
+            let mut next: Option<String> = None;
+            for page_number in 1.. {
                 let is_captured = refresh.cursor != SyncCursor::Cold;
-                let page = self
-                    .with_renewal(account_id, http, session, renewal, |token| {
-                        let (next, pinned) = (next.clone(), pinned.clone());
-                        async move {
-                            let cursors = (next.as_deref(), pinned.as_deref());
-                            let (next, pinned) = cursors;
-                            let cancellation = cancellation.clone();
-                            http.bootstrap_page(
-                                &token,
-                                phase,
-                                next,
-                                pinned,
-                                is_captured,
-                                cancellation,
-                            )
-                            .await
-                        }
-                    })
-                    .await?
-                    .ok_or_else(|| sync_unavailable("the Server did not answer a refresh"))?;
-                let page = read_page(&page.value)?;
-                if page.phase != phase || (is_captured && page.watermark != refresh.cursor) {
-                    return Err(sync_failure(
-                        "the pages of a refresh do not belong together",
-                    ));
+                let token = self.token(link).await?;
+                let page = link
+                    .http
+                    .bootstrap_page(
+                        &token,
+                        phase,
+                        next.as_deref(),
+                        since(&refresh.cursor),
+                        is_captured,
+                        link.cancellation.clone(),
+                    )
+                    .await?;
+                let page = read_page(page).ok_or(Failure::NoAnswer)?;
+                let belongs = page.phase == phase
+                    && (!is_captured || page.watermark == refresh.cursor)
+                    && page_number <= MAX_BOOTSTRAP_PAGES;
+                if !belongs {
+                    return Err(Failure::NoAnswer);
                 }
                 refresh.cursor = page.watermark;
                 refresh.vaults.extend(page.vaults);
@@ -228,7 +173,7 @@ impl Runtime {
                 }
                 let following = page.next_cursor.filter(|cursor| !cursor.is_empty());
                 if following.is_none() || following == next {
-                    return Err(sync_failure("a page of a refresh names no next one"));
+                    return Err(Failure::NoAnswer);
                 }
                 next = following;
             }
@@ -236,184 +181,110 @@ impl Runtime {
         Ok(refresh)
     }
 
-    /// Applies one page of changes after the other, each in one step with its Cursor.
-    async fn catch_up(
+    async fn fetch_changes(
         &self,
-        scope: &AccountScope,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        cancellation: &RequestCancellation,
-        renewal: &mut OutcomeResolutionAuthBudget,
-    ) -> Result<CatchUp, RuntimeError> {
-        let account_id = &scope.account_id;
-        loop {
-            let before = self.require_snapshot(account_id)?;
-            if before.needs_refresh {
-                return Ok(CatchUp::NeedsRefresh);
-            }
-            let since = match &before.cursor {
-                SyncCursor::CapturedValue { id } => Some(id.clone()),
-                _ => None,
-            };
-            let Some(changes) = self
-                .with_renewal(account_id, http, session, renewal, |token| {
-                    let since = since.clone();
-                    async move {
-                        http.sync_changes(&token, since.as_deref(), cancellation.clone())
-                            .await
-                    }
-                })
-                .await?
-            else {
-                return Ok(CatchUp::Later);
-            };
-            if changes
-                .events
-                .iter()
-                .any(|event| event.r#type == SyncEventType::TravelModeUpdated)
-            {
-                match self
-                    .read_travel_policy(account_id, http, session, cancellation.clone(), renewal)
-                    .await
-                {
-                    Ok(policy) => drop(self.apply_travel_policy(scope, &policy).await?),
-                    Err(error) if error.code == RuntimeErrorCode::AuthenticationRequired => {
-                        return Err(error);
-                    }
-                    Err(_) => self.require_authority_refresh(account_id).await?,
-                }
-            }
-            let concerns_vaults = changes.events.iter().any(|event| {
-                !matches!(
-                    event.entity_type,
-                    SyncEntityType::Item | SyncEntityType::Operation
-                ) && event.r#type != SyncEventType::TravelModeUpdated
-            });
-            if changes.requires_full_refresh || concerns_vaults {
-                self.require_authority_refresh(account_id).await?;
-                return Ok(CatchUp::NeedsRefresh);
-            }
-            if changes.events.is_empty() {
-                return Ok(if changes.has_more {
-                    CatchUp::Later
-                } else {
-                    CatchUp::Complete
-                });
-            }
-            let next = changes
-                .cursor
-                .as_ref()
-                .filter(|cursor| !cursor.id.is_empty() && Some(&cursor.id) != since.as_ref());
-            let Some(next) = next else {
-                return Ok(CatchUp::Later);
-            };
-            let next = captured_watermark(Some(next));
-            let mut fetched = std::collections::BTreeMap::new();
-            for event in &changes.events {
-                if event.entity_type == SyncEntityType::Item
-                    && !fetched.contains_key(&event.entity_id)
-                {
-                    let Some(item) = self
-                        .fetch_item(account_id, http, session, renewal, &event.entity_id)
-                        .await?
-                    else {
-                        return Ok(CatchUp::Later);
-                    };
-                    fetched.insert(event.entity_id.clone(), item);
-                }
-            }
-            let resolved: Vec<_> = changes
-                .events
-                .iter()
-                .filter(|event| event.entity_type == SyncEntityType::Operation)
-                .map(|event| event.entity_id.as_str())
-                .collect();
-            let material = self.copy_live_vault_key_material(account_id, &scope.incarnation);
-            self.change_account(scope, |state| {
-                if state.cursor != before.cursor {
-                    // Another tab was faster.
-                    return Ok(());
-                }
-                for (item_id, item) in &fetched {
-                    if state.item(item_id) == before.item(item_id) {
-                        take_item(state, material.as_ref(), item_id, item);
-                    }
-                }
-                for operation_id in &resolved {
-                    // The Server has an answer, so there is nothing to wait for.
-                    state.change_waiting(operation_id, |operation| {
-                        operation.scheduling.not_before_ms = 0;
-                    });
-                }
-                state.cursor = next.clone();
-                Ok(())
-            })
-            .await?;
-            if !resolved.is_empty() {
-                self.wake_dispatch();
-            }
-            if !changes.has_more && !self.require_snapshot(account_id)?.needs_refresh {
-                return Ok(CatchUp::Complete);
-            }
-        }
+        link: &Link<'_>,
+        cursor: &SyncCursor,
+    ) -> Result<SyncChangesResponse, Failure> {
+        let token = self.token(link).await?;
+        link.http
+            .sync_changes(&token, since(cursor), link.cancellation.clone())
+            .await
     }
 
-    /// `None` when the Server gave no usable answer.
-    pub(super) async fn fetch_item(
-        &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        renewal: &mut OutcomeResolutionAuthBudget,
-        item_id: &str,
-    ) -> Result<Option<FetchedItem>, RuntimeError> {
-        let item = self
-            .with_renewal(account_id, http, session, renewal, |token| async move {
-                http.fetch_item_authority(&token, item_id, RequestCancellation::new())
-                    .await
+    /// Applies one page of changes in one step with its Cursor.
+    async fn catch_up(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
+        let account_id = &link.scope.account_id;
+        let changes = self.fetch_changes(link, &before.cursor).await?;
+        if changes.requires_full_refresh || concerns_vaults(&changes) {
+            self.require_authority_refresh(account_id).await?;
+            return Ok(Fetched::StartAgain);
+        }
+        if changes.events.is_empty() && !changes.has_more {
+            return Ok(Fetched::Everything);
+        }
+        let next = captured_watermark(changes.cursor.as_ref());
+        if next == before.cursor || next == SyncCursor::CapturedEmpty {
+            // It says that there is more, and not where.
+            return Err(Failure::NoAnswer);
+        }
+        let policy = if changes.events.iter().any(changes_the_policy) {
+            Some(self.read_travel_policy(link).await)
+        } else {
+            None
+        };
+        if let Some(Err(failure)) = &policy {
+            if react(failure, About::Everything) == Reaction::SignIn {
+                return Err(failure.clone());
+            }
+        }
+        let mut fetched = BTreeMap::new();
+        for event in &changes.events {
+            if event.entity_type == SyncEntityType::Item && !fetched.contains_key(&event.entity_id)
+            {
+                let item = self.fetch_item(link, &event.entity_id).await?;
+                fetched.insert(event.entity_id.clone(), item);
+            }
+        }
+        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+        let is_complete = self
+            .change_account(&link.scope, |state| {
+                // An Item that changed here meanwhile may be newer than the fetched one. The Cursor
+                // must not go past it, or nobody would ever look again.
+                if state.cursor != before.cursor
+                    || fetched.keys().any(|id| state.item(id) != before.item(id))
+                {
+                    return Ok(false);
+                }
+                match &policy {
+                    Some(Ok(policy)) => state.apply_travel_policy(policy.clone()),
+                    // The previous one stays in force until a refresh can read it.
+                    Some(Err(_)) => state.needs_refresh = true,
+                    None => {}
+                }
+                for (item_id, item) in &fetched {
+                    take_item(state, material.as_ref(), item_id, item);
+                }
+                state.cursor = next.clone();
+                Ok(!changes.has_more && !state.needs_refresh)
             })
             .await?;
-        Ok(match item {
-            Some(CurrentAuthority::Present(item)) => {
-                let is_asked_for = item.id == item_id
-                    && item.attachments.iter().all(|file| file.item_id == item_id);
-                is_asked_for
-                    .then(|| CurrentAuthority::Present(authority_item_from_bootstrap(&item)))
-            }
-            Some(CurrentAuthority::Absent) => Some(CurrentAuthority::Absent),
-            Some(CurrentAuthority::Unavailable) => Some(CurrentAuthority::Unavailable),
-            None => None,
+        Ok(if is_complete {
+            Fetched::Everything
+        } else {
+            Fetched::Page
         })
     }
 
-    /// Sends a request again after one renewal of the Session. `None` is no usable answer.
-    pub(super) async fn with_renewal<T, Answer>(
+    pub(super) async fn fetch_item(
         &self,
-        account_id: &AccountId,
-        http: &AuthHttpClient<'_>,
-        session: &mut CurrentSessionDocument,
-        renewal: &mut OutcomeResolutionAuthBudget,
-        mut send: impl FnMut(crate::SecretString) -> Answer,
-    ) -> Result<Option<T>, RuntimeError>
-    where
-        Answer: std::future::Future<Output = Result<AuthenticatedOutcome<T>, RuntimeError>>,
-    {
-        loop {
-            match send(session.token.clone()).await? {
-                AuthenticatedOutcome::Ok(value) => return Ok(Some(value)),
-                AuthenticatedOutcome::Transient => return Ok(None),
-                AuthenticatedOutcome::ReauthenticationRequired => {
-                    if !renewal.consume_renewal() {
-                        return Err(RuntimeError::new(
-                            RuntimeErrorCode::AuthenticationRequired,
-                            "Session is missing or expired",
-                        ));
-                    }
-                    *session = self
-                        .renew_session(account_id, session, http, RequestCancellation::new())
-                        .await?;
-                }
+        link: &Link<'_>,
+        item_id: &str,
+    ) -> Result<FetchedItem, Failure> {
+        let token = self.token(link).await?;
+        let answer = link
+            .http
+            .fetch_item_with_files(&token, item_id, link.cancellation.clone())
+            .await;
+        match answer {
+            Ok(item) => {
+                let is_asked_for = item.id == item_id
+                    && item.attachments.iter().all(|file| file.item_id == item_id);
+                Ok(if is_asked_for {
+                    FetchedItem::Here(Box::new(authority_item_from_bootstrap(&item)))
+                } else {
+                    FetchedItem::Unusable
+                })
             }
+            Err(failure) if react(&failure, About::Item) == Reaction::Refetch => {
+                let is_gone = matches!(failure, Failure::Refused { status: 404, .. });
+                Ok(if is_gone {
+                    FetchedItem::Gone
+                } else {
+                    FetchedItem::Unusable
+                })
+            }
+            Err(failure) => Err(failure),
         }
     }
 
@@ -428,119 +299,8 @@ impl Runtime {
             Ok(())
         })
         .await?;
-        self.live_sync_wake.notify_waiters();
+        self.wake_workers();
         Ok(())
-    }
-
-    pub(super) async fn renew_session(
-        &self,
-        account_id: &AccountId,
-        session: &CurrentSessionDocument,
-        http: &AuthHttpClient<'_>,
-        cancellation: RequestCancellation,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let refreshed = self
-            .request_session_refresh(session, http, cancellation)
-            .await?;
-        self.publish_session_refresh(account_id, session, refreshed)
-            .await
-    }
-
-    pub(super) async fn request_session_refresh(
-        &self,
-        session: &CurrentSessionDocument,
-        http: &AuthHttpClient<'_>,
-        cancellation: RequestCancellation,
-    ) -> Result<crate::server_contract::RefreshSessionResponse, RuntimeError> {
-        match http
-            .refresh_session(session.token.as_ref(), cancellation)
-            .await?
-        {
-            AuthenticatedOutcome::Ok(refreshed) => Ok(refreshed),
-            AuthenticatedOutcome::ReauthenticationRequired => Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Session is missing or expired",
-            )),
-            AuthenticatedOutcome::Transient => Err(sync_failure("Session refresh failed")),
-        }
-    }
-
-    /// Caller holds Account execution and has checked its original source scope.
-    pub(super) async fn publish_session_refresh(
-        &self,
-        account_id: &AccountId,
-        session: &CurrentSessionDocument,
-        refreshed: crate::server_contract::RefreshSessionResponse,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let renewed = self
-            .store_renewed_effective_session(session, refreshed)
-            .await?;
-        self.note_session_available(account_id);
-        Ok(renewed)
-    }
-
-    pub(super) async fn store_renewed_session(
-        &self,
-        session: &CurrentSessionDocument,
-        refreshed: crate::server_contract::RefreshSessionResponse,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let renewed = Self::prepare_renewed_session(session, refreshed)?;
-        self.replace_independent_session(session, renewed).await
-    }
-
-    /// Replace an exact independent Session while the caller holds Account execution.
-    /// A refresh response prepared before Vault-key pruning cannot restore the older document.
-    pub(super) async fn replace_independent_session(
-        &self,
-        expected: &CurrentSessionDocument,
-        replacement: CurrentSessionDocument,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        self.ensure_not_closed()?;
-        if expected.provenance != crate::platform_storage::SessionProvenance::Independent
-            || replacement.provenance != expected.provenance
-            || replacement.account_id != expected.account_id
-            || replacement.incarnation != expected.incarnation
-            || !self
-                .replica
-                .snapshot(&expected.account_id)
-                .is_some_and(|snapshot| snapshot.incarnation == expected.incarnation)
-            || self
-                .platform_storage
-                .load_current_session(&expected.account_id, &expected.incarnation)
-                .await?
-                .as_ref()
-                != Some(expected)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Session changed before guarded replacement",
-            ));
-        }
-        // Owner close registers intent before waiting for Account execution. A primitive read
-        // may have been held across that intent even though this caller still owns execution.
-        self.ensure_not_closed()?;
-        self.platform_storage
-            .store_current_session(&replacement)
-            .await?;
-        Ok(replacement)
-    }
-
-    pub(super) fn prepare_renewed_session(
-        session: &CurrentSessionDocument,
-        refreshed: crate::server_contract::RefreshSessionResponse,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let expires_at_ms = parse_session_expiry_ms(&refreshed.expires_at)?;
-        let mut renewed = CurrentSessionDocument::new(
-            session.account_id.clone(),
-            session.incarnation.clone(),
-            refreshed.token,
-            Some(refreshed.session_id),
-            expires_at_ms,
-            Some(expires_at_ms),
-            session.encrypted_private_key.clone(),
-        )?;
-        renewed.provenance = session.provenance.clone();
-        Ok(renewed)
     }
 
     pub(super) fn require_snapshot(
@@ -576,6 +336,27 @@ impl Runtime {
     }
 }
 
+fn since(cursor: &SyncCursor) -> Option<&str> {
+    match cursor {
+        SyncCursor::CapturedValue { id } => Some(id),
+        SyncCursor::Cold | SyncCursor::CapturedEmpty => None,
+    }
+}
+
+fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool {
+    event.r#type == SyncEventType::TravelModeUpdated
+}
+
+/// Whether the Vaults and Items have to be fetched as a whole.
+fn concerns_vaults(changes: &SyncChangesResponse) -> bool {
+    changes.events.iter().any(|event| {
+        !matches!(
+            event.entity_type,
+            SyncEntityType::Item | SyncEntityType::Operation
+        ) && !changes_the_policy(event)
+    })
+}
+
 /// Follows what the Server says about one Item now.
 ///
 /// A Vault that is unknown here, or an Item that does not open, means that the Vaults here are
@@ -587,9 +368,16 @@ pub(super) fn take_item(
     item_id: &str,
     fetched: &FetchedItem,
 ) {
-    let CurrentAuthority::Present(item) = fetched else {
-        state.items.remove(item_id);
-        return;
+    let item = match fetched {
+        FetchedItem::Here(item) => item,
+        FetchedItem::Gone => {
+            state.items.remove(item_id);
+            return;
+        }
+        FetchedItem::Unusable => {
+            state.needs_refresh = true;
+            return;
+        }
     };
     if state.hidden_vault_ids().contains(&item.vault_id) {
         state.items.remove(item_id);
@@ -610,7 +398,7 @@ pub(super) fn take_item(
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
     if opens {
-        state.put_item(item.clone());
+        state.put_item(item.as_ref().clone());
     } else {
         state.needs_refresh = true;
     }
@@ -634,41 +422,39 @@ struct Page {
     items: Vec<AuthorityItemRecord>,
 }
 
-fn read_page(page: &BootstrapItemsResponse) -> Result<Page, RuntimeError> {
-    match page {
+/// `None` when it says something that cannot be.
+fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
+    Some(match page {
         BootstrapItemsResponse::Vaults {
             has_more,
             next_cursor,
             sync_cursor,
             vaults,
         } => {
-            let vaults = vaults
-                .iter()
-                .map(authority_vault)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Page {
+            let vaults = vaults.iter().map(authority_vault).collect::<Result<_, _>>();
+            Page {
                 phase: "vaults",
-                has_more: *has_more,
-                next_cursor: next_cursor.clone(),
+                has_more,
+                next_cursor,
                 watermark: captured_watermark(sync_cursor.as_ref()),
-                vaults,
+                vaults: vaults.ok()?,
                 items: Vec::new(),
-            })
+            }
         }
         BootstrapItemsResponse::Items {
             has_more,
             items,
             next_cursor,
             sync_cursor,
-        } => Ok(Page {
+        } => Page {
             phase: "items",
-            has_more: *has_more,
-            next_cursor: next_cursor.clone(),
+            has_more,
+            next_cursor,
             watermark: captured_watermark(sync_cursor.as_ref()),
             vaults: Vec::new(),
             items: items.iter().map(authority_item_from_bootstrap).collect(),
-        }),
-    }
+        },
+    })
 }
 
 fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord, RuntimeError> {
@@ -745,12 +531,4 @@ fn authority_attachment_from_bootstrap(
         uploaded_by: attachment.uploaded_by.clone(),
         created_at: attachment.created_at.clone(),
     }
-}
-
-fn sync_failure(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
-fn sync_unavailable(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::RetryableTransport, message)
 }

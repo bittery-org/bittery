@@ -84,9 +84,10 @@ pub use protocol::{
     ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal,
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
-    UnsavedChange, UnsavedItem, UnverifiedVaultMember, VaultExportItem, VaultExportProjection,
-    VaultExportRetirementReason, VaultIconPatch, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, UnverifiedVaultMember,
+    VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]

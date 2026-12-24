@@ -57,11 +57,7 @@ const API_URL_PATTERN = `${API_ORIGIN}/**`;
 /** Signup, WASM key generation, the seed item and one SRP sign-in. */
 const SETUP_BUDGET_MS = 420000;
 
-/**
- * TanStack Query retries a failed query three times with a 1s/2s/4s backoff
- * before the cache's `onError` toasts, so every error surface here is ~7s of
- * retrying away even when the transport fails instantly.
- */
+/** A request that never answers ends after 30 seconds, and the person is told at once. */
 const ERROR_SURFACE_TIMEOUT_MS = 60000;
 
 const suffix = nanoid(6);
@@ -246,25 +242,19 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 	await expect(errorToast(page)).toHaveCount(0);
 });
 
-/** One attempt more than TanStack Query's three retries, so a query runs out of them. */
-const DROPPED_REQUEST_BURST = 4;
-
 test("an intermittent drop is reported but does not cost the route its data, and the next navigation recovers", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
 
 	// `simulateIntermittentConnectivity` picks its victims with `Math.random`, so
-	// the drops are placed by hand instead. They all land on one endpoint: a REST
-	// route fans out over several of them, and a burst spread across the fan-out
-	// costs each query a single attempt, which every one of them wins back on its
-	// first retry - nothing would ever be reported. The vault's member list is read
-	// by a component of the route rather than by its loader, so draining its retries
-	// leaves the item list to be served from the local cache.
+	// the drop is placed by hand. The vault's member list is read by a component of
+	// the route rather than by its loader, which leaves the item list to be served
+	// from the local cache.
 	const droppedEndpoint = membersEndpoint();
 	let abortedRequests = 0;
 	await page.route(API_URL_PATTERN, async (route) => {
 		if (
 			new URL(route.request().url()).pathname === droppedEndpoint &&
-			abortedRequests < DROPPED_REQUEST_BURST
+			abortedRequests === 0
 		) {
 			abortedRequests += 1;
 			await route.abort("connectionfailed");
@@ -278,16 +268,10 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	// contents even though the requests behind it were dropped.
 	await expect(itemRow(page, seedTitle)).toBeVisible();
 	await askForMembers();
-	// Without this the test would pass just as well with no failure injected.
-	// Polled, not read once: the cached items render long before the 1s/2s/4s
-	// retry backoff has spent the burst, so the count is still climbing here.
-	await expect
-		.poll(() => abortedRequests, { timeout: ERROR_SURFACE_TIMEOUT_MS })
-		.toBe(DROPPED_REQUEST_BURST);
-
 	// The drop is not swallowed either: the query cache reports it.
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
+	expect(abortedRequests).toBe(1);
 
 	await simulator.clearInterceptions();
 	await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -330,7 +314,6 @@ for (const failure of [
 	});
 }
 
-// Red until step 10 of ticket 124 gives requests a deadline: Core still waits forever.
 test("a request that never answers is not left hanging: it ends in the same error surface", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
 	await page.route(API_URL_PATTERN, async (route) => {

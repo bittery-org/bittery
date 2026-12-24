@@ -1,5 +1,5 @@
 //! One Account as this Device stores it: what the Server last sent, and what waits to be sent.
-use super::work::OperationRecord;
+use super::work::{AppliedOperation, OperationKind, OperationRecord, RejectionCode, SealedUnder};
 use crate::{
     account_keys::is_owner_vault_key, platform_storage::VerifiedTravelModePolicy,
     protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode,
@@ -18,7 +18,6 @@ pub(crate) struct AccountState {
     pub revision: u64,
     /// Raised by every Lock, so a tab that missed one can no longer write.
     pub lock_epoch: u64,
-    pub failure: Option<RuntimeErrorCode>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
@@ -27,6 +26,8 @@ pub(crate) struct AccountState {
     pub travel_policy: Option<VerifiedTravelModePolicy>,
     /// Unsent changes that could not be read any more, until the person has seen the notice.
     pub lost_changes: u32,
+    /// The last answers of the Server, for every tab that waits for one.
+    pub applied: Vec<AppliedOperation>,
     /// The key this Device trusts for each Vault it ever had. An entry outlives its Vault, so a
     /// Vault that comes back is compared with what it was.
     pub known_keys: BTreeMap<String, KnownKey>,
@@ -173,11 +174,11 @@ impl AccountState {
             incarnation,
             revision: 0,
             lock_epoch: 0,
-            failure: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
             travel_policy: None,
             lost_changes: 0,
+            applied: Vec::new(),
             known_keys: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
@@ -203,10 +204,110 @@ impl AccountState {
         operations.filter(|operation| operation.rejected.is_none())
     }
 
-    /// The change of an Item that the Server has not answered yet.
+    /// The last change of an Item that the Server has not answered yet.
     pub(crate) fn waiting_change_of(&self, item_id: &str) -> Option<&Arc<OperationRecord>> {
         self.waiting()
-            .find(|operation| operation.target.item_id() == Some(item_id))
+            .filter(|operation| operation.target.item_id() == Some(item_id))
+            .max_by_key(|operation| operation.position)
+    }
+
+    /// An Item as the person sees it: what the Server confirmed, with every change on top that waits.
+    /// The next change builds on this. The key is that of the content, when the Vault has a newer one.
+    pub(crate) fn current_item(
+        &self,
+        item_id: &str,
+    ) -> Option<(AuthorityItemRecord, Option<SealedUnder>)> {
+        let Some(change) = self.waiting_change_of(item_id) else {
+            return Some((self.item(item_id)?.clone(), None));
+        };
+        let overlay = change.overlay.as_ref()?;
+        if overlay.permanently_deleted {
+            return None;
+        }
+        let item = AuthorityItemRecord {
+            id: item_id.to_owned(),
+            vault_id: change.vault_id().to_owned(),
+            category: overlay.category.clone(),
+            favorite: overlay.favorite,
+            encrypted_data: overlay.encrypted_data.clone(),
+            encryption_iv: overlay.encryption_iv.clone(),
+            encryption_algorithm: overlay.encryption_algorithm.clone(),
+            version: overlay.version,
+            encryption_version: overlay.encryption_version,
+            encrypted_by_user_id: overlay.encrypted_by_user_id.clone(),
+            last_modified_by: self.user_id.clone(),
+            created_at: overlay.created_at.clone(),
+            updated_at: overlay.updated_at.clone(),
+            deleted_at: overlay.deleted_at.clone(),
+            attachments: overlay.attachments.clone(),
+        };
+        Some((item, change.sealed_under.clone()))
+    }
+
+    /// The Server will never take this change. Whatever the person did to the same Item afterwards
+    /// builds on it, so it ends as well. One row stays, with the content as the person saw it last.
+    pub(crate) fn refuse(&mut self, operation_id: &str, code: RejectionCode) {
+        let refused = self.waiting().find(|it| it.operation_id == operation_id);
+        let Some(refused) = refused.cloned() else {
+            return;
+        };
+        let item_id = refused.target.item_id();
+        let mut later: Vec<_> = self
+            .waiting()
+            .filter(|it| it.position > refused.position)
+            .filter(|it| item_id.is_some() && it.target.item_id() == item_id)
+            .cloned()
+            .collect();
+        later.sort_by_key(|it| it.position);
+        let last_content = later.iter().rfind(|it| it.has_content());
+        let mut kept = OperationRecord::clone(last_content.unwrap_or(&refused));
+        for ended in later.iter().chain([&refused]) {
+            self.operations.remove(&ended.operation_id);
+            if ended.operation_id != kept.operation_id {
+                kept.stands_for.push(ended.given_id().to_owned());
+            }
+        }
+        kept.superseded = false;
+        kept.rejected = Some(code);
+        self.operations
+            .insert(kept.operation_id.clone(), Arc::new(kept));
+    }
+
+    /// Whether an earlier change has to arrive first. Changes of one Item, and those of a Vault and
+    /// what is in it, keep their order.
+    pub(crate) fn waits_for_another(&self, operation: &OperationRecord) -> bool {
+        let concerns_a_vault = |operation: &OperationRecord| {
+            matches!(
+                operation.kind,
+                OperationKind::UpdateVault | OperationKind::DeleteVault
+            )
+        };
+        self.waiting().any(|earlier| {
+            earlier.position < operation.position
+                && match (earlier.target.item_id(), operation.target.item_id()) {
+                    (Some(earlier), Some(item)) if earlier == item => true,
+                    _ => {
+                        (concerns_a_vault(earlier) || concerns_a_vault(operation))
+                            && earlier.vault_id() == operation.vault_id()
+                    }
+                }
+        })
+    }
+
+    /// The Server applied this work. Whoever waits for it finds the answer here.
+    pub(crate) fn end_applied(&mut self, operation_id: &str) {
+        const KEPT_ANSWERS: usize = 100;
+        let Some(operation) = self.operations.remove(operation_id) else {
+            return;
+        };
+        let imported = operation.imported().map(|body| body.items.len());
+        self.applied.push(AppliedOperation {
+            given_id: operation.given_id().to_owned(),
+            kind: operation.kind,
+            imported_count: imported.and_then(|count| u16::try_from(count).ok()),
+        });
+        let surplus = self.applied.len().saturating_sub(KEPT_ANSWERS);
+        self.applied.drain(..surplus);
     }
 
     pub(crate) fn hidden_vault_ids(&self) -> &[String] {
@@ -217,6 +318,12 @@ impl AccountState {
     }
 
     /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
+    /// Refused changes, until the person has decided about them. A hidden Vault has none.
+    pub(crate) fn unsaved(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
+        let operations = self.operations.values();
+        operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
+    }
+
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
         let hidden = self.hidden_vault_ids();
         !hidden.is_empty() && operation.vault_ids().iter().any(|id| hidden.contains(id))
@@ -264,14 +371,11 @@ impl AccountState {
         known.item_count = known.item_count.max(item_count);
     }
 
-    /// Takes responsibility for a change. An Item has at most one that waits.
-    pub(crate) fn accept(&mut self, operation: OperationRecord) -> Result<(), RuntimeError> {
+    /// Takes responsibility for a change. Several of one Item arrive one after the other.
+    pub(crate) fn accept(&mut self, mut operation: OperationRecord) -> Result<(), RuntimeError> {
         self.require_vault_accepting_work(operation.vault_id())?;
-        if let Some(item_id) = operation.target.item_id() {
-            if self.waiting_change_of(item_id).is_some() {
-                return Err(invariant("another change of this Item waits to be sent"));
-            }
-        }
+        let last = self.operations.values().map(|it| it.position).max();
+        operation.position = last.unwrap_or(0) + 1;
         if let Some(vault) = operation.created_vault() {
             // Its key was made here, whatever the Server says about the Vault later.
             self.remember(&vault);

@@ -11,9 +11,7 @@ use super::vault_key::{sealing_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
-    replica::{
-        ImmutableHttpRequest, OperationKind, OperationRecord, OperationSchedulingState, ResourceRef,
-    },
+    replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef},
     ImportItemDraft,
 };
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
@@ -82,7 +80,7 @@ impl Runtime {
 }
 
 /// The Items of a batch are not shown before the Server has them. The waiting work is the progress.
-fn prepare_import(
+pub(super) fn prepare_import(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault_id: &str,
@@ -140,6 +138,7 @@ fn prepare_import(
     let operation = OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         accepted_as: None,
+        stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::ImportItems,
         target: ResourceRef::ImportBatch {
@@ -158,7 +157,7 @@ fn prepare_import(
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     };
     Ok((operation, item_ids))
 }

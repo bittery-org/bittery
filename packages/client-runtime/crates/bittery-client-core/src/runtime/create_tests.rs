@@ -1340,7 +1340,7 @@ async fn shared_vault_create_refuses_foreign_wrappers_and_a_stale_account_key() 
 }
 
 #[tokio::test]
-async fn each_create_mints_a_new_identity_and_one_item_owes_one_operation() {
+async fn each_create_mints_a_new_identity() {
     let executor = RecordingExecutor::seeded();
     let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
     let (first_operation, first_item, _) = accepted(
@@ -1366,14 +1366,6 @@ async fn each_create_mints_a_new_identity_and_one_item_owes_one_operation() {
 
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert_eq!(snapshot.operations.len(), 2);
-    let conflicting = OperationRecord {
-        operation_id: "operation-conflicting".into(),
-        ..crate::test_fixtures::rows(&snapshot.operations).remove(0)
-    };
-    let error = runtime
-        .edit_account(&account_id, |state| state.accept(conflicting.clone()))
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
 }
 
 // ---------------------------------------------------------------- slice D: what the host sees
@@ -1972,30 +1964,6 @@ async fn a_lock_racing_the_existing_item_commit_fences_without_accepting_work() 
     let snapshot = executor.state.snapshot(&account_id).unwrap();
     assert_eq!(snapshot.lock_epoch, 1);
     assert!(snapshot.operations.is_empty());
-}
-
-#[tokio::test]
-async fn a_second_pending_operation_for_one_item_is_refused_without_changing_state() {
-    let executor = RecordingExecutor::seeded_with_item(false);
-    let (runtime, account_id) = unlocked_runtime(executor).await;
-    runtime
-        .request(
-            RemainingKindCase::Favorite.request(account_id.clone()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let before = runtime.replica().snapshot(&account_id).unwrap();
-
-    let error = runtime
-        .request(
-            RemainingKindCase::Trash.request(account_id.clone()),
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-    assert_eq!(runtime.replica().snapshot(&account_id).unwrap(), before);
 }
 
 #[tokio::test]

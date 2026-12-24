@@ -87,6 +87,31 @@ Vaults and Items at once, together with the Travel policy and the proof of a new
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
 
+`runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
+order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is
+held while a request runs. What came back is checked again in the store change that uses it. When the
+next attempt is due lives in memory; the work itself is durable, and a new start tries at once. In a
+browser the tab that has the turn (`other_tabs.rs`) does this for all of them. Hosts report a returned
+network with `NetworkReturned`. Online pages and commands, such as the Team page, go through
+`runtime/foreground_server.rs` and wait for neither the worker nor a lock.
+
+Every request ends: after 30 seconds, later for a large upload, and a silent event stream after 45
+(`device_timer.rs`). `auth_http/failure.rs` names what a request brought back instead of an answer. Only
+JSON of Bittery's own Server counts as a refusal, so a captive portal decides nothing.
+`runtime/failure.rs` is the one function that says what follows: try again, fetch again, reject this one
+change, or wait for a sign-in. A refresh never asks for another refresh. An Item that does not open is
+named in the `Items` observation (`unreadable`) and stops nothing.
+
+`runtime/renewal.rs` renews the Session when half of its time is over. The Server accepts the replaced
+token for one more minute, so a lost reply costs nobody the Session. Only a 401 for the newest token
+asks for the master password, and everything local goes on until then.
+
+The Server raises the version of an Item by one with every change. So a change can be accepted on top of
+one that is still waiting: it names the version that the one before it will reach, and both are sent in
+order. If one is refused, the later ones of the same Item go with it, and the last content stays as one
+"Not saved" entry (`runtime/unsaved_changes.rs`). It is part of the `Items` observation until the person
+saves it as a new Item or discards it.
+
 Decrypted Items exist only at the external Runtime seam and in the unlocked projection in memory. Every
 row holds ciphertext, names of Vaults and what the Server needs to route a request.
 

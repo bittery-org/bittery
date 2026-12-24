@@ -3,7 +3,7 @@ import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
 const TURN_LOCK = "bittery:runtime-server:";
-/** The Account waits meanwhile, also with a lock, so a tab whose request hangs is not worth more. */
+/** A tab that sleeps keeps its turn, and one whose request hangs too. Neither is worth more. */
 const TURN_WAIT_MS = 5_000;
 
 /**
@@ -12,6 +12,8 @@ const TURN_WAIT_MS = 5_000;
  */
 export class WebStorage {
 	#release?: () => Promise<void>;
+
+	constructor(private readonly turnWaitMs = TURN_WAIT_MS) {}
 
 	async open(): Promise<void> {
 		await this.#acquire("shared");
@@ -30,15 +32,22 @@ export class WebStorage {
 	async turn(accountId: string): Promise<(() => void) | undefined> {
 		const locks = globalThis.navigator?.locks;
 		if (locks === undefined) return undefined;
-		return new Promise((resolve) => {
-			locks
-				.request(
-					TURN_LOCK + accountId,
-					{ signal: AbortSignal.timeout(TURN_WAIT_MS) },
-					() => new Promise<void>(resolve),
-				)
-				.catch(() => resolve(undefined));
-		});
+		const take = (options: LockOptions) =>
+			new Promise<(() => void) | undefined>((resolve) => {
+				locks
+					.request(
+						TURN_LOCK + accountId,
+						options,
+						() => new Promise<void>(resolve),
+					)
+					// A stolen turn ends the same way, long after it was handed out.
+					.catch(() => resolve(undefined));
+			});
+		// Otherwise everybody would wait again before every request, as long as that tab sleeps.
+		return (
+			(await take({ signal: AbortSignal.timeout(this.turnWaitMs) })) ??
+			(await take({ steal: true }))
+		);
 	}
 
 	async close(): Promise<void> {

@@ -26,7 +26,6 @@ for (const departure of ["lock", "account"] as const)
 						{
 							accountId,
 							access,
-							failure: null,
 							replicaRevision: "1",
 							unlockCapabilities: {
 								password: false,

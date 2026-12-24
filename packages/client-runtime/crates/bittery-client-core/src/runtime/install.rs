@@ -453,7 +453,7 @@ impl Runtime {
         self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
         let _ = self
-            .bootstrap_account(&account_id, RequestCancellation::new())
+            .fetch_now(&account_id, &RequestCancellation::new())
             .await;
 
         Ok(RuntimeResponse::SignedIn {
@@ -640,10 +640,23 @@ impl Runtime {
         &self,
         snapshot: Arc<AccountState>,
         prepared: PreparedQuickUnlock,
-        execution_guard: tokio::sync::MutexGuard<'_, ()>,
+        signing_in: super::worker::SigningIn<'_>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = snapshot.account_id.clone();
         let user_id = snapshot.user_id.clone();
+        let execution_lock = self.account_execution_lock(&account_id)?;
+        let execution_guard = execution_lock.lock().await;
+        // No lock was held while the Server answered. A Lock or a close that came in between wins.
+        self.ensure_not_closed()?;
+        let current = self.require_snapshot(&account_id)?;
+        if current.incarnation != snapshot.incarnation || current.lock_epoch != snapshot.lock_epoch
+        {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AuthenticationRequired,
+                "the Account was locked or replaced meanwhile",
+            ));
+        }
+        let snapshot = current;
         // The credentials may be new, and with them the master unlock key. Nothing that is sealed
         // under the old one may be sent or read after the publication below, and nothing of a Vault
         // that Travel mode hides.
@@ -738,11 +751,13 @@ impl Runtime {
         finish_generation_fence(invalidated);
         self.publish_all_unless_closed();
         shown?;
-        // A Session is installed again, so anything parked on one may resume.
+        // A Session is installed again, so anything parked on one may resume. The worker has to go on
+        // before anybody waits for it.
+        drop(signing_in);
         self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
         let _ = self
-            .bootstrap_account(&account_id, RequestCancellation::new())
+            .fetch_now(&account_id, &RequestCancellation::new())
             .await;
         Ok(RuntimeResponse::SignedIn {
             account_id,

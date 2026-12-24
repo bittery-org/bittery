@@ -25,6 +25,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled,
     authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
 const MAX_IDENTIFIER_BYTES: usize = 128;
@@ -48,29 +49,28 @@ impl Runtime {
         match request {
             RuntimeRequest::ReadTeamAdmin { .. } => {
                 let admin = Box::new(read_team_admin(&mut flow).await?);
-                flow.publish(RuntimeResponse::TeamAdmin { admin }).await
+                flow.publish(RuntimeResponse::TeamAdmin { admin })
             }
             RuntimeRequest::ReadTeamMemberAccess { user_id, .. } => {
                 require_identifier(&user_id)?;
                 let access = Box::new(read_member_access(&mut flow, &user_id).await?);
                 flow.publish(RuntimeResponse::TeamMemberAccess { access })
-                    .await
             }
             RuntimeRequest::ReadAuditLog { query, .. } => {
                 let audit = audit_log_request(&query)?;
                 let log = Box::new(read_audit_log(&mut flow, &audit).await?);
-                flow.publish(RuntimeResponse::AuditLog { log }).await
+                flow.publish(RuntimeResponse::AuditLog { log })
             }
             RuntimeRequest::UpdateTeam { team_id, name, .. } => {
                 require_identifier(&team_id)?;
                 let name = team_name(&name)?;
                 require_current_team(&mut flow, &team_id).await?;
-                flow.send_with_one_renewal(&TeamAdminMutationRoute::UpdateTeam {
+                flow.send(&TeamAdminMutationRoute::UpdateTeam {
                     team_id: &team_id,
                     name,
                 })
                 .await?;
-                flow.publish(RuntimeResponse::TeamUpdated { team_id }).await
+                flow.publish(RuntimeResponse::TeamUpdated { team_id })
             }
             RuntimeRequest::UpdateVaultMemberRole {
                 vault_id,
@@ -90,7 +90,7 @@ impl Runtime {
                         "A Vault member cannot change their own role",
                     ));
                 }
-                flow.send_with_one_renewal(&TeamAdminMutationRoute::UpdateVaultMemberRole {
+                flow.send(&TeamAdminMutationRoute::UpdateVaultMemberRole {
                     vault_id: &vault_id,
                     user_id: &user_id,
                     role: &role,
@@ -101,7 +101,6 @@ impl Runtime {
                     user_id,
                     role,
                 })
-                .await
             }
             RuntimeRequest::SetTeamImage { team_id, image, .. } => {
                 require_identifier(&team_id)?;
@@ -152,24 +151,23 @@ impl Runtime {
 }
 
 async fn change_team(
-    mut flow: ForegroundServerFlow<'_>,
+    flow: ForegroundServerFlow<'_>,
     route: TeamAdminMutationRoute<'_>,
     team_id: &str,
 ) -> Result<RuntimeResponse, RuntimeError> {
-    flow.send_with_one_renewal(&route).await?;
+    flow.send(&route).await?;
     let team_id = team_id.to_owned();
-    flow.publish(RuntimeResponse::TeamUpdated { team_id }).await
+    flow.publish(RuntimeResponse::TeamUpdated { team_id })
 }
 
 async fn change_vault(
-    mut flow: ForegroundServerFlow<'_>,
+    flow: ForegroundServerFlow<'_>,
     route: TeamAdminMutationRoute<'_>,
     vault_id: &str,
 ) -> Result<RuntimeResponse, RuntimeError> {
-    flow.send_with_one_renewal(&route).await?;
+    flow.send(&route).await?;
     let vault_id = vault_id.to_owned();
     flow.publish(RuntimeResponse::VaultChanged { vault_id })
-        .await
 }
 
 /// The bytes of a picture file as the host sent them.
@@ -202,22 +200,11 @@ async fn read_team_admin(
                 "Team details are missing",
             )
         })?;
-    if details.id != team.id || details.owner_id != team.owner_id {
-        return Err(invalid_answer(
-            "Team administration returned inconsistent Team authority",
-        ));
+    if details.id != team.id {
+        return Err(invalid_answer("Team administration returned another Team"));
     }
-    let members: Vec<server_contract::TeamMemberResponse> = flow
-        .runtime
-        .server_pages(
-            &flow.http,
-            &flow.expected,
-            &mut flow.session,
-            &team.id,
-            TeamPageListKind::Members,
-            &mut flow.lifetime,
-        )
-        .await?;
+    let members: Vec<server_contract::TeamMemberResponse> =
+        flow.pages(&team.id, TeamPageListKind::Members).await?;
     Ok(TeamAdminData {
         team: Some(team_details(details)),
         members: members.into_iter().map(team_member).collect(),

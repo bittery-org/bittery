@@ -390,7 +390,6 @@ async fn every_tab_has_its_own_session(sessions: SessionService, user_id: &str) 
     assert!(verify(second.token).await.is_none());
 
     let renewed = sessions.refresh_session(&first_session).await.unwrap();
-    assert!(verify(first.token).await.is_none());
     assert!(verify(second_again.token.clone()).await.is_some());
 
     let devices = sessions
@@ -462,4 +461,52 @@ async fn heartbeat_updates_last_active_timestamp() {
 fn parse_rfc3339(value: &str) -> OffsetDateTime {
     OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
         .expect("timestamp should be valid RFC3339")
+}
+
+#[tokio::test]
+async fn whoever_missed_the_reply_to_a_renewal_asks_again_with_the_same_token() {
+    crate::test_support::with_api_test_app("session_renewal_reply", |app| async move {
+        crate::test_support::seed_user(&app.pool, "user-1", "One", "one@example.com").await;
+        let sessions = app.state.sessions.clone();
+        let old = sessions
+            .issue_session_for_tests("user-1", "web", Some("client-1"))
+            .await;
+        let lost = sessions.refresh_session(&old).await.unwrap();
+
+        let still = sessions.verify_token(&old.token).await.unwrap();
+        let still = still.expect("a request that was on its way still counts");
+        assert_eq!(still.session_id, lost.session_id);
+        let renewed = sessions.refresh_session(&still).await.unwrap();
+
+        assert!(sessions.verify_token(&lost.token).await.unwrap().is_none());
+        assert!(sessions
+            .verify_token(&renewed.token)
+            .await
+            .unwrap()
+            .is_some());
+        let rows: i64 = query_scalar("SELECT COUNT(*) FROM session WHERE user_id = 'user-1'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(rows, 1, "a renewal never adds a Session");
+
+        query("UPDATE session SET replaced_id_expires_at = NOW()")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        assert!(sessions.verify_token(&old.token).await.unwrap().is_none());
+
+        // Signing out ends both.
+        let last = sessions
+            .verify_token(&renewed.token)
+            .await
+            .unwrap()
+            .unwrap();
+        let newest = sessions.refresh_session(&last).await.unwrap();
+        sessions.delete_session(&newest.session_id).await.unwrap();
+        for token in [&last.token, &newest.token] {
+            assert!(sessions.verify_token(token).await.unwrap().is_none());
+        }
+    })
+    .await;
 }

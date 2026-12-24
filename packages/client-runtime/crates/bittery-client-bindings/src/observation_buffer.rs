@@ -208,6 +208,8 @@ mod tests {
             account_id: "account-1".into(),
             replica_revision,
             items: Vec::new(),
+            unreadable: Vec::new(),
+            unsaved: Vec::new(),
             vaults: Vec::new(),
         })
     }

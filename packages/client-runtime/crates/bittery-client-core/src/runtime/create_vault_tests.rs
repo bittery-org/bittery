@@ -476,51 +476,6 @@ async fn accepted_with(
 }
 
 #[tokio::test]
-async fn a_lost_reply_is_looked_up_and_proved_with_the_identical_request() {
-    let (harness, runtime, server, operation_id) = accepted_with(VaultServer {
-        lose_first_reply: true,
-        ..VaultServer::default()
-    })
-    .await;
-    let before = runtime.replica.snapshot(&harness.account_id).unwrap();
-
-    runtime
-        .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
-        .await;
-    let waiting = runtime.replica.snapshot(&harness.account_id).unwrap();
-    assert_eq!(
-        waiting.operations.values().next().unwrap().request,
-        before.operations.values().next().unwrap().request
-    );
-    assert!(
-        waiting
-            .operations
-            .values()
-            .next()
-            .unwrap()
-            .scheduling
-            .not_before_ms
-            > 0
-    );
-    harness.clock.advance(60_000);
-    runtime
-        .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
-        .await;
-
-    assert_eq!(
-        server.calls(),
-        ["PUT vaults", "GET operations", "PUT vaults"]
-    );
-    let requests = server.requests.lock().unwrap().clone();
-    assert_eq!(requests[0]["body"], requests[2]["body"]);
-    let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-    assert!(after.operations.is_empty());
-    assert_eq!(after.vaults.len(), before.vaults.len() + 1);
-    assert!(after.needs_refresh);
-    runtime.close().await;
-}
-
-#[tokio::test]
 async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
     use RejectionCode as Code;
     for (code, expected) in [
@@ -534,9 +489,7 @@ async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
         .await;
         let before = runtime.replica.snapshot(&harness.account_id).unwrap();
 
-        runtime
-            .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
-            .await;
+        runtime.work_once(&harness.account_id).await;
 
         let after = runtime.replica.snapshot(&harness.account_id).unwrap();
         assert_eq!(after.vaults, before.vaults);
@@ -544,116 +497,4 @@ async fn every_rejection_ends_the_operation_and_never_shows_a_vault() {
         assert_eq!(refused.rejected, Some(expected));
         runtime.close().await;
     }
-}
-
-#[tokio::test]
-async fn an_answer_about_something_else_changes_nothing_and_is_not_repeated_at_once() {
-    let wrong_answers: [fn(&str, &str) -> serde_json::Value; 5] = [
-        |operation, _| {
-            json!({"kind": "create_vault", "operationId": operation,
-                "result": {"status": "applied", "vaultId": "foreign-vault"}})
-        },
-        |_, vault| {
-            json!({"kind": "create_vault", "operationId": "foreign-operation",
-                "result": {"status": "applied", "vaultId": vault}})
-        },
-        |operation, vault| {
-            json!({"kind": "delete_vault", "operationId": operation,
-                "result": {"status": "applied", "vaultId": vault}})
-        },
-        |operation, _| {
-            json!({"kind": "create_item", "operationId": operation,
-                "result": {"status": "applied", "itemId": "foreign-item", "version": 1}})
-        },
-        |_, _| json!({"unexpected": true}),
-    ];
-    for (case, wrong_answer) in wrong_answers.into_iter().enumerate() {
-        let (harness, runtime, server, operation_id) = accepted_with(VaultServer {
-            wrong_answer: Some(wrong_answer),
-            ..VaultServer::default()
-        })
-        .await;
-        let before = runtime.replica.snapshot(&harness.account_id).unwrap();
-
-        let _ = runtime.dispatch_eligible_operations().await;
-
-        let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-        assert_eq!(after.vaults, before.vaults, "{case}");
-        assert_eq!(
-            after.operations.values().next().unwrap().operation_id,
-            operation_id,
-            "{case}"
-        );
-        assert_eq!(
-            after.operation(&operation_id).unwrap().request,
-            before.operation(&operation_id).unwrap().request
-        );
-        let sent = server.calls().len();
-        let _ = runtime.dispatch_eligible_operations().await;
-        assert_eq!(server.calls().len(), sent, "{case}");
-        runtime.close().await;
-    }
-}
-
-#[tokio::test]
-async fn one_attempt_renews_the_session_once_and_then_waits_for_a_sign_in() {
-    let (harness, runtime, server, operation_id) = accepted_with(VaultServer {
-        unauthorized: true,
-        ..VaultServer::default()
-    })
-    .await;
-
-    runtime
-        .dispatch_once_ignoring_lease(&harness.account_id, &operation_id)
-        .await;
-
-    assert_eq!(
-        server.calls(),
-        ["PUT vaults", "POST sessions", "PUT vaults"]
-    );
-    let after = runtime.replica.snapshot(&harness.account_id).unwrap();
-    assert_eq!(
-        after.operations.values().next().unwrap().operation_id,
-        operation_id
-    );
-    assert_eq!(
-        runtime
-            .waiting_reasons
-            .lock()
-            .unwrap()
-            .get(&harness.account_id),
-        Some(&AccountWaitingReason::ReauthenticationRequired)
-    );
-    runtime.close().await;
-}
-
-/// The Device can neither send nor store the next retry time. Only memory holds the loop back.
-#[tokio::test]
-async fn failing_storage_leaves_a_bounded_wait_instead_of_a_busy_loop() {
-    let (harness, runtime, server, _) = accepted_with(VaultServer {
-        lose_first_reply: true,
-        ..VaultServer::default()
-    })
-    .await;
-    let before = runtime.replica.snapshot(&harness.account_id).unwrap();
-    harness.replica.fail_next_commits(1);
-
-    for _ in 0..2 {
-        assert!(matches!(
-            runtime.dispatch_eligible_operations().await,
-            dispatch::DispatchPass::WaitFor { milliseconds: 1000 }
-        ));
-    }
-
-    assert_eq!(server.calls(), ["PUT vaults"]);
-    assert_eq!(
-        runtime.replica.snapshot(&harness.account_id).unwrap(),
-        before
-    );
-    harness.clock.advance(1000);
-    assert!(matches!(
-        runtime.dispatch_eligible_operations().await,
-        dispatch::DispatchPass::Progressed
-    ));
-    runtime.close().await;
 }

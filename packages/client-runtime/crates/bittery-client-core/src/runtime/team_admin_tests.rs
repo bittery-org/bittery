@@ -27,7 +27,6 @@ enum AdminScenario {
     NetworkFailure,
     Forbidden,
     BadRequest,
-    RefreshOnce,
     EndlessMembers,
     NegativeCount,
     NotConfirmed,
@@ -126,7 +125,6 @@ impl SerializedHttpExecutor for AdminServer {
         let method = method(&request);
         let path = path(&request);
         self.requests.lock().unwrap().push(request);
-        let total = self.requests.lock().unwrap().len();
         let same = self
             .calls()
             .iter()
@@ -161,14 +159,6 @@ impl SerializedHttpExecutor for AdminServer {
                     ));
                 }
                 // Only the request's first attempt is refused: one renewal must suffice.
-                AdminScenario::RefreshOnce if total == 1 => {
-                    return Ok(problem(
-                        401,
-                        "UNAUTHORIZED",
-                        "Session expired",
-                        "request-401",
-                    ));
-                }
                 _ => {}
             }
         }
@@ -755,51 +745,6 @@ async fn an_unapplied_change_or_a_negative_count_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationUnavailable);
-    runtime.close().await;
-}
-
-#[tokio::test]
-async fn a_rejected_session_is_renewed_at_most_once_per_request() {
-    let (runtime, account, server) = setup(AdminScenario::RefreshOnce).await;
-    let RuntimeResponse::TeamAdmin { .. } = runtime
-        .request(read_admin(account), RequestCancellation::new())
-        .await
-        .unwrap()
-    else {
-        panic!("Team admin result");
-    };
-    assert_eq!(
-        server.calls(),
-        vec![
-            format!("GET {CURRENT}"),
-            format!("POST {REFRESH}"),
-            format!("GET {CURRENT}"),
-            format!("GET {TEAM}"),
-            format!("GET {MEMBERS}"),
-        ]
-    );
-    runtime.close().await;
-
-    let (runtime, account, server) = setup(AdminScenario::RefreshOnce).await;
-    runtime
-        .request(change_role(account), RequestCancellation::new())
-        .await
-        .unwrap();
-    assert_eq!(
-        server.calls(),
-        vec![
-            format!("PATCH {VAULT_MEMBER}"),
-            format!("POST {REFRESH}"),
-            format!("PATCH {VAULT_MEMBER}"),
-        ]
-    );
-    {
-        let requests = server.requests.lock().unwrap();
-        assert_eq!(
-            header(&requests[2], "Authorization"),
-            Some(format!("Bearer {SECOND_TOKEN}").as_str())
-        );
-    }
     runtime.close().await;
 }
 

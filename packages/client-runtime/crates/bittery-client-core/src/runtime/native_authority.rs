@@ -511,7 +511,7 @@ impl Drop for NativeRetirementLease<'_> {
                 pending.running = false;
             }
             drop(state);
-            self.runtime.wake_dispatch();
+            self.runtime.wake_workers();
         }
     }
 }
@@ -700,18 +700,20 @@ impl Runtime {
                         .expect("pending retirement checked");
                     pending.running = false;
                     pending.attempts = pending.attempts.saturating_add(1);
-                    pending.retry_at_ms = self
-                        .clock
-                        .now_ms()
-                        .unwrap_or(0)
-                        .saturating_add(super::dispatch::backoff_ms(pending.attempts));
+                    pending.retry_at_ms =
+                        self.clock
+                            .now_ms()
+                            .unwrap_or(0)
+                            .saturating_add(super::worker::backoff_ms(
+                                u32::try_from(pending.attempts).unwrap_or(u32::MAX),
+                            ));
                     pending.last_error = Some(error.clone());
                 }
             }
         }
         lease.completed = true;
         drop(state);
-        self.wake_dispatch();
+        self.wake_workers();
         result
     }
 
@@ -791,7 +793,7 @@ impl Runtime {
     pub(super) async fn run_native_authority_retirements(&self) {
         let mut active = Vec::new();
         loop {
-            let mut wake = std::pin::pin!(self.dispatch_wake.notified());
+            let mut wake = std::pin::pin!(self.work.wake.notified());
             wake.as_mut().enable();
             if self.is_closed() {
                 return;
@@ -854,7 +856,7 @@ impl Runtime {
                     tokio::select! {
                         () = completed => {},
                         () = wake => {},
-                        () = self.device_timer.sleep_ms(super::dispatch::backoff_ms(1)) => {},
+                        () = self.device_timer.sleep_ms(super::worker::backoff_ms(1)) => {},
                     }
                 }
                 (None, _) => {
@@ -912,62 +914,6 @@ impl Runtime {
             return Err(native_retired());
         }
         Ok(stored)
-    }
-
-    pub(super) async fn store_renewed_effective_session(
-        &self,
-        session: &CurrentSessionDocument,
-        refreshed: crate::server_contract::RefreshSessionResponse,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        if matches!(session.provenance, SessionProvenance::Independent) {
-            return self.store_renewed_session(session, refreshed).await;
-        }
-        let renewed = Self::prepare_renewed_session(session, refreshed)?;
-        self.replace_borrowed_session(session, renewed)
-    }
-
-    /// Replace only the exact currently borrowed document, without persisting its credentials.
-    /// Callers derive the replacement through shared Core policy; this seam preserves authority.
-    pub(super) fn replace_borrowed_session(
-        &self,
-        expected: &CurrentSessionDocument,
-        replacement: CurrentSessionDocument,
-    ) -> Result<CurrentSessionDocument, RuntimeError> {
-        let SessionProvenance::Borrowed { grant_id } = &expected.provenance else {
-            return Err(native_retired());
-        };
-        if replacement.account_id != expected.account_id
-            || replacement.incarnation != expected.incarnation
-            || replacement.provenance != expected.provenance
-        {
-            return Err(native_retired());
-        }
-        let mut state = self
-            .native_authority
-            .state
-            .lock()
-            .expect("native authority lock poisoned");
-        let grant = state
-            .grants
-            .get(&expected.account_id)
-            .ok_or_else(native_retired)?;
-        if &grant.binding.challenge_id != grant_id {
-            return Err(native_retired());
-        }
-        if &grant.session != expected {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Session changed before guarded replacement",
-            ));
-        }
-        self.require_native_scope(&grant.binding.destination, true)?;
-        require_grant_channel(&state, grant)?;
-        state
-            .grants
-            .get_mut(&expected.account_id)
-            .expect("grant checked")
-            .session = replacement.clone();
-        Ok(replacement)
     }
 
     fn native_account_scope(
@@ -1897,6 +1843,7 @@ impl NativeAuthorityFacade {
             material.session.server_expires_at_ms,
             material.session.encrypted_private_key.clone(),
         )?;
+        session.renew_at_ms = material.session.renew_at_ms;
         session.provenance = SessionProvenance::Borrowed {
             grant_id: challenge.challenge_id.clone(),
         };
@@ -2214,13 +2161,13 @@ impl NativeAuthorityFacade {
         for retirement in &foreground_retirements {
             retirement.notify_retirement();
         }
-        self.runtime.wake_dispatch();
+        self.runtime.wake_workers();
         for delivery in deliveries {
             finish_generation_fence(delivery);
         }
         self.runtime.publish_all();
         loop {
-            let mut wake = std::pin::pin!(self.runtime.dispatch_wake.notified());
+            let mut wake = std::pin::pin!(self.runtime.work.wake.notified());
             wake.as_mut().enable();
             self.runtime.ensure_open()?;
             let progressed = self.runtime.drive_native_retirements(scopes).await?;
@@ -2310,7 +2257,7 @@ impl NativeAuthorityFacade {
                 }
             }
         }
-        self.runtime.live_sync_wake.notify_waiters();
+        self.runtime.work.wake.notify_waiters();
         let mut retire = Vec::new();
         for snapshot in self.runtime.replica.snapshots() {
             let local = self.runtime.native_account_scope(&snapshot.account_id)?;

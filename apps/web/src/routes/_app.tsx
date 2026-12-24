@@ -14,7 +14,7 @@ import { AppSidebar } from "@/components/layout/sidebar";
 import { RevealLoader } from "@/components/loader";
 import { SessionEndedNotice } from "@/components/session-ended-notice";
 import { StorageAvailabilityBoundary } from "@/components/storage-availability-boundary";
-import { useRefusedVaultChanges } from "@/hooks/use-refused-vault-changes";
+import { UnsavedChangesNotice } from "@/components/unsaved-changes-notice";
 import { isUnlocked } from "@/lib/runtime-session";
 import { RecipientKeyVerificationProvider } from "@/providers/recipient-key-verification-provider";
 
@@ -54,7 +54,6 @@ function LeaveLockedApp() {
 }
 
 function OpenApp() {
-	useRefusedVaultChanges();
 	const isLoading = useRouterState({ select: (s) => s.isLoading });
 	const isVaultsRoute = !!useMatch({
 		from: "/_app/vaults",
@@ -72,6 +71,7 @@ function OpenApp() {
 						</div>
 					</header>
 					<SessionEndedNotice />
+					<UnsavedChangesNotice />
 					<div
 						id="app-scroll-area"
 						className={cn(

@@ -1,4 +1,5 @@
 //! Account-scoped local access orchestration. Every password target uses the existing ceremony.
+use super::failure::{react, About, Reaction};
 use super::*;
 use crate::Incarnation;
 
@@ -37,14 +38,14 @@ impl Runtime {
                 .map_err(|_| LocalTravelFailure::Unverified)?,
                 true,
             )),
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => Ok((
+            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => Ok((
                 self.replica
                     .snapshot(&metadata.account_id)
                     .and_then(|state| state.travel_policy.clone())
                     .ok_or(LocalTravelFailure::Unverified)?,
                 false,
             )),
-            Err(error) => Err(LocalTravelFailure::Runtime(error)),
+            Err(failure) => Err(LocalTravelFailure::Runtime(failure.into())),
         }
     }
 }
@@ -95,8 +96,7 @@ impl Runtime {
                 "authentication is not configured for this Runtime",
             )
         })?;
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let execution_guard = execution_lock.lock().await;
+        let signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
         self.ensure_open()?;
         if cancellation.is_cancelled() {
             return Err(RuntimeError::new(
@@ -126,12 +126,6 @@ impl Runtime {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::AuthenticationRequired,
                 "Explicit unlock target was retired before preparation",
-            ));
-        }
-        if snapshot.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
             ));
         }
         let catalog = self
@@ -194,7 +188,7 @@ impl Runtime {
                 .was_deleted(&http, &snapshot, &normalized_email, cancellation.clone())
                 .await?
         {
-            drop(execution_guard);
+            drop(signing_in);
             drop(_admission);
             self.remove_deleted_account(account_id).await;
             return Err(account_deletion::account_deleted());
@@ -220,7 +214,7 @@ impl Runtime {
         // Every remote and local equality check is complete. Cancellation no longer owns
         // the accepted session installation; it must finish or fence this exact generation.
         accepted();
-        self.commit_quick_unlock(snapshot, prepared, execution_guard)
+        self.commit_quick_unlock(snapshot, prepared, signing_in)
             .await
     }
 

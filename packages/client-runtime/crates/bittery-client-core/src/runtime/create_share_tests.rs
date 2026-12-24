@@ -2,8 +2,7 @@
 use super::create::item_plaintext;
 use super::create_tests::item_category_cases;
 use super::operation_fixtures::{
-    existing_item_of, seeded_with, seeded_with_share_item, Fault, Harness, RefreshBehavior,
-    SECOND_TOKEN, USER,
+    existing_item_of, seeded_with, seeded_with_share_item, Fault, Harness, USER,
 };
 use super::*;
 use crate::{
@@ -192,21 +191,6 @@ async fn after_a_lost_answer_the_next_link_is_a_new_one() {
     let on_server = harness.server.created_share_links.lock().unwrap().clone();
     assert_eq!(on_server.len(), 2);
     assert_eq!(link.share_link_id, on_server[1]);
-}
-
-#[tokio::test]
-async fn a_renewed_session_sends_the_same_request_again() {
-    let harness = seeded_with_share_item(false).await;
-    *harness.server.accepted_tokens.lock().unwrap() = vec![SECOND_TOKEN.into()];
-    *harness.server.refresh.lock().unwrap() = RefreshBehavior::Renews(SECOND_TOKEN);
-
-    let link = link(create(&harness).await.unwrap());
-
-    let sent = sent(&harness);
-    assert_eq!(sent.len(), 2);
-    assert_eq!(sent[0], sent[1]);
-    open(&link.share_url, &sent[1].1);
-    assert_eq!(harness.server.created_share_links.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

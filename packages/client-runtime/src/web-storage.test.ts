@@ -91,3 +91,57 @@ test("a database that is still open elsewhere is not reported as deleted", async
 	await expect(storage.recreate()).rejects.toMatchObject({ reason: "blocked" });
 	request.result.close();
 });
+
+/** The browser's locks as far as a turn uses them: a queue, giving up, and taking over. */
+function turns() {
+	let holder: { end: (reason?: unknown) => void } | undefined;
+	const waiting: (() => void)[] = [];
+	const grant = (callback: () => Promise<void>) =>
+		new Promise<void>((resolve, reject) => {
+			const mine = { end: (reason?: unknown) => reject(reason) };
+			holder = mine;
+			void callback().then(() => {
+				resolve();
+				if (holder !== mine) return;
+				holder = undefined;
+				waiting.shift()?.();
+			});
+		});
+	return (
+		_name: string,
+		{ signal, steal }: LockOptions,
+		callback: () => Promise<void>,
+	): Promise<void> => {
+		if (steal) holder?.end(new DOMException("stolen", "AbortError"));
+		if (steal || holder === undefined) return grant(callback);
+		return new Promise((resolve, reject) => {
+			const start = () => void grant(callback).then(resolve, reject);
+			waiting.push(start);
+			signal?.addEventListener("abort", () => {
+				waiting.splice(waiting.indexOf(start), 1);
+				reject(signal.reason);
+			});
+		});
+	};
+}
+
+test("one tab at a time has the turn, and one that sleeps loses it once and for all", async () => {
+	Object.defineProperty(globalThis, "navigator", {
+		configurable: true,
+		value: { locks: { request: turns() } },
+	});
+	const [first, second] = [new WebStorage(20), new WebStorage(20)];
+	const end = await first.turn("account");
+	const next = second.turn("account");
+	end?.();
+	(await next)?.();
+
+	// The first tab falls asleep and never ends its turn.
+	expect(await first.turn("account")).toBeDefined();
+	const taken = await second.turn("account");
+	expect(taken).toBeDefined();
+	taken?.();
+	const startedAt = performance.now();
+	(await second.turn("account"))?.();
+	expect(performance.now() - startedAt).toBeLessThan(20);
+});

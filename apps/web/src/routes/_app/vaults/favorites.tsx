@@ -57,7 +57,7 @@ function FavoritesPage() {
 	const { itemId: selectedItemIdFromSearch } = Route.useSearch();
 
 	const {
-		items: allItems,
+		listedItems: allItems,
 		accountId,
 		vaults,
 		state: itemsState,

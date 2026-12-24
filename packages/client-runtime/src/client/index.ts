@@ -269,6 +269,15 @@ export type RuntimeImportBatchAccepted = Omit<
 	Extract<RuntimeResponse, { type: "importBatchAccepted" }>,
 	"type"
 >;
+/** A change that the Server refused becomes new Items in the named Vault. */
+export type SaveUnsavedChangeInput = Omit<
+	Extract<RuntimeRequest, { type: "saveUnsavedChange" }>,
+	"type"
+>;
+export type DismissUnsavedChangeInput = Omit<
+	Extract<RuntimeRequest, { type: "dismissUnsavedChange" }>,
+	"type"
+>;
 export type ListItemShareLinksInput = Omit<
 	Extract<RuntimeRequest, { type: "listItemShareLinks" }>,
 	"type"
@@ -763,6 +772,8 @@ export interface RuntimeClient {
 	): Promise<number>;
 	/** Decides again what this page may show, by the clock and by what is stored now. */
 	recheckDevice(options?: RuntimeCallOptions): Promise<RuntimeDeviceRecheck>;
+	/** The browser is online again, so whatever waits for its next attempt goes at once. */
+	networkReturned(options?: RuntimeCallOptions): Promise<void>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
 	/** What each Account would lose in a reset. Works while local data cannot be read. */
@@ -831,6 +842,16 @@ export interface RuntimeClient {
 		input: ImportItemsInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeImportBatchAccepted>;
+	/** The refused change goes and the new Items come in one step. */
+	saveUnsavedChange(
+		input: SaveUnsavedChangeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** The person lets a refused change go. Its content is gone afterwards. */
+	dismissUnsavedChange(
+		input: DismissUnsavedChangeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	listItemShareLinks(
 		input: ListItemShareLinksInput,
 		options?: RuntimeCallOptions,
@@ -1327,6 +1348,13 @@ export function createRuntimeClient(
 			);
 			return { restartRequired, behind };
 		},
+		async networkReturned(callOptions) {
+			await call(
+				{ type: "networkReturned" },
+				"networkReturnNoted",
+				callOptions,
+			);
+		},
 		async wipe(callOptions) {
 			return teardownOutcome(
 				await call({ type: "wipe" }, "teardown", callOptions),
@@ -1443,6 +1471,20 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { operationId, vaultId, itemIds, replicaRevision };
+		},
+		async saveUnsavedChange(input, callOptions) {
+			await call(
+				{ type: "saveUnsavedChange", ...input },
+				"importBatchAccepted",
+				callOptions,
+			);
+		},
+		async dismissUnsavedChange(input, callOptions) {
+			await call(
+				{ type: "dismissUnsavedChange", ...input },
+				"unsavedChangeDismissed",
+				callOptions,
+			);
 		},
 		async listItemShareLinks(input, callOptions) {
 			const { type: _, ...result } = await call(

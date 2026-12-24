@@ -46,7 +46,6 @@ for (const kind of ["update", "create"] as const)
 							{
 								accountId,
 								access,
-								failure: null,
 								replicaRevision: "1",
 								unlockCapabilities: {
 									password: false,

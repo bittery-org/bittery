@@ -233,7 +233,7 @@ pub(crate) fn prepare_authenticated_installation(
         metadata.last_active_at_ms,
         Some(authenticated.now_ms),
     )?;
-    let current_session = CurrentSessionDocument::new(
+    let mut current_session = CurrentSessionDocument::new(
         account_id,
         incarnation,
         std::mem::take(&mut *authenticated.token),
@@ -242,6 +242,7 @@ pub(crate) fn prepare_authenticated_installation(
         Some(authenticated.server_expires_at_ms),
         authenticated.user.encrypted_private_key,
     )?;
+    current_session.renew_halfway(authenticated.now_ms);
 
     Ok(PreparedAuthenticatedInstallation {
         travel_policy: authenticated.verified_travel_mode,
@@ -307,7 +308,7 @@ pub(crate) fn prepare_quick_unlock(
     let biometric_unlock = biometric_unlock
         .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
         .transpose()?;
-    let current_session = CurrentSessionDocument::new(
+    let mut current_session = CurrentSessionDocument::new(
         account_id,
         incarnation,
         std::mem::take(&mut *authenticated.token),
@@ -316,6 +317,7 @@ pub(crate) fn prepare_quick_unlock(
         Some(authenticated.server_expires_at_ms),
         authenticated.user.encrypted_private_key,
     )?;
+    current_session.renew_halfway(authenticated.now_ms);
 
     Ok(PreparedQuickUnlock {
         travel_policy: authenticated.verified_travel_mode,

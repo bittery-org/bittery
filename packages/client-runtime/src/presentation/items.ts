@@ -9,6 +9,8 @@ import type {
 	ItemsProjection,
 	PublicItemDraft,
 	RuntimeErrorCode,
+	UnreadableItem,
+	UnsavedChange,
 } from "../../generated/runtime-protocol/contract";
 import type { RuntimeSessionSnapshot, RuntimeSnapshot } from "../client";
 import type { VaultOption } from "./vault-option";
@@ -64,10 +66,19 @@ export type RuntimeItemsState =
 	"loading" | "ready" | "locked" | "signedOut" | "missing" | "unavailable";
 
 export interface RuntimeItemsView {
-	/** Active Items for ordinary lists, counts, tags and security views. */
+	/** Active Items for counts, tags and security views. */
 	readonly items: RuntimeListItem[];
+	/**
+	 * What a list of Items shows: the active Items, and each change that the Server refused as an
+	 * entry of its own beside the Item it was made to.
+	 */
+	readonly listedItems: RuntimeListItem[];
 	/** Deleted Items remain available only to the Trash presentation. */
 	readonly trashedItems: RuntimeListItem[];
+	/** Items that exist, but of which this Device can show nothing. */
+	readonly unreadable: readonly UnreadableItem[];
+	/** Changes that the Server refused, until the person has decided about them. */
+	readonly unsaved: readonly UnsavedChange[];
 	/** The Account these Items belong to, as the Runtime itself names it. */
 	readonly accountId: string | null;
 	/**
@@ -78,6 +89,17 @@ export interface RuntimeItemsView {
 	/** The semantic code behind an unavailable list. Never the Rust diagnostic text. */
 	readonly code: RuntimeErrorCode | null;
 }
+
+const NOTHING = {
+	items: NO_ITEMS,
+	listedItems: NO_ITEMS,
+	trashedItems: NO_ITEMS,
+	unreadable: [],
+	unsaved: [],
+	accountId: null,
+	vaults: NO_VAULTS,
+	code: null,
+} satisfies Omit<RuntimeItemsView, "state">;
 
 /**
  * Folds the Device session and the Items observation into one answer.
@@ -91,46 +113,33 @@ export function deriveRuntimeItemsView(
 	session: RuntimeSessionSnapshot,
 	items: RuntimeSnapshot<ItemsProjection>,
 ): RuntimeItemsView {
-	if (session.state !== "unlocked") {
-		return {
-			items: NO_ITEMS,
-			trashedItems: NO_ITEMS,
-			accountId: null,
-			vaults: NO_VAULTS,
-			state: session.state === "loading" ? "loading" : session.state,
-			code: session.code,
-		};
-	}
+	if (session.state !== "unlocked")
+		return { ...NOTHING, state: session.state, code: session.code };
 	if (items.state === "ready") {
 		const mapped = mapRuntimeItemsProjection(items.value);
+		const saved = mapped.filter((item) => item.unsaved === null);
 		return {
-			items: mapped.filter((item) => item.deletedAt == null),
-			trashedItems: mapped.filter((item) => item.deletedAt != null),
+			items: saved.filter((item) => item.deletedAt == null),
+			listedItems: mapped.filter(
+				(item) => item.unsaved !== null || item.deletedAt == null,
+			),
+			trashedItems: saved.filter((item) => item.deletedAt != null),
+			unreadable: items.value.unreadable ?? [],
+			unsaved: items.value.unsaved ?? [],
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
 			state: "ready",
 			code: null,
 		};
 	}
-	if (items.state === "failed") {
+	if (items.state === "failed")
 		return {
-			items: NO_ITEMS,
-			trashedItems: NO_ITEMS,
-			accountId: null,
-			vaults: NO_VAULTS,
+			...NOTHING,
 			state:
 				items.code === "AUTHENTICATION_REQUIRED" ? "locked" : "unavailable",
 			code: items.code,
 		};
-	}
-	return {
-		items: NO_ITEMS,
-		trashedItems: NO_ITEMS,
-		accountId: null,
-		vaults: NO_VAULTS,
-		state: "loading",
-		code: null,
-	};
+	return { ...NOTHING, state: "loading" };
 }
 
 /**
@@ -155,10 +164,9 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		favorite: item.favorite === true,
 		createdAt: item.createdAt,
 		updatedAt: item.updatedAt,
-		// The Runtime's own word about this Item, carried beside the repository shape rather
-		// than folded into `optimisticFailure`, which would need an `operationId` and a
-		// rejection code this projection does not carry and must not invent.
 		runtimeStatus: item.status,
+		/** Set when this entry is a change that the Server refused. Its id names no Item then. */
+		unsaved: item.unsaved ?? null,
 		deletedAt: item.deletedAt ?? null,
 		version: 1,
 		lastModifiedBy: "",

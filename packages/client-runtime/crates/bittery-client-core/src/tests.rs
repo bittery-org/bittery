@@ -1183,43 +1183,6 @@ async fn plaintext_is_redacted_and_never_enters_replica_records() {
     assert!(!serialized.contains("person@example"));
 }
 
-#[tokio::test]
-async fn accounts_fail_in_isolation_and_close_stops_runtime_calls() {
-    let (runtime, account_id, _incarnation) = installed_runtime();
-    let second_account = AccountId::from("account-2");
-    runtime
-        .install_account(
-            second_account.clone(),
-            "user-2".into(),
-            Incarnation::from("incarnation-2"),
-        )
-        .unwrap();
-    runtime.seed_personal_vault(&second_account);
-    runtime.fail_account(&account_id, RuntimeErrorCode::InvariantViolation);
-    assert!(runtime
-        .request(create_request(account_id), RequestCancellation::new())
-        .await
-        .is_err());
-    assert!(runtime
-        .request(create_request(second_account), RequestCancellation::new())
-        .await
-        .is_ok());
-
-    runtime.close().await;
-    runtime.close().await;
-    assert_eq!(
-        runtime
-            .request(
-                create_request(AccountId::from("account-2")),
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap_err()
-            .code,
-        RuntimeErrorCode::RuntimeClosed
-    );
-}
-
 #[test]
 fn login_draft_and_runtime_wire_match_the_existing_camel_case_subset() {
     let draft: ItemDraft = serde_json::from_value(serde_json::json!({

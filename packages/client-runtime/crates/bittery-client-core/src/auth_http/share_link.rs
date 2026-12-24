@@ -63,7 +63,7 @@ impl AuthHttpClient<'_> {
                 body,
             } => {
                 let problem = server_problem(&headers, &body);
-                if status == 401 {
+                if status == 401 && problem.is_some() {
                     return Ok(TeamPageHttpAnswer::ReauthenticationRequired(problem));
                 }
                 Err(refused_server_answer(

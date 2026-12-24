@@ -65,7 +65,6 @@ for (const departure of [
 						{
 							accountId,
 							access,
-							failure: null,
 							replicaRevision: "1",
 							unlockCapabilities: {
 								password: false,
@@ -238,7 +237,6 @@ test("a new Item takes no file before the Server has the Item", async () => {
 				{
 					accountId: "account",
 					access: "unlocked",
-					failure: null,
 					replicaRevision: "1",
 					unlockCapabilities: {
 						password: false,

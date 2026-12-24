@@ -16,6 +16,7 @@ const MAX_DEVICE_NAME_BYTES: usize = 100;
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled: device_session_cancelled,
     authentication_required: device_session_authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
 impl Runtime {
@@ -33,7 +34,6 @@ impl Runtime {
             RuntimeRequest::ReadDeviceSessions { .. } => {
                 let sessions = list(&mut flow).await?;
                 flow.publish(RuntimeResponse::DeviceSessions { sessions })
-                    .await
             }
             RuntimeRequest::RenameDeviceSession {
                 session_id,
@@ -51,17 +51,9 @@ impl Runtime {
 /// Every page of `GET /api/v1/sessions`. The current mark is the Server's, or the Session
 /// Core holds for this Account, so a host can never unmark the Session it runs on.
 async fn list(flow: &mut ForegroundServerFlow<'_>) -> Result<Vec<DeviceSession>, RuntimeError> {
-    let entries: Vec<server_contract::SessionResponse> = flow
-        .runtime
-        .server_pages(
-            &flow.http,
-            &flow.expected,
-            &mut flow.session,
-            "",
-            TeamPageListKind::DeviceSessions,
-            &mut flow.lifetime,
-        )
-        .await?;
+    let entries: Vec<server_contract::SessionResponse> =
+        flow.pages("", TeamPageListKind::DeviceSessions).await?;
+    let own = flow.session().await?.session_id.clone();
     let mut seen = HashSet::new();
     entries
         .into_iter()
@@ -70,7 +62,7 @@ async fn list(flow: &mut ForegroundServerFlow<'_>) -> Result<Vec<DeviceSession>,
             if entry.id.is_empty() || !seen.insert(entry.id.clone()) {
                 return Err(device_session_authority_missing());
             }
-            let is_current_session = entry.is_current_session || holds(flow, &entry.id);
+            let is_current_session = entry.is_current_session || own.as_ref() == Some(&entry.id);
             Ok(DeviceSession {
                 id: entry.id,
                 device_name: entry.device_name,
@@ -124,7 +116,7 @@ async fn rename(
         session_id: session_id.to_owned(),
         device_name: device_name.to_owned(),
     };
-    flow.publish(response).await
+    flow.publish(response)
 }
 
 async fn revoke(
@@ -135,7 +127,7 @@ async fn revoke(
         return Err(device_session_authority_missing());
     }
     // Refused before any request: the host cannot sign this Device out behind SignOut.
-    if holds(flow, session_id) {
+    if holds(flow, session_id).await? {
         return refuse_current(flow, session_id).await;
     }
     // The Server groups a client's Sessions and marks the group current, so the host's word
@@ -153,7 +145,7 @@ async fn revoke(
     let response = RuntimeResponse::DeviceSessionRevoked {
         session_id: session_id.to_owned(),
     };
-    flow.publish(response).await
+    flow.publish(response)
 }
 
 async fn refuse_current(
@@ -163,7 +155,7 @@ async fn refuse_current(
     let response = RuntimeResponse::CurrentDeviceSessionRevokeRefused {
         session_id: session_id.to_owned(),
     };
-    flow.publish(response).await
+    flow.publish(response)
 }
 
 /// One command under the shared single-renewal rule: a 401 applied nothing, so the renewed
@@ -172,7 +164,7 @@ async fn mutate(
     flow: &mut ForegroundServerFlow<'_>,
     mutation: DeviceSessionMutation<'_>,
 ) -> Result<(), RuntimeError> {
-    flow.send_with_one_renewal(&mutation).await?;
+    flow.send(&mutation).await?;
     Ok(())
 }
 
@@ -189,8 +181,8 @@ impl ServerCommandAttempt for DeviceSessionMutation<'_> {
 }
 
 /// Whether `session_id` is the Session Core holds for this Account.
-fn holds(flow: &ForegroundServerFlow<'_>, session_id: &str) -> bool {
-    flow.session.session_id.as_deref() == Some(session_id)
+async fn holds(flow: &ForegroundServerFlow<'_>, session_id: &str) -> Result<bool, RuntimeError> {
+    Ok(flow.session().await?.session_id.as_deref() == Some(session_id))
 }
 
 fn device_session_cancelled() -> RuntimeError {

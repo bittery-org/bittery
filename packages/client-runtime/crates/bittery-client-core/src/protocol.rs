@@ -315,12 +315,14 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    /// The changes that the Server refused, and what they are about.
-    ListUnsavedChanges {
+    /// Deletes one of them for good.
+    /// Saves the content of a change that was refused as new Items, and lets the change go.
+    SaveUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
+        operation_id: String,
+        vault_id: String,
     },
-    /// Deletes one of them for good.
     DismissUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -444,6 +446,8 @@ pub enum RuntimeRequest {
     /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
     /// another tab changed what both of them share.
     RecheckDevice,
+    /// The Device is online again. Whatever waits for its next attempt goes at once.
+    NetworkReturned,
     DeviceSetup {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -814,9 +818,15 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("AcknowledgeLostChanges")
                 .field("account_id", account_id)
                 .finish(),
-            Self::ListUnsavedChanges { account_id } => formatter
-                .debug_struct("ListUnsavedChanges")
+            Self::SaveUnsavedChange {
+                account_id,
+                operation_id,
+                vault_id,
+            } => formatter
+                .debug_struct("SaveUnsavedChange")
                 .field("account_id", account_id)
+                .field("operation_id", operation_id)
+                .field("vault_id", vault_id)
                 .finish(),
             Self::DismissUnsavedChange {
                 account_id,
@@ -872,6 +882,7 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::RecordActivity { .. } => formatter.write_str("RecordActivity([redacted])"),
             Self::RecheckDevice => formatter.write_str("RecheckDevice"),
+            Self::NetworkReturned => formatter.write_str("NetworkReturned"),
             Self::DeviceSetup { .. } => formatter.write_str("DeviceSetup([redacted])"),
             Self::QuickUnlockAccounts { .. } => {
                 formatter.write_str("QuickUnlockAccounts([redacted])")
@@ -1144,8 +1155,8 @@ impl RuntimeRequest {
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
-            | Self::ListUnsavedChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
             | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
@@ -1158,6 +1169,7 @@ impl RuntimeRequest {
             | Self::InspectLocalData
             | Self::ResetLocalData
             | Self::RecheckDevice
+            | Self::NetworkReturned
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -2171,6 +2183,7 @@ pub enum RuntimeResponse {
         result: TravelModeCommandResult,
     },
     ActivityRecorded,
+    NetworkReturnNoted,
     DeviceRechecked {
         /// An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
         /// holds its keys, and only a new one can show what is stored now.
@@ -2234,11 +2247,6 @@ pub enum RuntimeResponse {
     LostChangesAcknowledged {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-    },
-    UnsavedChanges {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        changes: Vec<UnsavedChange>,
     },
     UnsavedChangeDismissed {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -2699,6 +2707,13 @@ pub struct ItemsProjection {
     )]
     pub replica_revision: u64,
     pub items: Vec<ItemProjection>,
+    /// Items that no key of this Device opens, although everything here is up to date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<UnreadableItem>,
+    /// Changes that the Server refused, until the person has decided about them. Also those that no
+    /// Item in the list shows, such as a change in a Vault that is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<UnsavedChange>,
     /// The Vaults these Items live in, so a host can name one and can tell a reader from a
     /// writer without asking a second source. Present for the first slice's create affordance;
     /// full Vault metadata still belongs to the read path that owns it.
@@ -2827,10 +2842,31 @@ pub struct ItemProjection {
     pub created_at: String,
     pub updated_at: String,
     pub status: ItemProjectionStatus,
+    /// Only for a change that was not saved. It is then about this change and not about an Item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<UnsavedMark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_guard: Option<ItemEditGuard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duplicate_source_guard: Option<ItemDuplicateGuard>,
+}
+
+/// Which change was not saved, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnsavedMark {
+    pub operation_id: String,
+    pub rejection_code: String,
+}
+
+/// An Item of which nothing can be shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UnreadableItem {
+    pub item_id: String,
+    pub vault_id: String,
 }
 
 /// Stateless evidence of the authoritative Item version the caller actually edited.
@@ -3034,7 +3070,10 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub lost_changes: u32,
-    pub failure: Option<RuntimeErrorCode>,
+    /// Refused changes that the person still has to decide about. `ItemsProjection` says which.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub unsaved_changes: u32,
 }
 
 /// Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.
@@ -3174,7 +3213,6 @@ pub enum RuntimeErrorCode {
     Cancelled,
     AccountMissing,
     AccountAlreadyInstalled,
-    AccountFailed,
     AuthenticationRequired,
     AuthenticationUnavailable,
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
@@ -3344,9 +3382,6 @@ pub struct OperationsProjection {
 pub struct OperationProjection {
     pub operation_id: String,
     pub kind: OperationProjectionKind,
-    /// Only for work that still waits.
-    pub attempt_count: Option<String>,
-    pub next_attempt_at_ms: Option<String>,
     pub resolution: OperationResolution,
     #[cfg_attr(
         feature = "generators",
@@ -3366,6 +3401,8 @@ pub struct UnsavedChange {
     pub vault_id: String,
     pub accepted_at: String,
     pub rejection_code: String,
+    /// Whether the person wrote something that exists only here. Then it can be saved as new.
+    pub has_content: bool,
     /// Empty when the change is about the Vault itself.
     pub items: Vec<UnsavedItem>,
 }

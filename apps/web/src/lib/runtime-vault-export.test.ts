@@ -132,7 +132,6 @@ async function fixture(withAttachment = false) {
 					{
 						accountId: selected,
 						access,
-						failure: null,
 						replicaRevision: "2",
 						unlockCapabilities: {
 							password: false,

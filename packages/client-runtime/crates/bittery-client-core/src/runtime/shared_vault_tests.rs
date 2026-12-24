@@ -289,10 +289,7 @@ async fn incoming_personal_team_conversion_refreshes_owner_authority_without_rew
         http.state.lock().unwrap().changes_index = 0;
         // The ordinary incoming changes path interprets the hint and fetches complete authority;
         // no test writes Replica rows, key material or a local conversion result.
-        runtime
-            .bootstrap_account(&account_id, RequestCancellation::new())
-            .await
-            .unwrap();
+        runtime.fetch_here(&account_id).await.unwrap();
         let after = runtime.replica.snapshot(&account_id).unwrap();
         assert_eq!(after.incarnation, initial.incarnation);
         assert_eq!(after.lock_epoch, initial.lock_epoch);

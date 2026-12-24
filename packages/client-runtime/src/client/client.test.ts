@@ -1295,6 +1295,43 @@ describe("Runtime client requests", () => {
 		});
 	});
 
+	test("a refused change is saved as new or let go", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const change = { accountId: "account-1", operationId: "operation-1" };
+
+		const saving = client.saveUnsavedChange({ ...change, vaultId: "vault-2" });
+		await transport.settled();
+		expect(transport.pendingRequests()[0]?.request).toEqual({
+			type: "saveUnsavedChange",
+			...change,
+			vaultId: "vault-2",
+		});
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "importBatchAccepted",
+				operationId: "operation-2",
+				vaultId: "vault-2",
+				itemIds: ["item-2"],
+				replicaRevision: "8",
+			},
+		});
+		await saving;
+
+		const letting = client.dismissUnsavedChange(change);
+		await transport.settled();
+		expect(transport.pendingRequests()[0]?.request).toEqual({
+			type: "dismissUnsavedChange",
+			...change,
+		});
+		transport.answer({
+			type: "succeeded",
+			value: { type: "unsavedChangeDismissed", ...change },
+		});
+		await letting;
+	});
+
 	test("refuses an Import answer that is not the accepted batch", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

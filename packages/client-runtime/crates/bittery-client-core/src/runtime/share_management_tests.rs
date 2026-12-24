@@ -98,12 +98,6 @@ fn revoke(account_id: &AccountId) -> RuntimeRequest {
 fn log(id: &str) -> Value {
     json!({"id":id,"success":true,"accessedAt":"2026-01-01T00:00:00Z","accessedByEmail":null,"ipAddress":"127.0.0.1","userAgent":null,"failureReason":null})
 }
-fn refresh() -> Value {
-    answer(
-        200,
-        json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"}),
-    )
-}
 fn bearer(request: &Value) -> &str {
     request["headers"]
         .as_array()
@@ -164,24 +158,19 @@ async fn share_history_uses_private_session_and_returns_existing_nonsecret_summa
 }
 
 #[tokio::test]
-async fn share_logs_preserve_page_order_and_opaque_cursors_with_one_renewal_budget_across_pages() {
+async fn share_logs_preserve_page_order_and_opaque_cursors() {
     let cursor = "opaque+/=cursor";
-    let (runtime, account, server) = setup_link(
-        vec![
-            answer(
-                200,
-                json!({"items":[log("first")],"hasMore":true,"nextCursor":cursor}),
-            ),
-            answer(401, json!({})),
-            refresh(),
-            answer(
-                200,
-                json!({"items":[log("second")],"hasMore":false,"nextCursor":null}),
-            ),
-        ],
-        false,
-    )
-    .await;
+    let pages = vec![
+        answer(
+            200,
+            json!({"items":[log("first")],"hasMore":true,"nextCursor":cursor}),
+        ),
+        answer(
+            200,
+            json!({"items":[log("second")],"hasMore":false,"nextCursor":null}),
+        ),
+    ];
+    let (runtime, account, server) = setup_link(pages, false).await;
     let result = runtime
         .request(logs(&account), RequestCancellation::new())
         .await
@@ -194,15 +183,11 @@ async fn share_logs_preserve_page_order_and_opaque_cursors_with_one_renewal_budg
         vec!["first", "second"]
     );
     let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 5);
-    assert_eq!(requests[2]["url"], requests[4]["url"]);
     let url = url::Url::parse(requests[2]["url"].as_str().unwrap()).unwrap();
     assert_eq!(
         url.query_pairs().collect::<Vec<_>>(),
         vec![("cursor".into(), cursor.into())]
     );
-    assert_eq!(bearer(&requests[4]), format!("Bearer {SECOND_TOKEN}"));
-    assert_eq!(requests[3]["method"], "POST");
 }
 
 #[tokio::test]
@@ -288,36 +273,6 @@ async fn share_revoke_requires_explicit_success_and_never_replays_ambiguous_or_r
             link_id: "link-1".into()
         }
     );
-}
-
-#[tokio::test]
-async fn share_revoke_renews_only_after_explicit_401_and_second_401_requires_reauthentication() {
-    for final_status in [200, 401] {
-        let (runtime, account, server) = setup_link(
-            vec![
-                answer(401, json!({})),
-                refresh(),
-                answer(final_status, json!({"success":true})),
-            ],
-            false,
-        )
-        .await;
-        let result = runtime
-            .request(revoke(&account), RequestCancellation::new())
-            .await;
-        if final_status == 200 {
-            assert!(result.is_ok());
-        } else {
-            assert_eq!(
-                result.unwrap_err().code,
-                RuntimeErrorCode::AuthenticationRequired
-            );
-        }
-        let requests = server.requests.lock().unwrap();
-        assert_eq!(requests.len(), 4);
-        assert_eq!(requests[1]["url"], requests[3]["url"]);
-        assert_eq!(bearer(&requests[3]), format!("Bearer {SECOND_TOKEN}"));
-    }
 }
 
 #[tokio::test]
@@ -481,32 +436,6 @@ async fn share_management_scopes_the_server_and_private_session_to_the_explicit_
         format!("{SERVER_URL}/api/v1/items/item-existing/share-links")
     );
     assert_eq!(bearer(&requests[1]), format!("Bearer {FIRST_TOKEN}"));
-}
-
-#[tokio::test]
-async fn share_log_pagination_does_not_reset_the_session_renewal_budget() {
-    let (runtime, account, server) = setup_link(
-        vec![
-            answer(401, json!({})),
-            refresh(),
-            answer(
-                200,
-                json!({"items":[log("first")],"hasMore":true,"nextCursor":"second"}),
-            ),
-            answer(401, json!({})),
-        ],
-        false,
-    )
-    .await;
-    assert_eq!(
-        runtime
-            .request(logs(&account), RequestCancellation::new())
-            .await
-            .unwrap_err()
-            .code,
-        RuntimeErrorCode::AuthenticationRequired
-    );
-    assert_eq!(server.requests.lock().unwrap().len(), 5);
 }
 
 #[tokio::test]

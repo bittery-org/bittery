@@ -16,6 +16,7 @@ use std::collections::HashSet;
 use url::{Host, Url};
 mod account_setup;
 mod device_sessions;
+mod failure;
 mod invitations;
 mod my_invitations;
 mod rotation;
@@ -26,6 +27,7 @@ mod team_page;
 mod vault_members;
 pub(crate) use account_setup::{CredentialChangeRequest, DeletionAnswer, SubmissionAnswer};
 pub(crate) use device_sessions::DeviceSessionMutation;
+pub(crate) use failure::Failure;
 pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::{InvitationAccess, MyInvitationMutationAnswer};
 pub(crate) use rotation::RotationRoute;
@@ -51,33 +53,6 @@ pub(crate) enum AuthenticatedOutcome<T> {
     Ok(T),
     ReauthenticationRequired,
     Transient,
-}
-
-/// Current visibility is independent of an already-proved retained Operation result.
-/// In particular, access refusal supplies no evidence that the entity was deleted.
-pub(crate) enum CurrentAuthority<T> {
-    Present(T),
-    Absent,
-    Unavailable,
-}
-
-impl<T> AuthenticatedOutcome<T> {
-    pub(crate) fn map<U>(self, map: impl FnOnce(T) -> U) -> AuthenticatedOutcome<U> {
-        match self {
-            Self::Ok(value) => AuthenticatedOutcome::Ok(map(value)),
-            Self::ReauthenticationRequired => AuthenticatedOutcome::ReauthenticationRequired,
-            Self::Transient => AuthenticatedOutcome::Transient,
-        }
-    }
-}
-
-/// What one dispatched Operation attempt brought back, before anyone reads meaning into it.
-///
-/// Transport status is deliberately preserved rather than interpreted here. Turning this into a
-/// semantic outcome belongs to `runtime/outcome.rs`.
-pub(crate) struct OperationDispatchResponse {
-    pub status: u16,
-    pub body: Vec<u8>,
 }
 
 pub(crate) struct RawJsonPage<T> {
@@ -446,96 +421,36 @@ impl<'transport> AuthHttpClient<'transport> {
         &self,
         token: &str,
         cancellation: RequestCancellation,
-    ) -> Result<TravelModeResponse, RuntimeError> {
-        validate_bearer(token)?;
+    ) -> Result<TravelModeResponse, Failure> {
         let url = self.endpoint(&["api", "v1", "travel-mode"])?;
-        let response = self
-            .transport
-            .execute(
-                HttpDispatch::new(
-                    HttpMethod::Get,
-                    url.into(),
-                    self.headers(Some(token))?,
-                    Vec::new(),
-                    SMALL_AUTH_RESPONSE_BYTES,
-                ),
-                cancellation,
-            )
-            .await?;
-        match response {
-            HttpResponse::Completed {
-                status: 200,
-                headers,
-                body,
-            } => {
-                require_json_content_type(&headers)?;
-                serde_json::from_slice(&body)
-                    .map_err(|_| authentication_failure("Travel Mode response is invalid"))
-            }
-            HttpResponse::Completed {
-                status: 401 | 403, ..
-            } => Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Travel Mode requires a usable Session",
-            )),
-            HttpResponse::NetworkFailure
-            | HttpResponse::Completed {
-                status: 500..=599, ..
-            } => Err(RuntimeError::new(
-                RuntimeErrorCode::RetryableTransport,
-                "Travel Mode verification is temporarily unavailable",
-            )),
-            HttpResponse::Cancelled => Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Travel Mode verification cancelled",
-            )),
-            _ => Err(authentication_failure("Travel Mode verification failed")),
-        }
+        self.read(url, token, SMALL_AUTH_RESPONSE_BYTES, cancellation)
+            .await
     }
 
     pub(crate) async fn account_identity(
         &self,
         token: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<crate::server_contract::MeResponse>, RuntimeError> {
-        self.get_authenticated_json(
-            self.endpoint(&["api", "v1", "users", "me"])?,
-            SMALL_AUTH_RESPONSE_BYTES,
-            token,
-            cancellation,
-        )
-        .await
-        .map(|answer| answer.map(|page| page.value))
+    ) -> Result<crate::server_contract::MeResponse, Failure> {
+        let url = self.endpoint(&["api", "v1", "users", "me"])?;
+        self.read(url, token, SMALL_AUTH_RESPONSE_BYTES, cancellation)
+            .await
     }
 
     pub(crate) async fn refresh_session(
         &self,
         token: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<crate::server_contract::RefreshSessionResponse>, RuntimeError>
-    {
-        validate_bearer(token)?;
-        let url = self.endpoint(&["api", "v1", "sessions", "current", "refresh"])?;
-        let raw = self
-            .execute_raw(
-                HttpMethod::Post,
-                url,
-                self.headers(Some(token))?,
-                Vec::new(),
-                SMALL_AUTH_RESPONSE_BYTES,
-                cancellation,
-            )
-            .await?;
-        match raw.status {
-            200 => {
-                require_json_content_type(&raw.headers)?;
-                let value = serde_json::from_slice(&raw.body)
-                    .map_err(|_| authentication_failure("Session refresh returned invalid JSON"))?;
-                Ok(AuthenticatedOutcome::Ok(value))
-            }
-            401 => Ok(AuthenticatedOutcome::ReauthenticationRequired),
-            _ => Ok(AuthenticatedOutcome::Transient),
-        }
+    ) -> Result<crate::server_contract::RefreshSessionResponse, Failure> {
+        let request = HttpDispatch::new(
+            HttpMethod::Post,
+            self.endpoint(&["api", "v1", "sessions", "current", "refresh"])?
+                .into(),
+            self.headers(Some(token))?,
+            Vec::new(),
+            SMALL_AUTH_RESPONSE_BYTES,
+        );
+        self.ask(request, cancellation).await
     }
 
     pub(crate) async fn bootstrap_page(
@@ -546,11 +461,7 @@ impl<'transport> AuthHttpClient<'transport> {
         pinned_sync_cursor: Option<&str>,
         sync_cursor_captured: bool,
         cancellation: RequestCancellation,
-    ) -> Result<
-        AuthenticatedOutcome<RawJsonPage<crate::server_contract::BootstrapItemsResponse>>,
-        RuntimeError,
-    > {
-        validate_bearer(token)?;
+    ) -> Result<crate::server_contract::BootstrapItemsResponse, Failure> {
         let mut url = self.endpoint(&["api", "v1", "sync", "bootstrap"])?;
         {
             let mut query = url.query_pairs_mut();
@@ -566,7 +477,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 }
             }
         }
-        self.get_authenticated_json(url, VAULT_KEY_RESPONSE_BYTES, token, cancellation)
+        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
             .await
     }
 
@@ -575,9 +486,7 @@ impl<'transport> AuthHttpClient<'transport> {
         token: &str,
         since_id: Option<&str>,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<crate::server_contract::SyncChangesResponse>, RuntimeError>
-    {
-        validate_bearer(token)?;
+    ) -> Result<crate::server_contract::SyncChangesResponse, Failure> {
         let mut url = self.endpoint(&["api", "v1", "sync", "changes"])?;
         {
             let mut query = url.query_pairs_mut();
@@ -586,216 +495,83 @@ impl<'transport> AuthHttpClient<'transport> {
                 query.append_pair("sinceId", since_id);
             }
         }
-        Ok(self
-            .get_authenticated_json(url, VAULT_KEY_RESPONSE_BYTES, token, cancellation)
-            .await?
-            .map(|page| page.value))
+        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+            .await
     }
 
-    pub(crate) async fn fetch_item_or_absent_for_attachment(
+    /// An Item without its files. `None` when there is none.
+    pub(crate) async fn fetch_item(
         &self,
         token: &str,
         item_id: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<Option<crate::server_contract::ItemResponseDto>>, RuntimeError>
-    {
-        validate_bearer(token)?;
+    ) -> Result<Option<crate::server_contract::ItemResponseDto>, Failure> {
         validate_identifier(item_id, "Item")?;
         let url = self.endpoint(&["api", "v1", "items", item_id])?;
-        self.get_optional_authenticated_json(
-            url,
-            VAULT_KEY_RESPONSE_BYTES,
-            token,
-            cancellation,
-            true,
-        )
-        .await
+        match self
+            .read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+            .await
+        {
+            Ok(item) => Ok(Some(item)),
+            Err(Failure::Refused { status: 404, .. }) => Ok(None),
+            Err(failure) => Err(failure),
+        }
     }
 
     /// One Item together with its files, as a refresh returns them.
-    pub(crate) async fn fetch_item_authority(
+    pub(crate) async fn fetch_item_with_files(
         &self,
         token: &str,
         item_id: &str,
         cancellation: RequestCancellation,
-    ) -> Result<
-        AuthenticatedOutcome<CurrentAuthority<crate::server_contract::BootstrapItemResponse>>,
-        RuntimeError,
-    > {
-        validate_bearer(token)?;
+    ) -> Result<crate::server_contract::BootstrapItemResponse, Failure> {
         validate_identifier(item_id, "Item")?;
         let url = self.endpoint(&["api", "v1", "items", item_id, "authority"])?;
-        self.get_current_authenticated_json(
-            url,
-            VAULT_KEY_RESPONSE_BYTES,
-            token,
-            cancellation,
-            false,
-        )
-        .await
-    }
-
-    async fn get_optional_authenticated_json<T: DeserializeOwned>(
-        &self,
-        url: Url,
-        max_bytes: u32,
-        token: &str,
-        cancellation: RequestCancellation,
-        transport_is_transient: bool,
-    ) -> Result<AuthenticatedOutcome<Option<T>>, RuntimeError> {
-        // For a reader of anything but an Item, a refused access is only an answer to try again.
-        Ok(
-            match self
-                .get_current_authenticated_json(
-                    url,
-                    max_bytes,
-                    token,
-                    cancellation,
-                    transport_is_transient,
-                )
-                .await?
-            {
-                AuthenticatedOutcome::Ok(CurrentAuthority::Present(value)) => {
-                    AuthenticatedOutcome::Ok(Some(value))
-                }
-                AuthenticatedOutcome::Ok(CurrentAuthority::Absent) => {
-                    AuthenticatedOutcome::Ok(None)
-                }
-                AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)
-                | AuthenticatedOutcome::Transient => AuthenticatedOutcome::Transient,
-                AuthenticatedOutcome::ReauthenticationRequired => {
-                    AuthenticatedOutcome::ReauthenticationRequired
-                }
-            },
-        )
-    }
-
-    async fn get_current_authenticated_json<T: DeserializeOwned>(
-        &self,
-        url: Url,
-        max_bytes: u32,
-        token: &str,
-        cancellation: RequestCancellation,
-        transport_is_transient: bool,
-    ) -> Result<AuthenticatedOutcome<CurrentAuthority<T>>, RuntimeError> {
-        let raw = match self
-            .execute_raw(
-                HttpMethod::Get,
-                url,
-                self.headers(Some(token))?,
-                Vec::new(),
-                max_bytes,
-                cancellation,
-            )
+        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
             .await
-        {
-            Ok(raw) => raw,
-            Err(error) if transport_is_transient && is_raw_transport_failure(&error) => {
-                return Ok(AuthenticatedOutcome::Transient);
-            }
-            Err(error) => return Err(error),
-        };
-        match raw.status {
-            200 => {
-                require_json_content_type(&raw.headers)?;
-                let item = serde_json::from_slice(&raw.body)
-                    .map_err(|_| authentication_failure("Sync Server returned invalid JSON"))?;
-                Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Present(item)))
-            }
-            404 => Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Absent)),
-            403 => Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)),
-            401 => Ok(AuthenticatedOutcome::ReauthenticationRequired),
-            _ => Ok(AuthenticatedOutcome::Transient),
-        }
     }
 
     pub(crate) async fn open_sync_events(
         &self,
         token: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<HttpByteStream>, RuntimeError> {
-        validate_bearer(token)?;
+    ) -> Result<HttpByteStream, Failure> {
         let url = self.endpoint(&["api", "v1", "sync", "events"])?;
         let mut headers = self.headers(Some(token))?;
         headers.push(HttpHeader {
             name: "Accept".to_owned(),
             value: "text/event-stream".to_owned(),
         });
-        let opened = self
-            .transport
-            .open_stream(
-                HttpDispatch::new(HttpMethod::Get, url.into(), headers, Vec::new(), 64 * 1024),
-                cancellation,
-            )
-            .await?;
-        match opened {
+        let request =
+            HttpDispatch::new(HttpMethod::Get, url.into(), headers, Vec::new(), 64 * 1024);
+        match self.transport.open_stream(request, cancellation).await? {
             HttpStreamOpening::Opened {
                 status: 200,
                 headers,
                 stream,
-            } => {
-                let content_types: Vec<_> = headers
-                    .iter()
-                    .filter(|header| header.name.eq_ignore_ascii_case("content-type"))
-                    .collect();
-                if content_types.len() != 1
-                    || !content_types[0]
-                        .value
-                        .split(';')
-                        .next()
-                        .is_some_and(|value| value.trim().eq_ignore_ascii_case("text/event-stream"))
-                {
-                    return Ok(AuthenticatedOutcome::Transient);
-                }
-                Ok(AuthenticatedOutcome::Ok(stream))
-            }
-            HttpStreamOpening::Opened { status: 401, .. } => {
-                Ok(AuthenticatedOutcome::ReauthenticationRequired)
-            }
-            HttpStreamOpening::Cancelled => Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Sync stream opening was cancelled",
-            )),
-            _ => Ok(AuthenticatedOutcome::Transient),
+            } if is_event_stream(&headers) => Ok(stream),
+            HttpStreamOpening::Cancelled => Err(Failure::Cancelled),
+            _ => Err(Failure::NoAnswer),
         }
     }
 
-    /// Reads the semantic outcome the Server already retained for one Operation ID.
-    ///
-    /// This is what makes a lost response recoverable without sending the mutation again. The
-    /// Server keeps the outcome for the Account's lifetime, so `404` is a real answer — nothing
-    /// was decided yet — and not a transport failure to retry blindly.
+    /// What the Server decided about one Operation ID, for as long as the Account exists. `None` when
+    /// it has not decided anything.
     pub(crate) async fn fetch_operation_outcome(
         &self,
         token: &str,
         operation_id: &str,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<Option<crate::server_contract::OperationOutcome>>, RuntimeError>
-    {
-        validate_bearer(token)?;
+    ) -> Result<Option<crate::server_contract::OperationOutcome>, Failure> {
         validate_operation_id(operation_id)?;
         let url = self.endpoint(&["api", "v1", "operations", operation_id])?;
-        let raw = self
-            .execute_raw(
-                HttpMethod::Get,
-                url,
-                self.headers(Some(token))?,
-                Vec::new(),
-                OPERATION_OUTCOME_RESPONSE_BYTES,
-                cancellation,
-            )
-            .await?;
-        match raw.status {
-            200 => {
-                require_json_content_type(&raw.headers)?;
-                let outcome = serde_json::from_slice(&raw.body).map_err(|_| {
-                    authentication_failure("Operation outcome lookup returned invalid JSON")
-                })?;
-                Ok(AuthenticatedOutcome::Ok(Some(outcome)))
-            }
-            404 => Ok(AuthenticatedOutcome::Ok(None)),
-            401 => Ok(AuthenticatedOutcome::ReauthenticationRequired),
-            _ => Ok(AuthenticatedOutcome::Transient),
+        match self
+            .read(url, token, OPERATION_OUTCOME_RESPONSE_BYTES, cancellation)
+            .await
+        {
+            Ok(outcome) => Ok(Some(outcome)),
+            Err(Failure::Refused { status: 404, .. }) => Ok(None),
+            Err(failure) => Err(failure),
         }
     }
 
@@ -1407,77 +1183,30 @@ impl<'transport> AuthHttpClient<'transport> {
         }
     }
 
-    /// Replays one accepted Operation's immutable bytes and attaches what is deliberately not
-    /// durable: the Session credential, and the `Idempotency-Key` that carries the Operation ID.
-    ///
-    /// The classification is the same one every other authenticated route uses. `401` is the
-    /// renewable Session answer the caller refreshes against, transport failure and the Server's
-    /// own retryable statuses are transient, and everything else is handed back untouched because
-    /// only a semantic reader may decide what it means.
+    /// Sends the stored bytes of one Operation, with what is not stored with them: the Session and
+    /// the Operation ID.
     pub(crate) async fn dispatch_operation(
         &self,
         token: &str,
         operation_id: &str,
         request: &ImmutableHttpRequest,
         cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<OperationDispatchResponse>, RuntimeError> {
-        validate_bearer(token)?;
+    ) -> Result<crate::server_contract::OperationOutcome, Failure> {
         validate_operation_id(operation_id)?;
-        let url = self.route(&request.path)?;
         let mut headers = request.headers.clone();
         headers.push(HttpHeader {
             name: "Idempotency-Key".to_owned(),
             value: operation_id.to_owned(),
         });
         headers.extend(self.headers(Some(token))?);
-        let response = self
-            .transport
-            .execute(
-                HttpDispatch::new(
-                    request.method,
-                    url.into(),
-                    headers,
-                    request.body.clone(),
-                    OPERATION_OUTCOME_RESPONSE_BYTES,
-                ),
-                cancellation,
-            )
-            .await?;
-        Ok(match response {
-            HttpResponse::Completed { status, body, .. } => match status {
-                401 => AuthenticatedOutcome::ReauthenticationRequired,
-                // An opaque zero status, a timeout, a rate limit, and every Server-side failure
-                // are the same answer: try the identical bytes again later.
-                0 | 408 | 425 | 429 | 500..=599 => AuthenticatedOutcome::Transient,
-                _ => AuthenticatedOutcome::Ok(OperationDispatchResponse { status, body }),
-            },
-            HttpResponse::NetworkFailure | HttpResponse::ResponseTooLarge => {
-                AuthenticatedOutcome::Transient
-            }
-            HttpResponse::Cancelled => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::Cancelled,
-                    "Operation dispatch was cancelled",
-                ));
-            }
-        })
-    }
-
-    async fn get_authenticated_json<T: DeserializeOwned>(
-        &self,
-        url: Url,
-        max_response_bytes: u32,
-        token: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<AuthenticatedOutcome<RawJsonPage<T>>, RuntimeError> {
-        self.get_authenticated_json_with_transport_policy(
-            url,
-            max_response_bytes,
-            token,
-            cancellation,
-            false,
-        )
-        .await
+        let request = HttpDispatch::new(
+            request.method,
+            self.route(&request.path)?.into(),
+            headers,
+            request.body.clone(),
+            OPERATION_OUTCOME_RESPONSE_BYTES,
+        );
+        self.ask(request, cancellation).await
     }
 
     async fn get_authenticated_json_with_transport_policy<T: DeserializeOwned>(
@@ -2086,6 +1815,15 @@ fn validate_operation_id(value: &str) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+fn is_event_stream(headers: &[HttpHeader]) -> bool {
+    let mut types = headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("content-type"));
+    let media_type = types.next().and_then(|value| value.value.split(';').next());
+    types.next().is_none()
+        && media_type.is_some_and(|value| value.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
 fn require_json_content_type(headers: &[HttpHeader]) -> Result<(), RuntimeError> {
     let mut values = headers
         .iter()
@@ -2240,85 +1978,66 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retained_item_read_distinguishes_access_refusal_without_changing_other_readers() {
+    async fn only_what_the_server_itself_wrote_counts_as_its_word() {
+        let problem = |status, code| {
+            let body = json!({ "type": "about:blank", "title": code, "status": status,
+                "code": code, "detail": code, "instance": "/", "requestId": "request-1",
+                "retryable": false });
+            completed(status, "application/problem+json", body)
+        };
+        let page_of_a_portal = |status| completed(status, "text/html", json!("Please sign in"));
+        let refused = |status, code| Failure::Refused { status, code };
         for (response, expected) in [
             (
-                completed(403, "application/problem+json", json!({})),
-                "unavailable",
+                problem(403, "FORBIDDEN"),
+                refused(403, ErrorCode::Forbidden),
             ),
             (
-                completed(404, "application/problem+json", json!({})),
-                "absent",
+                problem(401, "UNAUTHORIZED"),
+                refused(401, ErrorCode::Unauthorized),
+            ),
+            (page_of_a_portal(200), Failure::NoAnswer),
+            (page_of_a_portal(401), Failure::NoAnswer),
+            (page_of_a_portal(403), Failure::NoAnswer),
+            (
+                completed(403, "application/json", json!({})),
+                Failure::NoAnswer,
             ),
             (
-                completed(401, "application/problem+json", json!({})),
-                "renew",
+                completed(200, "application/json", json!({})),
+                Failure::NoAnswer,
             ),
             (
-                completed(503, "application/problem+json", json!({})),
-                "transient",
+                json!({"type":"networkFailure"}).to_string(),
+                Failure::NoAnswer,
             ),
-            (completed(200, "application/json", json!({})), "error"),
-            (json!({"type":"networkFailure"}).to_string(), "error"),
-            (json!({"type":"cancelled"}).to_string(), "cancelled"),
+            (
+                json!({"type":"responseTooLarge"}).to_string(),
+                Failure::TooLarge,
+            ),
+            (json!({"type":"cancelled"}).to_string(), Failure::Cancelled),
         ] {
-            let executor = Arc::new(ScriptedExecutor::new(vec![response]));
+            let executor = Arc::new(ScriptedExecutor::new(vec![response.clone()]));
             let transport = HttpTransport::new(executor.clone());
             let client =
                 AuthHttpClient::new(&transport, "https://server.test/prefix", false, metadata())
                     .unwrap();
-            let actual = match client
-                .fetch_item_authority("session-7", "item-7", RequestCancellation::new())
-                .await
-            {
-                Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Unavailable)) => "unavailable",
-                Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Absent)) => "absent",
-                Ok(AuthenticatedOutcome::Ok(CurrentAuthority::Present(_))) => "present",
-                Ok(AuthenticatedOutcome::ReauthenticationRequired) => "renew",
-                Ok(AuthenticatedOutcome::Transient) => "transient",
-                Err(error) if error.code == RuntimeErrorCode::Cancelled => "cancelled",
-                Err(_) => "error",
-            };
-            assert_eq!(actual, expected);
-            let requests = executor.requests();
-            assert_eq!(requests.len(), 1);
-            assert_eq!(requests[0]["method"], "GET");
+            let answer = client
+                .fetch_item_with_files("session-7", "item-7", RequestCancellation::new())
+                .await;
+            assert_eq!(answer.err(), Some(expected), "{response}");
             assert_eq!(
-                requests[0]["url"],
+                executor.requests()[0]["url"],
                 "https://server.test/prefix/api/v1/items/item-7/authority"
             );
-            assert_eq!(requests[0]["maxResponseBytes"], VAULT_KEY_RESPONSE_BYTES);
         }
-        let executor = Arc::new(ScriptedExecutor::new(vec![
-            completed(
-                403,
-                "application/problem+json",
-                json!({})
-            );
-            2
-        ]));
-        let transport = HttpTransport::new(executor.clone());
-        let client =
-            AuthHttpClient::new(&transport, "https://server.test", false, metadata()).unwrap();
-        assert!(matches!(
-            client
-                .fetch_item_or_absent_for_attachment(
-                    "session-7",
-                    "item-7",
-                    RequestCancellation::new()
-                )
-                .await
-                .unwrap(),
-            AuthenticatedOutcome::Transient
-        ));
-        assert_eq!(executor.requests().len(), 1);
     }
 
     #[tokio::test]
     async fn sync_stream_opening_preserves_session_headers_and_validates_media_type() {
         for (status, content_types, expected) in [
             (200, vec!["text/event-stream; charset=utf-8"], "opened"),
-            (401, vec!["application/json"], "renew"),
+            (401, vec!["application/problem+json"], "transient"),
             (503, vec!["text/event-stream"], "transient"),
             (200, vec!["application/json"], "transient"),
             (200, vec![], "transient"),
@@ -2338,12 +2057,11 @@ mod tests {
                     .unwrap();
             let result = client
                 .open_sync_events("session-7", RequestCancellation::new())
-                .await
-                .unwrap();
-            let actual = match result {
-                AuthenticatedOutcome::Ok(_) => "opened",
-                AuthenticatedOutcome::ReauthenticationRequired => "renew",
-                AuthenticatedOutcome::Transient => "transient",
+                .await;
+            let actual = if result.is_ok() {
+                "opened"
+            } else {
+                "transient"
             };
             assert_eq!(actual, expected);
             let requests = executor.requests();
@@ -3363,12 +3081,10 @@ mod tests {
         let client =
             AuthHttpClient::new(&transport, "https://vault.example.test", false, metadata())
                 .unwrap();
-        let error = expect_error(
-            client
-                .get_travel_mode("bad token", RequestCancellation::new())
-                .await,
-        );
-        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
+        let refused = client
+            .get_travel_mode("bad token", RequestCancellation::new())
+            .await;
+        assert!(matches!(refused, Err(Failure::Local(_))));
         assert!(executor.requests().is_empty());
     }
 }

@@ -18,9 +18,9 @@ enum TeamScenario {
     EndlessCursor,
     WrongUser,
     WrongTeam,
-    RefreshOnce,
+    /// Another member becomes the owner between two requests.
+    NewOwner,
     RefreshRefused,
-    RefreshThenRefused,
     HoldMembers,
 }
 
@@ -96,23 +96,10 @@ impl SerializedHttpExecutor for TeamPageServer {
                         "errors":[{"pointer":"/team","code":"not_allowed"}]
                     })).unwrap()
                 }).to_string()),
-                TeamScenario::RefreshThenRefused => return Ok(problem(401, json!({
-                    "type":"https://bittery.com/problems/unauthorized", "title":"Unauthorized", "status":401,
-                    "code":"UNAUTHORIZED", "detail":"Session expired again", "instance":"/api/v1/teams/current",
-                    "requestId":"request-401-second", "retryable":false
-                }))),
                 _ => {}
             }
         }
-        if path == "/api/v1/users/me"
-            && matches!(
-                self.scenario,
-                TeamScenario::RefreshOnce
-                    | TeamScenario::RefreshRefused
-                    | TeamScenario::RefreshThenRefused
-            )
-            && (count == 1 || self.scenario == TeamScenario::RefreshRefused)
-        {
+        if path == "/api/v1/users/me" && self.scenario == TeamScenario::RefreshRefused {
             return Ok(problem(
                 401,
                 json!({
@@ -145,12 +132,17 @@ impl SerializedHttpExecutor for TeamPageServer {
                 } else {
                     "owner"
                 };
+                let owner = if self.scenario == TeamScenario::NewOwner {
+                    "user-2"
+                } else {
+                    USER
+                };
                 let id = if self.scenario == TeamScenario::WrongTeam {
                     "wrong-team"
                 } else {
                     "team-1"
                 };
-                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":USER, "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
+                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":owner, "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
             }
             "/api/v1/sessions/current/refresh" => {
                 json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
@@ -333,6 +325,20 @@ async fn pages_refuse_repeated_oversized_or_endless_cursors() {
 }
 
 #[tokio::test]
+async fn a_team_that_changes_its_owner_during_the_read_is_shown() {
+    let (runtime, account, _server) = setup(TeamScenario::NewOwner).await;
+    let answer = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap();
+    let RuntimeResponse::TeamPage { page } = answer else {
+        panic!("expected the Team page");
+    };
+    assert_eq!(page.team.unwrap().owner_id, "user-2");
+    runtime.close().await;
+}
+
+#[tokio::test]
 async fn refuses_cross_user_or_inconsistent_team_identity_before_publication() {
     for scenario in [TeamScenario::WrongUser, TeamScenario::WrongTeam] {
         let (runtime, account, server) = setup(scenario).await;
@@ -344,65 +350,6 @@ async fn refuses_cross_user_or_inconsistent_team_identity_before_publication() {
         assert!(!server.paths().iter().any(|path| path.ends_with("/members")));
         runtime.close().await;
     }
-}
-
-#[tokio::test]
-async fn refreshes_the_account_session_at_most_once() {
-    let (runtime, account, server) = setup(TeamScenario::RefreshOnce).await;
-    let RuntimeResponse::TeamPage { page } = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap()
-    else {
-        panic!("Team page result");
-    };
-    assert_eq!(page.team.unwrap().name, "Runtime Team");
-    assert_eq!(
-        server
-            .paths()
-            .iter()
-            .filter(|path| path.ends_with("/refresh"))
-            .count(),
-        1
-    );
-    runtime.close().await;
-
-    let (runtime, account, server) = setup(TeamScenario::RefreshRefused).await;
-    let failure = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap_err();
-    assert_eq!(failure.code, RuntimeErrorCode::AuthenticationRequired);
-    assert_eq!(
-        server
-            .paths()
-            .iter()
-            .filter(|path| path.ends_with("/refresh"))
-            .count(),
-        1
-    );
-    assert_eq!(failure.team_page_problem.unwrap().request_id, "request-401");
-    runtime.close().await;
-
-    let (runtime, account, server) = setup(TeamScenario::RefreshThenRefused).await;
-    let failure = runtime
-        .request(request(account), RequestCancellation::new())
-        .await
-        .unwrap_err();
-    assert_eq!(failure.code, RuntimeErrorCode::AuthenticationRequired);
-    assert_eq!(
-        server
-            .paths()
-            .iter()
-            .filter(|path| path.ends_with("/refresh"))
-            .count(),
-        1
-    );
-    assert_eq!(
-        failure.team_page_problem.unwrap().request_id,
-        "request-401-second"
-    );
-    runtime.close().await;
 }
 
 #[tokio::test]

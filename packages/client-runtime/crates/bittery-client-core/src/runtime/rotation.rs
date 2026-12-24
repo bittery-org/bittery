@@ -32,6 +32,7 @@ use std::marker::PhantomData;
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled,
     authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 /// Somebody else's write makes a plan stale. Constant writes must not keep a person waiting.
 const MAX_PLANS: usize = 3;
@@ -73,9 +74,7 @@ async fn send<T: DeserializeOwned + Send>(
     flow: &mut ForegroundServerFlow<'_>,
     route: RotationRoute<'_>,
 ) -> Result<Option<T>, RuntimeError> {
-    // A large Vault may outlive more than one Session token.
-    flow.lifetime.renewed = false;
-    flow.send_with_one_renewal(&RotationCommand {
+    flow.send(&RotationCommand {
         route,
         output: PhantomData,
     })
@@ -117,6 +116,7 @@ impl Runtime {
                 require_identifier(&team_id)?;
                 // This ends the Session too. A repeated request is answered with 401, which means
                 // "sign in again" and not that the person is still in the Team.
+                let session = flow.session().await?;
                 send::<RemoveTeamMemberResponse>(
                     &mut flow,
                     RotationRoute::RemoveTeamMember {
@@ -125,10 +125,10 @@ impl Runtime {
                     },
                 )
                 .await?;
-                let response = flow.publish(RuntimeResponse::TeamLeft { team_id }).await?;
+                let response = flow.publish(RuntimeResponse::TeamLeft { team_id })?;
                 // The Session is over. Core drops the keys as for any other refused Session; should
                 // that fail, the next refused request does it.
-                let (session, lock_epoch) = (flow.session.clone(), flow.expected.lock_epoch);
+                let lock_epoch = flow.expected.lock_epoch;
                 drop(flow);
                 let _ = self.retire_refused_session(&session, lock_epoch).await;
                 Ok(response)
@@ -200,7 +200,7 @@ impl Runtime {
                         ));
                     }
                 };
-                flow.publish(response).await
+                flow.publish(response)
             }
             _ => unreachable!("only membership and key requests enter this module"),
         }

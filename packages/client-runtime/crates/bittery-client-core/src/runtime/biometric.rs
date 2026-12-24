@@ -700,9 +700,9 @@ fn local_cancelled() -> RuntimeError {
 fn local_failure(error: RuntimeError) -> BiometricFailure {
     match error.code {
         RuntimeErrorCode::Cancelled => BiometricFailure::Cancelled,
-        RuntimeErrorCode::AccountMissing
-        | RuntimeErrorCode::RuntimeClosed
-        | RuntimeErrorCode::AccountFailed => BiometricFailure::AccountChanged,
+        RuntimeErrorCode::AccountMissing | RuntimeErrorCode::RuntimeClosed => {
+            BiometricFailure::AccountChanged
+        }
         RuntimeErrorCode::AuthenticationRequired | RuntimeErrorCode::AccessDenied => {
             BiometricFailure::PasswordRequired
         }

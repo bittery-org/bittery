@@ -11,8 +11,9 @@ use crate::{
     auth_http::{
         AttachmentDeleteAnswer, AttachmentDownloadGrant, AttachmentDownloadGrantAnswer,
         AttachmentMetadataCreateAnswer, AttachmentRenameAnswer, AttachmentUploadGrantAnswer,
-        AuthenticatedOutcome,
+        AuthenticatedOutcome, Failure,
     },
+    device_timer::{upload_ms, within, DeviceTimer, REQUEST_MS},
     platform_storage::CurrentSessionDocument,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
@@ -228,13 +229,13 @@ impl AttachmentUploadFacade {
 struct UploadSourceOwner {
     source: Option<Box<dyn AttachmentUploadSource>>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 }
 impl UploadSourceOwner {
     fn new(
         source: Box<dyn AttachmentUploadSource>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
     ) -> Self {
         Self {
             source: Some(source),
@@ -307,13 +308,13 @@ impl Drop for UploadSourceOwner {
 
 struct UploadBinaryOwner {
     upload: Option<Box<dyn AttachmentUploadBinary>>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
 }
 impl UploadBinaryOwner {
     fn new(
         upload: Box<dyn AttachmentUploadBinary>,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
     ) -> Self {
         Self {
@@ -518,14 +519,14 @@ pub struct AttachmentDownloadFacade {
 struct AttachmentDownloadSinkOwner {
     sink: Option<Box<dyn AttachmentDownloadSink>>,
     lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 }
 
 impl AttachmentDownloadSinkOwner {
     fn new(
         sink: Box<dyn AttachmentDownloadSink>,
         lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn crate::device_timer::DeviceTimer>,
+        timer: Arc<dyn DeviceTimer>,
     ) -> Self {
         Self {
             sink: Some(sink),
@@ -603,7 +604,7 @@ impl Drop for AttachmentDownloadSinkOwner {
 fn spawn_download_cleanup(
     mut sink: Box<dyn AttachmentDownloadSink>,
     lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 ) {
     tokio::spawn(async move {
         let mut failure_count = 0_u32;
@@ -619,7 +620,7 @@ fn spawn_download_cleanup(
 fn spawn_download_cleanup(
     mut sink: Box<dyn AttachmentDownloadSink>,
     lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn crate::device_timer::DeviceTimer>,
+    timer: Arc<dyn DeviceTimer>,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut failure_count = 0_u32;
@@ -631,10 +632,7 @@ fn spawn_download_cleanup(
     });
 }
 
-async fn wait_for_download_cleanup_retry(
-    timer: &dyn crate::device_timer::DeviceTimer,
-    failure_count: u32,
-) {
+async fn wait_for_download_cleanup_retry(timer: &dyn DeviceTimer, failure_count: u32) {
     let exponent = failure_count.min(7);
     timer.sleep_ms(10_u64 << exponent).await;
 }
@@ -855,12 +853,6 @@ impl Runtime {
                 }
             }
             drop(execution_guard);
-            if snapshot.failure.is_some() {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccountFailed,
-                    "the selected Account module has failed",
-                ));
-            }
             let (source, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
             if snapshot.incarnation != prepared.scope.incarnation
                 || vault.id != prepared.scope.vault_id
@@ -894,7 +886,6 @@ impl Runtime {
                 metadata.insecure_transport_confirmed,
                 auth_config,
             )?;
-            let mut renewed = false;
             let mut answer = http
                 .create_attachment_download_grant(
                     session.token.as_ref(),
@@ -903,14 +894,7 @@ impl Runtime {
                 )
                 .await?;
             if matches!(answer, AuthenticatedOutcome::ReauthenticationRequired) {
-                renew_once(
-                    self,
-                    &account_id,
-                    &http,
-                    &mut session,
-                    &mut renewed,
-                    cancellation.clone(),
-                )
+                use_newer_session(self, &mut session, &cancellation)
                 .await?;
                 answer = http
                     .create_attachment_download_grant(
@@ -940,14 +924,14 @@ impl Runtime {
             let mut first = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = facade.transfer.open(request()) => value.map_err(download_transfer_error)?,
+                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
             };
             let mut scanner = AttachmentEnvelopeScanner::new();
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = first.next_chunk() => value.map_err(download_transfer_error)?,
+                    value = arriving(self.http_transport.timer(), first.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 scanner
@@ -970,14 +954,14 @@ impl Runtime {
             let mut second = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => return Err(cancelled()),
-                value = facade.transfer.open(request()) => value.map_err(download_transfer_error)?,
+                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
             };
             let mut plaintext_bytes = 0_u64;
             loop {
                 let chunk = tokio::select! {
                     biased;
                     () = cancellation.cancelled() => return Err(cancelled()),
-                    value = second.next_chunk() => value.map_err(download_transfer_error)?,
+                    value = arriving(self.http_transport.timer(), second.next_chunk()) => value?,
                 };
                 let Some(chunk) = chunk else { break };
                 let plaintext = Zeroizing::new(
@@ -1136,8 +1120,6 @@ impl Runtime {
             file_size,
             source_capability_id: source_capability_id.clone(),
         })?;
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let item_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = item_lock.lock() => guard };
         let execution_lock = self.account_execution_lock(&account_id)?;
         let target = UploadTarget { account_id: &account_id, item_id: &item_id, scope: &prepared.scope, name: &name, content_type: &content_type };
         let (mut snapshot, mut vault, mut crypto_authority) = self.admit_upload(&target, &cancellation).await?;
@@ -1156,13 +1138,12 @@ impl Runtime {
             if metadata.user_id != snapshot.user_id { return Err(invariant("Account metadata authority changed")); }
             let mut session = self.effective_session(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Session could not be loaded"))?.ok_or_else(authentication_required)?;
             let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
-            let mut renewed = false;
             let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
             let mut refreshed = false;
             let grant = loop {
                 let grant_body = AttachmentUploadBody { vault_id: vault.id.clone(), vault_key_version: vault.key_version, file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
                 match http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await {
-                    Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?,
+                    Ok(AuthenticatedOutcome::ReauthenticationRequired) => use_newer_session(self, &mut session, &cancellation).await?,
                     Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                         refreshed = true;
                         (snapshot, vault, crypto_authority) = self.admit_upload_again(&target, &cancellation).await?;
@@ -1248,9 +1229,11 @@ impl Runtime {
                             upload_transfer_error(error)
                         }
                     })?;
-                let finish_result = upload
-                    .finish(&finish.ciphertext_sha256, cancellation.clone())
-                    .await;
+                let sending = upload.finish(&finish.ciphertext_sha256, cancellation.clone());
+                // The file may have arrived all the same.
+                let finish_result = within(self.http_transport.timer(), upload_ms(envelope_bytes), sending)
+                    .await
+                    .unwrap_or(Ok(AttachmentUploadBinaryOutcome::Ambiguous));
                 Ok::<_, RuntimeError>((finish, finish_result))
             }.await;
             let (finish, finish_result) = match streamed {
@@ -1295,7 +1278,7 @@ impl Runtime {
             let (create, body) = loop {
                 let body = prepared_crypto.body(&grant, file_size_i32);
                 match http.create_attachment_metadata(session.token.as_ref(), &item_id, &body, cancellation.clone()).await {
-                    Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => renew_once(self, &account_id, &http, &mut session, &mut renewed, cancellation.clone()).await?,
+                    Ok(AuthenticatedOutcome::ReauthenticationRequired) => use_newer_session(self, &mut session, &cancellation).await?,
                     // The file is uploaded, and only its key is wrapped for the Vault.
                     Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                         refreshed = true;
@@ -1317,7 +1300,7 @@ impl Runtime {
                 AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict | AttachmentMetadataCreateAnswer::Ambiguous) | AuthenticatedOutcome::Transient => {},
                 AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
             }
-            let authority = fetch_item_authority(self, &http, AttachmentAuthority { account_id: &account_id, item_id: &item_id, attachment_id: &grant.attachment_id, expectation: AttachmentAuthorityExpectation::Uploaded { vault_id: &vault.id, uploaded_by: &snapshot.user_id, body: &body }, cancellation: cancellation.clone() }, &mut session, &mut renewed).await?;
+            let authority = fetch_item_authority(self, &http, AttachmentAuthority { account_id: &account_id, item_id: &item_id, attachment_id: &grant.attachment_id, expectation: AttachmentAuthorityExpectation::Uploaded { vault_id: &vault.id, uploaded_by: &snapshot.user_id, body: &body }, cancellation: cancellation.clone() }, &mut session).await?;
             let execution_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = execution_lock.lock() => guard };
             self.ensure_attachment_admission(&account_id, &cancellation)?;
             let replica_revision = self.store_changed_item(&snapshot, authority).await?;
@@ -1325,7 +1308,6 @@ impl Runtime {
             self.publish_all_unless_closed();
             Ok((grant.attachment_id, replica_revision))
         }.await;
-        drop(item_guard);
         let (attachment_id, replica_revision) = upload_result?;
         Ok(RuntimeResponse::AttachmentUploaded {
             attachment_id,
@@ -1391,19 +1373,7 @@ impl Runtime {
         teardown_admission: tokio::sync::RwLockReadGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let initial = self.require_snapshot(&account_id)?;
-        if initial.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
         let (item_id, vault_id) = find_attachment_address(&initial, &attachment_id)?;
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let item_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = item_lock.lock() => guard,
-        };
         let execution_lock = self.account_execution_lock(&account_id)?;
         let execution_guard = tokio::select! {
             biased;
@@ -1469,20 +1439,11 @@ impl Runtime {
             metadata.insecure_transport_confirmed,
             auth_config,
         )?;
-        let mut renewed = false;
         let mut deletion = http
             .delete_attachment(session.token.as_ref(), &attachment_id, cancellation.clone())
             .await?;
         if matches!(deletion, AuthenticatedOutcome::ReauthenticationRequired) {
-            renew_once(
-                self,
-                &account_id,
-                &http,
-                &mut session,
-                &mut renewed,
-                cancellation.clone(),
-            )
-            .await?;
+            use_newer_session(self, &mut session, &cancellation).await?;
             deletion = http
                 .delete_attachment(session.token.as_ref(), &attachment_id, cancellation.clone())
                 .await?;
@@ -1519,7 +1480,6 @@ impl Runtime {
                 cancellation: cancellation.clone(),
             },
             &mut session,
-            &mut renewed,
         )
         .await?;
         if cancellation.is_cancelled() {
@@ -1539,7 +1499,6 @@ impl Runtime {
         };
         drop(execution_guard);
         drop(foreground_guard);
-        drop(item_guard);
         drop(teardown_admission);
         self.publish_all_unless_closed();
         Ok(response)
@@ -1555,12 +1514,6 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_rename_name(&name)?;
         let initial = self.require_snapshot(&account_id)?;
-        if initial.failure.is_some() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            ));
-        }
         let (item_id, _) = find_attachment_address(&initial, &attachment_id)?;
         let item_lock = self.item_mutation_lock(&account_id, &item_id);
         let item_guard = tokio::select! {
@@ -1633,7 +1586,6 @@ impl Runtime {
             metadata.insecure_transport_confirmed,
             auth_config,
         )?;
-        let mut renewed = false;
         let mut refreshed = false;
         let rename = loop {
             let answer = http
@@ -1645,16 +1597,8 @@ impl Runtime {
                 )
                 .await;
             match answer {
-                Ok(AuthenticatedOutcome::ReauthenticationRequired) if !renewed => {
-                    renew_once(
-                        self,
-                        &account_id,
-                        &http,
-                        &mut session,
-                        &mut renewed,
-                        cancellation.clone(),
-                    )
-                    .await?;
+                Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
+                    use_newer_session(self, &mut session, &cancellation).await?;
                 }
                 Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
                     refreshed = true;
@@ -1713,7 +1657,6 @@ impl Runtime {
                 cancellation: cancellation.clone(),
             },
             &mut session,
-            &mut renewed,
         )
         .await?;
         if cancellation.is_cancelled() {
@@ -2033,7 +1976,6 @@ async fn fetch_item_authority(
     http: &AuthHttpClient<'_>,
     authority: AttachmentAuthority<'_>,
     session: &mut CurrentSessionDocument,
-    renewed: &mut bool,
 ) -> Result<AuthorityItemRecord, RuntimeError> {
     let AttachmentAuthority {
         account_id,
@@ -2043,34 +1985,25 @@ async fn fetch_item_authority(
         cancellation,
     } = authority;
     let mut item = http
-        .fetch_item_or_absent_for_attachment(session.token.as_ref(), item_id, cancellation.clone())
-        .await
-        .map_err(authority_probe_error)?;
-    if matches!(item, AuthenticatedOutcome::ReauthenticationRequired) {
-        renew_once(
-            runtime,
-            account_id,
-            http,
-            session,
-            renewed,
-            cancellation.clone(),
-        )
-        .await?;
+        .fetch_item(&session.token, item_id, cancellation.clone())
+        .await;
+    if matches!(item, Err(Failure::Refused { status: 401, .. })) {
+        use_newer_session(runtime, session, &cancellation).await?;
         item = http
-            .fetch_item_or_absent_for_attachment(
-                session.token.as_ref(),
-                item_id,
-                cancellation.clone(),
-            )
-            .await
-            .map_err(authority_probe_error)?;
+            .fetch_item(&session.token, item_id, cancellation.clone())
+            .await;
     }
-    let item = classify_authority(item, runtime, account_id, "Item")?.ok_or_else(|| {
-        RuntimeError::new(
-            RuntimeErrorCode::AuthorityMissing,
-            "Item authority is missing",
-        )
-    })?;
+    let item = match item {
+        Err(Failure::Refused { status: 401, .. }) => return Err(authentication_required()),
+        Err(Failure::Cancelled) => return Err(cancelled()),
+        Err(_) => return Err(retryable("Item authority could not be confirmed")),
+        Ok(item) => item.ok_or_else(|| {
+            RuntimeError::new(
+                RuntimeErrorCode::AuthorityMissing,
+                "Item authority is missing",
+            )
+        })?,
+    };
     if item.id != item_id {
         return Err(RuntimeError::new(
             RuntimeErrorCode::InvariantViolation,
@@ -2084,15 +2017,7 @@ async fn fetch_item_authority(
         .await
         .map_err(authority_probe_error)?;
     if matches!(attachments, AuthenticatedOutcome::ReauthenticationRequired) {
-        renew_once(
-            runtime,
-            account_id,
-            http,
-            session,
-            renewed,
-            cancellation.clone(),
-        )
-        .await?;
+        use_newer_session(runtime, session, &cancellation).await?;
         attachments = http
             .fetch_attachment_authority(session.token.as_ref(), item_id, cancellation)
             .await
@@ -2258,36 +2183,20 @@ fn authority_probe_error(error: RuntimeError) -> RuntimeError {
     }
 }
 
-async fn renew_once(
+/// The Server refused this Session, so the request goes again with the one that replaced it.
+async fn use_newer_session(
     runtime: &Runtime,
-    account_id: &AccountId,
-    http: &AuthHttpClient<'_>,
     session: &mut CurrentSessionDocument,
-    renewed: &mut bool,
-    cancellation: RequestCancellation,
+    cancellation: &RequestCancellation,
 ) -> Result<(), RuntimeError> {
-    if *renewed {
-        runtime.mark_reauthentication_required(account_id);
-        return Err(authentication_required());
-    }
-    *renewed = true;
     *session = runtime
-        .renew_session(account_id, session, http, cancellation)
-        .await
-        .map_err(|error| {
-            if error.code == RuntimeErrorCode::AuthenticationRequired {
-                runtime.mark_reauthentication_required(account_id);
-                error
-            } else if (error.code == RuntimeErrorCode::AuthenticationUnavailable
-                && error.message == "Server request failed")
-                || (error.code == RuntimeErrorCode::InvariantViolation
-                    && error.message == "Session refresh failed")
-            {
-                retryable("Session renewal failed")
-            } else {
-                error
-            }
-        })?;
+        .newer_session(
+            &session.account_id,
+            &session.incarnation,
+            &session.token,
+            cancellation,
+        )
+        .await?;
     Ok(())
 }
 
@@ -2534,6 +2443,17 @@ fn base64_length(length: u64) -> Result<u64, RuntimeError> {
         .and_then(|value| value.checked_div(3))
         .and_then(|groups| groups.checked_mul(4))
         .ok_or_else(|| size_rejected("Attachment size is too large"))
+}
+
+/// The next part of a download. A line that brings nothing for this long is dead.
+async fn arriving<T>(
+    timer: &dyn DeviceTimer,
+    part: impl std::future::Future<Output = Result<T, AttachmentTransferError>>,
+) -> Result<T, RuntimeError> {
+    within(timer, REQUEST_MS, part)
+        .await
+        .unwrap_or(Err(AttachmentTransferError::Transient))
+        .map_err(download_transfer_error)
 }
 
 fn download_transfer_error(error: AttachmentTransferError) -> RuntimeError {

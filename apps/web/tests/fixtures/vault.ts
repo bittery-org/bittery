@@ -343,6 +343,21 @@ export async function openItem(page: Page, title: string): Promise<void> {
 	);
 }
 
+/** Give an Item another title, and wait until the list shows it. */
+export async function renameItem(
+	page: Page,
+	from: string,
+	to: string,
+): Promise<void> {
+	await openItem(page, from);
+	await page.getByTestId("item-edit-button").click();
+	const sheet = page.getByTestId("edit-item-dialog");
+	await sheet.locator("#title").fill(to);
+	await sheet.getByTestId("item-form-submit-button").click();
+	await expect(sheet).toBeHidden();
+	await expect(itemRow(page, to)).toBeVisible();
+}
+
 /**
  * Open the detail pane's `...` menu, which holds star / move / delete. The
  * trigger has no testid and is the pane's only ellipsis button.

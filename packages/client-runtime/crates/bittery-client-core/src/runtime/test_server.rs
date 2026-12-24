@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
-pub(super) const TOKEN: &str = "session-token-1";
 const CREATED_AT: &str = "2026-08-23T00:00:00Z";
 
 /// How this Account holds the key of a Vault.
@@ -86,7 +85,26 @@ struct Decision {
     outcome: Value,
 }
 
+/// One tab that is signed in. A renewal replaces the token, and the replaced one counts for one more
+/// minute. An ended Session cannot be renewed.
+struct Session {
+    token: String,
+    ends_at_ms: u64,
+    replaced: Option<(String, u64)>,
+}
+
+pub(super) const NEIGHBOUR: &str = "https://other.example.test";
+pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
+
 pub(super) struct ServerState {
+    sessions: Vec<Session>,
+    issued_tokens: usize,
+    pub(super) now_ms: u64,
+    pub(super) renewals: usize,
+    /// Requests whose path contains this get this answer, whatever they ask for.
+    pub(super) strange: Option<(String, Value)>,
+    /// Requests that were refused because of their Session.
+    pub(super) refused_sessions: usize,
     pub(super) vaults: Vec<ServerVault>,
     pub(super) items: Vec<AuthorityItemRecord>,
     decisions: BTreeMap<String, Decision>,
@@ -105,12 +123,23 @@ pub(super) struct ServerState {
     pub(super) travel_policy_unreadable: bool,
     /// Requests whose path contains this wait until it is cleared.
     pub(super) stalled: Option<String>,
+    /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
+    pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
+    /// Cursors that this Server does not know any more.
+    pub(super) forgotten_cursors: Vec<String>,
+    /// Refuses the key of every Vault as replaced.
+    pub(super) always_superseded: bool,
+    /// Always says that there are more changes.
+    pub(super) never_ends: bool,
 }
 
 pub(super) struct TestServer {
     state: Mutex<ServerState>,
+    /// The Server of another Account, under `NEIGHBOUR`.
+    neighbour: Mutex<Option<Arc<TestServer>>>,
     changed: tokio::sync::Notify,
+    arrivals: tokio::sync::Semaphore,
     streams: Mutex<HashMap<String, usize>>,
     calls: AtomicU64,
 }
@@ -142,6 +171,15 @@ pub(super) fn wrapped_vault_key(
     .unwrap()
 }
 
+/// The page of a captive portal, which answers everything itself.
+pub(super) fn portal(status: u16) -> Value {
+    json!({
+        "type": "completed", "status": status,
+        "headers": [{ "name": "content-type", "value": "text/html" }],
+        "body": b"<html>Please sign in to this network</html>".as_slice(),
+    })
+}
+
 fn completed(status: u16, body: &Value) -> Value {
     let content_type = if status < 400 {
         "application/json"
@@ -156,7 +194,7 @@ fn completed(status: u16, body: &Value) -> Value {
     })
 }
 
-fn problem(status: u16, code: &str) -> Value {
+pub(super) fn problem(status: u16, code: &str) -> Value {
     completed(
         status,
         &json!({
@@ -192,6 +230,81 @@ fn take_sealed(item: &mut AuthorityItemRecord, body: &Value) {
 }
 
 impl ServerState {
+    fn issue_token(&mut self) -> String {
+        self.issued_tokens += 1;
+        format!("session-token-{}", self.issued_tokens)
+    }
+
+    /// Answers the token and when it ends.
+    pub(super) fn sign_in(&mut self) -> (String, u64) {
+        let token = self.issue_token();
+        let ends_at_ms = self.now_ms + SESSION_MS;
+        self.sessions.push(Session {
+            token: token.clone(),
+            ends_at_ms,
+            replaced: None,
+        });
+        (token, ends_at_ms)
+    }
+
+    /// More than a minute after the renewal.
+    pub(super) fn forget_replaced_tokens(&mut self) {
+        for session in &mut self.sessions {
+            session.replaced = None;
+        }
+    }
+
+    pub(super) fn last_event(&self) -> String {
+        self.cursor()["id"].as_str().unwrap().into()
+    }
+
+    pub(super) fn rename_vault(&mut self, vault_id: &str, name: &str) {
+        let mut vaults = self.vaults.iter_mut();
+        vaults.find(|vault| vault.id == vault_id).unwrap().name = name.into();
+        self.event("vault_updated", "vault", vault_id, Some(vault_id));
+    }
+
+    /// Somebody stored something that no key opens.
+    pub(super) fn spoil_item(&mut self, item_id: &str) {
+        let item = self.item_mut(item_id).unwrap();
+        item.version += 1;
+        item.encryption_version = item.version;
+        item.encrypted_data = "AAAA".into();
+        let vault_id = item.vault_id.clone();
+        self.event("item_updated", "item", item_id, Some(&vault_id));
+    }
+
+    pub(super) fn end_sessions(&mut self) {
+        self.sessions.clear();
+    }
+
+    fn session(&mut self, request: &Received) -> Option<&mut Session> {
+        let token = request.header("authorization")?.strip_prefix("Bearer ")?;
+        let now_ms = self.now_ms;
+        self.sessions.iter_mut().find(|session| {
+            let replaced = session.replaced.as_ref();
+            session.ends_at_ms > now_ms
+                && (session.token == token
+                    || replaced.is_some_and(|(old, until)| old == token && *until > now_ms))
+        })
+    }
+
+    fn renew(&mut self, request: &Received) -> Value {
+        let (token, now_ms) = (self.issue_token(), self.now_ms);
+        let used = request.header("authorization").unwrap_or_default();
+        let used = used.trim_start_matches("Bearer ").to_owned();
+        let session = self.session(request).expect("the Session was checked");
+        session.replaced = Some((used, now_ms + 60_000));
+        session.token = token.clone();
+        session.ends_at_ms = now_ms + SESSION_MS;
+        self.renewals += 1;
+        let expires_at = super::create::rfc3339(now_ms + SESSION_MS).unwrap();
+        completed(
+            200,
+            &json!({ "token": token, "sessionId": "session", "expiresAt": expires_at }),
+        )
+    }
+
     fn vault(&self, vault_id: &str) -> Option<&ServerVault> {
         self.vaults.iter().find(|vault| vault.id == vault_id)
     }
@@ -225,6 +338,7 @@ impl ServerState {
     fn refusal(&self, vault_id: &str, key_version: &Value) -> Option<&'static str> {
         match self.vault(vault_id) {
             None => Some("vault_access_denied"),
+            Some(_) if self.always_superseded => Some("vault_key_superseded"),
             Some(vault) if json!(vault.key_version) != *key_version => Some("vault_key_superseded"),
             Some(_) => None,
         }
@@ -540,6 +654,21 @@ impl ServerState {
             .into_owned()
             .collect();
         let since = query.get("sinceId").map_or("", String::as_str);
+        if self.forgotten_cursors.iter().any(|cursor| cursor == since) {
+            return problem(400, "INVALID_CURSOR");
+        }
+        if self.never_ends {
+            let number = self.received.len();
+            let id = format!("{since}-{number}");
+            let event = json!({ "id": id, "type": "operation_resolved", "entityType": "operation",
+                "entityId": "of-another-device", "userId": USER, "vaultId": null,
+                "clientId": null, "metadata": null, "timestamp": "0", "version": 1 });
+            return completed(
+                200,
+                &json!({ "events": [event], "cursor": { "id": id },
+                "hasMore": true, "requiresFullRefresh": false }),
+            );
+        }
         let mut newer = self
             .events
             .iter()
@@ -605,8 +734,22 @@ impl ServerState {
         if self.offline {
             return network_failure();
         }
-        if request.header("authorization") != Some(&format!("Bearer {TOKEN}")) {
+        if let Some((path, answer)) = &self.strange {
+            if request.path.contains(path) {
+                return answer.clone();
+            }
+        }
+        if self.session(request).is_none() {
+            self.refused_sessions += 1;
             return problem(401, "UNAUTHORIZED");
+        }
+        if request.path == "/api/v1/sessions/current/refresh" {
+            let answer = self.renew(request);
+            if self.lose_replies > 0 {
+                self.lose_replies -= 1;
+                return network_failure();
+            }
+            return answer;
         }
         if let Some(operation_id) = request.header("idempotency-key").map(str::to_owned) {
             if self.writes_fail {
@@ -636,6 +779,11 @@ impl ServerState {
             self.page(request)
         } else if path.starts_with("/api/v1/items/") {
             self.item(path)
+        } else if path.ends_with("/members") {
+            completed(
+                200,
+                &json!({ "items": [], "hasMore": false, "nextCursor": null }),
+            )
         } else {
             problem(503, "UNAVAILABLE")
         }
@@ -711,6 +859,12 @@ impl TestServer {
     pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(ServerState {
+                sessions: Vec::new(),
+                issued_tokens: 0,
+                now_ms: super::test_runtime::START_MS,
+                renewals: 0,
+                strange: None,
+                refused_sessions: 0,
                 vaults: Vec::new(),
                 items: Vec::new(),
                 decisions: BTreeMap::new(),
@@ -725,12 +879,31 @@ impl TestServer {
                 hidden_vaults: Vec::new(),
                 travel_policy_unreadable: false,
                 stalled: None,
+                on_the_way: None,
                 refuses_files: false,
+                forgotten_cursors: Vec::new(),
+                always_superseded: false,
+                never_ends: false,
             }),
+            neighbour: Mutex::default(),
             changed: tokio::sync::Notify::new(),
+            arrivals: tokio::sync::Semaphore::new(0),
             streams: Mutex::default(),
             calls: AtomicU64::new(0),
         })
+    }
+
+    pub(super) fn set_neighbour(&self, other: &Arc<TestServer>) {
+        *self.neighbour.lock().unwrap() = Some(other.clone());
+    }
+
+    fn neighbour(&self) -> Option<Arc<TestServer>> {
+        self.neighbour.lock().unwrap().clone()
+    }
+
+    /// The next answer that is on its way arrives.
+    pub(super) fn let_arrive(&self) {
+        self.arrivals.add_permits(1);
     }
 
     pub(super) fn state(&self) -> std::sync::MutexGuard<'_, ServerState> {
@@ -973,13 +1146,23 @@ fn received(request: &Value) -> Received {
 #[async_trait]
 impl SerializedHttpExecutor for TestServer {
     async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
+        if let Some(other) = self.neighbour().filter(|_| request.contains(NEIGHBOUR)) {
+            return other.invoke(request).await;
+        }
         self.calls.fetch_add(1, Ordering::SeqCst);
         let request: Value = serde_json::from_str(&request).unwrap();
         match request["type"].as_str() {
             Some("openStream") => {
-                let state = self.state();
+                let mut state = self.state();
                 if state.offline {
                     return Ok(network_failure().to_string());
+                }
+                if state.session(&received(&request["request"])).is_none() {
+                    return Ok(json!({
+                        "type": "opened", "status": 401,
+                        "headers": [{ "name": "content-type", "value": "application/problem+json" }]
+                    })
+                    .to_string());
                 }
                 let dispatch_id = request["request"]["dispatchId"].as_str().unwrap();
                 let seen = state.events.len();
@@ -993,6 +1176,11 @@ impl SerializedHttpExecutor for TestServer {
             }
             Some("readStream") => {
                 let dispatch_id = request["dispatchId"].as_str().unwrap();
+                if !self.streams.lock().unwrap().contains_key(dispatch_id) {
+                    if let Some(other) = self.neighbour() {
+                        return Ok(other.next_hint(dispatch_id).await.to_string());
+                    }
+                }
                 return Ok(self.next_hint(dispatch_id).await.to_string());
             }
             _ => {}
@@ -1008,12 +1196,23 @@ impl SerializedHttpExecutor for TestServer {
             }
             changed.await;
         }
-        let answer = self.state().answer(&request);
+        let (answer, is_on_the_way) = {
+            let mut state = self.state();
+            let path = state.on_the_way.as_ref();
+            let is_on_the_way = path.is_some_and(|part| request.path.contains(part));
+            (state.answer(&request), is_on_the_way)
+        };
         self.changed.notify_waiters();
+        if is_on_the_way {
+            self.arrivals.acquire().await.unwrap().forget();
+        }
         Ok(answer.to_string())
     }
 
     fn cancel(&self, dispatch_id: &str) {
+        if let Some(other) = self.neighbour() {
+            other.cancel(dispatch_id);
+        }
         self.streams.lock().unwrap().remove(dispatch_id);
         self.changed.notify_waiters();
     }

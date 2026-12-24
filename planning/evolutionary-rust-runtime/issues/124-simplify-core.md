@@ -28,8 +28,8 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 7. Done: share links are created online.
 8. Done: replacing a Vault key is one online command.
 9. Done: the new store. An Account is one head and three kinds of rows, changed by one function.
-10. The worker, the error rule, early Session renewal and request deadlines. A real conflict after sealing
-    again becomes "Not saved" instead of dropping the edit. Editing an Item that is not confirmed yet works. `network-failures.spec.ts` has a test that waits for them.
+10. Done: one worker per Account, one function for every failure, early Session renewal and request
+    deadlines. Refused work is shown as "Not saved", and an Item can be edited before it is confirmed.
 11. The Session object and the new Lock. Signing out also ends the Session at the Server. The Server counts live
     connections per tab, so that closing one tab does not cut off the others.
 12. Cross-Account Move as an online copy.

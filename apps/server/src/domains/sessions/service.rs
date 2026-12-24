@@ -28,6 +28,9 @@ use super::user_agent::parse_user_agent;
 #[cfg(test)]
 use super::user_agent::{build_device_name, detect_platform};
 
+/// Longer than any request takes.
+const REPLACED_TOKEN_LIFETIME: Duration = Duration::minutes(1);
+
 #[derive(Clone, Debug, Default)]
 pub struct RequestMetadata {
     pub auth_token: Option<String>,
@@ -543,7 +546,8 @@ impl PostgresSessionStore {
 				os_version,
 				password_proved_at
 			FROM session
-			WHERE id = $1 AND expires_at > NOW()
+			WHERE expires_at > NOW()
+				AND (id = $1 OR (replaced_id = $1 AND replaced_id_expires_at > NOW()))
 			LIMIT 1
 			"#,
         )
@@ -563,7 +567,8 @@ impl PostgresSessionStore {
         }))
     }
 
-    /// Replaces the token of this one Session. Other tabs of the browser keep theirs.
+    /// Replaces the token of this one Session. Other tabs of the browser keep theirs. The presented
+    /// token stays valid for a minute, so whoever did not get the reply asks again.
     async fn refresh_session(
         &self,
         current_session: &VerifiedSession,
@@ -573,11 +578,13 @@ impl PostgresSessionStore {
         let issued_at = now_utc();
         let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
         let renewed = query(
-            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3 WHERE id = $4 AND expires_at > NOW()",
+            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = $5 WHERE id = $6 AND expires_at > NOW()",
         )
         .bind(&session_id)
         .bind(expires_at)
         .bind(issued_at)
+        .bind(hash_token(&current_session.token))
+        .bind(issued_at + REPLACED_TOKEN_LIFETIME)
         .bind(&current_session.session_id)
         .execute(&self.pool)
         .await

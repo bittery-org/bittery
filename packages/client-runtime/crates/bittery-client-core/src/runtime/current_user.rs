@@ -10,6 +10,7 @@ use crate::{auth_http::TeamPageHttpRoute, protocol::CurrentUserData, server_cont
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     cancelled,
     authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
 impl Runtime {
@@ -18,7 +19,7 @@ impl Runtime {
         account_id: AccountId,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         let user: server_contract::MeResponse = flow
             .read(TeamPageHttpRoute::User)
             .await?
@@ -35,7 +36,6 @@ impl Runtime {
             has_recovery_key: user.has_recovery_key,
         };
         flow.publish(RuntimeResponse::CurrentUser { user: result })
-            .await
     }
 }
 

@@ -15,8 +15,7 @@ use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
 use crate::authentication_installation::KeysOnServer;
 use crate::replica::{
-    AuthorityVaultRecord, ItemOverlay, OperationKind, OperationSchedulingState, RejectionCode,
-    SealedUnder,
+    AuthorityVaultRecord, ItemOverlay, OperationKind, RejectionCode, SealedUnder,
 };
 use crate::server_contract::MoveItemBody;
 use bittery_crypto_core::{
@@ -53,10 +52,7 @@ impl Runtime {
                 Resealed::NotYet => {}
                 Resealed::Work(work) => replace_work(state, &refused, *work),
                 Resealed::Impossible => {
-                    state.change_waiting(&refused.operation_id, |operation| {
-                        operation.superseded = false;
-                        operation.rejected = Some(RejectionCode::VaultKeySuperseded);
-                    });
+                    state.refuse(&refused.operation_id, RejectionCode::VaultKeySuperseded);
                 }
             }
         }
@@ -97,10 +93,10 @@ impl Runtime {
             .item(refused.target.item_id()?)
             .filter(|item| item.vault_id == body.source_vault_id && item.deleted_at.is_none())?;
         let work = self
-            .prepare_existing_item_operation(
+            .prepare_change_of(
                 state,
                 material,
-                &item.id,
+                (item, None),
                 ExistingItemIntent::Move {
                     target_vault_id: body.target_vault_id,
                 },
@@ -176,8 +172,7 @@ impl Runtime {
         let execution_guard = execution_lock.lock().await;
         self.require_authority_refresh(account_id).await?;
         drop(execution_guard);
-        self.bootstrap_account(account_id, cancellation.clone())
-            .await
+        self.fetch_now(account_id, cancellation).await
     }
 
     /// A Vault creation that waits to be sent carries its key wrapped under the master unlock key of
@@ -245,7 +240,8 @@ pub(super) fn take_newly_wrapped_keys(
     open_all
 }
 
-fn replace_work(state: &mut AccountState, refused: &OperationRecord, work: OperationRecord) {
+fn replace_work(state: &mut AccountState, refused: &OperationRecord, mut work: OperationRecord) {
+    work.position = refused.position;
     state.operations.remove(&refused.operation_id);
     state
         .operations
@@ -306,7 +302,6 @@ fn renewed(operation: &OperationRecord) -> OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         superseded: false,
         accepted_as: Some(operation.given_id().to_owned()),
-        scheduling: OperationSchedulingState::default(),
         ..operation.clone()
     }
 }

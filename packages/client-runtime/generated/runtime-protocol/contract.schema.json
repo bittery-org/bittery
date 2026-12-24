@@ -148,16 +148,6 @@
             }
           ]
         },
-        "failure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RuntimeErrorCode"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "lostChanges": {
           "description": "Unsent changes that could not be read any more, until the person has seen the notice.",
           "type": "integer",
@@ -176,6 +166,12 @@
             "signIn": false
           }
         },
+        "unsavedChanges": {
+          "description": "Refused changes that the person still has to decide about. `ItemsProjection` says which.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
         "waitingReason": {
           "anyOf": [
             {
@@ -191,8 +187,7 @@
         "accountId",
         "replicaRevision",
         "access",
-        "unlockCapabilities",
-        "failure"
+        "unlockCapabilities"
       ]
     },
     "AccountUnlockCapabilities": {
@@ -1909,6 +1904,17 @@
         "status": {
           "$ref": "#/$defs/ItemProjectionStatus"
         },
+        "unsaved": {
+          "description": "Only for a change that was not saved. It is then about this change and not about an Item.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnsavedMark"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "updatedAt": {
           "type": "string"
         },
@@ -1950,6 +1956,20 @@
         "replicaRevision": {
           "type": "string",
           "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+        },
+        "unreadable": {
+          "description": "Items that no key of this Device opens, although everything here is up to date.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnreadableItem"
+          }
+        },
+        "unsaved": {
+          "description": "Changes that the Server refused, until the person has decided about them. Also those that no\nItem in the list shows, such as a change in a Vault that is gone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsavedChange"
+          }
         },
         "vaults": {
           "description": "The Vaults these Items live in, so a host can name one and can tell a reader from a\nwriter without asking a second source. Present for the first slice's create affordance;\nfull Vault metadata still belongs to the read path that owns it.",
@@ -2289,13 +2309,6 @@
     "OperationProjection": {
       "type": "object",
       "properties": {
-        "attemptCount": {
-          "description": "Only for work that still waits.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "importedCount": {
           "type": [
             "integer",
@@ -2306,12 +2319,6 @@
         },
         "kind": {
           "$ref": "#/$defs/OperationProjectionKind"
-        },
-        "nextAttemptAtMs": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "operationId": {
           "type": "string"
@@ -2329,8 +2336,6 @@
       "required": [
         "operationId",
         "kind",
-        "attemptCount",
-        "nextAttemptAtMs",
         "resolution",
         "importedCount",
         "rejectionCode"
@@ -2873,7 +2878,6 @@
             "CANCELLED",
             "ACCOUNT_MISSING",
             "ACCOUNT_ALREADY_INSTALLED",
-            "ACCOUNT_FAILED",
             "AUTHENTICATION_REQUIRED",
             "AUTHENTICATION_UNAVAILABLE",
             "CREDENTIAL_UNAVAILABLE",
@@ -4019,25 +4023,32 @@
           ]
         },
         {
-          "description": "The changes that the Server refused, and what they are about.",
+          "description": "Deletes one of them for good.\nSaves the content of a change that was refused as new Items, and lets the change go.",
           "type": "object",
           "properties": {
             "accountId": {
               "type": "string"
             },
+            "operationId": {
+              "type": "string"
+            },
             "type": {
               "type": "string",
-              "const": "listUnsavedChanges"
+              "const": "saveUnsavedChange"
+            },
+            "vaultId": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId"
+            "accountId",
+            "operationId",
+            "vaultId"
           ]
         },
         {
-          "description": "Deletes one of them for good.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -4461,6 +4472,20 @@
             "type": {
               "type": "string",
               "const": "recheckDevice"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The Device is online again. Whatever waits for its next attempt goes at once.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "networkReturned"
             }
           },
           "additionalProperties": false,
@@ -6032,6 +6057,19 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "networkReturnNoted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "behind": {
               "description": "This Runtime was busy with an Account that has newer data. Ask again soon.",
               "type": "boolean"
@@ -6253,30 +6291,6 @@
           "required": [
             "type",
             "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "changes": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/UnsavedChange"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "unsavedChanges"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "changes"
           ]
         },
         {
@@ -7769,12 +7783,33 @@
         "enforcement"
       ]
     },
+    "UnreadableItem": {
+      "description": "An Item of which nothing can be shown.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "vaultId"
+      ]
+    },
     "UnsavedChange": {
       "description": "A change that the Server refused for good. It is only on this Device.",
       "type": "object",
       "properties": {
         "acceptedAt": {
           "type": "string"
+        },
+        "hasContent": {
+          "description": "Whether the person wrote something that exists only here. Then it can be saved as new.",
+          "type": "boolean"
         },
         "items": {
           "description": "Empty when the change is about the Vault itself.",
@@ -7803,6 +7838,7 @@
         "vaultId",
         "acceptedAt",
         "rejectionCode",
+        "hasContent",
         "items"
       ]
     },
@@ -7824,6 +7860,23 @@
       "required": [
         "itemId",
         "title"
+      ]
+    },
+    "UnsavedMark": {
+      "description": "Which change was not saved, and why.",
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string"
+        },
+        "rejectionCode": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "rejectionCode"
       ]
     },
     "UnverifiedVaultMember": {

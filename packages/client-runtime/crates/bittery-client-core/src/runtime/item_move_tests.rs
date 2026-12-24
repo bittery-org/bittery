@@ -90,22 +90,19 @@ impl Harness {
         .0
     }
 
-    async fn send(&self, operation_id: &str) {
-        self.runtime
-            .dispatch_once_ignoring_lease(&self.account_id, operation_id)
-            .await;
+    async fn send(&self) {
+        self.runtime.work_once(&self.account_id).await;
     }
 
     async fn send_until_done(&self) {
-        let dispatcher = tokio::spawn(Arc::clone(&self.runtime).run_operation_dispatch());
+        let work = tokio::spawn(Arc::clone(&self.runtime).run_background_work());
         until("the Move is finished", || self.pending().is_empty()).await;
         self.runtime.close().await;
-        dispatcher.await.unwrap();
+        work.await.unwrap();
     }
 
     fn pending(&self) -> Vec<OperationRecord> {
         let snapshot = self.runtime.replica().snapshot(&self.account_id).unwrap();
-        assert_eq!(snapshot.failure, None);
         snapshot
             .waiting()
             .map(|work| work.as_ref().clone())
@@ -177,7 +174,7 @@ async fn a_file_opens_after_one_move_and_after_two() {
     assert_eq!(harness.open_file("file-1").await, CONTENT);
 
     for target in ["vault-2", "vault-3"] {
-        let operation_id = harness.accept_move(target).await;
+        harness.accept_move(target).await;
 
         // Until the Server answers, the Item is already shown in its new Vault with its file.
         let shown = harness.shown_item();
@@ -185,7 +182,7 @@ async fn a_file_opens_after_one_move_and_after_two() {
         assert_eq!(shown.vault_id, target);
         assert_eq!(harness.shown_files(), ["notes.txt"]);
 
-        harness.send(&operation_id).await;
+        harness.send().await;
 
         assert_eq!(harness.pending(), []);
         let item = harness.stored_item();
@@ -200,8 +197,8 @@ async fn a_file_opens_after_one_move_and_after_two() {
 #[tokio::test]
 async fn a_moved_file_opens_after_a_new_vault_key_and_without_its_first_vault() {
     let harness = item_with_file().await;
-    let operation_id = harness.accept_move("vault-2").await;
-    harness.send(&operation_id).await;
+    harness.accept_move("vault-2").await;
+    harness.send().await;
 
     // What a rotation of the second Vault leaves behind, while the first Vault is gone.
     let new_key = [29; 32];
@@ -285,19 +282,11 @@ async fn a_move_is_sealed_again_for_files_that_changed_meanwhile() {
         let refused = harness.accept_move("vault-2").await;
         change(&harness.server);
 
-        harness.send(&refused).await;
+        harness.send().await;
 
-        let [again] = &harness.pending()[..] else {
-            panic!("the Move is still wanted: {files:?}");
-        };
-        assert_ne!(again.operation_id, refused);
-        let shown = harness.shown_item();
-        assert_eq!(shown.status, ItemProjectionStatus::Pending);
-        assert_eq!(shown.vault_id, "vault-2");
-        assert_eq!(harness.shown_files(), files);
-
-        harness.send(&again.operation_id).await;
-
+        let sent = harness.move_requests();
+        assert_eq!(sent.len(), 2, "the Move is still wanted: {files:?}");
+        assert_ne!(sent[1].header("idempotency-key"), Some(refused.as_str()));
         assert_eq!(harness.pending(), []);
         assert_eq!(harness.stored_item().vault_id, "vault-2");
         assert_eq!(harness.shown_files(), files);
@@ -313,7 +302,7 @@ async fn a_lost_answer_moves_an_item_once() {
     let operation_id = harness.accept_move("vault-2").await;
     harness.server.lose_next_response();
 
-    harness.send(&operation_id).await;
+    harness.send().await;
     assert_eq!(harness.pending().len(), 1);
     harness.send_until_done().await;
 
@@ -339,10 +328,10 @@ async fn a_refused_move_ends_when_repeating_it_would_change_nothing() {
         "item_version_conflict",
     ] {
         let harness = item_with_file().await;
-        let operation_id = harness.accept_move("vault-2").await;
+        harness.accept_move("vault-2").await;
         harness.server.reject_next(code);
 
-        harness.send(&operation_id).await;
+        harness.send().await;
 
         assert_eq!(harness.pending(), [], "{code}");
         assert_eq!(harness.move_requests().len(), 1, "{code}");
@@ -357,8 +346,8 @@ async fn a_refused_move_ends_when_repeating_it_would_change_nothing() {
 async fn a_move_waits_offline_and_carries_no_plaintext() {
     let harness = item_with_file().await;
     harness.server.script([Fault::NetworkFailure]);
-    let operation_id = harness.accept_move("vault-2").await;
-    harness.send(&operation_id).await;
+    harness.accept_move("vault-2").await;
+    harness.send().await;
 
     let [waiting] = &harness.pending()[..] else {
         panic!("an offline Move stays accepted");

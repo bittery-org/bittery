@@ -2,8 +2,15 @@ import type {
 	RuntimeListItem,
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
-import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
-import type { ItemProjectionStatus } from "@bittery/client-runtime/protocol";
+import {
+	errorText,
+	isCancelled,
+	unsavedReason,
+} from "@bittery/client-runtime/presentation";
+import type {
+	ItemProjectionStatus,
+	UnsavedMark,
+} from "@bittery/client-runtime/protocol";
 import { useAccountPresentationState } from "@bittery/client-runtime/react";
 import { detectCardBrand } from "@bittery/shared/credit-card";
 import {
@@ -36,6 +43,7 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
+import { UnsavedChangeActions } from "@/components/unsaved-change-actions";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
@@ -74,8 +82,13 @@ export function handleDownloadedFile(bytes: Uint8Array, fileName: string) {
 }
 
 /** The pane's Item, plus what the Runtime says about it when the Runtime is the reader. */
-export type ItemDetailEntry = Omit<RuntimeListItem, "runtimeStatus"> & {
+export type ItemDetailEntry = Omit<
+	RuntimeListItem,
+	"runtimeStatus" | "unsaved"
+> & {
 	runtimeStatus?: ItemProjectionStatus;
+	/** Set when this is a change that the Server refused. Its id names no Item then. */
+	unsaved?: UnsavedMark | null;
 };
 
 interface ItemDetailPaneProps {
@@ -214,13 +227,23 @@ export function ItemDetailPane({
 							{m.vaults_detail_items_status_pending()}
 						</div>
 					)}
-					{selectedItem.runtimeStatus === "failed" && (
+					{selectedItem.unsaved && (
 						<div
-							className="flex shrink-0 items-center gap-2 border-b bg-destructive/8 px-3 py-1.5 text-destructive text-xs"
-							data-testid="item-detail-status-failed"
+							className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-destructive/8 px-3 py-1.5 text-xs"
+							data-testid="item-detail-status-unsaved"
 						>
-							<TriangleAlert className="size-3.5 shrink-0" />
-							{m.vaults_detail_items_status_failed()}
+							<TriangleAlert className="size-3.5 shrink-0 text-destructive" />
+							<p className="min-w-0 flex-1 basis-56">
+								<span className="font-medium text-destructive">
+									{m.unsaved_status()}
+								</span>{" "}
+								{unsavedReason(selectedItem.unsaved.rejectionCode)}
+							</p>
+							<UnsavedChangeActions
+								accountId={selectedItem.accountId}
+								operationId={selectedItem.unsaved.operationId}
+								hasContent
+							/>
 						</div>
 					)}
 					<div className="flex h-11 min-w-0 shrink-0 items-center justify-between border-b px-2.5 xl:h-12">
@@ -233,91 +256,96 @@ export function ItemDetailPane({
 							<ArrowLeft className="h-4 w-4" />
 						</Button>
 						<div className="hidden md:block" />
-						<div className="flex items-center gap-1">
-							{" "}
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => setIsShareDialogOpen(true)}
-								data-testid="item-share-button"
-							>
-								<Share className="mr-1.5 h-4 w-4" />
-								{m.sharing_item_dialog_trigger()}
-							</Button>{" "}
-							{canWriteItems && (
+						{/* These act on an Item, and a change that was refused is none. */}
+						{!selectedItem.unsaved && (
+							<div className="flex items-center gap-1">
+								{" "}
 								<Button
 									variant="ghost"
 									size="sm"
-									onClick={onEdit}
-									data-testid="item-edit-button"
+									onClick={() => setIsShareDialogOpen(true)}
+									data-testid="item-share-button"
 								>
-									<Pen className="mr-1.5 h-4 w-4" />
-									{m.vaults_detail_items_detail_action_edit()}
-								</Button>
-							)}
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button variant="ghost" size="sm" className="size-7 p-0">
-										<Dots className="h-4 w-4" />
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									<DropdownMenuItem
-										onClick={() =>
-											toggleFavorite.mutate({
-												itemId: selectedItem.id,
-												vaultId: selectedItem.vaultId,
-												accountId: selectedItem.accountId,
-												favorite: !selectedItem.favorite,
-											})
-										}
-										data-testid="item-favorite-button"
+									<Share className="mr-1.5 h-4 w-4" />
+									{m.sharing_item_dialog_trigger()}
+								</Button>{" "}
+								{canWriteItems && (
+									<Button
+										variant="ghost"
+										size="sm"
+										onClick={onEdit}
+										data-testid="item-edit-button"
 									>
-										<Star
-											className="h-4 w-4"
-											fill={selectedItem.favorite ? "currentColor" : "none"}
-										/>
-										{selectedItem.favorite
-											? m.vaults_detail_items_list_item_action_remove_favorite()
-											: m.vaults_detail_items_list_item_action_add_favorite()}
-									</DropdownMenuItem>{" "}
-									<DropdownMenuItem onClick={() => setIsShareHistoryOpen(true)}>
-										<History className="h-4 w-4" />
-										{m.sharing_history_dialog_title()}
-									</DropdownMenuItem>
-									{selectedItem.category === "login" && (
+										<Pen className="mr-1.5 h-4 w-4" />
+										{m.vaults_detail_items_detail_action_edit()}
+									</Button>
+								)}
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<Button variant="ghost" size="sm" className="size-7 p-0">
+											<Dots className="h-4 w-4" />
+										</Button>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end">
 										<DropdownMenuItem
-											onClick={() => setIsPasswordHistoryOpen(true)}
+											onClick={() =>
+												toggleFavorite.mutate({
+													itemId: selectedItem.id,
+													vaultId: selectedItem.vaultId,
+													accountId: selectedItem.accountId,
+													favorite: !selectedItem.favorite,
+												})
+											}
+											data-testid="item-favorite-button"
+										>
+											<Star
+												className="h-4 w-4"
+												fill={selectedItem.favorite ? "currentColor" : "none"}
+											/>
+											{selectedItem.favorite
+												? m.vaults_detail_items_list_item_action_remove_favorite()
+												: m.vaults_detail_items_list_item_action_add_favorite()}
+										</DropdownMenuItem>{" "}
+										<DropdownMenuItem
+											onClick={() => setIsShareHistoryOpen(true)}
 										>
 											<History className="h-4 w-4" />
-											{m.vaults_detail_items_password_history_dialog_title()}
+											{m.sharing_history_dialog_title()}
 										</DropdownMenuItem>
-									)}{" "}
-									{canWriteItems && (
-										<DropdownMenuItem
-											onClick={() => setIsMoveDialogOpen(true)}
-											data-testid="item-move-button"
-										>
-											<ArrowLeftRight className="h-4 w-4" />
-											{m.vaults_detail_items_move_dialog_action_open()}
-										</DropdownMenuItem>
-									)}
-									{canWriteItems && (
-										<>
-											<DropdownMenuSeparator />
+										{selectedItem.category === "login" && (
 											<DropdownMenuItem
-												variant="destructive"
-												onClick={onDelete}
-												data-testid="item-delete-button"
+												onClick={() => setIsPasswordHistoryOpen(true)}
 											>
-												<Trash className="h-4 w-4" />
-												{m.vaults_detail_items_detail_action_delete()}
+												<History className="h-4 w-4" />
+												{m.vaults_detail_items_password_history_dialog_title()}
 											</DropdownMenuItem>
-										</>
-									)}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</div>
+										)}{" "}
+										{canWriteItems && (
+											<DropdownMenuItem
+												onClick={() => setIsMoveDialogOpen(true)}
+												data-testid="item-move-button"
+											>
+												<ArrowLeftRight className="h-4 w-4" />
+												{m.vaults_detail_items_move_dialog_action_open()}
+											</DropdownMenuItem>
+										)}
+										{canWriteItems && (
+											<>
+												<DropdownMenuSeparator />
+												<DropdownMenuItem
+													variant="destructive"
+													onClick={onDelete}
+													data-testid="item-delete-button"
+												>
+													<Trash className="h-4 w-4" />
+													{m.vaults_detail_items_detail_action_delete()}
+												</DropdownMenuItem>
+											</>
+										)}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</div>
+						)}
 					</div>
 					<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
 						<ItemDetail
@@ -341,30 +369,36 @@ export function ItemDetailPane({
 							onOpenUrl={(url) =>
 								window.open(url, "_blank", "noopener,noreferrer")
 							}
-							onTagsChange={canWriteItems ? handleTagsChange : undefined}
+							onTagsChange={
+								canWriteItems && !selectedItem.unsaved
+									? handleTagsChange
+									: undefined
+							}
 							onTagClick={onTagClick}
 							availableTags={availableTags}
 							isUpdatingTags={isUpdatingTags}
 						/>
-						<ItemAttachments
-							attachments={itemAttachments.attachments}
-							isLoading={itemAttachments.isLoading}
-							onDecryptMeta={itemAttachments.decryptMeta}
-							onUpload={(file) => itemAttachments.upload.mutateAsync(file)}
-							onPrepareUpload={itemAttachments.prepareUpload}
-							onDownload={(attachment) =>
-								itemAttachments.download.mutateAsync(attachment)
-							}
-							onRename={(attachmentId, newName) =>
-								itemAttachments.rename.mutateAsync({ attachmentId, newName })
-							}
-							onDelete={(attachmentId) =>
-								itemAttachments.remove.mutateAsync(attachmentId)
-							}
-							canEdit={canWriteItems}
-							canUpload={itemAttachments.attachmentUploadAvailable}
-							handleDownloadedFile={handleDownloadedFile}
-						/>
+						{!selectedItem.unsaved && (
+							<ItemAttachments
+								attachments={itemAttachments.attachments}
+								isLoading={itemAttachments.isLoading}
+								onDecryptMeta={itemAttachments.decryptMeta}
+								onUpload={(file) => itemAttachments.upload.mutateAsync(file)}
+								onPrepareUpload={itemAttachments.prepareUpload}
+								onDownload={(attachment) =>
+									itemAttachments.download.mutateAsync(attachment)
+								}
+								onRename={(attachmentId, newName) =>
+									itemAttachments.rename.mutateAsync({ attachmentId, newName })
+								}
+								onDelete={(attachmentId) =>
+									itemAttachments.remove.mutateAsync(attachmentId)
+								}
+								canEdit={canWriteItems}
+								canUpload={itemAttachments.attachmentUploadAvailable}
+								handleDownloadedFile={handleDownloadedFile}
+							/>
+						)}
 					</div>
 
 					<ShareItemDialog

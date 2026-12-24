@@ -3,8 +3,8 @@ use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
-        AuthorityItemCategory, AuthorityVaultRecord, AuthorityVaultRole, ImmutableHttpRequest,
-        ItemOverlay, OperationKind, OperationSchedulingState, ResourceRef,
+        AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
+        ImmutableHttpRequest, ItemOverlay, OperationKind, ResourceRef, SealedUnder,
     },
     server_contract::{
         CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
@@ -12,7 +12,7 @@ use crate::{
     },
     ItemDraft,
 };
-use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext, EncryptedData};
+use bittery_crypto_core::{encrypt_with_aad, AadContext};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Preserve the existing Login history policy at the Core acceptance boundary.
@@ -53,7 +53,7 @@ fn apply_login_password_history(
 
 fn require_current_edit_selection(
     state: &AccountState,
-    item: &crate::replica::AuthorityItemRecord,
+    item: &AuthorityItemRecord,
     guard: &crate::protocol::ItemEditGuard,
 ) -> Result<(), RuntimeError> {
     if guard.account_id != state.account_id
@@ -62,7 +62,6 @@ fn require_current_edit_selection(
         || guard.item_id != item.id
         || guard.vault_id != item.vault_id
         || guard.item_version != item.version
-        || state.waiting_change_of(&item.id).is_some()
     {
         return Err(RuntimeError::new(
             RuntimeErrorCode::InvariantViolation,
@@ -214,7 +213,7 @@ impl Runtime {
         accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        // Changes of files hold this lock while they talk to the Server.
+        // Renaming a file raises the version of its Item, so a change waits for that one answer.
         let item_lock = self.item_mutation_lock(&account_id, &item_id);
         let _item_guard = tokio::select! {
             biased;
@@ -246,17 +245,33 @@ impl Runtime {
         })
     }
 
+    /// The next change of an Item, on top of everything that still waits.
     pub(super) fn prepare_existing_item_operation(
         &self,
         state: &AccountState,
-        master_unlock_key: &VaultKeyMaterial,
+        material: &VaultKeyMaterial,
         item_id: &str,
         intent: ExistingItemIntent,
         accepted_at: &str,
     ) -> Result<OperationRecord, RuntimeError> {
-        let item = state
-            .item(item_id)
-            .ok_or_else(|| invalid("the selected Item is not authoritative in this Replica"))?;
+        let (item, sealed_under) = state
+            .current_item(item_id)
+            .ok_or_else(|| invalid("the selected Item is not there any more"))?;
+        let current = (&item, sealed_under.as_ref());
+        self.prepare_change_of(state, material, current, intent, accepted_at)
+    }
+
+    /// The Server raises the version of an Item by one with every change. So a change can name the
+    /// version that the one before it will reach, and nothing in between can be overwritten.
+    pub(super) fn prepare_change_of(
+        &self,
+        state: &AccountState,
+        master_unlock_key: &VaultKeyMaterial,
+        (item, content_key): (&AuthorityItemRecord, Option<&SealedUnder>),
+        intent: ExistingItemIntent,
+        accepted_at: &str,
+    ) -> Result<OperationRecord, RuntimeError> {
+        let item_id = item.id.as_str();
         if item.version <= 0 {
             return Err(invalid(
                 "the selected Item cannot use the Item operation contract",
@@ -277,13 +292,10 @@ impl Runtime {
                         "only a Login Item can hold a credential",
                     ));
                 }
-                let ItemDraft::Login(mut login) = super::item_content::decrypt_item(
-                    master_unlock_key,
-                    &state.user_id,
-                    source_vault,
-                    &super::item_content::SealedItem::from_authority(item),
-                    &item.category,
-                )?
+                let content =
+                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                let ItemDraft::Login(mut login) =
+                    super::item_content::decode_item_plaintext(&content, &item.category)?
                 else {
                     unreachable!("the authoritative Login category determines its draft")
                 };
@@ -320,7 +332,8 @@ impl Runtime {
             }
             other => other,
         };
-        let mut sealed_under = None;
+        // Whatever does not change the content still has to open what it shows.
+        let mut sealed_under = content_key.cloned();
         let mut overlay = ItemOverlay {
             category: item.category.clone(),
             encrypted_data: item.encrypted_data.clone(),
@@ -366,29 +379,13 @@ impl Runtime {
                                 "ordinary Item edits cannot submit private credentials",
                             ));
                         }
-                        let previous_plaintext = Zeroizing::new(
-                            decrypt_with_aad(
-                                &EncryptedData {
-                                    ciphertext: item.encrypted_data.clone(),
-                                    iv: item.encryption_iv.clone(),
-                                    algorithm: item.encryption_algorithm.clone(),
-                                },
-                                &vault_key,
-                                &AadContext {
-                                    vault_id: item.vault_id.clone(),
-                                    entity_id: item.id.clone(),
-                                    entity_type: "item".into(),
-                                    version: item.encryption_version as u64,
-                                    user_id: item.encrypted_by_user_id.clone(),
-                                },
-                            )
-                            .map_err(|_| {
-                                RuntimeError::new(
-                                    RuntimeErrorCode::InvariantViolation,
-                                    "the selected Item ciphertext could not be opened",
-                                )
-                            })?,
-                        );
+                        let previous_plaintext = open_current(
+                            state,
+                            master_unlock_key,
+                            source_vault,
+                            item,
+                            content_key,
+                        )?;
                         let previous = ZeroizingJsonValue::new(
                             serde_json::from_str(&previous_plaintext).map_err(|_| {
                                 RuntimeError::new(
@@ -507,29 +504,8 @@ impl Runtime {
                     &state.user_id,
                     master_unlock_key,
                 )?);
-                let plaintext = Zeroizing::new(
-                    decrypt_with_aad(
-                        &EncryptedData {
-                            ciphertext: item.encrypted_data.clone(),
-                            iv: item.encryption_iv.clone(),
-                            algorithm: item.encryption_algorithm.clone(),
-                        },
-                        &source_key,
-                        &AadContext {
-                            vault_id: item.vault_id.clone(),
-                            entity_id: item.id.clone(),
-                            entity_type: "item".into(),
-                            version: item.encryption_version as u64,
-                            user_id: item.encrypted_by_user_id.clone(),
-                        },
-                    )
-                    .map_err(|_| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::InvariantViolation,
-                            "the selected Item ciphertext could not be opened",
-                        )
-                    })?,
-                );
+                let plaintext =
+                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
                 super::item_content::decode_item_plaintext(&plaintext, &item.category)?;
                 let target_key = sealing_key(state, target_vault, master_unlock_key)?;
                 let sealed = encrypt_with_aad(
@@ -622,6 +598,7 @@ impl Runtime {
         Ok(OperationRecord {
             operation_id: bittery_crypto_core::generate_uuid(),
             accepted_as: None,
+            stands_for: Vec::new(),
             accepted_at: accepted_at.to_owned(),
             kind,
             target: ResourceRef::Item {
@@ -638,8 +615,28 @@ impl Runtime {
             sealed_under,
             superseded: false,
             rejected: None,
-            scheduling: OperationSchedulingState::default(),
+            position: 0,
         })
+    }
+}
+
+/// The content of an Item under the key of its Vault, or under the one that a waiting change used.
+fn open_current(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+    vault: &AuthorityVaultRecord,
+    item: &AuthorityItemRecord,
+    content_key: Option<&SealedUnder>,
+) -> Result<Zeroizing<String>, RuntimeError> {
+    let sealed = super::item_content::SealedItem::from_authority(item);
+    let vault_key = Zeroizing::new(unwrap_vault_key(vault, &state.user_id, material)?);
+    let content = super::item_content::open_sealed_item(&vault_key, &sealed);
+    match (content, content_key) {
+        (Err(_), Some(content_key)) => {
+            let key = super::vault_key::open_sealing_key(content_key, material)?;
+            super::item_content::open_sealed_item(&key, &sealed)
+        }
+        (content, _) => content,
     }
 }
 
@@ -659,7 +656,7 @@ pub(super) fn writable_vault<'a>(
 }
 
 /// Mints the final Item ID, seals the draft and builds the exact bytes that will be sent.
-fn prepare_create(
+pub(super) fn prepare_create(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault_id: &str,
@@ -696,6 +693,7 @@ fn prepare_create(
     Ok(OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         accepted_as: None,
+        stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::CreateItem,
         request: ImmutableHttpRequest {
@@ -726,7 +724,7 @@ fn prepare_create(
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
         rejected: None,
-        scheduling: OperationSchedulingState::default(),
+        position: 0,
     })
 }
 

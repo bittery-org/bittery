@@ -1,0 +1,112 @@
+//! What a request brought back instead of an answer.
+use super::team_page::server_problem;
+use super::*;
+
+/// Only what Bittery's Server wrote itself counts as its word. A captive portal and a proxy answer
+/// too, with any status they like.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// No connection, no time left, or an answer of somebody else.
+    NoAnswer,
+    /// More than this Device reads.
+    TooLarge,
+    Refused {
+        status: u16,
+        code: ErrorCode,
+    },
+    Cancelled,
+    /// Something on this Device, such as its storage.
+    Local(RuntimeError),
+}
+
+impl From<RuntimeError> for Failure {
+    fn from(error: RuntimeError) -> Self {
+        match error.code {
+            RuntimeErrorCode::Cancelled => Self::Cancelled,
+            _ => Self::Local(error),
+        }
+    }
+}
+
+/// For a person who waits for this one answer.
+impl From<Failure> for RuntimeError {
+    fn from(failure: Failure) -> Self {
+        let (code, message) = match failure {
+            Failure::Local(error) => return error,
+            Failure::Cancelled => (RuntimeErrorCode::Cancelled, "the request was cancelled"),
+            Failure::NoAnswer => (
+                RuntimeErrorCode::RetryableTransport,
+                "the Server did not answer",
+            ),
+            Failure::TooLarge => (
+                RuntimeErrorCode::RetryableTransport,
+                "the answer is too large",
+            ),
+            Failure::Refused { status, .. } => {
+                let code = match status {
+                    401 => RuntimeErrorCode::AuthenticationRequired,
+                    403 => RuntimeErrorCode::AccessDenied,
+                    404 => RuntimeErrorCode::AuthorityMissing,
+                    _ => RuntimeErrorCode::RetryableTransport,
+                };
+                (code, "the Server refused the request")
+            }
+        };
+        Self::new(code, message)
+    }
+}
+
+impl AuthHttpClient<'_> {
+    pub(super) async fn ask<T: DeserializeOwned>(
+        &self,
+        request: HttpDispatch,
+        cancellation: RequestCancellation,
+    ) -> Result<T, Failure> {
+        match self.transport.execute(request, cancellation).await? {
+            HttpResponse::Completed {
+                status: 200,
+                headers,
+                body,
+            } => {
+                require_json_content_type(&headers).map_err(|_| Failure::NoAnswer)?;
+                serde_json::from_slice(&body).map_err(|_| Failure::NoAnswer)
+            }
+            HttpResponse::Completed {
+                status,
+                headers,
+                body,
+            } => Err(refused(status, &headers, &body)),
+            HttpResponse::NetworkFailure => Err(Failure::NoAnswer),
+            HttpResponse::ResponseTooLarge => Err(Failure::TooLarge),
+            HttpResponse::Cancelled => Err(Failure::Cancelled),
+        }
+    }
+
+    pub(super) async fn read<T: DeserializeOwned>(
+        &self,
+        url: Url,
+        token: &str,
+        max_response_bytes: u32,
+        cancellation: RequestCancellation,
+    ) -> Result<T, Failure> {
+        let headers = self.headers(Some(token))?;
+        let request = HttpDispatch::new(
+            HttpMethod::Get,
+            url.into(),
+            headers,
+            Vec::new(),
+            max_response_bytes,
+        );
+        self.ask(request, cancellation).await
+    }
+}
+
+fn refused(status: u16, headers: &[HttpHeader], body: &[u8]) -> Failure {
+    match server_problem(headers, body) {
+        Some(problem) if problem.status == i32::from(status) => Failure::Refused {
+            status,
+            code: problem.code,
+        },
+        _ => Failure::NoAnswer,
+    }
+}

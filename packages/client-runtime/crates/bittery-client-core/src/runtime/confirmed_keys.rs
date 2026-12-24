@@ -133,7 +133,7 @@ impl Runtime {
             Ok(())
         })
         .await?;
-        self.wake_dispatch();
+        self.wake_workers();
         Ok(RuntimeResponse::VaultKeyConfirmed {
             account_id,
             vault_id,

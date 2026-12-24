@@ -86,7 +86,8 @@ function VaultDetailPage() {
 	const [isMakePrivateDialogOpen, setIsMakePrivateDialogOpen] = useState(false);
 
 	const {
-		items: allItems,
+		listedItems: allItems,
+		unreadable,
 		accountId,
 		vaults,
 		state: itemsState,
@@ -122,7 +123,8 @@ function VaultDetailPage() {
 			if (!accountId) throw new Error("No unlocked Account");
 			return runtime.listVaultMembers({ accountId, vaultId }, { signal });
 		},
-		enabled: accountId !== null,
+		// The Server cannot name the members of a Vault that it does not have yet.
+		enabled: accountId !== null && vault !== null,
 	});
 
 	// Somebody may have left since the last answer, so the dialog always asks again.
@@ -392,6 +394,7 @@ function VaultDetailPage() {
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">
 					<ItemList
 						items={decryptedItems}
+						unreadable={unreadable.filter((item) => item.vaultId === vaultId)}
 						isLoading={false}
 						onItemSelect={handleItemSelect}
 						selectedItemId={selectedItemId ?? undefined}

@@ -1,7 +1,6 @@
 //! Accepted work and a Vault key that is replaced before it arrives, from the request a person makes
 //! to what the Server stores and what the person sees.
 use super::attachment_tests::TestUploadSourcePort;
-use super::dispatch::DispatchPass;
 use super::operation_fixtures::*;
 use super::*;
 use crate::{
@@ -269,6 +268,10 @@ impl ServerState {
 impl SerializedHttpExecutor for KeyServer {
     async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
         let request: Value = serde_json::from_str(&request).unwrap();
+        if request["url"].is_null() {
+            // It has no event stream.
+            return Ok(json!({ "type": "networkFailure" }).to_string());
+        }
         let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
         let path = url.path().to_owned();
         let header = |name: &str| {
@@ -531,8 +534,17 @@ impl Setup {
     fn snapshot(&self) -> crate::replica::AccountState {
         let snapshot = self.runtime.replica.snapshot(&self.seed.account_id);
         let snapshot = snapshot.unwrap();
-        assert_eq!(snapshot.failure, None);
         snapshot.as_ref().clone()
+    }
+
+    /// An online request, which has the worker fetch a new key.
+    async fn online(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
+        self.seed.timer.hold.store(true, Ordering::SeqCst);
+        tokio::select! {
+            biased;
+            () = Arc::clone(&self.runtime).run_background_work() => panic!("the worker ended"),
+            answer = self.request(request) => answer,
+        }
     }
 
     async fn request(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
@@ -595,26 +607,28 @@ impl Setup {
         self.state().rotate(self.holds, vault_id, old, new);
     }
 
-    /// Runs the dispatcher and every refresh it needs until nothing is left to do.
+    /// Lets the worker go on until it has nothing to do for longer than any delay. Work may still wait
+    /// for the person.
     async fn deliver(&self) {
         for _ in 0..40 {
-            match self.runtime.dispatch_eligible_operations().await {
-                DispatchPass::Progressed => {}
-                DispatchPass::WaitFor { milliseconds } => self.seed.clock.advance(milliseconds),
-                DispatchPass::Parked => {
-                    if !self.snapshot().needs_refresh {
-                        return;
-                    }
-                    self.refresh().await;
+            let pause_ms = self.work().await;
+            match pause_ms {
+                Some(milliseconds) if milliseconds <= 300_000 => {
+                    self.seed.clock.advance(milliseconds);
                 }
+                _ => return,
             }
         }
         panic!("the work never settles: {:?}", self.snapshot().operations);
     }
 
+    async fn work(&self) -> Option<u64> {
+        self.runtime.work_once(&self.seed.account_id).await
+    }
+
     async fn refresh(&self) {
         self.runtime
-            .bootstrap_account(&self.seed.account_id, RequestCancellation::new())
+            .fetch_here(&self.seed.account_id)
             .await
             .unwrap();
     }
@@ -632,6 +646,20 @@ impl Setup {
                 .clone(),
             other => panic!("expected Items, got {other:?}"),
         }
+    }
+
+    /// The change that could not be saved has an entry of its own.
+    fn assert_unsaved(&self, title: &str, count: usize) {
+        let request = ObservationRequest::Items {
+            account_id: self.seed.account_id.clone(),
+        };
+        let RuntimeProjection::Items(items) = self.runtime.projection(&request).unwrap().projection
+        else {
+            panic!("expected Items");
+        };
+        let unsaved = items.items.iter().filter(|item| item.unsaved.is_some());
+        let titles = unsaved.map(|item| serde_json::to_string(&item.data).unwrap());
+        assert_eq!(titles.filter(|data| data.contains(title)).count(), count);
     }
 
     fn assert_shown(&self, item_id: &str, title: &str, status: ItemProjectionStatus) {
@@ -723,10 +751,7 @@ async fn work_that_arrived_before_the_new_key_is_not_repeated() {
         let setup = setup(Holds::AsMember).await;
         let (given, items) = setup.accept(work).await;
         setup.state().lose_replies = 1;
-        assert!(matches!(
-            setup.runtime.dispatch_eligible_operations().await,
-            DispatchPass::Progressed
-        ));
+        setup.work().await;
         assert_eq!(setup.snapshot().operations.len(), 1);
         setup.rotate(work.vault(), &TEST_VAULT_KEY, &NEW_KEY);
 
@@ -760,10 +785,7 @@ async fn work_survives_several_new_keys_and_a_lost_reply() {
             .unwrap()
             .superseded
     {
-        assert!(!matches!(
-            setup.runtime.dispatch_eligible_operations().await,
-            DispatchPass::WaitFor { milliseconds: 0 }
-        ));
+        setup.work().await;
         setup.seed.clock.advance(1_000);
         if setup.snapshot().needs_refresh {
             setup.refresh().await;
@@ -791,7 +813,7 @@ async fn a_locked_account_seals_again_after_the_next_unlock() {
         .unwrap();
 
     for _ in 0..4 {
-        setup.runtime.dispatch_eligible_operations().await;
+        setup.work().await;
     }
 
     let waiting = crate::test_fixtures::rows(&setup.snapshot().operations).remove(0);
@@ -812,35 +834,6 @@ async fn a_locked_account_seals_again_after_the_next_unlock() {
 
     assert_eq!(setup.resolution(&given), OperationResolution::Applied);
     assert!(setup.stored(&items[0], &NEW_KEY).contains("Offline"));
-}
-
-#[tokio::test]
-async fn the_end_of_a_refresh_wakes_the_work_that_waits_for_it() {
-    let setup = setup(Holds::AsOwner).await;
-    setup.accept(Work::Update).await;
-    setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
-    let dispatcher = tokio::spawn(Arc::clone(&setup.runtime).run_operation_dispatch());
-    until("the update is refused", || {
-        setup
-            .snapshot()
-            .operations
-            .values()
-            .next()
-            .unwrap()
-            .superseded
-    })
-    .await;
-    settle().await;
-    assert_eq!(setup.state().writes.len(), 1);
-
-    setup.refresh().await;
-    until("the update is applied", || {
-        setup.snapshot().operations.is_empty()
-    })
-    .await;
-
-    setup.runtime.close().await;
-    dispatcher.await.unwrap();
 }
 
 /// A Member gets the wrapped key from the Server as it is, so the Server could name any key. Work is
@@ -920,7 +913,7 @@ async fn a_change_that_could_not_be_saved_blocks_no_other_and_stays() {
     setup.accept(Work::Update).await;
     setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
     // It is refused. Then this person loses access before it is sealed again, and gets it back.
-    setup.runtime.dispatch_eligible_operations().await;
+    setup.work().await;
     let vault = setup.state().vaults.remove(0);
     setup.deliver().await;
     setup.state().vaults.push(vault);
@@ -942,7 +935,7 @@ async fn a_change_that_could_not_be_saved_blocks_no_other_and_stays() {
     setup.deliver().await;
 
     assert_eq!(setup.state().applied.len(), 1);
-    setup.assert_shown("item-existing", "Offline", ItemProjectionStatus::Failed);
+    setup.assert_unsaved("Offline", 1);
 }
 
 /// Another person changed the Item as well. That is a conflict under the new key like under the old.
@@ -962,67 +955,6 @@ async fn an_edit_of_somebody_else_is_still_a_conflict() {
     assert_eq!(setup.resolution(&given), OperationResolution::Rejected);
     assert!(setup.state().applied.is_empty());
     assert!(setup.stored("item-existing", &NEW_KEY).contains("Bank"));
-}
-
-/// The Server says that the key was replaced and still names the old one as the current.
-#[tokio::test]
-async fn a_server_that_contradicts_itself_is_asked_less_and_less_often() {
-    let setup = setup(Holds::AsMember).await;
-    let (given, items) = setup.accept(Work::Create).await;
-    let refused = json!({ "operationId": given, "kind": "create_item",
-        "result": { "status": "rejected", "code": "vault_key_superseded" } });
-    setup.state().outcomes.insert(given.clone(), refused);
-
-    let mut waits = Vec::new();
-    while waits.len() < 4 {
-        match setup.runtime.dispatch_eligible_operations().await {
-            DispatchPass::WaitFor { milliseconds } => {
-                waits.push(milliseconds);
-                setup.seed.clock.advance(milliseconds);
-            }
-            _ if setup.snapshot().needs_refresh => {
-                setup.refresh().await;
-            }
-            _ => {}
-        }
-    }
-
-    assert_eq!(waits, [1_000, 2_000, 4_000, 8_000]);
-    assert_eq!(setup.state().writes.len(), 1);
-    setup.assert_shown(&items[0], "Offline", ItemProjectionStatus::Pending);
-}
-
-/// The feed names the refused Operation while it waits for the refresh that the same page asks for.
-#[tokio::test]
-async fn refused_work_does_not_hold_up_the_feed() {
-    let setup = setup(Holds::AsMember).await;
-    let (given, _) = setup.accept(Work::Create).await;
-    setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
-    let event = |id: &str, kind: &str, entity: &str, entity_id: &str| {
-        json!({ "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
-            "vaultId": null, "clientId": null, "metadata": null, "timestamp": "1700000000000",
-            "version": 1 })
-    };
-    setup.runtime.dispatch_eligible_operations().await;
-    assert!(
-        setup
-            .snapshot()
-            .operations
-            .values()
-            .next()
-            .unwrap()
-            .superseded
-    );
-    setup.refresh().await;
-    setup.state().events = vec![event("1", "operation_resolved", "operation", &given)];
-
-    setup.refresh().await;
-
-    let cursor = setup.snapshot().cursor;
-    assert_eq!(
-        cursor,
-        crate::replica::SyncCursor::CapturedValue { id: "1".into() }
-    );
 }
 
 /// An Item that does not open means that its Vault has a new key, not that the Account is broken.
@@ -1171,7 +1103,7 @@ impl Setup {
                 }),
             ));
         let answer = self
-            .request(RuntimeRequest::UploadAttachment {
+            .online(RuntimeRequest::UploadAttachment {
                 account_id: self.seed.account_id.clone(),
                 item_id: "item-existing".into(),
                 name: "report.txt".into(),
@@ -1185,7 +1117,7 @@ impl Setup {
     }
 
     async fn rename(&self) -> Result<RuntimeResponse, RuntimeError> {
-        self.request(RuntimeRequest::RenameAttachment {
+        self.online(RuntimeRequest::RenameAttachment {
             account_id: self.seed.account_id.clone(),
             attachment_id: "file".into(),
             name: "renamed.txt".into(),

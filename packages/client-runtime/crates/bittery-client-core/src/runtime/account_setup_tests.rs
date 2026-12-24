@@ -186,6 +186,14 @@ impl SetupServer {
                 }),
             ));
         }
+        if path.starts_with("sync/changes") {
+            return Some((
+                200,
+                json!({
+                    "events": [], "cursor": null, "hasMore": false, "requiresFullRefresh": false
+                }),
+            ));
+        }
         if path == "users/me" {
             let user = &state.users[&email];
             return Some((
@@ -1015,6 +1023,8 @@ async fn a_waiting_vault_opens_with_the_new_password() {
         device.runtime.edit_account(&account_id, |state| {
             state.accept(edit.clone()).unwrap();
         });
+        let waiting = device.runtime.require_snapshot(&account_id).unwrap();
+        let edit = waiting.operation("offline-edit").unwrap().clone();
         device
             .request(RuntimeRequest::SignOut {
                 account_id: account_id.clone(),

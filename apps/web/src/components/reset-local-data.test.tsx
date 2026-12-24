@@ -134,7 +134,6 @@ test("a lost change stays on screen until the person confirms it", async () => {
 		accountId: "a",
 		access: "locked",
 		displayIdentity: identity("a@x.io"),
-		failure: null,
 		replicaRevision: "1",
 		unlockCapabilities: { password: true, desktop: false, signIn: true },
 		...(lostChanges === undefined ? {} : { lostChanges }),

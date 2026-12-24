@@ -28,7 +28,5 @@ fn web_close_cancels_binding_requests_before_waiting_for_core_close() {
 /// Operation accepted offline is durable and never sent.
 #[test]
 fn the_web_runtime_drives_the_operation_dispatch_loop() {
-    assert!(
-        WEB_BINDING_SOURCE.contains("spawn_local(Arc::clone(&inner).run_operation_dispatch());")
-    );
+    assert!(WEB_BINDING_SOURCE.contains("spawn_local(Arc::clone(&inner).run_background_work());"));
 }

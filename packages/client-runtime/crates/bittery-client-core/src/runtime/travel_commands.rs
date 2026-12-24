@@ -1,9 +1,17 @@
 //! Foreground Travel settings reuse the Account execution and verified-policy owners.
 use super::changes::AccountScope;
+use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::*;
 use crate::{
+    auth_http::Failure, authentication_installation::prepare_verified_travel_policy,
     platform_storage::VerifiedTravelModePolicy, TravelModeCommandResult, TravelModeEnforcement,
     TravelModePolicy,
+};
+
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    cancelled,
+    authentication_required: session_required,
+    unreachable: RuntimeErrorCode::RetryableTransport,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,14 +30,6 @@ pub(super) fn policy_projection(policy: &VerifiedTravelModePolicy) -> TravelMode
     }
 }
 
-/// What one Travel command needs from this Device.
-struct TravelCommand<'a> {
-    state: Arc<AccountState>,
-    session: crate::platform_storage::CurrentSessionDocument,
-    http: AuthHttpClient<'a>,
-    metadata: crate::platform_storage::AccountMetadataDocument,
-}
-
 pub(super) fn travel_enforcement(state: &AccountState) -> TravelModeEnforcement {
     match &state.travel_policy {
         None => TravelModeEnforcement::Unverified,
@@ -39,58 +39,14 @@ pub(super) fn travel_enforcement(state: &AccountState) -> TravelModeEnforcement 
 }
 
 impl Runtime {
-    /// The caller holds Account execution.
-    async fn begin_travel_command(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<TravelCommand<'_>, RuntimeError> {
-        let (state, _) = self.require_accepting_account(account_id)?;
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account_id, &state.incarnation)
-            .await?
-            .ok_or_else(session_required)?;
-        let session = self
-            .effective_session(account_id, &state.incarnation)
-            .await?
-            .ok_or_else(session_required)?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            self.auth_client_config
-                .clone()
-                .ok_or_else(session_required)?,
-        )?;
-        Ok(TravelCommand {
-            state,
-            session,
-            http,
-            metadata,
-        })
-    }
-
     pub(super) async fn refresh_travel_mode(
         &self,
         account_id: AccountId,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
-        let execution = self.account_execution_lock(&account_id)?;
-        let execution = execution.lock().await;
-        let mut command = self.begin_travel_command(&account_id).await?;
-        let mut renewal = outcome::OutcomeResolutionAuthBudget::default();
-        let policy = self
-            .read_travel_policy(
-                &account_id,
-                &command.http,
-                &mut command.session,
-                cancellation,
-                &mut renewal,
-            )
-            .await;
-        self.finish_travel_command(command, execution, policy, |_| true)
-            .await
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let policy = current_policy(&flow).await;
+        self.finish_travel_command(flow, policy, |_| true).await
     }
 
     pub(super) async fn change_travel_mode_selection(
@@ -106,11 +62,9 @@ impl Runtime {
         if action == TravelSelectionAction::Enable && hidden_vault_ids.is_empty() {
             return Err(denied("Enabling Travel mode requires a selected Vault"));
         }
-        let execution = self.account_execution_lock(&account_id)?;
-        let execution = execution.lock().await;
-        let mut command = self.begin_travel_command(&account_id).await?;
-        let is_enabled = command
-            .state
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let is_enabled = flow
+            .expected
             .travel_policy
             .as_ref()
             .is_some_and(|policy| policy.enabled);
@@ -120,33 +74,29 @@ impl Runtime {
             ));
         }
         for vault_id in &hidden_vault_ids {
-            if command.state.vault(vault_id).is_none() {
+            if flow.expected.vault(vault_id).is_none() {
                 return Err(denied("Only a visible Vault can be hidden"));
             }
-            command.state.require_vault_accepting_work(vault_id)?;
+            flow.expected.require_vault_accepting_work(vault_id)?;
         }
         let selection = crate::server_contract::HiddenVaultsRequest {
             hidden_vault_ids: hidden_vault_ids.clone(),
         };
-        let token = command.session.token.clone();
+        let token = flow.token().await?;
         let answer = match action {
             TravelSelectionAction::Save => {
-                command
-                    .http
+                flow.http
                     .set_travel_mode_hidden_vaults(&token, &selection, cancellation.clone())
                     .await
             }
             TravelSelectionAction::Enable => {
-                command
-                    .http
+                flow.http
                     .enable_travel_mode(&token, &selection, cancellation.clone())
                     .await
             }
         };
-        let policy = self
-            .settle_travel_answer(&mut command, answer, cancellation)
-            .await;
-        self.finish_travel_command(command, execution, policy, |policy| {
+        let policy = settled_policy(&flow, answer).await;
+        self.finish_travel_command(flow, policy, |policy| {
             policy.enabled == (action == TravelSelectionAction::Enable)
                 && policy.hidden_vault_ids.len() == hidden_vault_ids.len()
                 && hidden_vault_ids
@@ -163,12 +113,10 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let execution = self.account_execution_lock(&account_id)?;
-        let execution = execution.lock().await;
-        let mut command = self.begin_travel_command(&account_id).await?;
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         let quick = self
             .platform_storage
-            .load_quick_unlock(&account_id, &command.state.incarnation)
+            .load_quick_unlock(&account_id, &flow.expected.incarnation)
             .await?
             .ok_or_else(|| {
                 RuntimeError::new(
@@ -177,12 +125,12 @@ impl Runtime {
                 )
             })?;
         let proof = crate::authentication::prepare_password_proof(
-            &command.http,
+            &flow.http,
             crate::authentication::AuthenticationInput {
-                email: &command.metadata.email,
+                email: &flow.metadata.email,
                 master_password: &master_password,
                 secret_key: &quick.secret_key,
-                pinned_kdf_profile: Some(&command.metadata.pinned_kdf_profile),
+                pinned_kdf_profile: Some(&flow.metadata.pinned_kdf_profile),
             },
             cancellation.clone(),
         )
@@ -190,8 +138,8 @@ impl Runtime {
         drop(quick);
         drop(master_password);
         // Nothing of the proof stays here once the request has it.
-        let token = command.session.token.clone();
-        let request = command.http.disable_travel_mode(
+        let token = flow.token().await?;
+        let request = flow.http.disable_travel_mode(
             &token,
             crate::server_contract::DisableTravelModeRequest {
                 attempt_id: proof.attempt_id.clone(),
@@ -202,58 +150,24 @@ impl Runtime {
         );
         drop(proof);
         let answer = request.await;
-        let policy = self
-            .settle_travel_answer(&mut command, answer, cancellation)
-            .await;
-        self.finish_travel_command(command, execution, policy, |policy| !policy.enabled)
+        let policy = settled_policy(&flow, answer).await;
+        self.finish_travel_command(flow, policy, |policy| !policy.enabled)
             .await
-    }
-
-    /// A setting is sent once. When its answer is missing or makes no sense, only the current policy
-    /// says what became of it.
-    async fn settle_travel_answer(
-        &self,
-        command: &mut TravelCommand<'_>,
-        answer: Result<crate::server_contract::TravelModeResponse, RuntimeError>,
-        cancellation: RequestCancellation,
-    ) -> Result<VerifiedTravelModePolicy, RuntimeError> {
-        let now_ms = self.clock.now_ms()?;
-        let policy = match answer {
-            Ok(answer) => {
-                crate::authentication_installation::prepare_verified_travel_policy(&answer, now_ms)
-                    .ok()
-            }
-            Err(error) if error.code == RuntimeErrorCode::RetryableTransport => None,
-            Err(error) => return Err(error),
-        };
-        match policy {
-            Some(policy) => Ok(policy),
-            None => {
-                self.read_travel_policy(
-                    &command.state.account_id,
-                    &command.http,
-                    &mut command.session,
-                    cancellation,
-                    &mut outcome::OutcomeResolutionAuthBudget::default(),
-                )
-                .await
-            }
-        }
     }
 
     /// Answers only when no host holds anything of a hidden Vault any more.
     async fn finish_travel_command(
         &self,
-        command: TravelCommand<'_>,
-        execution: tokio::sync::MutexGuard<'_, ()>,
+        flow: ForegroundServerFlow<'_>,
         policy: Result<VerifiedTravelModePolicy, RuntimeError>,
         is_what_was_asked: impl FnOnce(&VerifiedTravelModePolicy) -> bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = command.state.account_id.clone();
+        let account_id = flow.expected.account_id.clone();
+        flow.require_current()?;
         let result = match policy {
             Ok(policy) => {
                 let state = self
-                    .apply_travel_policy(&AccountScope::from(&command.state), &policy)
+                    .apply_travel_policy(&AccountScope::from(&flow.expected), &policy)
                     .await?;
                 if is_what_was_asked(&policy) {
                     TravelModeCommandResult::Confirmed {
@@ -270,8 +184,8 @@ impl Runtime {
                 // The setting may have arrived. The next refresh reads the policy again.
                 self.require_authority_refresh(&account_id).await?;
                 TravelModeCommandResult::Uncertain {
-                    last_verified_policy: command
-                        .state
+                    last_verified_policy: flow
+                        .expected
                         .travel_policy
                         .as_ref()
                         .map(policy_projection),
@@ -279,12 +193,57 @@ impl Runtime {
             }
             Err(error) => return Err(error),
         };
-        drop(execution);
+        drop(flow);
         self.foreground_attachments
             .ended_work_is_gone(&account_id)
             .await;
         Ok(RuntimeResponse::TravelMode { account_id, result })
     }
+}
+
+/// A setting is sent once. When its answer is missing or makes no sense, only the current policy says
+/// what became of it.
+async fn settled_policy(
+    flow: &ForegroundServerFlow<'_>,
+    answer: Result<crate::server_contract::TravelModeResponse, RuntimeError>,
+) -> Result<VerifiedTravelModePolicy, RuntimeError> {
+    match answer {
+        Ok(answer) => match prepare_verified_travel_policy(&answer, flow.runtime.now()) {
+            Ok(policy) => Ok(policy),
+            Err(_) => current_policy(flow).await,
+        },
+        Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
+            current_policy(flow).await
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn current_policy(
+    flow: &ForegroundServerFlow<'_>,
+) -> Result<VerifiedTravelModePolicy, RuntimeError> {
+    let mut token = flow.token().await?;
+    loop {
+        let answer = flow
+            .http
+            .get_travel_mode(&token, flow.cancellation.clone())
+            .await;
+        flow.require_current()?;
+        match answer {
+            Ok(answer) => return prepare_verified_travel_policy(&answer, flow.runtime.now()),
+            Err(Failure::Refused { status: 401, .. }) => {
+                token = flow.newer_token(&token, None).await?;
+            }
+            Err(failure) => return Err(failure.into()),
+        }
+    }
+}
+
+fn cancelled() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::Cancelled,
+        "Travel settings were cancelled",
+    )
 }
 
 fn session_required() -> RuntimeError {

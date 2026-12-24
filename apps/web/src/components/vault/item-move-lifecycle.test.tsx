@@ -48,6 +48,7 @@ const button = ({
 );
 mock.module("@bittery/ui", () => ({
 	Button: button,
+	ConfirmDialog: () => null,
 	cn: () => "",
 	toast: { success, error: errors },
 	DropdownMenu: passthrough,
@@ -117,7 +118,6 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 						{
 							accountId,
 							access,
-							failure: null,
 							replicaRevision: "1",
 							unlockCapabilities: {
 								password: false,

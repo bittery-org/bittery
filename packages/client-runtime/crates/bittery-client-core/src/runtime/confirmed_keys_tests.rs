@@ -529,9 +529,7 @@ async fn a_key_that_is_replaced_while_the_account_is_locked_is_compared_after_th
     device.lock().await;
     device.server.change(|state| state.offline = false);
     let account_id = account();
-    let refresh = device
-        .runtime
-        .bootstrap_account(&account_id, RequestCancellation::new());
+    let refresh = device.runtime.fetch_here(&account_id);
     let _ = refresh.await;
 
     device.unlock().await;

@@ -20,7 +20,15 @@ pub(crate) struct OperationRecord {
     /// The identity the host was given, when this work has been sealed again since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_as: Option<String>,
+    /// Refused together with this one, because they belong to the same Item. The last content of the
+    /// person is here, so this row answers for all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stands_for: Vec<String>,
     pub accepted_at: String,
+    /// The order in which the person made the changes of this Account. It stays when work is sealed
+    /// again.
+    #[serde(with = "decimal_u64")]
+    pub position: u64,
     pub kind: OperationKind,
     pub target: ResourceRef,
     pub request: ImmutableHttpRequest,
@@ -37,7 +45,6 @@ pub(crate) struct OperationRecord {
     /// The final answer. The row stays until the person decides what happens to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected: Option<RejectionCode>,
-    pub scheduling: OperationSchedulingState,
 }
 
 /// The closed set of changes that are stored before they are sent.
@@ -109,18 +116,17 @@ pub(crate) struct SealedUnder {
     pub encrypted_vault_key: String,
 }
 
-/// There is no attempt limit. Only an answer of the Server ends accepted work.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Accepted work that the Server applied. Its row is gone, and a host may still wait for the answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct OperationSchedulingState {
-    #[serde(with = "decimal_u64")]
-    pub attempt_count: u64,
-    /// The next attempt starts no earlier. Zero means now.
-    #[serde(with = "decimal_u64")]
-    pub not_before_ms: u64,
+pub(crate) struct AppliedOperation {
+    pub given_id: String,
+    pub kind: OperationKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_count: Option<u16>,
 }
 
-/// Every reason the Server gives for refusing accepted work, in its own spelling.
+/// Why accepted work was refused, in the spelling of the Server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RejectionCode {
@@ -140,6 +146,8 @@ pub(crate) enum RejectionCode {
     VaultKeySuperseded,
     VaultIdConflict,
     TeamMembershipRequired,
+    /// The Server took none of it and gave no reason of its own.
+    Refused,
 }
 
 impl ResourceRef {
@@ -167,6 +175,19 @@ impl OperationRecord {
     /// The identity that hosts follow. It stays when the work is sealed again.
     pub(crate) fn given_id(&self) -> &str {
         self.accepted_as.as_ref().unwrap_or(&self.operation_id)
+    }
+
+    /// Everything that a host may still ask about by its identity.
+    pub(crate) fn answers_for(&self, given_id: &str) -> bool {
+        self.given_id() == given_id || self.stands_for.iter().any(|id| id == given_id)
+    }
+
+    /// Whether the person wrote something that exists nowhere else when this is refused.
+    pub(crate) fn has_content(&self) -> bool {
+        matches!(
+            self.kind,
+            OperationKind::CreateItem | OperationKind::UpdateItem | OperationKind::ImportItems
+        )
     }
 
     /// Every Vault this is about: both sides of a Move, otherwise one.

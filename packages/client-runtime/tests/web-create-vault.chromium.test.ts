@@ -621,9 +621,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				});
 				expect(loss.observation.putAttempts).toBe(2);
 				expect(
-					loss.observation.routes.filter((route) => route === "lookup"),
-				).toHaveLength(1);
-				expect(
 					loss.observation.routes.filter(
 						(route) => route === "bootstrap-vaults",
 					),
@@ -839,6 +836,10 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					expect(decisions[1].outcome).toMatchObject({
 						result: { status: "rejected", code: "vault_read_only" },
 					});
+					// What the refused batch held is still there for the person.
+					expect(result.unsaved).toMatchObject([
+						{ kind: "importItems", hasContent: true, items: [{}] },
+					]);
 					expect(result.operations.state).toBe("ready");
 					expect(
 						result.operations.value.operations

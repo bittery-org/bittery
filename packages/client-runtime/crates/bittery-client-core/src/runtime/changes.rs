@@ -51,7 +51,7 @@ pub(super) struct AcceptedWork<T> {
 }
 
 impl Runtime {
-    /// Stores a change and shows it. The caller holds Account execution.
+    /// Stores a change and shows it.
     pub(super) async fn change_account<T>(
         &self,
         scope: &AccountScope,
@@ -158,12 +158,6 @@ impl Runtime {
         self.ensure_open()?;
         let refused = |code, message| Err(RuntimeError::new(code, message));
         let state = self.require_snapshot(account_id)?;
-        if state.failure.is_some() {
-            return refused(
-                RuntimeErrorCode::AccountFailed,
-                "the selected Account module has failed",
-            );
-        }
         let is_locking = self.account_access_retirement_is_pending(account_id)
             || self
                 .lock_epoch_pending
@@ -182,14 +176,14 @@ impl Runtime {
     }
 
     /// Stores new work and tells the caller only afterwards. `prepare` seals it, and does so again
-    /// when another tab changed the Account in between.
+    /// when another tab changed the Account in between. It may also remove what the work replaces.
     pub(super) async fn accept_work<T>(
         &self,
         account_id: &AccountId,
         cancellation: &RequestCancellation,
         accepted: impl FnOnce(),
         mut prepare: impl FnMut(
-            &AccountState,
+            &mut AccountState,
             &VaultKeyMaterial,
             &str,
         ) -> Result<(OperationRecord, T), RuntimeError>,
@@ -219,7 +213,7 @@ impl Runtime {
         drop(execution_guard);
         self.publish_all_unless_closed();
         let work = work?;
-        self.wake_dispatch();
+        self.wake_workers();
         require_not_cancelled(cancellation, "caller cancelled after durable acceptance")?;
         Ok(work)
     }
