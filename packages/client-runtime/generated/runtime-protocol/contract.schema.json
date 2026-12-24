@@ -1463,6 +1463,7 @@
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
         "VAULT_KEY_SUPERSEDED",
+        "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED"
       ]
     },
@@ -3169,6 +3170,11 @@
           "const": "VAULT_KEY_SUPERSEDED"
         },
         {
+          "description": "Somebody is in the Vault who was not in the list when the person started. Its key stays.",
+          "type": "string",
+          "const": "VAULT_MEMBERS_CHANGED"
+        },
+        {
           "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
           "type": "string",
           "const": "VAULT_KEY_UNCONFIRMED"
@@ -3344,24 +3350,6 @@
             "accountId",
             "userIds",
             "vaults"
-          ]
-        },
-        {
-          "description": "Everybody who joined and still waits for Vaults that this User manages.",
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "listWaitingPeople"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
           ]
         },
         {
@@ -5666,26 +5654,6 @@
         {
           "type": "object",
           "properties": {
-            "people": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/WaitingPerson"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "waitingPeople"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "people"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "type": {
               "type": "string",
               "const": "waitingVaultDismissed"
@@ -5767,6 +5735,10 @@
           "description": "The Member has lost access. The named Vaults, which this Account manages, still need a new\nkey. The other affected Vaults wait for their own owners and admins.",
           "type": "object",
           "properties": {
+            "membersChanged": {
+              "description": "One of these Vaults kept its key because somebody is in it who was not in the list when the\nperson started. They look at the list first and then replace the key.",
+              "type": "boolean"
+            },
             "type": {
               "type": "string",
               "const": "memberRemoved"
@@ -5787,7 +5759,8 @@
           "required": [
             "type",
             "vaultIdsDue",
-            "vaultsDueForOthers"
+            "vaultsDueForOthers",
+            "membersChanged"
           ]
         },
         {
@@ -8658,34 +8631,6 @@
             "value"
           ]
         }
-      ]
-    },
-    "WaitingPerson": {
-      "description": "Somebody who is in the Team and waits for Vaults of their Invitation.",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        },
-        "vaults": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/NamedVaultAccess"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "userId",
-        "name",
-        "email",
-        "vaults"
       ]
     },
     "WordLanguage": {
