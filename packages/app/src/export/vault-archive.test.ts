@@ -186,7 +186,12 @@ async function fixture(withAttachment = false) {
 		progress,
 		stages: () => progress.map(({ stage }) => stage),
 		export: (signal = new AbortController().signal) =>
-			createVaultArchive(runtime, (next) => progress.push(next), signal),
+			createVaultArchive(
+				runtime,
+				"master password",
+				(next) => progress.push(next),
+				signal,
+			),
 		/** Core gives the Items with everything that the lists do not show. */
 		answerExport: () =>
 			transport.answer({
@@ -283,6 +288,7 @@ test("contains the bytes of each file once, and says which Item they belong to",
 		expect(f.transport.pendingRequests()[0]?.request).toEqual({
 			type: "exportVaults",
 			accountId,
+			masterPassword: "master password",
 			vaultIds: ["vault"],
 		});
 		f.answerExport();
@@ -390,6 +396,7 @@ for (const moment of ["before", "building-archive"] as const) {
 			f.answerExport();
 			const exporting = createVaultArchive(
 				f.runtime,
+				"master password",
 				(next) => {
 					f.progress.push(next);
 					if (next.stage === moment) controller.abort();

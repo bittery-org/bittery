@@ -167,6 +167,7 @@ async fn nobody_but_core_sees_the_private_key() {
     let created = create_passkey(&device, wanted(at_the_shop())).await;
     let export = RuntimeRequest::ExportVaults {
         account_id: account(),
+        master_password: PASSWORD.into(),
         vault_ids: vec![HOME.into()],
     };
     let RuntimeResponse::VaultsExported { export } = device.request(export).await.unwrap() else {

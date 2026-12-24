@@ -28,9 +28,13 @@ export const NO_EXPORT: ExportProgress = {
 	processedAttachments: 0,
 };
 
-/** Everything in these Vaults of the open Account, or in all of them, as one file that nobody encrypted. */
+/**
+ * Everything in these Vaults of the open Account, or in all of them, as one file that nobody encrypted.
+ * Core hands nothing out without the master password.
+ */
 export async function createVaultArchive(
 	runtime: RuntimeClient,
+	masterPassword: string,
 	report: (progress: ExportProgress) => void,
 	signal: AbortSignal,
 	onlyVaultIds?: readonly string[],
@@ -49,7 +53,7 @@ export async function createVaultArchive(
 		: shown.value.vaults.map((vault) => vault.vaultId);
 
 	const { vaults, items } = await runtime.exportVaults(
-		{ accountId, vaultIds },
+		{ accountId, masterPassword, vaultIds },
 		{ signal },
 	);
 	const progress: ExportProgress = {

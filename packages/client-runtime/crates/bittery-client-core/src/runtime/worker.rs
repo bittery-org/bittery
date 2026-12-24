@@ -472,6 +472,7 @@ impl Runtime {
                 plan.fetch.get_or_insert_default();
             }
             let pause_ms = self.round(link, &mut plan).await;
+            hints.set_current(plan.fetch.is_none());
             let next_attempt = async {
                 match pause_ms {
                     Some(milliseconds) => self.device_timer.sleep_ms(milliseconds).await,
@@ -515,6 +516,7 @@ impl Runtime {
             }
             let id = &operation.operation_id;
             let Err(failure) = self.send(link, &operation).await else {
+                self.note_contact(account_id, true);
                 plan.tries.remove(id);
                 plan.note_answer();
                 continue;
@@ -544,6 +546,7 @@ impl Runtime {
         let account_id = &link.scope.account_id;
         match self.read_travel_policy(link).await {
             Ok(policy) => {
+                self.note_contact(account_id, true);
                 let state = self.replica.snapshot(account_id);
                 if state.is_some_and(|state| state.travel_policy.as_ref() != Some(&policy)) {
                     let stored = self.change_account(&link.scope, |state| {
@@ -564,7 +567,10 @@ impl Runtime {
                         plan.permission.at_ms = u64::MAX;
                     }
                     Some(_) => self.note_failure(link, &failure).await,
-                    None => plan.permission.later(self.elapsed()),
+                    None => {
+                        self.note_failure(link, &failure).await;
+                        plan.permission.later(self.elapsed());
+                    }
                 }
             }
         }
@@ -667,6 +673,7 @@ impl Runtime {
             }
             let result = self.fetch(link).await;
             if result.is_ok() {
+                self.note_contact(account_id, true);
                 plan.note_answer();
             }
             let is_endless = match &result {
@@ -693,6 +700,7 @@ impl Runtime {
                     }
                 }
                 Ok(Fetched::Everything) => {
+                    self.note_complete(&link.scope).await;
                     (plan.fetch, plan.pages, plan.refreshes) = (None, 0, 0);
                     plan.answer(&Ok(()));
                     return;
@@ -734,6 +742,11 @@ impl Runtime {
 
     /// The one reaction that concerns the whole Account. The caller decides when to try again.
     async fn note_failure(&self, link: &Link<'_>, failure: &Failure) {
+        match failure {
+            Failure::NoAnswer => self.note_contact(&link.scope.account_id, false),
+            Failure::Refused { .. } => self.note_contact(&link.scope.account_id, true),
+            _ => {}
+        }
         let Some(reason) = end_of_session(failure) else {
             return;
         };

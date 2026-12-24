@@ -7,3 +7,20 @@ Session requires password Quick Unlock or Full Sign-in. Bittery will not persist
 SRP-password equivalent for biometric login because the Auth key and master unlock key are separate,
 the former cannot be reconstructed from the latter, and adding a durable login secret would change
 the crypto and storage specification this evolutionary pivot keeps fixed.
+
+## Amended: the master password opens an Account without a connection
+
+Quick unlock still asks the Server first. Only if nobody answers does Core derive the keys from the
+master password, the stored Secret Key and the pinned KDF profile, and try them on the encrypted
+private key that is stored with the last Session. If that opens, the Account opens in the same way as
+with biometrics: with the last known Travel policy and without a new Session. An export asks for the
+master password and checks it in the same way, whether there is a connection or not.
+
+- **A refusal is final.** Whatever the Server says about the person, their password or too many
+  tries is never answered with the local way.
+- **Nothing new is stored.** Somebody with a copy of the Device could already try passwords on this
+  private key, and still needs the Secret Key that lies beside it.
+- **The old password** still opens the old state on a Device that stays offline after the master
+  password was changed elsewhere. That is the price of opening without a connection.
+- **Five wrong tries** bring a pause of 30 seconds. It slows down somebody at the keyboard and is no
+  protection against a copy of the Device.

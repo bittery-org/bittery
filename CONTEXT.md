@@ -178,11 +178,15 @@ Signing in with email, master password *and* Secret Key. This is what a sign-out
 _Avoid_: full login, fresh login, re-login
 
 **Quick unlock**:
-Getting back into a locked account with the master password alone, using the stored Secret Key and pinned KDF profile to run a fresh complete online sign-in ceremony. It needs no stored copy of the master unlock key, so it also works with a password that was changed on another device. It has no time-based expiry. It remains available until Sign out, Remove, or Wipe deletes its Device-bound material.
+Getting back into a locked account with the master password alone, using the stored Secret Key and pinned KDF profile to run a fresh complete online sign-in ceremony. It needs no stored copy of the master unlock key, so it also works with a password that was changed on another device. Only while the server does not answer does the password open what the device already has, without a new Server Session. It has no time-based expiry. It remains available until Sign out, Remove, or Wipe deletes its Device-bound material.
 _Avoid_: fast unlock, resume, remember me
 
+**Offline**:
+The server does not answer. The person sees what was complete at a time that the app names, and their changes wait on the device.
+_Avoid_: disconnected, sync error
+
 **Biometric unlock**:
-A separate local unlock in which the operating system's biometric prompt releases a wrapped copy of the master unlock key. Turning it on needs an unlocked account and stores that copy; turning it off, Sign out, Remove and Wipe delete it. It is the only unlock that does not create a fresh Server Session; without a usable Session, the account still needs Quick unlock or Full sign-in for Server work.
+A separate local unlock in which the operating system's biometric prompt releases a wrapped copy of the master unlock key. Turning it on needs an unlocked account and stores that copy; turning it off, Sign out, Remove and Wipe delete it. It never creates a fresh Server Session; without a usable Session, the account still needs Quick unlock or Full sign-in for Server work.
 _Avoid_: Face ID, Touch ID, fingerprint login
 
 **Master password re-entry**:

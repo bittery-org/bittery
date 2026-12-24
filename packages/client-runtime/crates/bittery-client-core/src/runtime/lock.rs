@@ -94,6 +94,7 @@ impl Runtime {
             // A sign-in that was storing its result at that moment has called it locked.
             account.closed_as = signed_out;
             account.waiting_reason = given_up;
+            account.contact = Default::default();
         }
         self.publish_change();
         Ok(())

@@ -625,11 +625,12 @@ async fn another_device_opens_with_the_new_master_password() {
         rejected.unwrap_err().code,
         RuntimeErrorCode::CredentialsRejected
     );
+    // Without a connection this Device only knows the old one.
     server.set_offline(true);
-    let silent = other.quick_unlock(&other_account, NEW_PASSWORD).await;
+    let unknown = other.quick_unlock(&other_account, NEW_PASSWORD).await;
     assert_eq!(
-        silent.unwrap_err().code,
-        RuntimeErrorCode::ConnectionRequired
+        unknown.unwrap_err().code,
+        RuntimeErrorCode::CredentialsRejected
     );
     server.set_offline(false);
     other

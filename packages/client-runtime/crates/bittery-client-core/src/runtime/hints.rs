@@ -11,11 +11,18 @@ const MAX_RECONNECT_MS: u64 = 60_000;
 pub(super) struct Hints {
     told: AtomicBool,
     connected: AtomicBool,
+    /// Everything that this stream told about is fetched.
+    current: AtomicBool,
     pub(super) heard: tokio::sync::Notify,
 }
 
 impl Hints {
+    pub(super) fn set_current(&self, is_current: bool) {
+        self.current.store(is_current, Ordering::SeqCst);
+    }
+
     fn tell(&self) {
+        self.set_current(false);
         self.told.store(true, Ordering::SeqCst);
         self.heard.notify_waiters();
     }
@@ -70,6 +77,7 @@ impl Runtime {
             return;
         };
         drop(token);
+        self.note_contact(&link.scope.account_id, true);
         hints.connected.store(true, Ordering::SeqCst);
         // Something may have happened since the last look and before the stream was open.
         hints.tell();
@@ -77,6 +85,10 @@ impl Runtime {
         while let Ok(Some(bytes)) = stream.next_chunk(cancellation.clone()).await {
             match frames.push(&bytes) {
                 Ok(true) => hints.tell(),
+                // A beat of a stream that has told nothing else since then.
+                Ok(false) if hints.current.load(Ordering::SeqCst) => {
+                    self.note_complete(&link.scope).await;
+                }
                 Ok(false) => {}
                 Err(()) => return,
             }

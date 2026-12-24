@@ -18,6 +18,7 @@ mod export;
 mod failure;
 mod foreground_server;
 mod former_members;
+mod freshness;
 mod give_access;
 mod hints;
 mod import;
@@ -38,6 +39,7 @@ mod open;
 mod other_tabs;
 mod outcome;
 mod passkeys;
+mod password_here;
 mod private_item_commands;
 mod projections;
 mod renewal;
@@ -110,6 +112,8 @@ mod other_tabs_tests;
 mod own_share_links_tests;
 #[cfg(test)]
 mod passkeys_tests;
+#[cfg(test)]
+mod password_here_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
@@ -187,9 +191,9 @@ use crate::{
         SerializedReplicaExecutor, SerializedReplicaPersistence,
     },
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
-    ItemProjectionStatus, ObservationRequest, ObservationSink, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, TeardownPhase,
-    TeardownScope, TeardownStatus,
+    ItemProjectionStatus, ObservationRequest, ObservationSink, OfflineStatus, RequestCancellation,
+    RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    TeardownPhase, TeardownScope, TeardownStatus,
 };
 use std::{
     collections::HashMap,
@@ -708,7 +712,14 @@ impl Runtime {
                 self.create_passkey(session, account_id, passkey, cancelled())
                     .await
             }
-            Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
+            Request::ExportVaults {
+                vault_ids,
+                master_password,
+                ..
+            } => {
+                self.require_password(session, &master_password).await?;
+                self.export_vaults(session, &vault_ids)
+            }
             Request::ItemTotp { item_id, .. } => self.item_totp(session, &item_id),
             Request::ItemTotpKey { item_id, .. } => self.item_totp_key(session, &item_id),
             Request::MoveItemToAccount {
