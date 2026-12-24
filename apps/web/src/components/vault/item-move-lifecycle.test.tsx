@@ -21,6 +21,9 @@ mock.module("@tanstack/react-router", () => ({
 	useNavigate: () => navigate,
 }));
 mock.module("@/components/vault/favicon", () => ({ Favicon: () => null }));
+mock.module("@/hooks/use-server-sends-mail", () => ({
+	useServerSendsMail: () => true,
+}));
 mock.module("@/hooks/use-runtime-item-attachments", () => ({
 	useRuntimeItemAttachments: () => ({ attachments: [], isLoading: false }),
 	getRuntimeAttachmentUploadErrorCode: () => "unknown",

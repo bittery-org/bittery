@@ -46,6 +46,7 @@ import {
 	useUpdateItem,
 } from "@/hooks/use-runtime-item-mutations";
 import { useRuntimeShareHistory } from "@/hooks/use-runtime-share-history";
+import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
 import { useI18n } from "@/providers/i18n-provider";
 
 export function handleDownloadedFile(bytes: Uint8Array, fileName: string) {
@@ -107,6 +108,7 @@ export function ItemDetailPane({
 	const moveItem = useMoveItem();
 	const navigate = useNavigate();
 	const createShare = useCreateShare();
+	const sendsMail = useServerSendsMail();
 	const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
 	const [historyItem, setHistoryItem] = useAccountPresentationState<string>(
 		selectedItem?.accountId ?? null,
@@ -372,6 +374,7 @@ export function ItemDetailPane({
 						accountId={selectedItem.accountId}
 						item={selectedItem}
 						onCreateShare={(request) => createShare.mutateAsync(request)}
+						canLimitToEmails={sendsMail !== false}
 						open={isShareDialogOpen}
 						onOpenChange={setIsShareDialogOpen}
 					/>

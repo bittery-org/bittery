@@ -1,6 +1,7 @@
 import type { ApiClient } from "@bittery/api-contract";
 
 export const apiQueryKeys = {
+	meta: ["api", "meta"] as const,
 	auth: {
 		registrationStatus: ["api", "v1", "auth", "registration-status"] as const,
 		me: ["api", "v1", "users", "me"] as const,
@@ -40,6 +41,10 @@ export const apiQueryKeys = {
  * (115) and public routes, and Desktop's share list. Runtime-owned reads never use these.
  */
 export const apiQueries = {
+	meta: (api: ApiClient) => ({
+		queryKey: apiQueryKeys.meta,
+		queryFn: () => api.meta.get(),
+	}),
 	auth: {
 		registrationStatus: (api: ApiClient) => ({
 			queryKey: apiQueryKeys.auth.registrationStatus,

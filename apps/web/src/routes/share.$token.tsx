@@ -33,6 +33,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { SharedItemDisplay } from "@/components/shared-item-display";
+import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
 import {
 	isOneTimeShareLink,
 	resolveShareAccessStage,
@@ -60,6 +61,7 @@ function ShareAccessPage() {
 	const { token } = Route.useParams();
 	const [api] = useState(shareLinkApi);
 	const { m } = useI18n();
+	const sendsMail = useServerSendsMail();
 
 	const [email, setEmail] = useState("");
 	const [verificationCode, setVerificationCode] = useState("");
@@ -347,7 +349,11 @@ function ShareAccessPage() {
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
-						{!emailSent ? (
+						{sendsMail === false ? (
+							<p role="alert" className="text-center text-sm">
+								{m.share_access_email_no_mail()}
+							</p>
+						) : !emailSent ? (
 							<form
 								onSubmit={(e) => {
 									e.preventDefault();
