@@ -4,6 +4,9 @@ Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
 Server: done. Core calls `changeName` (`PATCH /users/me`) and, after a right answer, `recordKitCheck`
 (`PUT /users/me/kit-check`). `me` answers `passwordChangedAt`, `recoveryKeyCreatedAt` and `kitCheckedAt`.
+Core: done. `changeName`, `checkEmergencyKit`, the dates in `readCurrentUser`, `prepareEmergencyKit` for a new sheet, and
+`writeEmergencyKit` and `readEmergencyKit` for its text, both without an Account. The web server allows its own page the
+camera.
 
 Small things around the Account that the settings and the sign-in of the prototype need.
 
