@@ -332,6 +332,9 @@ values: FilledValue[]
 logins: LoginsForPage
 type: "loginsFound"
 } | {
+answer: WhatToSave
+type: "whatToSave"
+} | {
 choices: PasskeyChoice[]
 type: "passkeyChoices"
 } | {
@@ -465,6 +468,26 @@ export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
  * What a page has a field for. The first three are in a Login, then come cards and identities.
  */
 export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
+/**
+ * Whether to ask about a login that somebody typed.
+ */
+export type WhatToSave = ({
+type: "nothing"
+} | {
+type: "elsewhere"
+} | {
+type: "locked"
+} | {
+accountId: string
+type: "new"
+/**
+ * Where it fits best. The person sees who else is in there before anything is saved.
+ */
+vaultId: string
+} | {
+logins: LoginForPage[]
+type: "changed"
+})
 export type TeardownScope = ({
 accountId: string
 type: "account"
@@ -927,6 +950,16 @@ address: string
 belongs: boolean
 itemId: string
 type: "setLoginAddress"
+} | {
+accountId: (string | null)
+page: string
+type: "findWhatToSave"
+typed: TypedLogin
+} | {
+accountId: string
+itemId: string
+password: string
+type: "setLoginPassword"
 } | {
 allowed: string[]
 origin: string
@@ -2208,6 +2241,20 @@ username?: (string | null)
 export interface ImportItemDraft {
 draft: ItemDraft
 favorite: boolean
+}
+/**
+ * What somebody typed into a website and sent. A host keeps it for a short time and never stores it.
+ */
+export interface TypedLogin {
+/**
+ * Of the page with the fields, from the browser.
+ */
+address: string
+password: string
+/**
+ * Empty when the page only asked for a password.
+ */
+userName: string
 }
 /**
  * Signing in with a passkey that the person chose.

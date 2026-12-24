@@ -68,6 +68,8 @@ pub(crate) enum Likeness {
 
 /// A shorter name is in too many others.
 const TELLING_NAME: usize = 5;
+/// Of a Vault. A wrong guess only stands first in a question.
+const TELLING_WORD: usize = 4;
 
 /// The page that somebody looks at. `None` for one that has no login, like a file.
 pub(crate) fn page(address: &str) -> Option<Url> {
@@ -140,6 +142,20 @@ pub(crate) fn likeness(address: &str, page: &Url) -> Option<Likeness> {
     }
     let is_same = saved == shown || has_word(&as_words(in_front), &saved);
     is_same.then_some(Likeness::SameName)
+}
+
+/// Whether the name of a Vault, like that of a customer, is in the address: `Müller GmbH` in
+/// `intern.mueller.example`.
+pub(crate) fn is_named(page: &Url, vault: &str) -> bool {
+    let written = |text: &str| {
+        let text = text.to_lowercase().replace('ä', "ae").replace('ö', "oe");
+        text.replace('ü', "ue").replace('ß', "ss")
+    };
+    let first = vault.split_whitespace().next().unwrap_or_default();
+    let first = written(first);
+    let host = registered_host(page).and_then(registrable);
+    first.chars().count() >= TELLING_WORD
+        && host.is_some_and(|host| has_word(&written(&as_words(host)), &first))
 }
 
 /// `leine-bank-de` of `leine-bank.de`, in the letters that a person sees.

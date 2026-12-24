@@ -4,12 +4,13 @@ use super::*;
 use crate::{
     protocol::{
         FilledValue, LoginForPage, LoginsForPage, PageValue, PublicItemDraft, PublicLoginItemData,
-        SimilarLogin,
+        SimilarLogin, TypedLogin, WhatToSave,
     },
-    websites::{fit, has_encryption, likeness, loses_encryption, page, Fit, Likeness},
+    websites::{fit, has_encryption, is_named, likeness, loses_encryption, page, Fit, Likeness},
     VaultProjection, VaultProjectionRole,
 };
 use std::cmp::Reverse;
+use url::Url;
 
 /// A Login of an open Account that is neither in the Trash nor a change that was not saved.
 pub(super) struct OpenLogin<'a> {
@@ -25,10 +26,37 @@ impl OpenLogin<'_> {
     pub(super) fn addresses(&self) -> impl Iterator<Item = &String> {
         self.data.url.iter().chain(&self.data.urls)
     }
+
+    /// Somebody may have saved the page with and without encryption.
+    fn best_address(&self, page: &Url) -> Option<(Fit, &String)> {
+        let fits = self.addresses().filter_map(|it| Some((fit(it, page)?, it)));
+        fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)))
+    }
+
+    fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
+        let others = self.vault.members.iter().filter(|it| !it.is_you).count();
+        LoginForPage {
+            account_id: self.account_id.clone(),
+            item_id: self.item.item_id.clone(),
+            title: self.data.title.clone(),
+            user_name: self.data.username.clone().unwrap_or_default(),
+            vault_id: self.vault.vault_id.clone(),
+            vault_name: self.vault.name.clone(),
+            address: address.to_owned(),
+            is_exact,
+            loses_encryption: loses_encryption(address, page),
+            can_add_address: self.vault.role != VaultProjectionRole::ReadOnly,
+            other_people: u32::try_from(others).unwrap_or(u32::MAX),
+        }
+    }
 }
 
 pub(super) fn is_here(item: &ItemProjection) -> bool {
     item.deleted_at.is_none() && item.unsaved.is_none()
+}
+
+fn may_write(vault: &VaultProjection) -> bool {
+    vault.role != VaultProjectionRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
 struct Found {
@@ -41,6 +69,10 @@ fn not_here() -> RuntimeError {
         RuntimeErrorCode::AccessDenied,
         "this Item does not go into the page",
     )
+}
+
+fn what_to_save(answer: WhatToSave) -> RuntimeResponse {
+    RuntimeResponse::WhatToSave { answer }
 }
 
 /// What an Item has for a field, except for the one-time code.
@@ -177,6 +209,102 @@ impl Runtime {
         Ok(RuntimeResponse::FilledIn { values })
     }
 
+    pub(super) fn find_what_to_save(
+        &self,
+        typed: &TypedLogin,
+        now: &str,
+        preferred: Option<&AccountId>,
+    ) -> Answer {
+        let nothing = || Answer::from(Ok(what_to_save(WhatToSave::Nothing)));
+        let (Some(page), Some(now)) = (page(&typed.address), page(now)) else {
+            return nothing();
+        };
+        if typed.password.is_empty() {
+            return nothing();
+        }
+        // The website that is open now did not get this password.
+        if fit(&typed.address, &now).is_none() {
+            return Answer::from(Ok(what_to_save(WhatToSave::Elsewhere)));
+        }
+        if self.unlocked_accounts().is_empty() {
+            return Answer::from(Ok(what_to_save(WhatToSave::Locked)));
+        }
+        let user_name = typed.user_name.trim().to_lowercase();
+        let mut is_known = false;
+        let mut changed = Vec::new();
+        let mut homes = Vec::new();
+        let looked = self.each_login(|login| {
+            let Some((fit, address)) = login.best_address(&page) else {
+                return;
+            };
+            let saved_name = login.data.username.as_deref().unwrap_or_default();
+            // A page that only asks for the password does not say whose it is.
+            let is_same = user_name.is_empty() || saved_name.trim().to_lowercase() == user_name;
+            is_known |= is_same && login.data.password.as_deref() == Some(&*typed.password);
+            if !may_write(login.vault) {
+                return;
+            }
+            if is_same {
+                changed.push(login.for_page(&page, address, fit == Fit::Exact));
+            }
+            if fit == Fit::Exact {
+                homes.push((login.account_id.clone(), login.vault.vault_id.clone()));
+            }
+        });
+        let belongs_to = match looked {
+            Ok(belongs_to) => belongs_to,
+            Err(error) => return Answer::from(Err(error)),
+        };
+        let answer = if is_known {
+            WhatToSave::Nothing
+        } else if !changed.is_empty() {
+            WhatToSave::Changed { logins: changed }
+        } else {
+            homes.dedup();
+            let home = match homes.as_slice() {
+                [home] => Some(home.clone()),
+                _ => self.vault_for(&page, preferred),
+            };
+            home.map_or(WhatToSave::Nothing, |(account_id, vault_id)| {
+                WhatToSave::New {
+                    account_id,
+                    vault_id,
+                }
+            })
+        };
+        Answer {
+            outcome: Ok(what_to_save(answer)),
+            belongs_to,
+        }
+    }
+
+    /// The only Vault whose name is in the address, otherwise one that nobody else is in.
+    fn vault_for(&self, page: &Url, preferred: Option<&AccountId>) -> Option<(AccountId, String)> {
+        let mut accounts = self.unlocked_accounts();
+        accounts.sort_by_key(|id| (Some(id) != preferred, id.as_str().to_owned()));
+        let mut named = Vec::new();
+        let mut own = Vec::new();
+        for account_id in accounts {
+            let Some(session) = self.opened(&account_id) else {
+                continue;
+            };
+            let shown = session.shown();
+            for vault in shown.vaults.list.iter().filter(|vault| may_write(vault)) {
+                let place = (account_id.clone(), vault.vault_id.clone());
+                if is_named(page, &vault.name) {
+                    named.push(place.clone());
+                }
+                if vault.members.iter().all(|member| member.is_you) {
+                    own.push(place);
+                }
+            }
+        }
+        match named.as_slice() {
+            [only] => Some(only.clone()),
+            _ => own.into_iter().next(),
+        }
+    }
+
     pub(super) fn find_logins(&self, address: &str) -> Answer {
         let mut fitting = Vec::new();
         let mut similar = Vec::new();
@@ -184,29 +312,11 @@ impl Runtime {
         let page = page(address);
         let looked = self.each_login(|login| {
             let Some(page) = &page else { return };
-            let others = login.vault.members.iter().filter(|it| !it.is_you).count();
-            let found = |address: &String, is_exact| Found {
-                login: LoginForPage {
-                    account_id: login.account_id.clone(),
-                    item_id: login.item.item_id.clone(),
-                    title: login.data.title.clone(),
-                    user_name: login.data.username.clone().unwrap_or_default(),
-                    vault_id: login.vault.vault_id.clone(),
-                    vault_name: login.vault.name.clone(),
-                    address: address.clone(),
-                    is_exact,
-                    loses_encryption: loses_encryption(address, page),
-                    can_add_address: login.vault.role != VaultProjectionRole::ReadOnly,
-                    other_people: u32::try_from(others).unwrap_or(u32::MAX),
-                },
+            let found = |address, is_exact| Found {
+                login: login.for_page(page, address, is_exact),
                 used: login.used,
             };
-            let fits = login
-                .addresses()
-                .filter_map(|it| Some((fit(it, page)?, it)));
-            // Somebody may have saved the page with and without encryption.
-            let best = fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)));
-            if let Some((fit, address)) = best {
+            if let Some((fit, address)) = login.best_address(page) {
                 fitting.push(found(address, fit == Fit::Exact));
                 return;
             }

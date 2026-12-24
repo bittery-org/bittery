@@ -87,7 +87,52 @@ impl fmt::Debug for FilledValue {
     }
 }
 
+/// What somebody typed into a website and sent. A host keeps it for a short time and never stores it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TypedLogin {
+    /// Of the page with the fields, from the browser.
+    pub address: String,
+    /// Empty when the page only asked for a password.
+    pub user_name: String,
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
+    pub password: crate::SecretString,
+}
+
+/// Whether to ask about a login that somebody typed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum WhatToSave {
+    /// It is saved like this.
+    Nothing,
+    /// Another website is open by now, like one that signs people in for others.
+    Elsewhere,
+    /// Nobody can say it before an Account is open.
+    Locked,
+    New {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        /// Where it fits best. The person sees who else is in there before anything is saved.
+        vault_id: String,
+    },
+    /// Another password for one of these. With more than one the person says which.
+    Changed { logins: Vec<LoginForPage> },
+}
+
 // Which websites somebody uses is nobody's business, also in a log.
+impl fmt::Debug for WhatToSave {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("WhatToSave([redacted])")
+    }
+}
+
 impl fmt::Debug for LoginsForPage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("LoginsForPage([redacted])")

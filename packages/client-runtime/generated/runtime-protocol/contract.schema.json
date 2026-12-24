@@ -5912,6 +5912,62 @@
           ]
         },
         {
+          "description": "Whether to save what somebody typed, once the website has gone on to `page`. It looks into every\nopen Account and prefers `account_id` for something new.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "page": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "findWhatToSave"
+            },
+            "typed": {
+              "$ref": "#/$defs/TypedLogin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "typed",
+            "page",
+            "accountId"
+          ]
+        },
+        {
+          "description": "The old password stays with the Item, as after every edit.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLoginPassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "password"
+          ]
+        },
+        {
           "description": "The passkeys that a website may be signed in with, in every open Account. The host takes\n`origin` from the browser or the system. Without `allowed` every one of them fits.",
           "type": "object",
           "properties": {
@@ -8242,6 +8298,23 @@
         {
           "type": "object",
           "properties": {
+            "answer": {
+              "$ref": "#/$defs/WhatToSave"
+            },
+            "type": {
+              "type": "string",
+              "const": "whatToSave"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "choices": {
               "type": "array",
               "items": {
@@ -9452,6 +9525,29 @@
         "enforcement"
       ]
     },
+    "TypedLogin": {
+      "description": "What somebody typed into a website and sent. A host keeps it for a short time and never stores it.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "description": "Of the page with the fields, from the browser.",
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "userName": {
+          "description": "Empty when the page only asked for a password.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address",
+        "userName",
+        "password"
+      ]
+    },
     "UnreadableItem": {
       "description": "An Item of which nothing can be shown.",
       "type": "object",
@@ -9827,6 +9923,96 @@
       "enum": [
         "own",
         "theirs"
+      ]
+    },
+    "WhatToSave": {
+      "description": "Whether to ask about a login that somebody typed.",
+      "oneOf": [
+        {
+          "description": "It is saved like this.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "nothing"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Another website is open by now, like one that signs people in for others.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "elsewhere"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Nobody can say it before an Account is open.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "locked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "new"
+            },
+            "vaultId": {
+              "description": "Where it fits best. The person sees who else is in there before anything is saved.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId"
+          ]
+        },
+        {
+          "description": "Another password for one of these. With more than one the person says which.",
+          "type": "object",
+          "properties": {
+            "logins": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LoginForPage"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "changed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "logins"
+          ]
+        }
       ]
     },
     "WordLanguage": {
