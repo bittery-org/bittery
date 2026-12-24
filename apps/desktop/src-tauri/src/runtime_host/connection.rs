@@ -1,3 +1,4 @@
+use super::files::{given, Opened};
 use bittery_client_core::{
     ObservationHandle, ObservationSink, RequestCancellation, Runtime, RuntimeError,
     RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
@@ -6,9 +7,10 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
 };
+use zeroize::Zeroizing;
 
 /// One renderer attachment to a process-owned Runtime. Detachment never closes the owner.
 pub(super) struct RuntimeConnection {
@@ -22,6 +24,10 @@ struct ConnectionState {
     closed: bool,
     observations: HashMap<String, Arc<Registration>>,
     requests: HashMap<String, RequestCancellation>,
+    /// The files that came before their request.
+    given: HashMap<String, Zeroizing<Vec<u8>>>,
+    /// The files that came with an answer, until the page takes them.
+    opened: HashMap<String, Zeroizing<Vec<u8>>>,
 }
 
 struct Registration {
@@ -67,14 +73,8 @@ fn failure(code: RuntimeErrorCode, message: &str) -> RuntimeError {
 }
 
 impl RuntimeConnection {
-    pub(super) fn new(runtime: Arc<Runtime>) -> Self {
-        Self::with_startup_error(runtime, None)
-    }
-
-    pub(super) fn with_startup_error(
-        runtime: Arc<Runtime>,
-        startup_error: Option<RuntimeError>,
-    ) -> Self {
+    /// Without its storage a Runtime only answers what resets it.
+    pub(super) fn new(runtime: Arc<Runtime>, startup_error: Option<RuntimeError>) -> Self {
         Self {
             runtime,
             startup_error,
@@ -82,16 +82,44 @@ impl RuntimeConnection {
         }
     }
 
+    /// Keeps the file of an upload for the request with this identity, which comes next.
+    pub(super) fn give_file(
+        &self,
+        id: String,
+        bytes: Zeroizing<Vec<u8>>,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self.state();
+        if state.closed {
+            return Err(failure(
+                RuntimeErrorCode::RuntimeClosed,
+                "Renderer connection is closed",
+            ));
+        }
+        state.given.insert(id, bytes);
+        Ok(())
+    }
+
+    /// The file that came with an answer, once.
+    pub(super) fn take_file(&self, id: &str) -> Option<Zeroizing<Vec<u8>>> {
+        self.state().opened.remove(id)
+    }
+
+    fn state(&self) -> MutexGuard<'_, ConnectionState> {
+        let state = self.state.lock();
+        state.expect("Runtime connection state poisoned")
+    }
+
     /// Admits the request at once, so a Cancel that follows cannot miss it. The caller runs what this
     /// returns to its end: whoever stops waiting must not stop a change halfway.
     ///
     /// `deliver` gets the answer as JSON in the same step in which Core looks at the Session, so it
-    /// neither waits nor calls the Runtime. A caller that cancelled or left gets nothing.
+    /// neither waits nor calls the Runtime. It also learns whether a file came along, which then waits
+    /// for `take_file`. A caller that cancelled or left gets nothing.
     pub(super) fn request(
         &self,
         id: String,
         request_json: &str,
-        deliver: impl FnOnce(String) + Send + 'static,
+        deliver: impl FnOnce(String, bool) + Send + 'static,
     ) -> Result<impl std::future::Future<Output = ()> + Send + 'static, RuntimeError> {
         let request: RuntimeRequest = serde_json::from_str(request_json).map_err(|_| {
             failure(
@@ -110,11 +138,10 @@ impl RuntimeConnection {
             }
         }
         let cancellation = RequestCancellation::new();
+        let opened = Opened::default();
+        let file;
         {
-            let mut state = self
-                .state
-                .lock()
-                .expect("Runtime connection state poisoned");
+            let mut state = self.state();
             if state.closed {
                 return Err(failure(
                     RuntimeErrorCode::RuntimeClosed,
@@ -128,17 +155,25 @@ impl RuntimeConnection {
                 ));
             }
             state.requests.insert(id.clone(), cancellation.clone());
+            file = match &request {
+                RuntimeRequest::UploadAttachment { .. } => state.given.remove(&id).map(given),
+                RuntimeRequest::DownloadAttachment { .. } => Some(opened.target()),
+                _ => None,
+            };
         }
         let runtime = self.runtime.clone();
         let state = self.state.clone();
         Ok(async move {
-            let answered = runtime.answer(request, None, cancellation, |outcome| {
+            let answered = runtime.answer(request, file, cancellation, |outcome| {
                 let mut state = state.lock().expect("Runtime connection state poisoned");
                 if state.requests.remove(&id).is_none() {
                     return;
                 }
+                let file = opened.take();
                 if let Ok(answer) = serde_json::to_string(&RuntimeOutcome::from(outcome)) {
-                    deliver(answer);
+                    let has_file = file.is_some();
+                    state.opened.extend(file.map(|file| (id, file)));
+                    deliver(answer, has_file);
                 }
             });
             answered.await;
@@ -146,13 +181,10 @@ impl RuntimeConnection {
     }
 
     pub(super) fn cancel(&self, id: &str) {
-        if let Some(cancellation) = self
-            .state
-            .lock()
-            .expect("Runtime connection state poisoned")
-            .requests
-            .remove(id)
-        {
+        let mut state = self.state();
+        state.given.remove(id);
+        state.opened.remove(id);
+        if let Some(cancellation) = state.requests.remove(id) {
             cancellation.cancel();
         }
     }
@@ -178,10 +210,7 @@ impl RuntimeConnection {
             sink,
         });
         {
-            let mut state = self
-                .state
-                .lock()
-                .expect("Runtime connection state poisoned");
+            let mut state = self.state();
             if state.closed {
                 return Err(failure(
                     RuntimeErrorCode::RuntimeClosed,
@@ -197,10 +226,7 @@ impl RuntimeConnection {
             state.observations.insert(id.clone(), registration.clone());
         }
         let result = self.runtime.observe(request, registration.clone());
-        let mut state = self
-            .state
-            .lock()
-            .expect("Runtime connection state poisoned");
+        let mut state = self.state();
         let still_registered = state
             .observations
             .get(&id)
@@ -233,10 +259,7 @@ impl RuntimeConnection {
 
     pub(super) fn unobserve(&self, id: &str) {
         let registration = {
-            let mut state = self
-                .state
-                .lock()
-                .expect("Runtime connection state poisoned");
+            let mut state = self.state();
             let registration = state.observations.remove(id);
             if let Some(registration) = &registration {
                 registration.active.store(false, Ordering::SeqCst);
@@ -250,11 +273,10 @@ impl RuntimeConnection {
 
     pub(super) fn close(&self) {
         let (observations, requests) = {
-            let mut state = self
-                .state
-                .lock()
-                .expect("Runtime connection state poisoned");
+            let mut state = self.state();
             state.closed = true;
+            state.given.clear();
+            state.opened.clear();
             // Retire before releasing the registry, including registrations awaiting Core's
             // synchronous initial callback. Handles are closed outside this lock for reentrancy.
             for registration in state.observations.values() {
@@ -306,7 +328,7 @@ mod tests {
         request: &str,
     ) -> Result<Option<RuntimeOutcome>, RuntimeError> {
         let (heard, answer) = tokio::sync::oneshot::channel();
-        let deliver = move |answer| drop(heard.send(answer));
+        let deliver = move |answer, _| drop(heard.send(answer));
         connection.request(id.into(), request, deliver)?.await;
         let answer = answer.await.ok();
         Ok(answer.map(|answer| serde_json::from_str(&answer).unwrap()))
@@ -318,8 +340,8 @@ mod tests {
     async fn a_request_that_was_cancelled_before_it_ran_answers_nobody() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let connection = RuntimeConnection::new(runtime.clone());
-        let refuse = |_: String| panic!("nobody waits for this answer");
+        let connection = RuntimeConnection::new(runtime.clone(), None);
+        let refuse = |_: String, _: bool| panic!("nobody waits for this answer");
         let pending = connection.request("request".into(), LOCK, refuse).unwrap();
         assert!(connection.request("request".into(), LOCK, refuse).is_err());
         connection.cancel("request");
@@ -333,7 +355,7 @@ mod tests {
     async fn detached_renderer_cannot_observe_but_another_renderer_keeps_the_same_owner() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let first = RuntimeConnection::new(runtime.clone());
+        let first = RuntimeConnection::new(runtime.clone(), None);
         first
             .observe("status".into(), STATUS, Arc::new(Projections::default()))
             .unwrap();
@@ -343,7 +365,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
 
-        let second = RuntimeConnection::new(runtime.clone());
+        let second = RuntimeConnection::new(runtime.clone(), None);
         let projections = Arc::new(Projections::default());
         second
             .observe("status".into(), STATUS, projections.clone())
@@ -356,7 +378,7 @@ mod tests {
     async fn duplicate_observation_cannot_replace_a_live_registration() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let connection = RuntimeConnection::new(runtime.clone());
+        let connection = RuntimeConnection::new(runtime.clone(), None);
         connection
             .observe("status".into(), STATUS, Arc::new(Projections::default()))
             .unwrap();
@@ -375,7 +397,7 @@ mod tests {
     async fn renderer_request_uses_the_generated_core_outcome_and_rejects_after_detach() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let connection = RuntimeConnection::new(runtime.clone());
+        let connection = RuntimeConnection::new(runtime.clone(), None);
         let outcome = answer(&connection, "request-1", LOCK).await.unwrap();
         assert!(
             matches!(outcome, Some(RuntimeOutcome::Succeeded(bittery_client_core::RuntimeResponse::AccessChanged { account_id, access: bittery_client_core::AccountAccessState::SignedOut })) if account_id.as_str() == "missing")
@@ -398,7 +420,7 @@ mod tests {
         }
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let connection = Arc::new(RuntimeConnection::new(runtime.clone()));
+        let connection = Arc::new(RuntimeConnection::new(runtime.clone(), None));
         let error = connection
             .observe(
                 "status".into(),
@@ -418,7 +440,7 @@ mod tests {
     async fn malformed_renderer_protocol_is_rejected_without_poisoning_the_connection() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
-        let connection = RuntimeConnection::new(runtime.clone());
+        let connection = RuntimeConnection::new(runtime.clone(), None);
         assert_eq!(
             answer(&connection, "bad", "{").await.err().unwrap().code,
             RuntimeErrorCode::InvariantViolation
@@ -444,7 +466,6 @@ mod tests {
             SerializedPlatformStorageExecutor, SqliteReplica,
         };
         use tokio::sync::{Notify, Semaphore};
-        use zeroize::Zeroizing;
 
         struct CleanupGate {
             entered: Notify,
@@ -493,8 +514,8 @@ mod tests {
                 Arc::new(super::super::http::NativeHttpExecutor::new().unwrap()),
             );
             runtime.open().await.unwrap();
-            let connection = RuntimeConnection::new(runtime.clone());
-            let refuse = |_: String| panic!("nobody waits for this answer");
+            let connection = RuntimeConnection::new(runtime.clone(), None);
+            let refuse = |_: String, _: bool| panic!("nobody waits for this answer");
             let wipe = connection.request("cleanup".into(), r#"{"type":"wipe"}"#, refuse);
             let wiping = tokio::spawn(wipe.unwrap());
             gate.entered.notified().await;

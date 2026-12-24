@@ -366,6 +366,9 @@ function ChooserLayer({
 					positionMethod="fixed"
 					align="start"
 					side={side}
+					// Where there is no room to the right it moves only as far as it has to.
+					collisionAvoidance={{ side: "flip", align: "shift" }}
+					collisionPadding={8}
 					sideOffset={6}
 					className={cn(
 						floatingPlace,
@@ -387,7 +390,7 @@ function ChooserLayer({
 					>
 						<p
 							className={cn(
-								"px-2.5 pt-1.5 pb-1.5 font-medium text-ink-quiet text-tiny phone:block phone:px-3.5 phone:pt-3 phone:pb-1",
+								"px-2.5 pt-1.5 pb-1.5 font-medium text-ink-quiet text-tiny phone:block phone:px-3.5 phone:pt-2 phone:pb-0.5 phone:leading-5",
 								// A button that opens it says already what is chosen here.
 								trigger && "hidden",
 							)}

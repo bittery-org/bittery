@@ -1,15 +1,19 @@
-import { AdminPage } from "@bittery/app";
+import {
+	AdminPage,
+	requireTeamManager,
+	ServerProblemRoute,
+} from "@bittery/app";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { ServerReadRouteError } from "@/components/server-read-route-error";
-import { requireTeamManagerRole } from "@/lib/current-user-guard";
+import { runtimeClient } from "@/lib/runtime";
 
 export const Route = createFileRoute("/_app/admin/")({
 	/** Which event is open. */
 	validateSearch: z.object({ event: z.string().optional() }),
-	beforeLoad: ({ context }) => requireTeamManagerRole(context.queryClient),
+	beforeLoad: ({ context }) =>
+		requireTeamManager(runtimeClient, context.queryClient),
 	component: AdminPage,
-	errorComponent: ServerReadRouteError,
+	errorComponent: ServerProblemRoute,
 	head: () => ({ meta: [{ title: m.admin_meta_title() }] }),
 });

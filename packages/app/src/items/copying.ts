@@ -1,12 +1,10 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { generateTotp } from "@bittery/shared/totp";
 import { copyText, toast } from "@bittery/ui";
 import { useSyncExternalStore } from "react";
 import type { Item } from "./items-provider";
 import { noteItemUsed } from "./note-use";
-import { codeOptions } from "./one-time-code";
 import { type Step, type StepName, stepLabel, stepsOf } from "./steps";
 
 /** Whoever has copied one step often wants the next one. It is a little brighter for this long. */
@@ -76,7 +74,9 @@ export function useCopy() {
 		place = placeOf(item, step.name),
 	) => {
 		try {
-			const text = step.value ?? (await generateTotp(codeOptions(item))).code;
+			const { accountId, id: itemId } = item;
+			const text =
+				step.value ?? (await runtime.itemTotp({ accountId, itemId }));
 			const isCopied = await copyValue(
 				item,
 				text,

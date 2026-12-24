@@ -1,9 +1,10 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { announce, Segmented, toast } from "@bittery/ui";
+import { announce, Segmented, Switch, toast } from "@bittery/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
+import { useBiometrics, wayOf } from "../account/biometrics";
 import { useItems } from "../items/items-provider";
 import { SettingLine } from "./setting-row";
 
@@ -92,6 +93,86 @@ export function LockLine() {
 				value={(change.isPending ? change.variables : current) ?? 0}
 				onChange={(time) => change.mutate(time)}
 				options={times.map((value) => ({ value, label: word(value) }))}
+			/>
+		</SettingLine>
+	);
+}
+
+const DAY = 24 * 60 * MINUTE;
+const PERIODS = [14 * DAY, 30 * DAY, 60 * DAY, 90 * DAY];
+
+/** Only where there is something that knows the finger or the face of the person. */
+export function BiometricLines() {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const queryClient = useQueryClient();
+	const { accountId } = useItems();
+	const { data } = useBiometrics();
+	const change = useMutation({
+		mutationFn: (enabled: boolean) =>
+			runtime.setBiometricEnabled(accountId ?? "", enabled),
+		onSuccess: (enabled) =>
+			announce(
+				enabled ? m.biometric_is_on({ way }) : m.biometric_is_off({ way }),
+			),
+		onError: (error) => toast.error(errorText(error)),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: useBiometrics.key }),
+	});
+	if (!data?.hardware.hasHardware) return null;
+	const way = wayOf(data.hardware, m);
+	const own = data.accounts.find((account) => account.accountId === accountId);
+	const isEnabled = change.isPending ? change.variables : own?.enabled === true;
+	const name = m.biometric_unlock({ way });
+	return (
+		<>
+			<SettingLine name={name}>
+				{data.hardware.isEnrolled ? (
+					<Switch
+						aria-label={name}
+						checked={isEnabled}
+						onCheckedChange={(next) => change.mutate(next)}
+						data-testid="biometric-switch"
+					/>
+				) : (
+					<span className="text-pretty text-ink-quiet text-small">
+						{m.biometric_not_set_up({ way })}
+					</span>
+				)}
+			</SettingLine>
+			{isEnabled && <ReentryLine />}
+		</>
+	);
+}
+
+/** Whoever only ever uses a finger forgets the master password. So it is asked for now and then. */
+function ReentryLine() {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const queryClient = useQueryClient();
+	const { accountId } = useItems();
+	const queryKey = ["master-password-reentry", accountId];
+	const { data: current } = useQuery({
+		queryKey,
+		queryFn: () => runtime.masterPasswordReentryPeriod(accountId ?? ""),
+		enabled: accountId !== null,
+	});
+	const change = useMutation({
+		mutationFn: (period: number) =>
+			runtime.setMasterPasswordReentryPeriod(period),
+		onSuccess: (period) => queryClient.setQueryData(queryKey, period),
+		onError: (error) => toast.error(errorText(error)),
+	});
+	return (
+		<SettingLine name={m.reentry_after()}>
+			<Segmented
+				label={m.reentry_after()}
+				value={(change.isPending ? change.variables : current) ?? 0}
+				onChange={(period) => change.mutate(period)}
+				options={PERIODS.map((value) => ({
+					value,
+					label: m.reentry_days({ count: value / DAY }),
+				}))}
 			/>
 		</SettingLine>
 	);

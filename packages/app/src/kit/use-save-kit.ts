@@ -4,7 +4,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { downloadKit } from "./kit-file";
 
-/** Puts the kit where the browser puts downloads, and answers whether that worked. */
+/** Saves the kit as a file, and answers whether the person has it now. */
 export function useSaveKit() {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -12,7 +12,7 @@ export function useSaveKit() {
 		try {
 			// A sheet without its code still has both keys.
 			const text = await runtime.writeEmergencyKit(kit).catch(() => null);
-			await downloadKit({ kit, name, text });
+			if (!(await downloadKit({ kit, name, text }))) return false;
 			toast(m.kit_downloaded());
 			return true;
 		} catch {

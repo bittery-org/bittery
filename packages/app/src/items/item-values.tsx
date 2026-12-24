@@ -21,6 +21,7 @@ import { type ReactNode, useState } from "react";
 import { usePlatform } from "../platform";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
 import { useUpdateItem } from "../runtime/use-runtime-item-mutations";
+import { birthdayWord } from "./birthday";
 import { CopyClock } from "./copy-clock";
 import { placeOf, useCopy } from "./copying";
 import { formatFileSize } from "./file-size";
@@ -118,7 +119,10 @@ function useValues(item: Item): Value[] {
 				...(item.addresses?.length
 					? []
 					: value(m.item_value_name(), fullName(item))),
-				...value(m.item_value_birthday(), birthday(item.dateOfBirth)),
+				...value(
+					m.item_value_birthday(),
+					item.dateOfBirth && birthdayWord(item.dateOfBirth),
+				),
 				...(item.phoneNumbers ?? []).flatMap(({ label, number }) =>
 					value(phoneLabel(label) || m.item_value_phone(), number),
 				),
@@ -152,11 +156,6 @@ function useValues(item: Item): Value[] {
 		case "secure-note":
 			return custom;
 	}
-}
-
-function birthday(date: string | undefined): string | undefined {
-	if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-	return longDate(`${date}T12:00:00`);
 }
 
 const line =
@@ -290,7 +289,7 @@ function Files({ item }: { item: Item }) {
 		setLoadingId(attachment.id);
 		try {
 			const { bytes, fileName } = await download.mutateAsync(attachment);
-			openFile(bytes, fileName);
+			await openFile(bytes, fileName);
 		} catch (error) {
 			toast.error(errorText(error));
 		} finally {
@@ -304,7 +303,7 @@ function Files({ item }: { item: Item }) {
 			}
 			isLong={attachments.length > 1}
 		>
-			<ul className="-my-1.5 grid gap-1.5 phone:my-0 phone:gap-0">
+			<ul className="-my-1.5 grid phone:my-0 phone:gap-1.5">
 				{attachments.map((attachment) => (
 					<li
 						key={attachment.id}

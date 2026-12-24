@@ -255,7 +255,7 @@ test("a link names the sender, and takes a one-time code along only if somebody 
 		).draft;
 		return { showSenderName, includeOneTimeSecret };
 	};
-	more = { category: "login", totpSecret: "JBSW" } as Partial<Item>;
+	more = { category: "login", hasTotp: true } as Partial<Item>;
 	render(page());
 	expect(await sent()).toEqual({
 		showSenderName: true,
@@ -269,7 +269,7 @@ test("a link names the sender, and takes a one-time code along only if somebody 
 	});
 	cleanup();
 	// There is nothing else to share in it.
-	more = { category: "totp", totpSecret: "JBSW" } as Partial<Item>;
+	more = { category: "totp", hasTotp: true } as Partial<Item>;
 	render(page());
 	expect(screen.queryByTestId("share-code")).toBeNull();
 	expect(await sent()).toMatchObject({ includeOneTimeSecret: true });

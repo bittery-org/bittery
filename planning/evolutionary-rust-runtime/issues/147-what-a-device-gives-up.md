@@ -1,7 +1,7 @@
 # 147 — A device gives up what it should no longer have
 
 Status: ready-for-agent
-Blocked by: 124 (steps 10 and 11)
+Blocked by: none
 
 "Bittery deletes everything there as soon as it is online" stands at a lost device, and "only these Vaults stay" at
 Travel mode. Both have to be true in every client.
@@ -13,6 +13,8 @@ Travel mode. Both have to be true in every client.
 - Core then does a Sign out on this device: keys, cached Items, quick unlock and biometric unlock go, the Account stays
   in the list. It works while locked, because the answer needs no key. Unsent changes are lost, and the question before
   signing a device out says so.
+- Whoever signs out here hears before how many changes have not been sent yet, because they are lost as well. Today
+  nothing says so.
 - Every other end, such as an expired Session or a new master password, keeps the data and asks for the password as
   today. Only the Server of this Account can cause it, and only for this Account.
 

@@ -20,6 +20,7 @@ export function SharedRow({
 	value,
 	kind,
 	copies = value,
+	hint,
 	isAlone = false,
 	place,
 	isMore,
@@ -44,7 +45,7 @@ export function SharedRow({
 				"group/copy grid min-h-12 grid-cols-[8.5rem_minmax(0,1fr)_auto_auto] items-center phone:min-h-0 phone:grid-cols-[minmax(0,1fr)_auto_auto] phone:py-2.5",
 				isMore ? "phone:pt-0" : "not-first:border-t",
 				kind === "text" && "items-start",
-				isAlone && "grid-cols-[0_minmax(0,1fr)_auto_auto]",
+				isAlone && "grid-cols-[0_minmax(0,1fr)_auto_auto] phone:pt-0",
 			)}
 		>
 			<span
@@ -115,6 +116,11 @@ export function SharedRow({
 			>
 				<CopySign />
 			</IconButton>
+			{hint && (
+				<p className="col-span-3 col-start-2 -mt-1.5 pb-3 text-pretty text-ink-quiet text-small leading-4.5 phone:col-span-full phone:col-start-1 phone:mt-1 phone:pb-0">
+					{hint}
+				</p>
+			)}
 		</div>
 	);
 }

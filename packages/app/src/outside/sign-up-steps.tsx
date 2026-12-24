@@ -356,6 +356,7 @@ function AccountStep({
 				const { accountId } = await runtime.completeSignup({
 					serverUrl,
 					insecureTransportConfirmed,
+					vaultName: m.vault_first_name(),
 					...account,
 				});
 				if (accountId === null) {

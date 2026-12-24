@@ -1,5 +1,6 @@
 //! Primitive native storage execution. Core alone assigns keys, formats and lifetimes.
 
+use crate::keychain::KeychainVault;
 use async_trait::async_trait;
 use bittery_client_core::{
     validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageRequest,
@@ -88,7 +89,7 @@ trait DeviceSecrets: Send + Sync {
 }
 
 struct OsKeychain {
-    vault: Arc<crate::keychain::KeychainVault>,
+    vault: KeychainVault,
 }
 
 impl DeviceSecrets for OsKeychain {
@@ -121,13 +122,8 @@ fn unavailable() -> RuntimeError {
 }
 
 impl NativePlatformStorage {
-    pub(super) fn open(path: impl AsRef<Path>) -> Result<Self, RuntimeError> {
-        Self::with_secrets(
-            path,
-            Arc::new(OsKeychain {
-                vault: crate::keychain::default_vault(),
-            }),
-        )
+    pub(super) fn open(path: impl AsRef<Path>, vault: KeychainVault) -> Result<Self, RuntimeError> {
+        Self::with_secrets(path, Arc::new(OsKeychain { vault }))
     }
 
     fn with_secrets(
@@ -265,6 +261,10 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn open(path: &Path) -> Result<NativePlatformStorage, RuntimeError> {
+        NativePlatformStorage::open(path, KeychainVault::new("storage-test"))
+    }
 
     #[derive(Default)]
     struct TestSecrets {
@@ -410,7 +410,7 @@ mod tests {
             let before = database_bytes(&path);
 
             // Constructing the ordinary owner does not read or write OS credentials.
-            let result = NativePlatformStorage::open(&path).map(drop);
+            let result = open(&path).map(drop);
 
             assert!(
                 database_bytes(&path) == before,
@@ -438,7 +438,7 @@ mod tests {
         ] {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("unsupported-platform.sqlite");
-            drop(NativePlatformStorage::open(&path).unwrap());
+            drop(open(&path).unwrap());
             {
                 let raw = Connection::open(&path).unwrap();
                 raw.execute(
@@ -451,7 +451,7 @@ mod tests {
             }
             let before = database_bytes(&path);
 
-            let result = NativePlatformStorage::open(&path).map(drop);
+            let result = open(&path).map(drop);
 
             assert!(
                 database_bytes(&path) == before,
@@ -466,7 +466,7 @@ mod tests {
     async fn durable_records_reopen_while_session_secrets_do_not() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("platform.sqlite");
-        let storage = NativePlatformStorage::open(&path).unwrap();
+        let storage = open(&path).unwrap();
         for area in ["devicePlain", "sessionSecret"] {
             assert_eq!(
                 invoke(
@@ -486,7 +486,7 @@ mod tests {
             );
         }
         drop(storage);
-        let reopened = NativePlatformStorage::open(&path).unwrap();
+        let reopened = open(&path).unwrap();
         assert_eq!(
             invoke(
                 &reopened,
@@ -509,7 +509,7 @@ mod tests {
     async fn prefix_deletion_is_literal_isolated_and_durable() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("platform.sqlite");
-        let storage = NativePlatformStorage::open(&path).unwrap();
+        let storage = open(&path).unwrap();
         for area in ["devicePlain", "sessionSecret"] {
             for key in [
                 "account:%_é:first",
@@ -551,7 +551,7 @@ mod tests {
             }
         }
         drop(storage);
-        let reopened = NativePlatformStorage::open(&path).unwrap();
+        let reopened = open(&path).unwrap();
         assert_eq!(
             invoke(
                 &reopened,
@@ -660,7 +660,7 @@ mod tests {
         let corrupt = directory.path().join("corrupt.sqlite");
         std::fs::write(&corrupt, b"preserve-corrupt-evidence").unwrap();
         assert!(matches!(
-            NativePlatformStorage::open(&corrupt),
+            open(&corrupt),
             Err(RuntimeError {
                 code: RuntimeErrorCode::StorageUnavailable,
                 ..
@@ -678,16 +678,13 @@ mod tests {
         drop(connection);
         let original = std::fs::read(&future).unwrap();
         assert!(matches!(
-            NativePlatformStorage::open(&future),
+            open(&future),
             Err(RuntimeError {
                 code: RuntimeErrorCode::StorageUnavailable,
                 ..
             })
         ));
         assert_eq!(std::fs::read(&future).unwrap(), original);
-        assert!(NativePlatformStorage::open(
-            directory.path().join("missing-parent/platform.sqlite")
-        )
-        .is_err());
+        assert!(open(&directory.path().join("missing-parent/platform.sqlite")).is_err());
     }
 }

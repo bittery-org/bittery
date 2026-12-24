@@ -117,7 +117,7 @@ export function Row({
 				className={cn(
 					"relative",
 					card &&
-						"z-6 -mx-(--card-overhang) my-1.5 px-(--card-overhang) [--sheet-inset:calc(var(--card-overhang)+var(--spacing-inset))] phone:fixed phone:inset-0 phone:bottom-(--keyboard,0px) phone:flex phone:flex-col phone:[--sheet-inset:1.25rem] phone:z-card phone:m-0 phone:overflow-y-auto phone:overscroll-contain phone:bg-sheet phone:px-5 phone:pb-8 phone:has-[[data-slot=dialog-footer]]:pb-0",
+						"z-6 -mx-(--card-overhang) my-1.5 px-(--card-overhang) [--sheet-inset:calc(var(--card-overhang)+var(--spacing-inset))] phone:fixed phone:inset-0 phone:bottom-(--keyboard,0px) phone:flex phone:flex-col phone:[--sheet-inset:1.25rem] phone:z-card phone:m-0 phone:overflow-y-auto phone:overscroll-contain phone:bg-sheet phone:px-5 phone:pb-8 phone:has-[[data-slot=dialog-footer]]:pb-0 phone:[&_[data-slot=dialog-footer]]:mb-3",
 				)}
 			>
 				<div className="card-surface" />

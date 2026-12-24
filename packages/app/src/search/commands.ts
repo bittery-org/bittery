@@ -1,3 +1,4 @@
+import { useRuntimeCurrentUser } from "@bittery/client-runtime/react";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { fits, plain } from "@bittery/ui";
 import {
@@ -21,7 +22,6 @@ import { useTheme } from "next-themes";
 import { useLock } from "../frame/account-menu";
 import { useFrame } from "../frame/frame-context";
 import { useItemActions } from "../items/item-actions";
-import { canManageTeam, useTeam } from "../team/use-team";
 
 export interface Command {
 	id: string;
@@ -39,7 +39,8 @@ export function useCommands(): Command[] {
 	const navigate = useNavigate();
 	const { create } = useItemActions();
 	const { newVault, invite } = useFrame();
-	const canInvite = canManageTeam(useTeam().data?.team);
+	const me = useRuntimeCurrentUser();
+	const canInvite = me.status === "ready" && me.data.role !== "member";
 	const { resolvedTheme, setTheme } = useTheme();
 	const lock = useLock();
 	return [

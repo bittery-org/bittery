@@ -365,6 +365,8 @@ pub enum RuntimeRequest {
         server_url: String,
         email: String,
         name: String,
+        /// What the first Vault is called, in the language of the person.
+        vault_name: String,
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
@@ -677,6 +679,16 @@ pub enum RuntimeRequest {
         item_id: String,
         target_vault_id: String,
     },
+    /// Copies the Item with its files, checks the copy and moves the original to the Trash. Both Accounts
+    /// are unlocked, and both Servers have to answer.
+    MoveItemToAccount {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        target_account_id: AccountId,
+        target_vault_id: String,
+    },
     PermanentlyDeleteItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -726,6 +738,18 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_ids: Vec<String>,
+    },
+    /// The code of this moment. A list says only that an Item has one, so nobody but Core needs the key.
+    ItemTotp {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+    },
+    /// The key itself, for the form in which a person looks at it or replaces it.
+    ItemTotpKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
     },
     /// The opened file comes with the answer.
     DownloadAttachment {
@@ -811,6 +835,18 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ExportVaults")
                 .field("account_id", account_id)
                 .field("vault_ids", vault_ids)
+                .finish(),
+            Self::ItemTotp {
+                account_id,
+                item_id,
+            }
+            | Self::ItemTotpKey {
+                account_id,
+                item_id,
+            } => formatter
+                .debug_struct("ItemTotp")
+                .field("account_id", account_id)
+                .field("item_id", item_id)
                 .finish(),
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
@@ -1135,6 +1171,18 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("target_vault_id", target_vault_id)
                 .finish(),
+            Self::MoveItemToAccount {
+                account_id,
+                item_id,
+                target_account_id,
+                target_vault_id,
+            } => formatter
+                .debug_struct("MoveItemToAccount")
+                .field("account_id", account_id)
+                .field("item_id", item_id)
+                .field("target_account_id", target_account_id)
+                .field("target_vault_id", target_vault_id)
+                .finish(),
             Self::PermanentlyDeleteItem {
                 account_id,
                 item_id,
@@ -1326,8 +1374,11 @@ impl RuntimeRequest {
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
+            | Self::MoveItemToAccount { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
             | Self::ExportVaults { account_id, .. }
+            | Self::ItemTotp { account_id, .. }
+            | Self::ItemTotpKey { account_id, .. }
             | Self::CreateShare { account_id, .. }
             | Self::ListItemShareLinks { account_id, .. }
             | Self::ListOwnShareLinks { account_id }
@@ -1609,6 +1660,18 @@ impl From<&ItemDraft> for PublicItemDraft {
 }
 
 impl PublicItemDraft {
+    /// Takes the key of the codes out, and says whether there was one.
+    pub(crate) fn hide_totp_key(&mut self) -> bool {
+        let key = match self {
+            Self::Login(value) => value.editable.totp_secret.take(),
+            Self::Identity(value) => value.totp_secret.take(),
+            Self::Authenticator(value) => Some(std::mem::take(&mut value.totp_secret)),
+            Self::SecureNote(_) | Self::CreditCard(_) => None,
+        };
+        key.map(zeroize::Zeroizing::new)
+            .is_some_and(|key| !key.is_empty())
+    }
+
     pub fn title(&self) -> &str {
         match self {
             Self::Login(value) => &value.editable.title,
@@ -1794,7 +1857,66 @@ impl fmt::Debug for ItemDraft {
     }
 }
 
+/// What makes the one-time codes of an Item.
+pub(crate) struct TotpSettings<'a> {
+    pub(crate) key: &'a str,
+    pub(crate) algorithm: TotpAlgorithm,
+    pub(crate) digits: TotpDigits,
+    pub(crate) period: u32,
+}
+
 impl ItemDraft {
+    pub(crate) fn totp(&self) -> Option<TotpSettings<'_>> {
+        let (key, algorithm, digits, period) = match self {
+            Self::Login(value) => (
+                value.totp_secret.as_deref()?,
+                value.totp_algorithm,
+                value.totp_digits,
+                value.totp_period,
+            ),
+            Self::Identity(value) => (
+                value.totp_secret.as_deref()?,
+                value.totp_algorithm,
+                value.totp_digits,
+                value.totp_period,
+            ),
+            Self::Authenticator(value) => (
+                value.totp_secret.as_str(),
+                value.totp_algorithm,
+                value.totp_digits,
+                value.totp_period,
+            ),
+            Self::SecureNote(_) | Self::CreditCard(_) => return None,
+        };
+        (!key.is_empty()).then(|| TotpSettings {
+            key,
+            algorithm: algorithm.unwrap_or(TotpAlgorithm::Sha1),
+            digits: digits.unwrap_or(TotpDigits::Six),
+            period: period.unwrap_or(30),
+        })
+    }
+
+    /// An edit that does not name the key of the codes keeps the stored one, because no list shows it.
+    /// An empty one takes it away.
+    pub(crate) fn settle_totp_key(&mut self, stored: &Self) {
+        let stored = stored.totp().map(|totp| totp.key.to_owned());
+        let key = match self {
+            Self::Login(value) => &mut value.totp_secret,
+            Self::Identity(value) => &mut value.totp_secret,
+            // It is nothing without its key.
+            Self::Authenticator(value) if value.totp_secret.is_empty() => {
+                value.totp_secret = stored.unwrap_or_default();
+                return;
+            }
+            _ => return,
+        };
+        match key.as_deref() {
+            None => *key = stored,
+            Some("") => *key = None,
+            Some(_) => {}
+        }
+    }
+
     pub fn category(&self) -> ItemCategory {
         match self {
             Self::Login(_) => ItemCategory::Login,
@@ -2314,6 +2436,20 @@ pub enum RuntimeResponse {
     },
     PasswordMade {
         made: crate::NewPassword,
+    },
+    ItemTotp {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        code: crate::SecretString,
+    },
+    ItemTotpKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        key: crate::SecretString,
+    },
+    /// Where the Item is now, and under which ID.
+    ItemMovedToAccount {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
     },
     EmergencyKitWritten {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -3113,6 +3249,9 @@ pub struct ItemProjection {
     pub item_id: String,
     pub vault_id: String,
     pub data: PublicItemDraft,
+    /// It makes one-time codes. `data` lacks their key, and `ItemTotp` answers with a code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_totp: bool,
     pub favorite: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<String>,

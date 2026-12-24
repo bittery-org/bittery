@@ -16,7 +16,7 @@ export function Header() {
 				<Link
 					to="/vaults"
 					aria-label={m.nav_home()}
-					className="hidden rounded-in p-1.5 text-brand columns:-ml-1.5 columns:block columns:w-[calc(var(--frame-left)-0.375rem)]"
+					className="hidden rounded-in p-1.5 text-brand columns:-ml-1.5 columns:block columns:w-[calc(var(--frame-left)-0.375rem)] columns:pl-[calc(0.375rem+var(--window-buttons))]"
 				>
 					<Wordmark className="block h-6 w-auto translate-y-[6%]" />
 				</Link>
@@ -99,7 +99,7 @@ export function Dock({ isHidden }: { isHidden: boolean }) {
 						key={to}
 						to={to}
 						activeOptions={{ includeSearch: false, exact: isElsewhere }}
-						className="grid content-center justify-items-center gap-1 rounded-full font-medium text-ink-quiet text-tiny leading-none tracking-normal transition-colors aria-[current]:bg-quiet aria-[current]:text-ink"
+						className="grid content-center justify-items-center gap-1 rounded-full font-medium text-ink-quiet text-tiny leading-[1.45] tracking-normal transition-colors aria-[current]:bg-quiet aria-[current]:text-ink"
 					>
 						<Sign className="size-6 stroke-[1.6]" />
 						{label(m)}

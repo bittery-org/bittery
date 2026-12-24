@@ -42,7 +42,7 @@ export function Shelf() {
 			quick: quick.slice(0, MOST_QUICK),
 			codes: items
 				.filter(
-					(item) => item.totpSecret && (!vaultId || item.vaultId === vaultId),
+					(item) => item.hasTotp && (!vaultId || item.vaultId === vaultId),
 				)
 				.sort(byUse)
 				.slice(0, MOST_CODES),

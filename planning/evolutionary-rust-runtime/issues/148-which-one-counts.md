@@ -1,7 +1,7 @@
 # 148 — Two people changed the same password: which one counts?
 
 Status: ready-for-agent
-Blocked by: 142
+Blocked by: none
 
 Step 10 of [124](124-simplify-core.md) keeps the change that lost as "Not saved", to be saved as a new Item or discarded.
 For a password that is the wrong question. The person has two passwords and needs to know which one the website takes.

@@ -15,7 +15,7 @@
 //! - Linux: kernel keyring (keyutils)
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Mutex;
 
 use bittery_client_core::SecretString;
 use keyring::Entry;
@@ -23,38 +23,29 @@ use serde::de::{MapAccess, Visitor};
 use serde_json::value::RawValue;
 use zeroize::Zeroizing;
 
-use crate::tauri_api::{KeychainDeleteArgs, KeychainGetArgs, KeychainSetArgs};
-
-/// Service identifier for Bittery in the OS keychain
-const SERVICE: &str = "com.bittery.desktop";
-
 /// Single keychain entry that holds all key-value pairs as JSON.
 const VAULT_KEY: &str = "bittery_vault";
 
 /// The existing entry and its write-through cache share one owner.
 /// A missing cached map means that this owner has not loaded the entry yet.
 pub(crate) struct KeychainVault {
+    /// The identifier of the app, so that two builds never read each other's entry.
+    service: String,
     entry: Mutex<Option<Entry>>,
     cache: Mutex<Option<HashMap<String, String>>>,
 }
 
-/// The shared vault's OS entry.
 #[cfg(not(all(test, not(target_os = "linux"))))]
-fn default_vault_entry() -> keyring::Result<Entry> {
-    Entry::new(SERVICE, VAULT_KEY)
+fn vault_entry(service: &str) -> keyring::Result<Entry> {
+    Entry::new(service, VAULT_KEY)
 }
 
-/// Test builds off Linux never select the user's real credential store for the shared vault.
-///
-/// Linux tests resolve it to the session's kernel keyutils store (or to the mock that the keychain
-/// tests install). On macOS the same service and key name the installed Desktop's login-Keychain
-/// item: an unmocked test could read or delete it, and reading another binary's item prompts. Any
-/// test reaching the shared vault before the keychain tests install their mock therefore gets an
-/// isolated mock credential here, without changing the process-wide default builder.
+/// Test builds off Linux never select the user's real credential store. On macOS an unmocked test
+/// would open dialogs of the system.
 #[cfg(all(test, not(target_os = "linux")))]
-fn default_vault_entry() -> keyring::Result<Entry> {
+fn vault_entry(service: &str) -> keyring::Result<Entry> {
     keyring::mock::default_credential_builder()
-        .build(None, SERVICE, VAULT_KEY)
+        .build(None, service, VAULT_KEY)
         .map(Entry::new_with_credential)
 }
 
@@ -62,7 +53,7 @@ fn default_vault_entry() -> keyring::Result<Entry> {
 ///
 /// Linux resolves `keyring` to the kernel keyutils store: headless, per-session, no prompts.
 /// Elsewhere the same entry is the user's real credential store (the macOS login Keychain can show
-/// authorization dialogs), and test builds give the shared vault a mock (`default_vault_entry`),
+/// authorization dialogs), and test builds give the vault a mock (`vault_entry`),
 /// so an "actual keychain" run there would either prompt or prove nothing.
 #[cfg(test)]
 pub(crate) const LINUX_ONLY_KEYCHAIN_ACCEPTANCE: &str =
@@ -77,17 +68,6 @@ pub(crate) fn require_linux_os_keychain_acceptance() -> Result<(), String> {
     } else {
         Err(LINUX_ONLY_KEYCHAIN_ACCEPTANCE.into())
     }
-}
-
-static DEFAULT_VAULT: LazyLock<Arc<KeychainVault>> = LazyLock::new(|| {
-    Arc::new(KeychainVault {
-        entry: Mutex::new(None),
-        cache: Mutex::new(None),
-    })
-});
-
-pub(crate) fn default_vault() -> Arc<KeychainVault> {
-    Arc::clone(&DEFAULT_VAULT)
 }
 
 struct ProtectedMap;
@@ -126,6 +106,14 @@ fn decode_protected_map(raw: &str) -> Result<Vec<(String, &RawValue)>, String> {
 }
 
 impl KeychainVault {
+    pub(crate) fn new(service: &str) -> Self {
+        Self {
+            service: service.into(),
+            entry: Mutex::new(None),
+            cache: Mutex::new(None),
+        }
+    }
+
     fn with_vault_entry<T>(
         &self,
         operation: impl FnOnce(&Entry) -> Result<T, keyring::Error>,
@@ -136,7 +124,7 @@ impl KeychainVault {
             .map_err(|e| format!("Vault keychain entry lock poisoned: {}", e))?;
         if stored_entry.is_none() {
             *stored_entry = Some(
-                default_vault_entry()
+                vault_entry(&self.service)
                     .map_err(|e| format!("Failed to create vault keychain entry: {}", e))?,
             );
         }
@@ -294,163 +282,129 @@ impl KeychainVault {
     }
 }
 
-/// Store a value in the OS keychain (inside the single vault blob)
-///
-/// The three commands in this file are thin adapters: they name their arguments
-/// through `tauri_api`, so the generated TypeScript and the parameters Tauri
-/// actually binds cannot drift apart, and then hand off to the plain functions
-/// below, which is what the tests exercise.
-#[tauri::command]
-pub fn keychain_set(key: String, value: String) -> Result<(), String> {
-    let args = KeychainSetArgs { key, value };
-    set_value(&args.key, &args.value)
-}
-
-/// Retrieve a value from the OS keychain (from the single vault blob)
-#[tauri::command]
-pub fn keychain_get(key: String) -> Result<Option<String>, String> {
-    let args = KeychainGetArgs { key };
-    get_value(&args.key)
-}
-
-/// Delete a value from the OS keychain (from the single vault blob)
-#[tauri::command]
-pub fn keychain_delete(key: String) -> Result<bool, String> {
-    let args = KeychainDeleteArgs { key };
-    delete_value(&args.key)
-}
-
-pub(crate) fn set_value(key: &str, value: &str) -> Result<(), String> {
-    DEFAULT_VAULT.set_value(key, value)
-}
-
-pub(crate) fn get_value(key: &str) -> Result<Option<String>, String> {
-    DEFAULT_VAULT.get_value(key)
-}
-
-pub(crate) fn delete_value(key: &str) -> Result<bool, String> {
-    DEFAULT_VAULT.delete_value(key)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{MutexGuard, Once};
+    use std::sync::Once;
 
     static INSTALL_MOCK_KEYRING: Once = Once::new();
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn setup() -> MutexGuard<'static, ()> {
-        let guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    /// An empty entry that only this test knows.
+    fn vault() -> KeychainVault {
         INSTALL_MOCK_KEYRING.call_once(|| {
             keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
         });
-        let _ = DEFAULT_VAULT.with_vault_entry(Entry::delete_credential);
-        reset_cache();
-        guard
+        KeychainVault::new("keychain-test")
     }
 
-    /// Reset the in-memory cache between tests
-    fn reset_cache() {
-        let mut cache = DEFAULT_VAULT.cache.lock().unwrap();
-        *cache = None;
+    fn reset_cache(vault: &KeychainVault) {
+        *vault.cache.lock().unwrap() = None;
     }
 
     #[test]
     fn test_keychain_roundtrip() {
-        let _guard = setup();
+        let vault = vault();
 
         let test_key = "bittery_test_key";
         let test_value = "test_secret_value_12345";
 
         // Clean up any existing entry
-        let _ = delete_value(test_key);
+        let _ = vault.delete_value(test_key);
 
         // Reset cache so we re-read from keychain
-        reset_cache();
+        reset_cache(&vault);
 
         // Test that key doesn't exist initially
-        let result = get_value(test_key).unwrap();
+        let result = vault.get_value(test_key).unwrap();
         assert!(result.is_none());
 
         // Store the value
-        set_value(test_key, test_value).unwrap();
+        vault.set_value(test_key, test_value).unwrap();
 
         // Retrieve and verify
-        let result = get_value(test_key).unwrap();
+        let result = vault.get_value(test_key).unwrap();
         assert_eq!(result, Some(test_value.to_string()));
 
         // Delete the entry
-        let deleted = delete_value(test_key).unwrap();
+        let deleted = vault.delete_value(test_key).unwrap();
         assert!(deleted);
 
         // Verify it's gone
-        let result = get_value(test_key).unwrap();
+        let result = vault.get_value(test_key).unwrap();
         assert!(result.is_none());
 
         // Delete again should return false
-        let deleted = delete_value(test_key).unwrap();
+        let deleted = vault.delete_value(test_key).unwrap();
         assert!(!deleted);
     }
 
     #[test]
     fn test_multiple_keys_single_vault() {
-        let _guard = setup();
+        let vault = vault();
 
-        let _ = delete_value("key_a");
-        let _ = delete_value("key_b");
-        reset_cache();
+        let _ = vault.delete_value("key_a");
+        let _ = vault.delete_value("key_b");
+        reset_cache(&vault);
 
-        set_value("key_a", "value_a").unwrap();
-        set_value("key_b", "value_b").unwrap();
+        vault.set_value("key_a", "value_a").unwrap();
+        vault.set_value("key_b", "value_b").unwrap();
 
-        assert_eq!(get_value("key_a").unwrap(), Some("value_a".to_string()));
-        assert_eq!(get_value("key_b").unwrap(), Some("value_b".to_string()));
+        assert_eq!(
+            vault.get_value("key_a").unwrap(),
+            Some("value_a".to_string())
+        );
+        assert_eq!(
+            vault.get_value("key_b").unwrap(),
+            Some("value_b".to_string())
+        );
 
         // Deleting one key should not affect the other
-        delete_value("key_a").unwrap();
-        assert!(get_value("key_a").unwrap().is_none());
-        assert_eq!(get_value("key_b").unwrap(), Some("value_b".to_string()));
+        vault.delete_value("key_a").unwrap();
+        assert!(vault.get_value("key_a").unwrap().is_none());
+        assert_eq!(
+            vault.get_value("key_b").unwrap(),
+            Some("value_b".to_string())
+        );
 
         // Cleanup
-        let _ = delete_value("key_b");
+        let _ = vault.delete_value("key_b");
     }
 
     #[test]
     fn test_cache_survives_across_calls() {
-        let _guard = setup();
+        let vault = vault();
 
-        let _ = delete_value("cache_test");
-        reset_cache();
+        let _ = vault.delete_value("cache_test");
+        reset_cache(&vault);
 
-        set_value("cache_test", "cached_value").unwrap();
+        vault.set_value("cache_test", "cached_value").unwrap();
 
         // Multiple reads should all return from cache
         for _ in 0..5 {
             assert_eq!(
-                get_value("cache_test").unwrap(),
+                vault.get_value("cache_test").unwrap(),
                 Some("cached_value".to_string())
             );
         }
 
         // Cleanup
-        let _ = delete_value("cache_test");
+        let _ = vault.delete_value("cache_test");
     }
 
     #[test]
     fn corrupt_vault_is_reported_and_not_overwritten() {
-        let _guard = setup();
+        let vault = vault();
         let corrupt_payload = "{truncated";
-        DEFAULT_VAULT
+        vault
             .with_vault_entry(|entry| entry.set_password(corrupt_payload))
             .unwrap()
             .unwrap();
 
-        let error = set_value("new_key", "new_value").unwrap_err();
+        let error = vault.set_value("new_key", "new_value").unwrap_err();
 
         assert!(error.contains("deserialize"));
         assert_eq!(
-            DEFAULT_VAULT
+            vault
                 .with_vault_entry(Entry::get_password)
                 .unwrap()
                 .unwrap(),
@@ -460,10 +414,10 @@ mod tests {
 
     #[test]
     fn failed_writes_leave_the_cached_and_durable_values_unchanged() {
-        let _guard = setup();
-        set_value("account", "original").unwrap();
+        let vault = vault();
+        vault.set_value("account", "original").unwrap();
         let fail_write = || {
-            DEFAULT_VAULT
+            vault
                 .with_vault_entry(|entry| {
                     entry
                         .get_credential()
@@ -476,22 +430,31 @@ mod tests {
                 .unwrap();
         };
         fail_write();
-        assert!(set_value("account", "replacement").is_err());
-        assert_eq!(get_value("account").unwrap().as_deref(), Some("original"));
+        assert!(vault.set_value("account", "replacement").is_err());
+        assert_eq!(
+            vault.get_value("account").unwrap().as_deref(),
+            Some("original")
+        );
         fail_write();
-        assert!(delete_value("account").is_err());
-        assert_eq!(get_value("account").unwrap().as_deref(), Some("original"));
-        reset_cache();
-        assert_eq!(get_value("account").unwrap().as_deref(), Some("original"));
+        assert!(vault.delete_value("account").is_err());
+        assert_eq!(
+            vault.get_value("account").unwrap().as_deref(),
+            Some("original")
+        );
+        reset_cache(&vault);
+        assert_eq!(
+            vault.get_value("account").unwrap().as_deref(),
+            Some("original")
+        );
     }
 
     #[test]
     fn prefix_deletion_preserves_other_keys_and_reports_failed_persistence() {
-        let _guard = setup();
-        set_value("account:%_one", "first").unwrap();
-        set_value("account:%_two", "second").unwrap();
-        set_value("account:other", "other").unwrap();
-        DEFAULT_VAULT
+        let vault = vault();
+        vault.set_value("account:%_one", "first").unwrap();
+        vault.set_value("account:%_two", "second").unwrap();
+        vault.set_value("account:other", "other").unwrap();
+        vault
             .with_vault_entry(|entry| {
                 entry
                     .get_credential()
@@ -505,52 +468,52 @@ mod tests {
             })
             .unwrap()
             .unwrap();
-        assert!(DEFAULT_VAULT.delete_prefix("account:%_").is_err());
+        assert!(vault.delete_prefix("account:%_").is_err());
         assert_eq!(
-            get_value("account:%_one").unwrap().as_deref(),
+            vault.get_value("account:%_one").unwrap().as_deref(),
             Some("first")
         );
-        DEFAULT_VAULT.delete_prefix("account:%_").unwrap();
-        reset_cache();
-        assert_eq!(get_value("account:%_one").unwrap(), None);
-        assert_eq!(get_value("account:%_two").unwrap(), None);
+        vault.delete_prefix("account:%_").unwrap();
+        reset_cache(&vault);
+        assert_eq!(vault.get_value("account:%_one").unwrap(), None);
+        assert_eq!(vault.get_value("account:%_two").unwrap(), None);
         assert_eq!(
-            get_value("account:other").unwrap().as_deref(),
+            vault.get_value("account:other").unwrap().as_deref(),
             Some("other")
         );
-        assert!(DEFAULT_VAULT.delete_prefix("").is_err());
-        DEFAULT_VAULT.delete_prefix("missing").unwrap();
+        assert!(vault.delete_prefix("").is_err());
+        vault.delete_prefix("missing").unwrap();
     }
 
     #[test]
     fn prefix_deletion_reads_physical_map_and_preserves_unrelated_raw_values() {
-        let _guard = setup();
-        set_value("runtime:cached", "stale").unwrap();
+        let vault = vault();
+        vault.set_value("runtime:cached", "stale").unwrap();
         let physical =
             r#"{"runtime:cached":"fresh","runtime:hidden":"delete","legacy":"untouched\u002draw"}"#;
-        DEFAULT_VAULT
+        vault
             .with_vault_entry(|entry| entry.set_password(physical))
             .unwrap()
             .unwrap();
 
-        DEFAULT_VAULT.delete_prefix("runtime:").unwrap();
+        vault.delete_prefix("runtime:").unwrap();
 
-        let retained = DEFAULT_VAULT
+        let retained = vault
             .with_vault_entry(Entry::get_password)
             .unwrap()
             .unwrap();
         assert_eq!(retained, r#"{"legacy":"untouched\u002draw"}"#);
-        assert_eq!(get_value("runtime:cached").unwrap(), None);
-        assert_eq!(get_value("runtime:hidden").unwrap(), None);
+        assert_eq!(vault.get_value("runtime:cached").unwrap(), None);
+        assert_eq!(vault.get_value("runtime:hidden").unwrap(), None);
 
         let malformed = r#"{"runtime:hidden":"delete","legacy":{"unknown":true}}"#;
-        DEFAULT_VAULT
+        vault
             .with_vault_entry(|entry| entry.set_password(malformed))
             .unwrap()
             .unwrap();
-        assert!(DEFAULT_VAULT.delete_prefix("runtime:").is_err());
+        assert!(vault.delete_prefix("runtime:").is_err());
         assert_eq!(
-            DEFAULT_VAULT
+            vault
                 .with_vault_entry(Entry::get_password)
                 .unwrap()
                 .unwrap(),

@@ -39,9 +39,8 @@ export function PersonCard({
 	onLeave?: () => void;
 }) {
 	const { m } = useI18n();
-	const read = useRuntimeTeamMemberAccess(
-		canManage && !isMe ? person.userId : null,
-	);
+	const seesAccess = canManage && !isMe;
+	const read = useRuntimeTeamMemberAccess(seesAccess ? person.userId : null);
 	const access = read.status === "ready" ? read.data : undefined;
 	return (
 		<div className="grid gap-2 [--form-label:var(--spacing-label)] phone:flex phone:flex-1 phone:flex-col phone:gap-2.5">
@@ -58,7 +57,12 @@ export function PersonCard({
 				</FieldGroup>
 			)}
 			<PersonVaults person={person} allVaults={access?.vaults} />
-			{access && <PersonActivity {...access} />}
+			{seesAccess && (
+				<PersonActivity
+					access={access}
+					isUnknown={read.status === "offline" || read.status === "failed"}
+				/>
+			)}
 			{!isMe && (
 				<Foldable
 					label={m.key_words_of_person()}

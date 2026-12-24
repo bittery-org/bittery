@@ -4,8 +4,9 @@ import { useI18n } from "@bittery/i18n/react";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import { Button, Dialog, DialogPage } from "@bittery/ui";
 import { IconChevronLeft, IconEye } from "@bittery/ui/icons";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import type { Item } from "../items/items-provider";
+import { useWithCodeKey } from "../items/one-time-code";
 import { ClosedLink } from "../shared-link/closed-link";
 import { LinkForOne } from "../shared-link/link-for-one";
 import { SharedItem } from "../shared-link/shared-item";
@@ -74,9 +75,10 @@ function Preview({
 			}
 		>
 			{isRead ? (
-				<SharedItem
+				<ItemInLink
 					{...shared}
-					item={contentOf(item, terms.includeOneTimeSecret)}
+					item={item}
+					hasCode={terms.includeOneTimeSecret}
 					until={formatDate(endsAt, { day: "numeric", month: "long" })}
 				/>
 			) : isForOne ? (
@@ -97,6 +99,18 @@ function Preview({
 			)}
 		</SharedLinkPage>
 	);
+}
+
+function ItemInLink({
+	item,
+	hasCode,
+	...shared
+}: Omit<ComponentProps<typeof SharedItem>, "item"> & {
+	item: Item;
+	hasCode: boolean;
+}) {
+	const whole = useWithCodeKey({ ...item, hasTotp: hasCode && item.hasTotp });
+	return whole && <SharedItem {...shared} item={contentOf(whole, hasCode)} />;
 }
 
 /** The same fields that Core puts into a link. */

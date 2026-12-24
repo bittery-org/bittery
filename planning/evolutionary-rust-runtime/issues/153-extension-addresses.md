@@ -12,7 +12,7 @@ autofill of the native apps.
   Core knows where a domain ends from the full Public Suffix List, including its private part, so two customers of one
   hosting service are strangers. The list comes with each release. For IP addresses, `localhost` and names without a dot
   only the same host and port count.
-- **Order:** last used first (145), then by Vault. A line shows what tells the logins apart: the customer, otherwise the
+- **Order:** last used first, then by Vault. A line shows what tells the logins apart: the customer, otherwise the
   user name.
 - **http:** for a login saved with https, a page without encryption gets a warning and nothing is preselected.
 

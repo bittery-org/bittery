@@ -1,7 +1,6 @@
-import { LoginPage } from "@bittery/app";
+import { LoginPage, returnPathSearch } from "@bittery/app";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { createFileRoute } from "@tanstack/react-router";
-import { returnPathSearch } from "@/lib/return-path";
 
 export const Route = createFileRoute("/_auth/login")({
 	validateSearch: returnPathSearch,

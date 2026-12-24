@@ -1,0 +1,66 @@
+import {
+	AccountServerProvider,
+	returnPathSearch,
+	StorageAvailabilityBoundary,
+} from "@bittery/app";
+import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import {
+	createFileRoute,
+	Outlet,
+	retainSearchParams,
+	useNavigate,
+} from "@tanstack/react-router";
+import { askServer } from "@/lib/ask-server";
+import { restart } from "@/lib/native";
+
+interface OutsideSearch {
+	/** The page to open afterwards. */
+	redirect?: string;
+	/** Somebody signs in to one more Account. The others stay as they are. */
+	isAdding?: true | undefined;
+}
+
+/** The pages before the app. An Account knows its Server, and everybody else is asked for it. */
+export const Route = createFileRoute("/_auth")({
+	validateSearch: (search: Record<string, unknown>): OutsideSearch => ({
+		...returnPathSearch(search),
+		...(search.isAdding === true && { isAdding: true }),
+	}),
+	search: { middlewares: [retainSearchParams(["isAdding"])] },
+	component: OutsideLayout,
+});
+
+function OutsideLayout() {
+	const { isAdding = false } = Route.useSearch();
+	const session = useRuntimeSession();
+	const navigate = useNavigate();
+	const serverUrl = deriveActiveAccountDisplayIdentity(session)?.serverUrl;
+	return (
+		<StorageAvailabilityBoundary retry={() => void restart()}>
+			<AccountServerProvider
+				key={isAdding ? "adding" : "own"}
+				url={isAdding ? null : (serverUrl ?? null)}
+				isAllowed
+				platform="desktop"
+				fetch={askServer}
+				onAskAgain={() =>
+					void navigate({ to: "/login", search: { isAdding: true } })
+				}
+				suggestion={serverUrl ?? import.meta.env.VITE_SERVER_URL}
+				onBack={
+					isAdding
+						? () =>
+								void navigate({
+									to: "/login",
+									// Without its name it would be kept.
+									search: { isAdding: undefined },
+								})
+						: undefined
+				}
+			>
+				<Outlet />
+			</AccountServerProvider>
+		</StorageAvailabilityBoundary>
+	);
+}

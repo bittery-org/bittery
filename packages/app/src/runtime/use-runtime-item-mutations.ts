@@ -31,7 +31,6 @@ export interface MoveItemInput {
 	itemId: string;
 	targetVaultId: string;
 	accountId: string;
-	targetAccountId: string;
 }
 
 export function mergeRuntimeItemDraft(
@@ -138,17 +137,7 @@ export function useMoveItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
 		accountId: (input: MoveItemInput) => input.accountId,
-		mutationFn: async (input: MoveItemInput, signal) => {
-			if (input.targetAccountId !== input.accountId)
-				throw new Error("Cross-Account Item moves are unavailable");
-			return runtime.moveItem(
-				{
-					accountId: input.accountId,
-					itemId: input.itemId,
-					targetVaultId: input.targetVaultId,
-				},
-				{ signal },
-			);
-		},
+		mutationFn: (input: MoveItemInput, signal) =>
+			runtime.moveItem(input, { signal }),
 	});
 }

@@ -42,13 +42,16 @@ export function validityOf(
 		case "revoked":
 			return m.share_link_revoked();
 		case "active": {
-			const left = new Date(link.expiresAt).getTime() - now;
+			const end = new Date(link.expiresAt);
+			const left = end.getTime() - now;
 			if (left <= 0) return m.share_link_expired();
-			const days = Math.round(left / DAY_MS);
-			if (left >= DAY_MS)
-				return days === 1
-					? m.share_left_day()
-					: m.share_left_days({ count: days });
+			const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0);
+			// Rounded, because a day with the change of the clocks has another length.
+			const days = Math.round(
+				(midnight(end) - midnight(new Date(now))) / DAY_MS,
+			);
+			if (days > 1) return m.share_left_days({ count: days });
+			if (days === 1) return m.share_left_tomorrow();
 			const hours = Math.round(left / HOUR_MS);
 			if (hours < 1) return m.share_left_minutes();
 			return hours === 1
@@ -66,7 +69,13 @@ export function openedWord(times: number): string {
 		: m.share_opened_times({ count: times });
 }
 
-export const whoMay = (link: ShareLinkSummary): string =>
-	link.accessMode === "anyone"
+type ForSomebody = Pick<ShareLinkSummary, "allowedEmail">;
+
+export const whoMay = ({ allowedEmail }: ForSomebody): string =>
+	allowedEmail === null
 		? m.share_anyone()
-		: m.share_only({ people: link.allowedEmail ?? "" });
+		: m.share_only({ people: allowedEmail });
+
+/** The same in as few words as a list of several has room for. */
+export const whoItIsFor = ({ allowedEmail }: ForSomebody): string =>
+	allowedEmail ?? m.share_anyone();

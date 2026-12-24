@@ -5,6 +5,7 @@ import {
 	Button,
 	cn,
 	FieldGroup,
+	GroupedInput,
 	Input,
 	Menu,
 	MenuChoice,
@@ -13,9 +14,10 @@ import {
 	SecretInput,
 } from "@bittery/ui";
 import { IconChevronDown } from "@bittery/ui/icons";
+import { asBirthday } from "../birthday";
 import { phoneLabel } from "../phone-label";
 import type { Draft, OptionalLine } from "./draft";
-import { EntryLine, OptionalLineOf, useText } from "./lines";
+import { EntryLine, OptionalLineOf, useProblem, useText } from "./lines";
 import { useEntry } from "./use-entry-form";
 
 /** Who somebody is, in the order in which a form asks for it. */
@@ -44,11 +46,7 @@ export function IdentityLines() {
 			{draft.addresses.map((address, index) => (
 				<AddressLine key={address.id} address={address} isFirst={index === 0} />
 			))}
-			<OptionalText
-				line="dateOfBirth"
-				label={m.item_value_birthday()}
-				type="date"
-			/>
+			<BirthdayLine />
 			{draft.phones.map((phone) => (
 				<PhoneLine key={phone.id} phone={phone} />
 			))}
@@ -93,12 +91,33 @@ function OptionalText({
 	);
 }
 
+/** Written as the app says dates. A field of the browser would follow the language of the browser. */
+function BirthdayLine() {
+	const { m } = useI18n();
+	const { value, onValueChange, ...text } = useText("dateOfBirth");
+	return (
+		<OptionalLineOf
+			line="dateOfBirth"
+			label={m.item_value_birthday()}
+			error={useProblem("dateOfBirth")}
+		>
+			<GroupedInput
+				{...text}
+				value={value}
+				onChange={onValueChange}
+				format={(next) => asBirthday(next, value)}
+				inputMode="numeric"
+				placeholder={m.form_birthday_ask()}
+			/>
+		</OptionalLineOf>
+	);
+}
+
 function SecretLine({ line, label }: { line: PersonLine; label: string }) {
-	const { start } = useEntry();
 	const text = useText(line);
 	return (
 		<OptionalLineOf line={line} label={label}>
-			<SecretInput {...text} isOpen={start.text[line] === ""} />
+			<SecretInput {...text} />
 		</OptionalLineOf>
 	);
 }

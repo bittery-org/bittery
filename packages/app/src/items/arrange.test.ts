@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { arrange, type Sorting } from "./arrange";
 import type { Item } from "./items-provider";
-import { rankTags, TagColors } from "./tags";
+import { tagColor } from "./tags";
 
 const item = (title: string, vaultId = "a", updatedAt = "2026-01-01") =>
 	({ title, vaultId, updatedAt, lastUsedAt: null }) as Item;
@@ -106,12 +106,7 @@ test("a Vault in which something was used comes before the others", () => {
 	});
 });
 
-test("a tag keeps its colour when others overtake it", () => {
-	const uses = (...tags: string[]) => tags.map((tag) => ({ tags: [tag] }));
-	const colors = new TagColors();
-	colors.add(rankTags(uses("Reisen", "Reisen", "Arbeit")));
-	colors.add(rankTags(uses("Reisen", "Arbeit", "Arbeit", "Schule")));
-	expect(["Reisen", "Arbeit", "Schule"].map((tag) => colors.of(tag))).toEqual([
-		0, 1, 2,
-	]);
+test("a tag has the same colour wherever its name stands", () => {
+	expect(tagColor(" reisen")).toBe(tagColor("Reisen"));
+	expect(tagColor("Arbeit")).not.toBe(tagColor("Reisen"));
 });

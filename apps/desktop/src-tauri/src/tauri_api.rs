@@ -21,8 +21,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::desktop_ipc::DesktopTheme;
-
 /// A renderer attachment identifies callers, never a Runtime owner.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +62,8 @@ pub struct RuntimeBridgeMessage {
     pub call_id: String,
     pub payload_json: String,
     pub kind: RuntimeBridgeMessageKind,
+    /// A file came with the answer and waits for `runtime_take_file`.
+    pub has_file: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
@@ -72,89 +72,6 @@ pub struct RuntimeBridgeMessage {
 pub enum RuntimeBridgeMessageKind {
     Projection,
     Response,
-}
-
-/// `keychain_set(key, value)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct KeychainSetArgs {
-    pub key: String,
-    pub value: String,
-}
-
-/// `keychain_get(key) -> string | null`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct KeychainGetArgs {
-    pub key: String,
-}
-
-/// `keychain_delete(key) -> boolean`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct KeychainDeleteArgs {
-    pub key: String,
-}
-
-/// One string record stored under its fully-resolved `store.json` key.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct RecordStoreEntry {
-    pub key: String,
-    pub value: String,
-}
-
-/// `record_store_apply(puts, deletes, clearPrefixes)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct RecordStoreApplyArgs {
-    pub puts: Vec<RecordStoreEntry>,
-    pub deletes: Vec<String>,
-    pub clear_prefixes: Vec<String>,
-}
-
-/// `record_store_get(key)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct RecordStoreGetArgs {
-    pub key: String,
-}
-
-/// `record_store_list(prefix)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct RecordStoreListArgs {
-    pub prefix: String,
-}
-
-/// `broadcast_lock_event(reason)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct BroadcastLockEventArgs {
-    pub reason: String,
-}
-
-/// `broadcast_unlock_event(accounts)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct BroadcastUnlockEventArgs {
-    pub accounts: Vec<String>,
-}
-
-/// `broadcast_active_account_changed(accountId)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct BroadcastActiveAccountChangedArgs {
-    pub account_id: String,
-}
-
-/// `set_ui_theme(theme)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
-#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct SetUiThemeArgs {
-    pub theme: DesktopTheme,
 }
 
 /// `copy_to_clipboard(text, isSecret)`
@@ -167,24 +84,24 @@ pub struct CopyToClipboardArgs {
     pub is_secret: bool,
 }
 
-/// `extension_biometric_unlock(challenge, extensionId, accountId?)`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+/// `ask_server(serverUrl, insecureTransportConfirmed, method, path, body)`
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct ExtensionBiometricUnlockArgs {
-    pub challenge: String,
-    pub extension_id: String,
-    #[ts(optional)]
-    pub account_id: Option<String>,
+pub struct AskServerArgs {
+    pub server_url: String,
+    /// The person has allowed plain HTTP to another computer.
+    pub insecure_transport_confirmed: bool,
+    pub method: String,
+    pub path: String,
+    pub body: Option<String>,
 }
 
-/// What `check_extension_biometric_status` answers.
-///
-/// `available` is whether the OS offers biometry at all; `enabled` additionally
-/// requires that the active account opted in *and* has a session to unlock into.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
-pub struct ExtensionBiometricStatus {
-    pub available: bool,
-    pub enabled: bool,
+pub struct ServerAnswer {
+    pub status: u16,
+    pub content_type: String,
+    pub body: String,
 }

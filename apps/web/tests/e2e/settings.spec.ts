@@ -337,7 +337,7 @@ test("colours and language count at once, and both survive a reload", async ({
 	await vaultsLink.click();
 	await page
 		.getByTestId("vault-nav-link")
-		.filter({ hasText: "Personal" })
+		.filter({ hasText: uiText("vault_first_name") })
 		.click();
 	await page.getByTestId("new-item-button").click();
 	const form = page.getByTestId("new-item-dialog");

@@ -70,7 +70,7 @@ export function CreatedLinksList({
 			</div>
 			<Lines
 				aria-label={m.item_share_history()}
-				className="max-h-[min(22rem,45dvh)] overflow-y-auto border-t px-inset phone:max-h-none phone:px-4 phone:pr-3 phone:[&>li>div]:min-h-13"
+				className="max-h-[min(22rem,45dvh)] overflow-y-auto border-t px-inset phone:max-h-none phone:px-4 phone:pr-3 phone:pb-1 phone:[&>li>div]:min-h-15"
 			>
 				{links.map(({ email, made, problem, isCopied }) =>
 					email === null ? null : (
@@ -82,7 +82,13 @@ export function CreatedLinksList({
 								problem ? (
 									<IconCircleAlert className="text-danger-ink!" />
 								) : isCopied ? (
-									<IconCheck className="text-good!" />
+									<span
+										role="img"
+										aria-label={m.share_is_copied()}
+										title={m.share_is_copied()}
+									>
+										<IconCheck className="text-good" />
+									</span>
 								) : (
 									<IconMail />
 								)

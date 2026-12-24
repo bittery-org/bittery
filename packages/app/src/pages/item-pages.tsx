@@ -27,8 +27,10 @@ import { useItemActions } from "../items/item-actions";
 import { ItemList } from "../items/item-list";
 import { type Item, useItems } from "../items/items-provider";
 import { useNoteVaultOpened } from "../items/note-use";
+import { usePlatform } from "../platform";
 import { InvitationNotices } from "../team/invitation-notices";
 import { NewcomersToday } from "../team/newcomers";
+import { OwnWait, useOwnWaitWord } from "../team/own-wait";
 import { useTeam } from "../team/use-team";
 import { firstNameOf, peopleWord } from "../vaults/people";
 import { VaultHead } from "../vaults/vault-head";
@@ -45,6 +47,7 @@ export function AllItemsPage() {
 				<>
 					<InvitationNotices />
 					<NewcomersToday />
+					{listedItems.length > 0 && <OwnWait />}
 				</>
 			}
 		>
@@ -223,6 +226,7 @@ function RestLinks() {
 function NoItemsYet() {
 	const { m } = useI18n();
 	const { state } = useItems();
+	const { onLogOut } = usePlatform();
 	const navigate = useNavigate();
 	const router = useRouter();
 	if (state === "loading")
@@ -239,10 +243,15 @@ function NoItemsYet() {
 				title={m.vaults_unavailable_title()}
 				testId="vault-items-state"
 				actions={
-					<Button size="big" onClick={() => location.reload()}>
-						<IconRefresh />
-						{m.try_again()}
-					</Button>
+					<>
+						<Button size="big" onClick={() => location.reload()}>
+							<IconRefresh />
+							{m.try_again()}
+						</Button>
+						<Button size="big" onClick={onLogOut}>
+							{m.sign_in_again()}
+						</Button>
+					</>
 				}
 			>
 				{m.vaults_unavailable_description()}
@@ -298,7 +307,8 @@ function Welcome() {
 	const { vaults } = useItems();
 	const { create } = useItemActions();
 	const team = useTeam().data;
-	// Somebody else has to give them their first Vault. Nobody tells this Device whether one is on its way.
+	const waiting = useOwnWaitWord();
+	// Somebody else has to give them their first Vault.
 	const isGuest =
 		team !== undefined &&
 		team.team?.userRole !== "owner" &&
@@ -314,7 +324,11 @@ function Welcome() {
 			actions={
 				<>
 					{creatableVaults(vaults).length > 0 && (
-						<Button variant="main" size="big" onClick={() => create()}>
+						<Button
+							variant={isGuest ? "normal" : "main"}
+							size="big"
+							onClick={() => create()}
+						>
 							<IconPlus />
 							{m.item_first()}
 						</Button>
@@ -329,7 +343,7 @@ function Welcome() {
 				</>
 			}
 		>
-			{isGuest ? m.welcome_guest_text() : m.welcome_text()}
+			{waiting ?? (isGuest ? m.welcome_guest_text() : m.welcome_text())}
 		</EmptyPlace>
 	);
 }

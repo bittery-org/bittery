@@ -1,99 +1,72 @@
 import "./styles.css";
-import type { ApiClient } from "@bittery/api-contract";
-import type { ClientRuntime } from "@bittery/core/services/client-runtime";
-import { ApiProvider } from "@bittery/shared/api";
-import { setHostClipboard } from "@bittery/ui";
-import { QueryClientProvider } from "@tanstack/react-query";
+import {
+	AppProviders,
+	createQueryClient,
+	routerOptions,
+	setHostSaveFile,
+} from "@bittery/app";
+import { keepCurrent, reportActivity } from "@bittery/app/keep-current";
+import {
+	createRuntimeClient,
+	createWebActiveAccountStorage,
+	type RuntimeClient,
+} from "@bittery/client-runtime/client";
+import { setHostClipboard, Toaster } from "@bittery/ui";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
-import React from "react";
-import ReactDOM from "react-dom/client";
-import {
-	AccountProvider,
-	createDesktopClientRuntime,
-} from "./contexts/account-context";
-import {
-	initCreateItemIntentBridge,
-	peekViewItemIntent,
-} from "./lib/create-item-intent";
-import { setupMacOSResetMenu } from "./lib/macos-reset-menu";
-import { createDesktopApiClient, queryClient } from "./lib/providers";
-import { initializeStorage } from "./lib/storage";
-import { copyToClipboard } from "./lib/tauri-commands";
-import { I18nProvider } from "./providers/i18n-provider";
-import { DesktopPlatformProvider } from "./providers/platform-provider";
-import { DesktopSyncProvider } from "./providers/sync-provider";
-import { ThemeSync } from "./providers/theme-sync";
-// Import the generated route tree
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { copyToClipboard, listenAway, saveFile } from "./lib/native";
+import { connectDesktopRuntime } from "./lib/runtime-transport";
+import { makeTopDragWindow } from "./lib/window";
 import { routeTree } from "./routeTree.gen";
 
-// Create a new router instance
-function createDesktopRouter(apiClient: ApiClient, runtime: ClientRuntime) {
-	return createRouter({
+const queryClient = createQueryClient();
+
+const createDesktopRouter = (runtimeClient: RuntimeClient) =>
+	createRouter({
+		...routerOptions,
 		routeTree,
-		scrollRestoration: true,
-		defaultPreloadStaleTime: 0,
-		context: { apiClient, queryClient, runtime },
+		context: { queryClient, runtimeClient },
 	});
-}
 
-type DesktopRouter = ReturnType<typeof createDesktopRouter>;
-let router: DesktopRouter;
-
-// Register the router instance for type safety
 declare module "@tanstack/react-router" {
 	interface Register {
-		router: typeof router;
+		router: ReturnType<typeof createDesktopRouter>;
 	}
 }
 
-async function initializeApp() {
+async function start() {
 	// The Tauri process keeps a secret out of histories and clears it, also in the background.
 	setHostClipboard(copyToClipboard);
-	// Initialize storage adapter (loads Tauri plugins)
-	await initializeStorage();
-	const apiClient = await createDesktopApiClient();
-	const runtime = createDesktopClientRuntime(queryClient);
-	await runtime.accounts.initialize();
-	router = createDesktopRouter(apiClient, runtime);
-	await setupMacOSResetMenu();
-	await initCreateItemIntentBridge(() => {
-		const viewIntent = peekViewItemIntent();
-		if (viewIntent) {
-			router.navigate({
-				to: "/vault/$id/$itemId",
-				params: { id: viewIntent.vaultId, itemId: viewIntent.itemId },
-			});
-			return;
-		}
-		router.navigate({ to: "/vault" });
-	});
+	setHostSaveFile(saveFile);
+	makeTopDragWindow();
 
-	ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-		<React.StrictMode>
+	// The Runtime lives in the Tauri process. This page is attached to it until it closes.
+	const runtimeClient = createRuntimeClient({
+		transport: await connectDesktopRuntime(),
+		activeAccount: createWebActiveAccountStorage(localStorage),
+	});
+	// Never closed, so that a route can ask for the session before React mounts.
+	runtimeClient.session().subscribe(() => undefined);
+	keepCurrent(runtimeClient, { onAway: listenAway });
+	reportActivity(runtimeClient);
+
+	createRoot(document.getElementById("root") as HTMLElement).render(
+		<StrictMode>
 			<ThemeProvider
 				attribute="class"
 				defaultTheme="system"
 				enableSystem
 				disableTransitionOnChange
 			>
-				<ThemeSync />
-				<I18nProvider>
-					<QueryClientProvider client={queryClient}>
-						<ApiProvider apiClient={apiClient}>
-							<AccountProvider router={router} runtime={runtime}>
-								<DesktopSyncProvider queryClient={queryClient}>
-									<DesktopPlatformProvider>
-										<RouterProvider router={router} />
-									</DesktopPlatformProvider>
-								</DesktopSyncProvider>
-							</AccountProvider>
-						</ApiProvider>
-					</QueryClientProvider>
-				</I18nProvider>
+				<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
+					<RouterProvider router={createDesktopRouter(runtimeClient)} />
+				</AppProviders>
+				<Toaster />
 			</ThemeProvider>
-		</React.StrictMode>,
+		</StrictMode>,
 	);
 }
 
-initializeApp();
+void start();

@@ -1,7 +1,7 @@
 # 157 — A Server that answers only its own people
 
 Status: ready-for-agent
-Blocked by: 136; for Desktop 66, for the Extension 76
+Blocked by: 136; for the Extension 76
 
 A new Server is closed. Its address has a secret part behind the `#`, `https://bittery.example.com/open#<20 characters>`,
 and without it the Server answers only what a share link needs
@@ -24,7 +24,7 @@ folder `docs/design-explorations/server-zugang/`.
   addresses of the storage.
 - **Invitations** are `/open#<secret>/<token>` and go on to `/invite#<token>`. The three `public/team-invitations`
   operations take the token in the body, and no redirect carries it in a query.
-- **The whole address** stands in Invitations, on the Emergency Kit (149) and under "Devices", never in a share link.
+- **The whole address** stands in Invitations, on the Emergency Kit and under "Devices", never in a share link.
   After the first sign-in Web offers once to copy it.
 - **Desktop** asks for the address first: pasted once, or read from the kit. "Open in the desktop app" stands beside the
   copy button and starts `bittery-app:open?server=<address>`. Any website can do that, so the app shows the host large, in

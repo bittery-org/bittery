@@ -197,7 +197,7 @@ export function LabelInput(props: ComponentProps<"textarea">) {
 			spellCheck={false}
 			className={cn(
 				lineWord,
-				"field-sizing-content block rounded-in bg-well px-inset shadow-well outline-none placeholder:text-ink-quiet focus:shadow-ring -ml-inset min-h-tap w-[calc(100%+var(--spacing-inset))] resize-none overflow-hidden py-1.5 pr-5 leading-4.5 not-hover:not-focus:not-placeholder-shown:bg-transparent not-hover:not-focus:not-placeholder-shown:shadow-none hover:text-ink-soft focus:text-ink phone:ml-0 phone:min-h-0 phone:w-full phone:px-0 phone:py-1 phone:text-small phone:leading-5.5 phone:shadow-none",
+				"field-sizing-content block rounded-in bg-well px-inset shadow-well outline-none placeholder:text-ink-quiet focus:shadow-ring -ml-inset min-h-tap w-[calc(100%+var(--spacing-inset))] resize-none overflow-hidden py-1.5 pr-5 leading-4.5 not-hover:not-focus:not-placeholder-shown:bg-transparent not-hover:not-focus:not-placeholder-shown:shadow-none hover:text-ink-soft focus:text-ink phone:ml-0 phone:min-h-0 phone:px-0 phone:py-1 phone:text-row phone:leading-5.5 phone:w-[calc(100%/0.875)] phone:origin-left phone:scale-[0.875] phone:shadow-none",
 			)}
 			onKeyDown={(event) => {
 				// A name has one line, however long it is.
