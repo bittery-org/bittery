@@ -631,7 +631,8 @@ async fn update_email(
         },
         request.metadata.language,
     )
-    .await?;
+    .await
+    .notify_sync(&state)?;
     Ok(Json(SuccessResponse {
         success: response.success,
     }))

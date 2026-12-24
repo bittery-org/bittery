@@ -2,7 +2,7 @@
 
 /// The vault a bootstrapped item belongs to, as bootstrap inlines it.
 macro_rules! bootstrap_vault_summary_shape {
-    ($emit:ident $args:tt) => {
+    ($emit:ident $args:tt, member = $member:ty) => {
         $crate::shapes::$emit! { $args {
             id: String,
             name: String,
@@ -15,6 +15,8 @@ macro_rules! bootstrap_vault_summary_shape {
             key_version: i32,
             // Somebody lost access since the last new key.
             key_rotation_due: bool,
+            // Everybody who is in the Vault, the reader too.
+            members: Vec<$member> = each,
         } }
     };
 }

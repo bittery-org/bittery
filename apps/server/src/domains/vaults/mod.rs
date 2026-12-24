@@ -345,7 +345,7 @@ item_shape! {
 }
 
 vault_member_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct VaultMemberResponse
 });

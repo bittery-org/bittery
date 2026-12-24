@@ -22,7 +22,7 @@ impl SerializedHttpExecutor for MemberHttp {
                 page["phase"] = json!("vaults");
                 page["vaults"] = json!([{
                     "keyVersion": 1,
-                    "keyRotationDue": false,
+                    "keyRotationDue": false, "members": [],
                     "encryptedVaultKey": self.wrapped, "icon": null, "id": "vault-1",
                     "imageUrl": null, "name": "Shared", "role": "member", "vaultType": "team"
                 }]);
@@ -204,7 +204,7 @@ fn stage_owner_conversion_authority(
             "syncCursor": { "id": cursor },
             "vaults": [{
                 "keyVersion": 1,
-                "keyRotationDue": false,
+                "keyRotationDue": false, "members": [],
                 "id": "vault-1", "name": "Converted Vault", "vaultType": vault_type,
                 "role": "owner", "encryptedVaultKey": wrapped, "icon": null, "imageUrl": null
             }]

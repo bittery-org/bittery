@@ -1485,6 +1485,7 @@ export interface components {
             readonly keyRotationDue: boolean;
             /** Format: int32 */
             readonly keyVersion: number;
+            readonly members: readonly components["schemas"]["VaultMemberResponse"][];
             readonly name: string;
             readonly role: components["schemas"]["VaultRole"];
             readonly vaultType: components["schemas"]["VaultType"];

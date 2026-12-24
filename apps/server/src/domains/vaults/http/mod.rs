@@ -312,7 +312,7 @@ impl From<vault::VaultItemDetailsResponse> for VaultItemDetailsResponse {
 vault_member_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
-    struct VaultMemberResponse
+    pub(crate) struct VaultMemberResponse
 });
 vault_member_shape!(shape_from { vault::VaultMemberResponse => VaultMemberResponse });
 

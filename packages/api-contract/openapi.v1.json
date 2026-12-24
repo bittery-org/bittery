@@ -12779,7 +12779,8 @@
           "encryptedVaultKey",
           "role",
           "keyVersion",
-          "keyRotationDue"
+          "keyRotationDue",
+          "members"
         ],
         "properties": {
           "encryptedVaultKey": {
@@ -12807,6 +12808,12 @@
             "type": "integer",
             "format": "int32",
             "minimum": 1
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultMemberResponse"
+            }
           },
           "name": {
             "type": "string"
