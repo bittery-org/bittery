@@ -343,7 +343,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -1515,7 +1515,10 @@ shareUrl: string
 export interface ShareLinkSummary {
 accessCount: number
 accessMode: ShareAccessMode
-allowedEmails: ShareAllowedEmail[]
+/**
+ * Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
+ */
+allowedEmail: (string | null)
 createdAt: string
 expiresAt: string
 id: string
@@ -1523,10 +1526,6 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
-}
-export interface ShareAllowedEmail {
-email: string
-verified: boolean
 }
 /**
  * An open link that this person made, with what only this Device can say about its Item.
@@ -1881,7 +1880,10 @@ favorite: boolean
 }
 export interface CreateShareDraft {
 accessMode: ShareAccessMode
-allowedEmails?: string[]
+/**
+ * Whom an email-restricted link is for. Everybody else gets a link of their own.
+ */
+allowedEmail?: (string | null)
 expiresIn: ShareExpiration
 /**
  * Whoever opens the link can then make one-time codes for good. An Authenticator has nothing
