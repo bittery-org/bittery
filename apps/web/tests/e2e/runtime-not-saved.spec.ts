@@ -8,6 +8,7 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	closeItem,
 	createItem,
 	createVault,
 	expectAllSent,
@@ -32,7 +33,7 @@ const titlesInCore = (page: Page): Promise<string[]> =>
 			);
 	}, "/src/lib/runtime.ts");
 
-test("a change that another device was faster with is shown, and can be saved or discarded", async ({
+test("a change that another device was faster with is a question, and one of the two counts", async ({
 	page,
 	context,
 	browser,
@@ -62,47 +63,45 @@ test("a change that another device was faster with is shown, and can be saved or
 				0,
 			);
 			await context.setOffline(false);
-			await expect(page.getByTestId("item-status-unsaved")).toBeVisible({
+			await expect(notice).toContainText(uiText("unsaved_notice"), {
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
-			await expect(itemRow(page, mine)).toBeEnabled();
+			// The open Item asks. The mark is for the row.
+			await closeItem(page);
+			await expect(page.getByTestId("item-status-unsaved")).toBeVisible();
+			// Until somebody has answered, the list shows what the Server has.
 			await expect(itemRow(page, theirs)).toBeVisible();
-			await expect(notice).toContainText(uiText("unsaved_notice"));
+			await expect(itemRow(page, mine)).toHaveCount(0);
 		};
 
 		await meet("Bank", "Mine", "Theirs");
-		await openItem(page, "Mine");
-		const bar = page.getByTestId("item-detail-status-unsaved");
-		await expect(bar).toContainText(uiText("unsaved_reason_changed"));
-		await expect(page.getByTestId("item-edit-button")).toHaveCount(0);
-		await bar
-			.getByRole("button", { name: uiText("unsaved_action_save") })
+		await openItem(page, "Theirs");
+		const question = page.getByTestId("version-question");
+		await expect(question).toContainText(uiText("version_question_device"));
+		await question
+			.getByRole("button", { name: uiText("version_keep_own") })
 			.click();
-		await page.getByRole("menuitem", { name: vaultName }).click();
-		await expect(
-			toastWithText(page, uiText("unsaved_toast_saved")),
-		).toBeVisible();
+		await expect(toastWithText(page, uiText("version_chosen"))).toBeVisible();
+		await expect(question).toHaveCount(0);
 		await expect(notice).toBeEmpty();
 		await expect(page.getByTestId("item-status-unsaved")).toHaveCount(0);
-		// The other device has both now.
+		// The other device has the one that counts.
 		await expect(itemRow(other, "Mine")).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(itemRow(other, "Theirs")).toBeVisible();
+		await expect(itemRow(other, "Theirs")).toHaveCount(0);
 
-		await meet("Theirs", "Mine again", "Theirs again");
+		await meet("Mine", "Mine again", "Theirs again");
 		await notice
 			.getByRole("button", { name: uiText("unsaved_notice_action") })
 			.click();
 		const change = page.getByTestId("unsaved-change");
 		await expect(change).toContainText("Mine again");
 		await change
-			.getByRole("button", { name: uiText("unsaved_action_discard") })
+			.getByRole("button", { name: uiText("version_keep_theirs") })
 			.click();
-		await page
-			.getByTestId("unsaved-discard-dialog")
-			.getByRole("button", { name: uiText("unsaved_action_discard") })
-			.click();
+		await expect(change).toHaveCount(0);
+		await page.keyboard.press("Escape");
 		await expect(itemRow(page, "Mine again")).toHaveCount(0);
 		await expect(notice).toBeEmpty();
 		await expect(itemRow(page, "Theirs again")).toBeVisible();
@@ -120,8 +119,10 @@ test("a change that another device was faster with is shown, and can be saved or
 		await form.getByTestId("item-form-submit-button").click();
 		await expect(form).toBeHidden();
 		await expect(notice).toContainText(uiText("unsaved_notice"));
-		await expect(itemRow(page, "Typed meanwhile")).toBeVisible();
+		await closeItem(page);
 		await expect(itemRow(page, "Theirs at last")).toBeVisible();
+		await expect(itemRow(page, "Typed meanwhile")).toHaveCount(0);
+		await expect(page.getByTestId("item-status-unsaved")).toBeVisible();
 	} finally {
 		await otherContext.close();
 	}

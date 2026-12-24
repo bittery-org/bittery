@@ -1033,8 +1033,9 @@ async fn a_conflict_ends_every_later_change_of_the_item_and_keeps_the_last_conte
     }
     let titles = device.titles();
     assert!(titles.contains(&("Theirs".into(), ItemProjectionStatus::Authoritative)));
-    assert!(titles.contains(&("Mine, second".into(), ItemProjectionStatus::Failed)));
-    assert_eq!(titles.len(), 3);
+    assert_eq!(titles.len(), 2);
+    let own = device.item("mail").unwrap().own_version.unwrap();
+    assert_eq!(title(&own.data), "Mine, second");
 }
 
 #[tokio::test]
@@ -1078,7 +1079,8 @@ async fn a_form_does_not_overwrite_what_somebody_else_saved_meanwhile() {
     assert!(stored(&device, "mail").contains("Theirs"));
     let titles = device.titles();
     assert!(titles.contains(&("Theirs".into(), ItemProjectionStatus::Authoritative)));
-    assert!(titles.contains(&("Mine, second".into(), ItemProjectionStatus::Failed)));
+    let own = device.item("mail").unwrap().own_version.unwrap();
+    assert_eq!(title(&own.data), "Mine, second");
 }
 
 /// The form is about an Item that is gone when the person saves it.
@@ -1172,16 +1174,12 @@ async fn a_change_that_could_not_be_saved_becomes_a_new_item() {
     device.server.edit_item("mail", &login("Theirs"));
     device.server.state().offline = false;
     device.wait_a_while().await;
-    let entry = device
-        .items()
-        .into_iter()
-        .find(|item| item.unsaved.is_some());
-    let mark = entry.unwrap().unsaved.unwrap();
-    assert_eq!(mark.operation_id, work.operation_id);
-    assert_eq!(mark.rejection_code, "item_version_conflict");
-    assert!(device.unsaved()[0].has_content);
+    let change = device.unsaved().remove(0);
+    assert_eq!(change.operation_id, work.operation_id);
+    assert_eq!(change.rejection_code, "item_version_conflict");
+    assert!(change.has_content && change.is_question);
 
-    let saved = save_as_new(&device, &mark.operation_id, WORK).await;
+    let saved = save_as_new(&device, &change.operation_id, WORK).await;
     device.deliver().await;
 
     assert!(applied(&device, &saved));

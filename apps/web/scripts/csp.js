@@ -49,8 +49,11 @@ export function resolveConnectSrc(serverUrl) {
 	return [...sources].join(" ");
 }
 
+/** Core asks it about leaked passwords, if the person has turned that on. */
+const LEAK_SERVICE = "https://api.pwnedpasswords.com";
+
 export function renderNginxConfig(template, scriptHashes, connectSrc) {
 	return template
 		.replace("__CSP_SCRIPT_HASHES__", scriptHashes.join(" "))
-		.replace("__CSP_CONNECT_SRC__", connectSrc);
+		.replace("__CSP_CONNECT_SRC__", `${connectSrc} ${LEAK_SERVICE}`);
 }

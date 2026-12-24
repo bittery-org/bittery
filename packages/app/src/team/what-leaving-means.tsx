@@ -16,8 +16,8 @@ export function WhatLeavingMeans({
 	vaultIds: readonly string[];
 }) {
 	const { m } = useI18n();
-	const { items } = useItems();
-	const count = countPasswordsSeen(items, vaultIds);
+	const { items, trashedItems } = useItems();
+	const count = countPasswordsSeen(items, trashedItems, vaultIds);
 	return (
 		<QuestionPoints
 			points={[

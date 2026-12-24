@@ -12,6 +12,7 @@ import type {
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
+	LoginValues,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -61,6 +62,8 @@ export type {
 	LoginForPage,
 	LoginItemData,
 	LoginsForPage,
+	LoginValue,
+	LoginValues,
 	OperationProjection,
 	OperationsProjection,
 	Passkey,
@@ -535,6 +538,11 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Nobody who manages these Vaults sees any more what this former Member could see. */
+	hideFormerMember(
+		input: Omit<Extract<RuntimeRequest, { type: "hideFormerMember" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** The words of a person of the Team, or without a User the own ones. They are only shown. */
 	readKeyWords(
 		input: Omit<Extract<RuntimeRequest, { type: "readKeyWords" }>, "type">,
@@ -923,6 +931,11 @@ export interface RuntimeClient {
 		address: string,
 		options?: RuntimeCallOptions,
 	): Promise<LoginsForPage>;
+	/** What the page at this address has fields for, after a person chose this Login for it. */
+	fillIn(
+		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<LoginValues>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
@@ -951,6 +964,17 @@ export interface RuntimeClient {
 	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
+	/**
+	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
+	 * service gets five characters of a hash and sees the address of the Device.
+	 */
+	setLeakCheck(accountId: string, isOn: boolean): Promise<void>;
+	/** Ticks off a password that a former Member could see. Only this Device remembers it. */
+	notePasswordHandled(
+		accountId: string,
+		itemId: string,
+		isHandled: boolean,
+	): Promise<void>;
 	trashItem(
 		input: TrashItemInput,
 		options?: RuntimeCallOptions,
@@ -988,6 +1012,15 @@ export interface RuntimeClient {
 		input: SaveUnsavedChangeInput,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/**
+	 * Answers which version of an Item counts that two people changed. The other password is in the
+	 * Password history afterwards. `false` means that somebody has changed the Item again since then:
+	 * nothing happened, and the question is about the new version.
+	 */
+	chooseVersion(
+		input: Omit<Extract<RuntimeRequest, { type: "chooseVersion" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
 	/** The person lets a refused change go. Its content is gone afterwards. */
 	dismissUnsavedChange(
 		input: DismissUnsavedChangeInput,
@@ -1159,6 +1192,13 @@ export function createRuntimeClient(
 			await call(
 				{ type: "dismissWaitingVault", ...input },
 				"waitingVaultDismissed",
+				options,
+			);
+		},
+		hideFormerMember: async (input, options) => {
+			await call(
+				{ type: "hideFormerMember", ...input },
+				"formerMemberHidden",
 				options,
 			);
 		},
@@ -1706,7 +1746,7 @@ export function createRuntimeClient(
 		async noteItemUsed(accountId, itemId) {
 			await call(
 				{ type: "noteItemUsed", accountId, itemId },
-				"useNoted",
+				"noted",
 				undefined,
 			);
 		},
@@ -1717,6 +1757,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return logins;
+		},
+		async fillIn(input, callOptions) {
+			const { values } = await call(
+				{ type: "fillIn", ...input },
+				"filledIn",
+				callOptions,
+			);
+			return values;
 		},
 		setLoginAddress: (input, callOptions) =>
 			call({ type: "setLoginAddress", ...input }, "accepted", callOptions),
@@ -1755,7 +1803,17 @@ export function createRuntimeClient(
 		async noteVaultOpened(accountId, vaultId) {
 			await call(
 				{ type: "noteVaultOpened", accountId, vaultId },
-				"useNoted",
+				"noted",
+				undefined,
+			);
+		},
+		async setLeakCheck(accountId, isOn) {
+			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);
+		},
+		async notePasswordHandled(accountId, itemId, isHandled) {
+			await call(
+				{ type: "notePasswordHandled", accountId, itemId, isHandled },
+				"noted",
 				undefined,
 			);
 		},
@@ -1805,6 +1863,14 @@ export function createRuntimeClient(
 				"importBatchAccepted",
 				callOptions,
 			);
+		},
+		async chooseVersion(input, callOptions) {
+			const answer = await call(
+				{ type: "chooseVersion", ...input },
+				["versionChosen", "itemEditNotSaved"],
+				callOptions,
+			);
+			return answer.type === "versionChosen";
 		},
 		async dismissUnsavedChange(input, callOptions) {
 			await call(

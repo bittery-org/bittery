@@ -73,7 +73,7 @@ async fn a_copied_password_is_remembered_here_and_told_to_nobody() {
     device.unlock().await;
     assert_eq!(device.last_used(), expected);
     let stored = device.disk.stored().await;
-    assert!(stored.contains("lastUsed"));
+    assert!(stored.contains("deviceNotes"));
     assert!(!stored.contains(&(START_MS + HOUR).to_string()));
 }
 
@@ -116,7 +116,7 @@ async fn the_time_follows_an_item_into_another_vault_and_ends_with_it() {
     device.server.hide_vaults(&[WORK]);
     device.settle().await;
     assert_eq!(device.last_used(), LastUsed::default());
-    assert!(!device.disk.stored().await.contains("lastUsed"));
+    assert!(!device.disk.stored().await.contains("deviceNotes"));
 }
 
 /// The unlock hears of it first and opens nothing of that Vault.
@@ -131,7 +131,7 @@ async fn a_vault_that_was_hidden_while_the_account_was_locked_takes_its_times_al
     device.settle().await;
     assert_eq!(device.last_used(), times(&[("bank", 0)], &[(HOME, 0)]));
     let stored = device.disk.stored().await;
-    assert_eq!(stored.matches("lastUsed").count(), 1);
+    assert_eq!(stored.matches("deviceNotes").count(), 1);
 
     // The times do not come back with the Vault.
     device.server.hide_vaults(&[]);
@@ -147,7 +147,7 @@ async fn signing_out_and_new_credentials_start_again_empty() {
     let account_id = account();
     let sign_out = RuntimeRequest::SignOut { account_id };
     device.request(sign_out).await.unwrap();
-    assert!(!device.disk.stored().await.contains("lastUsed"));
+    assert!(!device.disk.stored().await.contains("deviceNotes"));
 
     device.request(full_sign_in(PASSWORD)).await.unwrap();
     device.settle().await;

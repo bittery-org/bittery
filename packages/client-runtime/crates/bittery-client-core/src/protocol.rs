@@ -22,7 +22,7 @@ pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
-pub use logins::{LoginForPage, LoginsForPage, SimilarLogin};
+pub use logins::{LoginForPage, LoginValue, LoginValues, LoginsForPage, SimilarLogin};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -95,6 +95,12 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
+        user_id: String,
+    },
+    /// Nobody who manages these Vaults sees any more what this former Member could see.
+    HideFormerMember {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
         user_id: String,
     },
     /// Eight words for the key that this Device uses for a person of the Team, or without `user_id` for
@@ -349,6 +355,15 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         operation_id: String,
     },
+    /// Answers which version of an Item counts that two people changed. `guard` is that of the Item as
+    /// the person saw it with the question.
+    ChooseVersion {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        operation_id: String,
+        keep: VersionToKeep,
+        guard: ItemEditGuard,
+    },
     SignIn {
         server_url: String,
         email: String,
@@ -591,6 +606,17 @@ pub enum RuntimeRequest {
     /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
     /// the browser or the system. What a page may get still needs a choice of the person.
     FindLogins { address: String },
+    /// Hands out what a page has fields for, after a person chose this Login for it. The host takes
+    /// `address` from the browser or the system. `is_foreign` says that the person saw both addresses
+    /// and wants it all the same: without it only a Login that belongs to the page is filled in.
+    FillIn {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        address: String,
+        wanted: Vec<LoginValue>,
+        is_foreign: bool,
+    },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
     SetLoginAddress {
@@ -651,6 +677,21 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
+    },
+    /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
+    /// of a hash, and the service sees the address of this Device.
+    SetLeakCheck {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        is_on: bool,
+    },
+    /// Ticks off a password that a former Member could see, or takes that back. Only this Device
+    /// remembers it. When somebody else leaves later, the password is on their list again.
+    NotePasswordHandled {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        is_handled: bool,
     },
     TrashItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -839,6 +880,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => formatter
                 .debug_struct("GiveAccess")
                 .field("account_id", account_id)
@@ -959,6 +1001,17 @@ impl fmt::Debug for RuntimeRequest {
                 .field("operation_id", operation_id)
                 .field("vault_id", vault_id)
                 .finish(),
+            Self::ChooseVersion {
+                account_id,
+                operation_id,
+                keep,
+                ..
+            } => formatter
+                .debug_struct("ChooseVersion")
+                .field("account_id", account_id)
+                .field("operation_id", operation_id)
+                .field("keep", keep)
+                .finish_non_exhaustive(),
             Self::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -1125,7 +1178,7 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
-            Self::FindLogins { .. } | Self::SetLoginAddress { .. } => {
+            Self::FindLogins { .. } | Self::FillIn { .. } | Self::SetLoginAddress { .. } => {
                 formatter.write_str("LoginAddress([redacted])")
             }
             Self::FindPasskeys { .. }
@@ -1134,6 +1187,13 @@ impl fmt::Debug for RuntimeRequest {
             | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
+            Self::SetLeakCheck { is_on, .. } => formatter
+                .debug_struct("SetLeakCheck")
+                .field("is_on", is_on)
+                .finish_non_exhaustive(),
+            Self::NotePasswordHandled { .. } => {
+                formatter.write_str("NotePasswordHandled([redacted])")
+            }
             Self::TrashItem {
                 account_id,
                 item_id,
@@ -1271,6 +1331,7 @@ impl RuntimeRequest {
         match self {
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => Some(account_id),
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
@@ -1312,6 +1373,7 @@ impl RuntimeRequest {
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::ChooseVersion { account_id, .. }
             | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
             | Self::PrepareEmailChange { account_id, .. }
@@ -1352,6 +1414,7 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::RemovePasskey { account_id, .. }
+            | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
             | Self::UsePasskey { account_id, .. }
             | Self::CreatePasskey { account_id, .. }
@@ -1359,6 +1422,8 @@ impl RuntimeRequest {
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
             | Self::NoteVaultOpened { account_id, .. }
+            | Self::NotePasswordHandled { account_id, .. }
+            | Self::SetLeakCheck { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2329,6 +2394,9 @@ pub enum RuntimeResponse {
     AccessGiven {
         results: Vec<GivenAccess>,
     },
+    FormerMemberHidden {
+        user_id: String,
+    },
     WaitingVaultDismissed {
         vault_id: String,
         user_id: String,
@@ -2559,6 +2627,10 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The answer is an ordinary edit and waits to be sent like any other.
+    VersionChosen {
+        item_id: String,
+    },
     UnsavedChangeDismissed {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2694,7 +2766,11 @@ pub enum RuntimeResponse {
         links: Vec<ShareLinkSummary>,
         base_share_url: String,
     },
-    UseNoted,
+    /// This Device remembers it.
+    Noted,
+    FilledIn {
+        values: LoginValues,
+    },
     LoginsFound {
         logins: LoginsForPage,
     },
@@ -3065,6 +3141,12 @@ pub struct ItemsProjection {
     /// The colour that a new Vault gets when nobody chooses one: the one that is used least.
     pub next_vault_color: VaultColor,
     pub last_used: LastUsed,
+    /// Who could see passwords that still count. The one who left last comes first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_members: Vec<FormerMember>,
+    /// Absent while the check is off.
+    #[serde(default, skip_serializing_if = "LeakCheck::is_off")]
+    pub leak_check: LeakCheck,
 }
 
 /// Any later frame of an `Items` observation. It names only what is different from the frame before:
@@ -3093,6 +3175,71 @@ pub struct ItemsUpdate {
     pub next_vault_color: Option<VaultColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used: Option<LastUsed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub former_members: Option<Vec<FormerMember>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leak_check: Option<LeakCheck>,
+}
+
+/// Which passwords are in a known data leak. A Login with a password that stands in neither list was
+/// checked and is in none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LeakCheck {
+    pub is_on: bool,
+    /// By Item.
+    pub leaked: Vec<String>,
+    /// Items whose password has no answer yet, whatever the reason is.
+    pub unchecked: Vec<String>,
+    /// When the last answer came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+}
+
+impl LeakCheck {
+    fn is_off(&self) -> bool {
+        !self.is_on
+    }
+}
+
+/// Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether
+/// they looked at one or copied it, nobody knows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormerMember {
+    pub user_id: String,
+    /// The name at the time when the access ended.
+    pub name: String,
+    /// The last one first.
+    pub vaults: Vec<EndedAccess>,
+    /// What still opens something. A changed password leaves the list by itself.
+    pub passwords: Vec<SeenPassword>,
+    /// How many were changed since then or ticked off.
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "team_page::integer_schema")
+    )]
+    pub handled: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EndedAccess {
+    pub vault_id: String,
+    pub ended_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeenPassword {
+    pub item_id: String,
+    /// The person could not see this Item, but this one, which had the same password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
 }
 
 /// When this person used something on this Device, in the spelling of the other dates. Nobody else
@@ -3250,6 +3397,10 @@ pub struct ItemProjection {
     /// Only for a change that was not saved. It is then about this change and not about an Item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<UnsavedMark>,
+    /// Two people changed this Item. The entry shows the version of the Server, and this one of the
+    /// person waits until they say which counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_version: Option<OwnVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_guard: Option<ItemEditGuard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3266,6 +3417,41 @@ pub struct UnsavedMark {
     /// How many Items belong to this change. A decision about it is one about all of them.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub item_count: u32,
+}
+
+/// What this person wrote at the same time as somebody else.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnVersion {
+    pub operation_id: String,
+    pub changed_at: String,
+    pub data: PublicItemDraft,
+    /// It makes one-time codes. `data` lacks their key, like the entry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_totp: bool,
+    /// The names of the fields that say something else than the entry. There is at least one, and it may
+    /// be the key that `data` lacks.
+    pub differs: Vec<String>,
+}
+
+impl fmt::Debug for OwnVersion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OwnVersion")
+            .field("operation_id", &self.operation_id)
+            .field("data", &"[redacted]")
+            .field("differs", &self.differs)
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum VersionToKeep {
+    Own,
+    Theirs,
 }
 
 /// An Item of which nothing can be shown.
@@ -3764,6 +3950,8 @@ pub struct UnsavedChange {
     pub has_content: bool,
     /// Empty when the change is about the Vault itself.
     pub items: Vec<UnsavedItem>,
+    /// The person is asked at the Item which version counts. See `ItemProjection::own_version`.
+    pub is_question: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

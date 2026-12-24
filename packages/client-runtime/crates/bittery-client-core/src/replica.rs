@@ -23,8 +23,8 @@ mod work;
 use account::invariant;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
-    AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, LastUsedRecord, SyncCursor,
-    VaultMember,
+    AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
+    FormerMemberRecord, SyncCursor, VaultMember,
 };
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]
@@ -274,7 +274,7 @@ impl Replica {
                     RowKind::Operation => state.lost_changes = state.lost_changes.saturating_add(1),
                     RowKind::Vault | RowKind::Item => state.needs_refresh = true,
                     // It starts again empty.
-                    RowKind::LastUsed => {}
+                    RowKind::DeviceNotes => {}
                 }
             }
             state.revision += 1;

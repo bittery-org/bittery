@@ -1,7 +1,11 @@
 //! Which Logins belong to the page that somebody looks at. The rules are in `websites.rs`.
+use super::item_totp::code_of;
 use super::*;
 use crate::{
-    protocol::{LoginForPage, LoginsForPage, PublicItemDraft, PublicLoginItemData, SimilarLogin},
+    protocol::{
+        LoginForPage, LoginValue, LoginValues, LoginsForPage, PublicItemDraft, PublicLoginItemData,
+        SimilarLogin,
+    },
     websites::{fit, likeness, loses_encryption, page, Fit, Likeness},
     VaultProjection, VaultProjectionRole,
 };
@@ -30,6 +34,13 @@ pub(super) fn is_here(item: &ItemProjection) -> bool {
 struct Found {
     login: LoginForPage,
     used: Option<u64>,
+}
+
+fn not_here() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AccessDenied,
+        "this Login does not belong to the page",
+    )
 }
 
 impl Runtime {
@@ -62,12 +73,62 @@ impl Runtime {
                     item,
                     data,
                     vault,
-                    used: shown.used.of_item(&item.item_id),
+                    used: shown.notes.of_item(&item.item_id),
                 });
             }
             belongs_to.push(session.alive.clone());
         }
         Ok(belongs_to)
+    }
+
+    /// The host has the choice of a person. Whether the Login belongs to the page is decided here.
+    pub(super) async fn fill_in(
+        &self,
+        session: &Session,
+        request: RuntimeRequest,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let RuntimeRequest::FillIn {
+            account_id,
+            item_id,
+            address,
+            wanted,
+            is_foreign,
+        } = request
+        else {
+            unreachable!("only this request fills in")
+        };
+        let page = page(&address).ok_or_else(not_here)?;
+        let values = {
+            let shown = session.shown();
+            let mut items = shown.items.iter().filter(|item| is_here(item));
+            let item = items.find(|item| item.item_id == item_id);
+            let item = item.ok_or_else(not_here)?;
+            let PublicItemDraft::Login(login) = &item.data else {
+                return Err(not_here());
+            };
+            let mut addresses = login.url.iter().chain(&login.urls);
+            if !is_foreign && !addresses.any(|address| fit(address, &page).is_some()) {
+                return Err(not_here());
+            }
+            let now_ms = self.clock.now_ms()?;
+            let wants = |value| wanted.contains(&value);
+            LoginValues {
+                user_name: login
+                    .username
+                    .clone()
+                    .filter(|_| wants(LoginValue::UserName)),
+                password: login
+                    .password
+                    .clone()
+                    .filter(|_| wants(LoginValue::Password)),
+                // With a damaged key the rest is filled in all the same.
+                one_time_code: (item.has_totp && wants(LoginValue::OneTimeCode))
+                    .then(|| code_of(shown.state.as_ref()?, session, item, now_ms).ok())
+                    .flatten(),
+            }
+        };
+        let _ = self.note_item_used(account_id, &item_id).await;
+        Ok(RuntimeResponse::FilledIn { values })
     }
 
     pub(super) fn find_logins(&self, address: &str) -> Answer {
@@ -97,7 +158,9 @@ impl Runtime {
             let fits = login
                 .addresses()
                 .filter_map(|it| Some((fit(it, page)?, it)));
-            if let Some((fit, address)) = fits.min_by_key(|(fit, _)| *fit) {
+            // Somebody may have saved the page with and without encryption.
+            let best = fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)));
+            if let Some((fit, address)) = best {
                 fitting.push(found(address, fit == Fit::Exact));
                 return;
             }

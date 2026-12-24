@@ -74,6 +74,7 @@ describe("what stands in which list", () => {
 		rejectionCode: "item_version_conflict",
 		hasContent: true,
 		items: [{ itemId: "item-1", title: "Bank" }],
+		isQuestion: false,
 	};
 	const unlocked = session({ state: "unlocked", accountId: "account-1" });
 	const view = (value: ItemsProjection) =>
@@ -98,6 +99,36 @@ describe("what stands in which list", () => {
 		});
 		expect(ids(shown.listedItems)).toEqual(["operation-1"]);
 		expect(shown.trashedItems).toEqual([]);
+	});
+
+	test("a former Member comes with the Items to change", () => {
+		const other = {
+			...saved,
+			itemId: "item-2",
+		} as ItemsProjection["items"][number];
+		const [paula] = view({
+			...ONE_ITEM,
+			items: [...ONE_ITEM.items, other],
+			formerMembers: [
+				{
+					userId: "paula",
+					name: "Paula",
+					vaults: [{ vaultId: "vault-1", endedAt: "2026-08-24T00:00:00Z" }],
+					passwords: [
+						{ itemId: "item-1" },
+						{ itemId: "item-2", sameAs: "item-1" },
+					],
+					handled: 3,
+				},
+			],
+		}).formerMembers;
+		expect(paula).toMatchObject({ name: "Paula", handled: 3 });
+		expect(
+			paula?.passwords.map(({ item, sameAs }) => [item.id, sameAs?.id]),
+		).toEqual([
+			["item-1", undefined],
+			["item-2", "item-1"],
+		]);
 	});
 
 	test("an Item that does not open is named", () => {

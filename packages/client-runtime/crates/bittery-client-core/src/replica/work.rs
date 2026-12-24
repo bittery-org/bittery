@@ -247,6 +247,7 @@ impl OperationRecord {
             key_version: 1,
             key_rotation_due: false,
             members: Vec::new(),
+            former_members: Vec::new(),
         })
     }
 

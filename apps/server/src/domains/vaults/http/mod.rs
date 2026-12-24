@@ -58,7 +58,6 @@ pub(crate) const ITEM_BODY_LIMIT_BYTES: usize = ITEM_CIPHERTEXT_BYTES as usize +
 /// `MAX_IMPORT_REQUEST_BYTES` in `runtime/import.rs`, guarded on this side by
 /// `import_request_bounds_match_the_runtime_batch_derivation`.
 pub(crate) const BULK_IMPORT_BODY_LIMIT_BYTES: usize = BULK_IMPORT_BYTES as usize;
-const VAULT_IMAGE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

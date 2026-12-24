@@ -35,6 +35,9 @@ export type RuntimeResponse = ({
 results: GivenAccess[]
 type: "accessGiven"
 } | {
+type: "formerMemberHidden"
+userId: string
+} | {
 type: "waitingVaultDismissed"
 userId: string
 vaultId: string
@@ -228,6 +231,9 @@ type: "localDataReset"
 accountId: string
 type: "lostChangesAcknowledged"
 } | {
+itemId: string
+type: "versionChosen"
+} | {
 accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
@@ -315,7 +321,10 @@ itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
-type: "useNoted"
+type: "noted"
+} | {
+type: "filledIn"
+values: LoginValues
 } | {
 logins: LoginsForPage
 type: "loginsFound"
@@ -529,6 +538,10 @@ userId: string
 vaultId: string
 } | {
 accountId: string
+type: "hideFormerMember"
+userId: string
+} | {
+accountId: string
 type: "readKeyWords"
 userId: (string | null)
 } | {
@@ -715,6 +728,12 @@ accountId: string
 operationId: string
 type: "dismissUnsavedChange"
 } | {
+accountId: string
+guard: ItemEditGuard
+keep: VersionToKeep
+operationId: string
+type: "chooseVersion"
+} | {
 email: string
 insecureTransportConfirmed: boolean
 masterPassword: string
@@ -891,6 +910,13 @@ type: "findLogins"
 } | {
 accountId: string
 address: string
+isForeign: boolean
+itemId: string
+type: "fillIn"
+wanted: LoginValue[]
+} | {
+accountId: string
+address: string
 belongs: boolean
 itemId: string
 type: "setLoginAddress"
@@ -931,6 +957,15 @@ type: "noteItemUsed"
 accountId: string
 type: "noteVaultOpened"
 vaultId: string
+} | {
+accountId: string
+isOn: boolean
+type: "setLeakCheck"
+} | {
+accountId: string
+isHandled: boolean
+itemId: string
+type: "notePasswordHandled"
 } | {
 accountId: string
 itemId: string
@@ -1025,6 +1060,7 @@ type: "words"
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
+export type VersionToKeep = ("own" | "theirs")
 export type AccountKeyKind = ("secretKey" | "recoveryKey")
 /**
  * The two keys are the ones that `PrepareAccountKey` created.
@@ -1072,6 +1108,10 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
+/**
+ * What a page has a field for.
+ */
+export type LoginValue = ("userName" | "password" | "oneTimeCode")
 export type PasskeyPlace = ({
 itemId: string
 type: "login"
@@ -1616,6 +1656,14 @@ maxAccessCount: (number | null)
 status: ShareLinkStatus
 }
 /**
+ * Values that go into a page. Only what was asked for and what the Login has.
+ */
+export interface LoginValues {
+oneTimeCode?: (string | null)
+password?: (string | null)
+userName?: (string | null)
+}
+/**
  * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
  */
 export interface LoginsForPage {
@@ -1656,7 +1704,7 @@ vaultName: string
 }
 export interface SimilarLogin {
 /**
- * Perhaps the page is a fake. Otherwise it only has the same name under another ending.
+ * Perhaps the page is a fake. Otherwise it only has the same name somewhere else.
  */
 isSuspicious: boolean
 login: LoginForPage
@@ -1770,8 +1818,13 @@ vaultType: VaultProjectionType
 }
 export interface ItemsProjection {
 accountId: string
+/**
+ * Who could see passwords that still count. The one who left last comes first.
+ */
+formerMembers?: FormerMember[]
 items: ItemProjection[]
 lastUsed: LastUsed
+leakCheck?: LeakCheck
 /**
  * The colour that a new Vault gets when nobody chooses one: the one that is used least.
  */
@@ -1791,6 +1844,40 @@ unsaved?: UnsavedChange[]
  */
 vaults: VaultProjection[]
 }
+/**
+ * Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether
+ * they looked at one or copied it, nobody knows.
+ */
+export interface FormerMember {
+/**
+ * How many were changed since then or ticked off.
+ */
+handled: number
+/**
+ * The name at the time when the access ended.
+ */
+name: string
+/**
+ * What still opens something. A changed password leaves the list by itself.
+ */
+passwords: SeenPassword[]
+userId: string
+/**
+ * The last one first.
+ */
+vaults: EndedAccess[]
+}
+export interface SeenPassword {
+itemId: string
+/**
+ * The person could not see this Item, but this one, which had the same password.
+ */
+sameAs?: (string | null)
+}
+export interface EndedAccess {
+endedAt: string
+vaultId: string
+}
 export interface ItemProjection {
 accountId: string
 attachments?: AttachmentProjection[]
@@ -1806,6 +1893,11 @@ favorite: boolean
  */
 hasTotp?: boolean
 itemId: string
+/**
+ * Two people changed this Item. The entry shows the version of the Server, and this one of the
+ * person waits until they say which counts.
+ */
+ownVersion?: (OwnVersion | null)
 status: ItemProjectionStatus
 /**
  * Only for a change that was not saved. It is then about this change and not about an Item.
@@ -1884,6 +1976,23 @@ itemId: string
 vaultId: string
 }
 /**
+ * What this person wrote at the same time as somebody else.
+ */
+export interface OwnVersion {
+changedAt: string
+data: PublicItemDraft
+/**
+ * The names of the fields that say something else than the entry. There is at least one, and it may
+ * be the key that `data` lacks.
+ */
+differs: string[]
+/**
+ * It makes one-time codes. `data` lacks their key, like the entry.
+ */
+hasTotp?: boolean
+operationId: string
+}
+/**
  * Which change was not saved, and why.
  */
 export interface UnsavedMark {
@@ -1913,6 +2022,24 @@ vaults: {
 }
 }
 /**
+ * Absent while the check is off.
+ */
+export interface LeakCheck {
+/**
+ * When the last answer came.
+ */
+checkedAt?: (string | null)
+isOn: boolean
+/**
+ * By Item.
+ */
+leaked: string[]
+/**
+ * Items whose password has no answer yet, whatever the reason is.
+ */
+unchecked: string[]
+}
+/**
  * An Item of which nothing can be shown.
  */
 export interface UnreadableItem {
@@ -1928,6 +2055,10 @@ acceptedAt: string
  * Whether the person wrote something that exists only here. Then it can be saved as new.
  */
 hasContent: boolean
+/**
+ * The person is asked at the Item which version counts. See `ItemProjection::own_version`.
+ */
+isQuestion: boolean
 /**
  * Empty when the change is about the Vault itself.
  */
@@ -1950,13 +2081,34 @@ title: (string | null)
  */
 export interface ItemsUpdate {
 accountId: string
+formerMembers?: (FormerMember[] | null)
 items?: (ItemProjection[] | null)
 lastUsed?: (LastUsed | null)
+leakCheck?: (LeakCheck1 | null)
 nextVaultColor?: (VaultColor | null)
 replicaRevision: string
 unreadable?: (UnreadableItem[] | null)
 unsaved?: (UnsavedChange[] | null)
 vaults?: (VaultProjection[] | null)
+}
+/**
+ * Which passwords are in a known data leak. A Login with a password that stands in neither list was
+ * checked and is in none.
+ */
+export interface LeakCheck1 {
+/**
+ * When the last answer came.
+ */
+checkedAt?: (string | null)
+isOn: boolean
+/**
+ * By Item.
+ */
+leaked: string[]
+/**
+ * Items whose password has no answer yet, whatever the reason is.
+ */
+unchecked: string[]
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.

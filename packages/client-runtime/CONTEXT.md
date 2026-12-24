@@ -185,7 +185,9 @@ its restart interrupts nobody. `callers.ts` is the one place that decides who ma
 only what the browser says about a sender. When the document is gone, everything is locked. The browser
 tests build it with a manifest of their own until the Extension moves over.
 
-A website may ask for one thing, a passkey. `passkey-page.iife.ts` stands before `navigator.credentials`,
+A website may ask for two things. One is what a person has just chosen for it in the small window: the window
+names the Login and the tab to `fill-desk.ts`, `fill-content.ts` in the page opens a Port, and Core looks at the
+origin of that Port before it hands out a value. The other is a passkey. `passkey-page.iife.ts` stands before `navigator.credentials`,
 `passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
 decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
 or with nothing to choose the browser asks as always.

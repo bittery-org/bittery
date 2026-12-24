@@ -165,7 +165,7 @@ async function fixture(withAttachment = false) {
 								itemId: "item-0",
 								vaultId: "vault",
 								attachmentId: "attachment",
-								name: "résumé.bin",
+								name: "../résumé.bin",
 								contentType: "application/octet-stream",
 								fileSize: attachmentBytes.length,
 								uploadedBy: "user",
@@ -275,7 +275,7 @@ test("archives all categories, favorites and fields from Runtime without a beare
 	}
 });
 
-test("includes authenticated Attachment bytes in both v1 JSON and ZIP files", async () => {
+test("contains the bytes of each file once, and says which Item they belong to", async () => {
 	const f = await fixture(true);
 	try {
 		const exporting = f.export();
@@ -294,13 +294,21 @@ test("includes authenticated Attachment bytes in both v1 JSON and ZIP files", as
 			await requiredEntry(zip, "export.json").async("string"),
 		);
 		expect(payload.items[0].attachments[0]).toEqual({
-			filename: "résumé.bin",
+			filename: "../résumé.bin",
 			contentType: "application/octet-stream",
-			data: Buffer.from(attachmentBytes).toString("base64"),
+			path: "files/item-0/1-.._résumé.bin",
 		});
 		expect(
-			await requiredEntry(zip, "files/item-0/résumé.bin").async("uint8array"),
+			await requiredEntry(zip, "files/item-0/1-.._résumé.bin").async(
+				"uint8array",
+			),
 		).toEqual(attachmentBytes);
+		expect(
+			Object.values(zip.files)
+				.filter(({ dir }) => !dir)
+				.map(({ name }) => name)
+				.sort(),
+		).toEqual(["export.json", "files/item-0/1-.._résumé.bin"]);
 		expect(f.progress.at(-1)?.processedAttachments).toBe(1);
 	} finally {
 		await f.close();

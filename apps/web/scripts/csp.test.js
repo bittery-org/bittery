@@ -33,7 +33,9 @@ describe("web CSP rendering", () => {
 		expect(rendered).not.toContain("ws:");
 		expect(rendered).not.toContain("'unsafe-inline' 'unsafe-eval'");
 		expect(rendered).toContain("'sha256-test-hash'");
-		expect(rendered).toContain("connect-src 'self' https://api.bittery.com;");
+		expect(rendered).toContain(
+			"connect-src 'self' https://api.bittery.com https://api.pwnedpasswords.com;",
+		);
 		expect(rendered).not.toContain("__CSP_SCRIPT_HASHES__");
 		expect(rendered).not.toContain("__CSP_CONNECT_SRC__");
 	});

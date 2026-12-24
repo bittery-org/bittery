@@ -41,6 +41,7 @@ import { MainValue, SignInSteps } from "./sign-in-steps";
 import { inOrder } from "./tag-choices";
 import { longDate } from "./time-word";
 import { UnsavedItemBar } from "./unsaved-item-bar";
+import { VersionQuestion } from "./version-question";
 import { websiteOf } from "./website";
 
 /** The open Item of a list, and what its row shows then. */
@@ -255,6 +256,7 @@ function Content({ item }: { item: Item }) {
 			{item.unsaved && (
 				<UnsavedItemBar accountId={item.accountId} mark={item.unsaved} />
 			)}
+			{item.ownVersion && <VersionQuestion item={item} />}
 			{item.runtimeStatus === "pending" && (
 				<p
 					className="mb-2 text-ink-soft text-small"

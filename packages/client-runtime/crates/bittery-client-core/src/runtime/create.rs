@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Preserve the existing Login history policy at the Core acceptance boundary.
-fn apply_login_password_history(
+pub(super) fn apply_login_password_history(
     login: &mut crate::LoginItemData,
     previous_password: Option<&str>,
     changed_at: &str,
@@ -63,7 +63,7 @@ pub(super) fn content_id(content: &ItemDraft) -> String {
 }
 
 /// Why an edit no longer fits the Item it was made for.
-fn edit_conflict(
+pub(super) fn edit_conflict(
     state: &AccountState,
     material: &VaultKeyMaterial,
     current: Option<&(AuthorityItemRecord, Option<SealedUnder>)>,
@@ -319,6 +319,21 @@ impl Runtime {
         })
     }
 
+    /// Renaming a file raises the version of its Item, so a change waits for that one answer.
+    pub(super) async fn item_turn(
+        &self,
+        account_id: &AccountId,
+        item_id: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, RuntimeError> {
+        let item = (account_id.clone(), item_id.to_owned());
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => Err(super::session::ended_meanwhile()),
+            turn = self.item_changes.lock(&item) => Ok(turn),
+        }
+    }
+
     pub(super) async fn accept_item_change(
         &self,
         change: ItemChange,
@@ -330,20 +345,14 @@ impl Runtime {
             item_id,
             intent,
         } = change;
-        // Renaming a file raises the version of its Item, so a change waits for that one answer.
-        let renamed = (account_id.clone(), item_id.clone());
-        let _item = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(super::session::ended_meanwhile()),
-            guard = self.item_changes.lock(&renamed) => guard,
-        };
+        let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
                 let operation =
                     self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
                 if operation.kind == OperationKind::MoveItem {
-                    last_used::follow_item(state, keys, &item_id, operation.vault_id());
+                    device_notes::follow_item(state, keys, &item_id, operation.vault_id());
                 }
                 let rejected = operation.rejected;
                 Ok((operation, rejected))
@@ -424,15 +433,28 @@ impl Runtime {
     ) -> Result<OperationRecord, RuntimeError> {
         let mut current = state.current_item(item_id);
         let intent = match intent {
-            ExistingItemIntent::Update { draft, guard } => {
+            ExistingItemIntent::Update { mut draft, guard } => {
                 if guard.item_id != item_id {
                     return Err(invalid("the edit guard belongs to another Item"));
                 }
-                match edit_conflict(state, material, current.as_ref(), &guard)? {
-                    None => ExistingItemIntent::Update { draft, guard },
+                let conflict = edit_conflict(state, material, current.as_ref(), &guard)?;
+                let theirs = conflict.and_then(|_| {
+                    let theirs = versions::current_content(state, material, item_id).ok()?;
+                    draft.settle_totp_key(&theirs);
+                    Some(theirs)
+                });
+                match (conflict, theirs) {
+                    (None, _) => ExistingItemIntent::Update { draft, guard },
+                    (Some(RejectionCode::ItemVersionConflict), Some(theirs))
+                        if versions::is_same(&draft, &theirs) =>
+                    {
+                        let draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
+                        let draft = Box::new(draft);
+                        ExistingItemIntent::PrivateUpdate { draft }
+                    }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
-                    Some(reason) => {
+                    (Some(reason), _) => {
                         let shown = item_of_the_form(&guard, &draft, accepted_at);
                         current = Some((shown, None));
                         ExistingItemIntent::Refused { draft, reason }
@@ -849,13 +871,14 @@ fn item_of_the_form(
         last_modified_by: String::new(),
         created_at: accepted_at.to_owned(),
         updated_at: accepted_at.to_owned(),
+        in_vault_since: accepted_at.to_owned(),
         deleted_at: None,
         attachments: Vec::new(),
     }
 }
 
 /// The content of an Item under the key of its Vault, or under the one that a waiting change used.
-fn open_current(
+pub(super) fn open_current(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault: &AuthorityVaultRecord,

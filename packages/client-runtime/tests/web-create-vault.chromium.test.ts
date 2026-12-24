@@ -716,6 +716,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			expect(imported.report).toEqual({
 				importedCount: 5,
 				vaultCount: 1,
+				shortFormCount: 0,
 				failures: [],
 			});
 			expect(imported.items).toHaveLength(5);
@@ -774,6 +775,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				expect(result.report).toEqual({
 					importedCount: expectedCount,
 					vaultCount: 1,
+					shortFormCount: 0,
 					failures:
 						scenario === "later-rejection"
 							? [{ name: "Imported default", count: 1 }]

@@ -256,6 +256,12 @@ impl ServerState {
                 }
                 completed(200, &json!({ "vaultId": vault_id, "keyVersion": version }))
             }
+            ("DELETE", ["vaults", vault_id, "former-members", user_id]) => {
+                let vault = self.vault_mut(vault_id);
+                vault.former.retain(|person| person["userId"] != *user_id);
+                self.event("vault_updated", "vault", vault_id, Some(vault_id));
+                done()
+            }
             ("DELETE", ["vaults", vault_id, "waiting-members", user_id]) => {
                 self.waits_no_longer(vault_id, user_id);
                 done()
