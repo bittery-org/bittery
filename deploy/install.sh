@@ -76,7 +76,7 @@ check_prerequisites() {
   # Check if ports 80/443 are available
   for port in 80 443; do
     if ss -tlnp 2>/dev/null | grep -q ":${port} " || \
-       lsof -i ":${port}" &>/dev/null 2>&1; then
+       lsof -nP -iTCP:"${port}" -sTCP:LISTEN &>/dev/null; then
       warn "Port ${port} appears to be in use. Caddy needs ports 80 and 443."
     fi
   done

@@ -1305,18 +1305,22 @@ describe("VaultRepository encryption context migration", () => {
 	it("adopts a metadata acknowledgement revision without changing ciphertext context", async () => {
 		const { repo, itemCache, crypto, vaultCrypto } = await setup();
 		await itemCache.setCachedItems(
-			[await cachedItem("acknowledged_item", crypto, vaultCrypto)],
+			[
+				{
+					...(await cachedItem("acknowledged_item", crypto, vaultCrypto)),
+					deletedAt: "2026-08-02T00:00:00.000Z",
+				},
+			],
 			ACCOUNT_ID,
 		);
 		await repo.hydrate();
 		await (repo as any).acknowledgeItemCommand(
 			{
 				accountId: ACCOUNT_ID,
-				id: "favorite_operation",
-				type: "toggle_favorite",
+				id: "restore_operation",
+				type: "restore",
 				entityId: "acknowledged_item",
 				vaultId: "vault_1",
-				favorite: true,
 				baseVersion: 1,
 				timestamp: 1,
 				retryCount: 0,
@@ -1325,7 +1329,7 @@ describe("VaultRepository encryption context migration", () => {
 		);
 
 		const acknowledged = repo.getById("acknowledged_item");
-		expect(acknowledged?.favorite).toBe(true);
+		expect(acknowledged?.deletedAt).toBeNull();
 		expect(acknowledged?.version).toBe(2);
 		expect(acknowledged?.encryptionVersion).toBe(1);
 		expect(acknowledged?.encryptedByUserId).toBe(USER_ID);
@@ -1599,8 +1603,9 @@ describe("VaultRepository Item sync projections", () => {
 						: kind === "restore"
 							? null
 							: deletedAt,
+				// A star belongs to one person and is no change of the Item.
 				updatedAt:
-					kind === "permanent_delete"
+					kind === "permanent_delete" || kind === "toggle_favorite"
 						? item.updatedAt
 						: new Date(timestamp).toISOString(),
 			});
@@ -1645,17 +1650,14 @@ describe("VaultRepository Item sync projections", () => {
 
 		await repo.acknowledgeItemCommand(command, {
 			entityId: item.id,
-			etag: '"2"',
-			version: 2,
+			etag: '"1"',
+			version: 1,
 		});
 
 		const acknowledged = (await itemCache.getCachedItems(ACCOUNT_ID))?.[0];
 		expect(acknowledged?.favorite).toBe(true);
-		expect(acknowledged?.version).toBe(2);
-		await repo.upsertCachedItem(
-			{ ...item, version: 2, favorite: true },
-			ACCOUNT_ID,
-		);
+		expect(acknowledged?.version).toBe(1);
+		await repo.upsertCachedItem({ ...item, favorite: true }, ACCOUNT_ID);
 		expect(repo.getById(item.id)?.favorite).toBe(true);
 	});
 
