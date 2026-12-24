@@ -221,6 +221,9 @@ type: "localDataReset"
 accountId: string
 type: "lostChangesAcknowledged"
 } | {
+itemId: string
+type: "versionChosen"
+} | {
 accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
@@ -709,6 +712,12 @@ accountId: string
 operationId: string
 type: "dismissUnsavedChange"
 } | {
+accountId: string
+guard: ItemEditGuard
+keep: VersionToKeep
+operationId: string
+type: "chooseVersion"
+} | {
 email: string
 insecureTransportConfirmed: boolean
 masterPassword: string
@@ -997,6 +1006,7 @@ type: "words"
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
+export type VersionToKeep = ("own" | "theirs")
 export type AccountKeyKind = ("secretKey" | "recoveryKey")
 /**
  * The two keys are the ones that `PrepareAccountKey` created.
@@ -1766,6 +1776,11 @@ duplicateSourceGuard?: (ItemDuplicateGuard | null)
 editGuard?: (ItemEditGuard | null)
 favorite: boolean
 itemId: string
+/**
+ * Two people changed this Item. The entry shows the version of the Server, and this one of the
+ * person waits until they say which counts.
+ */
+ownVersion?: (OwnVersion | null)
 status: ItemProjectionStatus
 /**
  * Only for a change that was not saved. It is then about this change and not about an Item.
@@ -1844,6 +1859,18 @@ itemId: string
 vaultId: string
 }
 /**
+ * What this person wrote at the same time as somebody else.
+ */
+export interface OwnVersion {
+changedAt: string
+data: PublicItemDraft
+/**
+ * The names of the fields of `data` that say something else than the entry. There is at least one.
+ */
+differs: string[]
+operationId: string
+}
+/**
  * Which change was not saved, and why.
  */
 export interface UnsavedMark {
@@ -1888,6 +1915,10 @@ acceptedAt: string
  * Whether the person wrote something that exists only here. Then it can be saved as new.
  */
 hasContent: boolean
+/**
+ * The person is asked at the Item which version counts. See `ItemProjection::own_version`.
+ */
+isQuestion: boolean
 /**
  * Empty when the change is about the Vault itself.
  */
