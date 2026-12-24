@@ -8,6 +8,7 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	closeItem,
 	createItem,
 	createVault,
 	expectAllSent,
@@ -62,13 +63,15 @@ test("a change that another device was faster with is a question, and one of the
 				0,
 			);
 			await context.setOffline(false);
-			await expect(page.getByTestId("item-status-unsaved")).toBeVisible({
+			await expect(notice).toContainText(uiText("unsaved_notice"), {
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
+			// The open Item asks. The mark is for the row.
+			await closeItem(page);
+			await expect(page.getByTestId("item-status-unsaved")).toBeVisible();
 			// Until somebody has answered, the list shows what the Server has.
 			await expect(itemRow(page, theirs)).toBeVisible();
 			await expect(itemRow(page, mine)).toHaveCount(0);
-			await expect(notice).toContainText(uiText("unsaved_notice"));
 		};
 
 		await meet("Bank", "Mine", "Theirs");
@@ -116,6 +119,7 @@ test("a change that another device was faster with is a question, and one of the
 		await form.getByTestId("item-form-submit-button").click();
 		await expect(form).toBeHidden();
 		await expect(notice).toContainText(uiText("unsaved_notice"));
+		await closeItem(page);
 		await expect(itemRow(page, "Theirs at last")).toBeVisible();
 		await expect(itemRow(page, "Typed meanwhile")).toHaveCount(0);
 		await expect(page.getByTestId("item-status-unsaved")).toBeVisible();
