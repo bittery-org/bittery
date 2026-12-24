@@ -13241,9 +13241,7 @@
           "accessMode",
           "expiresIn",
           "encryptedItemData",
-          "encryptionIv",
-          "encryptedShareKey",
-          "shareKeyIv"
+          "encryptionIv"
         ],
         "properties": {
           "accessMode": {
@@ -13262,9 +13260,6 @@
           "encryptedItemData": {
             "type": "string"
           },
-          "encryptedShareKey": {
-            "type": "string"
-          },
           "encryptionIv": {
             "type": "string"
           },
@@ -13273,9 +13268,6 @@
           },
           "isOneTimeUse": {
             "type": "boolean"
-          },
-          "shareKeyIv": {
-            "type": "string"
           },
           "showSenderName": {
             "type": "boolean",
@@ -15931,21 +15923,13 @@
         "type": "object",
         "required": [
           "encryptedItemData",
-          "encryptionIv",
-          "encryptedShareKey",
-          "shareKeyIv"
+          "encryptionIv"
         ],
         "properties": {
           "encryptedItemData": {
             "type": "string"
           },
-          "encryptedShareKey": {
-            "type": "string"
-          },
           "encryptionIv": {
-            "type": "string"
-          },
-          "shareKeyIv": {
             "type": "string"
           }
         }

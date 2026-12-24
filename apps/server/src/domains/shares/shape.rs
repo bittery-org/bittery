@@ -80,14 +80,12 @@ macro_rules! public_share_info_shape {
     };
 }
 
-/// The shared item's ciphertext and the wrapped key that opens it.
+/// The shared item's ciphertext. The key that opens it is only in the link.
 macro_rules! public_share_access_shape {
     ($emit:ident $args:tt) => {
         $crate::shapes::$emit! { $args {
             encrypted_item_data: String,
             encryption_iv: String,
-            encrypted_share_key: String,
-            share_key_iv: String,
         } }
     };
 }

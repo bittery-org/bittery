@@ -251,8 +251,8 @@ Items can be shared via encrypted links:
 
 1. A random share key is generated client-side
 2. The item data is decrypted with the vault key, then re-encrypted with the share key (`AES-GCM-AAD-V1`)
-3. The encrypted snapshot and encrypted share key are sent to the server
-4. The server generates a unique share token (32-character nanoid)
+3. The app makes a random share token of 32 characters. The server gets the encrypted snapshot and the SHA-256 hash of the token
+4. The link holds the token and, behind the `#`, the share key. Browsers do not send that part to the server, so the key is only in the link
 
 **Access controls**:
 - **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, max 5 attempts)

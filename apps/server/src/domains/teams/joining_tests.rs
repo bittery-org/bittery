@@ -464,7 +464,7 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
                 .execute(&app.pool)
                 .await
                 .unwrap();
-            query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at) VALUES ($1, 'item-own', 'bob', $2, 'active', 'anyone', 'data', 'iv', 'key', 'iv', now() + interval '1 day')")
+            query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ($1, 'item-own', 'bob', $2, 'active', 'anyone', 'data', 'iv', now() + interval '1 day')")
                 .bind(moment)
                 .bind(hash_token(moment))
                 .execute(&app.pool)

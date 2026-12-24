@@ -824,7 +824,7 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
 
 async fn seed_share_link(pool: &PgPool, share_link_id: &str, item_id: &str, user_id: &str) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, 'anyone', false, $5, $6, $7, $8, NULL, $9)",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, 'anyone', false, $5, $6, NULL, $7)",
 		)
 		.bind(share_link_id)
 		.bind(item_id)
@@ -832,8 +832,6 @@ async fn seed_share_link(pool: &PgPool, share_link_id: &str, item_id: &str, user
 		.bind(hash_token("audit-share-token"))
 		.bind("encrypted-item-data")
 		.bind("item-iv")
-		.bind("encrypted-share-key")
-		.bind("share-key-iv")
 		.bind(datetime!(2030-01-01 0:00 UTC))
 		.execute(pool)
 		.await

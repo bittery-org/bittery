@@ -1587,11 +1587,9 @@ export interface components {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
             readonly allowedEmails?: readonly components["schemas"]["EmailAddress"][] | null;
             readonly encryptedItemData: string;
-            readonly encryptedShareKey: string;
             readonly encryptionIv: string;
             readonly expiresIn: components["schemas"]["ShareExpiration"];
             readonly isOneTimeUse?: boolean;
-            readonly shareKeyIv: string;
             /** @description Whether everybody with the link may read the name of the Account that made it. */
             readonly showSenderName?: boolean;
             readonly tokenHash: string;
@@ -2235,9 +2233,7 @@ export interface components {
         };
         readonly PublicShareAccessResponse: {
             readonly encryptedItemData: string;
-            readonly encryptedShareKey: string;
             readonly encryptionIv: string;
-            readonly shareKeyIv: string;
         };
         readonly PublicShareInfoResponse: {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
