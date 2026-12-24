@@ -14,6 +14,7 @@ const ITEM: ItemProjection = {
 	status: "authoritative",
 	createdAt: "2026-08-30T00:00:00Z",
 	updatedAt: "2026-08-30T00:00:00Z",
+	changedBy: { type: "you" as const },
 };
 
 describe("Web Runtime Item mutation adapters", () => {

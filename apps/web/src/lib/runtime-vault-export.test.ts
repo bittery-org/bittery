@@ -119,6 +119,7 @@ async function fixture(withAttachment = false) {
 				vaultType: "team",
 				role: "member",
 				keyRotationDue: false,
+				members: [],
 				icon: "key",
 			},
 		],
@@ -145,6 +146,7 @@ async function fixture(withAttachment = false) {
 			status: "authoritative",
 			createdAt: "2026-01-01",
 			updatedAt: "2026-09-01",
+			changedBy: { type: "you" as const },
 			attachments:
 				withAttachment && index === 0
 					? [

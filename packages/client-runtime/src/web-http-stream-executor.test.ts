@@ -14,6 +14,7 @@ const open = (dispatchId = "stream-1", maxResponseBytes = 4) =>
 			],
 			body: [],
 			maxResponseBytes,
+			outlivesPage: false,
 		},
 	});
 const read = (dispatchId = "stream-1") =>

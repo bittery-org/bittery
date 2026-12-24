@@ -54,6 +54,10 @@ pub trait FileSource: HostObject {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait FileTarget: HostObject {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), RuntimeError>;
+    /// Everything is written. Whatever takes time before `finish` happens here.
+    async fn complete(&mut self) -> Result<(), RuntimeError> {
+        Ok(())
+    }
     /// Part of handing over the answer, so it neither waits nor calls the Runtime.
     fn finish(self: Box<Self>) -> Result<(), RuntimeError>;
 }
@@ -181,6 +185,7 @@ impl Runtime {
                 "Attachment plaintext length is not authoritative",
             ));
         }
+        target.complete().await?;
         Ok(RuntimeResponse::AttachmentDownloaded {
             account_id,
             attachment_id,

@@ -32,20 +32,19 @@ impl Runtime {
                     self.take_over(stored).await?.gone().await;
                     self.was_signed_out(&held).await?
                 }
-                // Somebody signed in again or removed the Account. The keys go now.
-                None => {
-                    let ended = {
-                        let mut access = self.access();
-                        let ended = access.close(account_id, None);
-                        self.publish_in(&mut access);
-                        ended
-                    };
-                    ended.gone().await;
-                    true
-                }
+                // Somebody signed in again or removed the Account.
+                None => true,
             };
             if was_signed_out {
+                let ended = {
+                    let mut access = self.access();
+                    let ended = access.close(account_id, None);
+                    self.publish_in(&mut access);
+                    ended
+                };
+                ended.gone().await;
                 // Every tab has a Session of its own, so the other one could not end this one.
+                let _sign_in = self.sign_in_of(account_id).await?;
                 self.forget_sign_in(account_id, &held.incarnation).await?;
                 restart_required = true;
             }
@@ -57,12 +56,12 @@ impl Runtime {
 
     async fn was_signed_out(&self, held: &AccountState) -> Result<bool, RuntimeError> {
         let account_id = &held.account_id;
-        let is_locked = {
+        let could_open = {
             let access = self.access();
             let account = access.accounts.get(account_id);
-            account.is_some_and(|account| account.state() == AccountAccessState::Locked)
+            account.is_some_and(|account| account.state() != AccountAccessState::SignedOut)
         };
-        Ok(is_locked
+        Ok(could_open
             && self
                 .restored_access_state(account_id, &held.incarnation)
                 .await?
@@ -71,7 +70,7 @@ impl Runtime {
 
     /// Under the catalog lock, so that a Sign-in or a removal of this tab is never half done here.
     async fn compare_with_stored_accounts(&self) -> Result<(Vec<Compared>, bool), RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         self.ensure_open()?;
         let listed: HashMap<_, _> = self
             .platform_storage
@@ -111,7 +110,8 @@ impl Runtime {
     /// change is sent once, although every tab knows it. The browser keeps the turn of a tab that
     /// sleeps, so nobody waits for it for long.
     pub(super) async fn take_turn(&self, account_id: &AccountId) -> Option<Turn> {
-        let turn = self.local_databases()?.turn(account_id).await?;
+        let at_the_server = format!("server:{}", account_id.as_str());
+        let turn = self.local_databases()?.turn(&at_the_server).await?;
         // The work itself reports storage that cannot be read.
         let _ = self.follow_other_tabs(account_id).await;
         Some(turn)

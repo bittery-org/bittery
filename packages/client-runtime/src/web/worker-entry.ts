@@ -14,7 +14,7 @@ import {
 	type RuntimeWasm,
 } from "../worker-runtime";
 
-import { announceChanges, CLAIM_TAB } from "./tabs";
+import { announceChanges, CLAIM_TAB, SEND_FROM_PAGE } from "./tabs";
 
 export { decodeRuntimeClientIdentity } from "./client-identity";
 
@@ -47,7 +47,9 @@ export function serveWebRuntimeWorker(
 			platformStorageExecutor: {
 				invoke: (requestJson) => hostRpc.request<string>(requestJson),
 			},
-			httpExecutor: new WebHttpTransportExecutor(),
+			httpExecutor: new WebHttpTransportExecutor(undefined, (requestJson) =>
+				hostRpc.request<string>({ type: SEND_FROM_PAGE, requestJson }),
+			),
 			objectStorage: new WebObjectStorage(),
 			...(deps.deviceTimerLivenessProbe === undefined
 				? {}

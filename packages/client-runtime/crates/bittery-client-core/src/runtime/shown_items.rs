@@ -10,6 +10,7 @@ use crate::{
         DuplicateSourceGuard, ItemDuplicateGuard, ItemEditGuard, PublicItemDraft, UnsavedMark,
     },
     replica::ItemOverlay,
+    ItemAuthor, VaultProjection,
 };
 use std::collections::BTreeMap;
 
@@ -20,6 +21,9 @@ pub(super) struct ShownItems {
     pub(super) items: Vec<ItemProjection>,
     pub(super) unreadable: Vec<crate::UnreadableItem>,
     pub(super) unsaved: Vec<crate::UnsavedChange>,
+    /// The same object until something about them changes, so nobody has to compare or send them
+    /// with every change of an Item.
+    pub(super) vaults: Arc<Vec<VaultProjection>>,
 }
 
 impl Drop for ShownItems {
@@ -133,6 +137,27 @@ pub(super) fn open_shown_change(
     decrypt_overlay(material, key, operation, item_id, &change.overlay).ok()
 }
 
+/// Whether nothing about this Vault changed, neither its key nor the names of its Members.
+fn is_same_vault(before: &AccountState, now: &AccountState, vault_id: &str) -> bool {
+    let (before, now) = (before.vaults.get(vault_id), now.vaults.get(vault_id));
+    before.is_some() && before == now
+}
+
+fn shown_vaults(
+    before: Option<&AccountState>,
+    state: &AccountState,
+    previous: Arc<Vec<VaultProjection>>,
+) -> Arc<Vec<VaultProjection>> {
+    let is_same = before.is_some_and(|before| {
+        before.vaults == state.vaults && before.trusted_keys().eq(state.trusted_keys())
+    });
+    if is_same {
+        previous
+    } else {
+        Arc::new(visible_vaults(state))
+    }
+}
+
 /// Decrypts what changed since `previous`.
 pub(super) fn show(
     state: &Arc<AccountState>,
@@ -142,7 +167,7 @@ pub(super) fn show(
     let before = previous
         .state
         .take()
-        .filter(|before| before.vaults == state.vaults && before.user_id == state.user_id);
+        .filter(|before| before.user_id == state.user_id);
     let mut known: HashMap<String, ItemProjection> = match &before {
         Some(_) => std::mem::take(&mut previous.items)
             .into_iter()
@@ -152,6 +177,10 @@ pub(super) fn show(
     };
     let changes = shown_changes(state);
     let changes_before = before.as_deref().map(shown_changes).unwrap_or_default();
+    let is_same_vault = |vault_id: &str| {
+        let before = before.as_deref();
+        before.is_some_and(|before| is_same_vault(before, state, vault_id))
+    };
     let mut keys = VaultKeys::new();
     let mut items = Vec::with_capacity(state.items.len() + changes.len());
     let mut unreadable = Vec::new();
@@ -164,7 +193,8 @@ pub(super) fn show(
             && before
                 .as_ref()
                 .and_then(|before| before.items.get(item_id))
-                .is_some_and(|before| Arc::ptr_eq(before, item));
+                .is_some_and(|before| Arc::ptr_eq(before, item))
+            && is_same_vault(&item.vault_id);
         let shown = match known.remove(item_id).filter(|_| is_unchanged) {
             Some(shown) => Some(shown),
             None => show_confirmed(state, material, &mut keys, item),
@@ -184,7 +214,8 @@ pub(super) fn show(
         }
         let is_unchanged = changes_before
             .get(entry_id)
-            .is_some_and(|before| Arc::ptr_eq(before.operation, change.operation));
+            .is_some_and(|before| Arc::ptr_eq(before.operation, change.operation))
+            && is_same_vault(change.operation.vault_id());
         let shown = match known.remove(entry_id).filter(|_| is_unchanged) {
             Some(shown) => Some(shown),
             None => show_change(state, material, &mut keys, entry_id, change),
@@ -203,6 +234,11 @@ pub(super) fn show(
         items,
         unreadable,
         unsaved: super::unsaved_changes::unsaved_changes(state, material),
+        vaults: shown_vaults(
+            before.as_deref(),
+            state,
+            std::mem::take(&mut previous.vaults),
+        ),
     }
 }
 
@@ -244,6 +280,7 @@ fn show_confirmed<'a>(
         ),
         created_at: item.created_at.clone(),
         updated_at: item.updated_at.clone(),
+        changed_by: author(state, item),
         status: ItemProjectionStatus::Authoritative,
         unsaved: None,
         edit_guard: Some(ItemEditGuard {
@@ -262,6 +299,18 @@ fn show_confirmed<'a>(
                 item_version: item.version,
             },
         }),
+    })
+}
+
+fn author(state: &AccountState, item: &crate::replica::AuthorityItemRecord) -> ItemAuthor {
+    if item.last_modified_by == state.user_id {
+        return ItemAuthor::You;
+    }
+    let vault = state.vault(&item.vault_id);
+    let mut members = vault.into_iter().flat_map(|vault| &vault.members);
+    let member = members.find(|member| member.user_id == item.last_modified_by);
+    member.map_or(ItemAuthor::FormerMember, |member| ItemAuthor::Member {
+        name: member.name.clone(),
     })
 }
 
@@ -290,6 +339,7 @@ fn show_change<'a>(
         }),
         created_at: overlay.created_at.clone(),
         updated_at: overlay.updated_at.clone(),
+        changed_by: ItemAuthor::You,
         status: match operation.rejected {
             None => ItemProjectionStatus::Pending,
             Some(_) => ItemProjectionStatus::Failed,

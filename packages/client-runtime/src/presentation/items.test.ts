@@ -26,6 +26,7 @@ const PERSONAL_VAULT = {
 	vaultType: "personal" as const,
 	role: "owner" as const,
 	keyRotationDue: false,
+	members: [],
 };
 
 const ONE_ITEM: ItemsProjection = {
@@ -41,6 +42,7 @@ const ONE_ITEM: ItemsProjection = {
 			favorite: false,
 			createdAt: "2026-08-23T00:00:00Z",
 			updatedAt: "2026-08-23T00:00:00Z",
+			changedBy: { type: "you" as const },
 			data: {
 				category: "login",
 				data: {
@@ -126,6 +128,7 @@ describe("Runtime Items projection mapping", () => {
 					favorite: true,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T01:00:00Z",
+					changedBy: { type: "you" as const },
 					data: {
 						category: "login",
 						data: {
@@ -141,6 +144,7 @@ describe("Runtime Items projection mapping", () => {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 					data: {
 						category: "login",
 						data: {
@@ -172,6 +176,7 @@ describe("Runtime Items projection mapping", () => {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 					data: {
 						category: "login",
 						data: {
@@ -218,6 +223,7 @@ describe("Runtime Items projection mapping", () => {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 					data: {
 						category: "login",
 						data: {
@@ -294,6 +300,7 @@ describe("Runtime Items projection mapping", () => {
 					imageUrl: "https://images.test/vault.png",
 					role: "owner",
 					keyRotationDue: false,
+					members: [],
 				},
 			],
 		});
@@ -431,6 +438,7 @@ describe("what an unfinished write looks like to the list", () => {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 					data: {
 						category: "login",
 						data: {
@@ -466,6 +474,7 @@ describe("the Vaults a create can use", () => {
 			vaultType: "personal" as const,
 			role: "owner" as const,
 			keyRotationDue: true,
+			members: [],
 		},
 		{
 			vaultId: "readonly-1",
@@ -473,6 +482,7 @@ describe("the Vaults a create can use", () => {
 			vaultType: "personal" as const,
 			role: "read-only" as const,
 			keyRotationDue: true,
+			members: [],
 		},
 		{
 			vaultId: "team-1",
@@ -480,6 +490,7 @@ describe("the Vaults a create can use", () => {
 			vaultType: "team" as const,
 			role: "member" as const,
 			keyRotationDue: true,
+			members: [],
 		},
 	];
 

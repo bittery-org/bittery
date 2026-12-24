@@ -11,6 +11,7 @@ import type {
 	RuntimeErrorCode,
 	UnreadableItem,
 	UnsavedChange,
+	VaultMemberProjection,
 } from "../../generated/runtime-protocol/contract";
 import type { RuntimeSessionSnapshot, RuntimeSnapshot } from "../client";
 import type { VaultOption } from "./vault-option";
@@ -34,6 +35,8 @@ export type RuntimeVaultOption = VaultOption & {
 	 * here. The person has to confirm it first.
 	 */
 	readonly unconfirmedKeyId: string | null;
+	/** Everybody who can open it, this person included, in the order they joined. */
+	readonly members: readonly VaultMemberProjection[];
 	/** The Account the Vault belongs to, as the Runtime names it. */
 	readonly accountId: string;
 };
@@ -164,6 +167,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		favorite: item.favorite === true,
 		createdAt: item.createdAt,
 		updatedAt: item.updatedAt,
+		/** Who made the change of `updatedAt`. */
+		changedBy: item.changedBy,
 		runtimeStatus: item.status,
 		/** What an edit of this entry builds on. */
 		projection: item,
@@ -247,6 +252,7 @@ export function mapRuntimeVaults(
 			(vault.role === "owner" || vault.role === "admin"),
 		unconfirmedKeyId:
 			vault.role === "read-only" ? null : (vault.unconfirmedKeyId ?? null),
+		members: vault.members,
 		accountId: projection.accountId,
 	}));
 }

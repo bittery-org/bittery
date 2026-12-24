@@ -27,6 +27,7 @@ function item(
 		favorite: false,
 		createdAt: "2026-09-25T00:00:00Z",
 		updatedAt: "2026-09-25T00:00:00Z",
+		changedBy: { type: "you" as const },
 		...(deletedAt ? { deletedAt } : {}),
 		data: { category: "login", data: { title: itemId } },
 	};
@@ -39,6 +40,7 @@ function vault(vaultId: string, vaultType: "personal" | "team" = "personal") {
 		vaultType,
 		role: "owner" as const,
 		keyRotationDue: false,
+		members: [],
 	};
 }
 

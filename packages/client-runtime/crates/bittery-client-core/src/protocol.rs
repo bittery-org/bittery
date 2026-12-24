@@ -2648,6 +2648,7 @@ pub enum RuntimeProjection {
     TravelMode(TravelModeProjection),
     WritableVaultCatalog(WritableVaultCatalogProjection),
     Items(ItemsProjection),
+    ItemsUpdate(ItemsUpdate),
     Operations(OperationsProjection),
     RuntimeStatus(RuntimeStatusProjection),
 }
@@ -2658,6 +2659,7 @@ impl RuntimeProjection {
             Self::TravelMode(value) => value.revision,
             Self::WritableVaultCatalog(value) => value.revision,
             Self::Items(value) => value.replica_revision,
+            Self::ItemsUpdate(value) => value.replica_revision,
             Self::Operations(value) => value.replica_revision,
             Self::RuntimeStatus(value) => value.revision,
         }
@@ -2668,6 +2670,7 @@ impl RuntimeProjection {
             Self::TravelMode(_) => 0,
             Self::WritableVaultCatalog(_) => 0,
             Self::Items(value) => value.items.len(),
+            Self::ItemsUpdate(value) => value.items.len(),
             Self::Operations(_) => 0,
             Self::RuntimeStatus(_) => 0,
         }
@@ -2702,6 +2705,7 @@ pub struct WritableVaultProjection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
     pub role: VaultProjectionRole,
+    pub members: Vec<VaultMemberProjection>,
 }
 
 /// A new share link. `share_url` opens the shared Item, and no other copy of it exists.
@@ -2753,10 +2757,27 @@ pub struct ItemsProjection {
     /// Item in the list shows, such as a change in a Vault that is gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsaved: Vec<UnsavedChange>,
-    /// The Vaults these Items live in, so a host can name one and can tell a reader from a
-    /// writer without asking a second source. Present for the first slice's create affordance;
-    /// full Vault metadata still belongs to the read path that owns it.
+    /// The Vaults these Items live in, and who is in them.
     pub vaults: Vec<VaultProjection>,
+}
+
+/// The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults
+/// and people they are large, and an edited Item changes none of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ItemsUpdate {
+    #[cfg_attr(feature = "generators", schemars(with = "String"))]
+    pub account_id: AccountId,
+    #[serde(with = "decimal_u64")]
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "decimal_u64::json_schema")
+    )]
+    pub replica_revision: u64,
+    pub items: Vec<ItemProjection>,
+    pub unreadable: Vec<UnreadableItem>,
+    pub unsaved: Vec<UnsavedChange>,
 }
 
 /// Everything in some Vaults in the clear.
@@ -2819,6 +2840,35 @@ pub struct VaultProjection {
     /// nothing is saved or shared in it until `ConfirmVaultKey` names this key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unconfirmed_key_id: Option<String>,
+    /// Everybody who can open the Vault, in the order they joined. It is empty for a moment after
+    /// this person made the Vault.
+    pub members: Vec<VaultMemberProjection>,
+}
+
+/// Somebody who can open a Vault.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VaultMemberProjection {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub role: VaultProjectionRole,
+    /// This is the person who looks at it.
+    pub is_you: bool,
+}
+
+/// Who changed an Item last.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ItemAuthor {
+    You,
+    Member {
+        name: String,
+    },
+    /// They are not in the Vault any more, so nobody says their name.
+    FormerMember,
 }
 
 /// One Account's membership in one Vault.
@@ -2859,7 +2909,9 @@ pub struct ItemProjection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentProjection>,
     pub created_at: String,
+    /// When it was changed last, and by whom.
     pub updated_at: String,
+    pub changed_by: ItemAuthor,
     pub status: ItemProjectionStatus,
     /// Only for a change that was not saved. It is then about this change and not about an Item.
     #[serde(default, skip_serializing_if = "Option::is_none")]

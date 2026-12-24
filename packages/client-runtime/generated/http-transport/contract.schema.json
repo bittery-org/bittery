@@ -80,6 +80,10 @@
         "method": {
           "$ref": "#/$defs/HttpMethod"
         },
+        "outlivesPage": {
+          "description": "It still has to arrive when the page closes or loads again. Then nobody hears the answer.",
+          "type": "boolean"
+        },
         "url": {
           "type": "string"
         }
@@ -91,7 +95,8 @@
         "url",
         "headers",
         "body",
-        "maxResponseBytes"
+        "maxResponseBytes",
+        "outlivesPage"
       ]
     },
     "HttpResponse": {

@@ -29,6 +29,7 @@ test("stream commands and responses stay closed and cannot masquerade as buffere
 		headers: [],
 		body: [],
 		maxResponseBytes: 65536,
+		outlivesPage: false,
 	};
 	assert.equal(
 		validateHttpStreamCommandJson({ type: "openStream", request }),
@@ -90,6 +91,7 @@ test("generated validators keep the primitive transport closed", () => {
 			headers: [{ name: "content-type", value: "application/json" }],
 			body: [123, 125],
 			maxResponseBytes: 4096,
+			outlivesPage: false,
 		}),
 		true,
 	);
@@ -111,6 +113,7 @@ test("generated validators keep the primitive transport closed", () => {
 			headers: [],
 			body: [],
 			maxResponseBytes: 0,
+			outlivesPage: false,
 		}),
 		false,
 	);

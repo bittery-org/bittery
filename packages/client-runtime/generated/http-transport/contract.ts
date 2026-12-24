@@ -53,6 +53,10 @@ dispatchId: string
 headers: HttpHeader[]
 maxResponseBytes: number
 method: HttpMethod
+/**
+ * It still has to arrive when the page closes or loads again. Then nobody hears the answer.
+ */
+outlivesPage: boolean
 url: string
 }
 export interface HttpHeader {

@@ -224,6 +224,7 @@ impl OperationRecord {
             role: AuthorityVaultRole::Owner,
             key_version: 1,
             key_rotation_due: false,
+            members: Vec::new(),
         })
     }
 

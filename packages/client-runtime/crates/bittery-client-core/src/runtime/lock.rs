@@ -55,10 +55,11 @@ impl Runtime {
             return Ok(signed_out);
         };
         ended.gone().await;
-        let _storage = self.storage_of(account_id).await?;
+        let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
-        self.forget_sign_in(account_id, &state.incarnation).await?;
+        // First, so that no other tab stays open when this one is interrupted.
         self.raise_lock_number(account_id, held_number).await?;
+        self.forget_sign_in(account_id, &state.incarnation).await?;
         // A sign-in that was storing its result at that moment has called it locked.
         self.access().account(account_id).closed_as = signed_out;
         self.publish_change();

@@ -346,6 +346,7 @@ mod tests {
             }],
             body: vec![0, 1, 255],
             max_response_bytes,
+            outlives_page: false,
         }
     }
 
