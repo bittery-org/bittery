@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
 	type BrowserContext,
+	type CDPSession,
 	chromium,
 	expect,
 	type Page,
@@ -231,7 +232,7 @@ interface Look {
 }
 
 /** Stands for the passkeys of the browser itself. It verifies, and Bittery does not without a password. */
-async function browserHasPasskeys(page: Page) {
+async function browserHasPasskeys(page: Page): Promise<CDPSession> {
 	const devtools = await browser.newCDPSession(page);
 	await devtools.send("WebAuthn.enable");
 	await devtools.send("WebAuthn.addVirtualAuthenticator", {
@@ -244,6 +245,7 @@ async function browserHasPasskeys(page: Page) {
 			automaticPresenceSimulation: true,
 		},
 	});
+	return devtools;
 }
 
 const SIGNED_IN = {
@@ -303,12 +305,20 @@ test("the person or the website changes its mind", async () => {
 });
 
 test("only a click on the page itself asks", async () => {
-	await withWindow(async ({ page, visit, text, answer }) => {
+	await withWindow(async ({ page, visit, text }) => {
 		await visit();
-		await browserHasPasskeys(page);
+		const devtools = await browserHasPasskeys(page);
 		// The website asks by itself while it loads.
 		await visit("?now=use");
-		expect(await answer()).toEqual({ error: "NotAllowedError" });
+		// Whatever Playwright does in a page counts as a click there, and this does not.
+		const answer = async () => {
+			const { result } = await devtools.send("Runtime.evaluate", {
+				expression: "document.querySelector('output').textContent",
+				userGesture: false,
+			});
+			return result.value;
+		};
+		await expect.poll(answer).toBe('{"error":"NotAllowedError"}');
 		expect(await text()).toBe("");
 
 		await visit("around");
