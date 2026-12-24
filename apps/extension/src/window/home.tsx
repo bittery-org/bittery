@@ -84,9 +84,10 @@ export function Home({ name }: { name: string }) {
 	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
-		const { tabId } = page;
+		const { tabId, address } = page;
+		const { origin } = new URL(address);
 		const { accountId, id: itemId } = item;
-		const wish = { tabId, accountId, itemId, isForeign };
+		const wish = { tabId, origin, accountId, itemId, isForeign };
 		const isFilled = await fillIn(wish).catch(() => false);
 		if (!isFilled) toast.error(m.window_fill_nothing());
 		return isFilled;

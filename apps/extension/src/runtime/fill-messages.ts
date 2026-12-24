@@ -7,6 +7,8 @@ export const FILL_IN = "bittery:fill-in";
 /** What somebody chose in the small window. */
 export interface FillWish {
 	tabId: number;
+	/** Of the page that the window showed them. The tab may have gone on since. */
+	origin: string;
 	accountId: string;
 	itemId: string;
 	/** They saw that the Login belongs to another address. */

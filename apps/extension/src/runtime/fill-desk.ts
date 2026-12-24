@@ -55,6 +55,10 @@ export function createFillDesk(
 			if (wish?.tabId !== tabId) return port.disconnect();
 			// One choice fills in one page once.
 			open = undefined;
+			if (wish.origin !== origin) {
+				port.disconnect();
+				return wish.tell("nothing");
+			}
 			port.onDisconnect.addListener(() => wish.tell("nothing"));
 			port.onMessage.addListener(async (message: FromFillPage) => {
 				if (Object(message).type === "done") return wish.tell("filled");

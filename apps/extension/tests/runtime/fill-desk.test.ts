@@ -6,13 +6,13 @@ import type {
 	ToFillWindow,
 } from "../../src/runtime/fill-messages";
 
-const wish = { tabId: 7, accountId: "a", itemId: "bank", isForeign: false };
+const bank = { origin: "https://leine-bank.example", tabId: 7 };
+const wish = { ...bank, accountId: "a", itemId: "bank", isForeign: false };
 const wanted: FromFillPage = {
 	type: "wanted",
 	values: ["userName", "password"],
 };
 const values = { userName: "mira", password: "secret" };
-const bank = { origin: "https://leine-bank.example", tabId: 7 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 /** One end of a Port. The test plays the other one. */
@@ -93,6 +93,18 @@ test("nobody gets anything without a choice, in another tab or a second time", a
 	expect(page().end.isClosed).toBe(true);
 	await tab.say(wanted);
 	expect(asked).toHaveLength(1);
+});
+
+test("a page that came into the tab after the person looked gets nothing", async () => {
+	for (const isForeign of [false, true]) {
+		const { asked, window, page } = setUp();
+		await window.say({ ...wish, isForeign });
+		const other = page({ ...bank, origin: "https://other.example" });
+		expect(other.end.isClosed).toBe(true);
+		await other.say(wanted);
+		expect(asked).toEqual([]);
+		expect(window.received).toEqual(["ready", "nothing"]);
+	}
 });
 
 test("a page without a field, and one that Core refuses, get nothing", async () => {

@@ -157,7 +157,9 @@ function Open({
 }) {
 	const { m } = useI18n();
 	const [isShown, setIsShown] = useState(false);
-	const [asks, setAsks] = useState<"foreign" | "address" | null>(null);
+	const [asksForeign, setAsksForeign] = useState(false);
+	/** The page that this Login was filled into, although it is not its own. */
+	const [filled, setFilled] = useState<PageBelow | null>(null);
 	const attempt = useAttempt();
 	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
@@ -168,22 +170,22 @@ function Open({
 		attempt.run(async () => {
 			if (!(await onFill(item, isForeign))) return;
 			// Only somebody who may change the Login is asked whether the address belongs to it.
-			if (isForeign && vault?.writable) setAsks("address");
+			if (isForeign && vault?.writable) setFilled(page);
 			else window.close();
 		});
 
-	if (asks === "foreign" && page)
+	if (filled && vault)
+		return <AddAddress item={item} page={filled} vault={vault} />;
+	if (asksForeign && page)
 		return (
 			<ForeignPage
 				item={item}
 				page={page}
 				isBusy={attempt.isRunning}
-				onBack={() => setAsks(null)}
+				onBack={() => setAsksForeign(false)}
 				onFill={() => void fill(true)}
 			/>
 		);
-	if (asks === "address" && page && vault)
-		return <AddAddress item={item} page={page} vault={vault} />;
 	return (
 		<div className="px-3 pt-1 pb-2">
 			{login?.losesEncryption && <NoEncryption />}
@@ -213,7 +215,7 @@ function Open({
 						<Button
 							variant="quiet"
 							size="big"
-							onClick={() => setAsks("foreign")}
+							onClick={() => setAsksForeign(true)}
 						>
 							{m.window_fill_here()}
 						</Button>
