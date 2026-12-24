@@ -27,6 +27,7 @@ mod invitations;
 mod item_content;
 mod item_totp;
 mod known_keys;
+mod leaks;
 mod local_access;
 mod local_data;
 mod lock;
@@ -93,6 +94,8 @@ mod invitation_tests;
 mod item_move_tests;
 #[cfg(test)]
 mod item_totp_tests;
+#[cfg(test)]
+mod leaks_tests;
 #[cfg(test)]
 mod logins_tests;
 #[cfg(test)]
@@ -605,6 +608,9 @@ impl Runtime {
                 account_id,
                 vault_id,
             } => self.note_vault_opened(account_id, &vault_id).await,
+            Request::SetLeakCheck { account_id, is_on } => {
+                self.set_leak_check(account_id, is_on).await
+            }
             Request::NotePasswordHandled {
                 account_id,
                 item_id,

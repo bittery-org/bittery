@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -77,6 +78,58 @@ test.beforeAll(async ({ browser }) => {
 	} finally {
 		await context.close();
 	}
+});
+
+test("a leaked password is found after somebody has turned the check on, and a padded one is not", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const sha1 = (password: string) =>
+		createHash("sha1").update(password).digest("hex").toUpperCase();
+	const asked: string[] = [];
+	await context.route("https://api.pwnedpasswords.com/**", async (route) => {
+		const request = route.request();
+		asked.push(new URL(request.url()).pathname);
+		const beginning = request.url().slice(-5);
+		const lines = [
+			[sha1(REUSED_PASSWORD), 41],
+			// It fills the answer up and is in no leak.
+			[sha1(GOOD_PASSWORD), 0],
+			[beginning.padEnd(40, "0"), 0],
+		] as const;
+		await route.fulfill({
+			headers: { "access-control-allow-origin": "*" },
+			contentType: "text/plain",
+			body: lines
+				.filter(([hash]) => hash.startsWith(beginning))
+				.map(([hash, count]) => `${hash.slice(5)}:${count}`)
+				.join("\r\n"),
+		});
+	});
+	await signIn(page, user);
+	const check = page.getByTestId("leak-check");
+	await gotoRoute(page, "/security", check);
+	await expect(check).toContainText(uiText("leaks_off"));
+	expect(asked).toEqual([]);
+
+	await check.getByRole("button", { name: uiText("leaks_turn_on") }).click();
+	const urgent = page.getByRole("list", { name: uiText("security_leaked") });
+	await expect(urgent.getByTestId("password-row")).toHaveCount(2, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(urgent).toContainText(titles.reusedFirst);
+	await expect(urgent).toContainText(titles.reusedSecond);
+	await expect(check).toContainText("Data leaks last checked on");
+	await expect(check).not.toContainText("not checked yet", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(page.getByRole("main")).not.toContainText(titles.good);
+	for (const path of asked) expect(path).toMatch(/^\/range\/[0-9A-F]{5}$/);
+
+	await check.getByRole("button", { name: uiText("leaks_turn_off") }).click();
+	await expect(check).toContainText(uiText("leaks_off"));
+	await expect(urgent).toHaveCount(0);
 });
 
 test("Security says which passwords to change, and leads from a bad one to a good one", async ({

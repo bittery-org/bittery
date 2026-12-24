@@ -956,6 +956,11 @@ export interface RuntimeClient {
 	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
+	/**
+	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
+	 * service gets five characters of a hash and sees the address of the Device.
+	 */
+	setLeakCheck(accountId: string, isOn: boolean): Promise<void>;
 	/** Ticks off a password that a former Member could see. Only this Device remembers it. */
 	notePasswordHandled(
 		accountId: string,
@@ -1785,6 +1790,9 @@ export function createRuntimeClient(
 				"noted",
 				undefined,
 			);
+		},
+		async setLeakCheck(accountId, isOn) {
+			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);
 		},
 		async notePasswordHandled(accountId, itemId, isHandled) {
 			await call(

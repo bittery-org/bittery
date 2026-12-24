@@ -667,6 +667,13 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
     },
+    /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
+    /// of a hash, and the service sees the address of this Device.
+    SetLeakCheck {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        is_on: bool,
+    },
     /// Ticks off a password that a former Member could see, or takes that back. Only this Device
     /// remembers it. When somebody else leaves later, the password is on their list again.
     NotePasswordHandled {
@@ -1169,6 +1176,10 @@ impl fmt::Debug for RuntimeRequest {
             | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
+            Self::SetLeakCheck { is_on, .. } => formatter
+                .debug_struct("SetLeakCheck")
+                .field("is_on", is_on)
+                .finish_non_exhaustive(),
             Self::NotePasswordHandled { .. } => {
                 formatter.write_str("NotePasswordHandled([redacted])")
             }
@@ -1400,6 +1411,7 @@ impl RuntimeRequest {
             | Self::NoteItemUsed { account_id, .. }
             | Self::NoteVaultOpened { account_id, .. }
             | Self::NotePasswordHandled { account_id, .. }
+            | Self::SetLeakCheck { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -3117,6 +3129,9 @@ pub struct ItemsProjection {
     /// Who could see passwords that still count. The one who left last comes first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former_members: Vec<FormerMember>,
+    /// Absent while the check is off.
+    #[serde(default, skip_serializing_if = "LeakCheck::is_off")]
+    pub leak_check: LeakCheck,
 }
 
 /// Any later frame of an `Items` observation. It names only what is different from the frame before:
@@ -3147,6 +3162,30 @@ pub struct ItemsUpdate {
     pub last_used: Option<LastUsed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub former_members: Option<Vec<FormerMember>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leak_check: Option<LeakCheck>,
+}
+
+/// Which passwords are in a known data leak. A Login with a password that stands in neither list was
+/// checked and is in none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LeakCheck {
+    pub is_on: bool,
+    /// By Item.
+    pub leaked: Vec<String>,
+    /// Items whose password has no answer yet, whatever the reason is.
+    pub unchecked: Vec<String>,
+    /// When the last answer came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+}
+
+impl LeakCheck {
+    fn is_off(&self) -> bool {
+        !self.is_on
+    }
 }
 
 /// Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether

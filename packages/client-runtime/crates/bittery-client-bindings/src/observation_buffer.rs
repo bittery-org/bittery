@@ -124,6 +124,7 @@ mod tests {
             next_vault_color: core::server_contract::VaultColor::Teal,
             last_used: core::LastUsed::default(),
             former_members: Vec::new(),
+            leak_check: core::LeakCheck::default(),
         })
     }
 

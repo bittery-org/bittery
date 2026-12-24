@@ -6,18 +6,21 @@ use crate::{
     replica::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
-    AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, RuntimeStatusProjection,
-    VaultMemberProjection, VaultProjection, VaultProjectionRole, VaultProjectionType,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, LeakCheck,
+    RuntimeStatusProjection, VaultMemberProjection, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 type VaultsOf = (AccountId, Arc<ShownVaults>);
+
+/// The number of the Items, and what is made from them.
+type SeenItems = (u64, Arc<LastUsed>, Arc<Vec<FormerMember>>, Arc<LeakCheck>);
 
 /// What an observer got last. The same is not sent to it again.
 #[derive(Default)]
 pub(super) struct SeenParts {
     vaults: Vec<VaultsOf>,
-    items: Option<(u64, Arc<LastUsed>, Arc<Vec<FormerMember>>)>,
+    items: Option<SeenItems>,
 }
 
 impl SeenParts {
@@ -45,6 +48,7 @@ pub(super) fn is_empty_update(projection: &RuntimeProjection) -> bool {
         && update.vaults.is_none()
         && update.last_used.is_none()
         && update.former_members.is_none()
+        && update.leak_check.is_none()
 }
 
 impl Runtime {
@@ -125,11 +129,13 @@ impl Runtime {
             shown.items_number,
             shown.last_used.clone(),
             shown.former_members.clone(),
+            shown.leak_check.clone(),
         ));
         if is_known {
             let before = before.expect("it was seen");
             let has_new_items = before.0 != shown.items_number;
             let has_new_times = !Arc::ptr_eq(&before.1, &shown.last_used);
+            let has_new_leaks = !Arc::ptr_eq(&before.3, &shown.leak_check);
             let has_new_lists = !Arc::ptr_eq(&before.2, &shown.former_members);
             return Ok(RuntimeProjection::ItemsUpdate(ItemsUpdate {
                 account_id,
@@ -141,6 +147,7 @@ impl Runtime {
                 vaults: has_new_vaults.then(|| vaults.list.clone()),
                 last_used: has_new_times.then(|| LastUsed::clone(&shown.last_used)),
                 former_members: has_new_lists.then(|| shown.former_members.to_vec()),
+                leak_check: has_new_leaks.then(|| LeakCheck::clone(&shown.leak_check)),
             }));
         }
         if is_behind {
@@ -148,6 +155,12 @@ impl Runtime {
         }
         let items = shown.items.iter().filter(|item| is_here(&item.vault_id));
         let items: Vec<_> = items.cloned().collect();
+        let is_shown = |item_id: &String| items.iter().any(|item| item.item_id == *item_id);
+        let mut leak_check = LeakCheck::clone(&shown.leak_check);
+        if is_behind {
+            leak_check.leaked.retain(is_shown);
+            leak_check.unchecked.retain(is_shown);
+        }
         let unreadable = shown.unreadable.iter();
         let unreadable = unreadable.filter(|item| is_here(&item.vault_id));
         let mut last_used = LastUsed::clone(&shown.last_used);
@@ -169,6 +182,7 @@ impl Runtime {
             } else {
                 shown.former_members.to_vec()
             },
+            leak_check,
             items,
         }))
     }

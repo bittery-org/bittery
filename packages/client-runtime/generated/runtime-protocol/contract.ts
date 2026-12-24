@@ -949,6 +949,10 @@ type: "noteVaultOpened"
 vaultId: string
 } | {
 accountId: string
+isOn: boolean
+type: "setLeakCheck"
+} | {
+accountId: string
 isHandled: boolean
 itemId: string
 type: "notePasswordHandled"
@@ -1798,6 +1802,7 @@ accountId: string
 formerMembers?: FormerMember[]
 items: ItemProjection[]
 lastUsed: LastUsed
+leakCheck?: LeakCheck
 /**
  * The colour that a new Vault gets when nobody chooses one: the one that is used least.
  */
@@ -1995,6 +2000,24 @@ vaults: {
 }
 }
 /**
+ * Absent while the check is off.
+ */
+export interface LeakCheck {
+/**
+ * When the last answer came.
+ */
+checkedAt?: (string | null)
+isOn: boolean
+/**
+ * By Item.
+ */
+leaked: string[]
+/**
+ * Items whose password has no answer yet, whatever the reason is.
+ */
+unchecked: string[]
+}
+/**
  * An Item of which nothing can be shown.
  */
 export interface UnreadableItem {
@@ -2039,11 +2062,31 @@ accountId: string
 formerMembers?: (FormerMember[] | null)
 items?: (ItemProjection[] | null)
 lastUsed?: (LastUsed | null)
+leakCheck?: (LeakCheck1 | null)
 nextVaultColor?: (VaultColor | null)
 replicaRevision: string
 unreadable?: (UnreadableItem[] | null)
 unsaved?: (UnsavedChange[] | null)
 vaults?: (VaultProjection[] | null)
+}
+/**
+ * Which passwords are in a known data leak. A Login with a password that stands in neither list was
+ * checked and is in none.
+ */
+export interface LeakCheck1 {
+/**
+ * When the last answer came.
+ */
+checkedAt?: (string | null)
+isOn: boolean
+/**
+ * By Item.
+ */
+leaked: string[]
+/**
+ * Items whose password has no answer yet, whatever the reason is.
+ */
+unchecked: string[]
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.

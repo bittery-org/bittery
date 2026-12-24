@@ -81,7 +81,7 @@ pub use protocol::{
     EditableLoginItemData, EmergencyKit, EndedAccess, FormerMember, GivenAccess, IdentityItemData,
     ImportItemDraft, Incarnation, InvitationAdminAction, InvitationToken, ItemAuthor, ItemCategory,
     ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemProjection, ItemProjectionStatus,
-    ItemsProjection, ItemsUpdate, KeyWords, LastUsed, LocalDataAccount, LoginItemData,
+    ItemsProjection, ItemsUpdate, KeyWords, LastUsed, LeakCheck, LocalDataAccount, LoginItemData,
     MyInvitationAction, MyTeamInvitation, NamedVaultAccess, ObservationRequest, ObservationSink,
     OperationProjection, OperationProjectionKind, OperationResolution, OperationsProjection,
     OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber,

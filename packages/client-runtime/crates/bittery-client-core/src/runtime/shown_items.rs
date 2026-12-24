@@ -4,6 +4,7 @@ use super::former_members::former_members;
 use super::item_content::{
     decode_item_plaintext, decrypt_attachment_projections, open_sealed_item, SealedItem,
 };
+use super::leaks::leak_check;
 use super::reseal::decrypt_overlay;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::versions::{is_question, show_own_versions};
@@ -14,7 +15,7 @@ use crate::{
     },
     replica::ItemOverlay,
     server_contract::VaultColor,
-    FormerMember, ItemAuthor, LastUsed, VaultProjection,
+    FormerMember, ItemAuthor, LastUsed, LeakCheck, VaultProjection,
 };
 use std::collections::BTreeMap;
 
@@ -34,6 +35,7 @@ pub(super) struct ShownItems {
     /// The same object until something in it changes, like the next one.
     pub(super) last_used: Arc<LastUsed>,
     pub(super) former_members: Arc<Vec<FormerMember>>,
+    pub(super) leak_check: Arc<LeakCheck>,
 }
 
 #[derive(Default)]
@@ -283,6 +285,7 @@ pub(super) fn show(
     let last_used = keep(&previous.last_used, notes.last_used(&items));
     let former_members = former_members(state, &items, &notes.handled());
     let former_members = keep(&previous.former_members, former_members);
+    let leak_check = keep(&previous.leak_check, leak_check(state, &items, &notes));
     ShownItems {
         state: Some(state.clone()),
         items,
@@ -291,6 +294,7 @@ pub(super) fn show(
         unsaved,
         last_used,
         former_members,
+        leak_check,
         notes,
         vaults: shown_vaults(
             before.as_deref(),

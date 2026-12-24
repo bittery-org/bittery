@@ -260,12 +260,16 @@ _Avoid_: masked vault, disabled vault
 ### Security
 
 **Security**:
-The page that says which passwords somebody should change, and leads through changing each of them. It reads what is already decrypted on the device; nothing is sent anywhere to be checked.
+The page that says which passwords somebody should change, and leads through changing each of them. It reads what is already decrypted on the device. Only the check for data leaks asks somebody else, and only after the person has turned it on for this device.
 _Avoid_: Sentinel, watchtower, security audit, score
 
 **Password to change**:
-A password that is easy to guess, or that several Items share. Of those that share one, all but one have to change.
+A password that is in a data leak, that is easy to guess, or that several Items share. Of those that share one, all but one have to change.
 _Avoid_: issue, finding, alert, vulnerability
+
+**Data leak**:
+A published list of passwords from a broken-into service. A device finds out whether a password is in one by asking Have I Been Pwned with five characters of a hash. A password without an answer is not checked, never safe.
+_Avoid_: breach, compromised, pwned
 
 **Waiting password**:
 A new password that somebody has copied for a website but not saved yet. The page keeps it until they do, or until the app locks.

@@ -34,6 +34,8 @@ pub(crate) struct AccountState {
     /// The key this Device trusts for each Vault it ever had. An entry outlives its Vault, so a
     /// Vault that comes back is compared with what it was.
     pub known_keys: BTreeMap<String, KnownKey>,
+    /// The person agreed on this Device that Core asks a service about leaked passwords.
+    pub checks_leaks: bool,
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
     pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
@@ -238,6 +240,7 @@ impl AccountState {
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
+            checks_leaks: false,
             device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
