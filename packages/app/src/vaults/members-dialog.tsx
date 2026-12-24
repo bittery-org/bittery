@@ -14,6 +14,7 @@ import {
 } from "@bittery/ui";
 import { IconUserPlus } from "@bittery/ui/icons";
 import { useState } from "react";
+import { FormerMemberNotices } from "../team/former-member-notice";
 import { useTeam } from "../team/use-team";
 import { useGiveAccess } from "./give-access";
 import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
@@ -106,6 +107,7 @@ function Members({ vault, onShare }: MembersProps) {
 					{m.members_strangers_text()}
 				</Notice>
 			)}
+			{canManage && <FormerMemberNotices vaultId={vault.id} />}
 			{hasMany && (
 				<div className="pt-1 pb-2">
 					<ManyChooser

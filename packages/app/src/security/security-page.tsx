@@ -14,6 +14,7 @@ import {
 	IconLaptop,
 	IconShield,
 	IconShieldCheck,
+	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
@@ -24,10 +25,10 @@ import { type Item, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { AsideLead, AsideTitle } from "../pages/aside-page";
 import { ChangePassword } from "./change-password";
-import { LeakCheck } from "./leak-check";
+import { LeakQuestion, LeakState, useLeakCheck } from "./leak-check";
 import type { PasswordGroup, PasswordReport } from "./password-report";
 import { usePasswordReport } from "./password-reports";
-import { protectionWord } from "./protection-word";
+import { leakWord, protectionWord } from "./protection-word";
 import { useWaitingPasswords } from "./waiting-passwords";
 
 /** Which passwords somebody should change, and how to change each of them. */
@@ -48,26 +49,48 @@ export function SecurityPage() {
 				<QuietPlace sign={<IconShield />}>{m.security_nothing()}</QuietPlace>
 			</>
 		);
-	return (
+	return report.toDo === 0 ? (
+		<AllStrong total={report.total} />
+	) : (
 		<>
-			{report.toDo === 0 ? (
+			<ToDo report={report} />
+			<LeakState />
+			<LostDevice />
+		</>
+	);
+}
+
+/** There is nothing to change. Whether a password is in a leak is only said if all of them were checked. */
+function AllStrong({ total }: { total: number }) {
+	const { m } = useI18n();
+	const { isComplete } = useLeakCheck();
+	if (isComplete)
+		return (
+			<>
 				<QuietPlace
 					isGood
 					isPageTitle
 					sign={<IconShieldCheck />}
 					title={m.security_all_good()}
 				>
-					{report.total === 1
-						? m.security_all_good_one()
-						: m.security_all_good_text({ count: report.total })}
+					{total === 1
+						? m.security_all_checked_one()
+						: m.security_all_checked({ count: total })}
 				</QuietPlace>
-			) : (
-				<>
-					<ToDo report={report} />
-					<LostDevice />
-				</>
-			)}
-			<LeakCheck />
+				<LeakState isCentered />
+			</>
+		);
+	return (
+		<>
+			<AsideTitle title={m.security_all_strong()} />
+			<AsideLead>
+				{total === 1
+					? m.security_all_good_one()
+					: m.security_all_good_text({ count: total })}
+			</AsideLead>
+			<LeakQuestion />
+			<LeakState />
+			<LostDevice />
 		</>
 	);
 }
@@ -76,6 +99,7 @@ function ToDo({ report }: { report: PasswordReport }) {
 	const { m } = useI18n();
 	const { focusSearch } = useFrame();
 	const { openId, open, close } = useOpenItem();
+	const { isComplete } = useLeakCheck();
 	useWordAboutWaiting(openId);
 	const items = report.groups.flatMap(({ items }) => items);
 	const title =
@@ -90,13 +114,19 @@ function ToDo({ report }: { report: PasswordReport }) {
 			className="relative"
 		>
 			<AsideTitle title={title} />
-			<AsideLead>{m.security_lead({ count: report.total })}</AsideLead>
+			<AsideLead>
+				{isComplete
+					? m.security_lead_checked({ count: report.total })
+					: m.security_lead({ count: report.total })}
+			</AsideLead>
+			<LeakQuestion />
 			{report.groups.map((group) => (
 				<Group key={group.items[0].id} group={group}>
 					{group.items.map((item) => (
 						<PasswordRow
 							key={item.id}
 							item={item}
+							isLeaked={group.problem === "leaked"}
 							onOpen={() => (item.id === openId ? close() : open(item.id))}
 							card={
 								item.id === openId
@@ -156,10 +186,12 @@ function Group({
 
 function PasswordRow({
 	item,
+	isLeaked,
 	onOpen,
 	card,
 }: {
 	item: Item;
+	isLeaked: boolean;
 	onOpen: () => void;
 	card: RowCard | null;
 }) {
@@ -189,6 +221,16 @@ function PasswordRow({
 			detail={
 				waits ? (
 					<span className="text-ink">{m.change_waits()}</span>
+				) : isLeaked ? (
+					<span className="flex min-w-0 items-center gap-1.5 phone:flex-wrap">
+						<IconTriangleAlert className="size-3.5 shrink-0 text-danger-ink" />
+						<span className="font-medium text-danger-ink">
+							{m.security_in_leak()}
+						</span>
+						<span className="truncate text-ink-quiet phone:hidden">
+							{leakWord(item)}
+						</span>
+					</span>
 				) : (
 					[isTwinHere && names.detail(item), protectionWord(item)]
 						.filter(Boolean)
