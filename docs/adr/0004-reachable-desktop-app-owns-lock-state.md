@@ -1,17 +1,39 @@
-# A reachable desktop app owns lock state; the extension never unlocks behind it
+# A reachable desktop app decides about locking, and the extension can ask it
 
-The native-messaging protocol is one-directional for lock state: the desktop app pushes
-`lock` / `unlock` events and the extension follows, but the extension has no way to tell the
-desktop that it unlocked. An extension-side unlock while the desktop sits locked therefore
-leaves the two halves permanently diverged. The rule is absolute rather than best-effort —
-while a locked desktop is reachable the extension refuses to unlock locally and asks the
-desktop to raise its own unlock screen (`background/desktop-unlock.ts`); the escape hatch
-when the desktop is wedged is to quit it, after which the extension unlocks standalone.
+While the desktop app can be reached, it alone decides which of its Accounts are open in the browser. Two halves that lock
+on their own would soon disagree, and nobody could tell whether "locked" is true.
 
-It is enforced in two structurally different places on purpose. `requireDesktopUnlock()` is
-an imperative pre-check at the entry points that would derive a MUK (`auth-handlers.ts`,
-`native-messaging.ts`), so the refusal is visible where the user asked for it; the
-`vault-session` reducer independently refuses with `desktop_owns_unlock` in `unlockLocally`,
-and refuses popup-initiated locks with `desktop_owns_lock`, so anything that slipped past
-the pre-check still cannot reach an unlocked state. Removing either layer looks like
-deduplication and is not.
+- **State:** the app sends all of it in one message each time something changes: its Accounts with the addresses of their
+  Servers, whether each is open, and the colours. There are no single events that could get lost. An address goes over
+  without its secret part ([ADR 0018](0018-the-address-opens-the-server.md)).
+- **Locking:** an Account that is locked in the app is locked in the extension, which shows no field for the password. The
+  lock in the extension counts there at once, for every Account, and asks the app to lock as well. The extension does not
+  open again only because the app still says "open": it takes a new unlock in the app or a click of the person.
+- **Unlocking** happens in the app. The extension asks for it only after a click of the person in the extension itself. A
+  website can never cause it.
+- **Use** in the browser counts as use of the app, reported at most every ten seconds. For an Account that the app has
+  opened, only the clock of the app counts.
+- **The end of the connection** locks at once what the app had opened. After that the extension works alone, with its own
+  field for the password.
+- **An Account that only the extension knows** is its own business. The app says nothing about it.
+- **Off means off:** the app has a switch for the connection, on from the beginning. Off, its entries in the browsers are
+  gone and nothing listens.
+
+What crosses over is only the Master Unlock Key of an Account that the extension is signed in to already. No Session token
+and no password does. Core in the extension opens the Account with it as after biometrics: the key counts once it opens the
+stored private key, and the extension keeps its own Session.
+
+Chrome lets only the service worker talk to a native program, and that program stands in between as well. So Core seals for
+Core. The extension makes a new P-256 key pair for each request. The app derives a key with HKDF-SHA256 and seals with
+AES-256-GCM. The Secret Key of the Account goes into the derivation: both sides have it, also while locked, and it never
+crosses over. So only who is signed in to the Account can open the answer, and a public key that somebody in between puts in
+place of the right one is worth nothing. The id of the extension, the request, the Account, its Server and its user are
+bound to the answer. It opens once, for 30 seconds, and nobody stores it. The app seals only while the Account is open, and a
+lock between question and answer makes the answer worthless.
+
+The channel accepts only extensions on a fixed list, checks the program at the other end and its user, lives in a private
+directory and limits the size and number of messages. **It does not protect against a program that runs with the rights of
+the same person.** Such a program can already read what the browser and the app read.
+
+Until 2026-12-24 this record had the opposite rule for one half: the extension could neither lock nor ask, because the
+protocol had only one direction.
