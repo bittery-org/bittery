@@ -37,6 +37,16 @@ struct Writing: Hashable, Sendable {
 	}
 }
 
+/// The titles of the system bars are written in the letters of Bittery, too.
+@MainActor
+func writeBars() {
+	let typeSize = DynamicTypeSize.large
+	let bar = UINavigationBar.appearance()
+	bar.titleTextAttributes = [.font: Fonts.font(.row.strong, typeSize)]
+	bar.largeTitleTextAttributes = [.font: Fonts.font(.hero, typeSize)]
+	UITabBarItem.appearance().setTitleTextAttributes([.font: Fonts.font(.tiny.medium.with { $0.size = 10.5 }, typeSize)], for: .normal)
+}
+
 extension View {
 	/// Follows Dynamic Type. `upTo` is for words that have a fixed place, and then they stop there.
 	func writing(_ writing: Writing, upTo limit: DynamicTypeSize = .accessibility5) -> some View {

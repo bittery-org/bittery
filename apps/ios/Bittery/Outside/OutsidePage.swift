@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Every page before the app: a headline, one question, one button, and no box around them.
+/// Every page before the app: a headline, one question, one button, and no box around them. It stands in a
+/// `NavigationStack`, which has the bar with the name of the app.
 struct OutsidePage<Behind: View, Content: View>: View {
 	/// Which Server this is about, if somebody knows it already.
 	var serverUrl: String?
@@ -16,7 +17,6 @@ struct OutsidePage<Behind: View, Content: View>: View {
 			ScrollView {
 				// With large text the page is longer than the screen, and then its foot goes down with it.
 				VStack(spacing: 0) {
-					Wordmark().frame(height: 60)
 					VStack(alignment: .leading, spacing: 0, content: content)
 						.padding(.horizontal, 36)
 						.padding(.vertical, 24)
@@ -37,6 +37,8 @@ struct OutsidePage<Behind: View, Content: View>: View {
 			.scrollDismissesKeyboard(.interactively)
 		}
 		.onKeyboard { hasKeyboard = $0 }
+		.navigationBarTitleDisplayMode(.inline)
+		.toolbar { ToolbarItem(placement: .principal) { Wordmark() } }
 		.background {
 			// The whole screen, also behind the keyboard, so nothing in it moves when somebody writes.
 			ZStack {

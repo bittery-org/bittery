@@ -1,7 +1,59 @@
 import SwiftUI
 
-/// What stands in place of the page while somebody types.
-struct SearchView: View {
+/// The search. Before somebody writes, it shows what they used last.
+struct SearchPage: View {
+	let model: SearchModel
+	let lately: ItemsModel
+	/// The list that somebody comes from. A search begins in its Vault.
+	let items: ItemsModel
+	let places: Places
+	let rows: Namespace.ID
+
+	var body: some View {
+		Group {
+			if model.written.isEmpty {
+				ItemsView(
+					model: lately, onOpen: open, onOpenVault: { places.show(.vault(vaultId: $0)) }, rows: rows, canSort: false
+				) {}
+				.task { await lately.watchPlaces() }
+				.task { await lately.watchList() }
+			} else {
+				SearchView(
+					model: model, ways: items.places, vaultId: vault?.vaultId, onOpen: open, onPlace: places.show,
+					onTrash: { places.open(.trash) }, rows: rows)
+			}
+		}
+		// Only once the page is there: a field that opens before it leaves the page empty.
+		.task { if model.written.isEmpty { model.isWriting = true } }
+		.navigationTitle(Text(.search))
+		.toolbarTitleDisplayMode(.inlineLarge)
+	}
+
+	private var vault: VaultProjection? { if case .vault(let id) = items.place { items.vault(id) } else { nil } }
+
+	private func open(_ itemId: String) { places.open(.item(itemId)) }
+}
+
+extension View {
+	/// The field belongs to everything that opens from the search. On one page alone it would move when
+	/// somebody comes back to it.
+	@ViewBuilder func searching(_ model: SearchModel?, in vault: String?) -> some View {
+		if let model {
+			let model = Bindable(model)
+			searchField(
+				text: model.query, isWriting: model.isWriting,
+				prompt: Text(vault.map { .searchInVault(vault: $0) } ?? .searchAsk)
+			)
+			.autocorrectionDisabled()
+			.textInputAutocapitalization(.never)
+		} else {
+			self
+		}
+	}
+}
+
+/// What was found.
+private struct SearchView: View {
 	let model: SearchModel
 	let ways: ItemPlacesProjection?
 	let vaultId: String?
@@ -37,6 +89,7 @@ struct SearchView: View {
 				}
 			}
 		}
+		.solidEdges()
 		.scrollDismissesKeyboard(.immediately)
 		.task(id: model.query) { await model.search(in: vaultId) }
 		.onChange(of: model.found) { _, found in
