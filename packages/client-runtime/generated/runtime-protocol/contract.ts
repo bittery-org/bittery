@@ -35,6 +35,9 @@ export type RuntimeResponse = ({
 results: GivenAccess[]
 type: "accessGiven"
 } | {
+type: "formerMemberHidden"
+userId: string
+} | {
 type: "waitingVaultDismissed"
 userId: string
 vaultId: string
@@ -305,7 +308,7 @@ itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
-type: "useNoted"
+type: "noted"
 } | {
 choices: PasskeyChoice[]
 type: "passkeyChoices"
@@ -514,6 +517,10 @@ accountId: string
 type: "dismissWaitingVault"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "hideFormerMember"
+userId: string
 } | {
 accountId: string
 type: "readKeyWords"
@@ -905,6 +912,11 @@ type: "noteItemUsed"
 accountId: string
 type: "noteVaultOpened"
 vaultId: string
+} | {
+accountId: string
+isHandled: boolean
+itemId: string
+type: "notePasswordHandled"
 } | {
 accountId: string
 itemId: string
@@ -1684,6 +1696,10 @@ vaultType: VaultProjectionType
 }
 export interface ItemsProjection {
 accountId: string
+/**
+ * Who could see passwords that still count. The one who left last comes first.
+ */
+formerMembers?: FormerMember[]
 items: ItemProjection[]
 lastUsed: LastUsed
 /**
@@ -1704,6 +1720,40 @@ unsaved?: UnsavedChange[]
  * The Vaults these Items live in, and who is in them.
  */
 vaults: VaultProjection[]
+}
+/**
+ * Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether
+ * they looked at one or copied it, nobody knows.
+ */
+export interface FormerMember {
+/**
+ * How many were changed since then or ticked off.
+ */
+handled: number
+/**
+ * The name at the time when the access ended.
+ */
+name: string
+/**
+ * What still opens something. A changed password leaves the list by itself.
+ */
+passwords: SeenPassword[]
+userId: string
+/**
+ * The last one first.
+ */
+vaults: EndedAccess[]
+}
+export interface SeenPassword {
+itemId: string
+/**
+ * The person could not see this Item, but this one, which had the same password.
+ */
+sameAs?: (string | null)
+}
+export interface EndedAccess {
+endedAt: string
+vaultId: string
 }
 export interface ItemProjection {
 accountId: string
@@ -1860,6 +1910,7 @@ title: (string | null)
  */
 export interface ItemsUpdate {
 accountId: string
+formerMembers?: (FormerMember[] | null)
 items?: (ItemProjection[] | null)
 lastUsed?: (LastUsed | null)
 nextVaultColor?: (VaultColor | null)

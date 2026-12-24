@@ -1464,6 +1464,22 @@
         "email"
       ]
     },
+    "EndedAccess": {
+      "type": "object",
+      "properties": {
+        "endedAt": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaultId",
+        "endedAt"
+      ]
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -1503,6 +1519,46 @@
         "VAULT_KEY_SUPERSEDED",
         "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED"
+      ]
+    },
+    "FormerMember": {
+      "description": "Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether\nthey looked at one or copied it, nobody knows.",
+      "type": "object",
+      "properties": {
+        "handled": {
+          "description": "How many were changed since then or ticked off.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The name at the time when the access ended.",
+          "type": "string"
+        },
+        "passwords": {
+          "description": "What still opens something. A changed password leaves the list by itself.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeenPassword"
+          }
+        },
+        "userId": {
+          "type": "string"
+        },
+        "vaults": {
+          "description": "The last one first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EndedAccess"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "vaults",
+        "passwords",
+        "handled"
       ]
     },
     "GivenAccess": {
@@ -2003,6 +2059,13 @@
         "accountId": {
           "type": "string"
         },
+        "formerMembers": {
+          "description": "Who could see passwords that still count. The one who left last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FormerMember"
+          }
+        },
         "items": {
           "type": "array",
           "items": {
@@ -2057,6 +2120,15 @@
       "properties": {
         "accountId": {
           "type": "string"
+        },
+        "formerMembers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/FormerMember"
+          }
         },
         "items": {
           "type": [
@@ -3634,6 +3706,28 @@
             "type",
             "accountId",
             "vaultId",
+            "userId"
+          ]
+        },
+        {
+          "description": "Nobody who manages these Vaults sees any more what this former Member could see.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "hideFormerMember"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
             "userId"
           ]
         },
@@ -5659,6 +5753,32 @@
           ]
         },
         {
+          "description": "Ticks off a password that a former Member could see, or takes that back. Only this Device\nremembers it. When somebody else leaves later, the password is on their list again.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isHandled": {
+              "type": "boolean"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "notePasswordHandled"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "isHandled"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6014,6 +6134,23 @@
           "required": [
             "type",
             "results"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "formerMemberHidden"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userId"
           ]
         },
         {
@@ -7519,11 +7656,12 @@
           ]
         },
         {
+          "description": "This Device remembers it.",
           "type": "object",
           "properties": {
             "type": {
               "type": "string",
-              "const": "useNoted"
+              "const": "noted"
             }
           },
           "additionalProperties": false,
@@ -7846,6 +7984,25 @@
       "required": [
         "title",
         "note"
+      ]
+    },
+    "SeenPassword": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "sameAs": {
+          "description": "The person could not see this Item, but this one, which had the same password.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId"
       ]
     },
     "ShareAccessLog": {
