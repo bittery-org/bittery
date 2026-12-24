@@ -6,7 +6,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@bittery/ui";
-import { VaultSign } from "../../../vaults/vault-look";
+import { VaultAvatar } from "../../vault-avatar";
 
 interface VaultSelectorProps {
 	vaults: VaultOption[];
@@ -30,7 +30,12 @@ export function VaultSelector({
 				<SelectValue placeholder="Select vault">
 					{selectedVault && (
 						<div className="flex items-center gap-2">
-							<VaultSign vault={selectedVault} />
+							<VaultAvatar
+								name={selectedVault.name}
+								icon={selectedVault.icon}
+								imageUrl={selectedVault.imageUrl}
+								size="xs"
+							/>
 							<span className="truncate">{selectedVault.name}</span>
 						</div>
 					)}
@@ -40,7 +45,12 @@ export function VaultSelector({
 				{vaults.map((vault) => (
 					<SelectItem key={vault.id} value={vault.id}>
 						<div className="flex items-center gap-2">
-							<VaultSign vault={vault} />
+							<VaultAvatar
+								name={vault.name}
+								icon={vault.icon}
+								imageUrl={vault.imageUrl}
+								size="xs"
+							/>
 							<span>{vault.name}</span>
 						</div>
 					</SelectItem>

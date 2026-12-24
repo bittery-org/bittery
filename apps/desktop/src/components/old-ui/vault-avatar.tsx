@@ -1,4 +1,4 @@
-import { vaultIcons } from "@bittery/app/dialogs";
+import { vaultIcons } from "@bittery/app/for-desktop";
 import { cn, getInitials } from "@bittery/ui";
 import { useState } from "react";
 

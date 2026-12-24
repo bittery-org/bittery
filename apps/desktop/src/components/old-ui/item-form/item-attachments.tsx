@@ -1,3 +1,4 @@
+import { formatFileSize, saveFile } from "@bittery/app/for-desktop";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Input, toast } from "@bittery/ui";
@@ -12,8 +13,6 @@ import {
 } from "@bittery/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import { formatFileSize } from "../file-size";
-import { saveFile } from "../save-file";
 
 export interface AttachmentItem {
 	id: string;

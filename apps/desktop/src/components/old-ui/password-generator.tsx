@@ -3,13 +3,17 @@ import {
 	generatePassword,
 	type PasswordOptions,
 } from "@bittery/shared/password";
-import { RefreshCw } from "lucide-react";
+import {
+	Button,
+	cn,
+	Input,
+	Label,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@bittery/ui";
+import { IconRefresh } from "@bittery/ui/icons";
 import { useCallback, useState } from "react";
-import { cn } from "../lib/utils";
-import { Button } from "./button";
-import { Input } from "./input";
-import { Label } from "./label";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
 interface PasswordGeneratorProps {
 	onPasswordGenerated?: (password: string) => void;
@@ -164,7 +168,7 @@ export function PasswordGenerator({
 								onClick={handleGenerate}
 								title={m.password_generator_action_regenerate()}
 							>
-								<RefreshCw size={16} />
+								<IconRefresh />
 							</Button>
 						</div>
 					</div>

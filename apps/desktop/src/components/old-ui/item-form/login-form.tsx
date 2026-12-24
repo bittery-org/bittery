@@ -17,7 +17,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 	Label,
-	PasswordGenerator,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -36,6 +35,7 @@ import {
 import { useForm } from "@tanstack/react-form";
 import { nanoid } from "nanoid";
 import { useState } from "react";
+import { PasswordGenerator } from "../password-generator";
 import {
 	type BaseFormProps,
 	FormAddRow,
