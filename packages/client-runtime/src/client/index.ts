@@ -935,6 +935,15 @@ export interface RuntimeClient {
 		input: SaveUnsavedChangeInput,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/**
+	 * Answers which version of an Item counts that two people changed. The other password is in the
+	 * Password history afterwards. `false` means that somebody has changed the Item again since then:
+	 * nothing happened, and the question is about the new version.
+	 */
+	chooseVersion(
+		input: Omit<Extract<RuntimeRequest, { type: "chooseVersion" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
 	/** The person lets a refused change go. Its content is gone afterwards. */
 	dismissUnsavedChange(
 		input: DismissUnsavedChangeInput,
@@ -1690,6 +1699,14 @@ export function createRuntimeClient(
 				"importBatchAccepted",
 				callOptions,
 			);
+		},
+		async chooseVersion(input, callOptions) {
+			const answer = await call(
+				{ type: "chooseVersion", ...input },
+				["versionChosen", "itemEditNotSaved"],
+				callOptions,
+			);
+			return answer.type === "versionChosen";
 		},
 		async dismissUnsavedChange(input, callOptions) {
 			await call(

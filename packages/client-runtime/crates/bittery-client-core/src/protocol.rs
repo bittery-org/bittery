@@ -353,6 +353,15 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         operation_id: String,
     },
+    /// Answers which version of an Item counts that two people changed. `guard` is that of the Item as
+    /// the person saw it with the question.
+    ChooseVersion {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        operation_id: String,
+        keep: VersionToKeep,
+        guard: ItemEditGuard,
+    },
     SignIn {
         server_url: String,
         email: String,
@@ -924,6 +933,17 @@ impl fmt::Debug for RuntimeRequest {
                 .field("operation_id", operation_id)
                 .field("vault_id", vault_id)
                 .finish(),
+            Self::ChooseVersion {
+                account_id,
+                operation_id,
+                keep,
+                ..
+            } => formatter
+                .debug_struct("ChooseVersion")
+                .field("account_id", account_id)
+                .field("operation_id", operation_id)
+                .field("keep", keep)
+                .finish_non_exhaustive(),
             Self::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -1266,6 +1286,7 @@ impl RuntimeRequest {
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::ChooseVersion { account_id, .. }
             | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
             | Self::PrepareEmailChange { account_id, .. }
@@ -2427,6 +2448,10 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// The answer is an ordinary edit and waits to be sent like any other.
+    VersionChosen {
+        item_id: String,
+    },
     UnsavedChangeDismissed {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -3157,6 +3182,10 @@ pub struct ItemProjection {
     /// Only for a change that was not saved. It is then about this change and not about an Item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<UnsavedMark>,
+    /// Two people changed this Item. The entry shows the version of the Server, and this one of the
+    /// person waits until they say which counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_version: Option<OwnVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_guard: Option<ItemEditGuard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3173,6 +3202,37 @@ pub struct UnsavedMark {
     /// How many Items belong to this change. A decision about it is one about all of them.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub item_count: u32,
+}
+
+/// What this person wrote at the same time as somebody else.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnVersion {
+    pub operation_id: String,
+    pub changed_at: String,
+    pub data: PublicItemDraft,
+    /// The names of the fields of `data` that say something else than the entry. There is at least one.
+    pub differs: Vec<String>,
+}
+
+impl fmt::Debug for OwnVersion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OwnVersion")
+            .field("operation_id", &self.operation_id)
+            .field("data", &"[redacted]")
+            .field("differs", &self.differs)
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum VersionToKeep {
+    Own,
+    Theirs,
 }
 
 /// An Item of which nothing can be shown.
@@ -3669,6 +3729,8 @@ pub struct UnsavedChange {
     pub has_content: bool,
     /// Empty when the change is about the Vault itself.
     pub items: Vec<UnsavedItem>,
+    /// The person is asked at the Item which version counts. See `ItemProjection::own_version`.
+    pub is_question: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

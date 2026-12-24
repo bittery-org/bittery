@@ -6,6 +6,7 @@ use super::item_content::{
 };
 use super::reseal::decrypt_overlay;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
+use super::versions::{is_question, show_own_versions};
 use super::*;
 use crate::{
     protocol::{
@@ -53,6 +54,9 @@ impl Drop for ShownItems {
     fn drop(&mut self) {
         for item in &mut self.items {
             item.data.zeroize();
+            if let Some(own) = &mut item.own_version {
+                own.data.zeroize();
+            }
         }
         for item in self.unsaved.iter_mut().flat_map(|change| &mut change.items) {
             item.title.zeroize();
@@ -83,6 +87,8 @@ fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
         .values()
         .filter(|operation| operation.rejected.is_none() || operation.has_content())
         .filter(|operation| !state.is_hidden(operation))
+        // The question stands at its Item.
+        .filter(|operation| !is_question(state, operation))
         .collect();
     operations.sort_by_key(|operation| (operation.rejected.is_some(), operation.position));
     for operation in operations {
@@ -269,6 +275,7 @@ pub(super) fn show(
         let favorite = waiting.get(item_id).copied().unwrap_or_else(confirmed);
         is_same &= std::mem::replace(&mut item.favorite, favorite) == favorite;
     }
+    is_same &= !show_own_versions(state, material, &mut items);
     items.sort_by(|left, right| left.item_id.cmp(&right.item_id));
     let unsaved = super::unsaved_changes::unsaved_changes(state, material);
     is_same &= known.is_empty() && unreadable == previous.unreadable && unsaved == previous.unsaved;
@@ -341,6 +348,7 @@ fn show_confirmed<'a>(
         changed_by: author(state, item),
         status: ItemProjectionStatus::Authoritative,
         unsaved: None,
+        own_version: None,
         edit_guard: Some(ItemEditGuard {
             item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),
@@ -406,6 +414,7 @@ fn show_change<'a>(
             rejection_code: spelled(code),
             item_count: u32::try_from(change.item_count).unwrap_or(u32::MAX),
         }),
+        own_version: None,
         edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
             item_id: change.item_id.clone(),
             vault_id: vault_id.to_owned(),

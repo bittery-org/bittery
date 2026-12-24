@@ -114,6 +114,7 @@ impl Runtime {
                 let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 self.seal_waiting_work_again(state, keys);
+                self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
                     state.end_applied(&operation.operation_id);
                 }
@@ -244,6 +245,7 @@ impl Runtime {
                 for (item_id, item) in &fetched {
                     take_item(state, keys, item_id, item);
                 }
+                self.settle_equal_versions(state, keys);
                 state.cursor = next.clone();
                 Ok(!changes.has_more && !state.needs_refresh)
             })

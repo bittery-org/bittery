@@ -198,6 +198,16 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		projection: item,
 		/** Set when this entry is a change that the Server refused. Its id names no Item then. */
 		unsaved: item.unsaved ?? null,
+		/** What this person wrote at the same time as somebody else, until they say which counts. */
+		ownVersion: item.ownVersion
+			? {
+					...toHostItemData(item.ownVersion.data.data),
+					operationId: item.ownVersion.operationId,
+					changedAt: item.ownVersion.changedAt,
+					/** The names of the fields that say something else than this entry. */
+					differs: item.ownVersion.differs,
+				}
+			: null,
 		deletedAt: item.deletedAt ?? null,
 		version: 1,
 		lastModifiedBy: "",

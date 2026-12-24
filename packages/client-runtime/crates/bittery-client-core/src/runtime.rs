@@ -51,6 +51,7 @@ mod travel_policy;
 mod unsaved_changes;
 mod vault_key;
 mod vault_mutation;
+mod versions;
 mod worker;
 
 #[cfg(test)]
@@ -135,6 +136,8 @@ mod vault_look_tests;
 mod vault_mutation_tests;
 #[cfg(test)]
 mod vault_people_tests;
+#[cfg(test)]
+mod versions_tests;
 #[cfg(test)]
 mod worker_tests;
 
@@ -484,6 +487,15 @@ impl Runtime {
                 vault_id,
             } => {
                 self.save_unsaved_change(account_id, operation_id, vault_id, cancelled())
+                    .await
+            }
+            Request::ChooseVersion {
+                account_id,
+                operation_id,
+                keep,
+                guard,
+            } => {
+                self.choose_version(account_id, operation_id, keep, guard, cancelled())
                     .await
             }
             Request::DismissUnsavedChange {

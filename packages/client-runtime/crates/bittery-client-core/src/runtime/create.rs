@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Preserve the existing Login history policy at the Core acceptance boundary.
-fn apply_login_password_history(
+pub(super) fn apply_login_password_history(
     login: &mut crate::LoginItemData,
     previous_password: Option<&str>,
     changed_at: &str,
@@ -63,7 +63,7 @@ pub(super) fn content_id(content: &ItemDraft) -> String {
 }
 
 /// Why an edit no longer fits the Item it was made for.
-fn edit_conflict(
+pub(super) fn edit_conflict(
     state: &AccountState,
     material: &VaultKeyMaterial,
     current: Option<&(AuthorityItemRecord, Option<SealedUnder>)>,
@@ -297,6 +297,21 @@ impl Runtime {
         })
     }
 
+    /// Renaming a file raises the version of its Item, so a change waits for that one answer.
+    pub(super) async fn item_turn(
+        &self,
+        account_id: &AccountId,
+        item_id: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, RuntimeError> {
+        let item = (account_id.clone(), item_id.to_owned());
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => Err(super::session::ended_meanwhile()),
+            turn = self.item_changes.lock(&item) => Ok(turn),
+        }
+    }
+
     pub(super) async fn accept_item_change(
         &self,
         change: ItemChange,
@@ -308,13 +323,7 @@ impl Runtime {
             item_id,
             intent,
         } = change;
-        // Renaming a file raises the version of its Item, so a change waits for that one answer.
-        let renamed = (account_id.clone(), item_id.clone());
-        let _item = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(super::session::ended_meanwhile()),
-            guard = self.item_changes.lock(&renamed) => guard,
-        };
+        let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
@@ -408,6 +417,14 @@ impl Runtime {
                 }
                 match edit_conflict(state, material, current.as_ref(), &guard)? {
                     None => ExistingItemIntent::Update { draft, guard },
+                    Some(RejectionCode::ItemVersionConflict)
+                        if self.says_the_same(state, material, item_id, &draft) =>
+                    {
+                        let theirs = self.current_content(state, material, item_id)?;
+                        let draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
+                        let draft = Box::new(draft);
+                        ExistingItemIntent::PrivateUpdate { draft }
+                    }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
                     Some(reason) => {
@@ -811,7 +828,7 @@ fn item_of_the_form(
 }
 
 /// The content of an Item under the key of its Vault, or under the one that a waiting change used.
-fn open_current(
+pub(super) fn open_current(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault: &AuthorityVaultRecord,

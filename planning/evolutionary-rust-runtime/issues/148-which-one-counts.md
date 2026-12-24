@@ -2,6 +2,11 @@
 
 Status: ready-for-agent
 Blocked by: 142
+Core: done, with a first question on the page. An Item in the list has `ownVersion` while the person has to say which
+version counts: their content, its time and `differs`, the names of the fields. The entry itself is the version of the
+Server, with who changed it. `chooseVersion` takes `own` or `theirs` and the `editGuard` of the entry, and answers `false`
+if somebody has changed the Item again since then. No answer loses a passkey. The prototype also shows both passwords
+side by side; that is missing.
 
 Step 10 of [124](124-simplify-core.md) keeps the change that lost as "Not saved", to be saved as a new Item or discarded.
 For a password that is the wrong question. The person has two passwords and needs to know which one the website takes.

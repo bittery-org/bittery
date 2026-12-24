@@ -74,6 +74,7 @@ describe("what stands in which list", () => {
 		rejectionCode: "item_version_conflict",
 		hasContent: true,
 		items: [{ itemId: "item-1", title: "Bank" }],
+		isQuestion: false,
 	};
 	const unlocked = session({ state: "unlocked", accountId: "account-1" });
 	const view = (value: ItemsProjection) =>
