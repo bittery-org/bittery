@@ -66,8 +66,8 @@ pub use platform_storage::{
 pub use protocol::runtime_protocol_contract_schema;
 pub use protocol::{
     AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
-    AccountStatus, AccountUnlockCapabilities, AccountUnlockResult, AccountWaitingReason,
-    ActivityKind, Address, AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
+    AccountStatus, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address,
+    AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
     BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
     BiometricKind, CreateShareDraft, CreateVaultType, CreatedShareLink, CredentialChange,
     CreditCardItemData, CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure,
@@ -110,14 +110,6 @@ pub use runtime::{
     Turn,
 };
 
-#[doc(hidden)]
-#[cfg(feature = "generators")]
-pub use runtime::native_authority_contract_schema;
 pub use runtime::{BiometricPort, BiometricPromptResult};
-pub use runtime::{
-    NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,
-    NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
-    NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
-};
 
 mod recipient_keys;

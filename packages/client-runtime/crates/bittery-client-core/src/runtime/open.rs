@@ -25,8 +25,11 @@ impl Runtime {
         };
 
         let mut reconciled_accounts = Vec::with_capacity(catalog.accounts.len());
-        let mut restored: Vec<(Arc<AccountState>, AccountAccessState, AccountPresentation)> =
-            Vec::with_capacity(catalog.accounts.len());
+        let mut restored: Vec<(
+            Arc<AccountState>,
+            AccountAccessState,
+            AccountDisplayIdentity,
+        )> = Vec::with_capacity(catalog.accounts.len());
         let mut orphaned_generations = Vec::new();
         let mut corrected = false;
 
@@ -53,12 +56,9 @@ impl Runtime {
             {
                 return Err(crate::replica::unreadable_local_data());
             }
-            let access = if metadata.native_only {
-                AccountAccessState::Locked
-            } else {
-                self.restored_access_state(&account.account_id, &active)
-                    .await?
-            };
+            let access = self
+                .restored_access_state(&account.account_id, &active)
+                .await?;
             reconciled_accounts.push(DeviceCatalogAccount {
                 account_id: account.account_id.clone(),
                 active_incarnation: Some(active),
@@ -198,7 +198,11 @@ impl Runtime {
 
     fn publish_restored_accounts(
         &self,
-        restored: &[(Arc<AccountState>, AccountAccessState, AccountPresentation)],
+        restored: &[(
+            Arc<AccountState>,
+            AccountAccessState,
+            AccountDisplayIdentity,
+        )],
     ) {
         self.recovery_accounts
             .lock()

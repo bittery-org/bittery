@@ -1636,21 +1636,11 @@ displayIdentity?: (AccountDisplayIdentity | null)
  */
 lostChanges?: number
 replicaRevision: string
-unlockCapabilities: AccountUnlockCapabilities
 /**
  * Refused changes that the person still has to decide about. `ItemsProjection` says which.
  */
 unsavedChanges?: number
 waitingReason?: (AccountWaitingReason | null)
-}
-/**
- * Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.
- * Desktop authorization may require opening or reconnecting Desktop before its explicit ceremony.
- */
-export interface AccountUnlockCapabilities {
-desktop: boolean
-password: boolean
-signIn: boolean
 }
 /**
  * The admin console's filters as typed fields. Core validates every one of them and builds

@@ -19,7 +19,6 @@ mod files;
 mod http;
 mod local_databases;
 mod native;
-mod native_source_transport;
 mod renderer;
 mod storage;
 #[cfg(all(test, unix))]

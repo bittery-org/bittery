@@ -111,7 +111,7 @@ impl<'a> ForegroundServerFlow<'a> {
         self.require_current()?;
         let session = self
             .runtime
-            .effective_session(&self.expected.account_id, &self.expected.incarnation)
+            .stored_session(&self.expected.account_id, &self.expected.incarnation)
             .await?
             .ok_or_else(self.errors.authentication_required)?;
         self.require_current()?;

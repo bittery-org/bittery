@@ -1,4 +1,4 @@
-//! One physical Account installation transaction for independent and borrowed authentication.
+//! One physical Account installation transaction for a sign-in.
 //! Callers retain catalog and Account execution admission and own final access publication.
 use super::*;
 use crate::platform_storage::{
@@ -39,12 +39,7 @@ impl Runtime {
         if documents.quick_unlock.is_some_and(|quick| {
             quick.account_id != *account_id || quick.incarnation != *incarnation
         }) || documents.current_session.is_some_and(|session| {
-            session.account_id != *account_id
-                || session.incarnation != *incarnation
-                || !matches!(
-                    session.provenance,
-                    crate::platform_storage::SessionProvenance::Independent
-                )
+            session.account_id != *account_id || session.incarnation != *incarnation
         }) {
             return Err(InstallationCommitFailure::BeforeReplica(startup_invariant(
                 "Installation documents must share one independent Account generation",

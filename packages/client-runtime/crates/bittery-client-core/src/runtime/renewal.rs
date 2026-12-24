@@ -3,26 +3,33 @@
 use super::worker::{session_required, Link};
 use super::*;
 use crate::{
-    auth_http::Failure,
-    authentication_installation::parse_session_expiry_ms,
-    platform_storage::{CurrentSessionDocument, SessionProvenance},
+    auth_http::Failure, authentication_installation::parse_session_expiry_ms,
+    platform_storage::CurrentSessionDocument,
 };
 
 /// There is no Session that this Device would renew.
 const NEVER: u64 = u64::MAX;
 
 impl Runtime {
+    pub(super) async fn stored_session(
+        &self,
+        account_id: &AccountId,
+        incarnation: &crate::Incarnation,
+    ) -> Result<Option<CurrentSessionDocument>, RuntimeError> {
+        self.ensure_open()?;
+        self.platform_storage
+            .load_current_session(account_id, incarnation)
+            .await
+    }
+
     /// Renews the Session when half of its time is over, and answers when to look again.
     pub(super) async fn renew_session(&self, link: &Link<'_>) -> Result<u64, Failure> {
         let (account_id, incarnation) = (&link.scope.account_id, &link.scope.incarnation);
-        let Some(session) = self.effective_session(account_id, incarnation).await? else {
+        let Some(session) = self.stored_session(account_id, incarnation).await? else {
             return Ok(NEVER);
         };
-        // A borrowed one belongs to Desktop, and the answer to a deletion belongs to the Session that
-        // asked for it.
-        if session.provenance != SessionProvenance::Independent
-            || session.deletion_request_id.is_some()
-        {
+        // The answer to a deletion belongs to the Session that asked for it.
+        if session.deletion_request_id.is_some() {
             return Ok(NEVER);
         }
         let now_ms = self.now();
@@ -73,7 +80,7 @@ impl Runtime {
             () = cancellation.cancelled() => return Err(Failure::Cancelled.into()),
             guard = renewal.lock() => guard,
         };
-        let current = self.effective_session(account_id, incarnation).await?;
+        let current = self.stored_session(account_id, incarnation).await?;
         if let Some(current) = current.filter(|current| &*current.token != refused_token) {
             return Ok(current);
         }

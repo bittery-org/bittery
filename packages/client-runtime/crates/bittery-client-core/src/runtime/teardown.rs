@@ -125,11 +125,9 @@ impl Runtime {
         self.ensure_teardown_precondition(&scope)?;
         match &scope {
             TeardownScope::Account { account_id } => {
-                self.native_authority.retire_account(account_id);
                 self.biometric.retire(account_id);
             }
             TeardownScope::Device => {
-                self.native_authority.retire_all();
                 self.biometric.retire_all();
             }
         }

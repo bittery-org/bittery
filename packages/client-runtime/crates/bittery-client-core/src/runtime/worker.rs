@@ -180,11 +180,7 @@ impl Runtime {
             // Nobody can sign in here.
             return;
         }
-        tokio::join!(
-            self.run_workers(),
-            self.run_inactivity(),
-            self.run_native_authority_retirements()
-        );
+        tokio::join!(self.run_workers(), self.run_inactivity());
         self.work.is_running.store(false, Ordering::SeqCst);
         self.work
             .asked
@@ -321,7 +317,7 @@ impl Runtime {
     pub(super) async fn token(&self, link: &Link<'_>) -> Result<SecretString, Failure> {
         let scope = &link.scope;
         let session = self
-            .effective_session(&scope.account_id, &scope.incarnation)
+            .stored_session(&scope.account_id, &scope.incarnation)
             .await?;
         let token = session.map(|session| session.token.clone());
         *link.used.lock().expect("used token lock poisoned") = token.clone();

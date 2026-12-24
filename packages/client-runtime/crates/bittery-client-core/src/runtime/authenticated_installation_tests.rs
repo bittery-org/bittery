@@ -3,10 +3,6 @@ use super::*;
 mod account_setup;
 #[path = "biometric_tests.rs"]
 mod biometric;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "native_authority_tests.rs"]
-mod native_authority;
 #[path = "shared_vault_tests.rs"]
 mod shared_vault;
 #[path = "travel_disable_tests.rs"]
@@ -2358,7 +2354,6 @@ async fn unreadable_replica_outcomes_remain_visible_signed_out_without_a_usable_
             account_id: AccountId::from("account-1"),
             replica_revision: 0,
             access: AccountAccessState::SignedOut,
-            unlock_capabilities: AccountUnlockCapabilities::default(),
             display_identity: None,
             waiting_reason: None,
             lost_changes: 0,

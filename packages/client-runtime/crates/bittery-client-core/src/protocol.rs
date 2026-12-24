@@ -3061,8 +3061,6 @@ pub struct AccountStatus {
     )]
     pub replica_revision: u64,
     pub access: AccountAccessState,
-    #[serde(default)]
-    pub unlock_capabilities: AccountUnlockCapabilities,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_identity: Option<AccountDisplayIdentity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3075,17 +3073,6 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub unsaved_changes: u32,
-}
-
-/// Core-supported Account unlock actions. Biometric eligibility retains its dedicated projection.
-/// Desktop authorization may require opening or reconnecting Desktop before its explicit ceremony.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AccountUnlockCapabilities {
-    pub password: bool,
-    pub desktop: bool,
-    pub sign_in: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

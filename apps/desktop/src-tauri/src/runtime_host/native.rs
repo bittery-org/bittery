@@ -105,16 +105,6 @@ impl NativeRuntime {
         })
     }
 
-    pub(super) fn attach_native_source(
-        &self,
-        extension_id: String,
-        transport_id: String,
-    ) -> Result<bittery_client_core::NativeSourceAttachment, RuntimeError> {
-        self.core
-            .native_authority()
-            .attach_source_scoped(extension_id, transport_id)
-    }
-
     pub(super) fn connection(&self) -> RuntimeConnection {
         RuntimeConnection::with_startup_error(self.core.clone(), self.startup_error.clone())
     }
@@ -216,14 +206,6 @@ mod travel_settings_acceptance;
 #[cfg(test)]
 #[path = "native_travel_loss_acceptance.rs"]
 mod travel_loss_acceptance;
-
-#[cfg(test)]
-#[path = "native_source_acceptance.rs"]
-pub(super) mod source_acceptance;
-
-#[cfg(all(test, unix))]
-#[path = "native_source_cancellation_tests.rs"]
-mod source_cancellation_tests;
 
 #[cfg(test)]
 mod tests {

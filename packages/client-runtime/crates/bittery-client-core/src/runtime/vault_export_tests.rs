@@ -38,7 +38,6 @@ async fn private_export_partial_read_wipes_earlier_decrypted_item() {
         }
     })));
     {
-        let _native = setup.runtime.native_observation_guard();
         let _publication = setup.runtime.publication.lock().unwrap();
         let snapshot = setup.runtime.require_snapshot(&setup.account).unwrap();
         assert!(setup

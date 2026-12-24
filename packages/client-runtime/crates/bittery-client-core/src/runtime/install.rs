@@ -151,7 +151,6 @@ impl Runtime {
             .install(account_id.clone(), user_id, incarnation, None)
             .await?;
         let next_lock_epoch = snapshot.lock_epoch;
-        self.native_authority.retire_account(&account_id);
         let _biometric_retirement = self.biometric.retire_for_publication(&account_id);
         let _publication = self.publication.lock().expect("publication lock poisoned");
         self.replica.cache(snapshot);
@@ -219,10 +218,6 @@ impl Runtime {
         let keys_on_server = crate::authentication_installation::keys_on_server(&verified);
         let catalog_guard = self.catalog_transition.lock().await;
         self.ensure_open()?;
-        self.require_native_identity_local_unlock_allowed(
-            &verified.normalized_server_url,
-            &verified.user.id,
-        )?;
         let original_catalog = self.platform_storage.load_device_catalog().await?;
         let catalog = original_catalog
             .clone()
@@ -317,10 +312,6 @@ impl Runtime {
             }
         }
 
-        self.require_native_identity_local_unlock_allowed(
-            &verified.normalized_server_url,
-            &verified.user.id,
-        )?;
         // Biometric unlock stays on, for the master unlock key of this Sign-in.
         let biometric_unlock = match &expected_active_incarnation {
             Some(active) => matches!(
@@ -400,9 +391,9 @@ impl Runtime {
             prepared.master_unlock_key,
             Some(prepared.current_session.encrypted_private_key.clone()),
         );
-        let (invalidated, unlocked) = match publication {
+        let invalidated = match publication {
             Ok(publication) if !self.is_closed() => publication,
-            Ok((first_invalidated, _)) => {
+            Ok(first_invalidated) => {
                 let invalidated =
                     self.fence_authenticated_installation(Some(installed_snapshot), &account_id);
                 drop(execution_guard);
@@ -443,12 +434,6 @@ impl Runtime {
                 .await;
         }
 
-        if !unlocked {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Connected Desktop authority requires native Account authorization",
-            ));
-        }
         // A Session is installed again, so anything parked on one may resume.
         self.note_local_unlock_completed(&account_id).await;
         self.note_session_available(&account_id);
@@ -491,7 +476,6 @@ impl Runtime {
         snapshot: Option<Arc<AccountState>>,
         account_id: &AccountId,
     ) -> Option<Arc<DeliveryToken>> {
-        self.native_authority.retire_account(account_id);
         let _biometric_retirement = self.biometric.retire_for_publication(account_id);
         let _publication = self.publication.lock().expect("publication lock poisoned");
         let invalidated = self.invalidate_delivery(account_id);
@@ -554,24 +538,14 @@ impl Runtime {
         &self,
         snapshot: Arc<AccountState>,
         account_id: AccountId,
-        display_identity: AccountPresentation,
+        display_identity: AccountDisplayIdentity,
         master_unlock_key: Zeroizing<[u8; 32]>,
         encrypted_private_key: Option<String>,
-    ) -> Result<(Option<Arc<DeliveryToken>>, bool), RuntimeError> {
-        // Attachment and publication share native→biometric→publication ordering. A connection
-        // that appeared during physical installation leaves discoverable independent credentials
-        // and a Locked Account, never independently published live keys.
-        let native = self.native_local_installation_publication(
-            &display_identity.identity.server_url,
-            &snapshot.user_id,
-            &account_id,
-        );
+    ) -> Result<Option<Arc<DeliveryToken>>, RuntimeError> {
         let _biometric_retirement = self.biometric.retire_for_publication(&account_id);
-        let material = native.allowed.then(|| {
-            LiveMasterUnlockKey::with_private_key(master_unlock_key, encrypted_private_key)
-        });
-        let invalidated = self.publish_installed_account(snapshot, display_identity, material)?;
-        Ok((invalidated, native.allowed))
+        let material =
+            LiveMasterUnlockKey::with_private_key(master_unlock_key, encrypted_private_key);
+        self.publish_installed_account(snapshot, display_identity, Some(material))
     }
 
     /// Publish installed metadata as Locked or with already-authorized live material. Callers own
@@ -579,7 +553,7 @@ impl Runtime {
     pub(super) fn publish_installed_account(
         &self,
         snapshot: Arc<AccountState>,
-        display_identity: AccountPresentation,
+        display_identity: AccountDisplayIdentity,
         material: Option<LiveMasterUnlockKey>,
     ) -> Result<Option<Arc<DeliveryToken>>, RuntimeError> {
         let account_id = snapshot.account_id.clone();
@@ -715,15 +689,11 @@ impl Runtime {
                 .await;
         }
 
-        let publication = self
-            .native_local_unlock_publication(&snapshot)
-            .and_then(|_native| {
-                self.publish_account_unlock(
-                    &snapshot,
-                    prepared.master_unlock_key,
-                    Some(prepared.current_session.encrypted_private_key.clone()),
-                )
-            });
+        let publication = self.publish_account_unlock(
+            &snapshot,
+            prepared.master_unlock_key,
+            Some(prepared.current_session.encrypted_private_key.clone()),
+        );
         let invalidated = match publication {
             Ok(invalidated) if !self.is_closed() => invalidated,
             Ok(first_invalidated) => {

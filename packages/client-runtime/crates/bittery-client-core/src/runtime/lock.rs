@@ -372,7 +372,6 @@ impl Runtime {
             PendingAccessRetirement::new(self.account_access_retirement_intent(account_id))
         });
         if !guarded {
-            self.native_authority.retire_account(account_id);
             self.biometric.retire(account_id);
         }
         // Explicit user retirement cancels existing foreground loans before waiting for work
@@ -423,7 +422,6 @@ impl Runtime {
             pending_retirement = Some(PendingAccessRetirement::new(
                 self.account_access_retirement_intent(account_id),
             ));
-            self.native_authority.retire_account(account_id);
             self.biometric.retire(account_id);
         }
         let foreground_retirement = foreground_retirement.take().unwrap_or_else(|| {

@@ -15,17 +15,9 @@ mod inactivity;
 mod local_access;
 mod local_data;
 mod my_invitations;
-mod native_authority;
 mod travel_commands;
 mod travel_policy;
 pub use biometric::{BiometricPort, BiometricPromptResult};
-#[cfg(feature = "generators")]
-pub use native_authority::native_authority_contract_schema;
-pub use native_authority::{
-    NativeAccountAuthority, NativeAccountProfile, NativeAccountScope, NativeAuthorityFacade,
-    NativeAuthorityRequest, NativeAuthorityResponse, NativeAuthoritySnapshot,
-    NativeImportChallenge, NativeSourceAttachment, NativeTransferReply, NativeTravelEvidence,
-};
 mod account_deletion;
 mod audit_log;
 #[cfg(test)]
@@ -115,7 +107,6 @@ mod worker;
 #[cfg(test)]
 mod worker_tests;
 
-use crate::AccountUnlockCapabilities;
 pub use create_share::open_shared_item;
 pub use local_data::{LocalDatabases, Turn};
 use lock::AccessRetirement;
@@ -204,22 +195,6 @@ impl Drop for ActiveRuntimeDelivery {
 struct DeliveryGeneration {
     incarnation: crate::protocol::Incarnation,
     epoch: u64,
-}
-
-#[derive(Clone)]
-struct AccountPresentation {
-    identity: AccountDisplayIdentity,
-    native_only: bool,
-}
-
-#[cfg(test)]
-impl From<AccountDisplayIdentity> for AccountPresentation {
-    fn from(identity: AccountDisplayIdentity) -> Self {
-        Self {
-            identity,
-            native_only: false,
-        }
-    }
 }
 
 struct LiveMasterUnlockKey(Zeroizing<[u8; 32]>, Option<String>);
@@ -615,7 +590,7 @@ pub struct Runtime {
     live_master_unlock_keys:
         Arc<Mutex<HashMap<(AccountId, crate::protocol::Incarnation), LiveMasterUnlockKey>>>,
     account_access: Mutex<HashMap<AccountId, AccountAccessState>>,
-    account_display_identities: Mutex<HashMap<AccountId, AccountPresentation>>,
+    account_display_identities: Mutex<HashMap<AccountId, AccountDisplayIdentity>>,
     recovery_accounts: Mutex<HashMap<AccountId, RecoveryAccountStatus>>,
     account_lock_epochs: Mutex<HashMap<AccountId, u64>>,
     lock_epoch_pending: Mutex<HashMap<AccountId, u64>>,
@@ -631,7 +606,6 @@ pub struct Runtime {
     attachment_download: Mutex<Option<AttachmentDownloadFacade>>,
     attachment_upload: Mutex<Option<AttachmentUploadFacade>>,
     biometric: biometric::BiometricState,
-    native_authority: native_authority::NativeAuthorityState,
     inactivity: inactivity::InactivityState,
     clock: Arc<dyn Clock>,
     device_timer: Arc<dyn DeviceTimer>,
@@ -879,7 +853,6 @@ impl Runtime {
             device_timer,
             work: worker::ServerWork::default(),
             biometric: biometric::BiometricState::default(),
-            native_authority: native_authority::NativeAuthorityState::default(),
             inactivity: inactivity::InactivityState::default(),
             teardown_admission: tokio::sync::RwLock::new(()),
             teardown_host_cleanup: Mutex::new(Arc::new(teardown::UnavailableTeardownHostCleanup)),
@@ -1629,7 +1602,6 @@ impl Runtime {
         request: ObservationRequest,
         sink: Arc<dyn ObservationSink>,
     ) -> Result<Arc<ObservationHandle>, RuntimeError> {
-        let native = self.native_observation_guard();
         let publication = self.publication.lock().expect("publication lock poisoned");
         self.ensure_open()?;
         if self.observation_teardown_is_pending(&request) {
@@ -1645,7 +1617,7 @@ impl Runtime {
             .expect("observer lock poisoned")
             .insert(id, Arc::clone(&subscription));
         let (initial, _foreground_publication) = match self
-            .projection_locked(&subscription.request, &native)
+            .projection_locked(&subscription.request)
             .and_then(|initial| self.install_vault_export_lifetime(&subscription, initial))
         {
             Ok(initial) => initial,
@@ -1659,7 +1631,6 @@ impl Runtime {
             }
         };
         drop(publication);
-        drop(native);
         // A panicking initial host callback must still release a registered Export loan.
         let handle = Arc::new(ObservationHandle {
             id,
@@ -1712,7 +1683,6 @@ impl Runtime {
     pub async fn close(&self) {
         let already_closed = self.closed.swap(true, Ordering::SeqCst);
         self.biometric.retire_all();
-        self.native_authority.retire_all();
         self.discard_account_setup();
         if already_closed {
             self.wake_workers();
@@ -2339,27 +2309,22 @@ impl Runtime {
     }
 
     fn projection(&self, request: &ObservationRequest) -> Result<ProjectedDelivery, RuntimeError> {
-        let native = self.native_observation_guard();
         let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.projection_locked(request, &native)
+        self.projection_locked(request)
     }
 
     fn projection_locked(
         &self,
         request: &ObservationRequest,
-        native: &native_authority::NativeObservationGuard<'_>,
     ) -> Result<ProjectedDelivery, RuntimeError> {
         match request {
             ObservationRequest::VaultExport {
                 account_id,
                 vault_ids,
             } => {
-                let mut delivery = self.projection_locked(
-                    &ObservationRequest::Items {
-                        account_id: account_id.clone(),
-                    },
-                    native,
-                )?;
+                let mut delivery = self.projection_locked(&ObservationRequest::Items {
+                    account_id: account_id.clone(),
+                })?;
                 let RuntimeProjection::Items(mut items) = delivery.projection else {
                     unreachable!("Items observation returned another projection");
                 };
@@ -2564,14 +2529,8 @@ impl Runtime {
                             .get(&value.account_id)
                             .cloned();
                         AccountStatus {
-                            unlock_capabilities: native.unlock_capabilities(
-                                presentation.as_ref(),
-                                &value.user_id,
-                                access,
-                            ),
                             access,
-                            display_identity: presentation
-                                .map(|presentation| presentation.identity),
+                            display_identity: presentation,
                             waiting_reason: self
                                 .waiting_reasons
                                 .lock()
@@ -2603,7 +2562,6 @@ impl Runtime {
                             account_id,
                             replica_revision: recovery.replica_revision,
                             access: AccountAccessState::SignedOut,
-                            unlock_capabilities: AccountUnlockCapabilities::default(),
                             display_identity: None,
                             waiting_reason: None,
                             lost_changes: 0,
@@ -2762,17 +2720,14 @@ fn promote_catalog_install(
 
 fn account_presentation(
     metadata: &crate::platform_storage::AccountMetadataDocument,
-) -> AccountPresentation {
-    AccountPresentation {
-        identity: AccountDisplayIdentity {
-            email: metadata.email.clone(),
-            name: metadata.name.clone(),
-            team_name: metadata.team_name.clone(),
-            team_avatar_url: metadata.team_avatar_url.clone(),
-            server_url: metadata.normalized_server_url.clone(),
-            secret_key_hint: metadata.secret_key_hint.clone(),
-        },
-        native_only: metadata.native_only,
+) -> AccountDisplayIdentity {
+    AccountDisplayIdentity {
+        email: metadata.email.clone(),
+        name: metadata.name.clone(),
+        team_name: metadata.team_name.clone(),
+        team_avatar_url: metadata.team_avatar_url.clone(),
+        server_url: metadata.normalized_server_url.clone(),
+        secret_key_hint: metadata.secret_key_hint.clone(),
     }
 }
 

@@ -112,7 +112,7 @@ impl Runtime {
             .await?
             .ok_or_else(authentication_required)?;
         let mut session = self
-            .effective_session(account_id, incarnation)
+            .stored_session(account_id, incarnation)
             .await?
             .ok_or_else(authentication_required)?;
         let config = self

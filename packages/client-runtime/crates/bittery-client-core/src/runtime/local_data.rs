@@ -124,7 +124,7 @@ impl Runtime {
                     .ok(),
                 display_identity: metadata
                     .as_ref()
-                    .map(|metadata| account_presentation(metadata).identity),
+                    .map(|metadata| account_presentation(metadata)),
                 account_id: account.account_id,
             });
         }

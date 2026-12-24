@@ -10,7 +10,7 @@ pub(super) enum LocalTravelFailure {
 }
 
 impl Runtime {
-    /// One retained-Session Travel decision for local biometric release and native import.
+    /// One retained-Session Travel decision for local biometric release.
     /// The ceremony never creates or refreshes a Server Session.
     pub(super) async fn verify_local_travel_policy(
         &self,
@@ -52,7 +52,6 @@ impl Runtime {
 
 impl Runtime {
     pub(super) async fn note_local_unlock_completed(&self, account: &AccountId) {
-        self.native_local_unlock_completed(account);
         self.reset_inactivity_after_unlock(account).await;
     }
 
@@ -83,7 +82,6 @@ impl Runtime {
         };
         let master_password = Zeroizing::new(master_password);
         self.ensure_open()?;
-        self.require_native_local_unlock_allowed(&account_id)?;
         if cancellation.is_cancelled() {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::Cancelled,

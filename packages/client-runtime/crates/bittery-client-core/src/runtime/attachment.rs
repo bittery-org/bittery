@@ -870,7 +870,7 @@ impl Runtime {
                 return Err(invariant("Account metadata authority changed"));
             }
             let mut session = self
-                .effective_session(&account_id, &snapshot.incarnation)
+                .stored_session(&account_id, &snapshot.incarnation)
                 .await
                 .map_err(|_| retryable("Session could not be loaded"))?
                 .ok_or_else(authentication_required)?;
@@ -1136,7 +1136,7 @@ impl Runtime {
                 .map_err(upload_source_error)?;
             let metadata = self.platform_storage.load_account_metadata(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Account metadata could not be loaded"))?.ok_or_else(authentication_required)?;
             if metadata.user_id != snapshot.user_id { return Err(invariant("Account metadata authority changed")); }
-            let mut session = self.effective_session(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Session could not be loaded"))?.ok_or_else(authentication_required)?;
+            let mut session = self.stored_session(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Session could not be loaded"))?.ok_or_else(authentication_required)?;
             let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
             let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
             let mut refreshed = false;
@@ -1428,7 +1428,7 @@ impl Runtime {
         let mut session = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.effective_session(&account_id, &snapshot.incarnation) => {
+            result = self.stored_session(&account_id, &snapshot.incarnation) => {
                 result.map_err(|_| retryable("Session could not be loaded"))?
                     .ok_or_else(authentication_required)?
             }
@@ -1575,7 +1575,7 @@ impl Runtime {
         let mut session = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.effective_session(&account_id, &snapshot.incarnation) => {
+            result = self.stored_session(&account_id, &snapshot.incarnation) => {
                 result.map_err(|_| retryable("Session could not be loaded"))?
                     .ok_or_else(authentication_required)?
             }

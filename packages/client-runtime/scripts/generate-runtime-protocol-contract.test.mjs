@@ -410,11 +410,6 @@ test("every revision crosses the boundary as a canonical decimal string", () => 
 						access: "unlocked",
 						waitingReason: "reauthenticationRequired",
 						failure: null,
-						unlockCapabilities: {
-							password: false,
-							desktop: false,
-							signIn: false,
-						},
 					},
 				],
 				closed: false,

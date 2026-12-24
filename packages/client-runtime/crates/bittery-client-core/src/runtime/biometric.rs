@@ -339,8 +339,6 @@ impl Runtime {
             return Err(BiometricFailure::NotEnrolled);
         }
         self.ensure_open().map_err(local_failure)?;
-        self.require_native_local_unlock_allowed(account)
-            .map_err(local_failure)?;
         self.reject_request_during_pending_teardown(&RuntimeRequest::BiometricUnlock {
             account_id: account.clone(),
             prompt_message: String::new(),
@@ -623,9 +621,6 @@ impl Runtime {
             unwrap_master_unlock_key(&wrapped.encrypted_master_unlock_key, &wrapped.device_key)
                 .map_err(local_failure)?;
         let invalidated = {
-            let _native = self
-                .native_local_unlock_publication(&current.snapshot)
-                .map_err(local_failure)?;
             let state = self
                 .biometric
                 .state

@@ -133,11 +133,6 @@ async function fixture(withAttachment = false) {
 						accountId: selected,
 						access,
 						replicaRevision: "2",
-						unlockCapabilities: {
-							password: false,
-							desktop: false,
-							signIn: false,
-						},
 						displayIdentity: {
 							email: "runtime@example.test",
 							name: "Test Account",

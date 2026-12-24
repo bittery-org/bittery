@@ -20,7 +20,6 @@ function account(accountId: string): AccountStatus {
 		accountId,
 		access: "unlocked",
 		replicaRevision: "1",
-		unlockCapabilities: { password: false, desktop: false, signIn: false },
 		displayIdentity: { ...identity, email: `${accountId}@example.test` },
 	};
 }

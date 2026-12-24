@@ -153,7 +153,6 @@ impl Runtime {
         &self,
         account_id: &AccountId,
     ) -> Result<Installed, RuntimeError> {
-        self.require_native_local_unlock_allowed(account_id)?;
         let snapshot = self.require_setup_access(account_id)?;
         let missing = || {
             RuntimeError::new(
@@ -417,8 +416,6 @@ impl Runtime {
                 .expect("Account display identity lock poisoned")
                 .insert(account_id.clone(), account_presentation(&metadata));
         }
-        // Whoever borrowed the replaced keys has to ask again.
-        self.native_authority.retire_account(account_id);
         self.biometric.retire(account_id);
         let verified = verified.ok_or_else(outcome_unknown)?;
         let prepared = prepare_quick_unlock(verified, metadata, quick_unlock, false, &SystemClock)?;

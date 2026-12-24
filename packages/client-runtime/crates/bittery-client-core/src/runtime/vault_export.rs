@@ -557,7 +557,6 @@ impl ObservationHandle {
         runtime
             .foreground_attachments
             .before_finalization_admission();
-        let _native = runtime.native_observation_guard();
         let _publication = runtime
             .publication
             .lock()
@@ -630,7 +629,6 @@ impl Runtime {
         let ObservationRequest::VaultExport { account_id, .. } = &subscription.request else {
             return;
         };
-        let native = self.native_observation_guard();
         let publication = self.publication.lock().expect("publication lock poisoned");
         let Ok(current) = self.require_snapshot(account_id) else {
             return;
@@ -670,7 +668,6 @@ impl Runtime {
         captured.tokens = vec![self.delivery_token(&current, &generation)];
         drop(state);
         drop(publication);
-        drop(native);
         subscription.publish_with_foreground_attachment(
             ProjectedDelivery {
                 generation: captured.generation,

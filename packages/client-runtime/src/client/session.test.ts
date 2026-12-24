@@ -26,7 +26,6 @@ function account(
 		accountId,
 		access,
 		replicaRevision: "1",
-		unlockCapabilities: { password: false, desktop: false, signIn: false },
 		...extra,
 	};
 }
