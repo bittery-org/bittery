@@ -1,6 +1,9 @@
-import { errorText } from "@bittery/client-runtime/presentation";
+import { errorText, refusalText } from "@bittery/client-runtime/presentation";
 import type { TeamPageMember } from "@bittery/client-runtime/protocol";
-import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
+import {
+	useRuntimeGiveAccess,
+	useRuntimeRemoveTeamMember,
+} from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
@@ -12,10 +15,10 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconUser as UserMinus } from "@bittery/ui/icons";
+import { PersonKeyWords } from "@/components/settings/key-words";
 import { useI18n } from "@/providers/i18n-provider";
-import { VAULT_MEMBER_KEYS } from "../vaults/vault-member-list";
 
-const REFRESHED_KEYS = [...VAULT_MEMBER_KEYS, apiQueryKeys.teams.all];
+const REFRESHED_KEYS = [apiQueryKeys.teams.all];
 
 interface MemberListProps {
 	teamId: string;
@@ -31,15 +34,17 @@ export function MemberList({
 	canManageMembers,
 }: MemberListProps) {
 	const removal = useRuntimeRemoveTeamMember(REFRESHED_KEYS);
+	const access = useRuntimeGiveAccess(REFRESHED_KEYS);
 	const { m } = useI18n();
 
 	const handleRemoveMember = (userId: string) => {
 		removal.mutate(
 			{ teamId, userId },
 			{
-				onSuccess: ({ vaultIdsDue, vaultsDueForOthers }) => {
+				onSuccess: ({ vaultIdsDue, vaultsDueForOthers, membersChanged }) => {
 					const due = [
 						vaultIdsDue.length > 0 && m.team_members_toast_keys_due(),
+						membersChanged && m.error_vault_members_changed(),
 						vaultsDueForOthers === 1 &&
 							m.team_members_toast_keys_due_others_single(),
 						vaultsDueForOthers > 1 &&
@@ -50,6 +55,36 @@ export function MemberList({
 					toast.success(
 						m.team_members_toast_remove_success(),
 						due.length > 0 ? { description: due.join(" ") } : undefined,
+					);
+				},
+				onError: (error) => {
+					toast.error(errorText(error));
+				},
+			},
+		);
+	};
+
+	const handleGiveAccess = (member: TeamPageMember) => {
+		access.mutate(
+			{ userIds: [member.userId], vaults: member.waitingVaults },
+			{
+				onSuccess: (results) => {
+					const refused = results.flatMap(({ vaultId, refused }) => {
+						const vault = member.waitingVaults.find(
+							(waiting) => waiting.vaultId === vaultId,
+						);
+						return vault && refused ? [{ name: vault.name, refused }] : [];
+					});
+					const [first] = refused;
+					if (!first) {
+						toast.success(m.team_members_toast_access_given());
+						return;
+					}
+					toast.error(
+						m.team_members_toast_access_refused({
+							vaults: refused.map(({ name }) => name).join(", "),
+						}),
+						{ description: refusalText(first.refused) },
 					);
 				},
 				onError: (error) => {
@@ -75,6 +110,19 @@ export function MemberList({
 				return m.team_role_admin();
 			default:
 				return m.team_role_member();
+		}
+	};
+
+	const getVaultRoleLabel = (
+		role: TeamPageMember["waitingVaults"][number]["role"],
+	) => {
+		switch (role) {
+			case "admin":
+				return m.vaults_common_role_admin();
+			case "read-only":
+				return m.vaults_common_role_read_only();
+			default:
+				return m.vaults_common_role_member();
 		}
 	};
 
@@ -139,12 +187,34 @@ export function MemberList({
 							</Badge>
 						</div>
 
-						{member.skippedVaults.length > 0 && (
-							<p className="mt-3 text-muted-foreground text-xs" role="status">
-								{m.team_members_skipped_vaults({
-									vaults: member.skippedVaults.join(", "),
-								})}
-							</p>
+						{member.waitingVaults.length > 0 && (
+							<div className="mt-3 flex items-center gap-3">
+								<p className="text-muted-foreground text-xs" role="status">
+									{m.team_members_waiting_vaults({
+										vaults: member.waitingVaults
+											.map(
+												({ name, role }) =>
+													`${name} (${getVaultRoleLabel(role)})`,
+											)
+											.join(", "),
+									})}
+								</p>
+								<Button
+									size="sm"
+									className="ml-auto h-7 px-2 text-xs"
+									disabled={access.isPending}
+									onClick={() => handleGiveAccess(member)}
+								>
+									{m.team_members_action_give_access()}
+								</Button>
+							</div>
+						)}
+
+						{!isCurrentUser && (
+							<PersonKeyWords
+								userId={member.userId}
+								startsOpen={member.waitingVaults.length > 0}
+							/>
 						)}
 
 						<div className="mt-3 flex items-center justify-between border-t pt-3">

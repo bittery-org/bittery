@@ -81,6 +81,9 @@ test.beforeAll(async ({ browser }) => {
 			expect.arrayContaining(Object.values(titles)),
 		);
 
+		// A new Item is in the list before the Server has it.
+		await expect(page.getByTestId("item-detail-status-pending")).toHaveCount(0);
+
 		// psql's row count is the only signal that the id matched anything; without
 		// it a mistyped id would silently leave the aging section empty.
 		const result = runE2eSql(

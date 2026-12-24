@@ -1,7 +1,11 @@
-import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import {
-	useRuntimeClient,
-	useRuntimeSession,
+	errorText,
+	isCancelled,
+	refusalText,
+} from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeGiveAccess,
+	useRuntimeTeamAdmin,
 } from "@bittery/client-runtime/react";
 import {
 	Avatar,
@@ -30,16 +34,16 @@ import {
 	IconSearch as Search,
 	IconUsers as UserPlus,
 } from "@bittery/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { PersonKeyWords } from "@/components/settings/key-words";
 import { useI18n } from "@/providers/i18n-provider";
-import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
 
 interface AddMemberDialogProps {
 	vaultId: string;
+	members: readonly { userId: string }[];
 }
 
-export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
+export function AddMemberDialog({ vaultId, members }: AddMemberDialogProps) {
 	const { isMobile } = useSidebar();
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -49,86 +53,45 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 		Record<string, "admin" | "member" | "read-only">
 	>({});
 
-	const runtime = useRuntimeClient();
-	const queryClient = useQueryClient();
-	const session = useRuntimeSession();
-	const accountId = session.state === "unlocked" ? session.accountId : null;
-	const active = useRef<AbortController | null>(null);
-	const verification = useRecipientKeyVerification();
+	const team = useRuntimeTeamAdmin();
+	const access = useRuntimeGiveAccess();
 	const { m } = useI18n();
 
-	const availableQuery = useQuery({
-		queryKey: ["runtime", "availableVaultMembers", accountId, vaultId],
-		queryFn: ({ signal }) => {
-			if (!accountId) throw new Error("No unlocked Account");
-			return runtime.listAvailableVaultMembers(
-				{ accountId, vaultId },
-				{ signal },
-			);
-		},
-		enabled: open && accountId !== null,
-	});
-	useEffect(() => {
-		if (!accountId) active.current?.abort();
-		return () => active.current?.abort();
-	}, [accountId]);
+	const available = useMemo(() => {
+		if (team.status !== "ready") return [];
+		const inVault = new Set(members.map((member) => member.userId));
+		// Whoever was just added stays in the list with a mark.
+		return team.data.members.filter(
+			({ userId }) => !inVault.has(userId) || addedUserIds.has(userId),
+		);
+	}, [team, members, addedUserIds]);
 
 	const filteredMembers = useMemo(() => {
-		const members = availableQuery.data ?? [];
-		if (!search.trim()) return members;
+		if (!search.trim()) return available;
 		const q = search.toLowerCase();
-		return members.filter(
+		return available.filter(
 			(m) =>
 				m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q),
 		);
-	}, [availableQuery.data, search]);
+	}, [available, search]);
 
-	const handleAddMember = async (member: {
-		userId: string;
-		publicKey: string;
-		email: string;
-	}) => {
-		const controller = new AbortController();
-		active.current = controller;
-		setAddingUserId(member.userId);
-
+	const handleAddMember = async (userId: string) => {
+		setAddingUserId(userId);
+		const role = selectedRoles[userId] ?? "member";
 		try {
-			await verification.run(async (gesture) => {
-				await gesture.approvedKey({
-					recipientUserId: member.userId,
-					publicKey: member.publicKey,
-					label: member.email,
-				});
-				const role = selectedRoles[member.userId] ?? "member";
-				await gesture.checkActive();
-				const result = await runtime.addVaultMember(
-					{
-						accountId: gesture.accountId,
-						vaultId,
-						userId: member.userId,
-						role,
-					},
-					{ signal: gesture.signal },
-				);
-				if (result.type === "vaultMemberAddUncertain") {
-					toast.warning(m.vaults_add_member_dialog_toast_add_uncertain());
-					await queryClient.invalidateQueries({
-						queryKey: ["runtime", "vaultMembers", gesture.accountId, vaultId],
-					});
-					await availableQuery.refetch();
-					return;
-				}
-				setAddedUserIds((prev) => new Set([...prev, member.userId]));
-				toast.success(m.vaults_add_member_dialog_toast_member_added());
-				await queryClient.invalidateQueries({
-					queryKey: ["runtime", "vaultMembers", gesture.accountId, vaultId],
-				});
-				await availableQuery.refetch();
-			}, controller.signal);
+			const [given] = await access.mutateAsync({
+				userIds: [userId],
+				vaults: [{ vaultId, role }],
+			});
+			if (given?.refused) {
+				toast.error(refusalText(given.refused));
+				return;
+			}
+			setAddedUserIds((prev) => new Set([...prev, userId]));
+			toast.success(m.vaults_add_member_dialog_toast_member_added());
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
-			if (active.current === controller) active.current = null;
 			setAddingUserId(null);
 		}
 	};
@@ -136,7 +99,6 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 	const handleOpenChange = (newOpen: boolean) => {
 		setOpen(newOpen);
 		if (!newOpen) {
-			active.current?.abort();
 			setSearch("");
 			setAddingUserId(null);
 			setAddedUserIds(new Set());
@@ -152,7 +114,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 			.toUpperCase()
 			.slice(0, 2);
 
-	const availableCount = availableQuery.data?.length ?? 0;
+	const availableCount = available.length;
 	const availableMemberSummary =
 		availableCount === 1
 			? m.vaults_add_member_dialog_footer_available_single({
@@ -201,7 +163,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 
 				{/* Members List */}
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					{availableQuery.isLoading ? (
+					{team.status === "loading" ? (
 						<div className="flex flex-col gap-3 p-4">
 							{Array.from({ length: 3 }).map((_, i) => (
 								<div key={`skeleton-${i}`} className="flex items-center gap-3">
@@ -213,6 +175,15 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 								</div>
 							))}
 						</div>
+					) : team.status !== "ready" ? (
+						<p
+							role="alert"
+							className="px-4 py-10 text-center text-muted-foreground text-sm"
+						>
+							{team.status === "failed"
+								? m.server_read_failed_title()
+								: m.server_read_offline_title()}
+						</p>
 					) : filteredMembers.length === 0 ? (
 						<div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
 							<UserPlus className="h-8 w-8 text-muted-foreground/50" />
@@ -249,6 +220,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 											<div className="truncate text-muted-foreground text-xs">
 												{member.email}
 											</div>
+											<PersonKeyWords userId={member.userId} />
 										</div>
 										<div className="flex shrink-0 items-center gap-2">
 											{!isAdded && (
@@ -293,7 +265,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 													size="sm"
 													variant="outline"
 													className="h-7 px-2.5 text-xs"
-													onClick={() => handleAddMember(member)}
+													onClick={() => handleAddMember(member.userId)}
 													disabled={isAdding || addingUserId !== null}
 												>
 													{isAdding ? (
@@ -312,7 +284,7 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 				</div>
 
 				{/* Footer */}
-				{availableCount > 0 && !availableQuery.isLoading && (
+				{availableCount > 0 && team.status === "ready" && (
 					<div className="border-t px-4 py-3">
 						<p className="text-muted-foreground text-xs">
 							{availableMemberSummary}

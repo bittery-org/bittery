@@ -20,9 +20,7 @@ use super::requested_vaults::RequestedVault;
 use super::shape::{team_details_shape, team_summary_shape};
 
 #[cfg(test)]
-use super::invitations::{
-    normalize_pending_vault_keys, parse_pending_vault_keys, validate_token, PendingVaultKeyEntry,
-};
+use super::invitations::validate_token;
 #[cfg(test)]
 use crate::shared::generate_secure_token;
 
@@ -78,6 +76,7 @@ pub struct TeamMemberResponse {
     pub email: String,
     pub role: TeamRole,
     pub joined_at: String,
+    pub public_key: String,
     pub waiting_vaults: Vec<RequestedVault>,
 }
 
@@ -307,7 +306,7 @@ pub(crate) mod member_handlers {
         }
 
         let members = query_as::<_, DbTeamMemberRow>(
-			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1) AS waiting_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
+			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, u.public_key, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1) AS waiting_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)
@@ -323,6 +322,7 @@ pub(crate) mod member_handlers {
                 email: member.email,
                 role: member.role,
                 joined_at: format_timestamp(member.joined_at),
+                public_key: member.public_key,
                 waiting_vaults: member.waiting_vaults.0,
             })
             .collect())

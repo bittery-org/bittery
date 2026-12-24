@@ -46,8 +46,6 @@ struct ShareRouterFixture {
 
 const FIXTURE_ENCRYPTED_ITEM_DATA: &str = "fixture-encrypted-item-data";
 const FIXTURE_ENCRYPTION_IV: &str = "fixture-item-iv";
-const FIXTURE_ENCRYPTED_SHARE_KEY: &str = "fixture-encrypted-share-key";
-const FIXTURE_SHARE_KEY_IV: &str = "fixture-share-key-iv";
 const FIXTURE_RAW_SHARE_TOKEN: &str = "RuntimeOwnsThisToken1234567890ab";
 
 fn share_operation_headers(token: &str, operation_id: &'static str) -> HeaderMap {
@@ -63,8 +61,6 @@ fn sample_create_share_input() -> CreateShareLinkInput {
         allowed_emails: None,
         encrypted_item_data: "encrypted-item-data".to_string(),
         encryption_iv: "item-iv".to_string(),
-        encrypted_share_key: "encrypted-share-key".to_string(),
-        share_key_iv: "share-key-iv".to_string(),
     }
 }
 
@@ -247,9 +243,7 @@ async fn protected_share_handlers_require_authentication() {
                     "expiresIn": "1day",
                     "allowedEmails": null,
                     "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
             ),
             (
@@ -303,9 +297,7 @@ async fn an_item_of_the_largest_size_can_be_shared() {
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
                     "encryptedItemData": "a".repeat(crate::http::limits::ITEM_CIPHERTEXT_BYTES as usize),
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
                 headers,
             )
@@ -355,9 +347,7 @@ async fn create_share_via_api_rejects_read_only_users() {
                     "expiresIn": "1day",
                     "allowedEmails": null,
                     "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
                 share_operation_headers(&session.token, "share-read-only"),
             )
@@ -719,10 +709,6 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 				success_response.body["encryptedItemData"],
 				json!(FIXTURE_ENCRYPTED_ITEM_DATA),
 			);
-			assert_eq!(
-				success_response.body["encryptedShareKey"],
-				json!(FIXTURE_ENCRYPTED_SHARE_KEY),
-			);
 
 			let link_state = query_as::<_, ShareLinkStateRow>(
 				"SELECT status::text AS status, access_count, max_access_count, is_one_time_use, last_accessed_at FROM share_link WHERE id = $1 LIMIT 1",
@@ -864,7 +850,7 @@ async fn a_link_that_ended_leaves_only_the_reason_and_for_thirty_days() {
         // Revoking what has ended does not change why.
         delete(&app, user, &format!("/api/v1/share-links/{used_up_id}")).await;
 
-        let left: i64 = query_scalar("SELECT count(*) FROM share_link WHERE num_nonnulls(encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv) > 0")
+        let left: i64 = query_scalar("SELECT count(*) FROM share_link WHERE num_nonnulls(encrypted_item_data, encryption_iv) > 0")
             .fetch_one(&app.pool)
             .await
             .unwrap();
@@ -1244,9 +1230,7 @@ fn sample_create_share_params() -> Value {
         "expiresIn": "1day",
         "allowedEmails": null,
         "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-        "encryptionIv": FIXTURE_ENCRYPTION_IV,
-        "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-        "shareKeyIv": FIXTURE_SHARE_KEY_IV
+        "encryptionIv": FIXTURE_ENCRYPTION_IV
     })
 }
 
@@ -1436,9 +1420,7 @@ async fn create_share_retains_a_hash_only_operation_outcome_for_exact_replay() {
             "expiresIn": "1day",
             "allowedEmails": null,
             "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-            "encryptionIv": FIXTURE_ENCRYPTION_IV,
-            "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-            "shareKeyIv": FIXTURE_SHARE_KEY_IV
+            "encryptionIv": FIXTURE_ENCRYPTION_IV
         });
         let mut headers = authenticated_json_headers(&session.token);
         headers.insert("idempotency-key", HeaderValue::from_static(operation_id));
@@ -1535,8 +1517,6 @@ async fn create_share_needs_one_connection_only() {
                     allowed_emails: None,
                     encrypted_item_data: FIXTURE_ENCRYPTED_ITEM_DATA.to_string(),
                     encryption_iv: FIXTURE_ENCRYPTION_IV.to_string(),
-                    encrypted_share_key: FIXTURE_ENCRYPTED_SHARE_KEY.to_string(),
-                    share_key_iv: FIXTURE_SHARE_KEY_IV.to_string(),
                     client_id: Some("share-single-connection-client".to_string()),
                     base_share_url: "https://share.example.test/share/".to_string(),
                 },
@@ -1583,10 +1563,6 @@ async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
 			assert_eq!(
 				response.body["encryptedItemData"],
 				json!(FIXTURE_ENCRYPTED_ITEM_DATA),
-			);
-			assert_eq!(
-				response.body["shareKeyIv"],
-				json!(FIXTURE_SHARE_KEY_IV),
 			);
 
 			let allowed_email_state = query_as::<_, ShareAllowedEmailStateRow>(
@@ -1748,9 +1724,7 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 						"expiresIn": "1day",
 						"allowedEmails": ["bob@example.com", "alice@example.com"],
 						"encryptedItemData": "encrypted-item-data",
-						"encryptionIv": "item-iv",
-						"encryptedShareKey": "encrypted-share-key",
-						"shareKeyIv": "share-key-iv"
+						"encryptionIv": "item-iv"
 					})), share_operation_headers(&session.token, "share-email-operation"))
 				.await;
 
@@ -1852,9 +1826,7 @@ async fn create_share_via_api_rejects_invalid_access_mode() {
                     "expiresIn": "1day",
                     "allowedEmails": null,
                     "encryptedItemData": "encrypted-item-data",
-                    "encryptionIv": "item-iv",
-                    "encryptedShareKey": "encrypted-share-key",
-                    "shareKeyIv": "share-key-iv"
+                    "encryptionIv": "item-iv"
                 })),
                 authenticated_json_headers(&session.token),
             )
@@ -2268,7 +2240,7 @@ async fn seed_share_link(
     expires_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, CASE WHEN active THEN $10 END, CASE WHEN active THEN $11 END, $12, $13, $14, CASE WHEN NOT active THEN now() END FROM (SELECT $5 = 'active' AS active) AS link",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, access_count, max_access_count, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, $10, $11, $12, CASE WHEN NOT active THEN now() END FROM (SELECT $5 = 'active' AS active) AS link",
 		)
 		.bind(id)
 		.bind(item_id)
@@ -2279,8 +2251,6 @@ async fn seed_share_link(
 		.bind(is_one_time_use)
 		.bind(FIXTURE_ENCRYPTED_ITEM_DATA)
 		.bind(FIXTURE_ENCRYPTION_IV)
-		.bind(FIXTURE_ENCRYPTED_SHARE_KEY)
-		.bind(FIXTURE_SHARE_KEY_IV)
 		.bind(access_count)
 		.bind(max_access_count)
 		.bind(expires_at)
@@ -2379,9 +2349,7 @@ async fn create_share_via_api_is_daily_rate_limited() {
                 "expiresIn": "1day",
                 "allowedEmails": null,
                 "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                "encryptionIv": FIXTURE_ENCRYPTION_IV
             });
 
             for index in 0..2 {

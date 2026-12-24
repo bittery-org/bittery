@@ -367,7 +367,7 @@ async fn codes_go_when_nobody_can_use_them_and_nothing_counts_them() {
         seed_vault(&app.pool, "vault", "Vault", "personal", "alice", None).await;
         seed_item(&app.pool, "item", "vault", "login", "data", "iv", "alice").await;
         for statement in [
-            "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at, ended_at) SELECT id, 'item', 'alice', id, status::share_link_status, content, content, content, content, now() + interval '1 day', CASE WHEN content IS NULL THEN now() END FROM (VALUES ('open', 'active', 'x'), ('ended', 'revoked', NULL)) AS link (id, status, content)",
+            "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, expires_at, ended_at) SELECT id, 'item', 'alice', id, status::share_link_status, content, content, now() + interval '1 day', CASE WHEN content IS NULL THEN now() END FROM (VALUES ('open', 'active', 'x'), ('ended', 'revoked', NULL)) AS link (id, status, content)",
             "INSERT INTO verification_code (id, purpose, share_link_id, user_id, email, code_hash, expires_at, used_at) SELECT id, purpose, link, person, 'a@example.com', id, now() + age::interval, CASE WHEN used THEN now() END FROM (VALUES
                 ('recovery_old', 'recovery', NULL, NULL, '-1 minute', true),
                 ('recovery_used', 'recovery', NULL, NULL, '1 minute', true),

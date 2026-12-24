@@ -109,7 +109,6 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("updateVault", OperationSecurity::Bearer),
     ("updateVaultMetadata", OperationSecurity::Bearer),
     ("deleteVaultOperation", OperationSecurity::Bearer),
-    ("listAvailableTeamMembers", OperationSecurity::Bearer),
     ("setVaultImage", OperationSecurity::Bearer),
     ("removeVaultImage", OperationSecurity::Bearer),
     ("bulkImportItems", OperationSecurity::Bearer),

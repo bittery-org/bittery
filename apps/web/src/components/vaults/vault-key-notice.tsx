@@ -5,17 +5,15 @@ import { IconKey as Key } from "@bittery/ui/icons";
 import { useState } from "react";
 import { replaceVaultKey } from "@/lib/replace-vault-key";
 import { useI18n } from "@/providers/i18n-provider";
-import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
 
 interface VaultKeyNoticeProps {
+	accountId: string;
 	vaultId: string;
-	members: readonly { userId: string; email: string }[];
 }
 
 /** Tells an owner or admin that somebody lost access and that the Vault needs a new key. */
-export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
+export function VaultKeyNotice({ accountId, vaultId }: VaultKeyNoticeProps) {
 	const client = useRuntimeClient();
-	const verification = useRecipientKeyVerification();
 	const [isReplacing, setIsReplacing] = useState(false);
 	const [unreadable, setUnreadable] = useState<{
 		count: number;
@@ -30,9 +28,8 @@ export function VaultKeyNotice({ vaultId, members }: VaultKeyNoticeProps) {
 		try {
 			const replaced = await replaceVaultKey(
 				client,
-				verification,
+				accountId,
 				vaultId,
-				(userId) => members.find((member) => member.userId === userId)?.email,
 				(count) =>
 					new Promise((resolve) => {
 						setUnreadable({

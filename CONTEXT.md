@@ -235,6 +235,14 @@ _Avoid_: permission, access level, tier
 A pending offer to join a team, delivered as an invite link, that stays open until it is accepted, declined, cancelled or expires.
 _Avoid_: invite as a noun, request, join code
 
+**Waiting Vault**:
+A Vault that somebody who has joined shall get, because their Invitation named it. It waits until a person who manages it gives access. The Server has no key for it.
+_Avoid_: pending access, skipped Vault
+
+**Eight words**:
+What two people compare who want to be sure that a Vault goes to the right person. They stand for the public key that this Device uses for somebody, or for the own one. They are only shown, in German and English.
+_Avoid_: fingerprint, safety number, verification
+
 ### Travel mode
 
 **Travel mode**:

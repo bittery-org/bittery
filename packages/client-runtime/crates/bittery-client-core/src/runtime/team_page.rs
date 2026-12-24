@@ -1,5 +1,6 @@
 //! A closed authenticated foreground read for the existing Web Team page.
 use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::give_access::vaults_here;
 use super::*;
 use crate::{
     auth_http::TeamPageHttpRoute,
@@ -20,9 +21,6 @@ pub(super) enum TeamPageListKind {
     Members,
     Invitations,
     MyInvitations,
-    Vaults,
-    AvailableVaultMembers,
-    VaultMembers,
     DeviceSessions,
     OwnShareLinks,
 }
@@ -33,9 +31,6 @@ impl TeamPageListKind {
             Self::Members => TeamPageHttpRoute::Members(id, cursor),
             Self::Invitations => TeamPageHttpRoute::Invitations(id, cursor),
             Self::MyInvitations => TeamPageHttpRoute::MyInvitations(cursor),
-            Self::Vaults => TeamPageHttpRoute::Vaults(id, cursor),
-            Self::AvailableVaultMembers => TeamPageHttpRoute::AvailableVaultMembers(id, cursor),
-            Self::VaultMembers => TeamPageHttpRoute::VaultMembers(id, cursor),
             Self::DeviceSessions => TeamPageHttpRoute::DeviceSessions(cursor),
             Self::OwnShareLinks => TeamPageHttpRoute::OwnShareLinks(cursor),
         }
@@ -106,11 +101,12 @@ impl Runtime {
             invited_by: item.invited_by,
             created_at: item.created_at,
             expires_at: item.expires_at,
+            vaults: vaults_here(&flow.expected, item.requested_vaults),
         });
         let page = TeamPageData {
             user,
             team: Some(team_details(details)),
-            members: members.into_iter().map(team_member).collect(),
+            members: team_members(&flow.expected, members),
             invitations: invitations.collect(),
         };
         Ok(RuntimeResponse::TeamPage {
@@ -133,19 +129,19 @@ pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> Tea
     }
 }
 
-pub(super) fn team_member(item: server_contract::TeamMemberResponse) -> TeamPageMember {
-    TeamPageMember {
-        user_id: item.user_id,
-        name: item.name,
-        email: item.email,
-        role: role(item.role),
-        joined_at: item.joined_at,
-        skipped_vaults: item
-            .waiting_vaults
-            .into_iter()
-            .map(|vault| vault.name)
-            .collect(),
-    }
+pub(super) fn team_members(
+    state: &AccountState,
+    members: Vec<server_contract::TeamMemberResponse>,
+) -> Vec<TeamPageMember> {
+    let members = members.into_iter().map(|member| TeamPageMember {
+        user_id: member.user_id,
+        name: member.name,
+        email: member.email,
+        role: role(member.role),
+        joined_at: member.joined_at,
+        waiting_vaults: vaults_here(state, member.waiting_vaults),
+    });
+    members.collect()
 }
 
 pub(super) fn role(role: server_contract::TeamRole) -> TeamPageRole {

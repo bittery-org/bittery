@@ -1,6 +1,6 @@
 import {
 	useRuntimeClient,
-	useRuntimeSession,
+	useRuntimeItemsView,
 } from "@bittery/client-runtime/react";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import { apiQueryKeys } from "@bittery/shared/api-query";
@@ -37,17 +37,19 @@ export const Route = createFileRoute("/_app/team/")({
 
 function TeamPage() {
 	const runtime = useRuntimeClient();
-	const session = useRuntimeSession();
+	const { accountId, vaults } = useRuntimeItemsView();
 	const { m } = useI18n();
 
-	const accountId = session.state === "unlocked" ? session.accountId : null;
+	// The answer names Vaults, so another set of them, for example with Travel mode, needs another one.
+	const vaultIds = vaults.map((vault) => vault.id);
 	const teamPageQuery = useQuery({
-		queryKey: [...apiQueryKeys.teams.current, "runtime", accountId],
+		queryKey: [...apiQueryKeys.teams.current, "runtime", accountId, vaultIds],
 		queryFn: ({ signal }) => {
 			if (!accountId) throw new Error("No unlocked Account");
 			return runtime.readTeamPage({ accountId }, { signal });
 		},
 		enabled: !!accountId,
+		gcTime: 0,
 		// Others join, leave and answer Invitations, and nothing tells this page about it.
 		refetchOnWindowFocus: "always",
 	});

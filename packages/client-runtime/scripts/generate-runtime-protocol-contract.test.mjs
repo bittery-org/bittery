@@ -301,6 +301,7 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 		invitedBy: "owner-1",
 		createdAt: "2026-01-01T00:00:00Z",
 		expiresAt: "2026-01-08T00:00:00Z",
+		vaults: [{ vaultId: "vault-1", name: "Hosting", role: "member" }],
 	};
 	const success = {
 		type: "succeeded",
@@ -381,6 +382,8 @@ test("every revision crosses the boundary as a canonical decimal string", () => 
 				replicaRevision: "3",
 				items: [],
 				vaults: [],
+				nextVaultColor: "teal",
+				lastUsed: { items: {}, vaults: {} },
 			},
 		}),
 		true,
@@ -393,6 +396,8 @@ test("every revision crosses the boundary as a canonical decimal string", () => 
 				replicaRevision: 3,
 				items: [],
 				vaults: [],
+				nextVaultColor: "teal",
+				lastUsed: { items: {}, vaults: {} },
 			},
 		}),
 		false,
@@ -459,6 +464,8 @@ test("the Item projection keeps the fields the Web host used to drop", () => {
 			replicaRevision: "1",
 			items: [item],
 			vaults: [],
+			nextVaultColor: "teal",
+			lastUsed: { items: {}, vaults: {} },
 		},
 	});
 	const item = {
@@ -493,6 +500,7 @@ test("the Item projection keeps the fields the Web host used to drop", () => {
 		],
 		createdAt: "2026-01-01T00:00:00Z",
 		updatedAt: "2026-01-01T00:00:00Z",
+		changedBy: { type: "you" },
 		status: "pending",
 	};
 	assert.equal(validateRuntimeProjection(projection(item)), true);

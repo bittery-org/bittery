@@ -102,9 +102,9 @@ fn update_body(change: &VaultChange) -> Result<Vec<u8>, RuntimeError> {
         fields.insert("name".into(), name.into());
     }
     let is_icon = |icon: &str| icon.chars().count() <= VAULT_ICON_MAX_CHARS;
-    let texts: [(_, _, &dyn Fn(&str) -> bool); 2] = [
-        ("icon", &change.icon, &is_icon),
-        ("shortForm", &change.short_form, &is_short_form),
+    let texts = [
+        ("icon", &change.icon, is_icon as fn(&str) -> bool),
+        ("shortForm", &change.short_form, is_short_form),
     ];
     for (field, patch, is_valid) in texts {
         let value = match patch {

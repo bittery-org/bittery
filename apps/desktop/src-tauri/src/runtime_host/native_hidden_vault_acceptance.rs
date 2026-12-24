@@ -3,7 +3,7 @@
 use super::{tests, NativeRuntime};
 use bittery_client_core::{
     AccountId, CreateVaultType, ObservationRequest, OperationResolution, RequestCancellation,
-    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, VaultIconPatch,
+    RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse, VaultTextPatch,
 };
 use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,8 @@ pub(super) async fn create_target(
             name: ORIGINAL_NAME.into(),
             vault_type: CreateVaultType::Personal,
             icon: "folder".into(),
+            short_form: None,
+            color: None,
         },
     )
     .await?
@@ -143,7 +145,9 @@ pub(super) async fn accept(
             account_id: account.clone(),
             vault_id: vault_id.clone(),
             name: Some(EDITED_NAME.into()),
-            icon: VaultIconPatch::Unchanged,
+            icon: VaultTextPatch::Unchanged,
+            short_form: VaultTextPatch::Unchanged,
+            color: None,
         },
     )
     .await?
@@ -349,7 +353,9 @@ pub(super) async fn exercise_hidden(
                 account_id: account.clone(),
                 vault_id: witness.vault_id.clone(),
                 name: Some("Forbidden hidden edit".into()),
-                icon: VaultIconPatch::Unchanged,
+                icon: VaultTextPatch::Unchanged,
+                short_form: VaultTextPatch::Unchanged,
+                color: None,
             },
             RequestCancellation::new(),
         )

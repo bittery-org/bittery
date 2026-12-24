@@ -11,19 +11,16 @@ use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 mod current_user;
 mod device_sessions;
+mod give_access;
 mod invitations;
 mod my_invitations;
-mod rotation;
 mod team_admin;
 mod team_page;
-mod vault_members;
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
-pub use invitations::{
-    InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
-};
+pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
+pub use invitations::{InvitationAdminAction, InvitationToken};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
-pub use rotation::UnverifiedVaultMember;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -34,7 +31,6 @@ pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageMember,
     TeamPageProblem, TeamPageRole, TeamPageUser,
 };
-pub use vault_members::{AvailableVaultMember, CurrentVaultMember};
 
 macro_rules! string_id {
     ($name:ident) => {
@@ -80,22 +76,36 @@ string_id!(Incarnation);
     deny_unknown_fields
 )]
 pub enum RuntimeRequest {
-    ListAvailableVaultMembers {
+    /// Every person gets every Vault with the role that stands there. A personal Vault becomes a shared
+    /// one first. The answer says for each pair whether it worked, and the same request may be repeated.
+    GiveAccess {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        vault_id: String,
+        user_ids: Vec<String>,
+        vaults: Vec<VaultAccess>,
     },
-    ListVaultMembers {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        vault_id: String,
-    },
-    AddVaultMember {
+    /// This person does not get the Vault they wait for.
+    DismissWaitingVault {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
-        role: crate::server_contract::VaultRole,
+    },
+    /// Eight words for the key that this Device uses for a person of the Team, or without `user_id` for
+    /// the own one. They are only shown.
+    ReadKeyWords {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[serde(default)]
+        user_id: Option<String>,
+    },
+    /// Makes a Member an admin of the Team, or an admin a Member.
+    UpdateTeamMemberRole {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        team_id: String,
+        user_id: String,
+        role: crate::server_contract::TeamRole,
     },
     /// Ends this User's membership and, with it, the Session.
     LeaveTeam {
@@ -153,22 +163,22 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         link_token: Option<InvitationToken>,
     },
+    /// The Vaults wait after the person has joined, until somebody who manages them gives access.
     CreateTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         email: String,
         role: crate::server_contract::TeamRole,
+        vaults: Vec<VaultAccess>,
     },
-    ProvisionTeamInvitation {
+    /// Replaces the Vaults of an open Invitation.
+    SetTeamInvitationVaults {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        continuation_id: String,
-    },
-    ReleaseInvitationContinuation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        continuation_id: String,
+        team_id: String,
+        invitation_id: String,
+        vaults: Vec<VaultAccess>,
     },
     CancelTeamInvitation {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -291,29 +301,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
         vault_type: CreateVaultType,
-    },
-    RecipientKeyScope {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    OwnKeyFingerprint {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
-    VerifyRecipientKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        recipient_user_id: String,
-        public_key: String,
-        expected_fingerprint: String,
-        scope: String,
-    },
-    VerifiedRecipientKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        recipient_user_id: String,
-        public_key: String,
-        scope: String,
     },
     DisableTravelMode {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -769,22 +756,11 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("vault_ids", vault_ids)
                 .finish(),
-            Self::ListAvailableVaultMembers {
-                account_id,
-                vault_id,
-            }
-            | Self::ListVaultMembers {
-                account_id,
-                vault_id,
-            }
-            | Self::AddVaultMember {
-                account_id,
-                vault_id,
-                ..
-            } => formatter
-                .debug_struct("VaultMembership")
+            Self::GiveAccess { account_id, .. }
+            | Self::DismissWaitingVault { account_id, .. }
+            | Self::ReadKeyWords { account_id, .. } => formatter
+                .debug_struct("GiveAccess")
                 .field("account_id", account_id)
-                .field("vault_id", vault_id)
                 .finish_non_exhaustive(),
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
@@ -814,15 +790,15 @@ impl fmt::Debug for RuntimeRequest {
                 account_id,
                 team_id,
                 ..
+            }
+            | Self::SetTeamInvitationVaults {
+                account_id,
+                team_id,
+                ..
             } => formatter
                 .debug_struct("TeamInvitation")
                 .field("account_id", account_id)
                 .field("team_id", team_id)
-                .finish_non_exhaustive(),
-            Self::ProvisionTeamInvitation { account_id, .. }
-            | Self::ReleaseInvitationContinuation { account_id, .. } => formatter
-                .debug_struct("InvitationContinuation")
-                .field("account_id", account_id)
                 .finish_non_exhaustive(),
             Self::ReadTeamPage { account_id } => formatter
                 .debug_struct("ReadTeamPage")
@@ -851,6 +827,7 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::UpdateTeamMemberRole { account_id, .. }
             | Self::SendTestMail { account_id }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
@@ -858,13 +835,6 @@ impl fmt::Debug for RuntimeRequest {
             | Self::RemoveVaultImage { account_id, .. }
             | Self::ConvertVaultType { account_id, .. } => formatter
                 .debug_struct("TeamAdmin")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::RecipientKeyScope { account_id }
-            | Self::OwnKeyFingerprint { account_id }
-            | Self::VerifyRecipientKey { account_id, .. }
-            | Self::VerifiedRecipientKey { account_id, .. } => formatter
-                .debug_struct("RecipientKey")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
             Self::SetTravelModeHiddenVaults {
@@ -1199,9 +1169,9 @@ impl fmt::Debug for RuntimeRequest {
 impl RuntimeRequest {
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
-            Self::ListAvailableVaultMembers { account_id, .. }
-            | Self::ListVaultMembers { account_id, .. }
-            | Self::AddVaultMember { account_id, .. } => Some(account_id),
+            Self::GiveAccess { account_id, .. }
+            | Self::DismissWaitingVault { account_id, .. }
+            | Self::ReadKeyWords { account_id, .. } => Some(account_id),
             Self::LeaveTeam { account_id, .. }
             | Self::RemoveTeamMember { account_id, .. }
             | Self::RemoveVaultMember { account_id, .. }
@@ -1211,8 +1181,7 @@ impl RuntimeRequest {
             | Self::AcceptMyTeamInvitation { account_id, .. }
             | Self::DeclineMyTeamInvitation { account_id, .. } => Some(account_id),
             Self::CreateTeamInvitation { account_id, .. }
-            | Self::ProvisionTeamInvitation { account_id, .. }
-            | Self::ReleaseInvitationContinuation { account_id, .. } => Some(account_id),
+            | Self::SetTeamInvitationVaults { account_id, .. } => Some(account_id),
             Self::CancelTeamInvitation { account_id, .. }
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
@@ -1227,16 +1196,13 @@ impl RuntimeRequest {
             | Self::ReadAuditLog { account_id, .. }
             | Self::UpdateTeam { account_id, .. }
             | Self::UpdateVaultMemberRole { account_id, .. }
+            | Self::UpdateTeamMemberRole { account_id, .. }
             | Self::SendTestMail { account_id }
             | Self::SetTeamImage { account_id, .. }
             | Self::RemoveTeamImage { account_id, .. }
             | Self::SetVaultImage { account_id, .. }
             | Self::RemoveVaultImage { account_id, .. }
             | Self::ConvertVaultType { account_id, .. } => Some(account_id),
-            Self::RecipientKeyScope { account_id }
-            | Self::OwnKeyFingerprint { account_id }
-            | Self::VerifyRecipientKey { account_id, .. }
-            | Self::VerifiedRecipientKey { account_id, .. } => Some(account_id),
             Self::DisableTravelMode { account_id, .. }
             | Self::EnableTravelMode { account_id, .. }
             | Self::SetTravelModeHiddenVaults { account_id, .. }
@@ -2185,20 +2151,20 @@ pub enum CustomFieldKind {
     deny_unknown_fields
 )]
 pub enum RuntimeResponse {
-    AvailableVaultMembers {
-        members: Vec<AvailableVaultMember>,
+    AccessGiven {
+        results: Vec<GivenAccess>,
     },
-    VaultMembers {
-        members: Vec<CurrentVaultMember>,
-    },
-    VaultMemberAdded {
+    WaitingVaultDismissed {
         vault_id: String,
         user_id: String,
     },
-    VaultMemberAddUncertain {
-        vault_id: String,
+    KeyWordsRead {
+        words: KeyWords,
+    },
+    TeamMemberRoleUpdated {
+        team_id: String,
         user_id: String,
-        current_role: Option<crate::server_contract::VaultRole>,
+        role: crate::server_contract::TeamRole,
     },
     TeamLeft {
         team_id: String,
@@ -2209,6 +2175,9 @@ pub enum RuntimeResponse {
         vault_ids_due: Vec<String>,
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         vaults_due_for_others: u32,
+        /// One of these Vaults kept its key because somebody is in it who was not in the list when the
+        /// person started. They look at the list first and then replace the key.
+        members_changed: bool,
     },
     VaultKeyReplaced {
         vault_id: String,
@@ -2217,11 +2186,6 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
-    },
-    /// Nothing was replaced. These Members have to be verified first.
-    VaultKeyNeedsVerification {
-        vault_id: String,
-        members: Vec<UnverifiedVaultMember>,
     },
     /// Nothing was replaced. The key of this Account does not open some entries, and nobody could
     /// open them after a replacement. Another Member may still be able to.
@@ -2253,23 +2217,13 @@ pub enum RuntimeResponse {
     TeamInvitationCreated {
         invitation_id: String,
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        token: invitations::InvitationToken,
-        candidate: Option<InvitationCandidate>,
-        continuation_id: Option<String>,
+        token: InvitationToken,
     },
-    TeamInvitationProvisioned {
-        invitation_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        token: invitations::InvitationToken,
-    },
-    TeamInvitationProvisioningNotRequired {
+    TeamInvitationVaultsSet {
         invitation_id: String,
     },
-    TeamInvitationUncertain {
-        phase: InvitationUncertainPhase,
-        original_invitation_id: Option<String>,
-    },
-    InvitationContinuationReleased,
+    /// The answer was lost. The list of Invitations says whether there is a new one.
+    TeamInvitationUncertain,
     TeamInvitationCancelled {
         invitation_id: String,
     },
@@ -2343,17 +2297,6 @@ pub enum RuntimeResponse {
         vault_id: String,
         user_id: String,
         role: crate::server_contract::VaultRole,
-    },
-    RecipientKeyScope {
-        scope: String,
-    },
-    OwnKeyFingerprint {
-        user_id: String,
-        fingerprint: String,
-    },
-    RecipientKeyVerified,
-    VerifiedRecipientKey {
-        public_key: String,
     },
     TravelMode {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -3430,9 +3373,8 @@ pub enum AccountAccessState {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RuntimeErrorCode {
-    RecipientKeyUnverified,
+    /// The Server names another key for a person than this Device saw first. Nothing is shared with it.
     RecipientKeyChanged,
-    RecipientFingerprintMismatch,
     RuntimeClosed,
     Cancelled,
     AccountMissing,
@@ -3460,6 +3402,8 @@ pub enum RuntimeErrorCode {
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
+    /// Somebody is in the Vault who was not in the list when the person started. Its key stays.
+    VaultMembersChanged,
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,

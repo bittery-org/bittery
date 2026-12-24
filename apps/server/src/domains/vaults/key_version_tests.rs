@@ -26,14 +26,13 @@ enum Write {
     Register,
     Rename,
     AddMember,
-    Invite,
     ChangePassword,
     ChangeEmail,
     ReplaceSecretKey,
 }
 
 const KEPT: &str = "sealed-content";
-const EVERY_WRITE: [Write; 12] = [
+const EVERY_WRITE: [Write; 11] = [
     Write::Create,
     Write::Update,
     Write::Import,
@@ -42,7 +41,6 @@ const EVERY_WRITE: [Write; 12] = [
     Write::Register,
     Write::Rename,
     Write::AddMember,
-    Write::Invite,
     Write::ChangePassword,
     Write::ChangeEmail,
     Write::ReplaceSecretKey,
@@ -136,11 +134,6 @@ impl Write {
                 format!("{vault}/members/vault_addable_user"),
                 json!({ "role": "member", "encryptedVaultKey": KEPT, "vaultKeyVersion": key_version }),
             ),
-            Self::Invite => (
-                Method::POST,
-                "/api/v1/teams/vault_team/invitations".into(),
-                json!({ "email": "new@example.com", "pendingVaultKeys": [{ "vaultId": TEAM_VAULT, "encryptedVaultKey": KEPT, "vaultKeyVersion": key_version }] }),
-            ),
             Self::ChangePassword => (
                 Method::POST,
                 "/api/v1/users/me/password-changes".into(),
@@ -183,7 +176,6 @@ async fn kept(pool: &PgPool) -> i64 {
         "SELECT (SELECT COUNT(*) FROM item WHERE encrypted_data = $1)
               + (SELECT COUNT(*) FROM vault_key WHERE encrypted_vault_key = $1)
               + (SELECT COUNT(*) FROM item_attachment WHERE $1 IN (encrypted_attachment_key, encrypted_name))
-              + (SELECT COUNT(*) FROM team_invitation WHERE pending_vault_keys::text LIKE '%' || $1 || '%')
               + (SELECT COUNT(*) FROM pending_attachment_upload WHERE consumed_at IS NULL)",
     )
     .bind(KEPT)

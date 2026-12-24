@@ -43,7 +43,6 @@ import {
 	IconPlus as Plus,
 	IconUsers as Users,
 } from "@bittery/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { z } from "zod";
@@ -114,22 +113,6 @@ function VaultDetailPage() {
 			runtime.convertVaultType(input, { signal }),
 	});
 
-	const membersQuery = useQuery({
-		queryKey: ["runtime", "vaultMembers", accountId, vaultId],
-		queryFn: ({ signal }) => {
-			if (!accountId) throw new Error("No unlocked Account");
-			return runtime.listVaultMembers({ accountId, vaultId }, { signal });
-		},
-		// The Server cannot name the members of a Vault that it does not have yet.
-		enabled: accountId !== null && vault !== null,
-	});
-
-	// Somebody may have left since the last answer, so the dialog always asks again.
-	const openMembersDialog = () => {
-		setIsMembersDialogOpen(true);
-		void membersQuery.refetch();
-	};
-
 	const availableTags = useAvailableTags(decryptedItems);
 
 	const role = vault?.role;
@@ -138,13 +121,10 @@ function VaultDetailPage() {
 	const canManageMembers = role === "owner" || role === "admin";
 	const canMakeShared = isOwner && vault?.type === "personal";
 	const canMakePrivate = isOwner && vault?.type === "team";
-	const hasMemberData = Array.isArray(membersQuery.data);
-	const memberCount = membersQuery.data?.length ?? 0;
-	const canMakePrivateNow =
-		canMakePrivate && hasMemberData && memberCount === 1;
+	const members = vault?.members ?? [];
+	const canMakePrivateNow = canMakePrivate && members.length === 1;
 	const showMakePrivateDisabledAction = canMakePrivate && !canMakePrivateNow;
-	const showMakePrivateDisabledReason =
-		canMakePrivate && hasMemberData && memberCount > 1;
+	const showMakePrivateDisabledReason = canMakePrivate && members.length > 1;
 	const hasVaultConversionActions =
 		canMakeShared || canMakePrivateNow || showMakePrivateDisabledAction;
 	const hasManageActions = canManageMembers || hasVaultConversionActions;
@@ -314,7 +294,9 @@ function VaultDetailPage() {
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
 									{canManageMembers && (
-										<DropdownMenuItem onClick={openMembersDialog}>
+										<DropdownMenuItem
+											onClick={() => setIsMembersDialogOpen(true)}
+										>
 											<Users className="h-4 w-4" />
 											{m.vaults_detail_tab_members()}
 										</DropdownMenuItem>
@@ -354,7 +336,7 @@ function VaultDetailPage() {
 									{showMakePrivateDisabledReason && (
 										<DropdownMenuItem disabled>
 											{m.vaults_detail_convert_make_private_disabled_reason({
-												count: memberCount,
+												count: members.length,
 											})}
 										</DropdownMenuItem>
 									)}
@@ -372,7 +354,7 @@ function VaultDetailPage() {
 					/>
 				)}
 				{vault.needsNewKey && (
-					<VaultKeyNotice vaultId={vaultId} members={membersQuery.data ?? []} />
+					<VaultKeyNotice accountId={vault.accountId} vaultId={vaultId} />
 				)}
 
 				{/* Item list */}
@@ -467,27 +449,13 @@ function VaultDetailPage() {
 					</DialogHeader>
 					<div className="space-y-4">
 						{canManageMembers && vault.type === "team" && (
-							<AddMemberDialog vaultId={vaultId} />
+							<AddMemberDialog vaultId={vaultId} members={members} />
 						)}
-						{membersQuery.isLoading ? (
-							<div className="space-y-1 overflow-hidden rounded-xl border">
-								<Skeleton className="h-13 rounded-none" />
-								<Skeleton className="h-13 rounded-none" />
-							</div>
-						) : membersQuery.isError && !membersQuery.data ? (
-							<p
-								role="alert"
-								className="rounded-xl border border-dashed p-5 text-muted-foreground text-sm"
-							>
-								{errorText(membersQuery.error)}
-							</p>
-						) : (
-							<VaultMemberList
-								vaultId={vaultId}
-								members={[...(membersQuery.data || [])]}
-								userRole={role ?? "member"}
-							/>
-						)}
+						<VaultMemberList
+							vaultId={vaultId}
+							members={members}
+							userRole={role ?? "member"}
+						/>
 						{vault.type === "personal" && (
 							<div className="flex items-center gap-3 rounded-xl border border-dashed p-5 text-muted-foreground text-sm">
 								<Lock className="h-5 w-5 shrink-0" />

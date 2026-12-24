@@ -54,8 +54,6 @@ pub struct CreateShareLinkInput {
     pub allowed_emails: Option<Vec<String>>,
     pub encrypted_item_data: String,
     pub encryption_iv: String,
-    pub encrypted_share_key: String,
-    pub share_key_iv: String,
 }
 
 allowed_email_shape!(service_struct {
@@ -208,7 +206,7 @@ pub(crate) async fn revoke_share_link(
         .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
     require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
     // A link that ended before keeps its reason.
-    let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL, encrypted_share_key = NULL, share_key_iv = NULL WHERE id = $1 AND status = 'active'")
+    let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE id = $1 AND status = 'active'")
         .bind(&input.link_id)
         .execute(&mut *transaction)
         .await
@@ -323,8 +321,6 @@ impl From<DbShareLinkContentRow> for PublicShareAccessResponse {
         Self {
             encrypted_item_data: content.encrypted_item_data,
             encryption_iv: content.encryption_iv,
-            encrypted_share_key: content.encrypted_share_key,
-            share_key_iv: content.share_key_iv,
         }
     }
 }
@@ -618,11 +614,7 @@ fn effective_status(
 }
 
 pub(crate) fn validate_create_share_input(input: &CreateShareLinkInput) -> Result<(), AppError> {
-    if input.encrypted_item_data.is_empty()
-        || input.encryption_iv.is_empty()
-        || input.encrypted_share_key.is_empty()
-        || input.share_key_iv.is_empty()
-    {
+    if input.encrypted_item_data.is_empty() || input.encryption_iv.is_empty() {
         return Err(AppError::bad_request("Missing encrypted share payload"));
     }
     if input.access_mode == ShareLinkAccessMode::EmailRestricted {

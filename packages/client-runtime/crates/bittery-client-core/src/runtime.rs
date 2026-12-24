@@ -16,12 +16,14 @@ mod device_sessions;
 mod export;
 mod failure;
 mod foreground_server;
+mod give_access;
 mod hints;
 mod import;
 mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod known_keys;
 mod last_used;
 mod local_access;
 mod local_data;
@@ -32,7 +34,6 @@ mod other_tabs;
 mod outcome;
 mod private_item_commands;
 mod projections;
-mod recipient_keys;
 mod renewal;
 mod reseal;
 mod rotation;
@@ -47,7 +48,6 @@ mod travel_commands;
 mod travel_policy;
 mod unsaved_changes;
 mod vault_key;
-mod vault_members;
 mod vault_mutation;
 mod worker;
 
@@ -74,6 +74,8 @@ mod current_user_tests;
 #[cfg(test)]
 mod device_sessions_tests;
 #[cfg(test)]
+mod give_access_tests;
+#[cfg(test)]
 mod import_tests;
 #[cfg(test)]
 mod invitation_tests;
@@ -91,8 +93,6 @@ mod other_tabs_tests;
 mod own_share_links_tests;
 #[cfg(test)]
 mod policy_tests;
-#[cfg(test)]
-mod recipient_keys_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
@@ -121,6 +121,8 @@ mod test_files;
 mod test_runtime;
 #[cfg(test)]
 mod test_server;
+#[cfg(test)]
+mod test_team;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -487,13 +489,6 @@ impl Runtime {
                 vault_id,
                 key_id,
             } => self.confirm_vault_key(account_id, vault_id, key_id).await,
-            Request::ReleaseInvitationContinuation {
-                account_id,
-                continuation_id,
-            } => {
-                self.release_invitation(&account_id, &continuation_id);
-                Ok(RuntimeResponse::InvitationContinuationReleased)
-            }
             Request::DeleteVault {
                 account_id,
                 vault_id,
@@ -613,8 +608,7 @@ impl Runtime {
                 | RuntimeRequest::ExportVaults { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
-                | RuntimeRequest::AddVaultMember { .. }
-                | RuntimeRequest::ProvisionTeamInvitation { .. }
+                | RuntimeRequest::GiveAccess { .. }
         );
         belongs_to.extend(uses_content.then(|| session.transfers()));
         let work = Box::pin(self.work_with(&session, request, file, cancellation));
@@ -704,25 +698,22 @@ impl Runtime {
             }
             request @ (Request::CreateTeamInvitation { .. }
             | Request::CancelTeamInvitation { .. }
-            | Request::ResendTeamInvitation { .. }) => {
+            | Request::ResendTeamInvitation { .. }
+            | Request::SetTeamInvitationVaults { .. }) => {
                 self.request_team_invitation(request, cancelled()).await
             }
-            request @ (Request::ListAvailableVaultMembers { .. }
-            | Request::ListVaultMembers { .. }) => {
-                self.request_vault_membership(request, cancelled()).await
+            Request::GiveAccess {
+                account_id,
+                user_ids,
+                vaults,
+            } => {
+                self.give_access(account_id, user_ids, vaults, cancelled())
+                    .await
             }
-            Request::AddVaultMember { ref account_id, .. } => {
-                self.with_current_vault_keys(account_id, cancellation, || {
-                    self.request_vault_membership(request.clone(), cancelled())
-                })
-                .await
-            }
-            Request::ProvisionTeamInvitation { ref account_id, .. } => {
-                self.with_current_vault_keys(account_id, cancellation, || {
-                    self.request_team_invitation(request.clone(), cancelled())
-                })
-                .await
-            }
+            Request::ReadKeyWords {
+                account_id,
+                user_id,
+            } => self.read_key_words(account_id, user_id, cancelled()).await,
             Request::CreateShare {
                 account_id,
                 item_id,
@@ -751,12 +742,6 @@ impl Runtime {
             | Request::RenameDeviceSession { .. }
             | Request::RevokeDeviceSession { .. }) => {
                 self.request_device_sessions(request, cancelled()).await
-            }
-            request @ (Request::RecipientKeyScope { .. }
-            | Request::OwnKeyFingerprint { .. }
-            | Request::VerifyRecipientKey { .. }
-            | Request::VerifiedRecipientKey { .. }) => {
-                self.request_recipient_key(session, request).await
             }
             Request::SetTravelModeHiddenVaults {
                 account_id,

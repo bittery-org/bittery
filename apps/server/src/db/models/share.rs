@@ -63,8 +63,6 @@ pub struct DbPublicShareLinkRow {
 pub struct DbShareLinkContentRow {
     pub encrypted_item_data: String,
     pub encryption_iv: String,
-    pub encrypted_share_key: String,
-    pub share_key_iv: String,
 }
 
 #[derive(Clone, Debug, FromRow)]

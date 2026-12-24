@@ -207,8 +207,9 @@ impl Runtime {
         };
         let storage = self.object_storage()?;
         let (account_id, item_id) = (&upload.account_id, &upload.item_id);
+        let of_the_item = |change: &OperationRecord| change.changes_item(item_id);
         let flow =
-            ForegroundServerFlow::open_for_item(self, account_id, item_id, &cancellation, ERRORS)
+            ForegroundServerFlow::open_after(self, account_id, of_the_item, &cancellation, ERRORS)
                 .await?;
         let mut target = UploadTarget::of(&flow, &upload)?;
         let file_size = i32::try_from(upload.file_size)
@@ -365,7 +366,12 @@ impl Runtime {
         attachment_id: String,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let state = self.require_snapshot(&account_id)?;
+        let item_id = attachment_and_vault(&state, &attachment_id)?.0.item_id;
+        let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
+        let flow =
+            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
+                .await?;
         let (file, vault) = changeable_attachment(&flow.expected, &attachment_id)?;
         let answer = flow.answered(|token| {
             let (http, id, cancelled) = (&flow.http, &attachment_id, cancellation.clone());
@@ -403,7 +409,10 @@ impl Runtime {
             .item_changes
             .lock(&(account_id.clone(), item_id.clone()))
             .await;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
+        let flow =
+            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
+                .await?;
         let keys = &flow.session.keys;
         let (mut file, mut vault) = changeable_attachment(&flow.expected, &attachment_id)?;
         let mut body = encrypt_attachment_name(keys, &flow.expected, &file, &vault, &name)?;

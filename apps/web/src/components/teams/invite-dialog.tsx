@@ -1,11 +1,13 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
-	useRuntimeSession,
+	useRuntimeItemsView,
+	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Button,
+	Checkbox,
 	copyWithToast,
 	Dialog,
 	DialogContent,
@@ -24,189 +26,78 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconCopy as Copy, IconUsers as UserPlus } from "@bittery/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
 
 interface InviteDialogProps {
 	teamId: string;
 }
 
-type InvitationGestureResult =
-	| { type: "created"; token: string; withoutVaults?: true }
-	| { type: "uncertain" };
-
 export function InviteDialog({ teamId }: InviteDialogProps) {
 	const [open, setOpen] = useState(false);
 	const [email, setEmail] = useState("");
 	const [role, setRole] = useState<"admin" | "member">("member");
+	const [vaultIds, setVaultIds] = useState<ReadonlySet<string>>(new Set());
 	const [inviteLink, setInviteLink] = useState<string | null>(null);
-	const [withoutVaults, setWithoutVaults] = useState(false);
 	const runtime = useRuntimeClient();
-	const session = useRuntimeSession();
-	const verification = useRecipientKeyVerification();
+	const { accountId, vaults } = useRuntimeItemsView();
 	const queryClient = useQueryClient();
 	const { m } = useI18n();
-	const active = useRef<{
-		controller: AbortController;
-		accountId?: string;
-		continuationId?: string;
-	} | null>(null);
-	const accountId = session.state === "unlocked" ? session.accountId : null;
-
-	useEffect(() => {
-		const flight = active.current;
-		if (flight?.accountId && flight.accountId !== accountId) {
-			flight.controller.abort();
-			if (flight.continuationId)
-				void runtime
-					.releaseInvitationContinuation({
-						accountId: flight.accountId,
-						continuationId: flight.continuationId,
-					})
-					.catch(() => undefined);
-		}
-	}, [accountId, runtime]);
-	useEffect(
-		() => () => {
-			const flight = active.current;
-			flight?.controller.abort();
-			if (flight?.accountId && flight.continuationId)
-				void runtime
-					.releaseInvitationContinuation({
-						accountId: flight.accountId,
-						continuationId: flight.continuationId,
-					})
-					.catch(() => undefined);
-		},
-		[runtime],
+	const shared = vaults.filter(
+		(vault) =>
+			vault.type === "team" &&
+			(vault.role === "owner" || vault.role === "admin"),
 	);
+	const refresh = () =>
+		queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
 
-	const inviteMutation = useMutation({
-		mutationFn: async (input: {
-			teamId: string;
-			email: string;
-			role: "admin" | "member";
-		}): Promise<InvitationGestureResult> => {
-			const flight = {
-				controller: new AbortController(),
-				accountId: "",
-				continuationId: "",
-			};
-			active.current = flight;
-			const progress: {
-				token: string | null;
-				provisioningStarted: boolean;
-			} = { token: null, provisioningStarted: false };
-			try {
-				return await verification.run(async (gesture) => {
-					flight.accountId = gesture.accountId;
-					const created = await runtime.createTeamInvitation(
-						{
-							accountId: gesture.accountId,
-							teamId: input.teamId,
-							email: input.email,
-							role: input.role,
-						},
-						{ signal: gesture.signal },
-					);
-					if (created.type === "teamInvitationUncertain")
-						return { type: "uncertain" };
-					progress.token = created.token;
-					if (!created.candidate)
-						return { type: "created", token: created.token };
-					if (!created.continuationId) return { type: "uncertain" };
-					flight.continuationId = created.continuationId;
-					await gesture.checkActive();
-					await gesture.approvedKey({
-						recipientUserId: created.candidate.recipientUserId,
-						publicKey: created.candidate.publicKey,
-						label: input.email,
-					});
-					await gesture.checkActive();
-					progress.provisioningStarted = true;
-					const provisioned = await runtime.provisionTeamInvitation(
-						{
-							accountId: gesture.accountId,
-							continuationId: created.continuationId,
-						},
-						{ signal: gesture.signal },
-					);
-					if (provisioned.type === "teamInvitationProvisioningNotRequired")
-						return { type: "created", token: created.token };
-					if (provisioned.type === "teamInvitationUncertain")
-						return { type: "uncertain" };
-					return { type: "created", token: provisioned.token };
-				}, flight.controller.signal);
-			} catch (error) {
-				// The Invitation exists. Without a checked key it gives no Vaults, and its link works.
-				const currentSession = runtime.session().getSnapshot();
-				if (
-					progress.token &&
-					!flight.controller.signal.aborted &&
-					currentSession.state === "unlocked" &&
-					currentSession.accountId === flight.accountId
-				) {
-					return progress.provisioningStarted
-						? { type: "uncertain" }
-						: { type: "created", token: progress.token, withoutVaults: true };
-				}
-				throw error;
-			} finally {
-				if (flight.accountId && flight.continuationId)
-					await runtime
-						.releaseInvitationContinuation({
-							accountId: flight.accountId,
-							continuationId: flight.continuationId,
-						})
-						.catch(() => undefined);
-				if (active.current === flight) active.current = null;
-			}
-		},
-		onSuccess: async (data) => {
-			if (data.type !== "created") {
-				setInviteLink(null);
-				toast.warning(m.recipient_key_invite_incomplete());
-				await queryClient.invalidateQueries({
-					queryKey: apiQueryKeys.teams.all,
-				});
-				return;
-			}
-			setWithoutVaults(data.withoutVaults ?? false);
-			const url = `${window.location.origin}/invite/${data.token}`;
-			setInviteLink(url);
-			toast.success(m.team_invite_dialog_toast_created());
-			await queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
-		},
-		onError: (error: Error) => {
-			toast.error(errorText(error, m.team_invite_dialog_error_refused()));
-			// A lost first-send reply can still have created a pending Invitation.
-			void queryClient.invalidateQueries({ queryKey: apiQueryKeys.teams.all });
+	const inviteMutation = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (_input: undefined, signal) => {
+			if (!accountId) throw new Error("No unlocked Account");
+			const chosen = shared.filter((vault) => vaultIds.has(vault.id));
+			return runtime.createTeamInvitation(
+				{
+					accountId,
+					teamId,
+					email: email.trim(),
+					role,
+					vaults: chosen.map(({ id }) => ({ vaultId: id, role: "member" })),
+				},
+				{ signal },
+			);
 		},
 	});
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
 		if (!email.trim()) return;
-		// Accounts keep their address in lower case, and an Invitation has to match it exactly.
-		inviteMutation.mutate({ teamId, email: email.trim().toLowerCase(), role });
+		inviteMutation.mutate(undefined, {
+			onSuccess: (created) => {
+				if (created.type === "teamInvitationUncertain") {
+					setInviteLink(null);
+					toast.warning(m.team_invite_dialog_toast_uncertain());
+				} else {
+					setInviteLink(`${window.location.origin}/invite/${created.token}`);
+					toast.success(m.team_invite_dialog_toast_created());
+				}
+				void refresh();
+			},
+			onError: (error) => {
+				toast.error(errorText(error, m.team_invite_dialog_error_refused()));
+				// A lost answer may still have made an Invitation.
+				void refresh();
+			},
+		});
 	};
 
 	const handleOpenChange = (nextOpen: boolean) => {
 		setOpen(nextOpen);
 		if (!nextOpen) {
-			const flight = active.current;
-			flight?.controller.abort();
-			if (flight?.accountId && flight.continuationId)
-				void runtime
-					.releaseInvitationContinuation({
-						accountId: flight.accountId,
-						continuationId: flight.continuationId,
-					})
-					.catch(() => undefined);
 			setEmail("");
 			setRole("member");
+			setVaultIds(new Set());
 			setInviteLink(null);
 		}
 	};
@@ -262,6 +153,32 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 								{m.team_invite_dialog_hint_role()}
 							</p>
 						</div>
+						{shared.length > 0 && (
+							<fieldset className="grid gap-2">
+								<legend className="mb-2 font-medium text-sm">
+									{m.team_invite_dialog_field_vaults()}
+								</legend>
+								{shared.map((vault) => (
+									<Label key={vault.id} className="font-normal">
+										<Checkbox
+											checked={vaultIds.has(vault.id)}
+											onCheckedChange={(checked) =>
+												setVaultIds((chosen) => {
+													const next = new Set(chosen);
+													if (checked === true) next.add(vault.id);
+													else next.delete(vault.id);
+													return next;
+												})
+											}
+										/>
+										{vault.name}
+									</Label>
+								))}
+								<p className="text-muted-foreground text-xs">
+									{m.team_invite_dialog_hint_vaults()}
+								</p>
+							</fieldset>
+						)}
 						{inviteLink && (
 							<div className="rounded-md border bg-muted/40 p-3">
 								<p className="mb-2 font-medium text-sm">
@@ -289,11 +206,6 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 									<Copy className="mr-2 h-4 w-4" />
 									{m.team_invite_dialog_invite_link_copy_button()}
 								</Button>
-								{withoutVaults && (
-									<p className="mt-3 text-sm">
-										{m.team_invite_dialog_without_vaults()}
-									</p>
-								)}
 							</div>
 						)}
 					</div>
