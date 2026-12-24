@@ -38,7 +38,7 @@ test("whoever is removed and locked cannot sign in until somebody unlocks the Ac
 	const otherContext = await browser.newContext();
 	try {
 		const oskarsPage = await otherContext.newPage();
-		await signUpFromInvite(oskarsPage, invite, oskar);
+		const registered = await signUpFromInvite(oskarsPage, invite, oskar);
 		await createItem(oskarsPage, "login", async (form) => {
 			await form.locator("#title").fill("Hausbank");
 		});
@@ -68,7 +68,7 @@ test("whoever is removed and locked cannot sign in until somebody unlocks the Ac
 		await expect(
 			oskarsPage.getByRole("heading", { name: uiText("left_team_title") }),
 		).toBeVisible(soon);
-		await enterCredentials(oskarsPage, oskar);
+		await enterCredentials(oskarsPage, registered);
 		await expect(
 			oskarsPage.getByText(uiText("error_account_locked")),
 		).toBeVisible(soon);
@@ -83,7 +83,7 @@ test("whoever is removed and locked cannot sign in until somebody unlocks the Ac
 		).toBeVisible(soon);
 		await expect(locked).toHaveCount(0, soon);
 		await oskarsPage.reload();
-		await signIn(oskarsPage, oskar);
+		await signIn(oskarsPage, registered);
 		await expect(itemRow(oskarsPage, "Hausbank")).toBeVisible(soon);
 	} finally {
 		await otherContext.close();

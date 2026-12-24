@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::{
-    dto::{ApiMetadata, ApiVersionMetadata},
+    dto::{ApiLimits, ApiMetadata, ApiVersionMetadata, RegistrationMetadata},
     error::ApiError,
     security,
 };
@@ -31,6 +31,8 @@ use super::{
     components(schemas(
         ApiMetadata,
         ApiVersionMetadata,
+        ApiLimits,
+        RegistrationMetadata,
         super::dto::DecimalString,
         super::dto::PageCursor,
         super::dto::SyncCursor,
@@ -50,14 +52,19 @@ struct ApiDoc;
     operation_id = "getApiMetadata",
     tag = "meta",
     responses(
-        (status = 200, description = "Server protocol metadata", body = ApiMetadata)
+        (status = 200, description = "Server protocol metadata", body = ApiMetadata),
+        (status = 500, description = "Metadata lookup failed", body = super::dto::ProblemDetails, content_type = "application/problem+json")
     )
 )]
-async fn get_meta(State(state): State<AppState>) -> Json<ApiMetadata> {
-    Json(ApiMetadata::current(
+async fn get_meta(State(state): State<AppState>) -> Result<Json<ApiMetadata>, ApiError> {
+    let registration = auth::registration_status(&state).await?;
+    Ok(Json(ApiMetadata::current(
+        RegistrationMetadata {
+            allow_public_signup: registration.allow_public_signup,
+        },
         state.config.server.allow_insecure_http,
         state.config.sends_mail(),
-    ))
+    )))
 }
 
 pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {

@@ -299,6 +299,7 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 				team: null,
 				members: [],
 				invitations: [invitation],
+				lockedAccounts: [],
 			},
 		},
 	};

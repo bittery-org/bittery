@@ -12,7 +12,13 @@ function metadata() {
 	return {
 		serverRelease: "0.5.1",
 		api: { supportedMajors: [1], preferredMajor: 1 },
-		capabilities: ["insecure-http"],
+		capabilities: ["attachments", "sync-sse"],
+		limits: {
+			itemCiphertextBytes: "1048576",
+			encryptedVaultKeyBytes: "65536",
+			bulkImportBytes: "16777216",
+			bulkImportItems: 200,
+		},
 	};
 }
 

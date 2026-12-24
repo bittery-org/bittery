@@ -71,8 +71,8 @@ authoritative data. Durable sync uses cursor-paginated HTTP bootstrap and change
 A full bootstrap replaces the cache in one step, after every page has arrived. The previous
 offline cache remains usable until then.
 
-`GET /api/meta` advertises the release, supported API majors, preferred major and whether the
-Server allows plain HTTP and sends mail. Anybody may ask it, so it says nothing else (ADR 0018). `/api/v1` is additive and independent of the product release number. Future
+`GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
+limits. `/api/v1` is additive and independent of the product release number. Future
 deprecation uses standard `Deprecation` and `Sunset` headers.
 
 All authenticated and authentication-related responses use `Cache-Control: no-store`.
