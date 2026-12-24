@@ -4,6 +4,9 @@ import com.bittery.mobile.core.ffi.BitteryCore
 import com.bittery.mobile.core.ffi.CoreConfig
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
+import com.bittery.mobile.core.protocol.ActivityKind
+import com.bittery.mobile.core.protocol.ItemPlace
+import com.bittery.mobile.core.protocol.ItemStep
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -21,16 +24,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeNotNull
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -87,30 +91,17 @@ class RealCoreTest {
 		core.shutdown()
 	}
 
-	/** From a new Account to its last trace on this Device. */
+	/** From a new Account to its last trace on this Device. A Server lets only the first person in like this. */
 	@Test
 	fun `an Account signs up, locks, opens with a finger, comes back after a restart and leaves`() = test {
-		val server = System.getenv("BITTERY_TEST_SERVER")
-		assumeNotNull(server)
-		val raw = open()
-		raw.ask("prepareSignup")
-		val signedUp =
-			raw.ask("completeSignup") {
-				put("serverUrl", server)
-				put("email", "lena-${UUID.randomUUID()}@brandt.example")
-				put("name", "Lena Brandt")
-				put("vaultName", "Privat")
-				put("masterPassword", PASSWORD)
-				put("invitationToken", JsonPrimitive(System.getenv("BITTERY_TEST_INVITATION")))
-				put("insecureTransportConfirmed", false)
-			}
-		val accountId = signedUp.getValue("accountId").jsonPrimitive.content
-		raw.ask("setBiometricEnabled") {
-			put("accountId", accountId)
-			put("enabled", true)
-		}
-		raw.shutdown()
-		raw.close()
+		val server = System.getenv("BITTERY_TEST_SERVER").orEmpty()
+		assumeTrue(server.isNotEmpty())
+		lateinit var raw: BitteryCore
+		val first = NativeCoreClient { open().also { raw = it } }
+		first.observe(status).first()
+		val accountId = raw.signUp(server)
+		useAnItem(first, raw, accountId, server)
+		first.shutdown()
 
 		// Another process of the same phone.
 		val core = client()
@@ -146,6 +137,102 @@ class RealCoreTest {
 		core.shutdown()
 		val traces = folder.root.walk().filter { it.isFile && accountId in it.readText(Charsets.ISO_8859_1) }
 		assertEquals(emptyList<File>(), traces.toList())
+	}
+
+	/**
+	 * It is listed, found, opened, copied, thrown away and brought back. Every request of the pages is among
+	 * them, so that no answer comes that the app cannot read.
+	 */
+	private suspend fun useAnItem(core: CoreClient, raw: BitteryCore, accountId: String, server: String) {
+		val places = core.observe(ObservationRequest.ItemPlaces(accountId)).first { it.places.vaults.isNotEmpty() }.places
+		val vaultId = places.vaults.single().vaultId
+		raw.ask("createItem") {
+			put("accountId", accountId)
+			put("vaultId", vaultId)
+			putJsonObject("draft") {
+				put("category", "login")
+				putJsonObject("data") {
+					put("title", "GitHub")
+					put("url", "github.com")
+					put("username", "lena-brandt")
+					put("password", "hidden password")
+					put("totpSecret", "JBSWY3DPEHPK3PXP")
+				}
+			}
+		}
+		suspend fun listed(place: ItemPlace) =
+			core.observe(ObservationRequest.ItemList(accountId, place, null, 60)).first { it.items.isNotEmpty() }.items.single()
+		val github = listed(ItemPlace.Everything)
+		assertEquals("github.com", github.website)
+		assertEquals(listOf(ItemStep.Username, ItemStep.Password, ItemStep.Code), github.steps)
+		val open = core.observe(ObservationRequest.OpenItem(accountId, github.itemId)).first() as RuntimeProjection.OpenItem
+		assertEquals(github, open.value.item?.listed)
+
+		val found = core.answer(RuntimeRequest.SearchItems(accountId, "git", null)) as RuntimeResponse.ItemsFound
+		assertEquals("GitHub", found.found.elsewhere.single().item.title)
+		val password = RuntimeRequest.ReadItemValue(accountId, github.itemId, ItemStep.Password)
+		assertEquals("hidden password", (core.answer(password) as RuntimeResponse.ItemValueRead).value)
+		val code = core.answer(RuntimeRequest.ItemTotp(accountId, github.itemId)) as RuntimeResponse.ItemTotp
+		assertEquals(6, code.code.length)
+		for (request in
+			listOf(
+				RuntimeRequest.NoteItemUsed(accountId, github.itemId),
+				RuntimeRequest.NoteVaultOpened(accountId, vaultId),
+				RuntimeRequest.RecheckDevice,
+				RuntimeRequest.RecordActivity(accountId, ActivityKind.Interaction),
+				RuntimeRequest.NetworkReturned,
+				RuntimeRequest.LocalSecuritySettings(accountId),
+				RuntimeRequest.SetInactivityTimeout(accountId, "300000"),
+				RuntimeRequest.SetMasterPasswordReentryPeriod("1209600000"),
+				RuntimeRequest.BiometricAvailability(listOf(accountId)),
+				RuntimeRequest.SetBiometricEnabled(accountId, true),
+				RuntimeRequest.FindServer(server, true),
+				RuntimeRequest.ReadSecretKeyHint("lena@brandt.example", true, server),
+				RuntimeRequest.SetItemFavorite(accountId, true, github.itemId),
+			))
+			core.answer(request)
+		assertEquals(github.itemId, listed(ItemPlace.Favorites).itemId)
+
+		raw.ask("trashItem") {
+			put("accountId", accountId)
+			put("itemId", github.itemId)
+		}
+		assertTrue(listed(ItemPlace.Trash).deletedAt != null)
+		core.answer(RuntimeRequest.RestoreItem(accountId, github.itemId))
+		assertEquals(null, listed(ItemPlace.Everything).deletedAt)
+		raw.ask("trashItem") {
+			put("accountId", accountId)
+			put("itemId", github.itemId)
+		}
+		core.answer(RuntimeRequest.PermanentlyDeleteItem(accountId, github.itemId))
+		core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Trash, null, 60)).first { it != null && it.items.isEmpty() }
+	}
+
+	private val RuntimeProjection?.places get() = (this as RuntimeProjection.ItemPlaces).value
+
+	private val RuntimeProjection?.items
+		get() = (this as RuntimeProjection.ItemList?)?.value?.sections.orEmpty().flatMap { it.items }
+
+	private suspend fun CoreClient.answer(request: RuntimeRequest): RuntimeResponse {
+		val outcome = request(request)
+		assertTrue("$request: ${(outcome as? RuntimeOutcome.Failed)?.value?.code}", outcome is RuntimeOutcome.Succeeded)
+		return (outcome as RuntimeOutcome.Succeeded).value
+	}
+
+	/** Answers with the ID of a new Account. */
+	private suspend fun BitteryCore.signUp(server: String): String {
+		ask("prepareSignup")
+		val signedUp =
+			ask("completeSignup") {
+				put("serverUrl", server)
+				put("email", "lena-${UUID.randomUUID()}@brandt.example")
+				put("name", "Lena Brandt")
+				put("vaultName", "Privat")
+				put("masterPassword", PASSWORD)
+				put("invitationToken", JsonNull)
+				put("insecureTransportConfirmed", false)
+			}
+		return signedUp.getValue("accountId").jsonPrimitive.content
 	}
 
 	private suspend fun ReceiveChannel<RuntimeProjection?>.until(isReached: (List<AccountStatus>) -> Boolean) {

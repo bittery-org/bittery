@@ -6,6 +6,7 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 
 /** The one way to the Runtime. It owns keys, data and policy; the app asks and shows. */
 interface CoreClient {
@@ -17,7 +18,14 @@ interface CoreClient {
 	 * cannot be read.
 	 */
 	fun observe(observation: ObservationRequest): Flow<RuntimeProjection?>
+
+	/** The sign of a website, or `null` if there is none. Nothing about an Account is sent for it. */
+	suspend fun picture(url: String): ByteArray? = null
 }
+
+/** For a page behind the gate. When there is nothing to observe, it shows nothing, and the gate says why. */
+fun CoreClient.observeOpen(observation: ObservationRequest): Flow<RuntimeProjection?> =
+	observe(observation).catch { failure -> if (failure is CoreFailure) emit(null) else throw failure }
 
 /** Says only the code. What Core writes beside it is not for a person and not for a log. */
 class CoreFailure(val code: RuntimeErrorCode) : Exception(code.name)

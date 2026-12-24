@@ -62,9 +62,10 @@ fun BottomSheet(onLeave: () -> Unit, isBusy: Boolean = false, content: @Composab
 fun Question(
 	title: String,
 	confirm: String,
-	cancel: String,
 	onConfirm: () -> Unit,
 	onLeave: () -> Unit,
+	/** Without one there is nothing to decide, only something to know. */
+	cancel: String? = null,
 	text: String? = null,
 	isDangerous: Boolean = false,
 	/** What is going on. The question cannot be left meanwhile. */
@@ -76,7 +77,7 @@ fun Question(
 		if (text != null) Text(text, Modifier.padding(top = 6.dp), color = look.inkSoft)
 		if (content != null) Column(Modifier.padding(top = 14.dp), content = content)
 		Row(Modifier.padding(top = 20.dp), Arrangement.spacedBy(8.dp)) {
-			Button(cancel, onLeave, Modifier.weight(1f), size = ButtonSize.Wide, isEnabled = busy == null)
+			if (cancel != null) Button(cancel, onLeave, Modifier.weight(1f), size = ButtonSize.Wide, isEnabled = busy == null)
 			Button(
 				confirm,
 				onConfirm,

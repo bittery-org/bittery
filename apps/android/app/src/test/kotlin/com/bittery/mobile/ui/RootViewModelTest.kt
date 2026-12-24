@@ -9,21 +9,30 @@ import com.bittery.mobile.ui.root.Root
 import com.bittery.mobile.ui.root.RootViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RootViewModelTest {
-	private class Pointer(override var id: String? = null) : ActiveAccount
+	private class Pointer(id: String? = null) : ActiveAccount {
+		override val id = MutableStateFlow(id)
+
+		override fun choose(accountId: String) {
+			id.value = accountId
+		}
+	}
 
 	private val dispatcher = UnconfinedTestDispatcher()
 
@@ -38,11 +47,11 @@ class RootViewModelTest {
 	fun `a locked Account opens and locks again`() = runTest(dispatcher) {
 		val core = FakeCore()
 		val model = watch(core)
-		assertEquals(Root.Unlock(FakeCore.lena), model.root.value)
+		assertEquals(Root.Unlock(FakeCore.lena, listOf(FakeCore.lena)), model.root.value)
 		core.request(RuntimeRequest.QuickUnlock("lena", "richtig"))
 		assertEquals("lena", (model.root.value as Root.Main).account.accountId)
 		core.request(RuntimeRequest.Lock("lena"))
-		assertEquals(Root.Unlock(FakeCore.lena), model.root.value)
+		assertEquals(Root.Unlock(FakeCore.lena, listOf(FakeCore.lena)), model.root.value)
 	}
 
 	@Test
@@ -54,8 +63,25 @@ class RootViewModelTest {
 	fun `the pointer chooses, and one that is gone counts as none`() = runTest(dispatcher) {
 		val jonas = FakeCore.lena.copy(accountId = "jonas", access = AccountAccessState.Unlocked)
 		val core = FakeCore(FakeCore.lena, jonas)
-		assertEquals(Root.Main(jonas), watch(core, Pointer("jonas")).root.value)
-		assertEquals(Root.Unlock(FakeCore.lena), watch(core, Pointer("gone")).root.value)
+		val all = listOf(FakeCore.lena, jonas)
+		assertEquals(Root.Main(jonas, all), watch(core, Pointer("jonas")).root.value)
+		val model = watch(core, Pointer("gone"))
+		assertEquals(Root.Unlock(FakeCore.lena, all), model.root.value)
+		model.choose("jonas")
+		assertEquals(Root.Main(jonas, all), model.root.value)
+	}
+
+	@Test
+	fun `one more Account can be added, and nothing opens by itself after a lock by hand`() = runTest(dispatcher) {
+		val jonas = FakeCore.lena.copy(accountId = "jonas", access = AccountAccessState.Unlocked)
+		val model = watch(FakeCore(jonas))
+		model.addAccount(true)
+		assertEquals(Root.SignIn(null, isOneMore = true), model.root.value)
+		model.addAccount(false)
+		model.lock((model.root.value as Root.Main).all)
+		advanceUntilIdle()
+		assertTrue(model.root.value is Root.Unlock)
+		assertTrue(model.isLockedByHand)
 	}
 
 	@Test
@@ -65,6 +91,6 @@ class RootViewModelTest {
 		assertEquals(Root.BrokenStorage, model.root.value)
 		core.request(RuntimeRequest.ResetLocalData)
 		model.retry()
-		assertEquals(Root.Unlock(FakeCore.lena), model.root.first { it != Root.Loading })
+		assertEquals(Root.Unlock(FakeCore.lena, listOf(FakeCore.lena)), model.root.first { it != Root.Loading })
 	}
 }
