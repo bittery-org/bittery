@@ -25,6 +25,7 @@ import { ArrowLeftRight, CheckIcon, Copy, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAccount } from "@/contexts/account-context";
 import { storage } from "@/lib/storage";
+import { copyToClipboard } from "@/lib/tauri-commands";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "@/providers/sync-provider";
 import { AddAccountDialog } from "./add-account-dialog";
@@ -173,7 +174,7 @@ export function AccountSwitcher() {
 
 	const handleCopy = async (value: string) => {
 		try {
-			await navigator.clipboard.writeText(value);
+			await copyToClipboard({ text: value, isSecret: false });
 			toast.success(m.vaults_sidebar_account_switcher_toast_copied());
 		} catch (error) {
 			console.error("Failed to copy to clipboard:", error);

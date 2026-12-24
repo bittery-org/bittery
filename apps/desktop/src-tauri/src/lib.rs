@@ -1,3 +1,4 @@
+mod clipboard;
 mod desktop_ipc;
 mod ipc_security;
 mod keychain;
@@ -1907,7 +1908,9 @@ pub fn run() {
             broadcast_unlock_event,
             broadcast_active_account_changed,
             set_ui_theme,
+            clipboard::copy_to_clipboard,
         ])
+        .manage(clipboard::LastSecret::default())
         .setup(|app| {
             // In development mode, always reinstall to pick up changes
             // In production, only install if missing
@@ -1956,6 +1959,9 @@ pub fn run() {
             tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
                 eprintln!("[Window Event] Window closing, broadcasting desktop_close event");
 
+                // Already here, because on Linux it needs the window and its focus.
+                clipboard::clear_on_quit(window.app_handle());
+
                 if let Some(state) = window.app_handle().try_state::<Arc<DesktopIpcState>>() {
                     let timestamp = now_timestamp_ms();
                     let event = DesktopEvent::DesktopClose { timestamp };
@@ -1966,8 +1972,13 @@ pub fn run() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                clipboard::clear_on_quit(app);
+            }
+        });
 }
 
 #[cfg(test)]
