@@ -45,7 +45,7 @@ export function Notice({
 					<div className="text-pretty text-ink-soft text-small">{children}</div>
 				)}
 			</div>
-			<div className="flex shrink-0 gap-2 empty:hidden phone:flex-1 phone:[&>button]:h-11 phone:[&>button]:flex-1">
+			<div className="flex shrink-0 gap-2 empty:hidden phone:flex-1 phone:*:h-11 phone:*:flex-1">
 				{action}
 			</div>
 			{onHide && (

@@ -2573,5 +2573,6 @@
 	"sign_in_again": "Sign in again",
 	"share_code_key_why": "An authenticator app makes the same codes with it, even after this link has expired.",
 	"form_birthday_ask": "MM/DD/YYYY",
-	"form_problem_birthday": "There is no such date."
+	"form_problem_birthday": "There is no such date.",
+	"person_unknown": "Only the server knows right now"
 }

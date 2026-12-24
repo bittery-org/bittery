@@ -47,6 +47,9 @@ const KINDS = [
 ] as const;
 type Kind = (typeof KINDS)[number];
 
+/** The filters stand beside the heading of the first day. Without one they need a line of their own. */
+const belowFilters = "pt-11 phone:pt-0";
+
 /** Who did what and when, and whether this Server can send emails. */
 export function AdminPage() {
 	const { m } = useI18n();
@@ -127,18 +130,24 @@ export function AdminPage() {
 				</Menu>
 			</div>
 			{log.status === "offline" || log.status === "failed" ? (
-				<ServerProblem
-					isOffline={log.status === "offline"}
-					onRetry={() =>
-						void queryClient.invalidateQueries({
-							queryKey: serverReadKey(TEAM_ADMIN_SERVER_READS.auditLog),
-						})
-					}
-				/>
+				<div className={belowFilters}>
+					<ServerProblem
+						isOffline={log.status === "offline"}
+						onRetry={() =>
+							void queryClient.invalidateQueries({
+								queryKey: serverReadKey(TEAM_ADMIN_SERVER_READS.auditLog),
+							})
+						}
+					/>
+				</div>
 			) : log.status !== "ready" ? (
-				<LoadingRows label={m.admin_loading()} />
+				<div className={belowFilters}>
+					<LoadingRows label={m.admin_loading()} />
+				</div>
 			) : log.data.events.length === 0 ? (
-				<QuietPlace sign={<IconHistory />}>{m.admin_nothing()}</QuietPlace>
+				<div className={belowFilters}>
+					<QuietPlace sign={<IconHistory />}>{m.admin_nothing()}</QuietPlace>
+				</div>
 			) : (
 				<>
 					<CardList

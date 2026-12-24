@@ -61,9 +61,11 @@ export function SecurityPage() {
 						: m.security_all_good_text({ count: report.total })}
 				</QuietPlace>
 			) : (
-				<ToDo report={report} />
+				<>
+					<ToDo report={report} />
+					<LostDevice />
+				</>
 			)}
-			<LostDevice />
 		</>
 	);
 }

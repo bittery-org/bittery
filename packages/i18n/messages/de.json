@@ -2573,5 +2573,6 @@
 	"sign_in_again": "Neu anmelden",
 	"share_code_key_why": "Damit erzeugt eine Authenticator-App dieselben Codes, auch wenn der Link abgelaufen ist.",
 	"form_birthday_ask": "TT.MM.JJJJ",
-	"form_problem_birthday": "Dieses Datum gibt es nicht."
+	"form_problem_birthday": "Dieses Datum gibt es nicht.",
+	"person_unknown": "Weiß gerade nur der Server"
 }

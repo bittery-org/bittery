@@ -9,8 +9,22 @@ import { Foldable } from "./foldable";
 type Access = TeamMemberAccess;
 
 /** Where somebody is signed in and which links they have open. Only to look at. */
-export function PersonActivity({ devices, shareLinks }: Access) {
+export function PersonActivity({
+	access,
+	isUnknown,
+}: {
+	/** Nothing until the Server has answered. The lines have their place from the start. */
+	access: Access | undefined;
+	/** The Server does not answer. */
+	isUnknown: boolean;
+}) {
 	const { m } = useI18n();
+	const { devices = [], shareLinks = [] } = access ?? {};
+	const nothingYet = access
+		? undefined
+		: isUnknown
+			? m.person_unknown()
+			: "\u00a0";
 	const latest = [...devices].sort(
 		(a, b) => Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt),
 	);
@@ -24,14 +38,15 @@ export function PersonActivity({ devices, shareLinks }: Access) {
 				label={m.devices()}
 				testId="person-devices"
 				summary={
-					!last
+					nothingYet ??
+					(!last
 						? m.person_no_device()
 						: latest.length === 1
 							? m.person_one_device({ when: lastUsed(last) })
 							: m.person_devices({
 									count: latest.length,
 									when: lastUsed(last),
-								})
+								}))
 				}
 			>
 				{latest.length > 0 && (
@@ -51,11 +66,12 @@ export function PersonActivity({ devices, shareLinks }: Access) {
 				label={m.person_links()}
 				testId="person-links"
 				summary={
-					open.length === 0
+					nothingYet ??
+					(open.length === 0
 						? m.person_no_link()
 						: open.length === 1
 							? m.person_one_link()
-							: m.person_link_count({ count: open.length })
+							: m.person_link_count({ count: open.length }))
 				}
 			>
 				{open.length > 0 && (

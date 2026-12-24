@@ -42,8 +42,9 @@ export function useTeam() {
 			})),
 		}),
 		gcTime: 0,
-		// Others join, leave and answer Invitations, and nothing tells this page about it.
+		// Others join, leave and answer Invitations, and nothing tells this Device about it.
 		refetchOnWindowFocus: "always",
+		refetchOnMount: "always",
 		// Who shows the Team says so in its place. A Vault can be made without it.
 		meta: { showsOwnError: true },
 	});

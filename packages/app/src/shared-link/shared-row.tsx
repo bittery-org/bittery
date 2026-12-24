@@ -45,7 +45,7 @@ export function SharedRow({
 				"group/copy grid min-h-12 grid-cols-[8.5rem_minmax(0,1fr)_auto_auto] items-center phone:min-h-0 phone:grid-cols-[minmax(0,1fr)_auto_auto] phone:py-2.5",
 				isMore ? "phone:pt-0" : "not-first:border-t",
 				kind === "text" && "items-start",
-				isAlone && "grid-cols-[0_minmax(0,1fr)_auto_auto]",
+				isAlone && "grid-cols-[0_minmax(0,1fr)_auto_auto] phone:pt-0",
 			)}
 		>
 			<span
