@@ -25,7 +25,6 @@
 		"cmdk": "catalog:",
 		"lucide-react": "catalog:",
 		"next-themes": "catalog:",
-		"radix-ui": "catalog:",
 		"sonner": "^2.0.8",
 		"tailwind-merge": "catalog:",
 		"@tanstack/react-query": "catalog:",

@@ -300,27 +300,25 @@ function DownloadPage() {
 								size="lg"
 								variant="outline"
 								className="gap-2 rounded-full px-7"
-								asChild
+								render={
+									<a
+										href={RELEASES_PAGE_URL}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								}
 							>
-								<a
-									href={RELEASES_PAGE_URL}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									All downloads
-									<ExternalLink className="size-4" />
-								</a>
+								All downloads
+								<ExternalLink className="size-4" />
 							</Button>
 							<Button
 								size="lg"
 								variant="outline"
 								className="gap-2 rounded-full px-7"
-								asChild
+								render={<a href="#web-app" />}
 							>
-								<a href="#web-app">
-									<Globe className="size-4" />
-									Use Web App
-								</a>
+								<Globe className="size-4" />
+								Use Web App
 							</Button>
 						</div>
 					</motion.div>
@@ -397,8 +395,12 @@ function DownloadPage() {
 										modern browser — no installation required.
 									</p>
 								</div>
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a href="/docs/self-hosting/overview">Set up your server</a>
+								<Button
+									size="lg"
+									className="gap-2 rounded-full px-7"
+									render={<a href="/docs/self-hosting/overview" />}
+								>
+									Set up your server
 								</Button>
 							</div>
 						</div>
