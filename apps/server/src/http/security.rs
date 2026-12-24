@@ -91,7 +91,6 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("getTravelMode", OperationSecurity::Bearer),
     ("disableTravelMode", OperationSecurity::Bearer),
     ("enableTravelMode", OperationSecurity::Bearer),
-    ("setTravelModeHiddenVaults", OperationSecurity::Bearer),
     ("me", OperationSecurity::Bearer),
     ("deleteAccount", OperationSecurity::Bearer),
     ("requestEmailChangeCode", OperationSecurity::Bearer),

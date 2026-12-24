@@ -658,6 +658,11 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	await expect(page.getByTestId("new-kit")).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
+	const kitChecked = page.waitForResponse(
+		(response) =>
+			response.url().endsWith("/users/me/kit-check") && response.ok(),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
 	expect((await saveEmergencyKit(page)).secretKey).toBe(nextSecretKey);
 	await expect(toastWithText(page, uiText("secret_key_done"))).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
@@ -668,6 +673,8 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 	expect(nextSecretKey).not.toBe(previousSecretKey);
 	user = { ...user, secretKey: nextSecretKey };
 
+	// The Server hears of the check on its own, after the page has said that it is done.
+	await kitChecked;
 	await reloadRoute(page, "/settings", user.password, settingsPage(page));
 	await expect(page.getByTestId("setting-kit")).toContainText(
 		uiText("kit_checked_today"),

@@ -40,7 +40,7 @@ pub(crate) async fn set_invitation_vaults(
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_managed_invitation(&mut transaction, user_id, &input.invitation).await?;
-    query("DELETE FROM team_invitation_vault WHERE invitation_id = $1 AND vault_id IN (SELECT vault_id FROM vault_key WHERE user_id = $2 AND role IN ('owner', 'admin'))")
+    query("DELETE FROM team_invitation_vault WHERE invitation_id = $1 AND vault_id IN (SELECT vault_id FROM vault_key WHERE user_id = $2 AND role IN ('owner', 'admin') AND stays_with($2, vault_id))")
         .bind(&invitation.id)
         .bind(user_id)
         .execute(&mut *transaction)

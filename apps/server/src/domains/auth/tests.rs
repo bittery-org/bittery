@@ -4352,7 +4352,7 @@ async fn a_credential_change_ends_the_sessions_of_every_tab_also_while_they_rene
 }
 
 #[tokio::test]
-async fn travel_mode_stays_on_if_the_password_was_changed_after_the_proof() {
+async fn travel_mode_also_counts_for_a_new_device_and_ends_only_with_the_password() {
     with_api_test_app("travel_mode_overtaken_proof", |app| async move {
         let fixture = build_seeded_auth_account_fixture(&app.pool, "travel").await;
         let crypto = build_auth_crypto_fixture("travel", "old-pass");
@@ -4363,11 +4363,13 @@ async fn travel_mode_stays_on_if_the_password_was_changed_after_the_proof() {
             .api_json(
                 Method::POST,
                 "/api/v1/travel-mode/enable",
-                Some(json!({ "hiddenVaultIds": [fixture.vault_id] })),
+                Some(json!({ "stayingVaultIds": [] })),
                 headers.clone(),
             )
             .await;
         assert_eq!(enabled.status, StatusCode::OK, "{}", enabled.body);
+        let elsewhere = finish_login_ok(&app, &fixture.email, &crypto).await;
+        assert!(!elsewhere.to_string().contains(&fixture.vault_id));
         let disable = |attempt: String, mut proof: serde_json::Value| {
             proof["attemptId"] = json!(attempt);
             app.api_json(
@@ -4378,7 +4380,7 @@ async fn travel_mode_stays_on_if_the_password_was_changed_after_the_proof() {
             )
         };
         let is_enabled = || async {
-            query_scalar::<_, bool>("SELECT enabled FROM user_travel_mode")
+            query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM user_travel_mode)")
                 .fetch_one(&app.pool)
                 .await
                 .unwrap()

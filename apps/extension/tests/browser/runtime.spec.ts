@@ -15,6 +15,14 @@ import { openWebsite, type Website } from "./website";
 
 const SERVER_URL = "http://localhost:3020";
 const PASSWORD = "correct horse battery staple";
+const OTHER_ACCOUNT = {
+	serverUrl: SERVER_URL,
+	email: "karla@example.com",
+	name: "Karla Winter",
+	vaultName: "Private",
+	masterPassword: "another good password",
+	insecureTransportConfirmed: true,
+};
 
 let profile: string;
 let browser: BrowserContext;
@@ -172,39 +180,44 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 		visit: async (path = "") => {
 			await page.goto(`${website.url}${path}`);
 		},
-		click: async (name) => {
-			await expect
-				.poll(
-					() =>
-						helper.evaluate((name) => {
-							const [view] = chrome.extension.getViews({ type: "popup" });
-							const buttons = view?.document.querySelectorAll("button") ?? [];
-							const button = [...buttons].find(
-								(it) => (it.ariaLabel ?? it.textContent) === name,
-							);
-							if (!button?.checkVisibility() || button.disabled) return false;
-							button.click();
-							return true;
-						}, name),
-					{ message: `a button "${name}"` },
-				)
-				.toBe(true);
+		click: async (name, kind = "button") => {
+			const click = () =>
+				helper.evaluate(
+					([name = "", kind = ""]) => {
+						const [view] = chrome.extension.getViews({ type: "popup" });
+						const buttons = [
+							...(view?.document.querySelectorAll<HTMLElement>(kind) ?? []),
+						].filter((it) => it.checkVisibility() && !it.matches(":disabled"));
+						const nameOf = (it: HTMLElement) => it.ariaLabel ?? it.textContent;
+						// A row in a menu says more than the name.
+						const button = buttons.find((it) =>
+							kind === "button"
+								? nameOf(it) === name
+								: nameOf(it).includes(name),
+						);
+						button?.click();
+						// Without it the test says what is there instead.
+						return button ? "clicked" : buttons.map(nameOf);
+					},
+					[name, kind],
+				);
+			await expect.poll(click, { message: `click "${name}"` }).toBe("clicked");
 		},
-		type: (value) =>
-			helper.evaluate((value) => {
-				const [view] = chrome.extension.getViews({ type: "popup" });
-				const input = view?.document.querySelector<HTMLInputElement>(
-					"[autocomplete=current-password]",
-				);
-				if (!input) throw new Error("nothing to type into");
-				const { prototype } = (view as Window & typeof globalThis)
-					.HTMLInputElement;
-				Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
-					input,
-					value,
-				);
-				input.dispatchEvent(new Event("input", { bubbles: true }));
-			}, value),
+		type: (value, field = "[autocomplete=current-password]") =>
+			helper.evaluate(
+				([value = "", field = ""]) => {
+					const [view] = chrome.extension.getViews({ type: "popup" });
+					const input = view?.document.querySelector(field);
+					if (!input) throw new Error("nothing to type into");
+					// A shown password has several lines, and is another kind of field.
+					Object.getOwnPropertyDescriptor(
+						Object.getPrototypeOf(input),
+						"value",
+					)?.set?.call(input, value);
+					input.dispatchEvent(new Event("input", { bubbles: true }));
+				},
+				[value, field],
+			),
 		answer: async () => {
 			const output = page.locator("output");
 			await expect(output).not.toBeEmpty();
@@ -227,8 +240,8 @@ interface Look {
 	/** What the window shows, or nothing without one. */
 	text(): Promise<string>;
 	visit(path?: string): Promise<void>;
-	click(name: string): Promise<void>;
-	type(value: string): Promise<void>;
+	click(name: string, kind?: string): Promise<void>;
+	type(value: string, field?: string): Promise<void>;
 	/** What the website says in the end. */
 	answer(): Promise<unknown>;
 }
@@ -503,6 +516,22 @@ test("a copied password leaves the clipboard after the window has closed", async
 		await page.bringToFront();
 		await helper.evaluate(() => chrome.action.openPopup());
 		await click("Leine Bank");
+		const press = (shiftKey: boolean) =>
+			helper.evaluate((shiftKey) => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const keys = { code: "KeyC", metaKey: true, shiftKey, bubbles: true };
+				view?.document.body.dispatchEvent(new KeyboardEvent("keydown", keys));
+			}, shiftKey);
+		await expect
+			.poll(async () => {
+				await press(false);
+				return copied();
+			})
+			.toBe("4471 0082");
+		await press(true);
+		await expect.poll(copied).toBe("never-shown");
+		await click("Copy Username");
+		await expect.poll(copied).toBe("4471 0082");
 		await click("Copy Password");
 		await expect.poll(copied).toBe("never-shown");
 		await helper.evaluate(() =>
@@ -511,6 +540,151 @@ test("a copied password leaves the clipboard after the window has closed", async
 		await expect.poll(text).toBe("");
 		expect(await copied()).toBe("never-shown");
 		await expect.poll(copied, { timeout: 35_000 }).toBe("");
+	});
+});
+
+test("somebody creates a login for the page, changes it and throws it away", async () => {
+	await withWindow(async ({ page, helper, text, click, type }) => {
+		const { port } = new URL(website.url);
+		const open = async () => {
+			await page.goto(`http://workshop.localhost:${port}/login`);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
+		await open();
+		await click("Create login");
+		// The website stands there already, and has no name that anybody could guess.
+		await type("Workshop", "#title");
+		await type("mira", "#username");
+		await type("first-one", "#password");
+		await click("Save and fill in");
+		await expect.poll(typed).toEqual(["mira", "first-one"]);
+		await expect.poll(text).toBe("");
+
+		await open();
+		await expect.poll(text).toContain("Workshop");
+		await click("Edit");
+		await type("second-one", "#password");
+		await click("Save");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["mira", "second-one"]);
+		await expect.poll(text).toBe("");
+
+		await open();
+		await click("Edit");
+		await click("Delete");
+		await expect.poll(text).toContain("Nothing for this page");
+		await click("Undo");
+		await click("Fill in");
+		await expect.poll(text).toBe("");
+	});
+});
+
+test("somebody makes a password and copies it", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		const made = () =>
+			helper.evaluate(
+				() =>
+					chrome.extension
+						.getViews({ type: "popup" })[0]
+						?.document.querySelector("[data-testid=made-password]")
+						?.textContent ?? "",
+			);
+		await visit();
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Make a password");
+		await expect.poll(made).toHaveLength(16);
+		const first = await made();
+		await click("Make another one");
+		await expect.poll(made).not.toBe(first);
+		const second = await made();
+		await click("Copy");
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe(second);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
+	});
+});
+
+test("one browser holds two Accounts, and the settings belong to the open one", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		const open = async () => {
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const close = async () => {
+			await helper.evaluate(() =>
+				chrome.extension.getViews({ type: "popup" })[0]?.close(),
+			);
+			await expect.poll(text).toBe("");
+		};
+		const first = await accountId(helper);
+		await helper.evaluate(
+			async ({ account, accountId }) => {
+				const { client } = window;
+				const { team } = await client.readTeamPage({ accountId });
+				const invitation = await client.createTeamInvitation({
+					accountId,
+					teamId: team?.id ?? "",
+					email: account.email,
+					role: "member",
+					vaults: [],
+				});
+				if (invitation.type !== "teamInvitationCreated")
+					throw new Error("Nobody was invited.");
+				await client.prepareSignup();
+				const invitationToken = invitation.token;
+				await client.completeSignup({ ...account, invitationToken });
+			},
+			{ account: OTHER_ACCOUNT, accountId: first },
+		);
+		await visit("login");
+
+		await open();
+		await click("Karla Winter, account and settings");
+		// The menu names whoever is not here, with the way to them.
+		await click("Mira Sommer", "[role=menuitem]");
+		await expect.poll(text).toContain("Leine Bank");
+		await click("Mira Sommer, account and settings");
+		await click("Settings", "[role=menuitem]");
+		await click("never", "[role=radio]");
+		await expect.poll(text).toContain("Your browser can still lock Bittery");
+		expect(
+			await helper.evaluate((id) => window.client.inactivityTimeout(id), first),
+		).toBe(-1);
+		await click("Back");
+
+		// One button locks both.
+		await click("Lock");
+		await expect
+			.poll(() =>
+				helper.evaluate(() =>
+					window.client
+						.session()
+						.getSnapshot()
+						.accounts.map(({ access }) => access),
+				),
+			)
+			.toEqual(["locked", "locked"]);
+		await click("Mira Sommer, account and settings");
+		await click("Karla Winter", "[role=menuitem]");
+		await expect.poll(text).toContain("Hello, Karla");
+		await close();
+		await helper.evaluate((id) => {
+			window.client.selectAccount(id);
+			return window.client.setInactivityTimeout(id, 600_000);
+		}, first);
+		await unlock(helper);
 	});
 });
 

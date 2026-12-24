@@ -2,35 +2,54 @@ import {
 	type Item,
 	ItemSearch,
 	kindName,
+	labelOf,
 	latestFirst,
 	readShortForm,
+	useCopyKeys,
 	useItems,
+	usePlatform,
 	VaultSign,
 } from "@bittery/app/for-extension";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import { errorText } from "@bittery/client-runtime/presentation";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import {
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import {
 	Avatar,
 	Button,
 	FoundText,
 	fits,
 	IconButton,
+	MenuItem,
 	SearchField,
 	Spinner,
 	toast,
 } from "@bittery/ui";
 import {
+	IconArrowUpRight,
 	IconChevronDown,
 	IconChevronLeft,
 	IconChevronRight,
 	IconLock,
+	IconPlus,
+	IconRefresh,
+	IconSettings,
 } from "@bittery/ui/icons";
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { AccountMenu } from "./account-menu";
+import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
-import { fillIn, hostOf, type PageBelow, usePageBelow } from "./page";
+import { fillIn, hostOf, openWebsite, type PageBelow } from "./page";
 import { SimilarPage } from "./warnings";
 
 const MOST_RECENT = 6;
@@ -47,11 +66,28 @@ type Part =
 	| { kind: "items"; key: string; items: Item[]; isHere?: boolean }
 	| { kind: "vaults"; key: string; vaults: RuntimeVaultOption[] };
 
-export function Home({ name }: { name: string }) {
+export function Home({
+	name,
+	page,
+	onNew,
+	onEdit,
+	onMakePassword,
+	onSettings,
+	onAddAccount,
+}: {
+	name: string;
+	page: PageBelow | null;
+	/** Into the Vault that somebody is looking at, if there is one. */
+	onNew: (vaultId?: string) => void;
+	onEdit: (item: Item) => void;
+	onMakePassword: () => void;
+	onSettings: () => void;
+	onAddAccount: () => void;
+}) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
-	const { listedItems, state, accountId, vaultById } = useItems();
-	const page = usePageBelow(listedItems);
+	const { listedItems, state, vaultById } = useItems();
+	const { serverUrl } = usePlatform();
 	const [query, setQuery] = useState("");
 	const [vaultId, setVaultId] = useState<string>();
 	const [openId, setOpenId] = useState<string | null>();
@@ -59,7 +95,14 @@ export function Home({ name }: { name: string }) {
 	const [showsAll, setShowsAll] = useState(false);
 	const isSearching = query.trim() !== "" || vaultId !== undefined;
 	const found = useFound(query, vaultId);
-	const start = useStart(page, showsAll, () => setShowsAll(true));
+	const start = useStart(
+		page,
+		showsAll,
+		() => setShowsAll(true),
+		() => onNew(),
+	);
+	const input = useRef<HTMLInputElement>(null);
+	useEffect(() => input.current?.focus(), []);
 	const parts = isSearching ? found : start.parts;
 	const rows = parts.flatMap((part) =>
 		part.kind === "items"
@@ -70,6 +113,7 @@ export function Home({ name }: { name: string }) {
 	);
 	// A single Login for this page is the answer, so it lies open until somebody closes it.
 	const shownId = openId === undefined && !isSearching ? start.onlyId : openId;
+	useCopyKeys(shownId ?? rows[chosen] ?? null);
 
 	const search = (next: string) => {
 		setQuery(next);
@@ -120,13 +164,11 @@ export function Home({ name }: { name: string }) {
 			enter(query === "" ? undefined : vaultId);
 		}
 	};
-	const lock = async () => {
-		if (accountId === null) return;
-		try {
-			await runtime.lock(accountId);
-		} catch (error) {
-			toast.error(errorText(error));
-		}
+	/** Every open Account of this browser, as in the other apps. */
+	const lock = () => {
+		for (const { accountId, access } of runtime.session().getSnapshot()
+			.accounts)
+			if (access === "unlocked") void attempt(() => runtime.lock(accountId));
 	};
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
 
@@ -134,7 +176,7 @@ export function Home({ name }: { name: string }) {
 		<main className="flex min-h-145 flex-col">
 			<header className="sticky top-0 z-1 flex items-center gap-2.5 bg-page px-4 pt-3 pb-2.5">
 				<SearchField
-					autoFocus
+					ref={input}
 					value={query}
 					onChange={search}
 					onClear={query ? () => search("") : undefined}
@@ -143,7 +185,19 @@ export function Home({ name }: { name: string }) {
 					aria-label={m.search_ask()}
 					className="h-10"
 				/>
-				<Avatar name={name} className="size-9" />
+				<AccountMenu
+					trigger={<Avatar name={name} className="size-9" />}
+					onAdd={onAddAccount}
+				>
+					<MenuItem onClick={onSettings}>
+						<IconSettings />
+						{m.settings()}
+					</MenuItem>
+					<MenuItem onClick={() => openWebsite(serverUrl)}>
+						<IconArrowUpRight />
+						{m.window_open_in_bittery()}
+					</MenuItem>
+				</AccountMenu>
 			</header>
 			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
 				{vault && (
@@ -172,6 +226,7 @@ export function Home({ name }: { name: string }) {
 											login={start.loginOf(item)}
 											page={page}
 											onFill={fill}
+											onEdit={onEdit}
 											detail={part.isHere ? start.addressOf(item) : undefined}
 											isOpen={item.id === shownId}
 											isChosen={rows[chosen] === item.id}
@@ -197,8 +252,16 @@ export function Home({ name }: { name: string }) {
 					))
 				)}
 			</div>
-			<footer className="sticky bottom-0 z-1 flex justify-end border-t bg-page px-3 py-1.5">
-				<IconButton label={m.window_lock()} onClick={() => void lock()}>
+			<footer className="sticky bottom-0 z-1 flex items-center border-t bg-page px-3 py-1.5">
+				<Button variant="quiet" onClick={() => onNew(vaultId)}>
+					<IconPlus />
+					{m.window_new()}
+				</Button>
+				<Button variant="quiet" onClick={onMakePassword} className="mr-auto">
+					<IconRefresh />
+					{m.window_generator()}
+				</Button>
+				<IconButton label={m.window_lock()} onClick={lock}>
 					<IconLock />
 				</IconButton>
 			</footer>
@@ -255,8 +318,11 @@ function useStart(
 	page: PageBelow | null,
 	showsAll: boolean,
 	showAll: () => void,
+	createLogin: () => void,
 ) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const { accounts, accountId } = useRuntimeSession();
 	const { listedItems, items } = useItems();
 	const byId = new Map(listedItems.map((item) => [item.id, item]));
 	const logins = page?.found.logins ?? [];
@@ -268,6 +334,12 @@ function useStart(
 		.sort((a, b) => latestFirst(a.lastUsedAt, b.lastUsedAt))
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
+	/** Core looks into every open Account, and the window shows one. */
+	const elsewhere = accounts.filter(
+		(it) =>
+			it.accountId !== accountId &&
+			logins.some((login) => login.accountId === it.accountId),
+	);
 	const place = (key: string, children: ReactNode): Part => ({
 		kind: "place",
 		key,
@@ -280,6 +352,15 @@ function useStart(
 				"empty",
 				<Nothing title={m.window_empty_title()}>
 					{m.window_empty_text()}
+					<Button
+						variant="main"
+						size="big"
+						onClick={createLogin}
+						className="mt-4 w-full"
+					>
+						<IconPlus />
+						{m.window_new_login()}
+					</Button>
 				</Nothing>,
 			),
 		);
@@ -317,7 +398,28 @@ function useStart(
 				"nothing",
 				<Nothing title={m.window_nothing_title()}>
 					{m.window_nothing_text({ host: page.host })}
+					<Button onClick={createLogin} className="mx-auto mt-3 flex">
+						<IconPlus />
+						{m.window_new_login()}
+					</Button>
 				</Nothing>,
+			),
+		);
+	if (elsewhere.length > 0)
+		parts.push(
+			place(
+				"elsewhere",
+				<div className="mt-1 flex flex-wrap justify-center">
+					{elsewhere.map((account) => (
+						<Button
+							key={account.accountId}
+							variant="quiet"
+							onClick={() => runtime.selectAccount(account.accountId)}
+						>
+							{m.window_elsewhere({ account: labelOf(account, accounts) })}
+						</Button>
+					))}
+				</div>,
 			),
 		);
 	if (recent.length > 0)
@@ -393,8 +495,8 @@ const Nothing = ({
 }) => (
 	<section className="px-6 pt-10 pb-8 text-center">
 		<h2 className="text-balance font-semibold text-lead">{title}</h2>
-		<p className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
+		<div className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
 			{children}
-		</p>
+		</div>
 	</section>
 );

@@ -134,7 +134,7 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
 }
 
 #[tokio::test]
-async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_and_sign_out() {
+async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_a_lock() {
     let executor = super::create_tests::create_vault_restart_executor();
     let account_id = AccountId::from("account-1");
     let first = Runtime::with_serialized_executors(
@@ -168,15 +168,6 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
     first
         .request(
             RuntimeRequest::Lock {
-                account_id: account_id.clone(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    first
-        .request(
-            RuntimeRequest::SignOut {
                 account_id: account_id.clone(),
             },
             RequestCancellation::new(),
@@ -388,6 +379,9 @@ impl SerializedHttpExecutor for VaultServer {
                 200,
                 json!({"token": "session-token-2", "sessionId": "session-1", "expiresAt": "2099-01-01T00:00:00Z"}),
             );
+        }
+        if path.path().ends_with("/travel-mode") {
+            return answer(503, json!({}));
         }
         if self.unauthorized {
             return answer(401, json!({}));

@@ -35,6 +35,7 @@ import {
 	IconExternalLink,
 	IconEye,
 	IconEyeOff,
+	IconPencil,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -53,6 +54,7 @@ export function Entry({
 	login,
 	page,
 	onFill,
+	onEdit,
 	isOpen,
 	isChosen,
 	onToggle,
@@ -64,6 +66,7 @@ export function Entry({
 	login?: LoginForPage;
 	page: PageBelow | null;
 	onFill: Fill;
+	onEdit: (item: Item) => void;
 	isOpen: boolean;
 	isChosen: boolean;
 	onToggle: () => void;
@@ -139,7 +142,15 @@ export function Entry({
 					</span>
 				)}
 			</div>
-			{isOpen && <Open item={item} login={login} page={page} onFill={onFill} />}
+			{isOpen && (
+				<Open
+					item={item}
+					login={login}
+					page={page}
+					onFill={onFill}
+					onEdit={onEdit}
+				/>
+			)}
 		</li>
 	);
 }
@@ -149,11 +160,13 @@ function Open({
 	login,
 	page,
 	onFill,
+	onEdit,
 }: {
 	item: Item;
 	login: LoginForPage | undefined;
 	page: PageBelow | null;
 	onFill: Fill;
+	onEdit: (item: Item) => void;
 }) {
 	const { m } = useI18n();
 	const [isShown, setIsShown] = useState(false);
@@ -161,6 +174,7 @@ function Open({
 	/** The page that this Login was filled into, although it is not its own. */
 	const [filled, setFilled] = useState<PageBelow | null>(null);
 	const attempt = useAttempt();
+	const { serverUrl } = usePlatform();
 	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
 	const website = login ? null : websiteOf(item);
@@ -242,7 +256,23 @@ function Open({
 				onToggleShown={toggle}
 				canWrite={false}
 			/>
-			<OpenInBittery />
+			<div className="mt-1 flex justify-end">
+				{/* Everything else has its form in Bittery itself. */}
+				{item.category === "login" && vault?.writable && !item.unsaved && (
+					<Button
+						variant="quiet"
+						onClick={() => onEdit(item)}
+						className="mr-auto"
+					>
+						<IconPencil />
+						{m.item_edit()}
+					</Button>
+				)}
+				<Button variant="quiet" onClick={() => openWebsite(serverUrl)}>
+					<IconArrowUpRight />
+					{m.window_open_in_bittery()}
+				</Button>
+			</div>
 		</div>
 	);
 }
@@ -313,18 +343,5 @@ function Code({ item }: { item: Item }) {
 			{code.join(" ")}
 			<CodeRing period={item.totpPeriod} />
 		</span>
-	);
-}
-
-function OpenInBittery() {
-	const { m } = useI18n();
-	const { serverUrl } = usePlatform();
-	return (
-		<div className="mt-1 flex justify-end">
-			<Button variant="quiet" onClick={() => openWebsite(serverUrl)}>
-				<IconArrowUpRight />
-				{m.window_open_in_bittery()}
-			</Button>
-		</div>
 	);
 }

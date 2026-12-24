@@ -14,9 +14,8 @@ use super::vault_key::{
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
 use crate::authentication_installation::KeysOnServer;
-use crate::platform_storage::VerifiedTravelModePolicy;
 use crate::replica::{
-    AuthorityVaultRecord, ItemOverlay, OperationKind, RejectionCode, SealedUnder,
+    AuthorityVaultRecord, ItemOverlay, OperationKind, RejectionCode, SealedUnder, TravelPolicy,
 };
 use crate::server_contract::MoveItemBody;
 use bittery_crypto_core::{
@@ -190,7 +189,7 @@ impl Runtime {
         scope: &AccountScope,
         keys: &VaultKeyMaterial,
         keys_on_server: &KeysOnServer,
-        travel_policy: &VerifiedTravelModePolicy,
+        travel_policy: &TravelPolicy,
     ) -> Result<(), RuntimeError> {
         let opened_with = hex::encode(Sha256::digest(&keys.encrypted_private_key));
         let adopted = self.replica.update(&scope.account_id, |state| {

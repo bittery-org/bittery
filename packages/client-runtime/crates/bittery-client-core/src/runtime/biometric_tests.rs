@@ -410,4 +410,13 @@ async fn the_system_keeps_no_key_of_an_account_that_left() {
         device.request(leaving).await.unwrap();
         assert!(enclave.keys.lock().unwrap().is_empty());
     }
+
+    // Somebody signed this Device out on another one.
+    let (device, enclave) = device_with_enclave().await;
+    device.unlock().await;
+    device.server.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    device.server.hint();
+    device.settle().await;
+    assert_eq!(access(&device), AccountAccessState::SignedOut);
+    assert!(enclave.keys.lock().unwrap().is_empty());
 }

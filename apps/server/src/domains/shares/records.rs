@@ -26,7 +26,7 @@ pub async fn load_share_links_for_item(
 	.map_err(|error| database_error(error, "Failed to load share links"))
 }
 
-/// The open links that this User made, newest first. A Vault that Travel mode hides stays hidden here.
+/// The open links that this User made, newest first.
 pub async fn load_own_open_share_links(
     pool: &PgPool,
     user_id: &str,
@@ -35,7 +35,7 @@ pub async fn load_own_open_share_links(
 ) -> Result<Vec<DbShareLinkRow>, AppError> {
     let (cursor_timestamp, cursor_id) = cursor.unzip();
     query_as::<_, DbShareLinkRow>(
-        "SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = sl.created_by_id WHERE sl.created_by_id = $1 AND sl.status = 'active' AND sl.expires_at > now() AND NOT EXISTS (SELECT 1 FROM user_travel_mode travel WHERE travel.user_id = $1 AND travel.enabled AND i.vault_id = ANY(travel.hidden_vault_ids)) AND ($2::timestamptz IS NULL OR (sl.created_at, sl.id) < ($2, $3)) ORDER BY sl.created_at DESC, sl.id DESC LIMIT $4",
+        "SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = sl.created_by_id WHERE sl.created_by_id = $1 AND sl.status = 'active' AND sl.expires_at > now() AND stays_with($1, i.vault_id) AND ($2::timestamptz IS NULL OR (sl.created_at, sl.id) < ($2, $3)) ORDER BY sl.created_at DESC, sl.id DESC LIMIT $4",
     )
     .bind(user_id)
     .bind(cursor_timestamp)

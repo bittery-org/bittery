@@ -2,12 +2,9 @@
 //!
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
-use super::account::{invariant, AccountState, KnownKey, SyncCursor};
+use super::account::{invariant, AccountState, KnownKey, SyncCursor, TravelPolicy};
 use super::work::AppliedOperation;
-use crate::{
-    platform_storage::VerifiedTravelModePolicy, protocol::Incarnation, wire::decimal_u64,
-    AccountId, RuntimeError,
-};
+use crate::{protocol::Incarnation, wire::decimal_u64, AccountId, RuntimeError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -143,7 +140,7 @@ struct Head {
     opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
-    travel_policy: Option<VerifiedTravelModePolicy>,
+    travel_policy: Option<TravelPolicy>,
     lost_changes: u32,
     applied: Vec<AppliedOperation>,
     known_keys: BTreeMap<String, KnownKey>,

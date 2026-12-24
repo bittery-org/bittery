@@ -3,10 +3,7 @@ use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Trans
 use time::OffsetDateTime;
 
 use super::{
-    access::{
-        assert_item_read_access, find_item_row, find_vault_access, insert_item_sync_event,
-        load_vault_access,
-    },
+    access::{assert_read_access, find_item_row, find_vault_access, insert_item_sync_event},
     attachments::load_item_attachments,
     key::{is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
@@ -39,7 +36,7 @@ pub(crate) async fn list_vault_items_page(
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<ByteBoundedPage<VaultItemDetailsResponse>, AppError> {
-    let _access = load_vault_access(pool, &input.vault_id, user_id).await?;
+    assert_read_access(pool, &input.vault_id, user_id).await?;
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
     let weights = query_as::<_, ItemPageWeight>(
@@ -127,7 +124,7 @@ pub(crate) async fn get_vault_item(
     .await
     .map_err(|error| database_error(error, "Failed to load item"))?
     .ok_or_else(|| AppError::not_found("Item not found"))?;
-    assert_item_read_access(pool, &item_row.vault_id, user_id).await?;
+    assert_read_access(pool, &item_row.vault_id, user_id).await?;
     let attachments_by_item = load_item_attachments(pool, std::slice::from_ref(&item_row)).await?;
 
     Ok(VaultItemDetailsResponse {

@@ -38,6 +38,8 @@ export interface RuntimeSessionSnapshot {
 	/** Every Account this Device holds, so a host can offer a switch. */
 	readonly accounts: readonly AccountStatus[];
 	readonly waitingReason: AccountWaitingReason | null;
+	/** Changes that the Server does not have yet. A sign-out here or elsewhere loses them. */
+	readonly unsentChanges: number;
 	/**
 	 * The semantic code the UI branches on when the observation failed.
 	 * The Rust `message` never travels with it; it is diagnostic text and is not localized.
@@ -95,6 +97,7 @@ export const LOADING_SESSION: RuntimeSessionSnapshot = Object.freeze({
 	accountId: null,
 	accounts: Object.freeze([]) as readonly AccountStatus[],
 	waitingReason: null,
+	unsentChanges: 0,
 	code: null,
 });
 
@@ -148,6 +151,7 @@ export function deriveSession(
 		accountId,
 		accounts,
 		waitingReason: account?.waitingReason ?? null,
+		unsentChanges: account?.unsentChanges ?? 0,
 	});
 }
 

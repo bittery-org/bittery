@@ -15,7 +15,10 @@ use crate::{
             insert_sync_event,
         },
     },
-    domains::vaults::departure::end_vault_access,
+    domains::{
+        sessions::control::{self, sign_out_devices, SignedOutBecause},
+        vaults::departure::end_vault_access,
+    },
     error::AppError,
     shared::transaction::database_error,
 };
@@ -91,16 +94,7 @@ pub(crate) async fn remove_team_member(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to settle waiting Vaults"))?;
-    end_sessions(
-        &mut transaction,
-        &user_id,
-        if leaving {
-            "team_left"
-        } else {
-            "team_member_removed"
-        },
-    )
-    .await?;
+    end_sessions(&mut transaction, &user_id, leaving).await?;
     create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
     insert_audit_event(
         &mut *transaction,
@@ -176,17 +170,20 @@ async fn take_own_vaults_along(
     Ok(())
 }
 
+/// Whoever leaves keeps what their devices have until they sign in again. Whoever is removed does not.
 async fn end_sessions(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    reason: &str,
+    leaving: bool,
 ) -> Result<(), AppError> {
-    let session_ids: Vec<String> =
-        query_scalar("DELETE FROM session WHERE user_id = $1 RETURNING id")
-            .bind(user_id)
-            .fetch_all(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to end Sessions"))?;
+    let (session_ids, reason) = if leaving {
+        let ended = control::end_sessions(transaction, user_id, None).await?;
+        (ended, "team_left")
+    } else {
+        let reason = SignedOutBecause::RemovedFromTeam;
+        let ended = sign_out_devices(&mut **transaction, user_id, None, reason).await?;
+        (ended, "team_member_removed")
+    };
     for session_id in session_ids {
         insert_audit_event(
             &mut **transaction,

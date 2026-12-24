@@ -511,8 +511,7 @@ describe("Bittery API facade", () => {
 					return new Response(
 						JSON.stringify({
 							enabled: false,
-							hiddenVaultIds: [],
-							updatedAt: "2026-01-01T00:00:00Z",
+							stayingVaultIds: [],
 						}),
 						{ headers: { "Content-Type": "application/json" } },
 					);
