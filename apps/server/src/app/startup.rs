@@ -61,7 +61,7 @@ impl ServerRuntime {
             .with_rate_limiter(rate_limiter);
         let mut redis_sync_pubsub = None;
         if let Some(redis) = redis {
-            let sync_pubsub = Arc::new(SyncPubSub::with_redis(redis).await);
+            let sync_pubsub = Arc::new(SyncPubSub::with_redis(redis));
             state = state.with_sync_pubsub((*sync_pubsub).clone());
             redis_sync_pubsub = Some(sync_pubsub);
         }

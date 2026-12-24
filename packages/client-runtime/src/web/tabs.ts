@@ -10,6 +10,9 @@ import type { ReplicaExecutor } from "../worker-runtime";
 /** The Worker asks the page, because only the page can read what belongs to one tab. */
 export const CLAIM_TAB = { type: "claimTab" } as const;
 
+/** The page sends what has to arrive after it is gone. */
+export const SEND_FROM_PAGE = "sendFromPage";
+
 const TAB_KEY = "bittery_tab";
 const CHANNEL = "bittery:local-data";
 const RUNTIME_STORAGE = "bittery:runtime:";

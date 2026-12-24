@@ -38,6 +38,8 @@ interface Entry<T> {
 	readonly store: RuntimeStore<T>;
 	readonly subscribers: Set<Subscriber>;
 	snapshot: RuntimeSnapshot<T>;
+	/** The newest value of the open observation, also while nobody looks. An update builds on it. */
+	latest: T | undefined;
 	refCount: number;
 	/** The id of the open transport observation, or none while it is closed. */
 	observationId: string | undefined;
@@ -97,6 +99,7 @@ export class ObservationRegistry {
 			},
 			subscribers: new Set(),
 			snapshot: IDLE_SNAPSHOT as RuntimeSnapshot<T>,
+			latest: undefined,
 			refCount: 0,
 			observationId: undefined,
 			queue: Promise.resolve(),
@@ -123,7 +126,12 @@ export class ObservationRegistry {
 		entry.refCount += 1;
 		if (entry.refCount > 1) return;
 		if (entry.snapshot.state === "idle") {
-			this.#publish(entry, LOADING_SNAPSHOT as RuntimeSnapshot<T>);
+			// An observation that was not closed yet goes on, and sends only what changes.
+			const snapshot =
+				entry.latest === undefined
+					? (LOADING_SNAPSHOT as RuntimeSnapshot<T>)
+					: readySnapshot(entry.latest);
+			this.#publish(entry, snapshot);
 		}
 		this.#reconcile(entry);
 	}
@@ -154,6 +162,7 @@ export class ObservationRegistry {
 			}
 			const observationId = entry.observationId;
 			entry.observationId = undefined;
+			entry.latest = undefined;
 			if (observationId === undefined) return;
 			await this.#transport.unobserve(observationId).catch(() => undefined);
 		});
@@ -162,6 +171,7 @@ export class ObservationRegistry {
 	async #open<T>(entry: Entry<T>): Promise<void> {
 		this.#minted += 1;
 		const observationId = `observation-${this.#minted}`;
+		entry.latest = undefined;
 		entry.observationId = observationId;
 		try {
 			await this.#transport.observe(
@@ -178,6 +188,7 @@ export class ObservationRegistry {
 						// cannot replace a successor's snapshot or reopen released work.
 						if (entry.observationId !== observationId) return;
 						entry.observationId = undefined;
+						entry.latest = undefined;
 						// Release grace can finish while the installation ACK still holds the queue.
 						// Its Idle snapshot already retired this answer; terminal loss only drops routing.
 						if (entry.refCount === 0 && entry.cancelTeardown === undefined)
@@ -202,8 +213,14 @@ export class ObservationRegistry {
 		} catch {
 			return;
 		}
-		if (projection.type !== entry.projectionType) return;
-		this.#publish(entry, readySnapshot(projection.value as T));
+		if (projection.type === "itemsUpdate") {
+			if (entry.latest === undefined) return;
+			entry.latest = { ...entry.latest, ...projection.value };
+		} else {
+			if (projection.type !== entry.projectionType) return;
+			entry.latest = projection.value as T;
+		}
+		this.#publish(entry, readySnapshot(entry.latest));
 	}
 
 	#publish<T>(entry: Entry<T>, snapshot: RuntimeSnapshot<T>): void {

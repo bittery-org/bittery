@@ -4,6 +4,7 @@
 //! stop at any write and a clock that only moves when a test moves it. Tests ask through `request`
 //! and look at what `observe` delivered.
 use super::operation_fixtures::{auth_config, MemoryPlatform, PlainReplica};
+use super::projections::SeenVaults;
 use super::test_files::chosen;
 use super::test_server::{Credentials, Step, Steps, TestServer, NEIGHBOUR, SECRET_KEY, USER};
 use super::*;
@@ -111,9 +112,8 @@ pub(super) struct TestDisk {
     calls: AtomicU64,
     /// How often somebody read all rows of the Account.
     full_reads: AtomicU64,
-    /// Whoever holds it is the one tab that may talk to the Server.
-    pub(super) turn: Arc<tokio::sync::Mutex<()>>,
-    other_turn: Arc<tokio::sync::Mutex<()>>,
+    /// What only one tab at a time does.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Every write fails.
     pub(super) is_full: std::sync::atomic::AtomicBool,
     /// Like a browser without Web Locks, or a tab that waited too long.
@@ -131,16 +131,11 @@ impl LocalDatabases for TestDisk {
     async fn recreate(&self) -> Result<(), RuntimeError> {
         Ok(())
     }
-    async fn turn(&self, account_id: &AccountId) -> Option<Turn> {
+    async fn turn(&self, at: &str) -> Option<Turn> {
         if self.has_no_turns.load(Ordering::SeqCst) {
             return None;
         }
-        let turn = if *account_id == account() {
-            &self.turn
-        } else {
-            &self.other_turn
-        };
-        Some(Box::new(Arc::clone(turn).lock_owned().await))
+        Some(Box::new(self.take_turn(at).await))
     }
 }
 
@@ -168,6 +163,21 @@ impl SerializedPlatformStorageExecutor for TabStorage {
 }
 
 impl TestDisk {
+    /// Whoever holds it is the only tab that does this.
+    async fn take_turn(&self, at: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let turn = {
+            let mut turns = self.turns.lock().unwrap();
+            Arc::clone(turns.entry(at.to_owned()).or_default())
+        };
+        turn.lock_owned().await
+    }
+
+    /// Whoever holds it is the one tab that may talk to the Server.
+    pub(super) async fn turn_at_the_server(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.take_turn(&format!("server:{}", account().as_str()))
+            .await
+    }
+
     /// A write after the power went out never answers, because nobody is there to hear it.
     async fn write(&self) -> Result<(), RuntimeError> {
         let is_full = match &mut *self.room.lock().unwrap() {
@@ -270,6 +280,8 @@ struct Seen {
     unreadable: Mutex<Vec<crate::UnreadableItem>>,
     unsaved: Mutex<Vec<crate::UnsavedChange>>,
     vaults: Mutex<Vec<VaultProjection>>,
+    /// How often the Vaults were sent.
+    vault_frames: AtomicU64,
     operations: Mutex<Vec<OperationProjection>>,
     status: Mutex<Option<AccountStatus>>,
 }
@@ -282,6 +294,12 @@ impl ObservationSink for Seen {
                 *self.unreadable.lock().unwrap() = items.unreadable;
                 *self.unsaved.lock().unwrap() = items.unsaved;
                 *self.vaults.lock().unwrap() = items.vaults;
+                self.vault_frames.fetch_add(1, Ordering::SeqCst);
+            }
+            RuntimeProjection::ItemsUpdate(items) => {
+                *self.items.lock().unwrap() = items.items;
+                *self.unreadable.lock().unwrap() = items.unreadable;
+                *self.unsaved.lock().unwrap() = items.unsaved;
             }
             RuntimeProjection::Operations(operations) => {
                 *self.operations.lock().unwrap() = operations.operations;
@@ -420,7 +438,7 @@ impl Runtime {
         &self,
         request: &ObservationRequest,
     ) -> Result<RuntimeProjection, RuntimeError> {
-        self.projection(&self.access(), request)
+        self.projection(&self.access(), request, &mut SeenVaults::default())
     }
 
     pub(crate) fn lock_epoch(&self, account_id: &AccountId) -> Option<u64> {
@@ -485,8 +503,7 @@ async fn installed_disk(
         room: Mutex::new(None),
         calls: AtomicU64::new(0),
         full_reads: AtomicU64::new(0),
-        turn: Arc::default(),
-        other_turn: Arc::default(),
+        turns: Mutex::default(),
         is_full: Default::default(),
         has_no_turns: Default::default(),
     });
@@ -696,6 +713,15 @@ impl TestRuntime {
         );
         let opened = device.runtime.open().await;
         (device, opened)
+    }
+
+    /// Somebody opens another tab of the same browser.
+    pub(super) async fn start_another_tab(&self) -> (Self, Result<(), RuntimeError>) {
+        let clock = self.clock.clone();
+        let (server, disk) = (self.server.clone(), self.disk.clone());
+        let tab = Self::start_up(server, disk, MemoryPlatform::new(), clock);
+        let opened = tab.runtime.open().await;
+        (tab, opened)
     }
 
     /// The same Account in another tab of the same browser.
@@ -949,9 +975,25 @@ impl TestRuntime {
         unreadable.iter().map(|item| item.item_id.clone()).collect()
     }
 
+    pub(super) fn vaults(&self) -> Vec<VaultProjection> {
+        self.seen.vaults.lock().unwrap().clone()
+    }
+
     pub(super) fn vault_ids(&self) -> Vec<String> {
-        let vaults = self.seen.vaults.lock().unwrap();
-        vaults.iter().map(|vault| vault.vault_id.clone()).collect()
+        let vaults = self.vaults().into_iter();
+        vaults.map(|vault| vault.vault_id).collect()
+    }
+
+    /// Who can open a Vault, by name.
+    pub(super) fn members(&self, vault_id: &str) -> Vec<String> {
+        let mut vaults = self.vaults().into_iter();
+        let vault = vaults.find(|vault| vault.vault_id == vault_id);
+        let members = vault.map_or(Vec::new(), |vault| vault.members);
+        members.into_iter().map(|member| member.name).collect()
+    }
+
+    pub(super) fn vault_frames(&self) -> u64 {
+        self.seen.vault_frames.load(Ordering::SeqCst)
     }
 
     /// The new key of a Vault that this person is asked to confirm.

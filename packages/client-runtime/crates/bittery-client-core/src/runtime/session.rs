@@ -9,16 +9,19 @@
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
 use super::invitations::InvitationContinuation;
+use super::projections::SeenVaults;
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
-use std::{collections::BTreeMap, convert::Infallible, future::Future, sync::MutexGuard};
-use tokio::sync::oneshot;
+use std::{collections::BTreeMap, future::Future, sync::MutexGuard};
+use tokio::sync::watch;
 
 /// Work that ends together.
 pub(super) struct Lifetime {
     alive: Alive,
-    gone: oneshot::Receiver<Infallible>,
+    gone: watch::Receiver<()>,
+    /// The ones before this. Whoever ends this one waits for them too.
+    before: Ended,
 }
 
 /// Part of a lifetime. Its end is complete when the last of these is dropped.
@@ -27,23 +30,28 @@ pub(super) struct Alive(Arc<Shared>);
 
 struct Shared {
     over: RequestCancellation,
-    _gone: oneshot::Sender<Infallible>,
+    /// Nothing is ever sent. The receivers see when it is dropped.
+    _gone: watch::Sender<()>,
 }
 
 /// Lifetimes that are over. Some of the work may still have to notice.
 #[must_use = "whoever ends something decides whether to wait for it"]
-#[derive(Default)]
-pub(super) struct Ended(Vec<oneshot::Receiver<Infallible>>);
+#[derive(Clone, Default)]
+pub(super) struct Ended(Vec<watch::Receiver<()>>);
 
 impl Default for Lifetime {
     fn default() -> Self {
-        let (sender, gone) = oneshot::channel();
+        let (sender, gone) = watch::channel(());
         let over = RequestCancellation::new();
         let alive = Alive(Arc::new(Shared {
             over,
             _gone: sender,
         }));
-        Self { alive, gone }
+        Self {
+            alive,
+            gone,
+            before: Ended::default(),
+        }
     }
 }
 
@@ -52,9 +60,15 @@ impl Lifetime {
         self.alive.clone()
     }
 
-    pub(super) fn end(self) -> Ended {
-        self.alive.0.over.cancel();
-        Ended(vec![self.gone])
+    /// Ends this one. The next begins at once.
+    fn end(&mut self) -> Ended {
+        let over = std::mem::take(self);
+        over.alive.0.over.cancel();
+        let mut ended = over.before;
+        ended.0.retain(|gone| gone.has_changed().is_ok());
+        ended.0.push(over.gone);
+        self.before = ended.clone();
+        ended
     }
 }
 
@@ -70,8 +84,8 @@ impl Ended {
 
     /// Waits for the work itself and never for the network. The caller holds none of it.
     pub(super) async fn gone(self) {
-        for gone in self.0 {
-            let _ = gone.await;
+        for mut gone in self.0 {
+            while gone.changed().await.is_ok() {}
         }
     }
 }
@@ -147,7 +161,7 @@ impl Session {
 
     fn end_transfers(&self) -> Ended {
         let mut transfers = self.transfers.lock().expect("transfer lock poisoned");
-        std::mem::take(&mut *transfers).end()
+        transfers.end()
     }
 
     /// Decrypts what changed since the last time. What belongs to a Vault that is gone leaves in the
@@ -210,6 +224,7 @@ struct Observer {
     sink: Arc<dyn ObservationSink>,
     /// The revision it saw last.
     seen: Option<u64>,
+    vaults: SeenVaults,
 }
 
 #[derive(Default)]
@@ -251,7 +266,7 @@ impl Access {
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
         self.setup = None;
-        std::mem::take(&mut self.sign_in).end()
+        self.sign_in.end()
     }
 
     /// Takes the Session away, together with everything that is about to make one. From here on no
@@ -264,7 +279,7 @@ impl Access {
         let account = self.account(account_id);
         account.session = None;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
-        let ended = std::mem::take(&mut account.until_lock).end();
+        let ended = account.until_lock.end();
         self.show_items_again(account_id);
         self.touch();
         ended
@@ -277,6 +292,7 @@ impl Access {
             if of_the_account(&observer.request) {
                 observer.sink.retract();
                 observer.seen = None;
+                observer.vaults = SeenVaults::default();
             }
         }
     }
@@ -321,7 +337,7 @@ impl Access {
     fn end_everything(&mut self) -> Ended {
         self.observers.clear();
         let mut ended = self.end_sign_ins();
-        for (_, account) in self.accounts.drain() {
+        for (_, mut account) in self.accounts.drain() {
             ended = ended.and(account.until_lock.end());
         }
         ended
@@ -374,6 +390,42 @@ impl Runtime {
 
     pub(super) fn is_leaving(&self, account_id: &AccountId) -> bool {
         self.access().is_leaving(Some(account_id))
+    }
+
+    /// Held while the list of Accounts changes, and before any `sign_in_of` or `storage_of`. No other
+    /// tab touches the list meanwhile. Nobody waits for the network with it.
+    pub(super) async fn catalog(&self) -> InEveryTab<tokio::sync::MutexGuard<'_, ()>> {
+        let here = self.catalog.lock().await;
+        InEveryTab {
+            _others: self.only_here("catalog").await,
+            _here: here,
+        }
+    }
+
+    /// Like `storage_of`, for what opens an Account. All tabs of a browser share that, so the others
+    /// wait too.
+    pub(super) async fn sign_in_of(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<InEveryTab<tokio::sync::OwnedMutexGuard<()>>, RuntimeError> {
+        let here = self.storage_of(account_id).await?;
+        Ok(self.in_every_tab(account_id, here).await)
+    }
+
+    pub(super) async fn in_every_tab(
+        &self,
+        account_id: &AccountId,
+        here: tokio::sync::OwnedMutexGuard<()>,
+    ) -> InEveryTab<tokio::sync::OwnedMutexGuard<()>> {
+        let at = format!("sign-in:{}", account_id.as_str());
+        InEveryTab {
+            _others: self.only_here(&at).await,
+            _here: here,
+        }
+    }
+
+    async fn only_here(&self, at: &str) -> Option<Turn> {
+        self.local_databases()?.turn(at).await
     }
 
     /// Held while what is stored about an Account changes. Nobody waits for the network with it.
@@ -496,7 +548,13 @@ impl Runtime {
             if observer.seen.is_some_and(|seen| Some(seen) >= revision) {
                 continue;
             }
-            if let Ok(projection) = self.projection(access, &observer.request) {
+            if observer.request == ObservationRequest::WritableVaultCatalog
+                && observer.vaults.has(&self.open_vaults(access))
+            {
+                continue;
+            }
+            let vaults = &mut observer.vaults;
+            if let Ok(projection) = self.projection(access, &observer.request, vaults) {
                 observer.sink.publish(projection);
                 observer.seen = revision;
             }
@@ -530,13 +588,15 @@ impl Runtime {
         let mut access = self.access();
         require_staying(&access, request.account_id())?;
         let seen = self.revision_of(&access, &request);
-        sink.publish(self.projection(&access, &request)?);
+        let mut vaults = SeenVaults::default();
+        sink.publish(self.projection(&access, &request, &mut vaults)?);
         access.next_observer += 1;
         let id = access.next_observer;
         let observer = Observer {
             request,
             sink,
             seen,
+            vaults,
         };
         access.observers.insert(id, observer);
         Ok(Arc::new(ObservationHandle {
@@ -621,6 +681,13 @@ impl Drop for ObservationHandle {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// Something that neither this Runtime nor another tab does at the same time. The others go first,
+/// because this Runtime would only wait for them again.
+pub(super) struct InEveryTab<Here> {
+    _others: Option<Turn>,
+    _here: Here,
 }
 
 /// One lock for each key. It is never held while a request runs, unless its user says so.

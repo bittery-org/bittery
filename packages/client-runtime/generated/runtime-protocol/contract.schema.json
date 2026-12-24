@@ -1647,6 +1647,55 @@
         "replacementSend"
       ]
     },
+    "ItemAuthor": {
+      "description": "Who changed an Item last.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "you"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "member"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "description": "They are not in the Vault any more, so nobody says their name.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "formerMember"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "ItemDraft": {
       "oneOf": [
         {
@@ -1806,6 +1855,9 @@
             "$ref": "#/$defs/AttachmentProjection"
           }
         },
+        "changedBy": {
+          "$ref": "#/$defs/ItemAuthor"
+        },
         "createdAt": {
           "type": "string"
         },
@@ -1859,6 +1911,7 @@
           ]
         },
         "updatedAt": {
+          "description": "When it was changed last, and by whom.",
           "type": "string"
         },
         "vaultId": {
@@ -1873,6 +1926,7 @@
         "favorite",
         "createdAt",
         "updatedAt",
+        "changedBy",
         "status"
       ]
     },
@@ -1915,7 +1969,7 @@
           }
         },
         "vaults": {
-          "description": "The Vaults these Items live in, so a host can name one and can tell a reader from a\nwriter without asking a second source. Present for the first slice's create affordance;\nfull Vault metadata still belongs to the read path that owns it.",
+          "description": "The Vaults these Items live in, and who is in them.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/VaultProjection"
@@ -1927,6 +1981,44 @@
         "replicaRevision",
         "items",
         "vaults"
+      ]
+    },
+    "ItemsUpdate": {
+      "description": "The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults\nand people they are large, and an edited Item changes none of them.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemProjection"
+          }
+        },
+        "replicaRevision": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+        },
+        "unreadable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnreadableItem"
+          }
+        },
+        "unsaved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsavedChange"
+          }
+        }
+      },
+      "required": [
+        "accountId",
+        "replicaRevision",
+        "items",
+        "unreadable",
+        "unsaved"
       ]
     },
     "LocalDataAccount": {
@@ -2909,6 +3001,22 @@
             },
             "value": {
               "$ref": "#/$defs/ItemsProjection"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemsUpdate"
+            },
+            "value": {
+              "$ref": "#/$defs/ItemsUpdate"
             }
           },
           "required": [
@@ -7987,6 +8095,36 @@
         }
       ]
     },
+    "VaultMemberProjection": {
+      "description": "Somebody who can open a Vault.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "isYou": {
+          "description": "This is the person who looks at it.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/VaultProjectionRole"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "email",
+        "role",
+        "isYou"
+      ]
+    },
     "VaultProjection": {
       "description": "One Vault as an Items reader needs it: enough to label it and to know what may be written.",
       "type": "object",
@@ -8006,6 +8144,13 @@
         "keyRotationDue": {
           "description": "Somebody lost access since the last new key. Owners and admins can replace it.",
           "type": "boolean"
+        },
+        "members": {
+          "description": "Everybody who can open the Vault, in the order they joined. It is empty for a moment after\nthis person made the Vault.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultMemberProjection"
+          }
         },
         "name": {
           "type": "string"
@@ -8033,7 +8178,8 @@
         "name",
         "vaultType",
         "role",
-        "keyRotationDue"
+        "keyRotationDue",
+        "members"
       ]
     },
     "VaultProjectionRole": {
@@ -8100,6 +8246,12 @@
             "null"
           ]
         },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultMemberProjection"
+          }
+        },
         "name": {
           "type": "string"
         },
@@ -8118,7 +8270,8 @@
         "vaultId",
         "name",
         "vaultType",
-        "role"
+        "role",
+        "members"
       ]
     }
   },

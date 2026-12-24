@@ -19,8 +19,8 @@ export interface LocalDatabases {
 	open(): Promise<void>;
 	claim(): Promise<void>;
 	recreate(): Promise<void>;
-	/** Resolves to the function that ends the turn, or to undefined after waiting too long. */
-	turn(accountId: string): Promise<(() => void) | undefined>;
+	/** Resolves to the function that ends the turn, or to undefined where the browser has no locks. */
+	turn(at: string): Promise<(() => void) | undefined>;
 }
 
 export interface WebClientRuntimeLike {

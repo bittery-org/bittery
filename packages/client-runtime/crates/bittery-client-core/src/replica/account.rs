@@ -106,6 +106,17 @@ pub(crate) struct AuthorityVaultRecord {
     pub role: AuthorityVaultRole,
     pub key_version: i32,
     pub key_rotation_due: bool,
+    /// Everybody who can open it, in the order they joined. Empty until the Server has named them.
+    pub members: Vec<VaultMember>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct VaultMember {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub role: AuthorityVaultRole,
 }
 
 impl AuthorityVaultRecord {
@@ -358,6 +369,12 @@ impl AccountState {
                 || (is_owner_vault_key(&vault.encrypted_vault_key)
                     && vault.key_version >= known.key_version)
         })
+    }
+
+    /// Which key this Device trusts for each Vault, without what changes with every new Item.
+    pub(crate) fn trusted_keys(&self) -> impl Iterator<Item = (&String, i32, &String)> {
+        let known = self.known_keys.iter();
+        known.map(|(vault_id, known)| (vault_id, known.key_version, &known.key_id))
     }
 
     /// From now on this is the key that this Device trusts for the Vault.

@@ -1,17 +1,44 @@
 //! What a host sees of the Accounts. Everything here runs under the mutex of `session.rs`.
 use super::session::Access;
+use super::shown_items::ShownItems;
 use super::*;
 use crate::{
-    replica::{AuthorityVaultRole, AuthorityVaultType, OperationRecord},
-    AccountStatus, ItemsProjection, RuntimeStatusProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    replica::{
+        AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
+    },
+    AccountStatus, ItemsProjection, ItemsUpdate, RuntimeStatusProjection, VaultMemberProjection,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
+
+type VaultsOf = (AccountId, Arc<Vec<VaultProjection>>);
+
+/// The Vaults that an observer got last. The same ones are not sent to it again.
+#[derive(Default)]
+pub(super) struct SeenVaults(Vec<VaultsOf>);
+
+impl SeenVaults {
+    pub(super) fn has(&self, vaults: &[VaultsOf]) -> bool {
+        let is_same = |(one, other): (&VaultsOf, &VaultsOf)| {
+            one.0 == other.0 && Arc::ptr_eq(&one.1, &other.1)
+        };
+        self.0.len() == vaults.len() && self.0.iter().zip(vaults).all(is_same)
+    }
+
+    /// Answers whether they are other ones than before.
+    pub(super) fn take_over(&mut self, vaults: &[VaultsOf]) -> bool {
+        let is_new = !self.has(vaults);
+        self.0 = vaults.to_vec();
+        is_new
+    }
+}
 
 impl Runtime {
     pub(super) fn projection(
         &self,
         access: &Access,
         request: &ObservationRequest,
+        seen: &mut SeenVaults,
     ) -> Result<RuntimeProjection, RuntimeError> {
         Ok(match request {
             ObservationRequest::TravelMode { account_id } => {
@@ -25,9 +52,11 @@ impl Runtime {
                 })
             }
             ObservationRequest::WritableVaultCatalog => {
+                let open = self.open_vaults(access);
+                seen.take_over(&open);
                 RuntimeProjection::WritableVaultCatalog(WritableVaultCatalogProjection {
                     revision: access.revision,
-                    vaults: self.writable_vaults(access),
+                    vaults: writable_vaults(&open),
                 })
             }
             ObservationRequest::Operations { account_id } => {
@@ -38,9 +67,7 @@ impl Runtime {
                     operations: all_operations(&state),
                 })
             }
-            ObservationRequest::Items { account_id } => {
-                RuntimeProjection::Items(self.items(access, account_id)?)
-            }
+            ObservationRequest::Items { account_id } => self.items(access, account_id, seen)?,
             ObservationRequest::RuntimeStatus { account_id } => {
                 let accounts = self.statuses(access, account_id.as_ref());
                 if account_id.is_some() && accounts.is_empty() {
@@ -61,7 +88,8 @@ impl Runtime {
         &self,
         access: &Access,
         account_id: &AccountId,
-    ) -> Result<ItemsProjection, RuntimeError> {
+        seen: &mut SeenVaults,
+    ) -> Result<RuntimeProjection, RuntimeError> {
         let state = self.require_snapshot(account_id)?;
         let session = access.session(account_id).ok_or_else(|| {
             RuntimeError::new(
@@ -77,37 +105,43 @@ impl Runtime {
         let unreadable = shown.unreadable.iter();
         let unreadable = unreadable.filter(|item| is_here(&item.vault_id));
         let shown_state = shown.state.as_ref().unwrap_or(&state);
-        let mut vaults = visible_vaults(shown_state);
-        vaults.retain(|vault| is_here(&vault.vault_id));
-        Ok(ItemsProjection {
-            account_id: account_id.clone(),
-            replica_revision: shown_state.revision,
-            items: items.cloned().collect(),
-            unreadable: unreadable.cloned().collect(),
-            unsaved: shown.unsaved.clone(),
-            vaults,
+        let (account_id, replica_revision) = (account_id.clone(), shown_state.revision);
+        let items = items.cloned().collect();
+        let unreadable = unreadable.cloned().collect();
+        let unsaved = shown.unsaved.clone();
+        let vaults = vaults_that_are_here(&shown, &state);
+        Ok(if seen.take_over(&[(account_id.clone(), vaults.clone())]) {
+            RuntimeProjection::Items(ItemsProjection {
+                account_id,
+                replica_revision,
+                items,
+                unreadable,
+                unsaved,
+                vaults: vaults.to_vec(),
+            })
+        } else {
+            RuntimeProjection::ItemsUpdate(ItemsUpdate {
+                account_id,
+                replica_revision,
+                items,
+                unreadable,
+                unsaved,
+            })
         })
     }
 
-    fn writable_vaults(&self, access: &Access) -> Vec<WritableVaultProjection> {
-        let mut vaults = Vec::new();
-        for state in self.replica.snapshots() {
-            if access.session(&state.account_id).is_none() {
-                continue;
-            }
-            let visible = visible_vaults(&state).into_iter();
-            let writable = visible.filter(|vault| vault.role != VaultProjectionRole::ReadOnly);
-            vaults.extend(writable.map(|vault| WritableVaultProjection {
-                account_id: state.account_id.clone(),
-                vault_id: vault.vault_id,
-                name: vault.name,
-                vault_type: vault.vault_type,
-                icon: vault.icon,
-                image_url: vault.image_url,
-                role: vault.role,
-            }));
-        }
-        vaults
+    /// The Vaults of every Account that is open.
+    pub(super) fn open_vaults(&self, access: &Access) -> Vec<VaultsOf> {
+        let open = |state: Arc<AccountState>| {
+            let session = access.session(&state.account_id)?;
+            let vaults = vaults_that_are_here(&session.shown(), &state);
+            Some((state.account_id.clone(), vaults))
+        };
+        self.replica
+            .snapshots()
+            .into_iter()
+            .filter_map(open)
+            .collect()
     }
 
     fn statuses(&self, access: &Access, only: Option<&AccountId>) -> Vec<AccountStatus> {
@@ -127,6 +161,35 @@ impl Runtime {
         };
         states.map(status).collect()
     }
+}
+
+/// What is shown may be one change behind, and nothing of a Vault that is gone meanwhile may be.
+fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<Vec<VaultProjection>> {
+    let is_here = |vault: &&VaultProjection| state.vaults.contains_key(&vault.vault_id);
+    if shown.vaults.iter().all(|vault| is_here(&vault)) {
+        return Arc::clone(&shown.vaults);
+    }
+    Arc::new(shown.vaults.iter().filter(is_here).cloned().collect())
+}
+
+fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
+    let of_an_account = |(account_id, vaults): &VaultsOf| {
+        let writable = vaults
+            .iter()
+            .filter(|vault| vault.role != VaultProjectionRole::ReadOnly);
+        let writable = writable.map(|vault| WritableVaultProjection {
+            account_id: account_id.clone(),
+            vault_id: vault.vault_id.clone(),
+            name: vault.name.clone(),
+            vault_type: vault.vault_type,
+            icon: vault.icon.clone(),
+            image_url: vault.image_url.clone(),
+            role: vault.role,
+            members: vault.members.clone(),
+        });
+        writable.collect::<Vec<_>>()
+    };
+    open.iter().flat_map(of_an_account).collect()
 }
 
 fn all_operations(state: &AccountState) -> Vec<crate::OperationProjection> {
@@ -199,12 +262,28 @@ pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
             image_url: vault.image_url.clone(),
             key_rotation_due: vault.key_rotation_due,
             unconfirmed_key_id: (!state.is_key_confirmed(vault)).then(|| vault.key_id()),
-            role: match vault.role {
-                AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
-                AuthorityVaultRole::Admin => VaultProjectionRole::Admin,
-                AuthorityVaultRole::Member => VaultProjectionRole::Member,
-                AuthorityVaultRole::ReadOnly => VaultProjectionRole::ReadOnly,
-            },
+            role: shown_role(&vault.role),
+            members: members(vault, &state.user_id),
         })
         .collect()
+}
+
+fn members(vault: &AuthorityVaultRecord, user_id: &str) -> Vec<VaultMemberProjection> {
+    let member = |member: &VaultMember| VaultMemberProjection {
+        user_id: member.user_id.clone(),
+        name: member.name.clone(),
+        email: member.email.clone(),
+        role: shown_role(&member.role),
+        is_you: member.user_id == user_id,
+    };
+    vault.members.iter().map(member).collect()
+}
+
+fn shown_role(role: &AuthorityVaultRole) -> VaultProjectionRole {
+    match role {
+        AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
+        AuthorityVaultRole::Admin => VaultProjectionRole::Admin,
+        AuthorityVaultRole::Member => VaultProjectionRole::Member,
+        AuthorityVaultRole::ReadOnly => VaultProjectionRole::ReadOnly,
+    }
 }

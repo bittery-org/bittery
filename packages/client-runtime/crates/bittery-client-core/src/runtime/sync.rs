@@ -13,12 +13,12 @@ use crate::{
     auth_http::Failure,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-        AuthorityVaultType, SyncCursor,
+        AuthorityVaultType, SyncCursor, VaultMember,
     },
     server_contract::{
         BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
         BootstrapVaultSummary, SyncChangesResponse, SyncCursorResponse, SyncEntityType,
-        SyncEventType, VaultRole, VaultType,
+        SyncEventType, VaultMemberResponse, VaultRole, VaultType,
     },
 };
 use std::collections::BTreeMap;
@@ -466,13 +466,27 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
         key_rotation_due: vault.key_rotation_due,
-        role: match vault.role {
-            VaultRole::Owner => AuthorityVaultRole::Owner,
-            VaultRole::Admin => AuthorityVaultRole::Admin,
-            VaultRole::Member => AuthorityVaultRole::Member,
-            VaultRole::ReadOnly => AuthorityVaultRole::ReadOnly,
-        },
+        role: vault_role(&vault.role),
+        members: vault.members.iter().map(vault_member).collect(),
     })
+}
+
+fn vault_member(member: &VaultMemberResponse) -> VaultMember {
+    VaultMember {
+        user_id: member.user_id.clone(),
+        name: member.name.clone(),
+        email: member.email.clone(),
+        role: vault_role(&member.role),
+    }
+}
+
+fn vault_role(role: &VaultRole) -> AuthorityVaultRole {
+    match role {
+        VaultRole::Owner => AuthorityVaultRole::Owner,
+        VaultRole::Admin => AuthorityVaultRole::Admin,
+        VaultRole::Member => AuthorityVaultRole::Member,
+        VaultRole::ReadOnly => AuthorityVaultRole::ReadOnly,
+    }
 }
 
 pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> AuthorityItemRecord {

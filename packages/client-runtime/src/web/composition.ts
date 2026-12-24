@@ -6,6 +6,7 @@
  * which is what lets the Web build prerender its HTML without a Worker global.
  */
 
+import { WebHttpTransportExecutor } from "../web-http-transport-executor";
 import { WebPlatformStorageHost } from "../web-platform-storage-host";
 import {
 	createSharedWorkerOwner,
@@ -13,7 +14,12 @@ import {
 	type SharedWorkerOwner,
 } from "../worker/owner";
 import { createWorkerRuntime, type WorkerRuntime } from "../worker-runtime";
-import { CLAIM_TAB, claimTab, onChangeInAnotherTab } from "./tabs";
+import {
+	CLAIM_TAB,
+	claimTab,
+	onChangeInAnotherTab,
+	SEND_FROM_PAGE,
+} from "./tabs";
 
 export {
 	decodeRuntimeClientIdentity,
@@ -45,6 +51,7 @@ export function createWebClientRuntime(
 	deps: WebClientRuntimeDeps,
 ): WebClientRuntime {
 	const platformStorage = new WebPlatformStorageHost();
+	const http = new WebHttpTransportExecutor();
 	const fallbackHostRequest =
 		deps.handleHostRequest ?? platformStorage.invoke.bind(platformStorage);
 	// A new Worker of the same page is still the same tab.
@@ -53,7 +60,13 @@ export function createWebClientRuntime(
 	const workerOwner = createSharedWorkerOwner({
 		createWorker: deps.createWorker,
 		handleHostRequest: (payload) => {
-			if ((payload as { type?: unknown } | null)?.type === CLAIM_TAB.type) {
+			const message = payload as {
+				type?: unknown;
+				requestJson?: unknown;
+			} | null;
+			if (message?.type === SEND_FROM_PAGE)
+				return http.invoke(String(message.requestJson));
+			if (message?.type === CLAIM_TAB.type) {
 				claiming ??= claimTab().then((claimed) => {
 					tab = claimed;
 					return claimed;

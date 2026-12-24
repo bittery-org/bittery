@@ -4,6 +4,7 @@ import { connect, type Socket } from "node:net";
 /** Transport fault for the suite's local HTTP API, leaving the page and Worker alive. */
 export async function createSyncTransportProxy() {
 	let offline = false;
+	let delayMs = 0;
 	const sockets = new Set<Socket>();
 	const apiSockets = new Set<Socket>();
 	const server = createServer((request, response) => {
@@ -33,11 +34,15 @@ export async function createSyncTransportProxy() {
 			},
 		);
 		upstream.on("error", () => response.destroy());
+		const slowness = setTimeout(
+			() => request.pipe(upstream),
+			isApi ? delayMs : 0,
+		);
 		response.on("close", () => {
+			clearTimeout(slowness);
 			apiSockets.delete(request.socket);
 			upstream.destroy();
 		});
-		request.pipe(upstream);
 	});
 	// Chromium tunnels WebSockets through CONNECT; keep Vite alive during API faults.
 	server.on("connect", (request, socket, head) => {
@@ -81,6 +86,10 @@ export async function createSyncTransportProxy() {
 			if (offline) {
 				for (const socket of apiSockets) socket.destroy();
 			}
+		},
+		/** How long every request of the API takes to arrive. */
+		setDelay(value: number) {
+			delayMs = value;
 		},
 		async close() {
 			for (const socket of sockets) socket.destroy();

@@ -96,6 +96,7 @@ for (const kind of ["update", "create"] as const)
 							},
 							createdAt: "2026-01-01",
 							updatedAt: "2026-01-01",
+							changedBy: { type: "you" as const },
 						},
 					],
 				},

@@ -111,7 +111,7 @@ impl Runtime {
         let port = port.expect("biometric port lock poisoned").clone();
         match request {
             RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms } => {
-                let _catalog = self.catalog.lock().await;
+                let _catalog = self.catalog().await;
                 self.ensure_open()?;
                 self.platform_storage
                     .store_local_security(period_ms)

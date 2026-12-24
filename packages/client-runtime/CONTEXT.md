@@ -28,7 +28,11 @@ the Session belong to one tab. `runtime/other_tabs.rs` compares what a Runtime h
 stored, and the lock epoch in the stored head tells a tab about a lock it missed. A new master unlock
 key advances it too, so that no tab goes on with the replaced one. Messages between tabs, in
 `src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an Account
-(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once.
+(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once. The same lock keeps
+the other tabs out while the list of Accounts (`Runtime::catalog`) or what opens an Account
+(`sign_in_of`) changes, because the platform storage has no transactions. Nobody waits for the network
+with it, and after five seconds the turn of a tab that sleeps is taken over. What an answer of the Server
+brings is stored only when the Account is still signed in here.
 
 Everything that was opened lives in one `Session` per Account (`runtime/session.rs`): the keys, the Items
 that are shown, and the lifetime of whatever still works with them. A Lock takes it away in one step, and
@@ -134,12 +138,18 @@ Decrypted Items exist only at the external Runtime seam and in the unlocked proj
 row holds ciphertext, names of Vaults and what the Server needs to route a request.
 
 The `Items` observation carries the Vaults its Items live in, each with the Account's role in the
-Server's own closed `VaultRole` spelling. A host derives "may I write an Item here" from the role
-rather than being handed a second boolean, and the same projection names the Vault a list row, a
-sidebar entry or a Vault header renders. That is deliberate reuse of one observation: a separate one
-would publish a second revision line a host would have to reconcile against the Items it just received.
-Vault membership, Attachments and deleted Items are not in it; they still belong to the read paths
-that own them.
+Server's own closed `VaultRole` spelling and with everybody who can open it. A host derives "may I write
+an Item here" from the role rather than being handed a second boolean, and the same projection names the
+Vault and the people a list row, a sidebar entry or a Vault header renders. That is deliberate reuse of
+one observation: a separate one would publish a second revision line a host would have to reconcile
+against the Items it just received. The Members are kept in the row of their Vault, so they are here
+without a connection and go when the Vault goes. An Item says who changed it last by the name in that
+list; somebody who is not in it any more is a former Member.
+
+The first frame is complete. With many Vaults and people the Vaults are larger than what somebody edits,
+so a later frame leaves them out while nothing about them changed (`ItemsUpdate`), and the registry in
+`src/client/` puts both together. A Lock takes back what no host has read, and the frame after it is
+complete again.
 
 The first Login shape is a closed subset of the existing TypeScript `DecryptedItemData`: `title`,
 optional `url`, `urls`, optional `username`, optional `password`, optional `notes`, optional `note`,
