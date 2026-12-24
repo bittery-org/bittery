@@ -31,7 +31,8 @@ export type ImportWarningCode =
 	| "unsupported-item-type"
 	| "passkeys-skipped"
 	| "linked-field-skipped"
-	| "sync-account-skipped";
+	| "sync-account-skipped"
+	| "several-collections";
 
 export interface ImportWarning {
 	code: ImportWarningCode;
@@ -57,7 +58,6 @@ export type ImportErrorCode =
 	| "csv-unknown-header-variant"
 	| "bitwarden-encrypted-export-unsupported"
 	| "bitwarden-attachment-export-unsupported"
-	| "bitwarden-organization-export-unsupported"
 	| "keepassxc-keepass1-export-unsupported";
 
 export class ImportProviderError extends Error {
@@ -85,7 +85,7 @@ export interface ImportError {
  * code and the app layer resolves it to a translated string.
  */
 export type ImportSourceVaultNameCode =
-	"no-folder" | "chrome-passwords" | "no-group";
+	"no-folder" | "no-collection" | "chrome-passwords" | "no-group";
 
 export interface ImportSourceVault {
 	id: string;
@@ -120,6 +120,8 @@ export interface ImportPreview {
 	sourceItems: ImportSourceItem[];
 	warnings: ImportWarning[];
 	errors: ImportError[];
+	/** Other people had these Vaults too. No format says who. */
+	isShared?: boolean;
 	summary: ImportPreviewSummary;
 }
 

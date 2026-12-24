@@ -279,3 +279,135 @@ async fn a_host_without_a_sensor_says_so() {
     assert_eq!(accounts[0].failure, Some(BiometricFailure::Unavailable));
     assert!(!turn(&device, true).await.unwrap());
 }
+
+/// A system that keeps the key itself and releases a secret only at its own prompt, like the Android
+/// Keystore and the Secure Enclave.
+#[derive(Default)]
+struct Enclave {
+    /// By Account: the number of its key. A sealed secret names the key it needs.
+    keys: Mutex<HashMap<String, u8>>,
+    made: AtomicU64,
+    prompts: AtomicU64,
+    refuses: Mutex<Option<BiometricPromptResult>>,
+}
+
+#[async_trait::async_trait]
+impl BiometricPort for Enclave {
+    async fn hardware(&self) -> Result<BiometricHardware, RuntimeError> {
+        Ok(BiometricHardware {
+            has_hardware: true,
+            is_enrolled: true,
+            kind: None,
+        })
+    }
+
+    async fn authenticate(&self, _: &str, _: RequestCancellation) -> BiometricPromptResult {
+        panic!("a bound key has a prompt of its own")
+    }
+
+    async fn seal(
+        &self,
+        account_id: &AccountId,
+        secret: &[u8],
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        let mut keys = self.keys.lock().unwrap();
+        let make = || u8::try_from(self.made.fetch_add(1, Ordering::SeqCst)).unwrap();
+        let key = *keys.entry(account_id.as_str().into()).or_insert_with(make);
+        let sealed = secret.iter().map(|byte| byte ^ 0x5a);
+        Ok(Some([key].into_iter().chain(sealed).collect()))
+    }
+
+    async fn open(
+        &self,
+        account_id: &AccountId,
+        sealed: &[u8],
+        _: &str,
+        _: RequestCancellation,
+    ) -> Result<Zeroizing<Vec<u8>>, BiometricPromptResult> {
+        self.prompts.fetch_add(1, Ordering::SeqCst);
+        if let Some(refused) = *self.refuses.lock().unwrap() {
+            return Err(refused);
+        }
+        if self.keys.lock().unwrap().get(account_id.as_str()) != sealed.first() {
+            return Err(BiometricPromptResult::Invalidated);
+        }
+        let opened = sealed[1..].iter().map(|byte| byte ^ 0x5a);
+        Ok(Zeroizing::new(opened.collect()))
+    }
+
+    async fn forget(&self, account_id: &AccountId) {
+        self.keys.lock().unwrap().remove(account_id.as_str());
+    }
+}
+
+async fn device_with_enclave() -> (TestRuntime, Arc<Enclave>) {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "bank", &login("Bank"));
+    let device = TestRuntime::start(&server).await;
+    let enclave = Arc::new(Enclave::default());
+    device.runtime.install_biometric_port(enclave.clone());
+    assert!(turn(&device, true).await.unwrap());
+    device.lock().await;
+    (device, enclave)
+}
+
+#[tokio::test]
+async fn a_bound_key_is_stored_only_sealed_and_opens_with_a_finger() {
+    let (device, enclave) = device_with_enclave().await;
+    let stored = device.everything_stored().await;
+    assert!(stored.contains("sealedDeviceKey") && !stored.contains("\"deviceKey"));
+
+    assert_eq!(failure(device.request(unlock()).await), None);
+    assert_eq!(access(&device), AccountAccessState::Unlocked);
+    assert_eq!(enclave.prompts.load(Ordering::SeqCst), 1);
+
+    device.lock().await;
+    *enclave.refuses.lock().unwrap() = Some(BiometricPromptResult::Cancelled);
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::Cancelled));
+    assert_eq!(access(&device), AccountAccessState::Locked);
+}
+
+#[tokio::test]
+async fn typing_the_password_seals_again_without_a_prompt() {
+    let (device, enclave) = device_with_enclave().await;
+    device.unlock().await;
+    device.lock().await;
+    assert_eq!(enclave.prompts.load(Ordering::SeqCst), 0);
+    assert_eq!(failure(device.request(unlock()).await), None);
+}
+
+#[tokio::test]
+async fn another_finger_turns_it_off_until_somebody_turns_it_on_again() {
+    let (device, enclave) = device_with_enclave().await;
+    *enclave.refuses.lock().unwrap() = Some(BiometricPromptResult::Invalidated);
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::EnrollmentChanged));
+    let failed = failure(device.request(unlock()).await);
+    assert_eq!(failed, Some(BiometricFailure::NotEnabled));
+    assert!(enclave.keys.lock().unwrap().is_empty());
+
+    *enclave.refuses.lock().unwrap() = None;
+    device.unlock().await;
+    assert!(turn(&device, true).await.unwrap());
+    device.lock().await;
+    assert_eq!(failure(device.request(unlock()).await), None);
+}
+
+#[tokio::test]
+async fn the_system_keeps_no_key_of_an_account_that_left() {
+    for leaving in [
+        RuntimeRequest::SignOut {
+            account_id: account(),
+        },
+        RuntimeRequest::RemoveAccount {
+            account_id: account(),
+        },
+        RuntimeRequest::Wipe,
+    ] {
+        let (device, enclave) = device_with_enclave().await;
+        device.request(leaving).await.unwrap();
+        assert!(enclave.keys.lock().unwrap().is_empty());
+    }
+}

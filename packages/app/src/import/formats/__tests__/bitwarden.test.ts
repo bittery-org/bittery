@@ -285,15 +285,6 @@ describe("Bitwarden import provider", () => {
 			await expectParseError(csvFile(CSV_HEADER), "no-items-found");
 		});
 
-		test("rejects an organization export before complaining about columns", async () => {
-			await expectParseError(
-				csvFile(
-					"collections,type,name,notes,fields,login_uri,login_username,login_password,login_totp\nEngineering,login,A,,,,,,",
-				),
-				"bitwarden-organization-export-unsupported",
-			);
-		});
-
 		test("rejects an attachment ZIP", async () => {
 			await expectParseError(
 				new File(["PKbinary"], "bitwarden_export.zip"),
@@ -570,6 +561,89 @@ describe("Bitwarden import provider", () => {
 		});
 	});
 
+	describe("the export of an organization", () => {
+		const warned = {
+			code: "several-collections",
+			params: {
+				title: "Router",
+				vaultName: "Lindenhof",
+				others: "Server, Büro",
+			},
+		};
+		const places = (preview: ImportPreview) =>
+			preview.sourceVaults.map(({ id, name, nameCode }) => ({
+				name,
+				nameCode,
+				titles: preview.sourceItems
+					.filter(({ sourceVaultId }) => sourceVaultId === id)
+					.map(({ title }) => title),
+			}));
+		const expected = [
+			{ name: "Lindenhof", nameCode: undefined, titles: ["Router", "Shop"] },
+			{ name: "Server", nameCode: undefined, titles: ["Backup"] },
+			{
+				name: "No Collection",
+				nameCode: "no-collection" as const,
+				titles: ["Drucker"],
+			},
+		];
+
+		test("as .json: each collection is a Vault, and an Item lies in the first of its own", async () => {
+			const login = (name: string, ...collectionIds: string[]) => ({
+				id: name,
+				type: 1,
+				name,
+				collectionIds,
+				login: { username: "lena", password: "geheim" },
+			});
+			const preview = await bitwardenImportProvider.parse(
+				jsonFile({
+					encrypted: false,
+					collections: [
+						{ id: "c1", organizationId: "o", name: "Lindenhof" },
+						{ id: "c2", organizationId: "o", name: "Server" },
+						{ id: "c3", organizationId: "o", name: "Büro" },
+					],
+					items: [
+						login("Router", "c1", "c2", "c3"),
+						login("Shop", "c1"),
+						login("Backup", "c2"),
+						login("Drucker"),
+					],
+				}),
+			);
+			expect(places(preview).filter(({ titles }) => titles.length > 0)).toEqual(
+				expected,
+			);
+			expect(preview.isShared).toBe(true);
+			expect(preview.warnings).toHaveLength(1);
+			expect(preview.warnings[0]).toMatchObject(warned);
+		});
+
+		test("as .csv it says the same", async () => {
+			const preview = await bitwardenImportProvider.parse(
+				csvFile(
+					[
+						"collections,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+						'"Lindenhof,Server,Büro",login,Router,,,0,,lena,geheim,',
+						"Lindenhof,login,Shop,,,0,,lena,geheim,",
+						"Server,login,Backup,,,0,,lena,geheim,",
+						",login,Drucker,,,0,,lena,geheim,",
+					].join("\n"),
+				),
+			);
+			expect(places(preview)).toEqual(expected);
+			expect(preview.isShared).toBe(true);
+			expect(preview.warnings).toHaveLength(1);
+			expect(preview.warnings[0]).toMatchObject(warned);
+		});
+
+		test("the export of a person has nobody to share with", async () => {
+			const preview = await bitwardenImportProvider.parse(csvFile(CSV_EXPORT));
+			expect(preview.isShared).toBe(false);
+		});
+	});
+
 	describe("JSON structural failures return nothing", () => {
 		test("rejects an encrypted export", async () => {
 			await expectParseError(
@@ -587,17 +661,6 @@ describe("Bitwarden import provider", () => {
 					data: "cipher",
 				}),
 				"bitwarden-encrypted-export-unsupported",
-			);
-		});
-
-		test("rejects an organization export", async () => {
-			await expectParseError(
-				jsonFile({
-					encrypted: false,
-					collections: [{ id: "c1", name: "Engineering" }],
-					items: [],
-				}),
-				"bitwarden-organization-export-unsupported",
 			);
 		});
 

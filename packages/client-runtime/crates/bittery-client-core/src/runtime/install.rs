@@ -217,7 +217,7 @@ impl Runtime {
             storage.store_account_metadata(metadata).await?;
             storage.store_quick_unlock(&prepared.quick_unlock).await?;
             if let Some(biometric_unlock) = &prepared.biometric_unlock {
-                storage.store_biometric_unlock(biometric_unlock).await?;
+                self.keep_biometric_unlock(biometric_unlock).await?;
             }
             self.ensure_not_closed()?;
             let (user_id, policy) = (metadata.user_id.clone(), &prepared.travel_policy);

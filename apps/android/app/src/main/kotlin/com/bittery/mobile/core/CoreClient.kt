@@ -11,8 +11,12 @@ import kotlinx.coroutines.flow.Flow
 interface CoreClient {
 	suspend fun request(request: RuntimeRequest): RuntimeOutcome
 
-	/** Ends with a [CoreFailure] when there is nothing to observe, such as storage that cannot be read. */
-	fun observe(observation: ObservationRequest): Flow<RuntimeProjection>
+	/**
+	 * Every value is the whole state. `null` says that nothing of the last one may be shown any more, because
+	 * the Account locked. Ends with a [CoreFailure] when there is nothing to observe, such as storage that
+	 * cannot be read.
+	 */
+	fun observe(observation: ObservationRequest): Flow<RuntimeProjection?>
 }
 
 /** Says only the code. What Core writes beside it is not for a person and not for a log. */

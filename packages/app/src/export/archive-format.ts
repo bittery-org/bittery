@@ -14,13 +14,12 @@ export interface ExportedVault {
 	icon?: string | null;
 }
 
-/**
- * Attachment data in the export (decrypted, base64-encoded)
- */
+/** An Attachment. Its decrypted bytes are a file of their own in the archive. */
 export interface ExportedAttachment {
 	filename: string;
 	contentType: string;
-	data: string; // base64
+	/** Where they are in the archive. */
+	path: string;
 }
 
 /**

@@ -1,0 +1,173 @@
+use super::*;
+use std::sync::Mutex;
+
+/// A Device whose keys are only a number. Replacing the number loses everything sealed before.
+struct Keys(Mutex<u8>);
+
+impl Keys {
+    fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(7)))
+    }
+}
+
+#[async_trait::async_trait]
+impl DeviceKeys for Keys {
+    fn seal(&self, plain: Vec<u8>) -> Result<Vec<u8>, KeyError> {
+        let key = *self.0.lock().unwrap();
+        let sealed = plain.iter().map(|byte| byte ^ 0xa5);
+        Ok([key].into_iter().chain(sealed).collect())
+    }
+    fn unseal(&self, sealed: Vec<u8>) -> Result<Vec<u8>, KeyError> {
+        if sealed.first() != Some(&*self.0.lock().unwrap()) {
+            return Err(KeyError::Invalidated);
+        }
+        Ok(sealed[1..].iter().map(|byte| byte ^ 0xa5).collect())
+    }
+    fn biometric_status(&self) -> BiometricStatus {
+        BiometricStatus::NotEnrolled
+    }
+    fn seal_for_biometrics(&self, _: String, _: Vec<u8>) -> Result<Vec<u8>, KeyError> {
+        Err(KeyError::Unavailable)
+    }
+    async fn unseal_with_biometrics(
+        &self,
+        _: String,
+        _: Vec<u8>,
+        _: String,
+    ) -> Result<Vec<u8>, KeyError> {
+        Err(KeyError::Unavailable)
+    }
+    fn forget_biometrics(&self, _: String) -> Result<(), KeyError> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Seen(Mutex<Vec<String>>);
+
+impl ProjectionSink for Seen {
+    fn publish(&self, projection_json: String) -> Result<(), CoreError> {
+        self.0.lock().unwrap().push(projection_json);
+        Ok(())
+    }
+    fn retract(&self) -> Result<(), CoreError> {
+        self.0.lock().unwrap().clear();
+        Ok(())
+    }
+}
+
+const STATUS: &str = r#"{"type":"runtimeStatus","accountId":null}"#;
+
+fn config(directory: &std::path::Path) -> CoreConfig {
+    CoreConfig {
+        data_dir: directory.to_str().unwrap().into(),
+        app_version: "1.0.0".into(),
+    }
+}
+
+/// Drives a future without Tokio, as Kotlin and Swift do.
+fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+    struct Wake(std::thread::Thread);
+    impl std::task::Wake for Wake {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Wake(std::thread::current())).into();
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+        std::thread::park();
+    }
+}
+
+#[test]
+fn an_app_opens_asks_observes_and_ends_without_a_tokio_of_its_own() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let seen = Arc::new(Seen::default());
+    let observation = core.observe(STATUS.into(), seen.clone()).unwrap();
+    assert!(seen.0.lock().unwrap()[0].contains(r#""accounts":[]"#));
+    let made = run(core.request(
+        r#"{"type":"makePassword","recipe":{"type":"characters","length":24,"digits":true,"symbols":true}}"#
+            .into(),
+    ));
+    assert!(made.starts_with(r#"{"type":"succeeded","value":{"type":"passwordMade""#));
+    drop(observation);
+    run(core.shutdown()).unwrap();
+    let closed = run(core.request(r#"{"type":"networkReturned"}"#.into()));
+    assert!(closed.contains("RUNTIME_CLOSED"), "{closed}");
+}
+
+#[test]
+fn what_is_no_request_is_refused_and_not_repeated() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let refused = run(core.request(r#"{"type":"signIn","masterPassword":"hidden"}"#.into()));
+    assert!(refused.contains("INVARIANT_VIOLATION") && !refused.contains("hidden"));
+    let error = core.observe("{}".into(), Arc::new(Seen::default())).err();
+    assert_eq!(error.unwrap().to_string(), "INVARIANT_VIOLATION");
+}
+
+#[test]
+fn broken_databases_are_told_and_a_reset_brings_an_empty_one() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("replica.sqlite"), b"not a database").unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let error = core.observe(STATUS.into(), Arc::new(Seen::default())).err();
+    assert_eq!(error.unwrap().to_string(), "STORAGE_UNAVAILABLE");
+    let refused = run(core.request(r#"{"type":"networkReturned"}"#.into()));
+    assert!(refused.contains("STORAGE_UNAVAILABLE"));
+    let reset = run(core.request(r#"{"type":"resetLocalData"}"#.into()));
+    assert!(reset.contains("localDataReset"), "{reset}");
+    run(core.shutdown()).unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    core.observe(STATUS.into(), Arc::new(Seen::default()))
+        .unwrap();
+}
+
+#[test]
+fn a_secret_opens_only_under_its_name_and_with_its_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("secrets.sqlite");
+    let keys = Keys::new();
+    let secrets = SealedSecrets::open(&path, keys.clone()).unwrap();
+    use crate::DeviceSecrets;
+    for name in ["a%:one", "a%:two", "ab:one"] {
+        secrets.set(name, &format!("secret of {name}")).unwrap();
+    }
+    let read = |name: &str| {
+        secrets
+            .get(name)
+            .map(|value| value.map(|it| it.to_string()))
+    };
+    assert_eq!(read("a%:one").unwrap().unwrap(), "secret of a%:one");
+    assert!(read("none").unwrap().is_none());
+
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    let swap = "UPDATE secrets SET sealed = (SELECT sealed FROM secrets WHERE key = 'a%:two')
+        WHERE key = 'ab:one'";
+    raw.execute(swap, []).unwrap();
+    assert_eq!(
+        read("ab:one").unwrap_err().code,
+        RuntimeErrorCode::StorageUnavailable
+    );
+
+    secrets.delete_prefix("a%:").unwrap();
+    assert!(read("a%:one").unwrap().is_none());
+    assert!(read("ab:one").is_err());
+
+    assert!(!std::fs::read(&path)
+        .unwrap()
+        .windows(6)
+        .any(|part| part == b"a%:one"));
+
+    secrets.set("lost", "secret").unwrap();
+    *keys.0.lock().unwrap() = 8;
+    assert!(read("lost").unwrap().is_none());
+    let stored = std::fs::read(&path).unwrap();
+    assert!(!stored.windows(9).any(|part| part == b"secret of"));
+}
