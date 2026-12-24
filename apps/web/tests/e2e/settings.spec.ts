@@ -20,6 +20,7 @@ import {
 	createVault,
 	gotoRoute,
 	itemRow,
+	openSettings,
 	openVault,
 	reloadRoute,
 	toastWithText,
@@ -77,20 +78,6 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
-/** Open `/settings` and wait for the tab strip, which the header renders last. */
-async function openSettings(page: Page): Promise<void> {
-	const ready = page.getByTestId("settings-tab-account");
-	const liveSettingsLink = page.locator('a[href="/settings"]').first();
-	if (await liveSettingsLink.isVisible()) {
-		// Runtime startup intentionally restores the Account locked. Preserve the
-		// live unlock when the preceding Sign-in already rendered an app route.
-		await liveSettingsLink.click();
-		await expect(ready).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		return;
-	}
-	await gotoRoute(page, "/settings", ready);
-}
-
 /** Switch to one settings tab and wait for it to become the active one. */
 async function openSettingsTab(
 	page: Page,
@@ -146,7 +133,7 @@ function secretKeyHint(secretKey: string): string {
 function errorToast(page: Page) {
 	return page
 		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-destructive") })
+		.filter({ has: page.locator(".text-danger-ink") })
 		.first();
 }
 
@@ -169,9 +156,16 @@ function recoveryKeyOffer(page: Page) {
 	return page.getByTestId("setup-recovery-key-dialog");
 }
 
-/** The Account menu in the sidebar footer names the signed-in User. */
-function userMenu(page: Page) {
-	return page.getByTestId("user-menu");
+/** The Account menu names the signed-in User. Opens it, reads it and closes it again. */
+async function expectAccountMenuNames(
+	page: Page,
+	...words: string[]
+): Promise<void> {
+	await page.getByTestId("user-menu").click();
+	const menu = page.getByRole("menu");
+	for (const word of words) await expect(menu).toContainText(word);
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
 }
 
 test("the account tab shows the identity signup created, and offers no way to rename it", async ({
@@ -188,7 +182,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 	await expect(
 		account.getByText(secretKeyHint(user.secretKey), { exact: true }),
 	).toBeVisible();
-	await expect(userMenu(page)).toContainText(user.name);
+	await expectAccountMenuNames(page, user.name);
 
 	// The Email card is the only one of the three that carries an action. The
 	// Name card is display-only and the server exposes no rename at all - see the
@@ -208,7 +202,7 @@ test("the account tab shows the identity signup created, and offers no way to re
 	expect(unauthorized).toEqual([]);
 });
 
-test("the account tab and sidebar keep the local identity while the Device is offline", async ({
+test("the account tab and the account menu keep the local identity while the Device is offline", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -230,8 +224,7 @@ test("the account tab and sidebar keep the local identity while the Device is of
 		await expect(
 			account.getByText(secretKeyHint(user.secretKey), { exact: true }),
 		).toBeVisible();
-		await expect(userMenu(page)).toContainText(user.name);
-		await expect(userMenu(page)).toContainText(user.email);
+		await expectAccountMenuNames(page, user.name, user.email);
 	} finally {
 		await page.context().setOffline(false);
 	}
@@ -412,9 +405,9 @@ test("the general tab switches theme and locale, and both survive a reload", asy
 			name: uiTextIn("de", "settings_page_hero_heading"),
 		}),
 	).toBeVisible();
-	// The sidebar is translated by the same catalogue, not only the settings page.
+	// The column is translated by the same catalogue, not only the settings page.
 	const vaultsLink = page.getByRole("link", {
-		name: uiTextIn("de", "nav_item_vaults"),
+		name: uiTextIn("de", "all_items"),
 	});
 	await expect(vaultsLink).toBeVisible();
 

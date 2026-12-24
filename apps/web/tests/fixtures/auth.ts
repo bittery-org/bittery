@@ -215,7 +215,7 @@ export async function submitSignupForm(
 }
 
 /**
- * Sign an account up that owns a team of its own, and land on `/home`.
+ * Sign an account up that owns a team of its own, and land on the list of all Items.
  *
  * Returns the same user object with the keys of the Emergency Kit filled in, so the
  * caller can sign back in later - after a sign out the local copy is gone for good.
@@ -234,8 +234,8 @@ export async function signUp(
 	);
 	if (owned !== "UPDATE 1")
 		throw new Error(`Expected one team for ${user.email}: ${owned}`);
-	await page.locator('a[href="/home"]').first().click();
-	await page.waitForURL("**/home");
+	await page.locator('.app-column a[href="/vaults"]').click();
+	await page.waitForURL("**/vaults");
 	return registered;
 }
 
@@ -262,12 +262,12 @@ export async function signIn(page: Page, user: TestUser): Promise<void> {
 	await page.locator("#password").fill(user.password);
 	await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
-	await page.waitForURL("**/home", { timeout: COLD_START_TIMEOUT_MS });
+	await page.waitForURL("**/vaults", { timeout: COLD_START_TIMEOUT_MS });
 	await waitForAppReady(page);
 }
 
 /**
- * Sign out from the sidebar user menu. On web this also removes the account
+ * Sign out from the account menu. On web this also removes the account
  * from the device, so the next sign-in is a full one.
  */
 export async function signOut(page: Page): Promise<void> {

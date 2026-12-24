@@ -9,6 +9,7 @@ import { uiText } from "../fixtures/messages";
 import {
 	createItem,
 	createVault,
+	expectAllSent,
 	itemRow,
 	openItem,
 	openVault,
@@ -40,7 +41,7 @@ test("a change that another device was faster with is shown, and can be saved or
 			await expect(itemRow(page, item)).toBeVisible({
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
-			await expect(page.getByTestId("item-status-pending")).toHaveCount(0);
+			await expectAllSent(page);
 			await context.setOffline(true);
 			await renameItem(page, item, mine);
 			await renameItem(other, item, theirs);

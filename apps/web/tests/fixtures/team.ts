@@ -4,6 +4,7 @@ import { uiText } from "./messages";
 import {
 	cssAttributeValue,
 	gotoRoute,
+	openSettings,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "./vault";
@@ -99,8 +100,7 @@ export async function inviteMember(
 
 /** The sharing key fingerprint a member reads out to whoever adds them to a Vault. */
 export async function readOwnFingerprint(page: Page): Promise<string> {
-	// A full navigation would restart the Runtime locked, so this uses the app's own links.
-	await page.locator('a[href="/settings"]').first().click();
+	await openSettings(page);
 	await page
 		.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
 		.click();

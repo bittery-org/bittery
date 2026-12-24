@@ -11,7 +11,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { DEFAULT_E2E_DATABASE, runE2eSql, sqlString } from "./e2e-database";
 import { uiText } from "./messages";
-import { VAULT_READY_TIMEOUT_MS } from "./vault";
+import { openItemMenu, VAULT_READY_TIMEOUT_MS } from "./vault";
 
 export type ShareAccessMode = "anyone" | "email-restricted";
 export type ShareExpiration = "1hour" | "1day" | "7days" | "14days" | "30days";
@@ -68,7 +68,7 @@ async function chooseSelectValue(
 	await expect(trigger).toContainText(nextLabel);
 }
 
-/** Open the share dialog from the item detail pane. */
+/** Open the share dialog from the open item. */
 export async function openShareDialog(page: Page): Promise<Locator> {
 	await page.getByTestId("item-share-button").click();
 	const dialog = page.getByTestId("share-item-dialog");
@@ -77,7 +77,7 @@ export async function openShareDialog(page: Page): Promise<Locator> {
 }
 
 /**
- * Create one share link for the item the detail pane is showing and return the
+ * Create one share link for the open item and return the
  * complete URL, fragment included.
  *
  * `share-create-button` only opens a security-warning AlertDialog; the link is
@@ -170,16 +170,12 @@ export async function confirmAlertDialog(
 }
 
 /**
- * Open the share history for the item the detail pane is showing. Its trigger
- * lives in the pane's unlabelled ellipsis menu.
+ * Open the share history for the open item.
  */
 export async function openShareHistory(page: Page): Promise<Locator> {
+	await openItemMenu(page);
 	await page
-		.getByTestId("item-detail-pane")
-		.locator("button:has(svg.lucide-ellipsis)")
-		.click();
-	await page
-		.getByRole("menuitem", { name: uiText("sharing_history_dialog_title") })
+		.getByRole("menuitem", { name: uiText("item_share_history") })
 		.click();
 	const dialog = page.getByTestId("share-history-dialog");
 	await expect(dialog).toBeVisible();

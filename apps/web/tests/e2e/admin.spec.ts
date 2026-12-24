@@ -17,6 +17,7 @@ import { inviteMember, openTeamPage } from "../fixtures/team";
 import {
 	createItem,
 	createVault,
+	expectAllSent,
 	gotoRoute,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -122,6 +123,8 @@ test("the Activity tab lists audit events, filters them, and opens one in detail
 		await sheet.locator("#username").fill(login.username);
 		await sheet.locator("#password").fill(login.password);
 	});
+
+	await expectAllSent(page);
 
 	// PRODUCT BUG, worked around here: `defaultFilters()` truncates its `to`
 	// bound to the start of the current minute (`toLocalDateTimeValue` slices

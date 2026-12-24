@@ -24,8 +24,8 @@ import {
 	createItem,
 	createVault,
 	gotoRoute,
+	itemCard,
 	openItem,
-	revealValue,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -206,7 +206,13 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 		const password = sharedField(view, RECIPIENT_COPY.fieldPassword);
 		await expect(password.locator("input")).toHaveAttribute("type", "password");
 		await expect(password.locator("input")).toHaveValue(item.password);
-		await revealValue(password);
+		await password
+			.getByRole("button", {
+				name: uiText("vaults_detail_items_detail_action_show_field", {
+					label: RECIPIENT_COPY.fieldPassword,
+				}),
+			})
+			.click();
 		await expect(password.locator("input")).toHaveAttribute("type", "text");
 	} finally {
 		await recipient.close();
@@ -842,7 +848,7 @@ test("a link opens beside a signed-in Account without touching it", async ({
 	expect(locks.filter((name) => name?.startsWith("bittery:tab:"))).toEqual(
 		before.locks.filter((name) => name?.startsWith("bittery:tab:")),
 	);
-	await expect(page.getByTestId("item-detail-pane")).toBeVisible();
+	await expect(itemCard(page)).toBeVisible();
 });
 
 test("one tab starts one Runtime, however it moves between a link and the app", async ({

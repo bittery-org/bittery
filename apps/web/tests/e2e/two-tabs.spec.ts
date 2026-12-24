@@ -42,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
 /** Another tab of the browser that `context` stands for, unlocked and on the Vault. */
 async function openTab(context: BrowserContext): Promise<Page> {
 	const tab = await context.newPage();
-	await tab.goto("/home");
+	await tab.goto("/vaults");
 	await unlock(tab, user.password);
 	await openVault(tab, vaultId);
 	return tab;
@@ -193,7 +193,7 @@ test("a duplicated tab gets a Session of its own", async ({ context }) => {
 	const original = await signedInTab(context);
 	const [copy] = await Promise.all([
 		context.waitForEvent("page"),
-		original.evaluate(() => void window.open("/home")),
+		original.evaluate(() => void window.open("/vaults")),
 	]);
 	await unlock(copy, user.password);
 	await openVault(copy, vaultId);

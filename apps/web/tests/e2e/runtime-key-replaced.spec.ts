@@ -9,11 +9,14 @@ import {
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
+	attachFile,
 	createItem,
 	createVault,
+	fileButton,
+	itemCard,
 	itemRow,
+	moveItem,
 	openItem,
-	openItemMenu,
 	openVault,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
@@ -37,30 +40,7 @@ test("work accepted offline arrives after another device replaced the key of its
 	await createItem(page, "login", async (sheet) => {
 		await sheet.locator("#title").fill(moved);
 	});
-	const pane = page.getByTestId("item-detail-pane");
-	const choosing = page.waitForEvent("filechooser");
-	await pane
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_attach_file"),
-			exact: true,
-		})
-		.click();
-	await (await choosing).setFiles({
-		name: "statement.txt",
-		mimeType: "text/plain",
-		buffer: Buffer.from("what the file says"),
-	});
-	await pane
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_upload"),
-		})
-		.click();
-	await expect(
-		toastWithText(
-			page,
-			uiText("vaults_detail_items_attachments_toast_uploaded"),
-		),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await attachFile(page, "statement.txt", Buffer.from("what the file says"));
 
 	const vaultName = `Target ${nanoid(6)}`;
 	const vaultId = await createVault(page, vaultName);
@@ -90,19 +70,7 @@ test("work accepted offline arrives after another device replaced the key of its
 		});
 		await openVault(page, sourceId);
 		await openItem(page, moved);
-		await openItemMenu(page);
-		await page.getByTestId("item-move-button").click();
-		const dialog = page.getByRole("dialog", {
-			name: uiText("vaults_detail_items_move_dialog_title", { title: moved }),
-		});
-		await dialog.getByRole("option", { name: vaultName }).click();
-		await dialog
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_move_dialog_action_move"),
-				exact: true,
-			})
-			.click();
-		await page.waitForURL(`**/vaults/${vaultId}**`);
+		await moveItem(page, moved, { id: vaultId, name: vaultName });
 
 		const replaceKey = async (device: typeof page) => {
 			await device
@@ -128,7 +96,7 @@ test("work accepted offline arrives after another device replaced the key of its
 		}
 		await openItem(otherPage, created);
 		await expect(
-			otherPage.getByTestId("item-detail-pane").getByText("written-offline"),
+			itemCard(otherPage).getByText("written-offline"),
 		).toBeVisible();
 
 		// The file is still encrypted for the Vault of its upload, and a second new key rewraps only
@@ -136,12 +104,9 @@ test("work accepted offline arrives after another device replaced the key of its
 		const expectFile = async (device: typeof page) => {
 			await openItem(device, moved);
 			const downloading = device.waitForEvent("download");
-			await device
-				.getByTestId("item-detail-pane")
-				.getByRole("button", {
-					name: uiText("vaults_detail_items_attachments_action_download"),
-				})
-				.click({ timeout: VAULT_READY_TIMEOUT_MS });
+			await fileButton(device, "statement.txt").click({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
 			const stream = await (await downloading).createReadStream();
 			const chunks: Buffer[] = [];
 			for await (const chunk of stream) chunks.push(Buffer.from(chunk));

@@ -9,12 +9,11 @@ import {
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import { gotoRoute } from "../fixtures/vault";
 
 /**
- * `/home` and the navigation around it: which sidebar entries a role is allowed to see
- * (`src/components/layout/nav-config.ts`), and what the route behind the hidden one does when it is
- * asked for anyway.
+ * The first page and the navigation around it: which places a role is allowed to see, and what the
+ * route behind the hidden one does when it is asked for anyway.
  *
  * ONE signup for the whole file, in `beforeAll` on a throwaway context. The role is then moved
  * underneath that one account.
@@ -59,130 +58,63 @@ function setTeamRole(email: string, role: "owner" | "admin" | "member"): void {
 	}
 }
 
-/** The desktop sidebar; the mobile `Sheet` copy is not in the DOM at 1280px. */
-function sidebar(page: Page): Locator {
-	return page.locator('[data-sidebar="sidebar"]');
+/** The three places in the header, top left to right. */
+function places(page: Page): Locator {
+	return page
+		.locator("header")
+		.getByRole("navigation", { name: uiText("nav_places") })
+		.getByRole("link");
 }
 
-/** Every navigation entry the sidebar currently renders, top to bottom. */
-function navLinks(page: Page): Locator {
-	return sidebar(page).locator('[data-sidebar="group-content"] a');
+/** What the account menu leads to. */
+async function accountMenu(page: Page): Promise<Locator> {
+	await page.getByTestId("user-menu").click();
+	const entries = page.getByRole("menuitem");
+	await expect(entries.first()).toBeVisible();
+	return entries;
 }
 
-/** One stat cell's value, which is the element after its label. */
-function statValue(strip: Locator, label: string): Locator {
-	return strip
-		.getByText(label, { exact: true })
-		.locator("xpath=following-sibling::*[1]");
+async function openFirstPage(page: Page): Promise<void> {
+	await gotoRoute(page, "/vaults", page.getByText(uiText("welcome")));
 }
 
-function homeGreeting(page: Page): Locator {
-	return page.getByRole("heading", {
-		name: uiText("dashboard_home_greeting_named", { name: user.name }),
-	});
-}
-
-async function openHome(page: Page): Promise<void> {
-	await gotoRoute(page, "/home", homeGreeting(page));
-}
-
-test("/home renders every card a fresh account has, and none it does not", async ({
+test("the first page of a new account says what to do, without a dashboard", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	await openHome(page);
+	await openFirstPage(page);
 
+	const main = page.getByRole("main");
 	await expect(
-		page.getByText(uiText("dashboard_home_hero_subtitle")),
+		main.getByRole("button", { name: uiText("item_first") }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("link", {
-			name: uiText("dashboard_home_button_account_settings"),
-			exact: true,
-		}),
-	).toBeVisible();
-	await expect(
-		page.getByRole("link", {
-			name: uiText("dashboard_home_button_open_vaults"),
-			exact: true,
-		}),
-	).toBeVisible();
+		main.getByRole("link", { name: uiText("import_items") }),
+	).toHaveAttribute("href", "/settings");
+	// Signup creates one Personal vault, and nobody has invited this account.
+	await expect(page.getByTestId("vault-nav-link")).toHaveCount(1);
+	await expect(page.getByTestId("invitation-decline-button")).toHaveCount(0);
 
-	// The strip is the only element that carries the Teams label, which is what
-	// separates it from the vault card that repeats "Vaults".
-	const strip = page.locator("div.grid").filter({
-		has: page.getByText(uiText("dashboard_stats_card_teams_title"), {
-			exact: true,
-		}),
-	});
-	// Signup creates one Personal vault, no items, and a team of one.
-	await expect(
-		statValue(strip, uiText("dashboard_stats_card_vaults_title")),
-	).toHaveText("1", { timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(
-		statValue(strip, uiText("dashboard_stats_card_items_title")),
-	).toHaveText("0");
-	await expect(
-		statValue(strip, uiText("dashboard_stats_card_teams_title")),
-	).toHaveText("1");
-	// The session count is history, not a fact about a fresh account: the signup
-	// in `beforeAll` left one behind and every sign-in adds another, including a
-	// CI retry of this test. Asserting it resolved to a number is what separates
-	// a rendered count from a stuck skeleton.
-	await expect(
-		statValue(strip, uiText("dashboard_home_devices_title")),
-	).toHaveText(/^[1-9][0-9]*$/);
-
-	await expect(
-		page.getByRole("heading", {
-			name: uiText("dashboard_home_security_title"),
-		}),
-	).toBeVisible();
-	await expect(
-		page.getByText(uiText("sentinel_score_gauge_label")),
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", { name: uiText("dashboard_home_recent_title") }),
-	).toBeVisible();
-	await expect(
-		page.getByText(uiText("dashboard_home_recent_empty")),
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", {
-			name: uiText("dashboard_home_get_desktop_title"),
-		}),
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", {
-			name: uiText("dashboard_home_devices_title"),
-			exact: true,
-		}),
-	).toBeVisible();
-	await expect(
-		page.getByText(uiText("dashboard_home_device_current"), { exact: true }),
-	).toBeVisible();
-
-	// Nobody has invited this account, so the invitations card renders nothing at
-	// all rather than an empty state.
-	await expect(page.getByText(uiText("dashboard_pending_title"))).toHaveCount(
-		0,
-	);
+	// Every way to the first page leads to the list.
+	await gotoRoute(page, "/", page.getByText(uiText("welcome")));
+	await expect(page).toHaveURL(/\/vaults$/);
 });
 
 test("an owner sees and opens every page", async ({ page }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	await openHome(page);
+	await openFirstPage(page);
 
-	await expect(navLinks(page)).toHaveText([
-		uiText("nav_item_dashboard"),
-		uiText("nav_item_sentinel"),
-		uiText("nav_item_vaults"),
+	await expect(places(page)).toHaveText([
+		uiText("items"),
+		uiText("security"),
 		uiText("nav_item_team"),
-		uiText("nav_item_admin"),
-		uiText("nav_item_settings"),
 	]);
+	await expect(
+		(await accountMenu(page)).filter({ hasText: uiText("nav_item_admin") }),
+	).toHaveCount(1);
+	await page.keyboard.press("Escape");
 	await gotoRoute(
 		page,
 		"/security",
@@ -200,15 +132,17 @@ test("a member sees no Admin and is led away from it", async ({ page }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	setTeamRole(user.email, "member");
 	await signIn(page, user);
-	await openHome(page);
+	await openFirstPage(page);
 
-	await expect(navLinks(page)).toHaveText([
-		uiText("nav_item_dashboard"),
-		uiText("nav_item_sentinel"),
-		uiText("nav_item_vaults"),
+	await expect(places(page)).toHaveText([
+		uiText("items"),
+		uiText("security"),
 		uiText("nav_item_team"),
-		uiText("nav_item_settings"),
 	]);
+	await expect(
+		(await accountMenu(page)).filter({ hasText: uiText("nav_item_admin") }),
+	).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await gotoRoute(
 		page,
 		"/admin",

@@ -79,7 +79,7 @@ async function unlock(page: Page, password: string): Promise<void> {
 	await expect(submit).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await page.locator("#password").fill(password);
 	await submit.click();
-	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
 }
 
 test("a reset replaces unreadable local data, and the password alone brings everything back", async ({

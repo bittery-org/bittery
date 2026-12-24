@@ -7,9 +7,13 @@ import { uiText } from "../fixtures/messages";
 import {
 	createItem,
 	createVault,
+	expectAllSent,
+	gotoRoute,
+	itemCard,
 	itemRow,
+	openItemId,
+	openVault,
 	VAULT_READY_TIMEOUT_MS,
-	vaultNavLink,
 } from "../fixtures/vault";
 
 const TEST_BUDGET_MS = 420_000;
@@ -75,19 +79,6 @@ function operations(contents: ReplicaContents): StoredRow[] {
 	return contents.rows.filter((row) => row.kind === "operation");
 }
 
-async function openRuntimeVault(page: Page, vaultId: string): Promise<void> {
-	await page.getByRole("link", { name: "Vaults", exact: true }).first().click();
-	await page.waitForURL("**/vaults");
-	await expect(vaultNavLink(page, vaultId)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await vaultNavLink(page, vaultId).click();
-	await page.waitForURL(`**/vaults/${vaultId}`);
-	await expect(page.getByTestId("new-item-button")).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-}
-
 test("the Rust Runtime durably reconciles an offline create after restart and repeated transport loss", async ({
 	browser,
 }) => {
@@ -136,7 +127,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			.find((line) => /^[0-9a-f-]{36}$/.test(line.trim()))
 			?.trim();
 		if (!vaultId) throw new Error("Signup did not create a personal Vault.");
-		await openRuntimeVault(page, vaultId);
+		await openVault(page, vaultId);
 
 		await context.route("**/api/v1/**", async (route) => {
 			const request = route.request();
@@ -198,11 +189,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			await sheet.locator("#username").fill(plaintextMarker);
 			await sheet.locator("#password").fill(`Password-${suffix}!`);
 		});
-		const itemId = await page
-			.getByTestId("item-detail-pane")
-			.getAttribute("data-item-id");
-		if (!itemId)
-			throw new Error("The accepted create did not expose an Item ID.");
+		const itemId = await openItemId(page);
 		await expect(page.getByTestId("item-detail-status-pending")).toBeVisible();
 
 		const acceptedReplica = await replicaContents(page);
@@ -294,13 +281,13 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 
 		// Settings has no route Items consumer. Leave the Vault the unlock led back to
 		// before letting the Runtime dispatch continue.
-		await page.getByRole("link", { name: "Settings", exact: true }).click();
-		await page.waitForURL("**/settings");
-		await expect(page.getByTestId("settings-tab-account")).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await gotoRoute(
+			page,
+			"/settings",
+			page.getByTestId("settings-tab-account"),
+		);
 		await expect(page.getByTestId("item-row")).toHaveCount(0);
-		await expect(page.getByTestId("item-detail-pane")).toHaveCount(0);
+		await expect(itemCard(page)).toHaveCount(0);
 		dispatchReleased = true;
 		for (const resolveHeldDispatch of heldDispatchResolvers.splice(0)) {
 			resolveHeldDispatch("proceed");
@@ -334,9 +321,9 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 			]),
 		);
 
-		await openRuntimeVault(page, vaultId);
+		await openVault(page, vaultId);
 		await expect(itemRow(page, title)).toHaveCount(1);
-		await expect(page.getByTestId("item-status-pending")).toHaveCount(0);
+		await expectAllSent(page);
 		await expect(page.getByTestId("item-status-unsaved")).toHaveCount(0);
 
 		const operation = observedOperationIds[0];

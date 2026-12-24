@@ -18,13 +18,15 @@ import { uiText } from "../fixtures/messages";
 import { waitForPageReady } from "../fixtures/network-helpers";
 import { createSyncTransportProxy } from "../fixtures/sync-transport-proxy";
 import {
+	closeItem,
 	createItem,
 	createVault,
 	itemRow,
 	itemRowTitles,
 	openItem,
-	openItemMenu,
+	openItemId,
 	openVault,
+	trashItem,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -215,12 +217,6 @@ test("an item created in one context reaches the other over SSE, with no navigat
 	await expect(itemRow(reader, fromWriterTitle)).toBeVisible({
 		timeout: SYNC_BUDGET_MS,
 	});
-	// The delivered item decrypts, so the list renders its title rather than a
-	// placeholder row.
-	await expect(itemRow(reader, fromWriterTitle)).toHaveAttribute(
-		"data-item-title",
-		fromWriterTitle,
-	);
 	expect(writerSync.snapshot().active).toEqual(heldWriterStream);
 	expect(readerSync.snapshot().active).toEqual(heldReaderStream);
 	// An ordinary Item event reads that Item, without replacing the whole Replica.
@@ -260,25 +256,19 @@ test("the reverse direction works too, and the writing context does not duplicat
 test("starring and unstarring converge in both directions without navigation", async () => {
 	test.setTimeout(TEST_BUDGET_MS);
 
+	const star = (page: Page) =>
+		itemRow(page, fromWriterTitle).getByRole("img", {
+			name: uiText("item_favorite"),
+		});
 	await openItem(writer, fromWriterTitle);
-	await openItemMenu(writer);
 	await writer.getByTestId("item-favorite-button").click();
-
-	const favoritesHeading = (page: Page) =>
-		page.getByText(
-			uiText("vaults_detail_items_list_section_favorites", { count: 1 }),
-		);
-	await expect(favoritesHeading(reader)).toBeVisible({
-		timeout: SYNC_BUDGET_MS,
-	});
+	await expect(star(reader)).toBeVisible({ timeout: SYNC_BUDGET_MS });
 
 	await openItem(reader, fromWriterTitle);
-	await openItemMenu(reader);
 	await reader.getByTestId("item-favorite-button").click();
-
-	await expect(favoritesHeading(writer)).toHaveCount(0, {
-		timeout: SYNC_BUDGET_MS,
-	});
+	await closeItem(writer);
+	await expect(star(writer)).toHaveCount(0, { timeout: SYNC_BUDGET_MS });
+	await closeItem(reader);
 });
 
 test("the two contexts are two sync clients of one account", async () => {
@@ -308,12 +298,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 		timeout: SYNC_BUDGET_MS,
 	});
 	await openItem(writer, deleteForeverTitle);
-	const itemId = await writer
-		.getByTestId("item-detail-pane")
-		.getAttribute("data-item-id");
-	if (!itemId) {
-		throw new Error("The synced Item has no id.");
-	}
+	const itemId = await openItemId(writer);
 
 	type ObservedWrite = {
 		operation: "trash" | "delete_forever";
@@ -359,10 +344,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 	await writer.context().route(matchesItemWrite, observeWrite);
 
 	try {
-		await openItemMenu(writer);
-		await writer.getByTestId("item-delete-button").click();
-		await writer.getByTestId("delete-item-confirm-button").click();
-		await expect(itemRow(writer, deleteForeverTitle)).toHaveCount(0);
+		await trashItem(writer, deleteForeverTitle);
 
 		// Followed in-app rather than with `goto`: the row disappears optimistically,
 		// so a reload here tears the page down while the trash write is still being
@@ -371,7 +353,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 		// at-least-once delivery working as intended - but it is not what this test is
 		// about, and CI is slow enough to lose that race every time.
 		await writer
-			.getByRole("link", { name: uiText("vaults_sidebar_link_trash") })
+			.getByRole("link", { name: uiText("trash") })
 			.first()
 			.click();
 		await writer.waitForURL("**/vaults/trash");
@@ -383,7 +365,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 		});
 		await reader
 			.getByRole("link", {
-				name: uiText("vaults_sidebar_link_trash"),
+				name: uiText("trash"),
 				exact: true,
 			})
 			.click();
@@ -396,7 +378,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 
 		await deleteForever.click();
 		await writer
-			.getByRole("dialog")
+			.getByRole("alertdialog")
 			.getByRole("button", {
 				name: uiText("vaults_trash_delete_dialog_action_confirm"),
 			})

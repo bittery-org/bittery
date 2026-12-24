@@ -245,7 +245,7 @@ test.describe("recovery", () => {
 		await expect(
 			page
 				.locator("[data-sonner-toast]")
-				.filter({ has: page.locator(".text-destructive") }),
+				.filter({ has: page.locator(".text-danger-ink") }),
 		).toBeVisible({ timeout: KEY_WORK_MS });
 		await expect(page).toHaveURL(/\/login/);
 	});

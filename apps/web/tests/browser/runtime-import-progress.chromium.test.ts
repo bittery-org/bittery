@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import { launchHeadlessChromium } from "../../../../packages/client-runtime/tests/support/chromium";
 
+/** The one part of the shared pages that the hook needs, without all the others. */
+const progress = Bun.resolveSync(
+	"../../../../packages/app/src/runtime/runtime-import-progress.ts",
+	import.meta.dir,
+);
+
 const modules: Record<string, string> = {
+	"@bittery/app": `export { waitForRuntimeOperation } from ${JSON.stringify(progress)};`,
 	"@bittery/client-runtime/react": `
 		import { useSyncExternalStore } from "react";
 		export const useRuntimeClient = () => globalThis.__importClient;

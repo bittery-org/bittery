@@ -15,6 +15,7 @@ import {
 	createItem,
 	createVault,
 	detailRow,
+	itemCard,
 	openItem,
 	reloadRoute,
 	revealValue,
@@ -43,16 +44,13 @@ test.beforeAll(async ({ browser }) => {
 });
 
 function row(page: Page, labelKey: string, locale: MessageLocale = "en") {
-	return detailRow(
-		page.getByTestId("item-detail-pane"),
-		uiTextIn(locale, labelKey),
-	);
+	return detailRow(itemCard(page), uiTextIn(locale, labelKey));
 }
 
-const PASSWORD = "vaults_detail_items_detail_login_field_password";
-const USERNAME = "vaults_detail_items_detail_login_field_username";
-const CARD_NUMBER = "vaults_detail_items_detail_credit_card_field_card_number";
-const CVV = "vaults_detail_items_detail_credit_card_field_cvv";
+const PASSWORD = "item_step_password";
+const USERNAME = "item_step_username";
+const CARD_NUMBER = "item_step_number";
+const CVV = "item_step_cvv";
 
 async function createLogin(page: Page) {
 	const item = generateTestLoginItem();
@@ -75,6 +73,10 @@ async function createCard(page: Page, cardNumber: string, cvv: string) {
 	});
 	return card;
 }
+
+/** As it stands on the card. */
+const grouped = (cardNumber: string) =>
+	cardNumber.replace(/(.{4})(?=.)/g, "$1 ");
 
 function clipboardText(page: Page): Promise<string> {
 	return page.evaluate(() => navigator.clipboard.readText());
@@ -101,7 +103,7 @@ async function comeBack(page: Page): Promise<void> {
 	await page.evaluate(() =>
 		Reflect.deleteProperty(navigator.clipboard, "writeText"),
 	);
-	await page.getByTestId("item-detail-pane").getByRole("heading").click();
+	await itemCard(page).getByRole("heading").click();
 }
 
 async function copyInAnotherApp(page: Page, text: string): Promise<void> {
@@ -128,16 +130,19 @@ test("a shown value is hidden again when another entry opens", async ({
 
 	const firstCard = await createCard(page, "4111111111111111", "123");
 	const secondCard = await createCard(page, "5555555555554444", "456");
+	// One button shows everything in the card.
+	await revealValue(row(page, CARD_NUMBER));
 	for (const [field, value] of [
-		[CARD_NUMBER, secondCard.cardNumber],
+		[CARD_NUMBER, grouped(secondCard.cardNumber)],
 		[CVV, secondCard.cvv],
 	] as const) {
-		await revealValue(row(page, field));
 		await expect(row(page, field)).toContainText(value);
 	}
 	await openItem(page, firstCard.title);
 	await expect(row(page, CARD_NUMBER)).toBeVisible();
-	await expect(row(page, CARD_NUMBER)).not.toContainText(firstCard.cardNumber);
+	await expect(row(page, CARD_NUMBER)).not.toContainText(
+		grouped(firstCard.cardNumber),
+	);
 	await expect(row(page, CVV)).not.toContainText(firstCard.cvv);
 });
 
@@ -153,7 +158,7 @@ test("a copied value leaves the clipboard once the browser allows it", async ({
 	async function copy(labelKey: string, value: string): Promise<void> {
 		await row(page, labelKey)
 			.getByRole("button", {
-				name: uiTextIn("en", "vaults_detail_items_detail_action_copy_field", {
+				name: uiTextIn("en", "item_copy_step", {
 					label: uiTextIn("en", labelKey),
 				}),
 			})
@@ -173,11 +178,19 @@ test("a copied value leaves the clipboard once the browser allows it", async ({
 	await test.step("a second copy gets its own time", async () => {
 		await copy(PASSWORD, item.password);
 		await page.clock.fastForward(CLEAR_AFTER_MS - 5000);
-		await copy(USERNAME, item.username);
+		await copy(PASSWORD, item.password);
 		await page.clock.fastForward(CLEAR_AFTER_MS - 5000);
-		expect(await clipboardText(page)).toBe(item.username);
+		expect(await clipboardText(page)).toBe(item.password);
 		await page.clock.fastForward(5000);
 		await expect.poll(() => clipboardText(page)).toBe("");
+	});
+
+	await test.step("a user name is no secret and stays", async () => {
+		await copy(PASSWORD, item.password);
+		await copy(USERNAME, item.username);
+		await page.clock.fastForward(CLEAR_AFTER_MS);
+		await page.waitForTimeout(500);
+		expect(await clipboardText(page)).toBe(item.username);
 	});
 
 	await test.step("what another app copied stays", async () => {
@@ -224,20 +237,21 @@ test("the buttons that show and copy have names in both languages", async ({
 	await createLogin(page);
 
 	async function expectNames(locale: MessageLocale): Promise<void> {
-		const button = (action: "show" | "hide" | "copy", labelKey: string) =>
-			row(page, labelKey, locale).getByRole("button", {
-				name: uiTextIn(
-					locale,
-					`vaults_detail_items_detail_action_${action}_field`,
-					{ label: uiTextIn(locale, labelKey) },
+		const button = (labelKey: string, name: string) =>
+			row(page, labelKey, locale).getByRole("button", { name, exact: true });
+		for (const labelKey of [USERNAME, PASSWORD])
+			await expect(
+				button(
+					labelKey,
+					uiTextIn(locale, "item_copy_step", {
+						label: uiTextIn(locale, labelKey),
+					}),
 				),
-				exact: true,
-			});
-		await expect(button("copy", USERNAME)).toHaveCount(1);
-		await expect(button("copy", PASSWORD)).toHaveCount(1);
-		await button("show", PASSWORD).click();
-		await button("hide", PASSWORD).click();
-		await expect(button("show", PASSWORD)).toHaveCount(1);
+			).toHaveCount(1);
+		const show = button(PASSWORD, uiTextIn(locale, "ui_show"));
+		await show.click();
+		await button(PASSWORD, uiTextIn(locale, "ui_hide")).click();
+		await expect(show).toHaveCount(1);
 	}
 
 	await expectNames("en");

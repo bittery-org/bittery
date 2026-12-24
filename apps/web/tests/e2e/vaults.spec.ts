@@ -26,7 +26,6 @@ import {
 	openVault,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
-	vaultMenuTrigger,
 	vaultNavLink,
 } from "../fixtures/vault";
 
@@ -61,18 +60,17 @@ test.beforeAll(async ({ browser }) => {
 });
 
 async function openEditDialog(page: Page, vaultId: string) {
-	await vaultMenuTrigger(page, vaultId).click();
+	await openVault(page, vaultId);
 	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_page_card_action_edit_vault"),
-		})
+		.getByTestId("vault-detail-list")
+		.getByRole("button", { name: uiText("item_edit"), exact: true })
 		.click();
 	const dialog = page.getByTestId("edit-vault-dialog");
 	await expect(dialog).toBeVisible();
 	return dialog;
 }
 
-/** The address of the picture in the sidebar, once the browser has decoded it. */
+/** The address of the picture in the column, once the browser has decoded it. */
 async function shownPicture(page: Page, vaultId: string): Promise<string> {
 	const picture = vaultNavLink(page, vaultId).locator("img");
 	await expect(picture).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -97,7 +95,7 @@ async function makeShared(page: Page): Promise<void> {
 	).toBeVisible();
 }
 
-test("a new vault appears in the sidebar with the icon it was given", async ({
+test("a new vault appears in the column with the icon it was given", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -113,9 +111,7 @@ test("a new vault appears in the sidebar with the icon it was given", async ({
 	await expect(navLink.locator(SHIELD_ICON.svgClass)).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`/vaults/${vaultId}$`));
 	// A brand-new vault holds nothing, and says so.
-	await expect(
-		page.getByText(uiText("vaults_detail_items_list_empty_default_title")),
-	).toBeVisible();
+	await expect(page.getByText(uiText("vault_empty"))).toBeVisible();
 });
 
 test("editing a vault renames it and changes its icon everywhere", async ({
@@ -147,7 +143,7 @@ test("editing a vault renames it and changes its icon everywhere", async ({
 	});
 	await expect(navLink.locator(KEY_ICON.svgClass)).toBeVisible();
 	await expect(navLink.locator(SHIELD_ICON.svgClass)).toHaveCount(0);
-	// The vault header renders the same name and icon as the sidebar entry.
+	// The vault header renders the same name and icon as the entry in the column.
 	await expect(page.getByText(renamed).first()).toBeVisible();
 });
 
@@ -219,7 +215,7 @@ test("a new vault stays when only its picture is refused, and the page says so",
 	await expect(vaultNavLink(page, vaultId).locator("img")).toHaveCount(0);
 });
 
-test("deleting a vault removes it from the sidebar and leaves its route", async ({
+test("deleting a vault removes it from the column and leaves its route", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -229,7 +225,7 @@ test("deleting a vault removes it from the sidebar and leaves its route", async 
 	const vaultId = await createVault(page, name);
 	await expect(vaultNavLink(page, vaultId)).toBeVisible();
 
-	await vaultMenuTrigger(page, vaultId).click();
+	await page.getByTestId("vault-menu-button").click();
 	await page
 		.getByRole("menuitem", {
 			name: uiText("vaults_page_card_action_delete_vault"),

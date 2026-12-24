@@ -40,7 +40,7 @@ const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
 function errorToast(page: Page) {
 	return page
 		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-destructive") })
+		.filter({ has: page.locator(".text-danger-ink") })
 		.first();
 }
 
@@ -138,7 +138,7 @@ test("a fresh device signs in with email, Secret Key and password, and is offere
 	await form.locator("#password").fill(user.password);
 	await page.getByTestId("signin-submit-button").click();
 
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
@@ -159,7 +159,7 @@ test("quick unlock takes the master password alone", async ({ page }) => {
 	await form.locator("#password").fill(user.password);
 	await page.getByTestId("signin-submit-button").click();
 
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
@@ -244,7 +244,7 @@ test("an expired session keeps password-only Quick Unlock available", async ({
 
 	await form.locator("#password").fill(user.password);
 	await page.getByTestId("signin-submit-button").click();
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
@@ -267,7 +267,7 @@ test("a new document asks for the master password and leads back to its page wit
 	// Anybody can write a link to the login page. It never leads out of the app.
 	await page.goto("/login?redirect=%2F%2Fevil.example%2Fvaults");
 	await unlock(page, user.password);
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 

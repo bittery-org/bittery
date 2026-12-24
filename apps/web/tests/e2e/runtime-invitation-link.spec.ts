@@ -235,7 +235,7 @@ test("an Invitation for another address is not answered before the Account is sw
 	await expect(
 		toastWithText(page, uiText("dashboard_pending_toast_declined")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL("**/home");
+	await page.waitForURL("**/vaults");
 
 	await page.goto(link);
 	await expect(
