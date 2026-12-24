@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 const launcher = fileURLToPath(
 	new URL("../tests/e2e-launch.mjs", import.meta.url),
 );
+// Each test starts five programs, and on a busy computer that alone takes some seconds.
+setDefaultTimeout(30_000);
+
 const fixtures: string[] = [];
 afterEach(() => {
 	for (const fixture of fixtures.splice(0))

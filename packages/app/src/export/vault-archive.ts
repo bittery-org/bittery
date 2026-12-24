@@ -71,9 +71,10 @@ export async function createVaultArchive(
 				{ accountId, attachmentId },
 				{ signal },
 			);
-			const bytes = new Uint8Array(await file.arrayBuffer());
-			zip.file(`files/${item.itemId}/${name}`, bytes);
-			attachments.push({ filename: name, contentType, data: base64(bytes) });
+			// Two files can have the same name, and a name must not lead out of the folder.
+			const path = `files/${item.itemId}/${attachments.length + 1}-${name.replace(/[/\\]/g, "_")}`;
+			zip.file(path, await file.arrayBuffer());
+			attachments.push({ filename: name, contentType, path });
 			progress.processedAttachments += 1;
 			report({ ...progress });
 		}
@@ -126,11 +127,4 @@ function exportedItem(
 		createdAt: item.createdAt,
 		updatedAt: item.updatedAt,
 	};
-}
-
-function base64(bytes: Uint8Array): string {
-	let binary = "";
-	for (let offset = 0; offset < bytes.length; offset += 8192)
-		binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-	return btoa(binary);
 }

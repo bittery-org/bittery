@@ -41,8 +41,6 @@ use crate::http::{
     pagination::{page_values, ApiPageQuery, CursorContext},
 };
 
-const TEAM_IMAGE_LIMIT_BYTES: usize = 5 * 1024 * 1024;
-
 request_dto!(UpdateTeamRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
@@ -332,7 +330,7 @@ async fn set_image(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path(team_id): Path<String>,
-    ApiPicture(picture): ApiPicture<TEAM_IMAGE_LIMIT_BYTES>,
+    ApiPicture(picture): ApiPicture,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     Ok(Json(
         team::set_team_image(

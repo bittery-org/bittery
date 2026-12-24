@@ -83,7 +83,7 @@ test("the first person becomes the administrator and closes the signup", async (
 	);
 	await page.getByTestId("user-menu").click();
 	await page
-		.getByRole("menuitem", { name: uiText("nav_item_admin"), exact: true })
+		.getByRole("menuitem", { name: uiText("admin_title"), exact: true })
 		.click();
 	await expect(
 		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
