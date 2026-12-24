@@ -57,19 +57,19 @@ export const androidSurface = {
 	],
 };
 
-const ROOTS = [
+export const ROOTS = [
 	"ObservationRequest",
 	"RuntimeOutcome",
 	"RuntimeProjection",
 	"RuntimeRequest",
 ];
 
-const pascal = (text) =>
+export const pascal = (text) =>
 	(text === text.toUpperCase() ? text.toLowerCase() : text)
 		.replace(/(?:^|[-_ ])(\w)/g, (_, letter) => letter.toUpperCase())
 		.replace(/[^\w]/g, "");
 
-const constants = (schema) =>
+export const constants = (schema) =>
 	schema.enum ??
 	(schema.const === undefined ? undefined : [schema.const]) ??
 	(schema.oneOf?.every((part) => part.type === "string")
@@ -77,7 +77,7 @@ const constants = (schema) =>
 		: undefined);
 
 /** The property that says which of several shapes it is. */
-function tagOf(schema) {
+export function tagOf(schema) {
 	const [first] = schema.oneOf;
 	const tag = Object.entries(first.properties ?? {}).find(
 		([, property]) => property.const !== undefined,

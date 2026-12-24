@@ -19,6 +19,8 @@
 			"!docs/design-explorations",
 			"!**/target",
 			"!apps/android/**/build",
+			"!apps/ios/Derived",
+			"!apps/ios/Generated",
 			"!**/.turbo",
 			"!**/.vscode",
 			"!**/routeTree.gen.ts",
