@@ -1478,6 +1478,7 @@ export interface components {
             readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
         };
         readonly BootstrapVaultSummary: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly encryptedVaultKey: string;
             readonly icon?: string | null;
             readonly id: string;
@@ -1488,6 +1489,7 @@ export interface components {
             readonly members: readonly components["schemas"]["VaultMemberResponse"][];
             readonly name: string;
             readonly role: components["schemas"]["VaultRole"];
+            readonly shortForm?: string | null;
             readonly vaultType: components["schemas"]["VaultType"];
         };
         readonly BulkImportBody: {
@@ -1576,9 +1578,11 @@ export interface components {
             readonly status: "rejected";
         };
         readonly CreateVaultBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly encryptedVaultKey: string;
             readonly icon: string;
             readonly name: string;
+            readonly shortForm?: string | null;
             readonly vaultType: components["schemas"]["VaultType"];
         };
         /** @enum {string} */
@@ -2565,17 +2569,21 @@ export interface components {
             readonly name?: string | null;
         };
         readonly UpdateVaultBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly name?: string | null;
+            readonly shortForm?: string | null;
         };
         readonly UpdateVaultMemberRoleBody: {
             readonly role: components["schemas"]["VaultRole"];
         };
         readonly UpdateVaultResponse: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly id: string;
             readonly imageUrl?: string | null;
             readonly name: string;
+            readonly shortForm?: string | null;
         };
         readonly VaultAttachmentResponse: {
             readonly attachmentKeyAlgorithm: string;
@@ -2605,6 +2613,11 @@ export interface components {
             readonly publicKey: string;
             readonly userId: string;
         };
+        /**
+         * @description Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.
+         * @enum {string}
+         */
+        readonly VaultColor: "teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray";
         readonly VaultDeletionBody: Record<string, never>;
         readonly VaultDetailsResponseDto: {
             readonly createdAt: string;
@@ -2656,8 +2669,10 @@ export interface components {
             readonly userId: string;
         };
         readonly VaultMetadataUpdateBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly name?: string | null;
+            readonly shortForm?: string | null;
         };
         /** @enum {string} */
         readonly VaultMutationOperationRejectionCode: "vault_access_denied";

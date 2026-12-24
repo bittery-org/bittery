@@ -12783,6 +12783,16 @@
           "members"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "encryptedVaultKey": {
             "type": "string"
           },
@@ -12820,6 +12830,12 @@
           },
           "role": {
             "$ref": "#/components/schemas/VaultRole"
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "vaultType": {
             "$ref": "#/components/schemas/VaultType"
@@ -13140,6 +13156,16 @@
           "icon"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "encryptedVaultKey": {
             "type": "string",
             "maxLength": 65536
@@ -13152,6 +13178,14 @@
           "name": {
             "type": "string",
             "maxLength": 200,
+            "minLength": 2
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
             "minLength": 2
           },
           "vaultType": {
@@ -17199,6 +17233,16 @@
       "UpdateVaultBody": {
         "type": "object",
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -17211,6 +17255,14 @@
               "null"
             ],
             "maxLength": 200
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
+            "minLength": 2
           }
         },
         "additionalProperties": false
@@ -17234,6 +17286,16 @@
           "name"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -17251,6 +17313,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -17354,6 +17422,20 @@
             "type": "string"
           }
         }
+      },
+      "VaultColor": {
+        "type": "string",
+        "description": "Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.",
+        "enum": [
+          "teal",
+          "blue",
+          "green",
+          "ochre",
+          "orange",
+          "red",
+          "pink",
+          "gray"
+        ]
       },
       "VaultDeletionBody": {
         "type": "object",
@@ -17560,6 +17642,16 @@
       "VaultMetadataUpdateBody": {
         "type": "object",
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -17572,6 +17664,14 @@
               "null"
             ],
             "maxLength": 200
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
+            "minLength": 2
           }
         },
         "additionalProperties": false

@@ -535,6 +535,8 @@ mod tests {
                 vault_type: VaultType::Personal,
                 icon: None,
                 image_url: None,
+                short_form: Some("AB".to_string()),
+                color: None,
                 encrypted_vault_key: "wrapped-key".to_string(),
                 role: VaultRole::Owner,
                 key_version: 1,
@@ -555,7 +557,7 @@ mod tests {
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
             vault_bytes,
-            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}]}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
+            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}]}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
         );
         let vault_json =
             serde_json::to_value(vault_response).expect("vault response should serialize");

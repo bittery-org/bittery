@@ -9,6 +9,8 @@ macro_rules! bootstrap_vault_summary_shape {
             vault_type: $crate::db::enums::VaultType,
             icon: Option<String>,
             image_url: Option<String>,
+            short_form: Option<String>,
+            color: Option<$crate::db::enums::VaultColor>,
             encrypted_vault_key: String,
             role: $crate::db::enums::VaultRole,
             @schema(minimum = 1)

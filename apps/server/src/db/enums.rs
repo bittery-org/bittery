@@ -205,6 +205,31 @@ closed_enum!(VaultType, "vault_type", {
     Team => "team",
 });
 
+/// Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultColor {
+    Teal,
+    Blue,
+    Green,
+    Ochre,
+    Orange,
+    Red,
+    Pink,
+    Gray,
+}
+
+closed_enum!(VaultColor, "vault_color", {
+    Teal => "teal",
+    Blue => "blue",
+    Green => "green",
+    Ochre => "ochre",
+    Orange => "orange",
+    Red => "red",
+    Pink => "pink",
+    Gray => "gray",
+});
+
 /// Team type — maps to PostgreSQL `team_type` enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum TeamType {

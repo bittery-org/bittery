@@ -2,7 +2,7 @@ use sqlx::{query_as, types::Json, AssertSqlSafe, FromRow, PgPool};
 
 use crate::{
     db::{
-        enums::{VaultRole, VaultType},
+        enums::{VaultColor, VaultRole, VaultType},
         models::*,
     },
     domains::vaults::VaultMemberResponse,
@@ -32,6 +32,8 @@ pub struct BootstrapVersionedVaultRow {
     pub vault_type: VaultType,
     pub vault_icon: Option<String>,
     pub vault_image_key: Option<String>,
+    pub short_form: Option<String>,
+    pub color: Option<VaultColor>,
     pub encrypted_vault_key: String,
     pub role: VaultRole,
     pub key_version: i32,
@@ -367,7 +369,7 @@ pub async fn fetch_bootstrap_vaults(
         .is_some_and(|last| last.position < last.candidate_count);
     let vault_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
     let rows = query_as::<_, BootstrapVersionedVaultRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due, (SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', member.role) ORDER BY member.created_at, u.id) FROM vault_key member JOIN \"user\" u ON u.id = member.user_id WHERE member.vault_id = v.id) AS members FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
+        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, v.short_form, v.color, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due, (SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', member.role) ORDER BY member.created_at, u.id) FROM vault_key member JOIN \"user\" u ON u.id = member.user_id WHERE member.vault_id = v.id) AS members FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
     .bind(user_id)
     .bind(&vault_ids)

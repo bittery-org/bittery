@@ -258,6 +258,8 @@ pub(crate) async fn bootstrap_items(
                         .vault_image_key
                         .as_deref()
                         .and_then(|key| object_storage.public_url(key)),
+                    short_form: vault.short_form,
+                    color: vault.color,
                     encrypted_vault_key: vault.encrypted_vault_key,
                     role: vault.role,
                     key_version: vault.key_version,

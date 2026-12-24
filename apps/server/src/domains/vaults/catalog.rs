@@ -13,12 +13,14 @@ use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES
 use super::{
     ByteBoundedPage, ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
     UpdateVaultResponse, VaultDetailsResponse, VaultIdInput, VaultListEntryResponse,
-    VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
+    VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
+    VAULT_SHORT_FORM_MIN_CHARS,
 };
 use crate::{
     config::format_timestamp,
     db::enums::{
-        OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType, VaultRole, VaultType,
+        OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType, VaultColor,
+        VaultRole, VaultType,
     },
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
@@ -303,6 +305,14 @@ async fn authorize_create_vault(
         .ok_or(OperationRejectionCode::TeamMembershipRequired))
 }
 
+/// Two to five visible characters, for example the initials of a customer.
+fn is_short_form(value: &str) -> bool {
+    (VAULT_SHORT_FORM_MIN_CHARS..=VAULT_SHORT_FORM_MAX_CHARS).contains(&value.chars().count())
+        && !value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+}
+
 async fn load_team_id(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
@@ -327,6 +337,7 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
     });
     if !valid_name
         || !valid_icon
+        || !input.short_form.as_deref().is_none_or(is_short_form)
         || validate_encrypted_vault_key(&input.encrypted_vault_key).is_err()
     {
         return Err(AppError::bad_request("Invalid params"));
@@ -414,7 +425,7 @@ async fn insert_vault(
     input: &CreateVaultInput,
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO vault (id, name, type, icon, created_by_id, team_id, created_at, updated_at) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $7)",
+		"INSERT INTO vault (id, name, type, icon, created_by_id, team_id, created_at, updated_at, short_form, color) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $7, $8, $9::vault_color)",
 	)
 	.bind(vault_id)
 	.bind(input.name.trim())
@@ -423,6 +434,8 @@ async fn insert_vault(
 	.bind(user_id)
 	.bind(team_id)
 	.bind(OffsetDateTime::now_utc())
+	.bind(input.short_form.as_deref())
+	.bind(input.color)
 	.execute(&mut **transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to create vault"))?;

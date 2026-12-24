@@ -7,16 +7,13 @@ pub(crate) struct UpdateVaultOperationInput {
     pub(crate) raw_body: Vec<u8>,
     pub(crate) update: UpdateVaultInput,
 }
-struct UpdatedVault {
-    name: String,
-    icon: Option<String>,
-    image_key: Option<String>,
-}
 #[derive(sqlx::FromRow)]
 struct LockedVault {
     name: String,
     icon: Option<String>,
     image_key: Option<String>,
+    short_form: Option<String>,
+    color: Option<VaultColor>,
     role: VaultRole,
 }
 
@@ -25,6 +22,11 @@ fn validate_update(input: &UpdateVaultInput, retained: bool) -> Result<(), AppEr
         if name.trim().chars().count() < if retained { VAULT_NAME_MIN_CHARS } else { 1 }
             || name.chars().count() > VAULT_NAME_MAX_CHARS
         {
+            return Err(AppError::bad_request("Invalid params"));
+        }
+    }
+    if let Some(Some(short_form)) = &input.short_form {
+        if !is_short_form(short_form) {
             return Err(AppError::bad_request("Invalid params"));
         }
     }
@@ -39,7 +41,7 @@ async fn lock_vault(
     vault_id: &str,
 ) -> Result<Option<LockedVault>, AppError> {
     query_as::<_, LockedVault>(
-        "SELECT v.name,v.icon,v.image_key,vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
+        "SELECT v.name,v.icon,v.image_key,v.short_form,v.color,vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
     )
     .bind(vault_id)
     .bind(user_id)
@@ -53,32 +55,39 @@ async fn apply_update(
     user_id: &str,
     request_client_id: Option<&str>,
     input: &UpdateVaultInput,
-) -> Result<Option<UpdatedVault>, AppError> {
-    let Some(current) = lock_vault(transaction, user_id, &input.vault_id).await? else {
+) -> Result<Option<LockedVault>, AppError> {
+    let Some(mut vault) = lock_vault(transaction, user_id, &input.vault_id).await? else {
         return Ok(None);
     };
-    if !current.role.can_manage() {
+    if !vault.role.can_manage() {
         return Ok(None);
     }
-    if input.name.is_none() && input.icon.is_none() {
-        return Ok(Some(UpdatedVault {
-            name: current.name,
-            icon: current.icon,
-            image_key: current.image_key,
-        }));
+    if input.name.is_none()
+        && input.icon.is_none()
+        && input.short_form.is_none()
+        && input.color.is_none()
+    {
+        return Ok(Some(vault));
     }
-    let name = input
-        .name
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or(&current.name)
-        .to_owned();
-    let icon = input.icon.clone().unwrap_or(current.icon);
-    query("UPDATE vault SET name=$1,icon=$2,updated_at=$3 WHERE id=$4")
-        .bind(&name)
-        .bind(&icon)
+    if let Some(name) = &input.name {
+        vault.name = name.trim().to_owned();
+    }
+    if let Some(icon) = &input.icon {
+        vault.icon = icon.clone();
+    }
+    if let Some(short_form) = &input.short_form {
+        vault.short_form = short_form.clone();
+    }
+    if let Some(color) = input.color {
+        vault.color = color;
+    }
+    query("UPDATE vault SET name=$1,icon=$2,updated_at=$3,short_form=$5,color=$6::vault_color WHERE id=$4")
+        .bind(&vault.name)
+        .bind(&vault.icon)
         .bind(OffsetDateTime::now_utc())
         .bind(&input.vault_id)
+        .bind(&vault.short_form)
+        .bind(vault.color)
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update Vault metadata"))?;
@@ -90,11 +99,7 @@ async fn apply_update(
     )
     .await?;
     insert_vault_updated_audit_log(&mut **transaction, &input.vault_id, user_id).await?;
-    Ok(Some(UpdatedVault {
-        name,
-        icon,
-        image_key: current.image_key,
-    }))
+    Ok(Some(vault))
 }
 
 /// The storage service gets the picture before anything is locked, because it may be slow.
@@ -183,6 +188,8 @@ pub(crate) async fn update_vault(
             .image_key
             .as_deref()
             .and_then(|key| object_storage.public_url(key)),
+        short_form: updated.short_form,
+        color: updated.color,
     })
 }
 
