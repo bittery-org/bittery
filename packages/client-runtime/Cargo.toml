@@ -35,6 +35,11 @@ lto = true
 opt-level = "z"
 codegen-units = 1
 
+# The apps on a phone. `release` is made small for the browser, and there key derivation would take long.
+[profile.mobile]
+inherits = "release"
+opt-level = 3
+
 # Key derivation and SRP are most of what the tests wait for.
 [profile.dev.package."*"]
 opt-level = 2

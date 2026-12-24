@@ -4,3 +4,7 @@ cdylib_name = "bittery_client_native"
 
 [bindings.swift]
 module_name = "BitteryCore"
+
+# Swift has a module of this name, and `@Observable` would look into the wrong one.
+[bindings.swift.rename]
+Observation = "CoreObservation"

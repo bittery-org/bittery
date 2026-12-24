@@ -1,0 +1,41 @@
+import SwiftUI
+
+@main
+struct BitteryApp: App {
+	@UIApplicationDelegateAdaptor private var delegate: AppDelegate
+	private let core: any CoreClient
+	private let cover = Cover()
+
+	init() {
+		core = Self.core()
+	}
+
+	var body: some Scene {
+		WindowGroup {
+			RootView(core: core, activeAccount: StoredActiveAccount(), cover: cover)
+				.bitteryLook()
+		}
+	}
+
+	private static func core() -> any CoreClient {
+		#if DEBUG
+		// Invented people, to look at a screen without a Server.
+		if ProcessInfo.processInfo.arguments.contains("--fake-core") { return FakeCore() }
+		#endif
+		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+		return NativeCoreClient {
+			let keys = AppleDeviceKeys()
+			let folder = try DataFolder.prepare(keys: keys)
+			return try await BitteryCore.open(config: CoreConfig(dataDir: folder.path, appVersion: version), keys: keys)
+		}
+	}
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+	/// A keyboard of somebody else would read what is typed here.
+	func application(
+		_ application: UIApplication, shouldAllowExtensionPointIdentifier point: UIApplication.ExtensionPointIdentifier
+	) -> Bool {
+		point != .keyboard
+	}
+}

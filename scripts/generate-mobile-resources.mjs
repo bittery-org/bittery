@@ -9,15 +9,18 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ui = path.join(root, "packages/ui");
-const uiRequire = createRequire(path.join(ui, "package.json"));
+export const root = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"..",
+);
+export const ui = path.join(root, "packages/ui");
+export const uiRequire = createRequire(path.join(ui, "package.json"));
 
 /* Texts */
 
 const PLACEHOLDER = /\{(\w+)\}/g;
 
-const placeholders = (text) => [
+export const placeholders = (text) => [
 	...new Set([...text.matchAll(PLACEHOLDER)].map(([, name]) => name)),
 ];
 
@@ -105,22 +108,41 @@ export function readTokens(source) {
 	};
 }
 
-const camel = (name) =>
+export const camel = (name) =>
 	name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
 const float = (value) => `${Number(value)}f`;
-const pixels = (value) =>
+export const pixels = (value) =>
 	Number.parseFloat(value) * (value.endsWith("rem") ? 16 : 1);
 const dp = (value) => `${pixels(value)}.dp`;
 
-function color(value, look) {
+/** How Kotlin writes what the look is made of. */
+const kotlinPen = {
+	number: float,
+	length: dp,
+	clear: "Color.Transparent",
+	mix: (one, other, part) => `lerp(${one}, ${other}, ${float(part)})`,
+	noLayers: "emptyList()",
+	layer: (isInner, lengths, tint) =>
+		`Layer(${[isInner, ...lengths, tint].join(", ")})`,
+	layers: (layers) => `listOf(\n\t\t${layers.join(",\n\t\t")},\n\t)`,
+	ground: (top, bottom, height) =>
+		`Ground(${top}, ${bottom}, ${height ?? "null"})`,
+	type: { color: "Color", layers: "List<Layer>", ground: "Ground" },
+};
+
+function color(value, look, pen) {
 	const known = /^var\(--([\w-]+)\)$/.exec(value);
-	if (known) return color(look[known[1]], look);
-	if (value === "transparent") return "Color.Transparent";
+	if (known) return color(look[known[1]], look, pen);
+	if (value === "transparent") return pen.clear;
 	const mix = /^color-mix\(in okl(?:ab|ch), ?(.+)\)$/.exec(value);
 	if (mix) {
 		const [first, second] = splitOutside(mix[1], /,/);
 		const [, other, part] = /^(.+) ([\d.]+)%$/.exec(second);
-		return `lerp(${color(first, look)}, ${color(other, look)}, ${float(part / 100)})`;
+		return pen.mix(
+			color(first, look, pen),
+			color(other, look, pen),
+			part / 100,
+		);
 	}
 	const written = /^oklch\((.+)\)$/.exec(
 		value.replace(/var\(--([\w-]+)\)/g, (_, name) => look[name]),
@@ -128,44 +150,51 @@ function color(value, look) {
 	if (!written) throw new Error(`Not a colour: ${value}`);
 	const [lch, alpha] = written[1].split("/").map((part) => part.trim());
 	const parts = [...lch.split(/\s+/), ...(alpha ? [alpha] : [])];
-	return `oklch(${parts.map(float).join(", ")})`;
+	return `oklch(${parts.map(pen.number).join(", ")})`;
 }
 
-function shadows(value, look) {
-	if (value === "none") return "emptyList()";
+function shadows(value, look, pen) {
+	if (value === "none") return pen.noLayers;
 	const layers = splitOutside(value, /,/).map((layer) => {
 		const parts = splitOutside(layer, /\s/);
 		const isInner = parts[0] === "inset";
-		const tint = parts.at(-1);
 		const [x, y, blur = "0", spread = "0"] = parts.slice(isInner ? 1 : 0, -1);
-		return `Layer(${isInner}, ${[x, y, blur, spread].map(dp).join(", ")}, ${color(tint, look)})`;
+		return pen.layer(
+			isInner,
+			[x, y, blur, spread].map(pen.length),
+			color(parts.at(-1), look, pen),
+		);
 	});
-	return `listOf(\n\t\t${layers.join(",\n\t\t")},\n\t)`;
+	return pen.layers(layers);
 }
 
-function gradient(value, look) {
+function gradient(value, look, pen) {
 	const [top, bottom] = splitOutside(
 		/^linear-gradient\(([\s\S]+)\)$/.exec(value)[1],
 		/,/,
 	).map((part) => splitOutside(part, /\s/));
-	const height = bottom[1] ? dp(bottom[1]) : "null";
-	return `Ground(${color(top[0], look)}, ${color(bottom[0], look)}, ${height})`;
+	return pen.ground(
+		color(top[0], look, pen),
+		color(bottom[0], look, pen),
+		bottom[1] && pen.length(bottom[1]),
+	);
 }
 
 const groups = [
-	["color-", "Color", color],
-	["shadow-", "List<Layer>", shadows],
-	["background-image-", "Ground", gradient],
+	["color-", "color", color],
+	["shadow-", "layers", shadows],
+	["background-image-", "ground", gradient],
 ];
 
-function look(values) {
-	return groups.flatMap(([prefix, type, write]) =>
+/** Every colour, shadow and ground of one look, in the language of the pen. */
+export function look(values, pen) {
+	return groups.flatMap(([prefix, kind, write]) =>
 		Object.entries(values)
 			.filter(([name]) => name.startsWith(prefix))
 			.map(([name, value]) => ({
-				name: camel(name.slice(type === "List<Layer>" ? 0 : prefix.length)),
-				type,
-				value: write(value, values),
+				name: camel(name.slice(kind === "layers" ? 0 : prefix.length)),
+				type: pen.type[kind],
+				value: write(value, values, pen),
 			})),
 	);
 }
@@ -181,7 +210,10 @@ export function tokensKt(source) {
 			)
 			.join("\n");
 	const instance = (name, values) =>
-		`val ${name} = Look(\n\tisDark = ${name === "DarkLook"},\n${look(values)
+		`val ${name} = Look(\n\tisDark = ${name === "DarkLook"},\n${look(
+			values,
+			kotlinPen,
+		)
 			.map((entry) => `\t${entry.name} = ${entry.value},`)
 			.join("\n")}\n)`;
 	const curve = /cubic-bezier\(([^)]+)\)/.exec(sizes["ease-move"])[1];
@@ -215,7 +247,7 @@ ${sized("spacing-", dp)}
 
 class Look(
 \tval isDark: Boolean,
-${look(light)
+${look(light, kotlinPen)
 	.map(({ name, type }) => `\tval ${name}: ${type},`)
 	.join("\n")}
 ) {
@@ -297,11 +329,18 @@ async function usedSigns(sources) {
 	return [...new Set([...names].map(([, name]) => name))].sort();
 }
 
-async function lucide(name) {
-	const icons = path.join(
-		path.dirname(uiRequire.resolve("lucide-react/package.json")),
-		"dist/esm/icons",
-	);
+const icons = path.join(
+	path.dirname(uiRequire.resolve("lucide-react/package.json")),
+	"dist/esm/icons",
+);
+
+/** Every name that Lucide knows, such as `key-round`. */
+export const signNames = async () =>
+	(await readdir(icons))
+		.filter((file) => file.endsWith(".mjs"))
+		.map((file) => file.slice(0, -4));
+
+export async function lucide(name) {
 	const read = async (file) => {
 		const { __iconData } = await import(pathToFileURL(file).href);
 		if (__iconData) return __iconData.node;
@@ -329,7 +368,7 @@ function logo(source) {
 
 /* Fonts */
 
-async function fonts() {
+export async function fonts() {
 	const decompress = uiRequire("wawoff2/decompress");
 	const read = async (file) =>
 		Buffer.from(
@@ -341,12 +380,13 @@ async function fonts() {
 	};
 }
 
-async function write(folder, files) {
-	await mkdir(folder, { recursive: true });
+export async function write(folder, files) {
 	await Promise.all(
-		Object.entries(files).map(([name, content]) =>
-			writeFile(path.join(folder, name), content),
-		),
+		Object.entries(files).map(async ([name, content]) => {
+			const file = path.join(folder, name);
+			await mkdir(path.dirname(file), { recursive: true });
+			await writeFile(file, content);
+		}),
 	);
 }
 

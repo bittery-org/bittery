@@ -7,6 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { compile } from "json-schema-to-typescript";
 import { generateStandaloneValidator } from "./generate-standalone-validator.mjs";
 import { androidSurface, kotlinProtocol } from "./kotlin-protocol.mjs";
+import { iosSurface, swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
 const packageRoot = path.resolve(
@@ -19,6 +20,7 @@ const typesPath = path.join(outputRoot, "contract.ts");
 const validatorPath = path.join(outputRoot, "validator.js");
 const declarationsPath = path.join(outputRoot, "validator.d.ts");
 const kotlinPath = path.join(outputRoot, "kotlin/Protocol.kt");
+const swiftPath = path.join(outputRoot, "swift/Protocol.swift");
 const check = process.argv.includes("--check");
 const schemaId = "urn:bittery:client-runtime:runtime-protocol";
 
@@ -92,6 +94,7 @@ const outputs = [
 	[validatorPath, validatorText],
 	[declarationsPath, declarationsText],
 	[kotlinPath, kotlinProtocol(schema, androidSurface)],
+	[swiftPath, swiftProtocol(schema, iosSurface)],
 ];
 if (check) {
 	const stale = [];
@@ -105,7 +108,11 @@ if (check) {
 		);
 	}
 } else {
-	await mkdir(path.dirname(kotlinPath), { recursive: true });
+	await Promise.all(
+		[kotlinPath, swiftPath].map((file) =>
+			mkdir(path.dirname(file), { recursive: true }),
+		),
+	);
 	await Promise.all(
 		outputs.map(([file, contents]) => writeFile(file, contents)),
 	);

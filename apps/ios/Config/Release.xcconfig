@@ -1,0 +1,7 @@
+#include "Project.xcconfig"
+
+BITTERY_ID = com.bittery.mobile
+
+SWIFT_COMPILATION_MODE = wholemodule
+VALIDATE_PRODUCT = YES
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
