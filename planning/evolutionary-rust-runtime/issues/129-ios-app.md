@@ -1,7 +1,20 @@
 # 129 — Native iOS app
 
-Status: needs-info
-Blocked by: 128
+Status: claimed
+Blocked by: 128 for files and for the signals of foreground and background
 
-Swift and SwiftUI on the same Runtime, in the same order as Android, with AutoFill and passkeys
-through the system credential provider extension.
+The whole app in Swift and SwiftUI on the shared Runtime: the phone version of the new design with the behaviour of iOS. What
+differs from Android and why: [ios-design.md](../ios-design.md). Everything else is in [android-design.md](../android-design.md).
+
+1. Foundation
+2. Reading
+3. Writing
+4. AutoFill, one-time codes and passkeys through the credential provider extension of the system
+5. Leaving the workshop: smoke test, signing, version, privacy manifest, CI
+
+Importing from other managers and the administration stay on the Web, and the app says so.
+
+## Done when
+
+The smoke test passes on a simulator against the real Server, and the checks by hand on an iPhone are listed for the
+maintainer.
