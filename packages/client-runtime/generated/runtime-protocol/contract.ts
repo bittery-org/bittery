@@ -2520,6 +2520,11 @@ recentVaultIds: string[]
  */
 tags: TagLook[]
 /**
+ * Changes that the Server refused, until the person has decided about them. Also those that no list
+ * shows, such as a change in a Vault that is gone.
+ */
+unsaved?: UnsavedChange[]
+/**
  * In the order in which people look for them.
  */
 vaults: VaultProjection[]

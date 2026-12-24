@@ -128,6 +128,7 @@ pub(super) fn item_places(
         tags: tags.collect(),
         item_count: u32::try_from(here().count()).unwrap_or(u32::MAX),
         next_vault_color: vaults.next_color(state),
+        unsaved: shown.unsaved.clone(),
     }
 }
 
