@@ -350,7 +350,7 @@ pub(super) fn portal(status: u16) -> Value {
     })
 }
 
-fn completed(status: u16, body: &Value) -> Value {
+pub(super) fn completed(status: u16, body: &Value) -> Value {
     let content_type = if status < 400 {
         "application/json"
     } else {

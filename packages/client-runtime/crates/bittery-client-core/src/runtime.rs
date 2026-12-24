@@ -83,6 +83,8 @@ pub(crate) mod operation_fixtures;
 #[cfg(test)]
 mod other_tabs_tests;
 #[cfg(test)]
+mod own_share_links_tests;
+#[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod recipient_keys_tests;
@@ -574,6 +576,7 @@ impl Runtime {
                 | RuntimeRequest::RenameAttachment { .. }
                 | RuntimeRequest::ExportVaults { .. }
                 | RuntimeRequest::CreateShare { .. }
+                | RuntimeRequest::ListOwnShareLinks { .. }
                 | RuntimeRequest::AddVaultMember { .. }
                 | RuntimeRequest::ProvisionTeamInvitation { .. }
         );
@@ -614,6 +617,7 @@ impl Runtime {
                     .await
             }
             request @ (Request::ListItemShareLinks { .. }
+            | Request::ListOwnShareLinks { .. }
             | Request::ListShareAccessLogs { .. }
             | Request::RevokeShareLink { .. }) => self.manage_share(request, cancelled()).await,
             Request::RenameAttachment {

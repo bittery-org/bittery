@@ -1,11 +1,14 @@
-//! The share links of an Item: who opened them, and taking them back.
+//! The share links of a person or an Item: who opened them, and taking them back.
 //!
 //! These are online requests and no accepted work. A link counts as revoked only when the Server says
 //! so, and nothing here repeats a request whose answer is unclear.
 use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::*;
 use crate::{
-    protocol::{ShareAccessLog, ShareAllowedEmail, ShareLinkStatus, ShareLinkSummary},
+    protocol::{
+        OwnShareLink, ShareAccessLog, ShareAllowedEmail, ShareLinkStatus, ShareLinkSummary,
+        SharedItemName,
+    },
     server_contract,
 };
 use std::collections::HashSet;
@@ -34,6 +37,9 @@ impl Runtime {
                     base_share_url: answer.base_share_url,
                 })
             }
+            RuntimeRequest::ListOwnShareLinks { .. } => Ok(RuntimeResponse::OwnShareLinks {
+                links: flow.own_share_links().await?,
+            }),
             RuntimeRequest::ListShareAccessLogs {
                 item_id, link_id, ..
             } => {
@@ -77,6 +83,32 @@ impl ForegroundServerFlow<'_> {
             async move { http.list_item_share_links(&token, item_id, cancelled).await }
         });
         links.await?.ok_or_else(unconfirmed)
+    }
+
+    /// The Server names Items, and only this Device knows what they are called.
+    async fn own_share_links(&self) -> Result<Vec<OwnShareLink>, RuntimeError> {
+        let kind = super::team_page::TeamPageListKind::OwnShareLinks;
+        let links: Vec<server_contract::ShareLinkListEntryResponse> = self.pages("", kind).await?;
+        let shown = self.session.shown();
+        let state = shown.state.as_ref();
+        let name = |item_id: &str| {
+            let item = shown.items.iter().find(|item| item.item_id == item_id)?;
+            Some(SharedItemName {
+                title: item.data.title().to_owned(),
+                vault_id: item.vault_id.clone(),
+                vault_name: state?.vault(&item.vault_id)?.name.clone(),
+            })
+        };
+        let hides_vaults = state.is_some_and(|state| !state.hidden_vault_ids().is_empty());
+        let links = links.into_iter().map(|link| OwnShareLink {
+            item: name(&link.item_id),
+            item_id: link.item_id.clone(),
+            link: link.into(),
+        });
+        // Travel mode does not say that something is missing here.
+        Ok(links
+            .filter(|link| link.item.is_some() || !hides_vaults)
+            .collect())
     }
 
     async fn require_link(&self, item_id: &str, link_id: &str) -> Result<(), RuntimeError> {

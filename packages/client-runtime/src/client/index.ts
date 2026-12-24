@@ -400,6 +400,11 @@ export type RuntimeItemShareLinks = Omit<
 	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
 	"type"
 >;
+/** The open links of this person over all Vaults, with the names of the Items they open. */
+export type RuntimeOwnShareLinks = Extract<
+	RuntimeResponse,
+	{ type: "ownShareLinks" }
+>["links"];
 export type ListShareAccessLogsInput = Omit<
 	Extract<RuntimeRequest, { type: "listShareAccessLogs" }>,
 	"type"
@@ -858,6 +863,10 @@ export interface RuntimeClient {
 		input: ListItemShareLinksInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeItemShareLinks>;
+	listOwnShareLinks(
+		input: { accountId: string },
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeOwnShareLinks>;
 	listShareAccessLogs(
 		input: ListShareAccessLogsInput,
 		options?: RuntimeCallOptions,
@@ -1511,6 +1520,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return result;
+		},
+		async listOwnShareLinks(input, callOptions) {
+			const { links } = await call(
+				{ type: "listOwnShareLinks", ...input },
+				"ownShareLinks",
+				callOptions,
+			);
+			return links;
 		},
 		async listShareAccessLogs(input, callOptions) {
 			const { type: _, ...result } = await call(

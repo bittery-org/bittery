@@ -132,6 +132,8 @@ fn online_requests() -> Vec<RuntimeRequest> {
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: true,
                 allowed_emails: Vec::new(),
+                show_sender_name: false,
+                include_one_time_secret: false,
             },
         },
         Request::ListItemShareLinks {

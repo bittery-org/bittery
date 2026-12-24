@@ -18,6 +18,7 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     AvailableVaultMembers(&'a str, Option<&'a str>),
     VaultMembers(&'a str, Option<&'a str>),
     DeviceSessions(Option<&'a str>),
+    OwnShareLinks(Option<&'a str>),
     MemberAccess(&'a str, &'a str),
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
 }
@@ -86,6 +87,9 @@ impl AuthHttpClient<'_> {
             ),
             TeamPageHttpRoute::DeviceSessions(cursor) => {
                 (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
+            }
+            TeamPageHttpRoute::OwnShareLinks(cursor) => {
+                (self.endpoint(&["api", "v1", "share-links"])?, false, cursor)
             }
             TeamPageHttpRoute::MemberAccess(team_id, user_id) => (
                 self.endpoint(&["api", "v1", "teams", team_id, "members", user_id, "access"])?,
