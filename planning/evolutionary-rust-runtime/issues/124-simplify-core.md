@@ -33,7 +33,8 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 11. The Session object and the new Lock. Signing out also ends the Session at the Server. The Server counts live
     connections per tab, so that closing one tab does not cut off the others.
 12. Cross-Account Move as an online copy.
-13. Desktop to Extension as one message with the full state.
+13. Desktop to Extension as one message with the full state. The lock button of the Extension asks Desktop to lock, and
+    both lock. Unlocking stays with Desktop. Amend ADR 0004, which refuses both today.
 14. Can wait: one contract script instead of ten.
 
 ## Tests

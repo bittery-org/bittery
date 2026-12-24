@@ -1,27 +1,33 @@
 # 137 — Say which passwords are in a data leak
 
 Status: ready-for-agent
-Blocked by: 124, 136
+Blocked by: 124 (steps 10 and 11), 145
 
-The maintainer wants this (2026-12-23), after the simpler Core and the new look. The security page then knows four
-problems instead of three: leaked, weak, reused, old. A leaked password is the most urgent one.
+The maintainer wants this (2026-12-23), after the simpler Core and the new look. The security page then knows three
+problems: leaked, reused, weak. A leaked password is the most urgent one. "Old" goes: the prototype no longer shows it,
+and NIST forbids asking for a new password without a reason (SP 800-63B-4, 3.1.1.2).
 
-- **Core** hashes each password with SHA-1, sends the first five characters and compares the rest itself. So every
-  client gets it at once. [breach-detection.md](../../../docs/plans/breach-detection.md) explains the protocol; its
-  files and phases are out of date.
-- **The Server** passes the five characters on to Have I Been Pwned with padding, so that service sees neither the
-  person's address nor how many matches there are. It keeps answers for a while in memory, limits requests per User,
-  and logs neither the characters nor the answer.
-- The result stays on the device, encrypted like the Items. The Server never learns which Item is affected.
-- A check runs after a Sync, at most once a week for each password and after a change. Without a connection the last
-  result stays, with its date. A failed check never says "no leak found".
-- Whoever runs a Server can turn it off, for example because it has no way out to the internet.
+- **Core** hashes each password with SHA-1, sends the first five characters to Have I Been Pwned and compares the rest
+  itself. The request asks for padding and carries no name, cookie or key. Entries with the count 0 are padding and not
+  leaks.
+- **It asks the service directly, not through the Server.** The plan was a detour, so that the service does not see the
+  person's address. But the five characters make guessing a password up to twelve times easier for somebody who knows
+  whose it is ([Li et al., 2019](https://arxiv.org/abs/1905.13737)). The Server knows that. The service sees an address
+  on the internet and, from a browser, the address of the Server. It is also less to build: no route, no cache, no
+  limit. The Web has to allow this one address.
+- The Server learns nothing. The result stays on the device, sealed like the record of 145.
+- A check runs after a Sync, once for each new or changed password and otherwise at most once a month. One answer has
+  about 45 KB, so 1,300 passwords are 60 MB: Core sends each beginning once, in random order and spread out, and goes on
+  where it stopped. Without a connection the last result stays, with its date. A failed check never says "no leak
+  found".
+- The person turns it on for each device on the security page and can turn it off there. One sentence names the service
+  and what leaves the device.
 - Emails are not checked, because that would send them to the service.
 
-Default until the maintainer says otherwise: the person turns it on once on the security page, which says in one
-sentence what leaves the device.
+[breach-detection.md](../../../docs/plans/breach-detection.md) explains the protocol; the rest of it is out of date.
 
 ## Done when
 
-A browser test finds a known leaked password with a fake service, and a Server test shows that nothing but five
-characters leaves. The page tells the three cases apart: leaked, not leaked, not checked.
+A browser test finds a known leaked password with a fake service and ignores a padded entry. A Core test shows that
+nothing but five characters leaves, and nothing before the person agreed. The page tells the three cases apart: leaked,
+not leaked, not checked.
