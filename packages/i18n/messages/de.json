@@ -118,7 +118,7 @@
 	"vaults_signed_out_title": "Abgemeldet",
 	"vaults_signed_out_description": "Melde dich erneut an, um deine Einträge zu sehen.",
 	"vaults_signed_out_action_sign_in": "Anmelden",
-	"vaults_unavailable_title": "Tresor nicht verfügbar",
+	"vaults_unavailable_title": "Deine Einträge sind hier gerade nicht zu sehen",
 	"vaults_unavailable_description": "Deine Einträge konnten auf diesem Gerät nicht geladen werden. Versuche es erneut oder melde dich noch einmal an.",
 	"vaults_page_action_open_trash": "Papierkorb",
 	"vaults_page_action_new_vault": "Neuer Tresor",
