@@ -21,6 +21,8 @@ async fn create(harness: &Harness) -> Result<RuntimeResponse, RuntimeError> {
         expires_in: ShareExpiration::SevenDays,
         is_one_time_use: true,
         allowed_emails: vec!["reader@example.test".into()],
+        show_sender_name: false,
+        include_one_time_secret: false,
     };
     create_with(harness, draft).await
 }
@@ -89,6 +91,7 @@ async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
         for local in ["passwordHistory", "passkeys", "tags", "linkedItemId"] {
             expected.as_object_mut().unwrap().remove(local);
         }
+        let is_authenticator = category == crate::replica::AuthorityItemCategory::Totp;
         let harness = seeded_with(
             false,
             vec![personal_vault(TEST_VAULT_ID, USER)],
@@ -96,10 +99,40 @@ async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
         )
         .await;
 
-        let link = link(create(&harness).await.unwrap());
+        let shared = async |include_one_time_secret| {
+            let draft = CreateShareDraft {
+                access_mode: ShareAccessMode::Anyone,
+                expires_in: ShareExpiration::OneDay,
+                is_one_time_use: false,
+                allowed_emails: Vec::new(),
+                show_sender_name: true,
+                include_one_time_secret,
+            };
+            create_with(&harness, draft).await.unwrap()
+        };
+        let link = link(shared(true).await);
 
-        let mut item = open(&link.share_url, &sent(&harness)[0].1);
+        let body = &sent(&harness)[0].1;
+        assert_eq!(body["showSenderName"], true);
+        let mut item = open(&link.share_url, body);
         item.as_object_mut().unwrap().remove("category").unwrap();
+        assert_eq!(item, expected);
+
+        // Nobody chose to share the one-time code.
+        let without = shared(false).await;
+        if is_authenticator {
+            let reason = crate::ShareRefusal::NothingToShare;
+            assert_eq!(without, RuntimeResponse::ShareLinkRefused { reason });
+            assert_eq!(sent(&harness).len(), 1);
+            continue;
+        }
+        let link = self::link(without);
+        let mut item = open(&link.share_url, &sent(&harness)[1].1);
+        item.as_object_mut().unwrap().remove("category").unwrap();
+        let secret = expected["totpSecret"].as_str();
+        assert!(secret.is_none_or(|secret| !item.to_string().contains(secret)));
+        let fields = expected.as_object_mut().unwrap();
+        fields.retain(|field, _| !field.starts_with("totp"));
         assert_eq!(item, expected);
     }
 }
@@ -241,6 +274,8 @@ async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
             expires_in: ShareExpiration::OneDay,
             is_one_time_use: false,
             allowed_emails,
+            show_sender_name: false,
+            include_one_time_secret: false,
         };
         let error = create_with(&harness, draft).await.unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);

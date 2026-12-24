@@ -1004,6 +1004,8 @@ describe("Runtime client requests", () => {
 				accessMode: "anyone",
 				expiresIn: "7days",
 				isOneTimeUse: false,
+				showSenderName: true,
+				includeOneTimeSecret: false,
 			},
 		});
 		await transport.settled();
@@ -1015,6 +1017,8 @@ describe("Runtime client requests", () => {
 				accessMode: "anyone",
 				expiresIn: "7days",
 				isOneTimeUse: false,
+				showSenderName: true,
+				includeOneTimeSecret: false,
 			},
 		});
 		const created = {
@@ -1037,6 +1041,8 @@ describe("Runtime client requests", () => {
 				accessMode: "anyone",
 				expiresIn: "7days",
 				isOneTimeUse: false,
+				showSenderName: true,
+				includeOneTimeSecret: false,
 			},
 		});
 		await transport.settled();

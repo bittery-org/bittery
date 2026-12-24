@@ -79,7 +79,13 @@ test("a created link comes back with the answer", async () => {
 		type: "createShare",
 		accountId: "account",
 		itemId: "item",
-		draft: { accessMode: "anyone", expiresIn: "7days", isOneTimeUse: false },
+		draft: {
+			accessMode: "anyone",
+			expiresIn: "7days",
+			isOneTimeUse: false,
+			showSenderName: false,
+			includeOneTimeSecret: false,
+		},
 	});
 	transport.answer({
 		type: "succeeded",
