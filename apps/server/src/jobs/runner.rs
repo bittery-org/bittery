@@ -12,7 +12,7 @@ use tracing::{error, info};
 use super::sql::{
     cleanup_expired_invitations, cleanup_expired_sessions, cleanup_former_members,
     cleanup_pending_attachment_uploads, cleanup_share_links, cleanup_tombstones,
-    cleanup_verification_codes, prune_rate_limit_state, prune_sync_events,
+    cleanup_verification_codes, prune_events, prune_rate_limit_state, prune_sync_events,
 };
 use crate::domains::stored_objects::delete_unused;
 use crate::domains::vaults::{
@@ -146,6 +146,13 @@ impl JobRunner {
                 daily_at(4, 0),
                 context.clone(),
                 run_former_member_cleanup,
+                shutdown_tx.subscribe(),
+            ),
+            spawn_job(
+                "event-pruning",
+                daily_at(4, 15),
+                context.clone(),
+                run_event_pruning,
                 shutdown_tx.subscribe(),
             ),
             spawn_job(
@@ -325,6 +332,14 @@ fn run_sync_event_pruning(context: JobContext) -> JobFuture {
     let pool = context.pool;
     Box::pin(async move {
         prune_sync_events(&pool).await?;
+        Ok(())
+    })
+}
+
+fn run_event_pruning(context: JobContext) -> JobFuture {
+    let pool = context.pool;
+    Box::pin(async move {
+        prune_events(&pool).await?;
         Ok(())
     })
 }

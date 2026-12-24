@@ -57,6 +57,8 @@ request_dto!(SetInvitationVaultsRequest {
     vaults: Vec<RequestedVaultRequest>,
 });
 request_dto!(UpdateTeamMemberRoleRequest { role: TeamRole });
+// In no path, because hosts keep those of every request for a long time.
+request_dto!(InvitationTokenRequest { token: String });
 request_dto!(SendInvitationRequest {
     email: String,
     #[serde(default = "default_member_role")]
@@ -386,10 +388,10 @@ async fn remove_member(
     Ok(Json(RemoveTeamMemberResponse { shared_vault_ids }))
 }
 
-#[utoipa::path(get, path = "/public/team-invitations/{token}", operation_id = "getTeamInvitation", tag = "team-invitations", params(("token" = String, Path)), responses((status = 200, body = InvitationDetailsResponse), TeamErrorResponses))]
+#[utoipa::path(post, path = "/public/team-invitations/details", operation_id = "getTeamInvitation", tag = "team-invitations", request_body = InvitationTokenRequest, responses((status = 200, body = InvitationDetailsResponse), TeamErrorResponses))]
 async fn invitation_by_token(
     State(state): State<AppState>,
-    Path(token): Path<String>,
+    ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<InvitationDetailsResponse>, ApiError> {
     Ok(Json(
         team::get_invitation_by_token(&state.db_pool, team::TokenInput { token })
@@ -510,11 +512,11 @@ async fn set_invitation_vaults(
     ))
 }
 
-#[utoipa::path(post, path = "/public/team-invitations/{token}/accept", operation_id = "acceptTeamInvitation", tag = "team-invitations", params(("token" = String, Path)), responses((status = 200, body = AcceptInvitationResponse), TeamErrorResponses))]
+#[utoipa::path(post, path = "/public/team-invitations/accept", operation_id = "acceptTeamInvitation", tag = "team-invitations", request_body = InvitationTokenRequest, responses((status = 200, body = AcceptInvitationResponse), TeamErrorResponses))]
 async fn accept_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
-    Path(token): Path<String>,
+    ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<AcceptInvitationResponse>, ApiError> {
     Ok(Json(
         team::accept_invitation(
@@ -546,20 +548,15 @@ async fn accept_invitation_by_id(
     ))
 }
 
-#[utoipa::path(post, path = "/public/team-invitations/{token}/decline", operation_id = "declineTeamInvitation", tag = "team-invitations", params(("token" = String, Path)), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
+#[utoipa::path(post, path = "/public/team-invitations/decline", operation_id = "declineTeamInvitation", description = "Whoever has the link can say no, with or without an Account. Repeating it is no error.", tag = "team-invitations", request_body = InvitationTokenRequest, responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
 async fn decline_invitation(
     State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    Path(token): Path<String>,
+    ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     Ok(Json(
-        team::decline_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::TokenInput { token },
-        )
-        .await?
-        .into(),
+        team::decline_invitation(&state.db_pool, team::TokenInput { token })
+            .await?
+            .into(),
     ))
 }
 

@@ -3,7 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Line, Lines } from "@bittery/ui";
 import { IconLaptop, IconLink } from "@bittery/ui/icons";
 import { lastUsed, nameOfDevice } from "../settings/devices";
-import { openedWord, validityOf } from "../sharing/share-moment";
+import { openedWord, validityOf, whoMay } from "../sharing/share-moment";
 import { Foldable } from "./foldable";
 
 type Access = TeamMemberAccess;
@@ -80,7 +80,7 @@ export function PersonActivity({
 							<Line
 								key={link.id}
 								picture={<IconLink />}
-								title={m.person_link()}
+								title={whoMay(link)}
 								detail={[validityOf(link), openedWord(link.accessCount)].join(
 									", ",
 								)}

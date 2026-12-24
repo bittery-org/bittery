@@ -247,6 +247,7 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
         ip_address: Some("192.168.10.42".to_string()),
         user_agent: Some("Mozilla/5.0 Chrome/123.0.0.0 Safari/537.36".to_string()),
         metadata: Some(r#"{"ipAddress":"sensitive"}"#.to_string()),
+        failed: false,
         created_at: datetime!(2025-05-02 12:30 UTC),
     };
 
@@ -377,6 +378,7 @@ fn to_audit_event_drops_non_object_metadata() {
         ip_address: None,
         user_agent: None,
         metadata: Some(r#"[1,2,3]"#.to_string()),
+        failed: false,
         created_at: OffsetDateTime::UNIX_EPOCH,
     };
 
@@ -586,6 +588,59 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
             json!("share_access_log")
         );
         assert_eq!(second_page.body["nextCursor"], serde_json::Value::Null);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_refused_change_is_found_among_the_failures() {
+    with_api_test_app("audit_team_events_refused", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        for action in [
+            "item_created",
+            "item_update_rejected",
+            "share_create_rejected",
+            "vault_delete_rejected",
+        ] {
+            seed_audit_event(
+                &app.pool,
+                action,
+                &fixture.owner_user_id,
+                action,
+                None,
+                None,
+                None,
+                None,
+                None,
+                datetime!(2025-05-03 09:00 UTC),
+            )
+            .await;
+        }
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let found = async |filter: &str| {
+            let path = format!("/api/v1/audit-events?{filter}");
+            let headers = authenticated_json_headers(&session.token);
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            let events = answer.body["events"].as_array().unwrap().iter();
+            events
+                .map(|event| format!("{} {}", event["action"], event["result"]).replace('"', ""))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            found("result=failure").await,
+            [
+                "vault_delete_rejected failure",
+                "share_create_rejected failure",
+                "item_update_rejected failure"
+            ]
+        );
+        let refused_link = ["share_create_rejected failure"];
+        assert_eq!(
+            found("result=failure&actionGroup=share").await,
+            refused_link
+        );
+        assert_eq!(found("result=success").await, ["item_created success"]);
     })
     .await;
 }

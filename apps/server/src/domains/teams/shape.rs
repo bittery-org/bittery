@@ -32,6 +32,11 @@ macro_rules! team_details_shape {
             image_url: Option<String>,
             created_at: String,
             updated_at: String,
+            /// How many Vaults the reader still waits for.
+            waiting_vault_count: u32,
+            /// Who invited the reader, as long as that person is in the Team.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            invited_by: Option<String>,
         } }
     };
 }
@@ -84,6 +89,9 @@ macro_rules! member_share_link_shape {
             created_at: String,
             #[serde(skip_serializing_if = "Option::is_none")]
             last_accessed_at: Option<String>,
+            /// Whom an email-restricted link is for.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            allowed_email: Option<String>,
             is_expired: bool,
         } }
     };

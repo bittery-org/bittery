@@ -30,6 +30,7 @@ import { useNoteVaultOpened } from "../items/note-use";
 import { usePlatform } from "../platform";
 import { InvitationNotices } from "../team/invitation-notices";
 import { NewcomersToday } from "../team/newcomers";
+import { OwnWait, useOwnWaitWord } from "../team/own-wait";
 import { useTeam } from "../team/use-team";
 import { firstNameOf, peopleWord } from "../vaults/people";
 import { VaultHead } from "../vaults/vault-head";
@@ -46,6 +47,7 @@ export function AllItemsPage() {
 				<>
 					<InvitationNotices />
 					<NewcomersToday />
+					{listedItems.length > 0 && <OwnWait />}
 				</>
 			}
 		>
@@ -305,7 +307,8 @@ function Welcome() {
 	const { vaults } = useItems();
 	const { create } = useItemActions();
 	const team = useTeam().data;
-	// Somebody else has to give them their first Vault. Nobody tells this Device whether one is on its way.
+	const waiting = useOwnWaitWord();
+	// Somebody else has to give them their first Vault.
 	const isGuest =
 		team !== undefined &&
 		team.team?.userRole !== "owner" &&
@@ -340,7 +343,7 @@ function Welcome() {
 				</>
 			}
 		>
-			{isGuest ? m.welcome_guest_text() : m.welcome_text()}
+			{waiting ?? (isGuest ? m.welcome_guest_text() : m.welcome_text())}
 		</EmptyPlace>
 	);
 }

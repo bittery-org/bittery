@@ -171,7 +171,7 @@ impl SerializedHttpExecutor for AdminServer {
             },
             ("GET", TEAM) => json!({
                 "id": "team-1", "name": "Runtime Team", "teamType": "organization",
-                "ownerId": USER, "ownerName": "Owner", "userRole": "owner", "memberCount": "2",
+                "ownerId": USER, "waitingVaultCount": 0, "ownerName": "Owner", "userRole": "owner", "memberCount": "2",
                 "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z"
             }),
             ("GET", MEMBERS) => {
@@ -203,7 +203,8 @@ impl SerializedHttpExecutor for AdminServer {
                         "lastActiveAt": "2026-01-05T00:00:00Z",
                         "expiresAt": "2026-02-05T00:00:00Z"}],
                     "shareLinks": [{"id": "link-1", "itemId": "item-PRIVATE-ID",
-                        "status": "active", "accessMode": "anyone", "accessCount": 2,
+                        "status": "active", "accessMode": "email-restricted",
+                        "allowedEmail": "lisa@example.org", "accessCount": 2,
                         "maxAccessCount": null, "expiresAt": "2026-03-01T00:00:00Z",
                         "createdAt": "2026-01-06T00:00:00Z", "isExpired": false,
                         "lastAccessedAt": null}],
@@ -467,6 +468,8 @@ async fn member_access_reads_the_current_team_then_one_members_access() {
         TeamMemberShareLinkStatus::Active
     );
     assert_eq!(access.share_links[0].access_count, 2);
+    let for_whom = access.share_links[0].allowed_email.as_deref();
+    assert_eq!(for_whom, Some("lisa@example.org"));
     assert_eq!(access.share_link_total, 4);
     assert_eq!(access.active_share_link_count, 1);
     assert_eq!(

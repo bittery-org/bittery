@@ -26,6 +26,7 @@ export function useStep<Step extends string>(
 			void navigate({
 				to: ".",
 				search: true,
+				hash: true,
 				state: (state) => ({ ...state, step: next }),
 			}),
 		goBack: () => history.back(),

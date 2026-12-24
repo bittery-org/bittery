@@ -1,6 +1,8 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key, validate_hex_string, AuthVaultKeyPage, AuthVaultKeyResponse, FinishLoginInput,
+    request_ip_key,
+    sign_in_log::{record, record_failure},
+    validate_hex_string, AuthVaultKeyPage, AuthVaultKeyResponse, FinishLoginInput,
     FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse, StartLoginInput,
     StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
@@ -161,10 +163,20 @@ struct VerifiedLoginProof {
     server_proof: String,
 }
 
-async fn verify_login_proof_and_get_user(
-    pool: &PgPool,
+enum LoginProof {
+    Verified(Box<VerifiedLoginProof>),
+    /// `None` when the email address belongs to no Account.
+    Wrong {
+        user_id: Option<String>,
+    },
+}
+
+/// Without an Account it does the same work, so that nobody learns from the time whether there is one.
+async fn check_login_proof(
+    app_state: &AppState,
     input: &FinishLoginInput,
-) -> Result<VerifiedLoginProof, AppError> {
+) -> Result<LoginProof, AppError> {
+    let pool = &app_state.db_pool;
     validate_login_attempt_id(&input.attempt_id)?;
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     validate_hex_string(&input.client_proof, "Invalid client proof")?;
@@ -181,47 +193,54 @@ async fn verify_login_proof_and_get_user(
         return Err(AppError::unauthorized("Invalid credentials"));
     }
 
-    let Some(user_id) = attempt.user_id.as_deref() else {
-        return Err(AppError::unauthorized("Invalid credentials"));
-    };
     let user = query_as::<_, DbLoginUserRow>(
 		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, u.kdf_algorithm, u.kdf_iterations, u.kdf_schema_version, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
-	.bind(user_id)
+	.bind(&attempt.user_id)
 	.fetch_optional(pool)
 	.await
-	.map_err(|error| database_error(error, "Failed to load login account"))?
-	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
-
-    let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
-    let session_result = server
-        .derive_session(
-            &attempt.server_ephemeral_secret,
-            &input.client_public_key,
-            &user.srp_salt,
-            "",
-            &user.srp_verifier,
-            &input.client_proof,
-        )
-        .map_err(|_| AppError::unauthorized("Invalid credentials"))?;
-
-    Ok(VerifiedLoginProof {
-        user,
-        server_proof: session_result.proof.clone(),
+	.map_err(|error| database_error(error, "Failed to load login account"))?;
+    let (salt, verifier) = match &user {
+        Some(user) => (user.srp_salt.clone(), user.srp_verifier.as_str()),
+        None => (
+            build_fake_login_salt(
+                &app_state.config.auth.jwt_secret,
+                &attempt.normalized_email_hash,
+            ),
+            FAKE_SRP_VERIFIER,
+        ),
+    };
+    let session = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096).derive_session(
+        &attempt.server_ephemeral_secret,
+        &input.client_public_key,
+        &salt,
+        "",
+        verifier,
+        &input.client_proof,
+    );
+    Ok(match (user, session) {
+        (Some(user), Ok(session)) => LoginProof::Verified(Box::new(VerifiedLoginProof {
+            user,
+            server_proof: session.proof.clone(),
+        })),
+        (user, _) => LoginProof::Wrong {
+            user_id: user.map(|user| user.id),
+        },
     })
 }
 
 /// Answers the verifier that the proof fits, for `require_current_verifier` where it takes effect.
 pub(crate) async fn verify_login_proof_for_user(
-    pool: &PgPool,
+    app_state: &AppState,
     expected_user_id: &str,
     input: &FinishLoginInput,
 ) -> Result<String, AppError> {
-    let verified = verify_login_proof_and_get_user(pool, input).await?;
-    if verified.user.id != expected_user_id {
-        return Err(AppError::unauthorized("Invalid credentials"));
+    match check_login_proof(app_state, input).await? {
+        LoginProof::Verified(verified) if verified.user.id == expected_user_id => {
+            Ok(verified.user.srp_verifier)
+        }
+        _ => Err(AppError::unauthorized("Invalid credentials")),
     }
-    Ok(verified.user.srp_verifier)
 }
 
 pub(crate) async fn finish_login(
@@ -237,11 +256,20 @@ pub(crate) async fn finish_login(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let verified = verify_login_proof_and_get_user(pool, &input).await?;
+    let verified = match check_login_proof(app_state, &input).await? {
+        LoginProof::Verified(verified) => *verified,
+        LoginProof::Wrong { user_id } => {
+            record_failure(app_state, request, user_id, "sign_in_failed");
+            return Err(AppError::unauthorized("Invalid credentials"));
+        }
+    };
     let session = app_state
         .sessions
         .create_session(&verified.user.id, &verified.user.srp_verifier, request)
         .await?;
+    if !session.is_unlock {
+        record(pool, request, &verified.user.id, "sign_in", None).await?;
+    }
     // It replaced the one that this tab or device had before.
     app_state.notify_sessions_ended(&verified.user.id);
     let vault_keys = load_auth_vault_keys_page(

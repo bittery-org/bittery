@@ -1119,12 +1119,20 @@ export interface TeamPageDetails {
 createdAt: string
 id: string
 imageUrl: (string | null)
+/**
+ * Who invited the reader, as long as that person is in the Team.
+ */
+invitedBy: (string | null)
 memberCount: string
 name: string
 ownerId: string
 ownerName: string
 updatedAt: string
 userRole: TeamPageRole
+/**
+ * How many Vaults the reader still waits for. Somebody who manages them has to give them.
+ */
+waitingVaultCount: number
 }
 export interface TeamPageUser {
 email: string
@@ -1218,6 +1226,10 @@ osName: (string | null)
 }
 export interface TeamMemberShareLink {
 accessCount: number
+/**
+ * Whom the link is for, or `None` for everybody who has it.
+ */
+allowedEmail: (string | null)
 expiresAt: string
 id: string
 isExpired: boolean

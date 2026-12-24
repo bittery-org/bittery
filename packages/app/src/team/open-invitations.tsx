@@ -28,7 +28,7 @@ import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
 import { type OpenInvitation, TEAM_KEYS } from "./use-team";
 import { useVaultsToGive } from "./wished-vaults";
 
-/** Whoever has not answered yet. Their link is only shown when it is made, so there can be a new one. */
+/** Whoever has not answered yet, or said no. Their link is only shown when it is made, so there can be a new one. */
 export function OpenInvitations({
 	teamId,
 	invitations,
@@ -59,6 +59,7 @@ export function OpenInvitations({
 								}
 								onNewLink={() => void commands.makeNewLink(invitation)}
 								onWithdraw={() => setDoomed(invitation)}
+								onRemove={() => void commands.remove(invitation)}
 							/>
 						))}
 					</Paper>
@@ -99,17 +100,19 @@ export function OpenInvitations({
 }
 
 function InvitationRow({
-	invitation: { id, email, role, expiresAt, vaults },
+	invitation: { id, email, role, status, expiresAt, vaults },
 	isBusy,
 	onVaults,
 	onNewLink,
 	onWithdraw,
+	onRemove,
 }: {
 	invitation: OpenInvitation;
 	isBusy: boolean;
 	onVaults?: () => void;
 	onNewLink: () => void;
 	onWithdraw: () => void;
+	onRemove: () => void;
 }) {
 	const { m } = useI18n();
 	const date = formatDate(new Date(expiresAt), {
@@ -117,6 +120,7 @@ function InvitationRow({
 		month: "long",
 	});
 	const isOver = Date.parse(expiresAt) < Date.now();
+	const hasDeclined = status === "declined";
 	return (
 		<Row
 			id={id}
@@ -128,13 +132,15 @@ function InvitationRow({
 			titleText={email}
 			detail={[
 				role === "admin" ? m.team_role_admin() : m.team_role_member(),
-				isOver
-					? m.invitation_was_until({ date })
-					: m.invitation_until({ date }),
+				hasDeclined
+					? m.invitation_declined()
+					: isOver
+						? m.invitation_was_until({ date })
+						: m.invitation_until({ date }),
 			].join(", ")}
 			actions={
 				<span className="pointer-events-auto flex items-center gap-1">
-					{onVaults && (
+					{onVaults && !hasDeclined && (
 						<Button
 							variant="quiet"
 							onClick={onVaults}
@@ -148,22 +154,28 @@ function InvitationRow({
 									: m.person_vaults({ count: vaults.length })}
 						</Button>
 					)}
-					<CopyButton
-						place={linkPlace(id)}
-						variant="quiet"
-						disabled={isBusy}
-						aria-label={m.invitation_new_link_for({ email })}
-						data-testid="invitation-new-link"
-						// It makes a link first, so its sign only comes with the check.
-						className="not-data-copied:[&>span:first-child]:hidden"
-						onClick={onNewLink}
-					>
-						{m.invitation_new_link()}
-					</CopyButton>
+					{!hasDeclined && (
+						<CopyButton
+							place={linkPlace(id)}
+							variant="quiet"
+							disabled={isBusy}
+							aria-label={m.invitation_new_link_for({ email })}
+							data-testid="invitation-new-link"
+							// It makes a link first, so its sign only comes with the check.
+							className="not-data-copied:[&>span:first-child]:hidden"
+							onClick={onNewLink}
+						>
+							{m.invitation_new_link()}
+						</CopyButton>
+					)}
 					<IconButton
-						label={m.invitation_withdraw_for({ email })}
+						label={
+							hasDeclined
+								? m.invitation_remove_for({ email })
+								: m.invitation_withdraw_for({ email })
+						}
 						data-testid="invitation-withdraw"
-						onClick={onWithdraw}
+						onClick={hasDeclined ? onRemove : onWithdraw}
 						className="phone:-mr-3 phone:ml-auto phone:size-11"
 					>
 						<IconX />
@@ -264,6 +276,10 @@ function useInvitationCommands(teamId: string) {
 				if (answer.type === "teamInvitationAdminUncertain")
 					toast.warning(m.invitation_unclear());
 				else toast(m.invitation_withdrawn());
+			}),
+		remove: (invitation: OpenInvitation) =>
+			attempt(async () => {
+				await withdrawal.mutateAsync(invitation);
 			}),
 	};
 }

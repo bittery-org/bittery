@@ -16,6 +16,8 @@ const ENDED_SHARE_LINK_DAYS: i64 = 30;
 const EXPIRED_INVITATION_DAYS: i64 = 30;
 /// How long the name of a deleted Account stays with the Vaults it could open.
 const DELETED_FORMER_MEMBER_DAYS: i64 = 365;
+/// How long the administrators of a Team can read what happened.
+const EVENT_RETENTION_DAYS: i64 = 365;
 const TOMBSTONE_RETENTION_DAYS: i64 = 90;
 const TOMBSTONE_BATCH_SIZE: i64 = 200;
 
@@ -143,20 +145,41 @@ pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(expired)
 }
 
-/// An Invitation that nobody sent again after it expired goes with its wrapped keys and wishes.
+/// An Invitation that was declined, or that nobody sent again after it expired, goes with its wishes.
 pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Error> {
-    let deleted = query(
-        "DELETE FROM team_invitation WHERE status IN ('pending', 'expired') AND expires_at < $1",
-    )
-    .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let deleted =
+        query("DELETE FROM team_invitation WHERE status <> 'accepted' AND expires_at < $1")
+            .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
+            .execute(pool)
+            .await?
+            .rows_affected();
     if deleted > 0 {
         info!(
             deleted,
             retention_days = EXPIRED_INVITATION_DAYS,
             "expired-invitation-cleanup completed"
+        );
+    }
+    Ok(deleted)
+}
+
+/// Deletes old events of the Team log. Only that an Account was deleted stays, without a name: its User
+/// ID may never be used again.
+pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let cutoff = OffsetDateTime::now_utc() - Duration::days(EVENT_RETENTION_DAYS);
+    let mut deleted = 0;
+    for statement in [
+        "DELETE FROM audit_log WHERE created_at < $1 AND action <> 'account_deleted'",
+        "DELETE FROM share_access_log WHERE accessed_at < $1",
+    ] {
+        let done = query(statement).bind(cutoff).execute(pool).await?;
+        deleted += done.rows_affected();
+    }
+    if deleted > 0 {
+        info!(
+            deleted,
+            retention_days = EVENT_RETENTION_DAYS,
+            "event-pruning completed"
         );
     }
     Ok(deleted)

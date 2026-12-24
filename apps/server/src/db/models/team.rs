@@ -92,6 +92,8 @@ pub struct DbTeamDetailsRow {
     pub image_key: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    pub waiting_vault_count: i32,
+    pub invited_by: Option<String>,
 }
 
 #[derive(Clone, Debug, FromRow)]

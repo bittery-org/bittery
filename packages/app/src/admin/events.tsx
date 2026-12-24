@@ -9,7 +9,7 @@ import { useItems } from "../items/items-provider";
 import { timeWord } from "../items/time-word";
 import type { TeamPerson } from "../team/use-team";
 import { DeedCard } from "./deed-card";
-import { eventWord, hasFailed, type KnownNames } from "./event-words";
+import { eventWord, type KnownNames } from "./event-words";
 
 /** What somebody did several times in a row stands there once. */
 interface Deed {
@@ -18,6 +18,9 @@ interface Deed {
 	who: string;
 	what: string;
 }
+
+/** The Server counts these itself, and a number of a number says nothing. */
+const HAS_NUMBER = new Set(["sign_in_failed", "recovery_code_failed"]);
 
 /** The newest first, under the day or the month in which it happened. */
 export function Events({
@@ -44,7 +47,8 @@ export function Events({
 					: m.admin_somebody());
 			const what = eventWord(event, known);
 			const last = deeds.at(-1);
-			if (last && last.who === who && last.what === what)
+			const isAgain = last?.who === who && last.what === what;
+			if (last && isAgain && !HAS_NUMBER.has(event.action))
 				last.events.push(event);
 			else deeds.push({ events: [event], who, what });
 		}
@@ -84,7 +88,11 @@ function DeedRow({ deed: { events, who, what } }: { deed: Deed }) {
 			titleText={latest.actor.email ?? undefined}
 			columns="grid-cols-[var(--spacing-tile)_minmax(0,0.6fr)_minmax(0,1.6fr)_auto]"
 			detail={
-				<span className={hasFailed(latest) ? "text-danger-ink" : undefined}>
+				<span
+					className={
+						latest.result === "failure" ? "text-danger-ink" : undefined
+					}
+				>
 					{count > 1 ? m.admin_times({ what, count }) : what}
 				</span>
 			}

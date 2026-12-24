@@ -88,6 +88,8 @@ pub struct TeamMemberShareLink {
     )]
     pub access_count: u32,
     pub expires_at: String,
+    /// Whom the link is for, or `None` for everybody who has it.
+    pub allowed_email: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
