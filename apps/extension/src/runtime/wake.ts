@@ -1,0 +1,16 @@
+export const OFFSCREEN_PAGE = "offscreen.html";
+export const WAKE = "bittery:wake";
+export const PASSKEY_PORT = "bittery:passkey";
+
+/** What the document of the Runtime cannot do itself: Chrome gives it nothing but messages. */
+export interface OpenWindow {
+	type: "bittery:open-window";
+	tabId: number;
+}
+
+/** Opens a Port to the document that runs the Runtime, and starts that document if it is gone. */
+export async function connectToRuntime(name: string) {
+	if ((await chrome.runtime.sendMessage(WAKE)) !== true)
+		throw new Error("The Runtime could not start.");
+	return chrome.runtime.connect({ name });
+}

@@ -1,0 +1,155 @@
+/** A website that signs people in with a passkey, and checks every answer like a real one. */
+
+import { createHash, createPublicKey, verify } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const PAGE = `<!doctype html><title>A website</title>
+<button id="create">Create a passkey</button>
+<button id="use">Sign in</button>
+<output></output>
+<script>
+const show = (value) => { document.querySelector("output").textContent = JSON.stringify(value); };
+const settings = Object.fromEntries(new URLSearchParams(location.search));
+let controller;
+// The browser can read these options itself only since Chrome 129.
+const bytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (sign) => sign.charCodeAt(0));
+const read = ({ challenge, user, excludeCredentials = [], allowCredentials = [], ...rest }) => ({
+	...rest,
+	challenge: bytes(challenge),
+	...(user && { user: { ...user, id: bytes(user.id) } }),
+	excludeCredentials: excludeCredentials.map((it) => ({ ...it, id: bytes(it.id) })),
+	allowCredentials: allowCredentials.map((it) => ({ ...it, id: bytes(it.id) })),
+});
+const run = async (path, act) => {
+	document.querySelector("output").textContent = "";
+	controller = new AbortController();
+	try {
+		const options = await (await fetch("/options" + path + location.search)).json();
+		const credential = await act(options);
+		const isReal = credential instanceof PublicKeyCredential;
+		const answer = await fetch(path, { method: "POST", body: JSON.stringify(credential) });
+		show({ isReal, ...(await answer.json()) });
+	} catch (error) { show({ error: error.name }); }
+};
+document.querySelector("#create").onclick = () => run("/create", (json) =>
+	navigator.credentials.create({
+		publicKey: read(json), signal: controller.signal }));
+document.querySelector("#use").onclick = () => run("/use", (json) =>
+	navigator.credentials.get({
+		publicKey: read(json), signal: controller.signal }));
+if (settings.now) document.getElementById(settings.now).click();
+</script>`;
+
+interface Known {
+	key: ReturnType<typeof createPublicKey>;
+}
+
+export interface Website {
+	url: string;
+	close(): void;
+}
+
+const bytes = (text: string) => Buffer.from(text, "base64url");
+const sha256 = (data: Buffer) => createHash("sha256").update(data).digest();
+
+export async function openWebsite(): Promise<Website> {
+	const known = new Map<string, Known>();
+	let challenge = "";
+	let count = 0;
+	const origin = () =>
+		`http://localhost:${(server.address() as AddressInfo).port}`;
+
+	/** What every website checks first. */
+	function clientData(json: string, type: string) {
+		const data = JSON.parse(bytes(json).toString());
+		if (
+			data.type !== type ||
+			data.challenge !== challenge ||
+			data.origin !== origin() ||
+			data.crossOrigin !== false
+		)
+			throw new Error(`wrong client data: ${JSON.stringify(data)}`);
+	}
+	/** The flags and the counter of the authenticator data. */
+	function facts(data: Buffer) {
+		if (!data.subarray(0, 32).equals(sha256(Buffer.from("localhost"))))
+			throw new Error("another relying party");
+		const flags = data[32] ?? 0;
+		return {
+			isPresent: (flags & 1) !== 0,
+			isVerified: (flags & 4) !== 0,
+			counter: data.readUInt32BE(33),
+		};
+	}
+
+	const server: Server = createServer(async (request, response) => {
+		const { pathname, searchParams } = new URL(request.url ?? "", origin());
+		let body = "";
+		for await (const part of request) body += part;
+		const answer = (value: object) => {
+			response.setHeader("content-type", "application/json");
+			response.end(JSON.stringify(value));
+		};
+		const userVerification = searchParams.get("verify") ?? "preferred";
+		if (pathname.startsWith("/options/")) {
+			count += 1;
+			challenge = Buffer.from(`challenge number ${count}`).toString(
+				"base64url",
+			);
+			const ids = [...known.keys()].map((id) => ({ type: "public-key", id }));
+			return answer(
+				pathname === "/options/create"
+					? {
+							challenge,
+							rp: { name: "A website" },
+							user: { id: "dXNlci03", name: "mira", displayName: "Mira" },
+							pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+							excludeCredentials: ids,
+							authenticatorSelection: { userVerification },
+						}
+					: { challenge, userVerification, allowCredentials: [] },
+			);
+		}
+		if (request.method === "POST") {
+			const { id, response: given } = JSON.parse(body);
+			try {
+				if (pathname === "/create") {
+					clientData(given.clientDataJSON, "webauthn.create");
+					const der = bytes(given.publicKey);
+					const key = createPublicKey({
+						key: der,
+						format: "der",
+						type: "spki",
+					});
+					known.set(id, { key });
+					return answer({ made: facts(bytes(given.authenticatorData)) });
+				}
+				clientData(given.clientDataJSON, "webauthn.get");
+				const data = bytes(given.authenticatorData);
+				const signed = Buffer.concat([
+					data,
+					sha256(bytes(given.clientDataJSON)),
+				]);
+				const key = known.get(id)?.key;
+				if (!key || !verify("sha256", signed, key, bytes(given.signature)))
+					throw new Error("wrong signature");
+				const user = bytes(given.userHandle).toString();
+				return answer({ signedIn: user, ...facts(data) });
+			} catch (error) {
+				return answer({ refused: String(error) });
+			}
+		}
+		// A strict policy must not get in the way of the Extension.
+		response.setHeader(
+			"content-security-policy",
+			"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'",
+		);
+		response.setHeader("content-type", "text/html");
+		response.end(
+			pathname === "/around" ? `<iframe src="/" width="400"></iframe>` : PAGE,
+		);
+	}).listen(0, "localhost");
+	await new Promise((resolve) => server.once("listening", resolve));
+	return { url: `${origin()}/`, close: () => server.close() };
+}

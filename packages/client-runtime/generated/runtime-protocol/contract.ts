@@ -307,6 +307,17 @@ type: "itemShareLinks"
 } | {
 type: "useNoted"
 } | {
+choices: PasskeyChoice[]
+type: "passkeyChoices"
+} | {
+assertion: PasskeyAssertion
+type: "passkeyUsed"
+} | {
+created: CreatedPasskey
+type: "passkeyCreated"
+} | {
+type: "passkeyExists"
+} | {
 links: OwnShareLink[]
 type: "ownShareLinks"
 } | {
@@ -858,6 +869,24 @@ publicKeyFingerprint: string
 rpId: string
 type: "removePasskey"
 } | {
+allowed: string[]
+origin: string
+rpId: (string | null)
+type: "findPasskeys"
+} | {
+origin: string
+rpId: (string | null)
+type: "findPasskeyPlaces"
+userName: string
+} | {
+accountId: string
+passkey: PasskeyUse
+type: "usePasskey"
+} | {
+accountId: string
+passkey: NewPasskey
+type: "createPasskey"
+} | {
 accountId: string
 sourceGuard: ItemDuplicateGuard
 sourceItemId: string
@@ -1002,6 +1031,13 @@ data: IdentityItemData
 } | {
 category: "authenticator"
 data: AuthenticatorItemData
+})
+export type PasskeyPlace = ({
+itemId: string
+type: "login"
+} | {
+type: "newLogin"
+vaultId: string
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
 
@@ -1540,6 +1576,45 @@ maxAccessCount: (number | null)
 status: ShareLinkStatus
 }
 /**
+ * A Login that a person can choose, with a passkey of it or as the place for a new one.
+ */
+export interface PasskeyChoice {
+accountId: string
+/**
+ * Absent for a place.
+ */
+credentialId?: (string | null)
+/**
+ * Absent when it would be a new Login.
+ */
+itemId?: (string | null)
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface PasskeyAssertion {
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+signature: string
+userHandle: string
+}
+/**
+ * What the website gets. All of it is public.
+ */
+export interface CreatedPasskey {
+attestationObject: string
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+/**
+ * As a SubjectPublicKeyInfo. The algorithm is always ES256.
+ */
+publicKey: string
+transports: string[]
+}
+/**
  * An open link that this person made, with what only this Device can say about its Item.
  */
 export interface OwnShareLink {
@@ -1889,6 +1964,51 @@ username?: (string | null)
 export interface ImportItemDraft {
 draft: ItemDraft
 favorite: boolean
+}
+/**
+ * Signing in with a passkey that the person chose.
+ */
+export interface PasskeyUse {
+challenge: string
+credentialId: string
+itemId: string
+/**
+ * See `NewPasskey::master_password`.
+ */
+masterPassword: (string | null)
+/**
+ * See `NewPasskey::origin`.
+ */
+origin: string
+rpId: (string | null)
+}
+/**
+ * What a website or an app wants a new passkey for. Bytes are base64url without padding, as WebAuthn
+ * spells them.
+ */
+export interface NewPasskey {
+challenge: string
+/**
+ * The passkeys that the website knows already. With one of them here nothing is created.
+ */
+excluded: string[]
+/**
+ * From somebody who just typed it. Only then the website hears that the person was verified.
+ */
+masterPassword: (string | null)
+/**
+ * Where it was asked for. The host takes it from the browser or the system, never from the page.
+ */
+origin: string
+place: PasskeyPlace
+/**
+ * Absent when the website means its own host.
+ */
+rpId: (string | null)
+rpName: string
+userDisplayName: string
+userId: string
+userName: string
 }
 export interface CreateShareDraft {
 accessMode: ShareAccessMode

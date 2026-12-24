@@ -40,7 +40,7 @@ impl Runtime {
     }
 }
 
-fn open_whole(
+pub(super) fn open_whole(
     state: &AccountState,
     session: &Session,
     shown: &ItemProjection,

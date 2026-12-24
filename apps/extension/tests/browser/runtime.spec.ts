@@ -1,0 +1,392 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+	type BrowserContext,
+	chromium,
+	expect,
+	type Page,
+	test,
+} from "@playwright/test";
+import { build } from "vite";
+import config, { BUILT_EXTENSION } from "./vite.config";
+import { openWebsite, type Website } from "./website";
+
+const SERVER_URL = "http://localhost:3020";
+const PASSWORD = "correct horse battery staple";
+
+let profile: string;
+let browser: BrowserContext;
+let website: Website;
+let windowUrl: string;
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+	test.setTimeout(300_000);
+	await build({ ...config, configFile: false, logLevel: "warn" });
+	website = await openWebsite();
+	profile = mkdtempSync(path.join(tmpdir(), "bittery-extension-"));
+	browser = await chromium.launchPersistentContext(profile, {
+		channel: "chromium",
+		args: [
+			`--disable-extensions-except=${BUILT_EXTENSION}`,
+			`--load-extension=${BUILT_EXTENSION}`,
+		],
+	});
+	const [worker = await browser.waitForEvent("serviceworker")] =
+		browser.serviceWorkers();
+	windowUrl = new URL("/popup.html", worker.url()).href;
+});
+
+test.afterAll(async () => {
+	await browser?.close();
+	website?.close();
+	if (profile) rmSync(profile, { recursive: true, force: true });
+});
+
+async function openWindow(): Promise<Page> {
+	const page = await browser.newPage();
+	await page.goto(windowUrl);
+	return page;
+}
+
+const session = (page: Page) =>
+	page.evaluate(() => window.client.session().getSnapshot().state);
+
+const accountId = (page: Page) =>
+	page.evaluate(() => window.client.session().getSnapshot().accountId ?? "");
+
+const unlock = async (page: Page) =>
+	page.evaluate(
+		([accountId = "", masterPassword = ""]) =>
+			window.client.quickUnlock({ accountId, masterPassword }),
+		[await accountId(page), PASSWORD],
+	);
+
+test("somebody signs in, locks and unlocks", async () => {
+	const page = await openWindow();
+	const account = { serverUrl: SERVER_URL, email: "mira@example.com" };
+	const { secretKey } = await page.evaluate(
+		async (input) => {
+			const kit = await window.client.prepareSignup();
+			await window.client.completeSignup({
+				...input,
+				name: "Mira Sommer",
+				invitationToken: null,
+				insecureTransportConfirmed: true,
+			});
+			return kit;
+		},
+		{ ...account, masterPassword: PASSWORD },
+	);
+	await expect.poll(() => session(page)).toBe("unlocked");
+
+	await page.evaluate((id) => window.client.signOut(id), await accountId(page));
+	await expect.poll(() => session(page)).toBe("signedOut");
+	await page.evaluate((input) => window.client.signIn(input), {
+		...account,
+		masterPassword: PASSWORD,
+		secretKey,
+		insecureTransportConfirmed: true,
+	});
+	await expect.poll(() => session(page)).toBe("unlocked");
+
+	await page.evaluate((id) => window.client.lock(id), await accountId(page));
+	await expect.poll(() => session(page)).toBe("locked");
+	await unlock(page);
+	await expect.poll(() => session(page)).toBe("unlocked");
+	await page.close();
+});
+
+/** The browser gives every start of the service worker another id. */
+const serviceWorkers = (page: Page) =>
+	page.evaluate(async () => {
+		const { BACKGROUND } = chrome.runtime.ContextType;
+		const found = await chrome.runtime.getContexts({
+			contextTypes: [BACKGROUND],
+		});
+		return found.map(({ contextId }) => contextId);
+	});
+
+test("it stays unlocked while the window is closed and the service worker restarts", async () => {
+	const before = await openWindow();
+	await expect.poll(() => session(before)).toBe("unlocked");
+	const [first] = await serviceWorkers(before);
+	expect(first).toBeDefined();
+	const devtools = await browser.newCDPSession(before);
+	await devtools.send("ServiceWorker.enable");
+	await devtools.send("ServiceWorker.stopAllWorkers");
+	await expect.poll(() => serviceWorkers(before)).toEqual([]);
+	// The open window goes on without the service worker.
+	await before.evaluate(() => window.client.recheckDevice());
+	expect(await session(before)).toBe("unlocked");
+	expect(await serviceWorkers(before)).toEqual([]);
+	await before.close();
+
+	const after = await openWindow();
+	await expect.poll(() => session(after)).toBe("unlocked");
+	const [second] = await serviceWorkers(after);
+	expect(second).toBeDefined();
+	expect(second).not.toBe(first);
+	await after.close();
+});
+
+test("a website gets nothing, whatever it calls itself", async () => {
+	const page = await browser.newPage();
+	await page.goto(`${website.url}attack`);
+	const root = page.locator("html[data-result]");
+	await expect(root).toBeAttached();
+	expect(
+		JSON.parse((await root.getAttribute("data-result")) ?? ""),
+	).toStrictEqual({
+		asWindow: { closed: true, answers: [] },
+		asNobody: { closed: false, answers: [] },
+		canReadStorage: false,
+		databases: 0,
+	});
+	await page.close();
+});
+
+/**
+ * The window at the sign of Bittery. No tool can drive it, but another page of the Extension reaches
+ * into it.
+ */
+async function withWindow(act: (look: Look) => Promise<void>) {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	await page.bringToFront();
+	const text = () =>
+		helper.evaluate(
+			() =>
+				chrome.extension.getViews({ type: "popup" })[0]?.document.body
+					.textContent ?? "",
+		);
+	const look: Look = {
+		page,
+		helper,
+		text,
+		visit: async (path = "") => {
+			await page.goto(`${website.url}${path}`);
+		},
+		click: async (name) => {
+			await expect.poll(text).toContain(name);
+			await expect
+				.poll(() =>
+					helper.evaluate((name) => {
+						const [view] = chrome.extension.getViews({ type: "popup" });
+						const buttons = view?.document.querySelectorAll("button") ?? [];
+						const button = [...buttons].find((it) => it.textContent === name);
+						if (!button || button.disabled) return false;
+						button.click();
+						return true;
+					}, name),
+				)
+				.toBe(true);
+		},
+		type: (value) =>
+			helper.evaluate((value) => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const input = view?.document.querySelector<HTMLInputElement>(
+					"[autocomplete=current-password]",
+				);
+				if (!input) throw new Error("nothing to type into");
+				const { prototype } = (view as Window & typeof globalThis)
+					.HTMLInputElement;
+				Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+					input,
+					value,
+				);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			}, value),
+		answer: async () => {
+			const output = page.locator("output");
+			await expect(output).not.toBeEmpty();
+			return JSON.parse((await output.textContent()) ?? "");
+		},
+	};
+	try {
+		await act(look);
+		// Nothing stays open.
+		await expect.poll(text).toBe("");
+	} finally {
+		await page.close();
+		await helper.close();
+	}
+}
+
+interface Look {
+	page: Page;
+	helper: Page;
+	/** What the window shows, or nothing without one. */
+	text(): Promise<string>;
+	visit(path?: string): Promise<void>;
+	click(name: string): Promise<void>;
+	type(value: string): Promise<void>;
+	/** What the website says in the end. */
+	answer(): Promise<unknown>;
+}
+
+/** Stands for the passkeys of the browser itself. It verifies, and Bittery does not without a password. */
+async function browserHasPasskeys(page: Page) {
+	const devtools = await browser.newCDPSession(page);
+	await devtools.send("WebAuthn.enable");
+	await devtools.send("WebAuthn.addVirtualAuthenticator", {
+		options: {
+			protocol: "ctap2",
+			transport: "internal",
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true,
+		},
+	});
+}
+
+const SIGNED_IN = {
+	isReal: true,
+	signedIn: "user-7",
+	isPresent: true,
+	isVerified: false,
+	counter: 0,
+};
+
+test("a website creates a passkey and signs in with it", async () => {
+	await withWindow(async ({ page, visit, click, text, answer }) => {
+		await visit();
+		await page.click("#create");
+		await expect.poll(text).toContain("localhost");
+		await click("Create");
+		expect(await answer()).toEqual({
+			isReal: true,
+			made: { isPresent: true, isVerified: false, counter: 0 },
+		});
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await click("Sign in");
+		expect(await answer()).toEqual(SIGNED_IN);
+
+		// The website knows this passkey, so there is no second one.
+		await page.click("#create");
+		await click("Create");
+		expect(await answer()).toEqual({ error: "InvalidStateError" });
+	});
+});
+
+test("the person or the website changes its mind", async () => {
+	await withWindow(async ({ page, visit, click, text, answer }) => {
+		await visit();
+		await page.click("#use");
+		await click("Cancel");
+		expect(await answer()).toEqual({ error: "NotAllowedError" });
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await page.evaluate("controller.abort()");
+		expect(await answer()).toEqual({ error: "AbortError" });
+		await expect.poll(text).toBe("");
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await visit();
+		await expect.poll(text).toBe("");
+
+		await browserHasPasskeys(page);
+		await page.click("#create");
+		await click("Another device");
+		expect(await answer()).toMatchObject({ made: { isVerified: true } });
+	});
+});
+
+test("only a click on the page itself asks", async () => {
+	await withWindow(async ({ page, visit, text, answer }) => {
+		await visit();
+		await browserHasPasskeys(page);
+		// The website asks by itself while it loads.
+		await visit("?now=use");
+		expect(await answer()).toEqual({ error: "NotAllowedError" });
+		expect(await text()).toBe("");
+
+		await visit("around");
+		const frame = page.frameLocator("iframe");
+		await frame.locator("#create").click();
+		await expect(frame.locator("output")).toContainText('"isVerified":true');
+		expect(await text()).toBe("");
+	});
+});
+
+test("a website that wants proof gets it only for the master password", async () => {
+	await withWindow(async ({ page, visit, click, type, text, answer }) => {
+		await visit("?verify=required");
+		await page.click("#use");
+		await expect.poll(text).toContain("sure that it is you");
+		await type("something else");
+		await click("Sign in");
+		await expect.poll(text).toContain("wrong");
+		await type(PASSWORD);
+		await click("Sign in");
+		expect(await answer()).toEqual({ ...SIGNED_IN, isVerified: true });
+	});
+});
+
+test("while it is locked, the window asks for the master password first", async () => {
+	await withWindow(async ({ page, helper, visit, click, type, answer }) => {
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await visit();
+		await page.click("#use");
+		await expect.poll(() => session(helper)).toBe("locked");
+		await expect.poll(() => typeInto(type)).toBe(true);
+		await click("Unlock");
+		await click("Sign in");
+		expect(await answer()).toEqual(SIGNED_IN);
+	});
+});
+
+const typeInto = (type: Look["type"]) =>
+	type(PASSWORD).then(
+		() => true,
+		() => false,
+	);
+
+test("a lost Runtime leaves no website waiting, and the passkey is still there", async () => {
+	await withWindow(
+		async ({ page, helper, visit, click, type, text, answer }) => {
+			await visit();
+			await browserHasPasskeys(page);
+			await page.click("#use");
+			await expect.poll(text).toContain("mira");
+			const reloaded = helper.waitForEvent("load");
+			await helper
+				.evaluate(() => chrome.offscreen.closeDocument())
+				.catch(() => undefined);
+			await reloaded;
+			// The browser has no passkey for it.
+			expect(await answer()).toEqual({ error: "NotAllowedError" });
+
+			await visit();
+			await page.click("#use");
+			await expect.poll(() => typeInto(type)).toBe(true);
+			await click("Unlock");
+			await click("Sign in");
+			expect(await answer()).toEqual(SIGNED_IN);
+		},
+	);
+});
+
+test("without its document everything is locked", async () => {
+	const page = await openWindow();
+	await expect.poll(() => session(page)).toBe("unlocked");
+	const reloaded = page.waitForEvent("load");
+	await page
+		.evaluate(() => chrome.offscreen.closeDocument())
+		.catch(() => undefined);
+	await reloaded;
+	await expect.poll(() => session(page)).toBe("locked");
+	await unlock(page);
+	await expect.poll(() => session(page)).toBe("unlocked");
+	await page.close();
+});
