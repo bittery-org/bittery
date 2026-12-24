@@ -1007,6 +1007,23 @@
         "hasRecoveryKey": {
           "type": "boolean"
         },
+        "kitCheckedAt": {
+          "description": "When the person last showed that they have their Emergency Kit. A new key removes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passwordChangedAt": {
+          "type": "string"
+        },
+        "recoveryKeyCreatedAt": {
+          "description": "Absent without a Recovery Key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "role": {
           "$ref": "#/$defs/TeamPageRole"
         }
@@ -1014,7 +1031,8 @@
       "additionalProperties": false,
       "required": [
         "role",
-        "hasRecoveryKey"
+        "hasRecoveryKey",
+        "passwordChangedAt"
       ]
     },
     "CurrentVaultMember": {
@@ -1419,6 +1437,35 @@
       "additionalProperties": false,
       "required": [
         "title"
+      ]
+    },
+    "EmergencyKit": {
+      "description": "What stands on an Emergency Kit. A sheet for one new key has only that one.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "recoveryKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secretKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serverUrl": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "serverUrl",
+        "email"
       ]
     },
     "ErrorCode": {
@@ -3591,6 +3638,85 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "description": "1 to 100 characters. Others see it with their next Sync.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "changeName"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "name"
+          ]
+        },
+        {
+          "description": "The person types the last five characters of the Secret Key from their Emergency Kit. After a\nright answer the Server stores the date.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "lastCharacters": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "checkEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "lastCharacters"
+          ]
+        },
+        {
+          "description": "The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.",
+          "type": "object",
+          "properties": {
+            "kit": {
+              "$ref": "#/$defs/EmergencyKit"
+            },
+            "type": {
+              "type": "string",
+              "const": "writeEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
           ]
         },
         {
@@ -5986,6 +6112,78 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "nameChanged"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "isRight": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitChecked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "isRight"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitWritten"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "description": "`None` when the text is no Emergency Kit.",
+          "type": "object",
+          "properties": {
+            "kit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmergencyKit"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "sessions": {
               "type": "array",
               "items": {
@@ -6701,6 +6899,10 @@
             "key": {
               "type": "string"
             },
+            "kit": {
+              "description": "The whole sheet. A new Recovery Key stands on it beside the Secret Key that stays.",
+              "$ref": "#/$defs/EmergencyKit"
+            },
             "type": {
               "type": "string",
               "const": "accountKeyPrepared"
@@ -6709,7 +6911,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "key"
+            "key",
+            "kit"
           ]
         },
         {

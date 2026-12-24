@@ -125,6 +125,17 @@ type: "teamPage"
 type: "currentUser"
 user: CurrentUserData
 } | {
+type: "nameChanged"
+} | {
+isRight: boolean
+type: "emergencyKitChecked"
+} | {
+text: string
+type: "emergencyKitWritten"
+} | {
+kit: (EmergencyKit | null)
+type: "emergencyKitRead"
+} | {
 sessions: DeviceSession[]
 type: "deviceSessions"
 } | {
@@ -252,6 +263,7 @@ type: "accountRecovered"
 type: "accountSetupDiscarded"
 } | {
 key: string
+kit: EmergencyKit1
 type: "accountKeyPrepared"
 } | {
 codeRequired: boolean
@@ -578,6 +590,20 @@ type: "readTeamPage"
 } | {
 accountId: string
 type: "readCurrentUser"
+} | {
+accountId: string
+name: string
+type: "changeName"
+} | {
+accountId: string
+lastCharacters: string
+type: "checkEmergencyKit"
+} | {
+kit: EmergencyKit
+type: "writeEmergencyKit"
+} | {
+text: string
+type: "readEmergencyKit"
 } | {
 accountId: string
 type: "readDeviceSessions"
@@ -1081,7 +1107,25 @@ name: string
  */
 export interface CurrentUserData {
 hasRecoveryKey: boolean
+/**
+ * When the person last showed that they have their Emergency Kit. A new key removes it.
+ */
+kitCheckedAt?: (string | null)
+passwordChangedAt: string
+/**
+ * Absent without a Recovery Key.
+ */
+recoveryKeyCreatedAt?: (string | null)
 role: TeamPageRole
+}
+/**
+ * What stands on an Emergency Kit. A sheet for one new key has only that one.
+ */
+export interface EmergencyKit {
+email: string
+recoveryKey?: (string | null)
+secretKey?: (string | null)
+serverUrl: string
 }
 /**
  * One signed-in Session of this User, as the Server lists it. Never carries a credential.
@@ -1437,6 +1481,15 @@ secretKeyHint: string
 serverUrl: string
 teamAvatarUrl: (string | null)
 teamName: (string | null)
+}
+/**
+ * What stands on an Emergency Kit. A sheet for one new key has only that one.
+ */
+export interface EmergencyKit1 {
+email: string
+recoveryKey?: (string | null)
+secretKey?: (string | null)
+serverUrl: string
 }
 /**
  * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
