@@ -32,6 +32,11 @@ pub struct TeamPageDetails {
     pub member_count: String,
     pub created_at: String,
     pub updated_at: String,
+    /// How many Vaults the reader still waits for. Somebody who manages them has to give them.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "integer_schema"))]
+    pub waiting_vault_count: u32,
+    /// Who invited the reader, as long as that person is in the Team.
+    pub invited_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

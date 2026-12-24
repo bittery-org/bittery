@@ -123,6 +123,15 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
             assert_eq!(waiting, vaults, "{user}");
         }
 
+        // Bob knows how many Vaults he waits for and whom to ask, and no name of a Vault.
+        let team = async |user: &str| {
+            let team = send(&app, user, Method::GET, "/api/v1/teams/team", None).await;
+            assert!(!team.body.to_string().contains("managed"), "{}", team.body);
+            (team.body["waitingVaultCount"].clone(), team.body["invitedBy"].clone())
+        };
+        assert_eq!(team("bob").await, (json!(2), json!("alice")));
+        assert_eq!(team("alice").await, (json!(0), Value::Null));
+
         // The same list has the key that Alice wraps the Vault key for.
         let public_key = seen(&app, "alice", members, bob, "publicKey").await;
         assert_eq!(public_key, "public-key");
@@ -132,6 +141,7 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         assert_eq!(added.status, StatusCode::OK, "{}", added.body);
         let waiting = seen(&app, "alice", members, bob, "waitingVaults").await;
         assert_eq!(waiting, json!([]));
+        assert_eq!(team("bob").await.0, 1);
 
         // Once more, with another role: the answer has a code of its own, and nothing changes.
         let key = json!({ "role": "admin", "encryptedVaultKey": "again", "vaultKeyVersion": 1 });
