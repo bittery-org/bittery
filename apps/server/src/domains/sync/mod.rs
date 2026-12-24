@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::{
+    config::format_timestamp,
     db::models::*,
     domains::sync::records::{
         fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
@@ -85,6 +86,7 @@ item_shape! {
     #[serde(rename_all = "camelCase")]
     pub struct BootstrapItemResponse {
         attachments: Vec<BootstrapAttachmentResponse>,
+        in_vault_since: String,
     }
 }
 
@@ -265,6 +267,7 @@ pub(crate) async fn bootstrap_items(
                     key_version: vault.key_version,
                     key_rotation_due: vault.key_rotation_due,
                     members: vault.members.0,
+                    former_members: vault.former_members.0,
                 })
                 .collect();
             return Ok(BootstrapItemsResponse::Vaults {
@@ -333,7 +336,8 @@ async fn compose_bootstrap_items(
                 .get(&item.id)
                 .cloned()
                 .unwrap_or_default();
-            BootstrapItemResponse::compose(item.into(), attachments)
+            let in_vault_since = format_timestamp(item.in_vault_since);
+            BootstrapItemResponse::compose(item.into(), attachments, in_vault_since)
         })
         .collect())
 }

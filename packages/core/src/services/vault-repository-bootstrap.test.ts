@@ -103,6 +103,7 @@ function createClient(): BootstrapItemsClient {
 		keyVersion: 1,
 		keyRotationDue: false,
 		members: [],
+		formerMembers: [],
 	};
 	const item = serverEncryptedItem({
 		id: "item_1",
@@ -123,7 +124,13 @@ function createClient(): BootstrapItemsClient {
 						? { phase: input.phase, vaults: [vault], hasMore: false }
 						: {
 								phase: input.phase,
-								items: [{ ...item, attachments: item.attachments ?? [] }],
+								items: [
+									{
+										...item,
+										attachments: item.attachments ?? [],
+										inVaultSince: item.createdAt,
+									},
+								],
 								hasMore: false,
 							},
 			})),
@@ -244,6 +251,7 @@ describe("VaultRepository.hydrateFromServer", () => {
 						keyVersion: 1,
 						keyRotationDue: false,
 						members: [],
+						formerMembers: [],
 					},
 				],
 				hasMore: true,
@@ -264,6 +272,7 @@ describe("VaultRepository.hydrateFromServer", () => {
 						keyVersion: 1,
 						keyRotationDue: false,
 						members: [],
+						formerMembers: [],
 					},
 				],
 				hasMore: false,
@@ -271,7 +280,13 @@ describe("VaultRepository.hydrateFromServer", () => {
 			},
 			{
 				phase: "items",
-				items: [{ ...item, attachments: item.attachments ?? [] }],
+				items: [
+					{
+						...item,
+						attachments: item.attachments ?? [],
+						inVaultSince: item.createdAt,
+					},
+				],
 				hasMore: true,
 				nextCursor: "item-page-2",
 				syncCursor: { id: "evt_pinned" },
@@ -401,13 +416,20 @@ describe("VaultRepository.hydrateFromServer", () => {
 											keyVersion: 1,
 											keyRotationDue: false,
 											members: [],
+											formerMembers: [],
 										},
 									],
 									hasMore: false,
 								}
 							: {
 									phase,
-									items: [{ ...item, attachments: item.attachments ?? [] }],
+									items: [
+										{
+											...item,
+											attachments: item.attachments ?? [],
+											inVaultSince: item.createdAt,
+										},
+									],
 									hasMore: false,
 								},
 				})),
@@ -1834,6 +1856,7 @@ describe("VaultRepository Item sync projections", () => {
 									keyVersion: 1,
 									keyRotationDue: false,
 									members: [],
+									formerMembers: [],
 									encryptedVaultKey: storedVaultKey.encryptedVaultKey,
 									role: storedVaultKey.role,
 								},

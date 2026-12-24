@@ -90,6 +90,7 @@ impl SetupServer {
             "deletedAt": null, "encryptedByUserId": user.id, "encryptedData": sealed.ciphertext,
             "encryptionAlgorithm": sealed.algorithm, "encryptionIv": sealed.iv,
             "encryptionVersion": 1, "favorite": false, "id": "item-1", "lastModifiedBy": user.id,
+            "inVaultSince": "2026-08-23T00:00:00Z",
             "updatedAt": "2026-08-23T00:00:00Z", "vaultId": vault_id, "version": 1
         });
         state.items = vec![item];

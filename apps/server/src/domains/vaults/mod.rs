@@ -21,6 +21,7 @@ mod attachments;
 mod catalog;
 pub(crate) mod departure;
 mod favicon;
+mod former_members;
 pub(crate) mod http;
 mod items;
 pub(crate) mod key;
@@ -43,14 +44,15 @@ pub(crate) use catalog::{
 pub(crate) use favicon::{
     fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh, FaviconImage,
 };
+pub(crate) use former_members::{forget_former_member, hide_former_member, FormerVaultMember};
 pub(crate) use items::{
     apply_create_item, apply_move_item, apply_permanently_delete_item, apply_restore_item,
     apply_set_item_favorite, apply_trash_item, apply_update_item, execute_import_items_operation,
     get_vault_item, list_vault_items_page,
 };
 pub(crate) use members::{
-    add_vault_member, announce_changed_member, available_team_members, list_vault_members,
-    remove_vault_member, update_vault_member_role, validate_vault_member_role,
+    add_vault_member, announce_changed_member, available_team_members, dismiss_waiting_member,
+    list_vault_members, remove_vault_member, update_vault_member_role, validate_vault_member_role,
 };
 pub(crate) use pagination::ByteBoundedPage;
 

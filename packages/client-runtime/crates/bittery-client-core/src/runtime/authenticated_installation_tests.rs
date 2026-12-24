@@ -2646,11 +2646,12 @@ fn sealed_login_item_with_key(
             "encryptionVersion": 1,
             "favorite": false,
             "id": item_id,
+            "inVaultSince": "2026-08-23T00:00:00Z",
             "lastModifiedBy": "user-1",
             "updatedAt": "2026-08-23T00:00:00Z",
             "vault": {
                 "keyVersion": 1,
-                "keyRotationDue": false, "members": [],
+                "keyRotationDue": false, "members": [], "formerMembers": [],
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -2681,7 +2682,7 @@ async fn a_first_sync_keeps_a_vault_without_items() {
             "syncCursor": { "id": "evt-empty-vault" },
             "vaults": [{
                 "keyVersion": 1,
-                "keyRotationDue": false, "members": [],
+                "keyRotationDue": false, "members": [], "formerMembers": [],
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",

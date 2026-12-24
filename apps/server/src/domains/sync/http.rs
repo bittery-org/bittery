@@ -213,13 +213,19 @@ item_shape! {
     #[serde(rename_all = "camelCase")]
     struct BootstrapItemResponse {
         attachments: Vec<BootstrapAttachmentResponse>,
+        /// When the Item was made in its Vault or moved into it.
+        in_vault_since: String,
     }
 }
 
 impl From<sync::BootstrapItemResponse> for BootstrapItemResponse {
     fn from(value: sync::BootstrapItemResponse) -> Self {
-        let (item, (attachments,)) = value.decompose();
-        Self::compose(item, attachments.into_iter().map(Into::into).collect())
+        let (item, (attachments, in_vault_since)) = value.decompose();
+        Self::compose(
+            item,
+            attachments.into_iter().map(Into::into).collect(),
+            in_vault_since,
+        )
     }
 }
 
@@ -488,6 +494,7 @@ mod tests {
                 created_at: "2026-08-10T10:00:00Z".to_string(),
                 updated_at: "2026-08-10T11:00:00Z".to_string(),
                 deleted_at: None,
+                in_vault_since: "2026-08-10T10:00:00Z".to_string(),
                 attachments: vec![ServiceBootstrapAttachmentResponse {
                     id: "attachment_test".to_string(),
                     item_id: "item_test".to_string(),
@@ -547,6 +554,7 @@ mod tests {
                     email: "karla@example.com".to_string(),
                     role: VaultRole::Owner,
                 }],
+                former_members: Vec::new(),
             }],
             next_cursor: None,
             sync_cursor: None,
@@ -557,7 +565,7 @@ mod tests {
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
             vault_bytes,
-            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}]}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
+            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}],"formerMembers":[]}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
         );
         let vault_json =
             serde_json::to_value(vault_response).expect("vault response should serialize");

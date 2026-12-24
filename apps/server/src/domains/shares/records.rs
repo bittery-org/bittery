@@ -8,14 +8,20 @@ use crate::db::models::{
 use crate::error::AppError;
 use crate::shared::transaction::database_error;
 
+const MAX_LINKS_OF_AN_ITEM: i64 = 100;
+
+/// The links to an Item, of one person if `created_by` is given: the open ones first, then the newest.
 pub async fn load_share_links_for_item(
     pool: &PgPool,
     item_id: &str,
+    created_by: Option<&str>,
 ) -> Result<Vec<DbShareLinkRow>, AppError> {
     query_as::<_, DbShareLinkRow>(
-		"SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.item_id = $1 ORDER BY sl.created_at DESC",
+		"SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.item_id = $1 AND ($2::text IS NULL OR sl.created_by_id = $2) ORDER BY (sl.status = 'active' AND sl.expires_at > now()) DESC, sl.created_at DESC, sl.id LIMIT $3",
 	)
 	.bind(item_id)
+	.bind(created_by)
+	.bind(MAX_LINKS_OF_AN_ITEM)
 	.fetch_all(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load share links"))

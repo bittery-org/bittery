@@ -520,8 +520,10 @@ async fn set_invitation_vaults(
             &state.db_pool,
             &request.session.user_id,
             team::SetInvitationVaultsInput {
-                team_id,
-                invitation_id,
+                invitation: team::ManagedInvitationInput {
+                    team_id,
+                    invitation_id,
+                },
                 vaults: requested_vaults(body.vaults),
             },
         )
@@ -604,13 +606,16 @@ async fn decline_invitation_by_id(
 async fn cancel_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
-    Path((_team_id, invitation_id)): Path<(String, String)>,
+    Path((team_id, invitation_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     Ok(Json(
         team::cancel_invitation(
             &state.db_pool,
             &request.session.user_id,
-            team::InvitationIdInput { invitation_id },
+            team::ManagedInvitationInput {
+                team_id,
+                invitation_id,
+            },
         )
         .await?
         .into(),
@@ -622,14 +627,17 @@ async fn resend_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     headers: HeaderMap,
-    Path((_team_id, invitation_id)): Path<(String, String)>,
+    Path((team_id, invitation_id)): Path<(String, String)>,
 ) -> Result<Json<ResendInvitationResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
     Ok(Json(
         team::resend_invitation(
             &state.db_pool,
             &request.session.user_id,
-            team::InvitationIdInput { invitation_id },
+            team::ManagedInvitationInput {
+                team_id,
+                invitation_id,
+            },
         )
         .await?
         .into(),

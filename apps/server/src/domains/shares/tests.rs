@@ -2421,3 +2421,31 @@ async fn create_share_via_api_is_daily_rate_limited() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn at_most_a_hundred_links_of_an_item_are_listed_and_the_open_ones_first() {
+    with_api_test_app("share_list_bound", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        // Newer links of somebody else, all of them ended.
+        query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, expires_at, created_at, ended_at) SELECT 'ended_' || n, $1, $2, 'ended_' || n, 'revoked', now(), now() + interval '1 minute', now() FROM generate_series(1, 120) n")
+            .bind(&fixture.item_id)
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (user, listed, open) in [
+            (&fixture.owner_user_id, 100, 5),
+            (&fixture.member_user_id, 1, 1),
+        ] {
+            let session = app.issue_session(user).await;
+            let path = format!("/api/v1/items/{}/share-links", fixture.item_id);
+            let headers = authenticated_json_headers(&session.token);
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            let links = answer.body["links"].as_array().unwrap();
+            assert_eq!(links.len(), listed);
+            let first = links.iter().take_while(|link| link["status"] == "active");
+            assert_eq!(first.count(), open);
+        }
+    })
+    .await;
+}

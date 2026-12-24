@@ -5,7 +5,7 @@ use crate::{
         enums::{VaultColor, VaultRole, VaultType},
         models::*,
     },
-    domains::vaults::VaultMemberResponse,
+    domains::vaults::{FormerVaultMember, VaultMemberResponse},
     error::AppError,
     shared::transaction::database_error,
 };
@@ -39,6 +39,7 @@ pub struct BootstrapVersionedVaultRow {
     pub key_version: i32,
     pub key_rotation_due: bool,
     pub members: Json<Vec<VaultMemberResponse>>,
+    pub former_members: Json<Vec<FormerVaultMember>>,
 }
 
 pub struct BoundedSyncEventRows {
@@ -333,7 +334,9 @@ pub async fn fetch_bootstrap_vaults(
                     + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
                     + (SELECT sum(128 + octet_length(u.id) + octet_length(u.name) + octet_length(u.email))
                        FROM vault_key member JOIN "user" u ON u.id = member.user_id
-                       WHERE member.vault_id = vk.vault_id))::bigint AS estimated_bytes
+                       WHERE member.vault_id = vk.vault_id)
+                    + (SELECT coalesce(sum(128 + octet_length(former.user_id) + octet_length(former.name)), 0)
+                       FROM vault_former_member former WHERE former.vault_id = vk.vault_id))::bigint AS estimated_bytes
             FROM vault_key vk
             INNER JOIN vault v ON v.id = vk.vault_id
             WHERE vk.user_id = $1 AND ($2::text IS NULL OR vk.vault_id > $2)
@@ -369,7 +372,7 @@ pub async fn fetch_bootstrap_vaults(
         .is_some_and(|last| last.position < last.candidate_count);
     let vault_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
     let rows = query_as::<_, BootstrapVersionedVaultRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, v.short_form, v.color, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due, (SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', member.role) ORDER BY member.created_at, u.id) FROM vault_key member JOIN \"user\" u ON u.id = member.user_id WHERE member.vault_id = v.id) AS members FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
+        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, v.short_form, v.color, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due, (SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', member.role) ORDER BY member.created_at, u.id) FROM vault_key member JOIN \"user\" u ON u.id = member.user_id WHERE member.vault_id = v.id) AS members, CASE WHEN vk.role IN ('owner', 'admin') THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('userId', former.user_id, 'name', former.name, 'accessEndedAt', to_char(former.access_ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')) ORDER BY former.access_ended_at DESC, former.user_id), '[]') FROM vault_former_member former WHERE former.vault_id = v.id) ELSE '[]' END AS former_members FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
     .bind(user_id)
     .bind(&vault_ids)

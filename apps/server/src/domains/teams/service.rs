@@ -277,7 +277,7 @@ async fn change_team_image(
     Ok(SuccessResponse { success: true })
 }
 
-pub(super) async fn assert_manages_team<'e>(
+async fn assert_manages_team<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
     team_id: &str,
