@@ -1,3 +1,4 @@
+import type { EmergencyKit } from "@bittery/client-runtime/client";
 import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
@@ -13,13 +14,14 @@ import { Button, Field, Input, Notice, toast } from "@bittery/ui";
 import { IconCircleAlert, IconMail } from "@bittery/ui/icons";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { RECOVERY_KEY } from "../kit/keys";
+import { KitPicture } from "../kit/kit-sheet";
+import { useCheckKit } from "../kit/use-check-kit";
 import { useServerSendsMail } from "../runtime/use-server-sends-mail";
 import { useAccountServer } from "./account-server";
 import { CodeInput } from "./code-input";
 import { isEmail } from "./email";
 import { KeyForm } from "./key-form";
-import { RECOVERY_KEY } from "./keys";
-import { KitPicture } from "./kit-sheet";
 import { KitStep } from "./kit-step";
 import { MessagePage } from "./message-page";
 import { NewPasswordField, SHORTEST_PASSWORD } from "./new-password-field";
@@ -44,7 +46,8 @@ export function RecoverPage() {
 	const navigate = useNavigate();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { api } = useAccountServer();
+	const { api, url: serverUrl } = useAccountServer();
+	const checkKit = useCheckKit();
 	const sendsMail = useServerSendsMail(() => api);
 	const [email, setEmail] = useState(
 		() => deriveActiveAccountDisplayIdentity(session)?.email ?? "",
@@ -54,9 +57,10 @@ export function RecoverPage() {
 	const [isKeyRejected, setIsKeyRejected] = useState(false);
 	const [ended, setEnded] = useState<Ended | null>(null);
 	const [recovered, setRecovered] = useState<{
-		secretKey: string;
+		kit: EmergencyKit;
 		name: string | undefined;
-		isOpen: boolean;
+		/** `null` if this Device could not open the Account. */
+		accountId: string | null;
 	} | null>(null);
 	const { step, goTo, goBack } = useStep(STEPS, (step) =>
 		step === "email" || step === "code"
@@ -76,14 +80,18 @@ export function RecoverPage() {
 		return (
 			<KitStep
 				title={m.kit_title_new()}
-				text={recovered.isOpen ? m.kit_text_new() : m.recover_done_sign_in()}
+				text={recovered.accountId ? m.kit_text_new() : m.recover_done_sign_in()}
 				step={[5, 5]}
-				keys={{ secretKey: recovered.secretKey, recoveryKey }}
-				owner={[recovered.name || email, email]}
-				onDone={() => {
+				kit={recovered.kit}
+				name={recovered.name || email}
+				onDone={(lastCharacters) => {
+					const { accountId } = recovered;
+					// The settings say from now on that somebody has seen the sheet.
+					if (accountId !== null && lastCharacters)
+						void checkKit(accountId, lastCharacters).catch(() => undefined);
 					toast.success(m.recover_done());
 					void navigate({
-						to: recovered.isOpen ? "/vaults" : "/login",
+						to: recovered.accountId ? "/vaults" : "/login",
 						replace: true,
 					});
 				}}
@@ -135,6 +143,7 @@ export function RecoverPage() {
 					</PageHead>
 					<KeyForm
 						kind={RECOVERY_KEY}
+						email={email}
 						value={recoveryKey}
 						onChange={(next) => {
 							setIsKeyRejected(false);
@@ -152,8 +161,8 @@ export function RecoverPage() {
 					recoveryKey={recoveryKey}
 					onRecovered={({ secretKey, accountId }) =>
 						setRecovered({
-							secretKey,
-							isOpen: accountId !== null,
+							kit: { serverUrl, email, secretKey, recoveryKey },
+							accountId,
 							name: runtime
 								.session()
 								.getSnapshot()

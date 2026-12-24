@@ -1,10 +1,10 @@
+export {
+	type AccountLeftovers,
+	leftoverLabel,
+	removeAccountFromDevice,
+} from "./account/account-removal";
 export { AdminPage } from "./admin/admin-page";
 export type { VaultExportPayload } from "./export/archive-format";
-export {
-	createVaultArchive,
-	type ExportProgress,
-	NO_EXPORT,
-} from "./export/vault-archive";
 export { AppFrame } from "./frame/app-frame";
 export { ItemTile } from "./items/item-tile";
 export { phoneLabel } from "./items/phone-label";
@@ -20,10 +20,10 @@ export {
 export { LinksPage } from "./pages/links-page";
 export { TrashPage } from "./pages/trash-page";
 export { type Platform, PlatformProvider } from "./platform";
-export { waitForRuntimeOperation } from "./runtime/runtime-import-progress";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-sends-mail";
 export { SecurityPage } from "./security/security-page";
+export { SettingsPage } from "./settings/settings-page";
 export { TeamPage } from "./team/team-page";
 export {
 	RecipientKeyVerificationProvider,

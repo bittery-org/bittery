@@ -127,7 +127,6 @@ rmSync(lockPath);
 		[
 			"tests/web-device-timer.chromium.test.ts",
 			"tests/web-create-vault.chromium.test.ts",
-			"../../apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
 		].flatMap((suite) =>
 			["start", "end"].map((event) => ({
 				event,
@@ -199,19 +198,8 @@ function launchViolations(relative, source) {
 }
 
 test("every Chromium launch in the gate goes through the forced-headless helper", async () => {
-	const files = [
-		...(await sourceFiles(testsRoot)),
-		...(await sourceFiles(path.join(repositoryRoot, "apps/web/tests/browser"))),
-	];
+	const files = await sourceFiles(testsRoot);
 	assert.ok(files.includes(launchHelperPath));
-	assert.ok(
-		files.includes(
-			path.join(
-				repositoryRoot,
-				"apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
-			),
-		),
-	);
 	const violations = [];
 	for (const file of files) {
 		if (file === launchHelperPath || file === launchEnvironmentPath) continue;

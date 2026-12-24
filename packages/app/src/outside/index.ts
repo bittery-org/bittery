@@ -1,6 +1,5 @@
 export { AccountServerProvider } from "./account-server-provider";
 export { InvitationPage } from "./invitation-page";
-export { downloadKit } from "./kit-file";
 export { LoginPage } from "./login-page";
 export { MessagePage } from "./message-page";
 export { OutsidePage, PageHead, WaitingPage } from "./outside-page";

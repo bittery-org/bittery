@@ -15,7 +15,9 @@ import {
 	createVault,
 	gotoRoute,
 	itemRow,
+	openSetting,
 	openVault,
+	settingsPage,
 	unlock,
 	VAULT_READY_TIMEOUT_MS,
 	vaultNavLink,
@@ -25,6 +27,7 @@ import {
 
 const TEST_BUDGET_MS = 180000;
 const MINUTE_MS = 60_000;
+const LOCKS_AFTER_MS = 5 * MINUTE_MS;
 
 let user: TestUser;
 let vaultId: string;
@@ -259,16 +262,10 @@ test("activity in one tab keeps both open, and without any both lock", async ({
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	const first = await signedInTab(context);
-	await gotoRoute(
-		first,
-		"/settings",
-		first.getByTestId("settings-tab-security"),
-	);
-	await first.getByTestId("settings-tab-security").click();
-	await first.getByRole("tabpanel").getByRole("combobox").click();
+	await gotoRoute(first, "/settings", settingsPage(first));
 	await first
-		.getByRole("option", {
-			name: uiText("settings_auto_lock_option_minutes_single", { count: 1 }),
+		.getByRole("radio", {
+			name: uiText("lock_minutes", { count: 5 }),
 			exact: true,
 		})
 		.click();
@@ -276,18 +273,18 @@ test("activity in one tab keeps both open, and without any both lock", async ({
 		.poll(async () =>
 			runtime(first, "inactivityTimeout", await accountId(first)),
 		)
-		.toBe(MINUTE_MS);
+		.toBe(LOCKS_AFTER_MS);
 	const second = await openTab(context);
 
 	for (let round = 0; round < 3; round += 1) {
-		await advanceClock([first, second], 0.7 * MINUTE_MS);
+		await advanceClock([first, second], 0.7 * LOCKS_AFTER_MS);
 		await second.mouse.move(200 + round * 10, 200);
 		await runtime(first, "recheckDevice");
 	}
 	await expect(first.getByTestId("user-menu")).toBeVisible();
 	await expect(second.getByTestId("user-menu")).toBeVisible();
 
-	await advanceClock([first, second], 1.1 * MINUTE_MS);
+	await advanceClock([first, second], 1.1 * LOCKS_AFTER_MS);
 	await Promise.all([onLockScreen(first), onLockScreen(second)]);
 });
 
@@ -330,26 +327,14 @@ test("a new master password opens the other tab and the other browser again", as
 	const otherContext = await browser.newContext();
 	try {
 		const other = await signedInTab(otherContext);
-		await gotoRoute(
-			first,
-			"/settings",
-			first.getByTestId("settings-tab-security"),
-		);
-		await first.getByTestId("settings-tab-security").click();
-		await first
-			.getByRole("button", {
-				name: uiText("settings_change_password_dialog_trigger"),
-			})
-			.click();
-		const change = first.getByTestId("change-password-dialog");
+		await gotoRoute(first, "/settings", settingsPage(first));
+		const change = await openSetting(first, "password");
 		const newPassword = `${user.password}-new`;
-		await change.locator("#currentPassword").fill(user.password);
-		await change.locator("#newPassword").fill(newPassword);
-		await change.locator("#confirmPassword").fill(newPassword);
+		await change.locator("#password-current").fill(user.password);
+		await change.locator("#password-next").fill(newPassword);
+		await change.locator("#password-again").fill(newPassword);
 		await change
-			.getByRole("button", {
-				name: uiText("settings_change_password_dialog_action_submit"),
-			})
+			.getByRole("button", { name: uiText("password_change") })
 			.click();
 
 		// This tab holds the keys of the old password, so it locks like after any other lock.
@@ -360,12 +345,11 @@ test("a new master password opens the other tab and the other browser again", as
 		await second.waitForURL(vaultPage);
 		const created = await createLogin(second, "After the new password");
 
-		await first
-			.getByTestId("setup-recovery-key-dialog")
-			.getByRole("button", {
-				name: uiText("settings_recovery_key_offer_later"),
-			})
-			.click();
+		// The new sheet is there. Whoever does not want it now closes its card.
+		await expect(first.getByTestId("new-kit")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await first.keyboard.press("Escape");
 		await expect(notice(first)).toBeHidden();
 		await openVault(first, vaultId);
 		await expect(itemRow(first, "After the new password")).toBeVisible();

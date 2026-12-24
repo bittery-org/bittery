@@ -91,7 +91,7 @@ test("the first page of a new account says what to do, without a dashboard", asy
 	).toBeVisible();
 	await expect(
 		main.getByRole("link", { name: uiText("import_items") }),
-	).toHaveAttribute("href", "/settings");
+	).toHaveAttribute("href", "/settings?setting=import");
 	// Signup creates one Personal vault, and nobody has invited this account.
 	await expect(page.getByTestId("vault-nav-link")).toHaveCount(1);
 	await expect(page.getByTestId("invitation-decline-button")).toHaveCount(0);

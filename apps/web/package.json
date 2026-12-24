@@ -30,7 +30,6 @@
 		"@tanstack/react-router": "catalog:",
 		"@tanstack/react-start": "catalog:",
 		"date-fns": "^4.4.0",
-		"jszip": "^3.10.2",
 		"lucide-react": "catalog:",
 		"nanoid": "catalog:",
 		"next-themes": "catalog:",
@@ -50,6 +49,8 @@
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"@vitejs/plugin-react": "catalog:",
+		"jszip": "^3.10.2",
+		"qr": "^0.7.2",
 		"typescript": "catalog:",
 		"vite": "catalog:"
 	}

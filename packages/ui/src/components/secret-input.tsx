@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { IconEye, IconEyeOff } from "../icons";
 import { cn } from "../lib/utils";
 import { IconButton } from "./icon-button";
-import { Input } from "./input";
+import { SilentInput } from "./input";
 import { ColoredSecret } from "./secret";
 
 /** Longer than this, the painted copy could not scroll along with what somebody writes. */
@@ -19,7 +19,7 @@ export function SecretInput({
 	className,
 	children,
 	...props
-}: Omit<Parameters<typeof Input>[0], "value"> & {
+}: Omit<Parameters<typeof SilentInput>[0], "value"> & {
 	value: string;
 	/** For a secret that is only being made. Nobody has to uncover it, so there is no eye. */
 	isOpen?: boolean;
@@ -32,7 +32,7 @@ export function SecretInput({
 	const isPainted = value !== "" && value.length <= PAINTED_UP_TO;
 	return (
 		<span className="relative block min-w-0 flex-1">
-			<Input
+			<SilentInput
 				type={isShown ? "text" : "password"}
 				value={value}
 				className={cn(

@@ -28,12 +28,12 @@ export const NO_EXPORT: ExportProgress = {
 	processedAttachments: 0,
 };
 
-/** Everything in the Vaults of the open Account, or in one of them, as one file that nobody encrypted. */
+/** Everything in these Vaults of the open Account, or in all of them, as one file that nobody encrypted. */
 export async function createVaultArchive(
 	runtime: RuntimeClient,
 	report: (progress: ExportProgress) => void,
 	signal: AbortSignal,
-	onlyVaultId?: string,
+	onlyVaultIds?: readonly string[],
 ): Promise<Blob> {
 	signal.throwIfAborted();
 	const session = runtime.session().getSnapshot();
@@ -44,8 +44,8 @@ export async function createVaultArchive(
 	const shown = runtime.items(accountId).getSnapshot();
 	if (shown.state !== "ready" || shown.value.accountId !== accountId)
 		throw new Error("Runtime Items are not ready for export");
-	const vaultIds = onlyVaultId
-		? [onlyVaultId]
+	const vaultIds = onlyVaultIds
+		? [...onlyVaultIds]
 		: shown.value.vaults.map((vault) => vault.vaultId);
 
 	const { vaults, items } = await runtime.exportVaults(

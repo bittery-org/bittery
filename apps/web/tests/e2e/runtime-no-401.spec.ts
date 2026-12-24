@@ -7,7 +7,12 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	gotoRoute,
+	openSetting,
+	settingsPage,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 /**
  * A signed-in session across Dashboard, Settings (Account, Security, Devices), Admin and Team answers
@@ -76,15 +81,6 @@ async function openRoute(
 	await gotoRoute(page, href, ready);
 }
 
-async function openSettingsTab(
-	page: Page,
-	tab: "account" | "security" | "devices",
-): Promise<void> {
-	const trigger = page.getByTestId(`settings-tab-${tab}`);
-	await trigger.click();
-	await expect(trigger).toHaveAttribute("aria-selected", "true");
-}
-
 test("a Runtime-signed-in session across every signed-in screen answers no request with 401", async ({
 	page,
 	context,
@@ -96,16 +92,20 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 	// The first page: Items from the Replica, Invitations and the own role through the Runtime.
 	await openRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
 
-	// Settings: identity, Security (ceremony dialogs closed) and Devices.
-	await openRoute(page, "/settings", page.getByTestId("settings-tab-account"));
-	await openSettingsTab(page, "account");
-	await expect(
-		page.getByRole("tabpanel").getByText(owner.email, { exact: true }),
-	).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await openSettingsTab(page, "security");
-	await openSettingsTab(page, "devices");
+	// Settings: every card that opens there.
+	await openRoute(page, "/settings", settingsPage(page));
+	await expect(settingsPage(page)).toContainText(owner.email);
+	for (const id of [
+		"person",
+		"password",
+		"kit",
+		"import",
+		"export",
+		"travel",
+		"delete",
+		"devices",
+	] as const)
+		await openSetting(page, id);
 	await expect(page.getByTestId("device-row").first()).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});

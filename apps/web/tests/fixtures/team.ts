@@ -119,9 +119,6 @@ export async function inviteMember(
 export async function readOwnFingerprint(page: Page): Promise<string> {
 	await openSettings(page);
 	await page
-		.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
-		.click();
-	await page
 		.getByRole("button", { name: uiText("recipient_key_show") })
 		.click();
 	const code = page.getByTestId("own-key-fingerprint");

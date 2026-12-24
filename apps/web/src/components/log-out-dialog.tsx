@@ -1,13 +1,13 @@
+import {
+	type AccountLeftovers,
+	leftoverLabel,
+	removeAccountFromDevice,
+} from "@bittery/app";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Question } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-	type AccountLeftovers,
-	leftoverLabel,
-	removeAccountFromDevice,
-} from "@/lib/account-removal";
 import { useI18n } from "@/providers/i18n-provider";
 
 /**
