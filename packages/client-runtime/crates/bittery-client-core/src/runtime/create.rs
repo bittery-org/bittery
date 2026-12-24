@@ -161,6 +161,9 @@ pub(super) enum ExistingItemIntent {
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
     },
+    SetPassword {
+        password: crate::SecretString,
+    },
     /// A website that belongs to the Login from now on, or does not any more.
     SetAddress {
         address: String,
@@ -244,6 +247,15 @@ impl ItemChange {
                 let intent = ExistingItemIntent::SetAddress { address, belongs };
                 (account_id, item_id, intent)
             }
+            Request::SetLoginPassword {
+                account_id,
+                item_id,
+                password,
+            } => (
+                account_id,
+                item_id,
+                ExistingItemIntent::SetPassword { password },
+            ),
             Request::TrashItem {
                 account_id,
                 item_id,
@@ -509,6 +521,13 @@ impl Runtime {
                 if belongs && login.url.as_ref() != Some(&website) {
                     login.urls.push(website);
                 }
+                ExistingItemIntent::PrivateUpdate {
+                    draft: Box::new(ItemDraft::Login(login)),
+                }
+            }
+            ExistingItemIntent::SetPassword { password } => {
+                let mut login = open_login()?;
+                login.password = Some(password.to_string());
                 ExistingItemIntent::PrivateUpdate {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
@@ -819,7 +838,8 @@ impl Runtime {
             }
             ExistingItemIntent::AddPasskey { .. }
             | ExistingItemIntent::RemovePasskey { .. }
-            | ExistingItemIntent::SetAddress { .. } => {
+            | ExistingItemIntent::SetAddress { .. }
+            | ExistingItemIntent::SetPassword { .. } => {
                 unreachable!("a change of one part was normalized to a private Update")
             }
         };

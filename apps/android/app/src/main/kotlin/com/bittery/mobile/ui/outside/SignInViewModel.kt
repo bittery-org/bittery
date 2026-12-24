@@ -17,6 +17,7 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
+import com.bittery.mobile.platform.LocalNetwork
 import com.bittery.mobile.ui.kit.PrintedKey
 import com.bittery.mobile.ui.text
 import java.net.URI
@@ -36,6 +37,10 @@ data class SignIn(
 	/** The way to the Server is not encrypted, and the person has to agree. */
 	val needsConsent: Boolean = false,
 	val allowsPlainHttp: Boolean = false,
+	/** The Server is in the network of the person, and Android asks before the app may reach it. */
+	val asksForLocalNetwork: Boolean = false,
+	/** The answer was no. Only the settings of Android change that. */
+	val isLocalNetworkRefused: Boolean = false,
 	val serverUrl: String? = null,
 	/** How the Secret Key begins. Whoever has two kits sees which one is meant. */
 	val keyBegins: String? = null,
@@ -53,6 +58,7 @@ class SignInViewModel(
 	private val core: CoreClient,
 	/** An Account that is here and only needs its Secret Key again. */
 	known: AccountDisplayIdentity?,
+	private val localNetwork: LocalNetwork,
 	private val onSignedIn: (accountId: String) -> Unit,
 ) : ViewModel() {
 	val address = TextFieldState(known?.serverUrl?.removePrefix("https://").orEmpty())
@@ -73,11 +79,19 @@ class SignInViewModel(
 				.collect { state.update { it.copy(problem = null) } }
 		}
 		viewModelScope.launch {
-			snapshotFlow { address.text }.drop(1).collect { state.update { it.copy(needsConsent = false, allowsPlainHttp = false) } }
+			snapshotFlow { address.text }.drop(1).collect { state.update { it.copy(needsConsent = false, allowsPlainHttp = false, isLocalNetworkRefused = false) } }
 		}
 	}
 
 	fun allowPlainHttp(isAllowed: Boolean) = state.update { it.copy(allowsPlainHttp = isAllowed) }
+
+	/** After Android has asked. */
+	fun answerLocalNetwork(isAllowed: Boolean) {
+		state.update { it.copy(asksForLocalNetwork = false) }
+		if (isAllowed) return next()
+		refuse(R.string.mobile_local_network_refused)
+		state.update { it.copy(isLocalNetworkRefused = true) }
+	}
 
 	fun back() {
 		if (state.value.isWorking) return
@@ -128,6 +142,7 @@ class SignInViewModel(
 	fun writtenEmail() = email.text.trim().toString()
 
 	private fun findServer() = work {
+		if (localNetwork.isClosedFor(address.text.toString())) return@work state.update { it.copy(asksForLocalNetwork = true) }
 		val request = RuntimeRequest.FindServer(address.text.toString(), state.value.allowsPlainHttp)
 		when (val answer = core.request(request)) {
 			is RuntimeOutcome.Failed -> refuse(answer.value.code.text)
@@ -194,7 +209,7 @@ class SignInViewModel(
 	private fun refuse(@StringRes problem: Int) = state.update { it.copy(problem = problem) }
 
 	private fun work(action: suspend () -> Unit) {
-		state.update { it.copy(isWorking = true, problem = null) }
+		state.update { it.copy(isWorking = true, problem = null, isLocalNetworkRefused = false) }
 		viewModelScope.launch {
 			try {
 				action()

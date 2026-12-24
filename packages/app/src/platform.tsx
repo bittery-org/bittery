@@ -14,10 +14,10 @@ export interface Platform {
 	publicApi: () => ApiClient;
 	/** Behind the address of a picture that comes from the Server, where no cookie opens it. */
 	pictureKey?: string;
-	/** Asks the Server like a stranger, without the secret part of its address. */
-	knock: () => Promise<Knocked>;
+	/** Asks the Server like a stranger, without the secret part of its address. For the administration. */
+	knock?: () => Promise<Knocked>;
 	/** Leads to where somebody enters the whole address, because the Server has a new one. */
-	onNewAddress: () => void;
+	onNewAddress?: () => void;
 	/** The app is not this one, so a link can open the address there. */
 	opensInDesktopApp?: boolean;
 	/** Shows or saves a file that somebody has just decrypted. */

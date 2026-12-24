@@ -526,8 +526,11 @@ fn require_password_in_time(
     now_ms: u64,
 ) -> Result<(), BiometricFailure> {
     let entered = quick_unlock.last_master_password_entry_ms;
-    let since_entry = now_ms.saturating_sub(entered.unwrap_or(quick_unlock.created_at_ms));
-    let is_due = u64::try_from(period).is_ok_and(|period| since_entry >= period);
+    let entered = entered.unwrap_or(quick_unlock.created_at_ms);
+    // Whatever was entered in the future was entered under another clock setting and proves nothing.
+    let is_due = now_ms
+        .checked_sub(entered)
+        .is_none_or(|since_entry| u64::try_from(period).is_ok_and(|period| since_entry >= period));
     let ends_at = session.server_expires_at_ms.unwrap_or(u64::MAX);
     if is_due || session.expires_at_ms.min(ends_at) <= now_ms {
         return Err(BiometricFailure::PasswordRequired);

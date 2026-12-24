@@ -76,27 +76,21 @@ async fn read(request: reqwest::RequestBuilder) -> Result<ServerAnswer, String> 
     })
 }
 
+/// Takes its arguments as one, because there are more than a function should have.
 #[tauri::command]
 pub(crate) async fn ask_server(
     client: State<'_, PublicClient>,
     runtime: State<'_, Arc<NativeRuntime>>,
-    server_url: String,
-    as_stranger: bool,
-    insecure_transport_confirmed: bool,
-    method: String,
-    path: String,
-    body: Option<String>,
+    question: AskServerArgs,
 ) -> Result<ServerAnswer, String> {
-    let args = AskServerArgs {
-        // A page of an Account knows only the first half. Core has the other one.
-        server_url: runtime.core().known_address(&server_url),
-        as_stranger,
-        insecure_transport_confirmed,
-        method,
-        path,
-        body,
-    };
-    client.ask(args).await
+    // A page of an Account knows only the first half of the address. Core has the other one.
+    let server_url = runtime.core().known_address(&question.server_url);
+    client
+        .ask(AskServerArgs {
+            server_url,
+            ..question
+        })
+        .await
 }
 
 #[cfg(test)]

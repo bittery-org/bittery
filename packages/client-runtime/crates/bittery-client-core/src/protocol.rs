@@ -29,7 +29,9 @@ pub use item_list::{
     ItemPlacesProjection, ItemSearchResult, ItemSection, ItemSorting, ItemStep, ListedItem,
     OpenItemProjection, OpenedItem, TagLook, VaultHit,
 };
-pub use logins::{FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin};
+pub use logins::{
+    FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin, TypedLogin, WhatToSave,
+};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -652,6 +654,23 @@ pub enum RuntimeRequest {
         address: String,
         belongs: bool,
     },
+    /// Whether to save what somebody typed, once the website has gone on to `page`. It looks into every
+    /// open Account and prefers `account_id` for something new.
+    FindWhatToSave {
+        typed: TypedLogin,
+        page: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        account_id: Option<AccountId>,
+    },
+    /// The old password stays with the Item, as after every edit.
+    SetLoginPassword {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        password: crate::SecretString,
+    },
     /// The passkeys that a website may be signed in with, in every open Account. The host takes
     /// `origin` from the browser or the system. Without `allowed` every one of them fits.
     FindPasskeys {
@@ -1207,9 +1226,11 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
-            Self::FindLogins { .. } | Self::FillIn { .. } | Self::SetLoginAddress { .. } => {
-                formatter.write_str("LoginAddress([redacted])")
-            }
+            Self::FindLogins { .. }
+            | Self::FillIn { .. }
+            | Self::SetLoginAddress { .. }
+            | Self::FindWhatToSave { .. }
+            | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
             Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::UsePasskey { .. }
@@ -1425,6 +1446,7 @@ impl RuntimeRequest {
             | Self::RecheckDevice
             | Self::NetworkReturned
             | Self::FindLogins { .. }
+            | Self::FindWhatToSave { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
@@ -1449,6 +1471,7 @@ impl RuntimeRequest {
             | Self::RemovePasskey { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
+            | Self::SetLoginPassword { account_id, .. }
             | Self::UsePasskey { account_id, .. }
             | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
@@ -2831,6 +2854,9 @@ pub enum RuntimeResponse {
     },
     LoginsFound {
         logins: LoginsForPage,
+    },
+    WhatToSave {
+        answer: WhatToSave,
     },
     PasskeyChoices {
         choices: Vec<PasskeyChoice>,

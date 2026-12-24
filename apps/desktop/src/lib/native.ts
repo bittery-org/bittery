@@ -19,8 +19,8 @@ import type {
 } from "../generated/tauri-commands";
 
 /** Only the questions that `ask_server.rs` names get through. */
-export const askServer = (args: AskServerArgs) =>
-	invoke<ServerAnswer>("ask_server", { ...args });
+export const askServer = (question: AskServerArgs) =>
+	invoke<ServerAnswer>("ask_server", { question });
 
 /** A Server that a link in a browser named, once. Nothing was sent to it yet. */
 export const takeServerLink = () =>

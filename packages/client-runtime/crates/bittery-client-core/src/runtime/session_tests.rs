@@ -572,6 +572,19 @@ async fn nothing_stays_visible_after_the_computer_slept() {
     assert_closed(&device, "after the time is over");
 }
 
+/// Somebody corrects the clock, and the ten minutes stay ten minutes.
+#[tokio::test]
+async fn the_time_runs_on_when_the_clock_is_set_back() {
+    let device = device().await;
+    device.advance(TEN_MINUTES / 2).await;
+    device.set_clock_back(6 * TEN_MINUTES);
+    device.advance(TEN_MINUTES / 2 - 1).await;
+    assert_eq!(device.runtime.unlocked_accounts().len(), 1);
+
+    device.advance(1).await;
+    assert_closed(&device, "after the time is over");
+}
+
 fn timeout(account_id: AccountId, timeout_ms: i64) -> RuntimeRequest {
     RuntimeRequest::SetInactivityTimeout {
         account_id,

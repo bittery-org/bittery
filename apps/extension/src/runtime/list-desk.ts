@@ -16,6 +16,9 @@ import type {
 	ToListPage,
 } from "./list-messages";
 import type { Website } from "./passkey-desk";
+import type { Question } from "./save-desk";
+import type { SaveContent, SaveOutcome } from "./save-messages";
+import { ready } from "./store";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -24,6 +27,8 @@ type Port = Pick<
 type Client = Pick<RuntimeClient, "session" | "items" | "findLogins">;
 
 const MOST_ROWS = 20;
+/** How long "Saved" stands there. */
+const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
 
 interface Choice {
@@ -32,8 +37,10 @@ interface Choice {
 }
 
 interface Found {
-	content: ListContent;
+	content: ListContent | SaveContent;
 	choices: Choice[];
+	/** Set for the question whether to save something. */
+	question?: Question;
 }
 
 export interface ListDesk {
@@ -46,19 +53,27 @@ export function createListDesk(
 	/** Lets the page ask for the values of this one Item. */
 	allow: (wish: FillWish) => void,
 	openWindow: (tabId: number) => Promise<boolean>,
+	questionFor: (tabId: number) => Question | undefined,
 ): ListDesk {
 	interface Open extends Found {
 		id: string;
 		website: Website;
 		page: Port;
 		frame?: Port;
+		isAnswered?: boolean;
 	}
-	/** One list for each tab. A new one takes the place of the one before. */
-	const lists = new Map<number, Open>();
+	/** By their ids. */
+	const lists = new Map<string, Open>();
+	/** Each tab has one list and one question. A new one takes the place of the one before. */
+	const sameAs = ({ website, question }: Open) =>
+		[...lists.values()].find(
+			(it) =>
+				it.website.tabId === website.tabId &&
+				(it.question === undefined) === (question === undefined),
+		);
 
 	const close = (list: Open, isFieldNext = false) => {
-		if (lists.get(list.website.tabId) === list)
-			lists.delete(list.website.tabId);
+		if (!lists.delete(list.id)) return;
 		list.page.postMessage({ type: "close", isFieldNext } satisfies ToListPage);
 		list.frame?.disconnect();
 	};
@@ -79,9 +94,26 @@ export function createListDesk(
 				return close(list);
 			}
 			case "openWindow":
+				// The question comes back by itself once Bittery is open.
 				close(list);
 				await openWindow(tabId);
 				return;
+			case "answer": {
+				const { question } = list;
+				if (question === undefined || list.isAnswered) return;
+				list.isAnswered = true;
+				const say = (outcome: SaveOutcome) => list.frame?.postMessage(outcome);
+				try {
+					await question.answer(message.answer);
+				} catch {
+					list.isAnswered = false;
+					return say({ type: "failed" });
+				}
+				if (message.answer.type === "notNow") return close(list);
+				say({ type: "saved" });
+				setTimeout(() => close(list), SAID_FOR_MS);
+				return;
+			}
 			case "close":
 				return close(list, true);
 		}
@@ -94,21 +126,34 @@ export function createListDesk(
 			let isGone = false;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
-				if (mine && lists.get(tabId) === mine) {
-					lists.delete(tabId);
-					mine.frame?.disconnect();
-				}
+				if (mine && lists.delete(mine.id)) mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
-				const kind = KINDS.find((it) => it === Object(message).kind);
-				if (mine !== undefined || kind === undefined) return;
-				const found = await find(client, kind, origin).catch(() => null);
+				if (mine !== undefined) return;
+				const asked = Object(message).kind;
+				const kind = KINDS.find((it) => it === asked);
+				const question = questionFor(tabId);
+				const found =
+					asked === "question" && question
+						? { content: question.content, choices: [], question }
+						: kind
+							? await find(client, kind, origin).catch(() => null)
+							: null;
 				if (isGone) return;
 				if (found === null) return port.disconnect();
-				const before = lists.get(tabId);
+				const list: Open = {
+					...found,
+					id: crypto.randomUUID(),
+					website,
+					page: port,
+				};
+				const before = sameAs(list);
 				if (before) close(before);
-				mine = { ...found, id: crypto.randomUUID(), website, page: port };
-				lists.set(tabId, mine);
+				mine = list;
+				lists.set(list.id, list);
+				list.question?.isOver.addEventListener("abort", () => {
+					if (!list.isAnswered) close(list);
+				});
 				port.postMessage({ type: "show", id: mine.id } satisfies ToListPage);
 			});
 		},
@@ -116,12 +161,12 @@ export function createListDesk(
 			let mine: Open | undefined;
 			port.onMessage.addListener((message: FromListFrame) => {
 				if (mine) return void act(mine, message);
-				const list = lists.get(tabId);
+				const list =
+					message.type === "hello" ? lists.get(message.id) : undefined;
 				if (
-					message.type !== "hello" ||
 					list === undefined ||
 					list.frame !== undefined ||
-					list.id !== message.id
+					list.website.tabId !== tabId
 				)
 					return port.disconnect();
 				mine = list;
@@ -129,7 +174,7 @@ export function createListDesk(
 				port.postMessage(mine.content);
 			});
 			port.onDisconnect.addListener(() => {
-				if (mine && lists.get(tabId) === mine) close(mine);
+				if (mine) close(mine);
 			});
 		},
 	};
@@ -260,26 +305,4 @@ export function hasEncryption(origin: string): boolean {
 		hostname === "localhost" ||
 		hostname.endsWith(".localhost")
 	);
-}
-
-/** Waits until a store has something to say. */
-function ready<Snapshot, Value>(
-	store: {
-		subscribe(listener: () => void): () => void;
-		getSnapshot(): Snapshot;
-	},
-	read: (snapshot: Snapshot) => Value | undefined,
-): Promise<Value> {
-	return new Promise((resolve) => {
-		let stop: (() => void) | undefined;
-		const look = () => {
-			const value = read(store.getSnapshot());
-			if (value === undefined) return false;
-			resolve(value);
-			stop?.();
-			return true;
-		};
-		stop = store.subscribe(look);
-		if (look()) stop();
-	});
 }

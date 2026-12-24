@@ -22,7 +22,7 @@ export function WhoGetsIn() {
 	const { knock, serverUrl } = usePlatform();
 	const check = useQuery({
 		queryKey: ["door", "knock", serverUrl],
-		queryFn: knock,
+		queryFn: () => knock?.() ?? "unclear",
 		// It is only true for this moment.
 		refetchOnMount: "always",
 		gcTime: 0,

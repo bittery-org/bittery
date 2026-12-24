@@ -7,6 +7,8 @@ import com.bittery.mobile.core.openCore
 import com.bittery.mobile.platform.Pictures
 import com.bittery.mobile.platform.Presence
 import com.bittery.mobile.platform.SecretClipboard
+import com.bittery.mobile.ui.components.Message
+import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.items.Copying
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,5 +22,7 @@ class AppGraph(context: Context) {
 	val settings = AppSettings(context)
 	val presence = Presence(context, core, settings, scope)
 	val pictures = Pictures(core, scope)
+	val messages = Messages()
+	val otherAccounts = OtherAccounts(core, scope) { names -> messages.say(Message(context.getString(R.string.accounts_still_locked, names))) }
 	val copying = Copying(core, SecretClipboard(context, scope), scope)
 }

@@ -19,7 +19,7 @@ export function NewAddressNotice() {
 			<p role="status" className="min-w-0 flex-1 basis-56">
 				{isClosed ? m.door_new_address() : null}
 			</p>
-			{isClosed && (
+			{isClosed && onNewAddress && (
 				<Button onClick={onNewAddress}>{m.door_new_address_action()}</Button>
 			)}
 		</div>

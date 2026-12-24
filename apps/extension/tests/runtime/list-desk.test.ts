@@ -76,6 +76,7 @@ function setUp({
 		client,
 		(wish) => allowed.push(wish),
 		async (tabId) => windows.push(tabId) > 0,
+		() => undefined,
 	);
 	const open = async (kind: string, website = bank) => {
 		const page = port<ToListPage>();

@@ -5,8 +5,7 @@
 
 import { fillPage, pageFields } from "./fill-content";
 import type { FillKind } from "./fill-messages";
-import type { FromListPage, ToListPage } from "./list-messages";
-import { connectToRuntime, LIST_PAGE, LIST_PORT } from "./wake";
+import { type OpenFrame, openFrame, standOnTop } from "./frame";
 
 const SIGN_PX = 26;
 const NARROWEST_PX = 304;
@@ -27,7 +26,10 @@ interface Place {
 	host: HTMLElement;
 	root: ShadowRoot;
 	stop: AbortController;
-	list?: { frame: HTMLIFrameElement; port: chrome.runtime.Port };
+	list?: OpenFrame;
+	isOpening?: boolean;
+	/** Somebody closed the list. In this field it only comes back when they ask for it. */
+	isUnwanted?: boolean;
 	height: number;
 }
 
@@ -46,7 +48,7 @@ export function offerTheList(): void {
 	};
 	/** Where something stands already, only the sign or the arrow opens the list. */
 	const offer = () => {
-		if (place?.field.value === "") void open();
+		if (place?.field.value === "" && !place.isUnwanted) void open();
 	};
 	document.addEventListener("focusin", enter, true);
 	// Somebody can click a field that has the focus already.
@@ -55,11 +57,7 @@ export function offerTheList(): void {
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
 function stand(field: Control, kind: FillKind): Place {
-	const host = document.createElement("div");
-	host.popover = "manual";
-	host.style.cssText =
-		"all:initial;position:fixed;inset:auto;margin:0;border:0;padding:0;background:none;overflow:visible;";
-	const root = host.attachShadow({ mode: "closed" });
+	const { host, root } = standOnTop();
 	const sign = document.createElement("button");
 	sign.type = "button";
 	sign.tabIndex = -1;
@@ -74,8 +72,6 @@ function stand(field: Control, kind: FillKind): Place {
 	picture.append(path);
 	sign.append(picture);
 	root.append(sign);
-	document.documentElement.append(host);
-	host.showPopover();
 
 	const stop = new AbortController();
 	const { signal } = stop;
@@ -84,7 +80,7 @@ function stand(field: Control, kind: FillKind): Place {
 	sign.addEventListener("pointerdown", (event) => event.preventDefault());
 	sign.addEventListener("click", ({ isTrusted }) => {
 		if (!isTrusted) return;
-		if (mine.list) close(mine);
+		if (mine.list) mine.list.close();
 		else void open();
 	});
 	const again = () => arrange(mine);
@@ -97,7 +93,7 @@ function stand(field: Control, kind: FillKind): Place {
 	signal.addEventListener("abort", () => watcher.disconnect());
 	field.addEventListener("keydown", (event) => onKey(mine, event), { signal });
 	// Whoever writes knows what they want.
-	field.addEventListener("input", () => close(mine), { signal });
+	field.addEventListener("input", () => mine.list?.close(), { signal });
 	field.addEventListener(
 		"blur",
 		() =>
@@ -116,12 +112,13 @@ function onKey(mine: Place, event: Event) {
 	if (event.key === "ArrowDown") {
 		event.preventDefault();
 		// From here on the keys belong to the frame, where no page can press them.
-		if (mine.list) mine.list.frame.focus();
+		if (mine.list) mine.list.element.focus();
 		else void open();
 	} else if (event.key === "Escape" && mine.list) {
 		event.preventDefault();
 		event.stopPropagation();
-		close(mine);
+		mine.isUnwanted = true;
+		mine.list?.close();
 	}
 }
 
@@ -141,67 +138,45 @@ function arrange({ field, host, root, list, height }: Place) {
 		box.bottom + GAP_PX + height <= innerHeight ||
 		box.top < innerHeight - box.bottom;
 	const left = Math.min(0, innerWidth - box.left - width - GAP_PX);
-	list.frame.style.width = `${width}px`;
-	list.frame.style.height = `${height}px`;
-	list.frame.style.left = `${Math.max(left, -box.left)}px`;
-	list.frame.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
+	list.element.style.width = `${width}px`;
+	list.element.style.height = `${height}px`;
+	list.element.style.left = `${Math.max(left, -box.left)}px`;
+	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
 }
 
 async function open(): Promise<void> {
 	const mine = place;
-	if (mine === undefined || mine.list) return;
-	let port: chrome.runtime.Port;
+	if (mine === undefined || mine.list || mine.isOpening) return;
+	mine.isOpening = true;
 	try {
-		port = await connectToRuntime(LIST_PORT);
+		const list = await openFrame(mine.kind, mine.root, {
+			height: (px) => {
+				mine.height = Math.min(px, HIGHEST_PX);
+				arrange(mine);
+			},
+			fill: () => void fillPage().catch(() => {}),
+			closed: (isFieldNext) => {
+				mine.list = undefined;
+				mine.height = 0;
+				if (!isFieldNext) return;
+				mine.isUnwanted = true;
+				mine.field.focus();
+			},
+		});
+		if (place !== mine) return list.close();
+		mine.list = list;
 	} catch {
-		// The Extension was updated or removed. This page still has its old scripts.
-		return leave();
+		leave();
+	} finally {
+		mine.isOpening = false;
 	}
-	if (place !== mine || mine.list) return port.disconnect();
-	const frame = document.createElement("iframe");
-	mine.list = { frame, port };
-	port.onDisconnect.addListener(() => close(mine));
-	port.onMessage.addListener((message: ToListPage) => {
-		switch (message.type) {
-			case "show": {
-				const { origin, href } = new URL(chrome.runtime.getURL(LIST_PAGE));
-				frame.title = "Bittery";
-				frame.style.cssText =
-					"position:absolute;border:0;color-scheme:normal;background:none;border-radius:16px;box-shadow:0 0 0 1px #0000001a,0 8px 28px #0003;";
-				// Only the Extension itself can read this, whatever the page puts there.
-				frame.onload = () =>
-					frame.contentWindow?.postMessage(message.id, origin);
-				frame.src = href;
-				mine.root.append(frame);
-				return arrange(mine);
-			}
-			case "height":
-				mine.height = Math.min(Math.max(message.height, 0), HIGHEST_PX);
-				return arrange(mine);
-			case "fill":
-				return void fillPage().catch(() => {});
-			case "close":
-				close(mine);
-				if (message.isFieldNext) mine.field.focus();
-		}
-	});
-	port.postMessage({ type: "open", kind: mine.kind } satisfies FromListPage);
-}
-
-function close(mine: Place) {
-	const { list } = mine;
-	if (!list) return;
-	mine.list = undefined;
-	mine.height = 0;
-	list.port.disconnect();
-	list.frame.remove();
 }
 
 function leave() {
 	if (!place) return;
 	const mine = place;
 	place = undefined;
-	close(mine);
+	mine.list?.close();
 	mine.stop.abort();
 	mine.host.remove();
 }

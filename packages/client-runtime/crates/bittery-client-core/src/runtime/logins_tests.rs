@@ -2,7 +2,7 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::protocol::{LoginsForPage, PageValue, PublicItemDraft};
+use crate::protocol::{LoginsForPage, PageValue, PublicItemDraft, TypedLogin, WhatToSave};
 use crate::ItemDraft;
 
 const HOME: &str = "vault-home";
@@ -310,5 +310,95 @@ async fn cards_and_people_go_only_into_pages_with_encryption() {
         let open = "http://kornblume.example/checkout";
         let refused = fill_with(&device, id, open, &all, true).await;
         assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    }
+}
+
+async fn what_to_save(
+    device: &TestRuntime,
+    (address, user_name, password): (&str, &str, &str),
+    page: &str,
+) -> WhatToSave {
+    let typed = TypedLogin {
+        address: address.into(),
+        user_name: user_name.into(),
+        password: serde_json::from_value(password.into()).unwrap(),
+    };
+    let request = RuntimeRequest::FindWhatToSave {
+        typed,
+        page: page.into(),
+        account_id: Some(account()),
+    };
+    assert!(password.is_empty() || !format!("{request:?}").contains(password));
+    match device.request(request).await {
+        Ok(RuntimeResponse::WhatToSave { answer }) => answer,
+        other => panic!("expected an answer, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn only_what_is_new_is_worth_a_question() {
+    let device = device().await;
+    let bank = "https://leine-bank.example/login";
+    let inside = "https://konto.leine-bank.example/";
+    for (typed, page) in [
+        // It is saved like this, whoever wrote the name how, and also without a name.
+        ((bank, "USER ", "secret"), inside),
+        ((bank, "", "secret"), inside),
+        ((bank, "user", ""), inside),
+        (("about:blank", "mira", "new one"), inside),
+    ] {
+        assert_eq!(
+            what_to_save(&device, typed, page).await,
+            WhatToSave::Nothing
+        );
+    }
+
+    let other = "https://wolkenkiste.example";
+    let elsewhere = what_to_save(&device, (bank, "mira", "new one"), other).await;
+    assert_eq!(elsewhere, WhatToSave::Elsewhere);
+
+    // The one at work may only be read.
+    let changed = what_to_save(&device, (bank, "user", "new one"), inside).await;
+    let WhatToSave::Changed { logins } = changed else {
+        panic!("expected a change, got {changed:?}");
+    };
+    let ids = logins.iter().map(|login| login.item_id.as_str());
+    let mut ids = ids.collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, ["bank", "bank-account"]);
+    let request = RuntimeRequest::SetLoginPassword {
+        account_id: account(),
+        item_id: "bank".into(),
+        password: serde_json::from_value("new one".into()).unwrap(),
+    };
+    device.accept(request).await;
+    let known = what_to_save(&device, (bank, "user", "new one"), inside).await;
+    assert_eq!(known, WhatToSave::Nothing);
+    let values = fill(&device, bank, &[PageValue::Password], false).await;
+    assert_eq!(values.unwrap(), [(PageValue::Password, "new one".into())]);
+    device.lock().await;
+    let locked = what_to_save(&device, (bank, "mira", "another"), inside).await;
+    assert_eq!(locked, WhatToSave::Locked);
+}
+
+#[tokio::test]
+async fn a_new_login_goes_where_its_neighbours_are() {
+    let server = TestServer::new();
+    for (vault_id, name) in [(HOME, "Private"), (WORK, "Müller GmbH"), ("wiki", "Wiki")] {
+        server.add_vault(vault_id, Holds::AsOwner);
+        server.state().rename_vault(vault_id, name);
+    }
+    server.add_item("wiki", "wiki", &saved("wiki", "https://wiki.example"));
+    let device = TestRuntime::start(&server).await;
+    for (address, expected) in [
+        ("https://wiki.example", "wiki"),
+        ("https://intern.mueller.example", WORK),
+        ("https://kornblume.example", HOME),
+    ] {
+        let answer = what_to_save(&device, (address, "mira", "new one"), address).await;
+        let WhatToSave::New { vault_id, .. } = answer else {
+            panic!("expected something new, got {answer:?}");
+        };
+        assert_eq!(vault_id, expected, "{address}");
     }
 }

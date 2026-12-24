@@ -95,7 +95,7 @@ pub struct ServerLink {
     pub host: String,
 }
 
-/// `ask_server(serverUrl, asStranger, insecureTransportConfirmed, method, path, body)`
+/// `ask_server(question)`
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
