@@ -29,7 +29,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Online only, never queued | Team, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
 | Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
 | Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
-| Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
+| Sharing | The Server is trusted for the keys of other people, and nobody compares them. A person gives access, never the app by itself (ADR 0017). |
 | Inviting | An owner or admin may learn from an Invitation that an address already has an Account; giving Vaults with it needs that person's public key. |
 | Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
 | Passkeys | The counter is always 0. WebAuthn allows it, and several devices and people use one passkey. |
