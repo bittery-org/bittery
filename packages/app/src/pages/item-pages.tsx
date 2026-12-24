@@ -1,4 +1,8 @@
-import { creatableVaults } from "@bittery/client-runtime/presentation";
+import {
+	creatableVaults,
+	type RuntimeVaultOption,
+} from "@bittery/client-runtime/presentation";
+import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -24,6 +28,7 @@ import { ItemList } from "../items/item-list";
 import { type Item, useItems } from "../items/items-provider";
 import { useNoteVaultOpened } from "../items/note-use";
 import { InvitationNotices } from "../team/invitation-notices";
+import { firstNameOf, peopleWord } from "../vaults/people";
 import { VaultHead } from "../vaults/vault-head";
 
 /** The first page: everything that somebody can open. */
@@ -128,9 +133,7 @@ export function VaultPage({ vaultId }: { vaultId: string }) {
 							)
 						}
 					>
-						{vault.type === "personal"
-							? m.vault_empty_personal()
-							: m.vault_empty_shared()}
+						<WhoSeesIt vault={vault} />
 					</EmptyPlace>
 				) : (
 					<Problem sign={<IconLock />} title={m.vault_missing()}>
@@ -189,7 +192,13 @@ function NoItemsYet() {
 	const { state } = useItems();
 	const navigate = useNavigate();
 	const router = useRouter();
-	if (state === "loading") return <LoadingRows label={m.items_loading()} />;
+	if (state === "loading")
+		return (
+			// The line with the order comes with the Items, and then no row jumps.
+			<div className="mt-10.5 phone:mt-11.5">
+				<LoadingRows label={m.items_loading()} />
+			</div>
+		);
 	if (state === "unavailable")
 		return (
 			<Problem
@@ -237,15 +246,30 @@ function NoItemsYet() {
 	);
 }
 
+function WhoSeesIt({ vault }: { vault: RuntimeVaultOption }) {
+	const { m } = useI18n();
+	const others = vault.members
+		.filter(({ isYou }) => !isYou)
+		.map(({ name }) => firstNameOf(name));
+	if (others.length === 0) return m.vault_empty_only_you();
+	const people = peopleWord(others, 3);
+	return others.length === 1
+		? m.vault_empty_one_other({ people })
+		: m.vault_empty_others({ people });
+}
+
 /** The very first look at Bittery. */
 function Welcome() {
 	const { m } = useI18n();
+	const me = useRuntimeAccountIdentity();
 	const { vaults } = useItems();
 	const { create } = useItemActions();
 	return (
 		<EmptyPlace
 			isWelcome
-			title={m.welcome()}
+			title={
+				me?.name ? m.welcome_named({ name: firstNameOf(me.name) }) : m.welcome()
+			}
 			sign={<IconPlus />}
 			actions={
 				<>
