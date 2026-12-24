@@ -299,6 +299,11 @@ impl Runtime {
                 "ordinary Item creation cannot submit private credentials",
             ));
         }
+        let mut draft = draft;
+        item_form::rewrite(&mut draft, None);
+        if let Some(field) = item_form::wrong_line(&draft, None) {
+            return Ok(RuntimeResponse::ItemDraftRefused { field });
+        }
         self.accept_new_item(account_id, cancellation, |_, _| {
             Ok((vault_id.clone(), draft.clone()))
         })
@@ -355,9 +360,12 @@ impl Runtime {
         let ItemChange {
             account_id,
             item_id,
-            intent,
+            mut intent,
         } = change;
         let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
+        if let Some(field) = self.read_changed_form(&account_id, &mut intent)? {
+            return Ok(RuntimeResponse::ItemDraftRefused { field });
+        }
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());

@@ -109,6 +109,7 @@ final class SignInModel {
 	}
 
 	private func takeSecretKey() {
+		secretKey = PrintedKey.secret.grouped(secretKey)
 		if secretKey.hasPrefix(PrintedKey.recovery.prefix) { return problem = .signInKeyOther }
 		if PrintedKey.secret.missing(in: secretKey) > 0 { return }
 		if !PrintedKey.secret.hasOnlyItsSigns(secretKey) { return problem = .keyMistyped }

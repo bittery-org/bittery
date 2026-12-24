@@ -49,6 +49,13 @@ final class RootModel {
 		decide()
 	}
 
+	/// Somebody uses the app. Only the Account in sight counts: Core remembers one last use, and how long that
+	/// Account may stay open holds for all of them.
+	func noteActivity() async {
+		guard let active, active.access == .unlocked else { return }
+		_ = await core.request(.recordActivity(accountId: active.accountId, kind: .interaction))
+	}
+
 	/// Locks every open Account of this Device.
 	func lock() async {
 		wasLockedByHand = true

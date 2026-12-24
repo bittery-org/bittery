@@ -1,7 +1,6 @@
 import CoreImage
 import Foundation
 import PDFKit
-import Vision
 
 /// What the file of a kit says. It is read where it lies: no copy of it stays on this iPhone. Core decides
 /// whether the text is a kit.
@@ -31,9 +30,8 @@ enum KitFile {
 		// So that every square of the code is several pixels wide.
 		let picture = page.thumbnail(of: CGSize(width: size.width * 3, height: size.height * 3), for: .mediaBox)
 		guard let image = picture.cgImage else { return nil }
-		let request = VNDetectBarcodesRequest()
-		request.symbologies = [.qr]
-		try? VNImageRequestHandler(cgImage: image).perform([request])
-		return request.results?.lazy.compactMap(\.payloadStringValue).first
+		// Vision finds nothing in a simulator, and this reads the same codes.
+		let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+		return reader?.features(in: CIImage(cgImage: image)).lazy.compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
 	}
 }

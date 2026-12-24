@@ -95,11 +95,12 @@ fn an_app_opens_asks_observes_and_ends_without_a_tokio_of_its_own() {
     let made = run(core.request(
         r#"{"type":"makePassword","recipe":{"type":"characters","length":24,"digits":true,"symbols":true}}"#
             .into(),
-    ));
+    ))
+    .unwrap();
     assert!(made.starts_with(r#"{"type":"succeeded","value":{"type":"passwordMade""#));
     drop(observation);
     run(core.shutdown()).unwrap();
-    let closed = run(core.request(r#"{"type":"networkReturned"}"#.into()));
+    let closed = run(core.request(r#"{"type":"networkReturned"}"#.into())).unwrap();
     assert!(closed.contains("RUNTIME_CLOSED"), "{closed}");
 }
 
@@ -107,7 +108,8 @@ fn an_app_opens_asks_observes_and_ends_without_a_tokio_of_its_own() {
 fn what_is_no_request_is_refused_and_not_repeated() {
     let directory = tempfile::tempdir().unwrap();
     let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
-    let refused = run(core.request(r#"{"type":"signIn","masterPassword":"hidden"}"#.into()));
+    let refused =
+        run(core.request(r#"{"type":"signIn","masterPassword":"hidden"}"#.into())).unwrap();
     assert!(refused.contains("INVARIANT_VIOLATION") && !refused.contains("hidden"));
     let error = core.observe("{}".into(), Arc::new(Seen::default())).err();
     assert_eq!(error.unwrap().to_string(), "INVARIANT_VIOLATION");
@@ -120,9 +122,9 @@ fn broken_databases_are_told_and_a_reset_brings_an_empty_one() {
     let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
     let error = core.observe(STATUS.into(), Arc::new(Seen::default())).err();
     assert_eq!(error.unwrap().to_string(), "STORAGE_UNAVAILABLE");
-    let refused = run(core.request(r#"{"type":"networkReturned"}"#.into()));
+    let refused = run(core.request(r#"{"type":"networkReturned"}"#.into())).unwrap();
     assert!(refused.contains("STORAGE_UNAVAILABLE"));
-    let reset = run(core.request(r#"{"type":"resetLocalData"}"#.into()));
+    let reset = run(core.request(r#"{"type":"resetLocalData"}"#.into())).unwrap();
     assert!(reset.contains("localDataReset"), "{reset}");
     run(core.shutdown()).unwrap();
     let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
@@ -185,7 +187,7 @@ fn a_sleeping_app_locks_no_file_and_stores_only_after_it_is_back() {
     let (done, answer) = std::sync::mpsc::channel();
     let asking = core.clone();
     let waiting = std::thread::spawn(move || {
-        let _ = done.send(run(asking.request(SET_TIME.into())));
+        let _ = done.send(run(asking.request(SET_TIME.into())).unwrap());
     });
     let early = answer.recv_timeout(std::time::Duration::from_millis(200));
     assert!(early.is_err(), "nothing may be stored while the app sleeps");
@@ -203,13 +205,13 @@ fn whoever_slept_through_a_reset_of_another_process_begins_again() {
 
     std::fs::write(directory.path().join("replica.sqlite"), b"not a database").unwrap();
     let other = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
-    let reset = run(other.request(r#"{"type":"resetLocalData"}"#.into()));
+    let reset = run(other.request(r#"{"type":"resetLocalData"}"#.into())).unwrap();
     assert!(reset.contains("localDataReset"), "{reset}");
     run(other.shutdown()).unwrap();
 
     let refused = run(core.wake()).unwrap_err();
     assert_eq!(refused.to_string(), "STORAGE_UNAVAILABLE");
-    let late = run(core.request(SET_TIME.into()));
+    let late = run(core.request(SET_TIME.into())).unwrap();
     assert!(late.contains("STORAGE_UNAVAILABLE"), "{late}");
     let _ = run(core.shutdown());
     let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();

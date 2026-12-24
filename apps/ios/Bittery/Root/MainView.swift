@@ -23,7 +23,7 @@ struct MainView: View {
 		_items = State(initialValue: ItemsModel(core: core, accountId: id, place: places.items))
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
-		_pictures = State(initialValue: Pictures(serverUrl: account.displayIdentity?.serverUrl ?? ""))
+		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
 
 	var body: some View {
