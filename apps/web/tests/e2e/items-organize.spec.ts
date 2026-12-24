@@ -10,10 +10,14 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	addLine,
 	closeItem,
 	createItem,
 	createVault,
 	cssAttributeValue,
+	detailRow,
+	editItem,
+	expectAllSent,
 	itemCard,
 	itemRow,
 	itemRowTitles,
@@ -169,9 +173,12 @@ test("sorting by the last change reorders the list", async ({ page }) => {
 	const mike = `Mike ${suffix}`;
 	// A list of four has no choice of the order.
 	const [bravo, tango] = [`Bravo ${suffix}`, `Tango ${suffix}`];
-	// Creation order is deliberately not alphabetical: the default is the name.
-	for (const title of [zulu, alpha, tango, bravo, mike])
+	// Creation order is deliberately not alphabetical. Nothing was used yet, so the name decides.
+	for (const title of [zulu, alpha, tango, bravo, mike]) {
 		await seedLogin(page, title);
+		// The time of a change is the one of the Server, so the next Item waits for this one.
+		await expectAllSent(page);
+	}
 	const byName = [alpha, bravo, mike, tango, zulu];
 	await expect.poll(() => itemRowTitles(page)).toEqual(byName);
 
@@ -198,18 +205,19 @@ test("tagging an item adds a tag to the column that lists only the tagged items"
 	await seedLogin(page, untagged);
 	await seedLogin(page, tagged);
 
-	await page.getByTestId("item-edit-button").click();
-	const form = page.getByTestId("edit-item-dialog");
-	await form.getByRole("button", { name: uiText("tag"), exact: true }).click();
-	await page.getByRole("combobox", { name: uiText("tag_find") }).fill(tagName);
-	await page
-		.getByRole("button", { name: uiText("tag_new", { tag: tagName }) })
-		.click();
-	await page
-		.getByRole("button", { name: uiText("ui_apply"), exact: true })
-		.click();
-	await form.getByTestId("item-form-submit-button").click();
-	await expect(form).toBeHidden();
+	await editItem(page, async () => {
+		// The new line opens its list at once.
+		await addLine(page, uiText("tags"));
+		await page
+			.getByRole("combobox", { name: uiText("tag_find") })
+			.fill(tagName);
+		await page
+			.getByRole("button", { name: uiText("tag_new", { tag: tagName }) })
+			.click();
+		await page
+			.getByRole("button", { name: uiText("ui_apply"), exact: true })
+			.click();
+	});
 	await expect(
 		itemCard(page).getByRole("button", { name: tagName }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -295,19 +303,17 @@ test("a trashed item can be restored, and deleting it forever removes it for goo
 	await page.locator('a[href="/vaults/trash"]').click();
 	await expect(page).toHaveURL(/\/vaults\/trash$/);
 	const deleteForever = page.locator(
-		`[data-testid="trash-delete-forever-button"][data-item-id="${itemId}"]`,
+		`[data-testid="trash-delete-button"][data-item-id="${itemId}"]`,
 	);
 	await expect(deleteForever).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await deleteForever.click();
 	await page
 		.getByRole("alertdialog")
 		.getByRole("button", {
-			name: uiText("vaults_trash_delete_dialog_action_confirm"),
+			name: uiText("delete_for_good"),
 		})
 		.click();
-	await expect(
-		toastWithText(page, uiText("vaults_trash_toast_permanent_delete_success")),
-	).toBeVisible();
+	await expect(toastWithText(page, uiText("deleted_for_good"))).toBeVisible();
 	await expect(deleteForever).toHaveCount(0);
 
 	await openVault(page, vaultId);
@@ -333,4 +339,70 @@ test("an item moves to another vault through the detail menu", async ({
 
 	await openVault(page, sourceVaultId);
 	await expect(itemRow(page, title)).toHaveCount(0);
+});
+
+test("the short form of a Vault leads to it, and with a word to an Item in it", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	const suffix = nanoid(6);
+	const shortForm = `Q${Math.floor(Math.random() * 9000 + 1000)}`;
+	const vaultName = `Lindenhof ${suffix}`;
+	const vaultId = await createVault(page, vaultName, { shortForm });
+	const title = `Basic Auth ${suffix}`;
+	await seedLogin(page, title);
+	await createVault(page, `Other ${suffix}`);
+	const elsewhere = `Basic Fit ${suffix}`;
+	await seedLogin(page, elsewhere);
+	await openAllItems(page);
+
+	const search = searchField(page);
+	await search.fill(`${shortForm.toLowerCase()} basic`);
+	await expect(itemRow(page, title)).toBeVisible();
+	await expect(itemRow(page, elsewhere)).toHaveCount(0);
+
+	await search.fill(shortForm.toLowerCase());
+	await expect(page.getByTestId("short-form")).toHaveText(shortForm);
+	await search.press("Enter");
+	await page.waitForURL(`**/vaults/${vaultId}`);
+});
+
+test("what somebody has used moves up the next time they come to the list", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await signIn(page, user);
+	const vaultId = await createVault(page, `Used ${nanoid(6)}`);
+	const suffix = nanoid(6);
+	const titles = ["Alpha", "Bravo", "Mike", "Tango", "Zulu"].map(
+		(name) => `${name} ${suffix}`,
+	);
+	for (const title of titles) await seedLogin(page, title);
+	await closeItem(page);
+	await expect.poll(() => itemRowTitles(page)).toEqual(titles);
+
+	const [alpha, bravo, mike, tango, zulu] = titles as [
+		string,
+		string,
+		string,
+		string,
+		string,
+	];
+	await openItem(page, tango);
+	await detailRow(itemCard(page), uiText("item_step_username"))
+		.getByRole("button", {
+			name: uiText("item_copy_step", { label: uiText("item_step_username") }),
+		})
+		.click();
+	await closeItem(page);
+	// Nothing jumps while somebody works with the list.
+	expect(await itemRowTitles(page)).toEqual(titles);
+	await openAllItems(page);
+	await openVault(page, vaultId);
+	await expect
+		.poll(() => itemRowTitles(page))
+		.toEqual([tango, alpha, bravo, mike, zulu]);
 });
