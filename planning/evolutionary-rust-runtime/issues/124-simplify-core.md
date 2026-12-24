@@ -30,8 +30,9 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 9. Done: the new store. An Account is one head and three kinds of rows, changed by one function.
 10. Done: one worker per Account, one function for every failure, early Session renewal and request
     deadlines. Refused work is shown as "Not saved", and an Item can be edited before it is confirmed.
-11. The Session object and the new Lock. Signing out also ends the Session at the Server. The Server counts live
-    connections per tab, so that closing one tab does not cut off the others.
+11. Done: one Session object per Account holds the keys and everything that was opened, and a Lock drops it. Signing
+    out also ends the Session at the Server, and every tab has its own live connection there. A file comes with its
+    request, and an export is one request.
 12. Cross-Account Move as an online copy.
 13. Desktop to Extension as one message with the full state. The lock button of the Extension asks Desktop to lock, and
     both lock. Unlocking stays with Desktop. Amend ADR 0004, which refuses both today.
