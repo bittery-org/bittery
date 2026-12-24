@@ -3,15 +3,10 @@ import type { ShareLinkSummary } from "@bittery/client-runtime/protocol";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
-	CopyButton,
-	copyText,
 	DialogFooter,
-	Field,
 	FieldGroup,
-	Input,
 	Segmented,
 	SwitchField,
-	toast,
 } from "@bittery/ui";
 import { IconCircleAlert, IconLink, IconUsers } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
@@ -20,11 +15,14 @@ import { useLoss } from "../frame/leaving";
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { MoveChooser } from "../items/move-chooser";
-import { isEmail } from "../outside/email";
 import { usePlatform } from "../platform";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
 import { useServerSendsMail } from "../runtime/use-server-sends-mail";
-import { type CreatedLink, useCreatedLinks } from "./created-link";
+import { peopleWord } from "../vaults/people";
+import { AddressField, useAddresses } from "./address-field";
+import { type CreatedShare, useCreatedLinks } from "./created-link";
+import { CreatedLinksList } from "./created-links-list";
+import { LinkToCopy } from "./link-to-copy";
 import { useRevoke } from "./revoke-question";
 import {
 	DURATIONS,
@@ -38,8 +36,12 @@ import { SharePreview } from "./share-preview";
 
 /** Hands an Item to somebody without Bittery, with a link. */
 export function ShareView({ item }: { item: Item }) {
-	const link = useCreatedLinks().linkOf(item);
-	return link ? <NewLink link={link} item={item} /> : <LinkForm item={item} />;
+	const share = useCreatedLinks().shareOf(item);
+	return share ? (
+		<NewLinks share={share} item={item} />
+	) : (
+		<LinkForm item={item} />
+	);
 }
 
 const formLook =
@@ -51,9 +53,9 @@ function LinkForm({ item }: { item: Item }) {
 	const { closeView } = useItemActions();
 	const { create } = useCreatedLinks();
 	const sendsMail = useServerSendsMail(usePlatform().publicApi) !== false;
-	const [who, setWho] = useState<"anyone" | "email-restricted">("anyone");
-	const [email, setEmail] = useState("");
-	const [emailProblem, setEmailProblem] = useState<string>();
+	const [who, setWho] = useState<"anyone" | "people">("anyone");
+	const people = useAddresses();
+	const count = who === "people" ? people.addresses.length : 1;
 	const [duration, setDuration] = useState<Duration>("7days");
 	const [isOnce, setIsOnce] = useState(false);
 	const [isNamed, setIsNamed] = useState(true);
@@ -62,28 +64,25 @@ function LinkForm({ item }: { item: Item }) {
 	const [hasCode, setHasCode] = useState(isOnlyCode);
 	const [isCreating, setIsCreating] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
-	const emailInput = useRef<HTMLInputElement>(null);
 	const validMs = DURATIONS[duration].ms;
 
 	const submit = async () => {
 		if (isCreating) return;
-		const address = email.trim().toLowerCase();
-		if (who === "email-restricted" && !isEmail(address)) {
-			setEmailProblem(m.form_problem_email());
-			emailInput.current?.focus();
-			return;
-		}
+		const emails = who === "people" ? people.finish() : null;
+		if (emails?.length === 0) return;
 		setIsCreating(true);
 		setProblem(null);
 		setProblem(
-			await create(item, {
-				accessMode: who,
-				expiresIn: duration,
-				isOneTimeUse: isOnce,
-				allowedEmails: who === "email-restricted" ? [address] : undefined,
-				showSenderName: isNamed,
-				includeOneTimeSecret: hasCode,
-			}),
+			await create(
+				item,
+				{
+					expiresIn: duration,
+					isOneTimeUse: isOnce,
+					showSenderName: isNamed,
+					includeOneTimeSecret: hasCode,
+				},
+				emails,
+			),
 		);
 		setIsCreating(false);
 	};
@@ -115,35 +114,15 @@ function LinkForm({ item }: { item: Item }) {
 						...(sendsMail
 							? [
 									{
-										value: "email-restricted" as const,
-										label: m.share_one_person(),
+										value: "people" as const,
+										label: m.share_certain_people(),
 									},
 								]
 							: []),
 					]}
 				/>
 			</FieldGroup>
-			{who === "email-restricted" && (
-				<Field
-					className="pb-0.5"
-					label={m.item_value_email()}
-					hint={m.share_one_person_hint()}
-					error={emailProblem}
-				>
-					<Input
-						ref={emailInput}
-						autoFocus
-						type="email"
-						autoCapitalize="off"
-						data-testid="share-email"
-						value={email}
-						onValueChange={(next) => {
-							setEmail(next);
-							setEmailProblem(undefined);
-						}}
-					/>
-				</Field>
-			)}
+			{who === "people" && <AddressField {...people} />}
 			<FieldGroup
 				className="pb-0.5"
 				label={m.share_valid()}
@@ -211,7 +190,7 @@ function LinkForm({ item }: { item: Item }) {
 					busy={isCreating && m.share_creating()}
 					data-testid="share-create-button"
 				>
-					{m.share_create()}
+					{count > 1 ? m.share_create_many({ count }) : m.share_create()}
 				</Button>
 			</DialogFooter>
 		</form>
@@ -289,74 +268,72 @@ function OpenLinks({ item }: { item: Item }) {
 	);
 }
 
-/** The link stands here once. Without a copy it is gone with the card. */
-function NewLink({ link, item }: { link: CreatedLink; item: Item }) {
+/** The links stand here once. What nobody has copied is gone with the card. */
+function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 	const { m } = useI18n();
 	const { closeView } = useItemActions();
 	const navigate = useNavigate();
 	const { markCopied } = useCreatedLinks();
-	const { terms, url, isCopied } = link;
-	const place = `${item.id}:link`;
+	const { terms, links } = share;
+	const [first] = links;
+	const isForMany = links.length > 1;
+	const uncopied = links.filter(({ made, isCopied }) => made && !isCopied);
 	useLoss(
-		isCopied
+		uncopied.length === 0
 			? null
-			: {
-					title: m.share_leave_title(),
-					text: m.share_leave_text(),
-					leave: m.share_leave(),
-					stay: m.share_stay(),
-				},
+			: isForMany
+				? {
+						title: m.share_leave_many_title(),
+						text: m.share_leave_many_text({
+							people: peopleWord(
+								uncopied.map(({ email }) => email ?? ""),
+								2,
+							),
+						}),
+						leave: m.share_leave(),
+						stay: m.share_stay_many(),
+					}
+				: {
+						title: m.share_leave_title(),
+						text: m.share_leave_text(),
+						leave: m.share_leave(),
+						stay: m.share_stay(),
+					},
 	);
-	const copy = async () => {
-		try {
-			await copyText(url, {
-				place,
-				isSecret: true,
-				announcement: m.item_copied_secret({ label: m.share_link() }),
-			});
-			markCopied();
-		} catch {
-			toast.error(m.copy_failed());
-		}
-	};
-	const moment = momentOf(link.endsAt);
+	const made = links.find((link) => link.made)?.made;
+	if (!first || !made) return null;
+	const moment = momentOf(made.endsAt);
 	return (
 		<div className={formLook} data-testid="share-link">
-			<div className="relative -mx-inset mb-1 grid min-h-18 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-in bg-well py-3.5 pr-4 pl-inset shadow-well phone:mx-0 phone:grid-cols-1 phone:p-4">
-				<div>
-					<p className="text-ink-quiet text-tiny leading-4.5 phone:leading-5">
-						{m.share_link_only_now()}
-					</p>
-					<p
-						data-testid="share-link-value"
-						className="select-all pr-5 font-mono text-small leading-5 [overflow-wrap:anywhere] phone:pr-0"
-					>
-						{url}
-					</p>
-				</div>
-				<CopyButton
-					place={place}
-					variant="main"
-					size="big"
-					data-first-focus=""
-					data-testid="share-copy-button"
-					onClick={() => void copy()}
-					className="phone:mt-3.5 phone:h-12 phone:text-row"
-				>
-					{m.share_copy()}
-				</CopyButton>
-			</div>
+			{isForMany ? (
+				<CreatedLinksList item={item} links={links} />
+			) : (
+				<LinkToCopy
+					url={made.url}
+					place={`${item.id}:link`}
+					name={m.share_link()}
+					label={m.share_link_only_now()}
+					testId="share"
+					onCopied={() => markCopied([first.email])}
+				/>
+			)}
 			<p className="max-w-xl text-pretty text-ink-soft">
-				{terms.accessMode === "anyone"
-					? m.share_says_anyone()
-					: m.share_says_person({
-							email: terms.allowedEmails?.join(", ") ?? "",
-						})}{" "}
+				{isForMany
+					? m.share_says_people()
+					: first.email === null
+						? m.share_says_anyone()
+						: m.share_says_person({ email: first.email })}{" "}
 				{terms.isOneTimeUse ? (
 					<>
-						<b className="font-medium text-ink">{m.share_says_once()}</b>{" "}
-						{m.share_says_once_end({ moment })}
+						<b className="font-medium text-ink">
+							{isForMany ? m.share_says_once_each() : m.share_says_once()}
+						</b>{" "}
+						{isForMany
+							? m.share_says_once_end_many({ moment })
+							: m.share_says_once_end({ moment })}
 					</>
+				) : isForMany ? (
+					m.share_says_end_many({ moment })
 				) : (
 					m.share_says_end({ moment })
 				)}
@@ -369,7 +346,12 @@ function NewLink({ link, item }: { link: CreatedLink; item: Item }) {
 				>
 					{m.share_links_all()}
 				</Button>
-				<SharePreview item={item} link={link} />
+				<SharePreview
+					item={item}
+					terms={terms}
+					isForOne={first.email !== null}
+					endsAt={made.endsAt}
+				/>
 				<Button onClick={closeView} data-testid="share-done-button">
 					{m.done()}
 				</Button>

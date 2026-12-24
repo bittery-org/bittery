@@ -11,16 +11,19 @@ import { LinkForOne } from "../shared-link/link-for-one";
 import { SharedItem } from "../shared-link/shared-item";
 import { SharedLinkPage } from "../shared-link/shared-link-page";
 import { SHARED_FIELDS } from "../shared-link/shared-rows";
-import type { CreatedLink } from "./created-link";
+import type { ShareTerms } from "./created-link";
+
+/** What the other person sees depends on no more than this. */
+interface Sent {
+	item: Item;
+	terms: ShareTerms;
+	/** Then the page asks for the address first. */
+	isForOne: boolean;
+	endsAt: Date;
+}
 
 /** Shows the page behind a link as the other person sees it. The link itself is not opened. */
-export function SharePreview({
-	item,
-	link,
-}: {
-	item: Item;
-	link: CreatedLink;
-}) {
+export function SharePreview(sent: Sent) {
 	const { m, locale, setLocale } = useI18n();
 	const [isOpen, setIsOpen] = useState(false);
 	const [own] = useState(locale);
@@ -37,7 +40,7 @@ export function SharePreview({
 			</Button>
 			<Dialog open={isOpen} onOpenChange={change}>
 				<DialogPage aria-label={m.share_look()} data-testid="share-preview">
-					<Preview item={item} link={link} onBack={() => change(false)} />
+					<Preview {...sent} onBack={() => change(false)} />
 				</DialogPage>
 			</Dialog>
 		</>
@@ -46,13 +49,11 @@ export function SharePreview({
 
 function Preview({
 	item,
-	link: { terms, endsAt },
+	terms,
+	isForOne,
+	endsAt,
 	onBack,
-}: {
-	item: Item;
-	link: CreatedLink;
-	onBack: () => void;
-}) {
+}: Sent & { onBack: () => void }) {
 	const { m } = useI18n();
 	const me = useRuntimeAccountIdentity();
 	const [isRead, setIsRead] = useState(false);
@@ -60,7 +61,6 @@ function Preview({
 		from: terms.showSenderName ? (me?.name ?? null) : null,
 		opensOnce: terms.isOneTimeUse,
 	};
-	const isForOne = terms.accessMode === "email-restricted";
 	return (
 		<SharedLinkPage
 			serverUrl={me?.serverUrl ?? location.origin}

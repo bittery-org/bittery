@@ -486,6 +486,26 @@ test("share history counts the access and the access log records it", async ({
 	);
 });
 
+/** Asks for a code at this address and waits until the page wants it. */
+async function askForCode(view: Page, email: string) {
+	await view.locator("#email").fill(email);
+	// Watermark before the request, or the code lands "before" the wait.
+	const since = mailOutboxNow();
+	await view.getByRole("button", { name: RECIPIENT_COPY.sendCode }).click();
+	await expect(
+		view.getByTestId("code-input").locator("input").first(),
+	).toBeFocused({ timeout: VAULT_READY_TIMEOUT_MS });
+	return since;
+}
+
+async function enterCode(view: Page, code: string): Promise<void> {
+	await view.getByTestId("code-input").locator("input").first().click();
+	for (const digit of code) await view.keyboard.press(digit);
+	await view
+		.getByRole("button", { name: RECIPIENT_COPY.verifyAndAccess })
+		.click();
+}
+
 test("an email-restricted link needs the code from the recipient's mailbox", async ({
 	page,
 	browser,
@@ -506,36 +526,18 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 		// An email-restricted link never offers the anyone-mode reveal action.
 		await expect(view.getByTestId("share-reveal-button")).toHaveCount(0);
 
-		await view.locator("#email").fill(recipientEmail);
-		// Watermark before the request, or the code lands "before" the wait.
-		const since = mailOutboxNow();
-		await view.getByRole("button", { name: RECIPIENT_COPY.sendCode }).click();
-		const digits = view.getByTestId("code-input").locator("input");
-		await expect(digits.first()).toBeFocused({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
-
+		const since = await askForCode(view, recipientEmail);
 		const code = await waitForCode({
 			purpose: "share_email",
 			email: recipientEmail,
 			since,
 		});
 		// A wrong code is refused and uses nothing up.
-		const enterCode = async (code: string) => {
-			await digits.first().click();
-			for (const digit of code) await view.keyboard.press(digit);
-		};
-		await enterCode(code === "000000" ? "111111" : "000000");
-		await view
-			.getByRole("button", { name: RECIPIENT_COPY.verifyAndAccess })
-			.click();
+		await enterCode(view, code === "000000" ? "111111" : "000000");
 		await expect(view.getByRole("alert")).toHaveText(
 			uiText("share_page_refused"),
 		);
-		await enterCode(code);
-		await view
-			.getByRole("button", { name: RECIPIENT_COPY.verifyAndAccess })
-			.click();
+		await enterCode(view, code);
 
 		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
@@ -628,13 +630,84 @@ test("an unusable share token shows the not-found page", async ({
 	}
 });
 
+test("two people get one link each, and each link opens once and only for its person", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { item } = await signInWithItem(page);
+	const people = [recipientAddress(), recipientAddress()] as const;
+	const form = await openShareForm(page);
+	await form
+		.getByRole("radio", { name: uiText("share_certain_people") })
+		.click();
+	await form.getByTestId("share-email").fill(`${people[0]},`);
+	await form.getByTestId("share-email").fill(people[1]);
+	await form.getByTestId("share-once").click();
+	await form.getByTestId("share-create-button").click();
+
+	// "Copy all" writes one line for each person: the address and the link.
+	await expect(page.getByTestId("share-copy-button")).toHaveCount(2, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	await page.getByTestId("share-copy-all-button").click();
+	await expect(
+		page.locator("[data-testid=created-link][data-copied]"),
+	).toHaveCount(2);
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	const urls = new Map(
+		copied.split("\n").map((line) => line.split(" ") as [string, string]),
+	);
+	expect([...urls.keys()]).toEqual([...people]);
+	expect(new Set(urls.values()).size).toBe(2);
+	await page.getByTestId("share-done-button").click();
+
+	for (const [index, email] of people.entries()) {
+		const url = urls.get(email) ?? "";
+		const other = people[1 - index] ?? "";
+		const recipient = await openAsRecipient(browser, url, (view) =>
+			view.getByText(RECIPIENT_COPY.emailGateTitle),
+		);
+		try {
+			const view = recipient.page;
+			// The other person has a code for their own link at most, and none for this one.
+			await askForCode(view, other);
+			await enterCode(view, "123456");
+			await expect(view.getByRole("alert")).toHaveText(
+				uiText("share_page_refused"),
+			);
+			await view
+				.getByRole("button", { name: uiText("share_page_code_other") })
+				.click();
+			const since = await askForCode(view, email);
+			await enterCode(
+				view,
+				await waitForCode({ purpose: "share_email", email, since }),
+			);
+			await expect(view.getByText(item.title, { exact: true })).toBeVisible({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
+			await gotoRoute(
+				view,
+				url,
+				view.getByText(uiText("share_page_used_title")),
+			);
+		} finally {
+			await recipient.close();
+		}
+	}
+});
+
 test("an email-restricted link cannot be created without an address", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signInWithItem(page);
 	const form = await openShareForm(page);
-	await form.getByRole("radio", { name: uiText("share_one_person") }).click();
+	await form
+		.getByRole("radio", { name: uiText("share_certain_people") })
+		.click();
 	await form.getByTestId("share-create-button").click();
 	await expect(form.getByRole("alert")).toHaveText(
 		uiText("form_problem_email"),
