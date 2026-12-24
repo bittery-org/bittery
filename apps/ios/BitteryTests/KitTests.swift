@@ -12,6 +12,15 @@ struct KitTests {
 		#expect(PrintedKey.secret.grouped(shown) == shown)
 	}
 
+	@Test func aKeyGroupsItselfAtItsEndAndLeavesTheMiddleAlone() {
+		let key = PrintedKey.secret
+		#expect(key.grouped("A3-ABCDEFG", after: "A3-ABCDEF") == "A3-ABCDEF-G")
+		#expect(key.grouped("A3-ABCDEF-", after: "A3-ABCDEF-G") == "A3-ABCDEF")
+		#expect(key.grouped("abcdefgh", after: "") == "A3-ABCDEF-GH")
+		#expect(key.grouped("A3-ABDEF-GH", after: "A3-ABCDEF-GH") == "A3-ABDEF-GH")
+		#expect(key.grouped("A3-ABXDEF-GH", after: "A3-ABDEF-GH") == "A3-ABXDEF-GH")
+	}
+
 	@Test func aKeyKnowsWhatIsMissingAndWhichSignsAreNeverPrinted() {
 		#expect(PrintedKey.secret.missing(in: "A3-ABCDEF") == 21)
 		#expect(PrintedKey.secret.missing(in: "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2") == 0)

@@ -10,7 +10,6 @@ struct Field: View {
 	var error: LocalizedStringResource?
 	var isSecret = false
 	var writing: Writing = .row
-	var selection: Binding<TextSelection?>?
 	@FocusState private var isFocused: Bool
 	@Environment(\.look) private var look
 
@@ -21,7 +20,6 @@ struct Field: View {
 					.accessibilityHidden(true)
 				Group {
 					if isSecret { SecureField(text: $text, prompt: prompt) { Text(label) }.masterPassword() }
-					else if let selection { TextField(text: $text, selection: selection, prompt: prompt) { Text(label) } }
 					else { TextField(text: $text, prompt: prompt) { Text(label) } }
 				}
 				.writing(writing)
