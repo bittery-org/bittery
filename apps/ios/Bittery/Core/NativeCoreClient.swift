@@ -44,6 +44,11 @@ actor NativeCoreClient: CoreClient {
 		}
 	}
 
+	func picture(_ url: String) async -> Data? {
+		guard let core = try? await core() else { return nil }
+		return await core.picture(url: url)
+	}
+
 	func sleep() async {
 		// Nothing to let go of if it never opened.
 		guard let core = try? await opening?.value else { return }

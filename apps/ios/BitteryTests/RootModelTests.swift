@@ -77,4 +77,19 @@ struct RootModelTests {
 		model.note(.active)
 		#expect(model.visits == 1)
 	}
+
+	@Test(.timeLimit(.minutes(1))) func onlyTheAccountInSightIsNotedAsUsed() async {
+		var jonas = open
+		jonas.accountId = "jonas"
+		let core = FakeCore(accounts: [open, jonas])
+		await watching(core, "jonas") { model in
+			await shows(.main(jonas), model)
+			await model.noteActivity()
+			#expect(await core.requests == [.recordActivity(accountId: "jonas", kind: .interaction)])
+			_ = await core.request(.lock(accountId: "jonas"))
+			while model.active?.access != .locked, !Task.isCancelled { await Task.yield() }
+			await model.noteActivity()
+			#expect(await core.requests.count == 2)
+		}
+	}
 }
