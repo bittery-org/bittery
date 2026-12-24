@@ -7,7 +7,9 @@ Three things stay:
 
 - **A person gives access, never the app by itself.** The Server says who joined and which Vaults an
   Invitation asked for. Somebody who manages those Vaults sees the name, the address and the Vaults, and
-  confirms with one click. A Server cannot make a client hand out a Vault in the background.
+  confirms with one click. A Server cannot make a client hand out a Vault in the background. A new
+  Vault key goes only to the Members that this Device already shows in the Vault, so nobody slips in
+  unseen.
 - **The first key counts.** The key pair of a User is made with the Account and never changes. Core
   remembers on the Device which key it saw first for a User and refuses every other one, also when it
   replaces a Vault key.

@@ -1,6 +1,6 @@
 ---
 title: Zero-Knowledge Architecture
-description: How Bittery ensures that nobody — not even whoever runs the server — can access your data.
+description: What the server can and cannot see, and the one point where you trust it.
 category: security
 order: 1
 ---
@@ -15,7 +15,7 @@ In a zero-knowledge system:
 
 - **Your password never leaves your device.** We use SRP-6a (Secure Remote Password) for authentication — even during login, your password is never transmitted.
 - **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to the server.
-- **The server cannot read your data.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
+- **The database opens nothing.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
 - **Nobody can reset your password.** The server does not have it. Only you can decrypt your vault.
 
 ## The encryption flow
@@ -72,10 +72,19 @@ Every encryption operation uses a fresh random IV. For item and attachment data,
 | Email | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
 | Vault items | Yes (AES-GCM-AAD-V1) | No |
-| Vault keys | Yes (AES-GCM-AAD-V1) | No |
+| Vault keys | Yes (AES-GCM-AAD-V1, or RSA-4096 for a member) | No |
 | RSA private key | Yes (AES-GCM-AAD-V1) | No |
 | RSA public key | No | Yes (it's public by design) |
 
+## Where you trust the server
+
+When you share a vault, your device encrypts its key for the other person. It gets that person's public key from the server. Somebody who controls the running server at that moment could name a key of their own and read that vault. This is the one point where Bittery trusts the server. Vaults that you share with nobody are not affected.
+
+Two things limit this:
+
+- **The first key counts.** Your device remembers the key of a person and refuses a different one later.
+- **Eight words.** The app shows eight words for the key of every person you share with, and your own in the settings. Call each other and compare them if you want to be sure. If they differ, share nothing and tell whoever runs the server.
+
 ## Why this matters
 
-If your server were ever breached, attackers would get encrypted blobs that are computationally infeasible to decrypt. Your data remains safe even in the worst-case scenario.
+If somebody steals the database of your server, they get encrypted data that is computationally infeasible to decrypt. Somebody who takes over the running server cannot open what is there either, but can interfere the next time a vault is shared. So keep the server up to date, and let only your team reach it if you can.

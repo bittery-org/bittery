@@ -1,6 +1,6 @@
 # Security
 
-Bittery encrypts and decrypts vault data on your device. Your account password, full Secret Key, and Master Unlock Key are not sent to the server. Shared-vault confidentiality depends on using authentic recipient public keys. The server distributes those keys, so sharing and key rotation require you to verify them independently; see [Shared Vaults (Teams)](#shared-vaults-teams).
+Bittery encrypts and decrypts vault data on your device. Your account password, full Secret Key, and Master Unlock Key are not sent to the server. Sharing a vault trusts the server in one point: it tells your app the public key of the other person. Whoever controls the server at that moment can put a key of their own in its place and read that vault. See [Shared Vaults (Teams)](#shared-vaults-teams).
 
 This document describes the security architecture, cryptographic design, and vulnerability reporting process.
 
@@ -18,7 +18,7 @@ We appreciate responsible disclosure and will credit reporters (with permission)
 
 ## Security Model Overview
 
-Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not by itself cover an active attacker substituting recipient public keys during shared-vault sharing or key rotation; independent recipient-key verification protects against that attack.
+Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not cover somebody who controls the running server and hands out a false public key when a vault is shared for the first time. Vaults that nobody shares are not affected.
 
 ### What the Server Stores
 
@@ -29,14 +29,16 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 | SRP salt and verifier | Hex strings | Cannot recover password |
 | RSA public key | PEM plaintext | Yes (needed for sharing) |
 | RSA private key | AES-GCM-AAD-V1 encrypted | No |
-| Vault encryption keys | AES-GCM-AAD-V1 or RSA-OAEP encrypted | Not from stored ciphertext alone; see recipient-key verification below |
-| Vault item data | AES-GCM-AAD-V1 encrypted | Not from stored ciphertext alone; see recipient-key verification below |
+| Vault encryption keys | AES-GCM-AAD-V1 or RSA-OAEP encrypted | Not from what is stored. For shared vaults see below |
+| Vault item data | AES-GCM-AAD-V1 encrypted | Not from what is stored. For shared vaults see below |
 | Shared item snapshots | AES-GCM-AAD-V1 encrypted | No |
 | Session tokens | SHA-256 hashed | No (only hash stored) |
 
-The server supplies the recipient public keys used for shared-vault sharing and key rotation. If a client encrypted a vault key to a key substituted by a malicious or compromised server, that server could obtain the vault key and decrypt vault contents. Clients therefore encrypt vault keys only to recipient keys you have verified independently. Releases up to and including 0.5.2 do not have this verification and trust the server-supplied key. See [Shared Vaults (Teams)](#shared-vaults-teams).
+A stolen copy of the database opens nothing. The running server is another matter for vaults that are shared: it names the public key of the person who gets a vault. A server under somebody else's control can name a false key when a vault is given to a person for the first time, and then read that vault. Bittery does not promise that whoever runs the server can never read a shared vault. Anybody who wants to be sure compares eight words with the other person. See [Shared Vaults (Teams)](#shared-vaults-teams).
 
-These protections assume an authentic, uncompromised client and correct out-of-band fingerprint verification. They do not protect against malicious client code, a compromised device, or someone obtaining plaintext that was already disclosed. In particular, a server that can replace the Web client's delivered JavaScript can bypass client-side protections.
+Keeping strangers away from the server therefore matters. Run it where only your team can reach it if you can, and keep it up to date.
+
+These protections assume an authentic, uncompromised client. They do not protect against malicious client code, a compromised device, or someone obtaining plaintext that was already disclosed. In particular, a server that can replace the Web client's delivered JavaScript can bypass client-side protections.
 
 ### What Clients Do Not Send to the Server in Plaintext
 
@@ -193,20 +195,20 @@ SRP-6a Authentication
 
 When you share a vault with another user:
 
-1. Obtain the recipient's fingerprint from their **Settings → Security** page through an independent channel, such as an in-person conversation, and enter it in the verification dialog.
-2. The Rust client runtime compares that fingerprint with the recipient public key supplied by the server. An unknown key requires verification; a mismatch blocks sharing.
-3. Once verified, the vault key is encrypted with the recipient's **RSA-4096 public key** (OAEP padding) and stored in the `vaultKey` table for that recipient.
-4. The recipient decrypts the vault key using their RSA private key, which is encrypted under their Master Unlock Key.
+1. You choose the person and the vaults, and confirm with one click. The app never gives access by itself, whatever the server says.
+2. The Rust client runtime takes the public key of that person from the server. If this device has seen a key for them before, it has to be the same one.
+3. The vault key is encrypted with their **RSA-4096 public key** (OAEP padding) and stored in the `vaultKey` table for them.
+4. They decrypt the vault key using their RSA private key, which is encrypted under their Master Unlock Key.
 
-Fingerprints use the full SHA-256 digest of a versioned, domain-separated canonical public-key encoding. Your own fingerprint is derived locally from your decrypted RSA private key, not from a public key returned by the server.
+An invitation carries no keys. It can name vaults, and after the person has joined, these vaults wait until somebody who manages them gives access.
 
-Verification is stored locally for the recipient's User ID, scoped to your account, server and local account incarnation. It survives locking and restarting the app. A new device, account removal and re-addition, or a changed recipient key requires independent verification again. Verification is never established automatically on first contact or restored from server responses. Invalid or unavailable verification storage blocks sharing.
+**What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for a person and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your account and server. It survives locking and restarting the app. A new device, or an account that is removed and added again, starts from what the server says then.
 
-Verification exists because the client obtains the recipient's public key from the server. A malicious server operator or an attacker able to tamper with the server's public-key responses can supply a key they control. If a client used that key when sharing a vault or rotating its key, the attacker could decrypt the resulting wrapped vault key and access vault contents encrypted under it. The attacker could also re-encrypt the vault key to the real recipient, so that sharing appeared successful. This is an active key-substitution attack, not an attack enabled by a stolen database snapshot alone, and it applies equally to a compromised self-hosted server.
+**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected. The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
 
-Sharing, invitation key provisioning and rotation encrypt keys only to verified recipient keys. A server-supplied replacement is rejected unless its fingerprint is independently verified. This protects an authentic client against API key substitution, including first contact; it does not protect against maliciously replaced client code or undo earlier disclosure.
+**Eight words, if you want to be sure.** The app shows eight words for every person in the place where you give access, and your own eight words in the settings. They stand for the key: the SHA-256 digest of a versioned, domain-separated canonical public-key encoding, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
-Releases up to and including 0.5.2 have no independent recipient-key verification or contact-key pinning, so they remain exposed to this substitution. Upgrading does not re-check keys that such a release already used: a vault key it encrypted to a substituted key stays disclosed.
+The decision behind this is [ADR 0017](docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md).
 
 ### Key Rotation
 
@@ -217,7 +219,7 @@ Someone who leaves a team, is removed from a team or vault, or deletes their acc
 Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
 
 1. A new random vault key is generated on the device of the owner or admin
-2. Recipient keys are checked against local verification; unknown or changed keys require independent verification before the new key is encrypted for those members (RSA-OAEP for shared members, `AES-GCM-AAD-V1` for the initiating user's own copy)
+2. It is encrypted for every member that the list on this device shows (RSA-OAEP for them, `AES-GCM-AAD-V1` for the own copy). If the server names somebody else, or another key for a person than this device has seen before, nothing is replaced
 3. All items in the vault are re-encrypted with the new key (each with a fresh random IV), and the attachment keys are wrapped again
 4. The server applies everything in one transaction, or nothing if the vault changed in the meantime
 
@@ -227,7 +229,7 @@ Every request that carries something encrypted or wrapped with a vault key names
 
 #### Which vault key the web app uses
 
-For a shared vault the server hands out your wrapped copy of the key. The web app encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, invitations, adding a member and replacing the key again. A replacement is confirmed if:
+For a shared vault the server hands out your wrapped copy of the key. The web app encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
 - it is encrypted with your own Master Unlock Key and is not older than the key your device trusts, or
 - it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or

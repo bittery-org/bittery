@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-f97316)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-bittery.com%2Fdocs-64748b)](https://bittery.com/docs)
 
-**Bittery is an open source password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so no one else can read them, not even whoever runs the server.
+**Bittery is an open source password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so a stolen copy of the server's data opens nothing. The one thing you trust the server with is the key of a person you share a vault with, and [eight words](SECURITY.md#shared-vaults-teams) let you check even that.
 
 > The password manager that can't spy on you — even if it wanted to.
 
