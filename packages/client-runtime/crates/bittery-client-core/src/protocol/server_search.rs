@@ -11,7 +11,11 @@ use super::*;
 )]
 pub enum ServerSearch {
     /// Everything about the Account goes to this address.
-    Found { server_url: String },
+    Found {
+        server_url: String,
+        /// Without mail nobody gets a code, neither for a link nor for a new master password.
+        sends_mail: bool,
+    },
     /// The way there is not encrypted. Nobody asked it anything yet, because the person decides that.
     NotEncrypted,
     /// This is no address, or something else answers there.

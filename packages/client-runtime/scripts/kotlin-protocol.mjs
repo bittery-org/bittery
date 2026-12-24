@@ -3,22 +3,41 @@
  * written, so the app names here what it needs.
  */
 export const androidSurface = {
-	ObservationRequest: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
-	RuntimeProjection: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
+	ObservationRequest: [
+		"itemList",
+		"itemPlaces",
+		"openItem",
+		"runtimeStatus",
+		"writableVaultCatalog",
+	],
+	RuntimeProjection: [
+		"itemList",
+		"itemPlaces",
+		"openItem",
+		"runtimeStatus",
+		"writableVaultCatalog",
+	],
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlock",
+		"countTwins",
 		"createItem",
+		"createShare",
 		"deleteAttachment",
 		"downloadAttachment",
+		"duplicateItem",
 		"findServer",
 		"inspectLocalData",
 		"itemTotp",
 		"itemTotpKey",
+		"listItemShareLinks",
+		"listOwnShareLinks",
+		"listShareAccessLogs",
 		"localSecuritySettings",
 		"lock",
 		"makePassword",
 		"moveItem",
+		"moveItemToAccount",
 		"networkReturned",
 		"noteItemUsed",
 		"noteVaultOpened",
@@ -36,6 +55,7 @@ export const androidSurface = {
 		"renameAttachment",
 		"resetLocalData",
 		"restoreItem",
+		"revokeShareLink",
 		"searchItems",
 		"setBiometricEnabled",
 		"setInactivityTimeout",
@@ -44,6 +64,7 @@ export const androidSurface = {
 		"signIn",
 		"signOut",
 		"suggestItemValues",
+		"trashItem",
 		"updateItem",
 		"uploadAttachment",
 	],
@@ -63,6 +84,8 @@ export const androidSurface = {
 		"emergencyKitRead",
 		"itemDraftRefused",
 		"itemEditNotSaved",
+		"itemMovedToAccount",
+		"itemShareLinks",
 		"itemTotp",
 		"itemTotpKey",
 		"itemValueRead",
@@ -74,13 +97,19 @@ export const androidSurface = {
 		"masterPasswordReentryPeriod",
 		"networkReturnNoted",
 		"noted",
+		"ownShareLinks",
 		"passwordMade",
 		"passwordRated",
 		"secretKeyHintRead",
 		"serverSearched",
+		"shareAccessLogs",
+		"shareLinkCreated",
+		"shareLinkRefused",
+		"shareLinkRevoked",
 		"signedIn",
 		"teardown",
 		"totpLinkRead",
+		"twinsCounted",
 	],
 };
 
@@ -94,7 +123,9 @@ export const ROOTS = [
 export const pascal = (text) =>
 	(text === text.toUpperCase() ? text.toLowerCase() : text)
 		.replace(/(?:^|[-_ ])(\w)/g, (_, letter) => letter.toUpperCase())
-		.replace(/[^\w]/g, "");
+		.replace(/[^\w]/g, "")
+		// No name begins with a digit.
+		.replace(/^(?=\d)/, "_");
 
 export const constants = (schema) =>
 	schema.enum ??

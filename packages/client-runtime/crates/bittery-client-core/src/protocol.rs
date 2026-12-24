@@ -723,6 +723,14 @@ pub enum RuntimeRequest {
         /// The line that somebody writes in. Nothing for a form that has just opened.
         written: Option<WrittenLine>,
     },
+    /// How many Items of this kind in this Vault have that name already. They are hard to tell apart later.
+    CountTwins {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        category: ItemCategory,
+        title: String,
+    },
     /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
     ReadTotpLink { link: String },
     /// One value of an Item to copy it, for a host whose list has none. A code has a request of its own.
@@ -1255,6 +1263,7 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
+            Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
             Self::TrashItem {
@@ -1495,6 +1504,7 @@ impl RuntimeRequest {
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
+            | Self::CountTwins { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2868,6 +2878,10 @@ pub enum RuntimeResponse {
     },
     ItemValuesSuggested {
         suggestions: ItemSuggestions,
+    },
+    TwinsCounted {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
     },
     TotpLinkRead {
         /// Nothing if the text sets up no codes.

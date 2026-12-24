@@ -10,9 +10,9 @@ struct SignInModelTests {
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
-			case .findServer("bittery.test", _): .succeeded(.serverSearched(answer: .found(serverUrl: "https://bittery.test")))
+			case .findServer("bittery.test", _): .succeeded(.serverSearched(answer: .found(serverUrl: "https://bittery.test", sendsMail: false)))
 			case .findServer("http://home", false): .succeeded(.serverSearched(answer: .notEncrypted))
-			case .findServer("http://home", true): .succeeded(.serverSearched(answer: .found(serverUrl: "http://home")))
+			case .findServer("http://home", true): .succeeded(.serverSearched(answer: .found(serverUrl: "http://home", sendsMail: false)))
 			case .findServer: .succeeded(.serverSearched(answer: .silent))
 			case .readSecretKeyHint: .succeeded(.secretKeyHintRead(hint: "A3-ABCDEF"))
 			case .readEmergencyKit("kit"):

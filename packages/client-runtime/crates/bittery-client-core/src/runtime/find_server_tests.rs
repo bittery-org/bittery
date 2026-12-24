@@ -27,10 +27,14 @@ fn json_answer(body: &Value) -> Value {
 }
 
 fn metadata() -> Value {
+    metadata_with(&[])
+}
+
+fn metadata_with(capabilities: &[&str]) -> Value {
     json!({
         "serverRelease": "1.0.0",
         "api": {"preferredMajor": 1, "supportedMajors": [1]},
-        "capabilities": [],
+        "capabilities": capabilities,
         "limits": {
             "bulkImportBytes": "1",
             "bulkImportItems": 1,
@@ -75,8 +79,23 @@ async fn find(answer: Value, address: &str, confirmed: bool) -> (ServerSearch, V
 async fn a_bittery_is_found_under_what_people_type() {
     let (found, asked) = find(json_answer(&metadata()), " bittery.brandt.example/ ", false).await;
     let server_url = "https://bittery.brandt.example".to_owned();
-    assert_eq!(found, ServerSearch::Found { server_url });
+    let sends_mail = false;
+    let expected = ServerSearch::Found {
+        server_url,
+        sends_mail,
+    };
+    assert_eq!(found, expected);
     assert_eq!(asked, ["https://bittery.brandt.example/api/meta"]);
+}
+
+#[tokio::test]
+async fn a_server_says_whether_it_sends_mail() {
+    let answer = json_answer(&metadata_with(&["attachments", "mail"]));
+    let (found, _) = find(answer, "bittery.brandt.example", false).await;
+    let ServerSearch::Found { sends_mail, .. } = found else {
+        panic!("it is there")
+    };
+    assert!(sends_mail);
 }
 
 #[tokio::test]
@@ -86,10 +105,12 @@ async fn nobody_is_asked_without_encryption_before_the_person_agrees() {
     assert_eq!((found, asked.len()), (ServerSearch::NotEncrypted, 0));
     let (found, asked) = find(json_answer(&metadata()), address, true).await;
     let server_url = address.to_owned();
-    assert_eq!(
-        (found, asked.len()),
-        (ServerSearch::Found { server_url }, 1)
-    );
+    let sends_mail = false;
+    let expected = ServerSearch::Found {
+        server_url,
+        sends_mail,
+    };
+    assert_eq!((found, asked.len()), (expected, 1));
 }
 
 #[tokio::test]

@@ -668,6 +668,12 @@ impl Runtime {
                 query,
                 vault_id,
             } => return self.search_items(&account_id, &query, vault_id.as_deref()),
+            Request::CountTwins {
+                account_id,
+                vault_id,
+                category,
+                title,
+            } => return self.count_twins(&account_id, &vault_id, category, &title),
             Request::SuggestItemValues {
                 account_id,
                 vault_id,

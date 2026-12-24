@@ -23,7 +23,10 @@ impl Runtime {
         let http = self.sessionless_http(address, insecure_transport_confirmed)?;
         let server_url = http.normalized_server_url();
         match http.server_metadata(cancellation).await {
-            Ok(_) => answer(ServerSearch::Found { server_url }),
+            Ok(metadata) => answer(ServerSearch::Found {
+                server_url,
+                sends_mail: metadata.capabilities.iter().any(|it| it == "mail"),
+            }),
             Err(error) => match error.code {
                 RuntimeErrorCode::Cancelled | RuntimeErrorCode::RateLimited => Err(error),
                 RuntimeErrorCode::ConnectionRequired => answer(ServerSearch::Silent),
