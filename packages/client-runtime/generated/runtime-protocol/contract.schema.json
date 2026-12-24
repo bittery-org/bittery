@@ -160,6 +160,12 @@
           "maximum": 4294967295,
           "minimum": 0
         },
+        "unsentChanges": {
+          "description": "Accepted changes that the Server does not have yet. A Sign out loses them, and `unsaved_changes`.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
         "waitingReason": {
           "anyOf": [
             {
@@ -200,9 +206,23 @@
       ]
     },
     "AccountWaitingReason": {
-      "type": "string",
-      "enum": [
-        "reauthenticationRequired"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "reauthenticationRequired"
+          ]
+        },
+        {
+          "description": "Somebody signed this Device out on another one, so nothing of the Account is left here.",
+          "type": "string",
+          "const": "deviceSignedOut"
+        },
+        {
+          "description": "The person is not in the Team any more, so nothing of the Account is left here.",
+          "type": "string",
+          "const": "removedFromTeam"
+        }
       ]
     },
     "ActivityKind": {
@@ -1488,6 +1508,8 @@
         "NOT_FOUND",
         "FORBIDDEN",
         "UNAUTHORIZED",
+        "DEVICE_SIGNED_OUT",
+        "REMOVED_FROM_TEAM",
         "CONFLICT",
         "RATE_LIMITED",
         "PAYLOAD_TOO_LARGE",
@@ -1510,7 +1532,6 @@
         "ACCOUNT_DELETION_BLOCKED",
         "FIELD_CANNOT_BE_CLEARED",
         "SEARCH_TOO_LONG",
-        "TOO_MANY_HIDDEN_VAULTS",
         "INVALID_IDEMPOTENCY_KEY",
         "IDEMPOTENCY_NOT_ALLOWED",
         "INVALID_OPERATION_ID",
@@ -3693,6 +3714,11 @@
           "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
           "type": "string",
           "const": "VAULT_KEY_UNCONFIRMED"
+        },
+        {
+          "description": "New credentials have to reach every Vault, and Travel mode hides some.",
+          "type": "string",
+          "const": "TRAVEL_MODE_ON"
         }
       ]
     },
@@ -4766,7 +4792,8 @@
             "accountId": {
               "type": "string"
             },
-            "hiddenVaultIds": {
+            "stayingVaultIds": {
+              "description": "Everything else goes from every Device, also what somebody shares later.",
               "type": "array",
               "items": {
                 "type": "string"
@@ -4781,48 +4808,7 @@
           "required": [
             "type",
             "accountId",
-            "hiddenVaultIds"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "hiddenVaultIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "setTravelModeHiddenVaults"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "hiddenVaultIds"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "refreshTravelMode"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
+            "stayingVaultIds"
           ]
         },
         {
@@ -9194,12 +9180,6 @@
         {
           "type": "object",
           "properties": {
-            "enforcement": {
-              "$ref": "#/$defs/TravelModeEnforcement"
-            },
-            "policy": {
-              "$ref": "#/$defs/TravelModePolicy"
-            },
             "type": {
               "type": "string",
               "const": "confirmed"
@@ -9207,17 +9187,13 @@
           },
           "additionalProperties": false,
           "required": [
-            "type",
-            "policy",
-            "enforcement"
+            "type"
           ]
         },
         {
+          "description": "The Server says something else than what was asked, so the person has to ask again.",
           "type": "object",
           "properties": {
-            "policy": {
-              "$ref": "#/$defs/TravelModePolicy"
-            },
             "type": {
               "type": "string",
               "const": "retryRequired"
@@ -9225,23 +9201,13 @@
           },
           "additionalProperties": false,
           "required": [
-            "type",
-            "policy"
+            "type"
           ]
         },
         {
+          "description": "Nobody can say. Core finds out with the next answer of the Server.",
           "type": "object",
           "properties": {
-            "lastVerifiedPolicy": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/TravelModePolicy"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "type": {
               "type": "string",
               "const": "uncertain"
@@ -9249,59 +9215,9 @@
           },
           "additionalProperties": false,
           "required": [
-            "type",
-            "lastVerifiedPolicy"
+            "type"
           ]
         }
-      ]
-    },
-    "TravelModeEnforcement": {
-      "type": "string",
-      "enum": [
-        "unverified",
-        "ready",
-        "refreshing"
-      ]
-    },
-    "TravelModePolicy": {
-      "description": "Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.",
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "hiddenVaultIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "serverEnabledAtMs": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "serverUpdatedAtMs": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "verifiedAtMs": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "enabled",
-        "hiddenVaultIds",
-        "serverEnabledAtMs",
-        "serverUpdatedAtMs",
-        "verifiedAtMs"
       ]
     },
     "TravelModeProjection": {
@@ -9310,18 +9226,9 @@
         "accountId": {
           "type": "string"
         },
-        "enforcement": {
-          "$ref": "#/$defs/TravelModeEnforcement"
-        },
-        "lastVerifiedPolicy": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TravelModePolicy"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "isOn": {
+          "description": "Nothing says which Vaults are missing, or how many.",
+          "type": "boolean"
         },
         "revision": {
           "type": "string",
@@ -9332,8 +9239,7 @@
       "required": [
         "accountId",
         "revision",
-        "lastVerifiedPolicy",
-        "enforcement"
+        "isOn"
       ]
     },
     "UnreadableItem": {

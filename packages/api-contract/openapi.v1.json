@@ -7140,6 +7140,16 @@
               }
             }
           },
+          "409": {
+            "description": "Travel mode is on already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error",
             "content": {
@@ -7225,6 +7235,16 @@
               }
             }
           },
+          "409": {
+            "description": "Travel mode is on already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error",
             "content": {
@@ -7253,7 +7273,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/HiddenVaultsRequest"
+                "$ref": "#/components/schemas/EnableTravelModeRequest"
               }
             }
           },
@@ -7310,83 +7330,8 @@
               }
             }
           },
-          "500": {
-            "description": "Internal error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/travel-mode/hidden-vaults": {
-      "put": {
-        "tags": [
-          "travel-mode"
-        ],
-        "operationId": "setTravelModeHiddenVaults",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HiddenVaultsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TravelModeResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
+          "409": {
+            "description": "Travel mode is on already",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14497,6 +14442,22 @@
           }
         }
       },
+      "EnableTravelModeRequest": {
+        "type": "object",
+        "required": [
+          "stayingVaultIds"
+        ],
+        "properties": {
+          "stayingVaultIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everything else goes from every device, also what somebody shares later."
+          }
+        },
+        "additionalProperties": false
+      },
       "EncryptedVaultKeyRequest": {
         "type": "object",
         "required": [
@@ -14529,6 +14490,8 @@
           "NOT_FOUND",
           "FORBIDDEN",
           "UNAUTHORIZED",
+          "DEVICE_SIGNED_OUT",
+          "REMOVED_FROM_TEAM",
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
@@ -14551,7 +14514,6 @@
           "ACCOUNT_DELETION_BLOCKED",
           "FIELD_CANNOT_BE_CLEARED",
           "SEARCH_TOO_LONG",
-          "TOO_MANY_HIDDEN_VAULTS",
           "INVALID_IDEMPOTENCY_KEY",
           "IDEMPOTENCY_NOT_ALLOWED",
           "INVALID_OPERATION_ID",
@@ -14647,22 +14609,6 @@
             "type": "string"
           }
         }
-      },
-      "HiddenVaultsRequest": {
-        "type": "object",
-        "required": [
-          "hiddenVaultIds"
-        ],
-        "properties": {
-          "hiddenVaultIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100
-          }
-        },
-        "additionalProperties": false
       },
       "ImportItemsOperationRejectionCode": {
         "type": "string",
@@ -17254,28 +17200,18 @@
         "type": "object",
         "required": [
           "enabled",
-          "hiddenVaultIds",
-          "updatedAt"
+          "stayingVaultIds"
         ],
         "properties": {
           "enabled": {
             "type": "boolean"
           },
-          "enabledAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hiddenVaultIds": {
+          "stayingVaultIds": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "maxItems": 100
-          },
-          "updatedAt": {
-            "type": "string"
+            "description": "Empty while it is off. Nothing says which others there are."
           }
         }
       },
