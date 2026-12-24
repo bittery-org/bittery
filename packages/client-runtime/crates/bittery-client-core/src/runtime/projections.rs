@@ -206,7 +206,7 @@ fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<ShownVa
     })
 }
 
-fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
+pub(super) fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
     let of_an_account = |(account_id, vaults): &VaultsOf| {
         let writable = vaults
             .list

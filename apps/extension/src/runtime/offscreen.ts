@@ -1,0 +1,65 @@
+/**
+ * The one document that runs the Runtime. Everything opened lives here and in its Worker, so the
+ * Extension is locked as soon as this document is gone.
+ *
+ * Its storage is `localStorage`, `sessionStorage` and IndexedDB, as on the Web. No content script can
+ * read those, unlike `chrome.storage`. The Session at the Server ends with the document.
+ */
+
+import { createRuntimeClient } from "@bittery/client-runtime/client";
+import {
+	createWebClientRuntime,
+	encodeRuntimeClientIdentity,
+} from "@bittery/client-runtime/web";
+import { version } from "../../package.json";
+import { serveCallers } from "./callers";
+import { createPasskeyDesk } from "./passkey-desk";
+import type { OpenWindow } from "./wake";
+
+const BROWSER_ID_KEY = "bittery_browser_id";
+
+/** The Server shows this browser as one Device by this id. */
+function browserId(): string {
+	const id = localStorage.getItem(BROWSER_ID_KEY) ?? crypto.randomUUID();
+	localStorage.setItem(BROWSER_ID_KEY, id);
+	return id;
+}
+
+const { runtime, workerOwner } = createWebClientRuntime({
+	// Vite only sees a Worker entry when this `new URL` stands inside `new Worker`.
+	createWorker: () =>
+		new Worker(new URL("./runtime.worker.ts", import.meta.url), {
+			type: "module",
+			name: encodeRuntimeClientIdentity({
+				clientId: browserId(),
+				platform: "extension",
+				// Chrome gives this document no manifest.
+				version,
+			}),
+		}),
+});
+
+// A lost Worker never comes back. Without this document the next caller starts a new one, locked.
+workerOwner.channel("runtime").subscribe(
+	() => {},
+	() => window.close(),
+);
+
+const client = createRuntimeClient({ transport: runtime });
+
+window.addEventListener("online", () => {
+	void client.networkReturned().catch(() => {});
+});
+
+const openWindow = async (tabId: number) =>
+	(await chrome.runtime.sendMessage({
+		type: "bittery:open-window",
+		tabId,
+	} satisfies OpenWindow)) === true;
+
+// This has to happen before the first wait: the service worker calls a loaded document ready.
+serveCallers(
+	chrome.runtime.onConnect,
+	runtime,
+	createPasskeyDesk(client, openWindow),
+);
