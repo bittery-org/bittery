@@ -1,7 +1,7 @@
 # 143 — Give access to many Vaults, also before somebody is here
 
 Status: ready-for-agent
-Blocked by: 142
+Blocked by: 142, and the word lists of 150
 Server: done. Core sends `requestedVaults` with `sendTeamInvitation`, changes them with `setTeamInvitationVaults`
 (`PUT /teams/{teamId}/invitations/{invitationId}/vaults`) and reads them in `listTeamInvitations`. What waits after
 joining is `waitingVaults` in `listTeamMembers`; `addVaultMember` settles it. Team role: `updateTeamMemberRole`
@@ -10,11 +10,16 @@ joining is `waitingVaults` in `listTeamMembers`; `addVaultMember` settles it. Te
 A new colleague gets twelve Vaults, a new customer gets three people. Today each of them is a dialog of its own, an
 Invitation to a new address cannot name a Vault, and nobody can become an admin of the Team later.
 
-- **Nobody compares a key any more**, see [ADR 0017](../../../docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md).
-  Delete the comparison everywhere: requests, answers and errors in Core, the provider and the dialogs, the own
-  fingerprint in the settings, their texts and tests. Core remembers the first key of a User on the Device without
+- **Nobody has to compare a key any more**, see [ADR 0017](../../../docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md).
+  Delete the step everywhere: requests, answers and errors in Core, the provider and the dialogs, their texts and tests. Core remembers the first key of a User on the Device without
   saying so, in the document it already has, and refuses a different one with one plain sentence. Replacing a Vault key
   follows the same rule.
+- **Eight words for those who want to be sure.** The page of a person shows the words of the key that this Device uses,
+  the own settings show the own words, made from the private key. Core makes them from the same fingerprint as today, read
+  as a number and divided by 7,776 again and again, with the word lists of [150](150-new-items.md), and shows them in
+  German or English, because both apps can be set to different languages. Showing them remembers the key, so the compared
+  key is the one that is used. There is nothing to confirm and nothing is stored about it. One sentence says what to do if
+  they differ: share nothing with this person and tell whoever runs the Server.
 - **One request in Core** takes people, Vaults and one role. It makes a personal Vault a shared one first if needed, asks
   the Server for one Vault after the other and says for each pair whether it worked. What failed can be repeated.
 - **An Invitation names Vaults and roles.** The Server keeps this as a wish, without keys, only for Vaults the inviter
@@ -32,7 +37,8 @@ The Server learns which Vaults an invited address is meant to get. It would lear
 **Different from the prototype**
 
 - The group "Jemand Neues" keeps only the card "Karla ist da", what Karla sees while the Vaults wait, and the message that
-  they have arrived. Everything with eight words is left out, also in the settings.
+  they have arrived. The conversation in which one taps word after word is left out. "Deine acht Wörter" in the settings
+  stays, and the page of a person gets one quiet line that opens the same words.
 - It promises that an invited person sees the Vaults right after accepting. They see them after that one click.
 - Adding somebody has no "undo". They have the key from that moment, so taking it back is "remove", with a new key.
 - The page behind an Invitation shows who invites and which Team. It shows neither other members nor names of Vaults,
@@ -42,4 +48,4 @@ The Server learns which Vaults an invited address is meant to get. It would lear
 
 A browser test invites a new address with two Vaults, accepts, gives access with one click and opens both. A Core test
 gives twelve Vaults to a person, one is refused, and the answer says which. A Core test refuses a second key for a User,
-when sharing and when a Vault key is replaced. A Server test refuses every change of a Team role that is not allowed.
+when sharing and when a Vault key is replaced, and shows both sides the same eight words. A Server test refuses every change of a Team role that is not allowed.
