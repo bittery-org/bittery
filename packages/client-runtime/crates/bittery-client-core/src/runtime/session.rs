@@ -13,13 +13,15 @@ use super::projections::SeenVaults;
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
-use std::{collections::BTreeMap, convert::Infallible, future::Future, sync::MutexGuard};
-use tokio::sync::oneshot;
+use std::{collections::BTreeMap, future::Future, sync::MutexGuard};
+use tokio::sync::watch;
 
 /// Work that ends together.
 pub(super) struct Lifetime {
     alive: Alive,
-    gone: oneshot::Receiver<Infallible>,
+    gone: watch::Receiver<()>,
+    /// The ones before this. Whoever ends this one waits for them too.
+    before: Ended,
 }
 
 /// Part of a lifetime. Its end is complete when the last of these is dropped.
@@ -28,23 +30,28 @@ pub(super) struct Alive(Arc<Shared>);
 
 struct Shared {
     over: RequestCancellation,
-    _gone: oneshot::Sender<Infallible>,
+    /// Nothing is ever sent. The receivers see when it is dropped.
+    _gone: watch::Sender<()>,
 }
 
 /// Lifetimes that are over. Some of the work may still have to notice.
 #[must_use = "whoever ends something decides whether to wait for it"]
-#[derive(Default)]
-pub(super) struct Ended(Vec<oneshot::Receiver<Infallible>>);
+#[derive(Clone, Default)]
+pub(super) struct Ended(Vec<watch::Receiver<()>>);
 
 impl Default for Lifetime {
     fn default() -> Self {
-        let (sender, gone) = oneshot::channel();
+        let (sender, gone) = watch::channel(());
         let over = RequestCancellation::new();
         let alive = Alive(Arc::new(Shared {
             over,
             _gone: sender,
         }));
-        Self { alive, gone }
+        Self {
+            alive,
+            gone,
+            before: Ended::default(),
+        }
     }
 }
 
@@ -53,9 +60,15 @@ impl Lifetime {
         self.alive.clone()
     }
 
-    pub(super) fn end(self) -> Ended {
-        self.alive.0.over.cancel();
-        Ended(vec![self.gone])
+    /// Ends this one. The next begins at once.
+    fn end(&mut self) -> Ended {
+        let over = std::mem::take(self);
+        over.alive.0.over.cancel();
+        let mut ended = over.before;
+        ended.0.retain(|gone| gone.has_changed().is_ok());
+        ended.0.push(over.gone);
+        self.before = ended.clone();
+        ended
     }
 }
 
@@ -71,8 +84,8 @@ impl Ended {
 
     /// Waits for the work itself and never for the network. The caller holds none of it.
     pub(super) async fn gone(self) {
-        for gone in self.0 {
-            let _ = gone.await;
+        for mut gone in self.0 {
+            while gone.changed().await.is_ok() {}
         }
     }
 }
@@ -148,7 +161,7 @@ impl Session {
 
     fn end_transfers(&self) -> Ended {
         let mut transfers = self.transfers.lock().expect("transfer lock poisoned");
-        std::mem::take(&mut *transfers).end()
+        transfers.end()
     }
 
     /// Decrypts what changed since the last time. What belongs to a Vault that is gone leaves in the
@@ -253,7 +266,7 @@ impl Access {
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
         self.setup = None;
-        std::mem::take(&mut self.sign_in).end()
+        self.sign_in.end()
     }
 
     /// Takes the Session away, together with everything that is about to make one. From here on no
@@ -266,7 +279,7 @@ impl Access {
         let account = self.account(account_id);
         account.session = None;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
-        let ended = std::mem::take(&mut account.until_lock).end();
+        let ended = account.until_lock.end();
         self.show_items_again(account_id);
         self.touch();
         ended
@@ -324,7 +337,7 @@ impl Access {
     fn end_everything(&mut self) -> Ended {
         self.observers.clear();
         let mut ended = self.end_sign_ins();
-        for (_, account) in self.accounts.drain() {
+        for (_, mut account) in self.accounts.drain() {
             ended = ended.and(account.until_lock.end());
         }
         ended
