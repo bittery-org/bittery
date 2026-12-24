@@ -11,6 +11,12 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Bittery reads the code of your Emergency Kit with the camera.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Bittery opens your items when it sees your face.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Bittery connects to your server when it is in this network.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>inter.ttf</string>

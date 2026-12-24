@@ -1952,5 +1952,7 @@
 	"mobile_scan_refused_text": "Allow it in the settings of Android. Or open the kit as a PDF, or type the key.",
 	"mobile_open_settings": "Open settings",
 	"mobile_open_website": "Open {website} in the browser",
-	"mobile_fingerprint_not_set_up": "Set up a fingerprint in the settings of Android first."
+	"mobile_fingerprint_not_set_up": "Set up a fingerprint in the settings of Android first.",
+	"mobile_camera_refused_text": "Allow it in the settings of your iPhone. Or open the kit as a PDF, or type the key.",
+	"mobile_biometric_not_set_up": "Set up {way} in the settings of your iPhone first."
 }

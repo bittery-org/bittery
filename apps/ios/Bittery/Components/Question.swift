@@ -32,7 +32,7 @@ struct Question<Content: View>: View {
 	var text: LocalizedStringResource?
 	/// Says what it does, never "OK".
 	let confirm: LocalizedStringResource
-	let cancel: LocalizedStringResource
+	var cancel: LocalizedStringResource?
 	var isDangerous = false
 	/// What is going on. The question cannot be left meanwhile.
 	var busy: LocalizedStringResource?
@@ -48,7 +48,9 @@ struct Question<Content: View>: View {
 		VStack(alignment: .leading, spacing: 12, content: content).padding(.top, 14)
 		let ways = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
 		ways {
-			Button { dismiss() } label: { Text(cancel) }.bitteryButton(.normal, .wide).disabled(busy != nil)
+			if let cancel {
+				Button { dismiss() } label: { Text(cancel) }.bitteryButton(.normal, .wide).disabled(busy != nil)
+			}
 			Button(action: onConfirm) { Text(confirm) }
 				.bitteryButton(isDangerous ? .danger : .main, .wide, busy: busy)
 		}

@@ -33,12 +33,7 @@ private struct Surface<S: InsettableShape>: View {
 			ForEach(layers.reversed().filter { !$0.isInner }, id: \.self) { layer in
 				shape.inset(by: -layer.spread).fill(layer.color).soft(layer)
 			}
-			ground.bottom
-				.overlay(alignment: .top) {
-					LinearGradient(colors: [ground.top, ground.bottom], startPoint: .top, endPoint: .bottom)
-						.frame(height: ground.height)
-				}
-				.clipShape(shape)
+			filling.clipShape(shape)
 			ForEach(layers.reversed().filter(\.isInner), id: \.self) { layer in
 				Around(shape: shape.inset(by: layer.spread)).fill(layer.color, style: FillStyle(eoFill: true))
 					.soft(layer)
@@ -47,6 +42,16 @@ private struct Surface<S: InsettableShape>: View {
 		}
 		.accessibilityHidden(true)
 		.allowsHitTesting(false)
+	}
+
+	/// Painted once, so that a colour one can see through keeps its strength.
+	private var filling: some View {
+		VStack(spacing: 0) {
+			LinearGradient(colors: [ground.top, ground.bottom], startPoint: .top, endPoint: .bottom)
+				.frame(height: ground.height)
+			if ground.height != nil { ground.bottom }
+		}
+		.frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
 	}
 }
 

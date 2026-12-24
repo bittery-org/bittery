@@ -93,7 +93,12 @@ final class AppleDeviceKeys: DeviceKeys {
 		// Without a title there is no second button that asks for the code of the phone.
 		context.localizedFallbackTitle = ""
 		return try await withTaskCancellationHandler {
-			try await withCheckedThrowingContinuation { answer in
+			#if targetEnvironment(simulator)
+			guard try biometricKey(accountId) != nil else { throw KeyError.Invalidated }
+			do { try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: promptMessage) }
+			catch { throw Self.meaning(of: error) }
+			#endif
+			return try await withCheckedThrowingContinuation { answer in
 				prompts.async { answer.resume(with: Result { try self.open(accountId, sealed, context) }) }
 			}
 		} onCancel: {
@@ -141,9 +146,18 @@ final class AppleDeviceKeys: DeviceKeys {
 		}
 	}
 
+	#if targetEnvironment(simulator)
+	/// A simulator cannot bind a key to a face, so there the app asks for the face beside the key. An app for an
+	/// iPhone does not contain this.
+	private static let opensWith: SecAccessControlCreateFlags = .privateKeyUsage
+	#else
+	/// A new face or finger makes the key useless.
+	private static let opensWith: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
+	#endif
+
 	private func newBiometricKey(_ accountId: String) throws -> SecKey {
 		guard let access = SecAccessControlCreateWithFlags(
-			nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], nil)
+			nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, Self.opensWith, nil)
 		else { throw KeyError.Unavailable }
 		let attributes: [CFString: Any] = [
 			kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256,
