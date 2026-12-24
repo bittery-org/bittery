@@ -13,6 +13,7 @@ import {
 } from "@bittery/client-runtime/web";
 import { version } from "../../package.json";
 import { serveCallers } from "./callers";
+import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import type { OpenWindow } from "./wake";
@@ -63,4 +64,5 @@ serveCallers(chrome.runtime.onConnect, {
 	runtime,
 	passkeys: createPasskeyDesk(client, openWindow),
 	fill: createFillDesk(client),
+	clipboard: createClipboardDesk(),
 });

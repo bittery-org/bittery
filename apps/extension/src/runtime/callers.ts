@@ -6,10 +6,16 @@
  */
 
 import type { RuntimeTransport } from "@bittery/client-runtime/client";
+import type { createClipboardDesk } from "./clipboard-desk";
 import type { FillDesk } from "./fill-desk";
 import type { PasskeyDesk, Website } from "./passkey-desk";
 import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
-import { FILL_PORT, FILL_WINDOW_PORT, PASSKEY_PORT } from "./wake";
+import {
+	CLIPBOARD_PORT,
+	FILL_PORT,
+	FILL_WINDOW_PORT,
+	PASSKEY_PORT,
+} from "./wake";
 import { serveWindow, WINDOW_PORT } from "./window-port";
 
 export type Caller =
@@ -41,16 +47,18 @@ interface Desks {
 	runtime: RuntimeTransport;
 	passkeys: PasskeyDesk;
 	fill: FillDesk;
+	clipboard: ReturnType<typeof createClipboardDesk>;
 }
 
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
-	{ runtime, passkeys, fill }: Desks,
+	{ runtime, passkeys, fill, clipboard }: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
 		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
 		[PASSKEY_WINDOW_PORT]: passkeys.serveWindow,
 		[FILL_WINDOW_PORT]: fill.serveWindow,
+		[CLIPBOARD_PORT]: clipboard.serveWindow,
 	};
 	/** All that a website may ask. */
 	const forWebsite: Record<

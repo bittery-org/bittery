@@ -19,8 +19,12 @@ async function open(): Promise<void> {
 	try {
 		await chrome.offscreen.createDocument({
 			url: OFFSCREEN_PAGE,
-			reasons: [chrome.offscreen.Reason.WORKERS],
-			justification: "Keeps the unlocked Vaults and their keys in one Worker.",
+			reasons: [
+				chrome.offscreen.Reason.WORKERS,
+				chrome.offscreen.Reason.CLIPBOARD,
+			],
+			justification:
+				"Keeps the unlocked Vaults and their keys in one Worker, and clears a copied password.",
 		});
 	} catch (error) {
 		// The service worker before this one may have opened it. Chrome allows only one.

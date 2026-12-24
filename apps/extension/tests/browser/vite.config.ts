@@ -39,7 +39,7 @@ export default defineConfig({
 			manifest: {
 				...manifest,
 				minimum_chrome_version: "127",
-				permissions: ["offscreen"],
+				permissions: ["offscreen", "clipboardWrite"],
 				background: {
 					service_worker: "src/runtime/service-worker.ts",
 					type: "module",

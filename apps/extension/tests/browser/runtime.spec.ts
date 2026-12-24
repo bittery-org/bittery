@@ -172,19 +172,20 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 			await page.goto(`${website.url}${path}`);
 		},
 		click: async (name) => {
-			await expect.poll(text).toContain(name);
 			await expect
-				.poll(() =>
-					helper.evaluate((name) => {
-						const [view] = chrome.extension.getViews({ type: "popup" });
-						const buttons = view?.document.querySelectorAll("button") ?? [];
-						const button = [...buttons].find(
-							(it) => (it.ariaLabel ?? it.textContent) === name,
-						);
-						if (!button || button.disabled) return false;
-						button.click();
-						return true;
-					}, name),
+				.poll(
+					() =>
+						helper.evaluate((name) => {
+							const [view] = chrome.extension.getViews({ type: "popup" });
+							const buttons = view?.document.querySelectorAll("button") ?? [];
+							const button = [...buttons].find(
+								(it) => (it.ariaLabel ?? it.textContent) === name,
+							);
+							if (!button?.checkVisibility() || button.disabled) return false;
+							button.click();
+							return true;
+						}, name),
+					{ message: `a button "${name}"` },
 				)
 				.toBe(true);
 		},
@@ -486,6 +487,27 @@ test("a login goes from the window only into the page that somebody means", asyn
 		await click("Fill in");
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
+	});
+});
+
+test("a copied password leaves the clipboard after the window has closed", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await browser.grantPermissions(["clipboard-read"], {
+			origin: new URL(website.url).origin,
+		});
+		const copied = () => page.evaluate(() => navigator.clipboard.readText());
+		await visit();
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Leine Bank");
+		await click("Copy Password");
+		await expect.poll(copied).toBe("never-shown");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
+		expect(await copied()).toBe("never-shown");
+		await expect.poll(copied, { timeout: 35_000 }).toBe("");
 	});
 });
 
