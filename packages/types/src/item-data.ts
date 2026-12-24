@@ -101,6 +101,7 @@ export interface DecryptedItemData {
 	cardholderName?: string;
 	cardNumber?: string;
 	cvv?: string;
+	pin?: string;
 	expiryDate?: string;
 	billingAddress?: string;
 	// Identity fields
@@ -113,6 +114,7 @@ export interface DecryptedItemData {
 	ssn?: string;
 	passportNumber?: string;
 	driversLicense?: string;
+	identityCardNumber?: string;
 	dateOfBirth?: string;
 	// TOTP fields
 	totpSecret?: string;
