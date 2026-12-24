@@ -66,3 +66,7 @@ struct TagDot: View {
 		Circle().fill(look.tags[color % look.tags.count]).frame(width: 8, height: 8).accessibilityHidden(true)
 	}
 }
+
+extension VaultProjection {
+	var canWrite: Bool { role != .readOnly }
+}

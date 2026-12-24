@@ -767,6 +767,25 @@ data class LocalDataAccount(
 }
 
 @Serializable
+data class NewPassword(
+	val password: String,
+	val recipe: PasswordRecipe,
+	val strength: NewPasswordStrength,
+) {
+	override fun toString() = "NewPassword"
+}
+
+@Serializable
+enum class NewPasswordStrength {
+	@SerialName("weak")
+	Weak,
+	@SerialName("fair")
+	Fair,
+	@SerialName("strong")
+	Strong,
+}
+
+@Serializable
 sealed interface ObservationRequest {
 	@Serializable
 	@SerialName("itemList")
@@ -865,6 +884,28 @@ data class PasswordHistoryEntry(
 	val password: String,
 ) {
 	override fun toString() = "PasswordHistoryEntry"
+}
+
+@Serializable
+sealed interface PasswordRecipe {
+	@Serializable
+	@SerialName("characters")
+	data class Characters(
+		val digits: Boolean,
+		val length: Int,
+		val symbols: Boolean,
+	) : PasswordRecipe {
+		override fun toString() = "Characters"
+	}
+
+	@Serializable
+	@SerialName("words")
+	data class Words(
+		val count: Int,
+		val language: WordLanguage,
+	) : PasswordRecipe {
+		override fun toString() = "Words"
+	}
 }
 
 @Serializable
@@ -1094,6 +1135,14 @@ sealed interface RuntimeProjection {
 @Serializable
 sealed interface RuntimeRequest {
 	@Serializable
+	@SerialName("makePassword")
+	data class MakePassword(
+		val recipe: PasswordRecipe,
+	) : RuntimeRequest {
+		override fun toString() = "MakePassword"
+	}
+
+	@Serializable
 	@SerialName("readEmergencyKit")
 	data class ReadEmergencyKit(
 		val text: String,
@@ -1272,6 +1321,17 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("duplicateItem")
+	data class DuplicateItem(
+		val accountId: String,
+		val sourceGuard: ItemDuplicateGuard,
+		val sourceItemId: String,
+		val title: String,
+	) : RuntimeRequest {
+		override fun toString() = "DuplicateItem"
+	}
+
+	@Serializable
 	@SerialName("setItemFavorite")
 	data class SetItemFavorite(
 		val accountId: String,
@@ -1338,12 +1398,31 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("trashItem")
+	data class TrashItem(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "TrashItem"
+	}
+
+	@Serializable
 	@SerialName("restoreItem")
 	data class RestoreItem(
 		val accountId: String,
 		val itemId: String,
 	) : RuntimeRequest {
 		override fun toString() = "RestoreItem"
+	}
+
+	@Serializable
+	@SerialName("moveItem")
+	data class MoveItem(
+		val accountId: String,
+		val itemId: String,
+		val targetVaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "MoveItem"
 	}
 
 	@Serializable
@@ -1367,6 +1446,14 @@ sealed interface RuntimeRequest {
 
 @Serializable
 sealed interface RuntimeResponse {
+	@Serializable
+	@SerialName("passwordMade")
+	data class PasswordMade(
+		val made: NewPassword,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordMade"
+	}
+
 	@Serializable
 	@SerialName("itemTotp")
 	data class ItemTotp(
@@ -1782,6 +1869,14 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@Serializable
+enum class WordLanguage {
+	@SerialName("en")
+	En,
+	@SerialName("de")
+	De,
 }
 
 @OptIn(ExperimentalSerializationApi::class)
