@@ -58,7 +58,7 @@ export default defineConfig({
 					},
 					{
 						matches: ["<all_urls>"],
-						js: ["src/runtime/fill-content-entry.ts"],
+						js: ["src/runtime/fill-content.iife.ts"],
 						run_at: "document_idle",
 					},
 					{
@@ -68,7 +68,11 @@ export default defineConfig({
 					},
 				],
 				web_accessible_resources: [
-					{ resources: ["list.html"], matches: ["<all_urls>"] },
+					{
+						resources: ["list.html", "assets/*"],
+						matches: ["<all_urls>"],
+						use_dynamic_url: true,
+					},
 				],
 			} as ManifestV3Export,
 		}),

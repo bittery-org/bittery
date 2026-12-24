@@ -1,0 +1,217 @@
+import { Naming } from "@bittery/app/for-extension";
+import { Button, cn } from "@bittery/ui";
+import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
+import { type ReactNode, useState } from "react";
+import { useI18n } from "@/providers/i18n-provider";
+import type {
+	SaveAnswer,
+	SaveContent,
+	SaveOutcome,
+} from "@/runtime/save-messages";
+
+/** Asks once, and says who will see it. The password itself is never here. */
+export function SaveCard({
+	content,
+	outcome,
+	really,
+	onAnswer,
+	onUnlock,
+}: {
+	content: SaveContent;
+	outcome: SaveOutcome | null;
+	really: (act: () => void) => (event: { nativeEvent: Event }) => void;
+	onAnswer: (answer: SaveAnswer) => void;
+	onUnlock: () => void;
+}) {
+	const { m } = useI18n();
+	const [place, setPlace] = useState(
+		content.type === "save" ? content.suggested : 0,
+	);
+	const [login, setLogin] = useState<number | null>(
+		content.type === "change" && content.logins.length === 1 ? 0 : null,
+	);
+	if (outcome?.type === "saved")
+		return (
+			<p role="status" className="flex items-center gap-2 p-2 font-medium">
+				<IconCheck className="text-good" />
+				{m.save_done()}
+			</p>
+		);
+	const { host } = content;
+	return (
+		<div data-testid="save-card" className="p-2">
+			<h1 className="font-semibold text-value">
+				{content.type === "change" ? m.save_change_title() : m.save_title()}
+			</h1>
+			<p className="truncate text-ink-soft text-small">{host}</p>
+			{content.type === "change" ? (
+				<Changes content={content} chosen={login} onChoose={setLogin} />
+			) : (
+				<dl className="mt-2.5 rounded-in bg-well shadow-well">
+					{content.userName && (
+						<Fact name={m.item_step_username()}>
+							<span className="block truncate">{content.userName}</span>
+						</Fact>
+					)}
+					{content.type === "save" && (
+						<Fact name={m.vault()}>
+							<Places content={content} chosen={place} onChoose={setPlace} />
+						</Fact>
+					)}
+				</dl>
+			)}
+			{outcome?.type === "failed" && (
+				<p role="alert" className="mt-2 text-danger-ink text-small">
+					{m.save_failed()}
+				</p>
+			)}
+			<div className="mt-3 flex justify-end gap-1.5">
+				<Button
+					variant="quiet"
+					size="big"
+					onClick={really(() => onAnswer({ type: "notNow" }))}
+				>
+					{m.save_not_now()}
+				</Button>
+				{content.type === "saveLocked" ? (
+					<Button variant="main" size="big" onClick={really(onUnlock)}>
+						{m.unlock_action()}
+					</Button>
+				) : content.type === "change" ? (
+					<Button
+						variant="main"
+						size="big"
+						disabled={login === null}
+						onClick={really(
+							() => login !== null && onAnswer({ type: "change", login }),
+						)}
+					>
+						{m.save_change()}
+					</Button>
+				) : (
+					<Button
+						variant="main"
+						size="big"
+						onClick={really(() =>
+							onAnswer({
+								type: "save",
+								place,
+								title: new Naming().nameFor(host),
+							}),
+						)}
+					>
+						{m.save()}
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+	<div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline px-3 py-2.5 not-first:border-t">
+		<dt className="text-ink-soft text-small">{name}</dt>
+		<dd>{children}</dd>
+	</div>
+);
+
+/** The one that is suggested, and all others once somebody wants another one. */
+function Places({
+	content: { places },
+	chosen,
+	onChoose,
+}: {
+	content: Extract<SaveContent, { type: "save" }>;
+	chosen: number;
+	onChoose: (place: number) => void;
+}) {
+	const { m } = useI18n();
+	const [isOpen, setIsOpen] = useState(false);
+	const wordFor = (people: number) =>
+		people === 1 ? m.vault_only_you() : m.vault_people({ count: people });
+	const shown = isOpen ? places.map((_, at) => at) : [chosen];
+	return (
+		<div className="-my-1 max-h-52 overflow-y-auto">
+			{shown.map((at) => {
+				const place = places[at];
+				if (place === undefined) return null;
+				return (
+					<button
+						type="button"
+						key={place.vaultId}
+						aria-expanded={isOpen}
+						onClick={() => {
+							onChoose(at);
+							setIsOpen(!isOpen);
+						}}
+						className={cn(
+							"flex w-full items-center gap-2 rounded-in py-1 text-left",
+							isOpen && at === chosen && "font-medium",
+						)}
+					>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate">{place.name}</span>
+							<span className="block font-normal text-ink-soft text-small">
+								{wordFor(place.people)}
+							</span>
+						</span>
+						{!isOpen && places.length > 1 && (
+							<IconChevronDown className="text-ink-quiet" />
+						)}
+					</button>
+				);
+			})}
+		</div>
+	);
+}
+
+function Changes({
+	content: { logins },
+	chosen,
+	onChoose,
+}: {
+	content: Extract<SaveContent, { type: "change" }>;
+	chosen: number | null;
+	onChoose: (login: number) => void;
+}) {
+	const { m } = useI18n();
+	const [only] = logins;
+	const others = logins[chosen ?? -1]?.otherPeople ?? 0;
+	return (
+		<div className="mt-2 text-small">
+			{logins.length === 1 && only ? (
+				<p className="text-pretty text-ink-soft [overflow-wrap:anywhere]">
+					{m.save_change_text({ name: only.userName || only.title })}
+				</p>
+			) : (
+				<fieldset className="rounded-in bg-well shadow-well">
+					<legend className="mb-1.5 text-ink-soft">{m.save_which()}</legend>
+					{logins.map((login, at) => (
+						<label
+							key={`${login.vaultName}:${login.title}:${login.userName}`}
+							className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
+						>
+							<input
+								type="radio"
+								name="login"
+								checked={chosen === at}
+								onChange={() => onChoose(at)}
+							/>
+							<span className="min-w-0">
+								<span className="block truncate font-medium">
+									{login.userName || login.title}
+								</span>
+								<span className="block truncate text-ink-soft">
+									{login.vaultName}
+								</span>
+							</span>
+						</label>
+					))}
+				</fieldset>
+			)}
+			{others > 0 && (
+				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
+			)}
+		</div>
+	);
+}
