@@ -40,6 +40,11 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 
 - **What has a row opens in its row** (`CardList`, `Row`). A dialog is only for what has no row yet, a
   question only before something that nobody can undo.
+- **The open card turns** to its form, to sharing and to its links (`CardView`), and back to the Item. A form
+  is a list of `Field` lines, with the words in the same column as in the open Item. `FieldGroup` is for a
+  line with several controls.
+- **Nothing that somebody wrote is lost without a question.** `useLoss` says what would be lost, and
+  whatever leads away goes through `useLeave`. The back button and a reload ask as well.
 - **What can be undone needs no question.** Do it, say it (`toast`) and offer the way back.
 - **Escape, back, the X and a click beside** do the same. Only the top layer closes. What opens above the
   page carries `data-layer`, so that the layers below it know.
@@ -50,7 +55,8 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 - **1,500 Items**: `LongPaper` draws what is near the window. Look at every Item once, where they come in
   (`ItemsProvider`), and not on each key press.
 - **Nothing jumps.** What changes its weight has the room for the bold word from the start, and numbers
-  are `tabular-nums`.
+  are `tabular-nums`. A row that was just used or changed keeps its place until somebody comes back to the
+  list (`useArrival`).
 - **Movement** says where something comes from and takes 280 ms at most. `prefers-reduced-motion` is
   handled once in `tokens.css`; a script asks `matches("calm")`.
 - **Secrets** stay hidden until somebody asks, are shown in Geist Mono (`Secret`) and are hidden again when
@@ -77,7 +83,7 @@ What changes without a click is said with `announce`.
 
 ## Not rebuilt yet
 
-Security, Team, settings and admin, the forms of an Item, sharing, and all of Desktop and the
-Extension still use the old parts (`select`, `popover`, `command`, `tabs`, `card`, `badge`, `checkbox`,
-`label`, `input-group` and the like) and the old names at the end of `tokens.css`. Do not use either in new
-code. Whoever rebuilds the last page that needs one deletes it.
+Security, Team, settings with the import, admin, and all of Desktop and the Extension still use the old
+parts (`select`, `popover`, `command`, `tabs`, `card`, `badge`, `checkbox`, `label`, `input-group` and the
+like) and the old names at the end of `tokens.css`. Do not use either in new code. Whoever rebuilds the last
+page that needs one deletes it.
