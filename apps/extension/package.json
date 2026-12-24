@@ -41,9 +41,11 @@
 		"@playwright/test": "catalog:",
 		"@tailwindcss/vite": "catalog:",
 		"@types/chrome": "catalog:",
+		"@types/jsdom": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"@vitejs/plugin-react": "catalog:",
+		"jsdom": "catalog:",
 		"typescript": "catalog:",
 		"vite": "catalog:"
 	}

@@ -1,3 +1,4 @@
+import { replaceAutocomplete } from "../lib/field-detection/recognize";
 import type { CredentialFieldType } from "./types";
 
 let autofillBlockerStylesInjected = false;
@@ -45,11 +46,11 @@ export function disableChromeAutofill(
 	// For password fields, "new-password" tells Chrome not to autofill existing passwords
 	// For other fields, use a random unique value that Chrome won't recognize
 	if (fieldType === "password") {
-		input.setAttribute("autocomplete", "new-password");
+		replaceAutocomplete(input, "new-password");
 	} else {
 		// Random autocomplete value that Chrome won't recognize
-		input.setAttribute(
-			"autocomplete",
+		replaceAutocomplete(
+			input,
 			`bittery-${Math.random().toString(36).slice(2)}`,
 		);
 	}
@@ -76,8 +77,8 @@ export function disableChromeAutofill(
  */
 export function disableChromeAutofillForCreditCard(input: HTMLInputElement) {
 	// Use random autocomplete value to prevent Chrome's credit card autofill
-	input.setAttribute(
-		"autocomplete",
+	replaceAutocomplete(
+		input,
 		`bittery-cc-${Math.random().toString(36).slice(2)}`,
 	);
 	input.setAttribute("data-form-type", "other");
@@ -102,8 +103,8 @@ export function disableChromeAutofillForCreditCard(input: HTMLInputElement) {
  */
 export function disableChromeAutofillForIdentity(input: HTMLInputElement) {
 	// Use random autocomplete value to prevent Chrome's address autofill
-	input.setAttribute(
-		"autocomplete",
+	replaceAutocomplete(
+		input,
 		`bittery-addr-${Math.random().toString(36).slice(2)}`,
 	);
 	input.setAttribute("data-form-type", "other");

@@ -1,0 +1,13 @@
+<form action="/account/register" class="register-form" method="post">
+	<div class="card-title">Ich bin Neukunde!</div>
+	<label for="personalSalutation">Anrede</label><select id="personalSalutation" name="salutationId"><option>Keine Angabe</option></select>
+	<label for="personalFirstName">Vorname*</label><input type="text" id="personalFirstName" name="firstName" placeholder="Vorname eingeben ...">
+	<label for="personalLastName">Nachname*</label><input type="text" id="personalLastName" name="lastName" placeholder="Nachname eingeben ...">
+	<label for="personalMail">E-Mail-Adresse*</label><input type="email" id="personalMail" name="email" placeholder="E-Mail-Adresse eingeben ...">
+	<label for="personalPassword">Passwort*</label><input type="password" id="personalPassword" name="password" placeholder="Passwort eingeben ...">
+	<label for="billingAddressAddressStreet">Straße und Hausnummer*</label><input type="text" id="billingAddressAddressStreet" name="billingAddress[street]">
+	<label for="billingAddressAddressZipcode">PLZ</label><input type="text" id="billingAddressAddressZipcode" name="billingAddress[zipcode]">
+	<label for="billingAddressAddressCity">Ort*</label><input type="text" id="billingAddressAddressCity" name="billingAddress[city]">
+	<label for="billingAddressAddressCountry">Land*</label><select id="billingAddressAddressCountry" name="billingAddress[countryId]"><option>Deutschland</option></select>
+	<button type="submit">Weiter</button>
+</form>
