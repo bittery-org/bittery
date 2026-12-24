@@ -467,6 +467,57 @@ test("a KeePassXC .csv import turns every group path into its own vault", async 
 	);
 });
 
+test("an import can be held, and nobody ends it by accident", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const count = 1500;
+	const filePath = `${scratchDir}/many.csv`;
+	const rows = Array.from(
+		{ length: count },
+		(_, index) =>
+			`many-${index}.example,https://many-${index}.example,me,pw-${index},`,
+	);
+	await writeFile(
+		filePath,
+		["name,url,username,password,note", ...rows].join("\n"),
+	);
+	const card = await openData("import");
+	await chooseProvider(card, "chrome");
+	await uploadExport(card, filePath);
+	await card.getByTestId("import-confirm-button").click();
+	await card
+		.getByRole("button", { name: uiText("import_hold"), exact: true })
+		.click();
+	const goOn = card.getByRole("button", { name: uiText("import_go_on") });
+	await expect(goOn).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+
+	// The search takes the place of the page, and another page does so too.
+	const question = page.getByTestId("loss-question");
+	const stay = question.getByRole("button", { name: uiText("import_stay") });
+	await page.locator('.app-header nav a[href="/vaults"]').click();
+	await expect(question).toContainText(uiText("import_leave_question"));
+	await stay.click();
+	await page.keyboard.press("Escape");
+	await expect(card).toBeHidden();
+	await page.getByRole("combobox", { name: uiText("search") }).fill("many");
+	await expect(question).toContainText(uiText("import_leave_question"));
+	await stay.click();
+
+	// The other settings do not disturb it.
+	await openSetting(page, "export");
+	await expect(question).toBeHidden();
+	await openSetting(page, "import");
+	await goOn.click();
+	const done = card.getByTestId("import-done");
+	await expect(done.getByRole("status")).toContainText(
+		count.toLocaleString("en"),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
+	await expect(card.getByTestId("import-failures")).toHaveCount(0);
+	// Now there is nothing to lose any more.
+	await done.getByRole("button", { name: uiText("import_to_items") }).click();
+	await page.waitForURL((url) => url.pathname === "/vaults");
+});
+
 test("an export that cannot be read is refused, and one without Items is empty", async () => {
 	test.setTimeout(IMPORT_BUDGET_MS);
 	const card = await openData("import");
