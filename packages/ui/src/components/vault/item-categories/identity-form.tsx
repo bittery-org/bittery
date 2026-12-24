@@ -47,6 +47,7 @@ export interface IdentityFormData {
 	ssn?: string;
 	passportNumber?: string;
 	driversLicense?: string;
+	identityCardNumber?: string;
 	dateOfBirth?: string;
 	notes: string;
 	tags?: string[];
@@ -98,6 +99,7 @@ export function IdentityForm({
 					...value,
 					addresses: addresses.length > 0 ? addresses : undefined,
 					phoneNumbers: phoneNumbers.length > 0 ? phoneNumbers : undefined,
+					identityCardNumber: initialData?.identityCardNumber,
 					tags: initialData?.tags,
 				};
 				await onSubmit(submitData, currentVaultId);

@@ -77,6 +77,11 @@ const FIELDS: {
 		value,
 		kind: "secret",
 	}),
+	pin: (value, m) => ({
+		label: m.vaults_detail_items_detail_credit_card_field_pin(),
+		value,
+		kind: "secret",
+	}),
 	billingAddress: (value, m) => ({
 		label: m.vaults_detail_items_detail_credit_card_field_billing_address(),
 		value,
@@ -123,6 +128,11 @@ const FIELDS: {
 	}),
 	driversLicense: (value, m) => ({
 		label: m.vaults_detail_items_form_identity_field_drivers_license(),
+		value,
+		kind: "secret",
+	}),
+	identityCardNumber: (value, m) => ({
+		label: m.vaults_detail_items_form_identity_field_identity_card_number(),
 		value,
 		kind: "secret",
 	}),
