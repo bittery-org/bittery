@@ -8,6 +8,7 @@ use super::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
         insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
     },
+    former_members::forget_former_member,
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
     VaultAvailableMemberResponse, VaultIdInput, VaultMemberResponse,
 };
@@ -187,6 +188,7 @@ pub(crate) async fn add_vault_member(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to settle a waiting Vault"))?;
+    forget_former_member(&mut transaction, &input.user_id, &input.vault_id).await?;
     insert_vault_member_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,
@@ -285,7 +287,7 @@ pub(crate) async fn dismiss_waiting_member(
 }
 
 /// Takes the Sync order and only then decides whether the User manages this Vault.
-async fn begin_managed_vault_change<'a>(
+pub(super) async fn begin_managed_vault_change<'a>(
     pool: &'a PgPool,
     vault_id: &str,
     user_id: &str,

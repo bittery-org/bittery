@@ -137,3 +137,21 @@ pub(super) async fn dismiss_waiting_member(
             .await?;
     Ok(Json(result.into()))
 }
+
+#[utoipa::path(delete, path = "/vaults/{vaultId}/former-members/{userId}", operation_id = "hideFormerVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "Nobody who manages the Vault sees this person any more", body = SuccessResponse), VaultErrorResponses))]
+pub(super) async fn hide_former_member(
+    State(state): State<AppState>,
+    auth: AuthenticatedRequest,
+    Path((vault_id, user_id)): Path<(String, String)>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    let result = vault::hide_former_member(
+        &state.db_pool,
+        &auth.session.user_id,
+        auth.effective_client_id().as_deref(),
+        &vault_id,
+        &user_id,
+    )
+    .await
+    .notify_sync(&state)?;
+    Ok(Json(result.into()))
+}

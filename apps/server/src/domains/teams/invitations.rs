@@ -14,8 +14,9 @@ use crate::{
         insert_sync_event,
     },
     db::models::*,
-    domains::vaults::key::{
-        is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key,
+    domains::vaults::{
+        forget_former_member,
+        key::{is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key},
     },
     error::AppError,
     shared::{generate_secure_token, transaction::database_error},
@@ -525,6 +526,7 @@ async fn grant_invited_vaults(
             .execute(&mut **transaction)
             .await
             .map_err(|error| database_error(error, "Failed to provision vault access"))?;
+        forget_former_member(transaction, user_id, &pending_key.vault_id).await?;
         // Tells the User's other devices and the Members of the Vault.
         insert_sync_event(
             transaction,

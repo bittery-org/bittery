@@ -342,16 +342,22 @@ impl SerializedHttpExecutor for KeyServer {
                 page["vaults"] = crate::test_fixtures::as_sent(&state.vaults);
             } else {
                 page["phase"] = json!("items");
-                page["items"] = json!(state.items);
+                page["items"] = state
+                    .items
+                    .iter()
+                    .map(crate::test_fixtures::item_as_sent)
+                    .collect();
             }
             answer(&page)
         } else if let Some(item_id) = path.strip_prefix("/api/v1/items/") {
             let item_id = item_id.trim_end_matches("/authority");
             match state.items.iter().find(|item| item.id == item_id) {
                 Some(item) => {
-                    let mut value = serde_json::to_value(item).unwrap();
+                    let mut value = crate::test_fixtures::item_as_sent(item);
                     if !path.ends_with("/authority") {
-                        value.as_object_mut().unwrap().remove("attachments");
+                        let fields = value.as_object_mut().unwrap();
+                        fields.remove("attachments");
+                        fields.remove("inVaultSince");
                     }
                     answer(&value)
                 }

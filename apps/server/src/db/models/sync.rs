@@ -72,7 +72,7 @@ pub struct DbBootstrapVaultAccessRow {
 
 /// Column list for `item` SELECTs that populate `DbBootstrapItemRow`.
 /// Must stay in sync with that struct's field order and casts.
-pub(crate) const BOOTSTRAP_ITEM_COLUMNS: &str = "id, vault_id, category::text AS category, favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by, created_at, updated_at, deleted_at";
+pub(crate) const BOOTSTRAP_ITEM_COLUMNS: &str = "id, vault_id, category::text AS category, favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by, created_at, updated_at, deleted_at, in_vault_since";
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DbBootstrapItemRow {
@@ -90,6 +90,7 @@ pub struct DbBootstrapItemRow {
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     pub deleted_at: Option<OffsetDateTime>,
+    pub in_vault_since: OffsetDateTime,
 }
 
 #[derive(Clone, Debug, FromRow)]

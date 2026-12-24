@@ -2,6 +2,7 @@
 use serde_json::json;
 use sqlx::{query, query_as, Postgres, Transaction};
 
+use super::former_members::note_former_member;
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType},
@@ -30,6 +31,7 @@ pub(crate) async fn end_vault_access(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to end Vault access"))?;
+    note_former_member(transaction, user_id, vault_ids).await?;
     query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL, encrypted_share_key = NULL, share_key_iv = NULL FROM item WHERE item.id = share_link.item_id AND item.vault_id = ANY($2) AND share_link.created_by_id = $1 AND share_link.status = 'active'")
         .bind(user_id)
         .bind(vault_ids)

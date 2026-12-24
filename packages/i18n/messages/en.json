@@ -835,6 +835,7 @@
 	"admin_page_event_action_vault_key_rotated": "Vault key replaced",
 	"admin_page_event_action_vault_member_role_changed": "Vault member role changed",
 	"admin_page_event_action_vault_ownership_transferred": "Vault handed over to a new owner",
+	"admin_page_event_action_vault_former_member_hidden": "Former vault member hidden",
 	"admin_page_event_action_vault_updated": "Vault updated",
 	"admin_page_event_action_team_member_role_changed": "Role of a team member changed",
 	"admin_page_event_action_session_revoked": "Session ended",

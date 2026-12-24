@@ -10175,6 +10175,177 @@
         ]
       }
     },
+    "/api/v1/vaults/{vaultId}/former-members/{userId}": {
+      "delete": {
+        "tags": [
+          "vault-members"
+        ],
+        "operationId": "hideFormerVaultMember",
+        "parameters": [
+          {
+            "name": "vaultId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nobody who manages the Vault sees this person any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Item version does not match",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Idempotency key was reused with a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match is required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An identical idempotent request is still pending",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/vaults/{vaultId}/image": {
       "put": {
         "tags": [
@@ -12797,7 +12968,8 @@
           "lastModifiedBy",
           "createdAt",
           "updatedAt",
-          "attachments"
+          "attachments",
+          "inVaultSince"
         ],
         "properties": {
           "attachments": {
@@ -12839,6 +13011,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "inVaultSince": {
+            "type": "string",
+            "description": "When the Item was made in its Vault or moved into it."
           },
           "lastModifiedBy": {
             "type": "string"
@@ -12951,7 +13127,8 @@
           "role",
           "keyVersion",
           "keyRotationDue",
-          "members"
+          "members",
+          "formerMembers"
         ],
         "properties": {
           "color": {
@@ -12966,6 +13143,12 @@
           },
           "encryptedVaultKey": {
             "type": "string"
+          },
+          "formerMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormerVaultMember"
+            }
           },
           "icon": {
             "type": [
@@ -14666,6 +14849,26 @@
           },
           "vaultKeys": {
             "$ref": "#/components/schemas/CursorPage_AuthVaultKeyResponse"
+          }
+        }
+      },
+      "FormerVaultMember": {
+        "type": "object",
+        "required": [
+          "userId",
+          "name",
+          "accessEndedAt"
+        ],
+        "properties": {
+          "accessEndedAt": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name at the time when the access ended."
+          },
+          "userId": {
+            "type": "string"
           }
         }
       },
