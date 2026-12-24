@@ -77,6 +77,7 @@ const client = {
 		calls.push(`remove ${accountId}`);
 		return removal();
 	},
+	session: () => ({ getSnapshot: () => ({ accounts: [] }) }),
 	selectAccount: (accountId: string | null) => {
 		calls.push(`select ${accountId}`);
 	},
@@ -115,6 +116,7 @@ mock.module("../kit/kit-file", () => ({
 	downloadKit: async () => {
 		if (!isSaved) throw new Error("no room");
 		calls.push("file");
+		return true;
 	},
 }));
 mock.module("@tanstack/react-router", () => ({

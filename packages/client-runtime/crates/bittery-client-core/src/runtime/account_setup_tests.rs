@@ -697,6 +697,7 @@ fn signup_with(invitation: Option<&str>) -> RuntimeRequest {
         server_url: "https://vault.example.com".into(),
         email: "  Alice@Example.com ".into(),
         name: "Alice".into(),
+        vault_name: "Privat".into(),
         master_password: PASSWORD.into(),
         invitation_token: invitation.map(|token| InvitationToken::from(token.to_owned())),
         insecure_transport_confirmed: false,
@@ -772,6 +773,7 @@ async fn every_way_to_sign_up_ends_in_an_unlocked_account() {
         assert_eq!(device.access(), [AccountAccessState::Unlocked]);
         let sent = &server.sent("auth/signups")[0];
         assert_eq!(sent["email"], EMAIL);
+        assert_eq!(sent["vaultName"], "Privat");
         assert_eq!(sent["invitationToken"].as_str(), invitation);
         assert_eq!(sent["recoveryKeyHint"], kit.recovery_key[..9]);
         open_as_the_person(&server.user(), PASSWORD, &kit);

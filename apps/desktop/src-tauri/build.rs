@@ -4,12 +4,23 @@ fn main() {
         .commands(&[
             "runtime_attach",
             "runtime_request",
+            "runtime_give_file",
+            "runtime_take_file",
             "runtime_observe",
             "runtime_unobserve",
             "runtime_cancel",
             "runtime_detach",
         ])
         .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands);
-    tauri_build::try_build(tauri_build::Attributes::new().plugin("client-runtime", runtime))
-        .expect("Tauri build metadata must be valid");
+    // Named here, a command works only for a window whose capability allows it.
+    let app = tauri_build::AppManifest::new().commands(&[
+        "ask_server",
+        "copy_to_clipboard",
+        "restart",
+        "save_file",
+    ]);
+    let attributes = tauri_build::Attributes::new()
+        .plugin("client-runtime", runtime)
+        .app_manifest(app);
+    tauri_build::try_build(attributes).expect("Tauri build metadata must be valid");
 }

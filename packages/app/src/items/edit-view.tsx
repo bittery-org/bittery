@@ -8,9 +8,15 @@ import { EntryForm } from "./entry/entry-form";
 import { useEntryForm } from "./entry/use-entry-form";
 import { useItemActions } from "./item-actions";
 import type { Item } from "./items-provider";
+import { useWithCodeKey } from "./one-time-code";
 
 /** The open card as a form. The words stay where they are, and fields appear around the values. */
 export function EditView({ item }: { item: Item }) {
+	const whole = useWithCodeKey(item);
+	return whole && <EditForm item={whole} />;
+}
+
+function EditForm({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const { saveEdit, closeView } = useItemActions();
 	const [start] = useState(() =>

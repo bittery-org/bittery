@@ -8,7 +8,13 @@ import { Button, Field, Input, Switch } from "@bittery/ui";
 import { useState } from "react";
 import type { AccountServer } from "./account-server";
 import type { ConnectToServer } from "./account-server-provider";
-import { OutsideForm, OutsidePage, PageHead } from "./outside-page";
+import {
+	OutsideForm,
+	OutsidePage,
+	PageHead,
+	QuietLinks,
+	quietLink,
+} from "./outside-page";
 import { useAttempt } from "./use-attempt";
 
 /** Whatever somebody writes for an address, as one that requests can go to. */
@@ -24,11 +30,13 @@ export function ServerStep({
 	onAddressChange,
 	connect,
 	onFound,
+	onBack,
 }: {
 	address: string;
 	onAddressChange: (address: string) => void;
 	connect: ConnectToServer;
 	onFound: (server: Omit<AccountServer, "askAgain">) => void;
+	onBack?: () => void;
 }) {
 	const { m } = useI18n();
 	const search = useAttempt();
@@ -102,6 +110,13 @@ export function ServerStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
+			{onBack && (
+				<QuietLinks>
+					<button type="button" onClick={onBack} className={quietLink}>
+						{m.ui_back()}
+					</button>
+				</QuietLinks>
+			)}
 		</OutsidePage>
 	);
 }

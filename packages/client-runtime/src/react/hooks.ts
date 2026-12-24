@@ -3,6 +3,7 @@ import type {
 	ItemsProjection,
 	OperationsProjection,
 	TravelModeProjection,
+	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
 	type CreateVaultInput,
@@ -27,6 +28,17 @@ export function useRuntimeItems(
 	return useRuntimeStore(
 		accountId == null ? null : client.items(accountId),
 		IDLE_SNAPSHOT as RuntimeSnapshot<ItemsProjection>,
+	);
+}
+
+/** The Vaults of every open Account that take Items. `isNeeded` keeps a closed list from asking. */
+export function useRuntimeWritableVaults(
+	isNeeded: boolean,
+): RuntimeSnapshot<WritableVaultCatalogProjection> {
+	const client = useRuntimeClient();
+	return useRuntimeStore(
+		isNeeded ? client.writableVaults() : null,
+		IDLE_SNAPSHOT as RuntimeSnapshot<WritableVaultCatalogProjection>,
 	);
 }
 

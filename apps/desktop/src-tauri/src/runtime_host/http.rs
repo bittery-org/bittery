@@ -229,7 +229,7 @@ impl NativeHttpExecutor {
     }
 }
 
-pub(super) fn exact_http_client() -> Result<reqwest::Client, RuntimeError> {
+pub(crate) fn exact_http_client() -> Result<reqwest::Client, RuntimeError> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -242,7 +242,7 @@ pub(super) fn exact_http_client() -> Result<reqwest::Client, RuntimeError> {
         .map_err(|_| invocation_error())
 }
 
-pub(super) fn exact_http_url(value: &str) -> Result<reqwest::Url, RuntimeError> {
+pub(crate) fn exact_http_url(value: &str) -> Result<reqwest::Url, RuntimeError> {
     let url = reqwest::Url::parse(value).map_err(|_| invocation_error())?;
     // URL credentials would make reqwest synthesize authentication outside Core's headers.
     if !matches!(url.scheme(), "http" | "https")

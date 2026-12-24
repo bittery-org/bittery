@@ -233,6 +233,27 @@ async fn the_first_signup_works_on_a_server_without_mail() {
 }
 
 #[tokio::test]
+async fn the_first_vault_has_the_name_that_the_person_reads_and_the_sign_of_a_person() {
+    with_api_test_app("first_vault_name", |app| async move {
+        let crypto = build_auth_crypto_fixture("first-vault", "bootstrap-password");
+        let mut params = signup_params(&crypto, "lena@example.com");
+        for refused in ["", " ", &"n".repeat(201)] {
+            params["vaultName"] = json!(refused);
+            let answer = post_signup(&app, params.clone()).await;
+            assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+        }
+        params["vaultName"] = json!("Privat");
+        post_signup(&app, params).await.assert_contract_status();
+        let faces: Vec<String> = query_scalar("SELECT name || ' ' || icon FROM vault")
+            .fetch_all(&app.pool)
+            .await
+            .expect("vaults should load");
+        assert_eq!(faces, ["Privat person"]);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_second_signup_without_an_invitation_is_refused() {
     with_api_test_app("second_signup_refused", |app| async move {
         let first = build_auth_crypto_fixture("first-person", "first-password");

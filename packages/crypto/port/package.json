@@ -11,9 +11,6 @@
 		"./testing": {
 			"default": "./src/testing/in-memory-crypto.ts"
 		},
-		"./adapters/wasm-worker": {
-			"default": "./src/adapters/wasm-worker.ts"
-		},
 		"./adapters/wasm": {
 			"default": "./src/adapters/wasm.ts"
 		},
@@ -24,9 +21,6 @@
 	"scripts": {
 		"check-types": "tsc --noEmit",
 		"test": "bun test src"
-	},
-	"dependencies": {
-		"@bittery/client-runtime": "workspace:*"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",

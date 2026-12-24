@@ -10,249 +10,209 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as UnlockRouteImport } from './routes/unlock'
-import { Route as VaultRouteRouteImport } from './routes/vault/route'
-import { Route as VaultIndexRouteImport } from './routes/vault/index'
-import { Route as VaultIdRouteRouteImport } from './routes/vault/$id/route'
-import { Route as VaultAllItemsRouteRouteImport } from './routes/vault/all-items/route'
-import { Route as VaultFavoritesRouteRouteImport } from './routes/vault/favorites/route'
-import { Route as VaultTrashRouteImport } from './routes/vault/trash'
-import { Route as VaultIdIndexRouteImport } from './routes/vault/$id/index'
-import { Route as VaultAllItemsIndexRouteImport } from './routes/vault/all-items/index'
-import { Route as VaultFavoritesIndexRouteImport } from './routes/vault/favorites/index'
-import { Route as VaultTagTagNameRouteRouteImport } from './routes/vault/tag/$tagName/route'
-import { Route as VaultIdItemIdIndexRouteImport } from './routes/vault/$id/$itemId/index'
-import { Route as VaultIdTagTagNameRouteImport } from './routes/vault/$id/tag/$tagName'
-import { Route as VaultAllItemsItemIdIndexRouteImport } from './routes/vault/all-items/$itemId/index'
-import { Route as VaultFavoritesItemIdIndexRouteImport } from './routes/vault/favorites/$itemId/index'
-import { Route as VaultTagTagNameIndexRouteImport } from './routes/vault/tag/$tagName/index'
-import { Route as VaultTagTagNameItemIdIndexRouteImport } from './routes/vault/tag/$tagName/$itemId/index'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as AuthRouteImport } from './routes/_auth'
+import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as AppSecurityRouteImport } from './routes/_app/security'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppTeamRouteImport } from './routes/_app/team'
+import { Route as AuthLoginRouteImport } from './routes/_auth/login'
+import { Route as AuthRecoverRouteImport } from './routes/_auth/recover'
+import { Route as AuthSignupRouteImport } from './routes/_auth/signup'
+import { Route as AppVaultsIndexRouteImport } from './routes/_app/vaults/index'
+import { Route as AppVaultsVaultIdRouteImport } from './routes/_app/vaults/$vaultId'
+import { Route as AppVaultsFavoritesRouteImport } from './routes/_app/vaults/favorites'
+import { Route as AppVaultsLinksRouteImport } from './routes/_app/vaults/links'
+import { Route as AppVaultsTrashRouteImport } from './routes/_app/vaults/trash'
+import { Route as AppVaultsTagTagNameRouteImport } from './routes/_app/vaults/tag.$tagName'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LoginRoute = LoginRouteImport.update({
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/_auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdminRoute = AppAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSecurityRoute = AppSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTeamRoute = AppTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => AppRoute,
+} as any)
+const AuthLoginRoute = AuthLoginRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthRoute,
 } as any)
-const UnlockRoute = UnlockRouteImport.update({
-  id: '/unlock',
-  path: '/unlock',
-  getParentRoute: () => rootRouteImport,
+const AuthRecoverRoute = AuthRecoverRouteImport.update({
+  id: '/recover',
+  path: '/recover',
+  getParentRoute: () => AuthRoute,
 } as any)
-const VaultRouteRoute = VaultRouteRouteImport.update({
-  id: '/vault',
-  path: '/vault',
-  getParentRoute: () => rootRouteImport,
+const AuthSignupRoute = AuthSignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => AuthRoute,
 } as any)
-const VaultIndexRoute = VaultIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => VaultRouteRoute,
+const AppVaultsIndexRoute = AppVaultsIndexRouteImport.update({
+  id: '/vaults/',
+  path: '/vaults/',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultIdRouteRoute = VaultIdRouteRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => VaultRouteRoute,
+const AppVaultsVaultIdRoute = AppVaultsVaultIdRouteImport.update({
+  id: '/vaults/$vaultId',
+  path: '/vaults/$vaultId',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultAllItemsRouteRoute = VaultAllItemsRouteRouteImport.update({
-  id: '/all-items',
-  path: '/all-items',
-  getParentRoute: () => VaultRouteRoute,
+const AppVaultsFavoritesRoute = AppVaultsFavoritesRouteImport.update({
+  id: '/vaults/favorites',
+  path: '/vaults/favorites',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultFavoritesRouteRoute = VaultFavoritesRouteRouteImport.update({
-  id: '/favorites',
-  path: '/favorites',
-  getParentRoute: () => VaultRouteRoute,
+const AppVaultsLinksRoute = AppVaultsLinksRouteImport.update({
+  id: '/vaults/links',
+  path: '/vaults/links',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultTrashRoute = VaultTrashRouteImport.update({
-  id: '/trash',
-  path: '/trash',
-  getParentRoute: () => VaultRouteRoute,
+const AppVaultsTrashRoute = AppVaultsTrashRouteImport.update({
+  id: '/vaults/trash',
+  path: '/vaults/trash',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultIdIndexRoute = VaultIdIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => VaultIdRouteRoute,
+const AppVaultsTagTagNameRoute = AppVaultsTagTagNameRouteImport.update({
+  id: '/vaults/tag/$tagName',
+  path: '/vaults/tag/$tagName',
+  getParentRoute: () => AppRoute,
 } as any)
-const VaultAllItemsIndexRoute = VaultAllItemsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => VaultAllItemsRouteRoute,
-} as any)
-const VaultFavoritesIndexRoute = VaultFavoritesIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => VaultFavoritesRouteRoute,
-} as any)
-const VaultTagTagNameRouteRoute = VaultTagTagNameRouteRouteImport.update({
-  id: '/tag/$tagName',
-  path: '/tag/$tagName',
-  getParentRoute: () => VaultRouteRoute,
-} as any)
-const VaultIdItemIdIndexRoute = VaultIdItemIdIndexRouteImport.update({
-  id: '/$itemId/',
-  path: '/$itemId/',
-  getParentRoute: () => VaultIdRouteRoute,
-} as any)
-const VaultIdTagTagNameRoute = VaultIdTagTagNameRouteImport.update({
-  id: '/tag/$tagName',
-  path: '/tag/$tagName',
-  getParentRoute: () => VaultIdRouteRoute,
-} as any)
-const VaultAllItemsItemIdIndexRoute =
-  VaultAllItemsItemIdIndexRouteImport.update({
-    id: '/$itemId/',
-    path: '/$itemId/',
-    getParentRoute: () => VaultAllItemsRouteRoute,
-  } as any)
-const VaultFavoritesItemIdIndexRoute =
-  VaultFavoritesItemIdIndexRouteImport.update({
-    id: '/$itemId/',
-    path: '/$itemId/',
-    getParentRoute: () => VaultFavoritesRouteRoute,
-  } as any)
-const VaultTagTagNameIndexRoute = VaultTagTagNameIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => VaultTagTagNameRouteRoute,
-} as any)
-const VaultTagTagNameItemIdIndexRoute =
-  VaultTagTagNameItemIdIndexRouteImport.update({
-    id: '/$itemId/',
-    path: '/$itemId/',
-    getParentRoute: () => VaultTagTagNameRouteRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/vault': typeof VaultRouteRouteWithChildren
-  '/login': typeof LoginRoute
-  '/unlock': typeof UnlockRoute
-  '/vault/$id': typeof VaultIdRouteRouteWithChildren
-  '/vault/all-items': typeof VaultAllItemsRouteRouteWithChildren
-  '/vault/favorites': typeof VaultFavoritesRouteRouteWithChildren
-  '/vault/trash': typeof VaultTrashRoute
-  '/vault/': typeof VaultIndexRoute
-  '/vault/tag/$tagName': typeof VaultTagTagNameRouteRouteWithChildren
-  '/vault/$id/': typeof VaultIdIndexRoute
-  '/vault/all-items/': typeof VaultAllItemsIndexRoute
-  '/vault/favorites/': typeof VaultFavoritesIndexRoute
-  '/vault/$id/tag/$tagName': typeof VaultIdTagTagNameRoute
-  '/vault/$id/$itemId/': typeof VaultIdItemIdIndexRoute
-  '/vault/all-items/$itemId/': typeof VaultAllItemsItemIdIndexRoute
-  '/vault/favorites/$itemId/': typeof VaultFavoritesItemIdIndexRoute
-  '/vault/tag/$tagName/': typeof VaultTagTagNameIndexRoute
-  '/vault/tag/$tagName/$itemId/': typeof VaultTagTagNameItemIdIndexRoute
+  '/admin': typeof AppAdminRoute
+  '/security': typeof AppSecurityRoute
+  '/settings': typeof AppSettingsRoute
+  '/team': typeof AppTeamRoute
+  '/login': typeof AuthLoginRoute
+  '/recover': typeof AuthRecoverRoute
+  '/signup': typeof AuthSignupRoute
+  '/vaults/$vaultId': typeof AppVaultsVaultIdRoute
+  '/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/vaults/links': typeof AppVaultsLinksRoute
+  '/vaults/trash': typeof AppVaultsTrashRoute
+  '/vaults/': typeof AppVaultsIndexRoute
+  '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/login': typeof LoginRoute
-  '/unlock': typeof UnlockRoute
-  '/vault/trash': typeof VaultTrashRoute
-  '/vault': typeof VaultIndexRoute
-  '/vault/$id': typeof VaultIdIndexRoute
-  '/vault/all-items': typeof VaultAllItemsIndexRoute
-  '/vault/favorites': typeof VaultFavoritesIndexRoute
-  '/vault/$id/tag/$tagName': typeof VaultIdTagTagNameRoute
-  '/vault/$id/$itemId': typeof VaultIdItemIdIndexRoute
-  '/vault/all-items/$itemId': typeof VaultAllItemsItemIdIndexRoute
-  '/vault/favorites/$itemId': typeof VaultFavoritesItemIdIndexRoute
-  '/vault/tag/$tagName': typeof VaultTagTagNameIndexRoute
-  '/vault/tag/$tagName/$itemId': typeof VaultTagTagNameItemIdIndexRoute
+  '/admin': typeof AppAdminRoute
+  '/security': typeof AppSecurityRoute
+  '/settings': typeof AppSettingsRoute
+  '/team': typeof AppTeamRoute
+  '/login': typeof AuthLoginRoute
+  '/recover': typeof AuthRecoverRoute
+  '/signup': typeof AuthSignupRoute
+  '/vaults/$vaultId': typeof AppVaultsVaultIdRoute
+  '/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/vaults/links': typeof AppVaultsLinksRoute
+  '/vaults/trash': typeof AppVaultsTrashRoute
+  '/vaults': typeof AppVaultsIndexRoute
+  '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/vault': typeof VaultRouteRouteWithChildren
-  '/login': typeof LoginRoute
-  '/unlock': typeof UnlockRoute
-  '/vault/$id': typeof VaultIdRouteRouteWithChildren
-  '/vault/all-items': typeof VaultAllItemsRouteRouteWithChildren
-  '/vault/favorites': typeof VaultFavoritesRouteRouteWithChildren
-  '/vault/trash': typeof VaultTrashRoute
-  '/vault/': typeof VaultIndexRoute
-  '/vault/tag/$tagName': typeof VaultTagTagNameRouteRouteWithChildren
-  '/vault/$id/': typeof VaultIdIndexRoute
-  '/vault/all-items/': typeof VaultAllItemsIndexRoute
-  '/vault/favorites/': typeof VaultFavoritesIndexRoute
-  '/vault/$id/tag/$tagName': typeof VaultIdTagTagNameRoute
-  '/vault/$id/$itemId/': typeof VaultIdItemIdIndexRoute
-  '/vault/all-items/$itemId/': typeof VaultAllItemsItemIdIndexRoute
-  '/vault/favorites/$itemId/': typeof VaultFavoritesItemIdIndexRoute
-  '/vault/tag/$tagName/': typeof VaultTagTagNameIndexRoute
-  '/vault/tag/$tagName/$itemId/': typeof VaultTagTagNameItemIdIndexRoute
+  '/_app': typeof AppRouteWithChildren
+  '/_auth': typeof AuthRouteWithChildren
+  '/_app/admin': typeof AppAdminRoute
+  '/_app/security': typeof AppSecurityRoute
+  '/_app/settings': typeof AppSettingsRoute
+  '/_app/team': typeof AppTeamRoute
+  '/_auth/login': typeof AuthLoginRoute
+  '/_auth/recover': typeof AuthRecoverRoute
+  '/_auth/signup': typeof AuthSignupRoute
+  '/_app/vaults/$vaultId': typeof AppVaultsVaultIdRoute
+  '/_app/vaults/favorites': typeof AppVaultsFavoritesRoute
+  '/_app/vaults/links': typeof AppVaultsLinksRoute
+  '/_app/vaults/trash': typeof AppVaultsTrashRoute
+  '/_app/vaults/': typeof AppVaultsIndexRoute
+  '/_app/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/vault'
+    | '/admin'
+    | '/security'
+    | '/settings'
+    | '/team'
     | '/login'
-    | '/unlock'
-    | '/vault/$id'
-    | '/vault/all-items'
-    | '/vault/favorites'
-    | '/vault/trash'
-    | '/vault/'
-    | '/vault/tag/$tagName'
-    | '/vault/$id/'
-    | '/vault/all-items/'
-    | '/vault/favorites/'
-    | '/vault/$id/tag/$tagName'
-    | '/vault/$id/$itemId/'
-    | '/vault/all-items/$itemId/'
-    | '/vault/favorites/$itemId/'
-    | '/vault/tag/$tagName/'
-    | '/vault/tag/$tagName/$itemId/'
+    | '/recover'
+    | '/signup'
+    | '/vaults/$vaultId'
+    | '/vaults/favorites'
+    | '/vaults/links'
+    | '/vaults/trash'
+    | '/vaults/'
+    | '/vaults/tag/$tagName'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
+    | '/security'
+    | '/settings'
+    | '/team'
     | '/login'
-    | '/unlock'
-    | '/vault/trash'
-    | '/vault'
-    | '/vault/$id'
-    | '/vault/all-items'
-    | '/vault/favorites'
-    | '/vault/$id/tag/$tagName'
-    | '/vault/$id/$itemId'
-    | '/vault/all-items/$itemId'
-    | '/vault/favorites/$itemId'
-    | '/vault/tag/$tagName'
-    | '/vault/tag/$tagName/$itemId'
+    | '/recover'
+    | '/signup'
+    | '/vaults/$vaultId'
+    | '/vaults/favorites'
+    | '/vaults/links'
+    | '/vaults/trash'
+    | '/vaults'
+    | '/vaults/tag/$tagName'
   id:
     | '__root__'
     | '/'
-    | '/vault'
-    | '/login'
-    | '/unlock'
-    | '/vault/$id'
-    | '/vault/all-items'
-    | '/vault/favorites'
-    | '/vault/trash'
-    | '/vault/'
-    | '/vault/tag/$tagName'
-    | '/vault/$id/'
-    | '/vault/all-items/'
-    | '/vault/favorites/'
-    | '/vault/$id/tag/$tagName'
-    | '/vault/$id/$itemId/'
-    | '/vault/all-items/$itemId/'
-    | '/vault/favorites/$itemId/'
-    | '/vault/tag/$tagName/'
-    | '/vault/tag/$tagName/$itemId/'
+    | '/_app'
+    | '/_auth'
+    | '/_app/admin'
+    | '/_app/security'
+    | '/_app/settings'
+    | '/_app/team'
+    | '/_auth/login'
+    | '/_auth/recover'
+    | '/_auth/signup'
+    | '/_app/vaults/$vaultId'
+    | '/_app/vaults/favorites'
+    | '/_app/vaults/links'
+    | '/_app/vaults/trash'
+    | '/_app/vaults/'
+    | '/_app/vaults/tag/$tagName'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  VaultRouteRoute: typeof VaultRouteRouteWithChildren
-  LoginRoute: typeof LoginRoute
-  UnlockRoute: typeof UnlockRoute
+  AppRoute: typeof AppRouteWithChildren
+  AuthRoute: typeof AuthRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -264,217 +224,160 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/login': {
-      id: '/login'
+    '/_app': {
+      id: '/_app'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_auth': {
+      id: '/_auth'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/admin': {
+      id: '/_app/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AppAdminRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/security': {
+      id: '/_app/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof AppSecurityRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/team': {
+      id: '/_app/team'
+      path: '/team'
+      fullPath: '/team'
+      preLoaderRoute: typeof AppTeamRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_auth/login': {
+      id: '/_auth/login'
       path: '/login'
       fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthLoginRouteImport
+      parentRoute: typeof AuthRoute
     }
-    '/unlock': {
-      id: '/unlock'
-      path: '/unlock'
-      fullPath: '/unlock'
-      preLoaderRoute: typeof UnlockRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_auth/recover': {
+      id: '/_auth/recover'
+      path: '/recover'
+      fullPath: '/recover'
+      preLoaderRoute: typeof AuthRecoverRouteImport
+      parentRoute: typeof AuthRoute
     }
-    '/vault': {
-      id: '/vault'
-      path: '/vault'
-      fullPath: '/vault'
-      preLoaderRoute: typeof VaultRouteRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_auth/signup': {
+      id: '/_auth/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof AuthSignupRouteImport
+      parentRoute: typeof AuthRoute
     }
-    '/vault/': {
-      id: '/vault/'
-      path: '/'
-      fullPath: '/vault/'
-      preLoaderRoute: typeof VaultIndexRouteImport
-      parentRoute: typeof VaultRouteRoute
+    '/_app/vaults/': {
+      id: '/_app/vaults/'
+      path: '/vaults'
+      fullPath: '/vaults/'
+      preLoaderRoute: typeof AppVaultsIndexRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/vault/$id': {
-      id: '/vault/$id'
-      path: '/$id'
-      fullPath: '/vault/$id'
-      preLoaderRoute: typeof VaultIdRouteRouteImport
-      parentRoute: typeof VaultRouteRoute
+    '/_app/vaults/$vaultId': {
+      id: '/_app/vaults/$vaultId'
+      path: '/vaults/$vaultId'
+      fullPath: '/vaults/$vaultId'
+      preLoaderRoute: typeof AppVaultsVaultIdRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/vault/all-items': {
-      id: '/vault/all-items'
-      path: '/all-items'
-      fullPath: '/vault/all-items'
-      preLoaderRoute: typeof VaultAllItemsRouteRouteImport
-      parentRoute: typeof VaultRouteRoute
+    '/_app/vaults/favorites': {
+      id: '/_app/vaults/favorites'
+      path: '/vaults/favorites'
+      fullPath: '/vaults/favorites'
+      preLoaderRoute: typeof AppVaultsFavoritesRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/vault/favorites': {
-      id: '/vault/favorites'
-      path: '/favorites'
-      fullPath: '/vault/favorites'
-      preLoaderRoute: typeof VaultFavoritesRouteRouteImport
-      parentRoute: typeof VaultRouteRoute
+    '/_app/vaults/links': {
+      id: '/_app/vaults/links'
+      path: '/vaults/links'
+      fullPath: '/vaults/links'
+      preLoaderRoute: typeof AppVaultsLinksRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/vault/trash': {
-      id: '/vault/trash'
-      path: '/trash'
-      fullPath: '/vault/trash'
-      preLoaderRoute: typeof VaultTrashRouteImport
-      parentRoute: typeof VaultRouteRoute
+    '/_app/vaults/trash': {
+      id: '/_app/vaults/trash'
+      path: '/vaults/trash'
+      fullPath: '/vaults/trash'
+      preLoaderRoute: typeof AppVaultsTrashRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/vault/$id/': {
-      id: '/vault/$id/'
-      path: '/'
-      fullPath: '/vault/$id/'
-      preLoaderRoute: typeof VaultIdIndexRouteImport
-      parentRoute: typeof VaultIdRouteRoute
-    }
-    '/vault/all-items/': {
-      id: '/vault/all-items/'
-      path: '/'
-      fullPath: '/vault/all-items/'
-      preLoaderRoute: typeof VaultAllItemsIndexRouteImport
-      parentRoute: typeof VaultAllItemsRouteRoute
-    }
-    '/vault/favorites/': {
-      id: '/vault/favorites/'
-      path: '/'
-      fullPath: '/vault/favorites/'
-      preLoaderRoute: typeof VaultFavoritesIndexRouteImport
-      parentRoute: typeof VaultFavoritesRouteRoute
-    }
-    '/vault/tag/$tagName': {
-      id: '/vault/tag/$tagName'
-      path: '/tag/$tagName'
-      fullPath: '/vault/tag/$tagName'
-      preLoaderRoute: typeof VaultTagTagNameRouteRouteImport
-      parentRoute: typeof VaultRouteRoute
-    }
-    '/vault/$id/$itemId/': {
-      id: '/vault/$id/$itemId/'
-      path: '/$itemId'
-      fullPath: '/vault/$id/$itemId/'
-      preLoaderRoute: typeof VaultIdItemIdIndexRouteImport
-      parentRoute: typeof VaultIdRouteRoute
-    }
-    '/vault/$id/tag/$tagName': {
-      id: '/vault/$id/tag/$tagName'
-      path: '/tag/$tagName'
-      fullPath: '/vault/$id/tag/$tagName'
-      preLoaderRoute: typeof VaultIdTagTagNameRouteImport
-      parentRoute: typeof VaultIdRouteRoute
-    }
-    '/vault/all-items/$itemId/': {
-      id: '/vault/all-items/$itemId/'
-      path: '/$itemId'
-      fullPath: '/vault/all-items/$itemId/'
-      preLoaderRoute: typeof VaultAllItemsItemIdIndexRouteImport
-      parentRoute: typeof VaultAllItemsRouteRoute
-    }
-    '/vault/favorites/$itemId/': {
-      id: '/vault/favorites/$itemId/'
-      path: '/$itemId'
-      fullPath: '/vault/favorites/$itemId/'
-      preLoaderRoute: typeof VaultFavoritesItemIdIndexRouteImport
-      parentRoute: typeof VaultFavoritesRouteRoute
-    }
-    '/vault/tag/$tagName/': {
-      id: '/vault/tag/$tagName/'
-      path: '/'
-      fullPath: '/vault/tag/$tagName/'
-      preLoaderRoute: typeof VaultTagTagNameIndexRouteImport
-      parentRoute: typeof VaultTagTagNameRouteRoute
-    }
-    '/vault/tag/$tagName/$itemId/': {
-      id: '/vault/tag/$tagName/$itemId/'
-      path: '/$itemId'
-      fullPath: '/vault/tag/$tagName/$itemId/'
-      preLoaderRoute: typeof VaultTagTagNameItemIdIndexRouteImport
-      parentRoute: typeof VaultTagTagNameRouteRoute
+    '/_app/vaults/tag/$tagName': {
+      id: '/_app/vaults/tag/$tagName'
+      path: '/vaults/tag/$tagName'
+      fullPath: '/vaults/tag/$tagName'
+      preLoaderRoute: typeof AppVaultsTagTagNameRouteImport
+      parentRoute: typeof AppRoute
     }
   }
 }
 
-interface VaultIdRouteRouteChildren {
-  VaultIdIndexRoute: typeof VaultIdIndexRoute
-  VaultIdTagTagNameRoute: typeof VaultIdTagTagNameRoute
-  VaultIdItemIdIndexRoute: typeof VaultIdItemIdIndexRoute
+interface AppRouteChildren {
+  AppAdminRoute: typeof AppAdminRoute
+  AppSecurityRoute: typeof AppSecurityRoute
+  AppSettingsRoute: typeof AppSettingsRoute
+  AppTeamRoute: typeof AppTeamRoute
+  AppVaultsVaultIdRoute: typeof AppVaultsVaultIdRoute
+  AppVaultsFavoritesRoute: typeof AppVaultsFavoritesRoute
+  AppVaultsLinksRoute: typeof AppVaultsLinksRoute
+  AppVaultsTrashRoute: typeof AppVaultsTrashRoute
+  AppVaultsIndexRoute: typeof AppVaultsIndexRoute
+  AppVaultsTagTagNameRoute: typeof AppVaultsTagTagNameRoute
 }
 
-const VaultIdRouteRouteChildren: VaultIdRouteRouteChildren = {
-  VaultIdIndexRoute: VaultIdIndexRoute,
-  VaultIdTagTagNameRoute: VaultIdTagTagNameRoute,
-  VaultIdItemIdIndexRoute: VaultIdItemIdIndexRoute,
+const AppRouteChildren: AppRouteChildren = {
+  AppAdminRoute: AppAdminRoute,
+  AppSecurityRoute: AppSecurityRoute,
+  AppSettingsRoute: AppSettingsRoute,
+  AppTeamRoute: AppTeamRoute,
+  AppVaultsVaultIdRoute: AppVaultsVaultIdRoute,
+  AppVaultsFavoritesRoute: AppVaultsFavoritesRoute,
+  AppVaultsLinksRoute: AppVaultsLinksRoute,
+  AppVaultsTrashRoute: AppVaultsTrashRoute,
+  AppVaultsIndexRoute: AppVaultsIndexRoute,
+  AppVaultsTagTagNameRoute: AppVaultsTagTagNameRoute,
 }
 
-const VaultIdRouteRouteWithChildren = VaultIdRouteRoute._addFileChildren(
-  VaultIdRouteRouteChildren,
-)
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
-interface VaultAllItemsRouteRouteChildren {
-  VaultAllItemsIndexRoute: typeof VaultAllItemsIndexRoute
-  VaultAllItemsItemIdIndexRoute: typeof VaultAllItemsItemIdIndexRoute
+interface AuthRouteChildren {
+  AuthLoginRoute: typeof AuthLoginRoute
+  AuthRecoverRoute: typeof AuthRecoverRoute
+  AuthSignupRoute: typeof AuthSignupRoute
 }
 
-const VaultAllItemsRouteRouteChildren: VaultAllItemsRouteRouteChildren = {
-  VaultAllItemsIndexRoute: VaultAllItemsIndexRoute,
-  VaultAllItemsItemIdIndexRoute: VaultAllItemsItemIdIndexRoute,
+const AuthRouteChildren: AuthRouteChildren = {
+  AuthLoginRoute: AuthLoginRoute,
+  AuthRecoverRoute: AuthRecoverRoute,
+  AuthSignupRoute: AuthSignupRoute,
 }
 
-const VaultAllItemsRouteRouteWithChildren =
-  VaultAllItemsRouteRoute._addFileChildren(VaultAllItemsRouteRouteChildren)
-
-interface VaultFavoritesRouteRouteChildren {
-  VaultFavoritesIndexRoute: typeof VaultFavoritesIndexRoute
-  VaultFavoritesItemIdIndexRoute: typeof VaultFavoritesItemIdIndexRoute
-}
-
-const VaultFavoritesRouteRouteChildren: VaultFavoritesRouteRouteChildren = {
-  VaultFavoritesIndexRoute: VaultFavoritesIndexRoute,
-  VaultFavoritesItemIdIndexRoute: VaultFavoritesItemIdIndexRoute,
-}
-
-const VaultFavoritesRouteRouteWithChildren =
-  VaultFavoritesRouteRoute._addFileChildren(VaultFavoritesRouteRouteChildren)
-
-interface VaultTagTagNameRouteRouteChildren {
-  VaultTagTagNameIndexRoute: typeof VaultTagTagNameIndexRoute
-  VaultTagTagNameItemIdIndexRoute: typeof VaultTagTagNameItemIdIndexRoute
-}
-
-const VaultTagTagNameRouteRouteChildren: VaultTagTagNameRouteRouteChildren = {
-  VaultTagTagNameIndexRoute: VaultTagTagNameIndexRoute,
-  VaultTagTagNameItemIdIndexRoute: VaultTagTagNameItemIdIndexRoute,
-}
-
-const VaultTagTagNameRouteRouteWithChildren =
-  VaultTagTagNameRouteRoute._addFileChildren(VaultTagTagNameRouteRouteChildren)
-
-interface VaultRouteRouteChildren {
-  VaultIdRouteRoute: typeof VaultIdRouteRouteWithChildren
-  VaultAllItemsRouteRoute: typeof VaultAllItemsRouteRouteWithChildren
-  VaultFavoritesRouteRoute: typeof VaultFavoritesRouteRouteWithChildren
-  VaultTrashRoute: typeof VaultTrashRoute
-  VaultIndexRoute: typeof VaultIndexRoute
-  VaultTagTagNameRouteRoute: typeof VaultTagTagNameRouteRouteWithChildren
-}
-
-const VaultRouteRouteChildren: VaultRouteRouteChildren = {
-  VaultIdRouteRoute: VaultIdRouteRouteWithChildren,
-  VaultAllItemsRouteRoute: VaultAllItemsRouteRouteWithChildren,
-  VaultFavoritesRouteRoute: VaultFavoritesRouteRouteWithChildren,
-  VaultTrashRoute: VaultTrashRoute,
-  VaultIndexRoute: VaultIndexRoute,
-  VaultTagTagNameRouteRoute: VaultTagTagNameRouteRouteWithChildren,
-}
-
-const VaultRouteRouteWithChildren = VaultRouteRoute._addFileChildren(
-  VaultRouteRouteChildren,
-)
+const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  VaultRouteRoute: VaultRouteRouteWithChildren,
-  LoginRoute: LoginRoute,
-  UnlockRoute: UnlockRoute,
+  AppRoute: AppRouteWithChildren,
+  AuthRoute: AuthRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

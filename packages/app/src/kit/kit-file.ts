@@ -30,10 +30,10 @@ const paper = () => (PRINTS_ON_LETTER.test(navigator.language) ? LETTER : A4);
 const madeOn = () =>
 	m.kit_file_made({ date: formatDate(new Date(), { dateStyle: "long" }) });
 
-/** Makes the file and puts it where the browser puts downloads. */
-export async function downloadKit(file: KitFile): Promise<void> {
+/** Makes the file and answers whether it was saved. */
+export async function downloadKit(file: KitFile): Promise<boolean> {
 	const { bytes, name } = await makeKitFile(file);
-	saveFile(bytes, name);
+	return saveFile(bytes, name);
 }
 
 /**
@@ -42,7 +42,7 @@ export async function downloadKit(file: KitFile): Promise<void> {
  */
 export async function makeKitFile(
 	file: KitFile,
-): Promise<{ bytes: Uint8Array; name: string }> {
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; name: string }> {
 	const name = m.kit_file_name();
 	try {
 		return { bytes: await printKit(file), name: `${name}.pdf` };
@@ -104,7 +104,11 @@ function writeKit({ kit, name, text }: KitFile): string {
 	].join("\n");
 }
 
-async function printKit({ kit, name, text }: KitFile): Promise<Uint8Array> {
+async function printKit({
+	kit,
+	name,
+	text,
+}: KitFile): Promise<Uint8Array<ArrayBuffer>> {
 	const { PDFDocument, StandardFonts, grayscale } = await import("pdf-lib");
 	const document = await PDFDocument.create();
 	document.setTitle(m.kit());
@@ -191,7 +195,7 @@ async function printKit({ kit, name, text }: KitFile): Promise<Uint8Array> {
 		write(line, { size: 10.5, room: width - (code ? CODE + 28 : 0) });
 		y -= 7;
 	}
-	return document.save();
+	return new Uint8Array(await document.save());
 }
 
 /** The fonts that every reader brings along only know Western letters. */
