@@ -41,6 +41,7 @@ data class SignIn(
 	val asksForLocalNetwork: Boolean = false,
 	/** The answer was no. Only the settings of Android change that. */
 	val isLocalNetworkRefused: Boolean = false,
+	/** Its whole address, for Core alone. */
 	val serverUrl: String? = null,
 	/** How the Secret Key begins. Whoever has two kits sees which one is meant. */
 	val keyBegins: String? = null,
@@ -51,8 +52,15 @@ data class SignIn(
 /** What of a kit does not fit the sign-in, and its key. */
 class OtherKit(val key: String, val email: String?, val server: String?)
 
-/** How the Server stands on the Emergency Kit. */
-fun serverOnKit(serverUrl: String) = URI(serverUrl).run { rawAuthority + rawPath.trimEnd('/') }
+/**
+ * The Server as it is shown and compared. What stands behind the # of its whole address opens it, so that is
+ * never on the screen, and a kit with an old one still belongs to the same Server.
+ */
+fun nameOfServer(address: String): String {
+	val place = URI(address.substringBefore('#'))
+	val path = place.rawPath.orEmpty().trimEnd('/')
+	return place.rawAuthority + if ('#' in address) path.removeSuffix("/open") else path
+}
 
 class SignInViewModel(
 	private val core: CoreClient,
@@ -62,6 +70,9 @@ class SignInViewModel(
 	private val onSignedIn: (accountId: String) -> Unit,
 ) : ViewModel() {
 	val address = TextFieldState(known?.serverUrl?.removePrefix("https://").orEmpty())
+
+	/** From a kit: what the field shows, and the whole address behind it. */
+	private var fromKit: Pair<String, String>? = null
 	val email = TextFieldState(known?.email.orEmpty())
 
 	/** Both only here, and only until this page is left. */
@@ -109,11 +120,31 @@ class SignInViewModel(
 		}
 	}
 
+	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
+	suspend fun readAddress(text: String): Boolean {
+		val kit = kitIn(text) ?: return false
+		val name = nameOfServer(kit.serverUrl)
+		val shown = if (kit.serverUrl.startsWith("http://")) "http://$name" else name
+		fromKit = shown to kit.serverUrl
+		address.setTextAndPlaceCursorAtEnd(shown)
+		return true
+	}
+
+	fun readAddressFile(read: suspend () -> String?) = work {
+		val text = read()
+		if (text == null || !readAddress(text)) refuse(R.string.kit_read_no_kit)
+	}
+
+	private fun writtenAddress() = address.text.toString().let { written -> fromKit?.takeIf { it.first == written }?.second ?: written }
+
+	private suspend fun kitIn(text: String): EmergencyKit? {
+		val answer = core.request(RuntimeRequest.ReadEmergencyKit(text)) as? RuntimeOutcome.Succeeded
+		return (answer?.value as? RuntimeResponse.EmergencyKitRead)?.kit
+	}
+
 	/** From the camera. Answers whether [text] is a kit. */
 	suspend fun readCode(text: String): Boolean {
-		val answer = core.request(RuntimeRequest.ReadEmergencyKit(text)) as? RuntimeOutcome.Succeeded
-		val kit = (answer?.value as? RuntimeResponse.EmergencyKitRead)?.kit ?: return false
-		take(kit)
+		take(kitIn(text) ?: return false)
 		return true
 	}
 
@@ -134,7 +165,7 @@ class SignInViewModel(
 	private fun take(kit: EmergencyKit) {
 		val key = kit.secretKey ?: return refuse(R.string.kit_read_no_secret)
 		val email = kit.email.takeIf { it != writtenEmail().lowercase() }
-		val server = serverOnKit(kit.serverUrl).takeIf { it != serverOnKit(state.value.serverUrl.orEmpty()) }
+		val server = nameOfServer(kit.serverUrl).takeIf { it != nameOfServer(state.value.serverUrl.orEmpty()) }
 		if (email == null && server == null) secretKey.setTextAndPlaceCursorAtEnd(key)
 		else state.update { it.copy(otherKit = OtherKit(key, email, server)) }
 	}
@@ -142,8 +173,8 @@ class SignInViewModel(
 	fun writtenEmail() = email.text.trim().toString()
 
 	private fun findServer() = work {
-		if (localNetwork.isClosedFor(address.text.toString())) return@work state.update { it.copy(asksForLocalNetwork = true) }
-		val request = RuntimeRequest.FindServer(address.text.toString(), state.value.allowsPlainHttp)
+		if (localNetwork.isClosedFor(writtenAddress())) return@work state.update { it.copy(asksForLocalNetwork = true) }
+		val request = RuntimeRequest.FindServer(writtenAddress(), state.value.allowsPlainHttp)
 		when (val answer = core.request(request)) {
 			is RuntimeOutcome.Failed -> refuse(answer.value.code.text)
 			is RuntimeOutcome.Succeeded ->
@@ -152,6 +183,15 @@ class SignInViewModel(
 						state.update { it.copy(serverUrl = found.serverUrl) }
 						steps += SignInStep.Email
 					}
+					// Without its whole address the Server says no more than that it is there.
+					is ServerSearch.Closed ->
+						refuse(
+							when {
+								found.hasSecret -> R.string.closed_refused
+								'#' in writtenAddress() -> R.string.closed_cut_off
+								else -> R.string.closed_part_missing
+							},
+						)
 					ServerSearch.NotEncrypted -> state.update { it.copy(needsConsent = true) }
 					ServerSearch.NoBittery -> refuse(R.string.server_step_nobody)
 					ServerSearch.Silent -> refuse(R.string.mobile_server_silent)

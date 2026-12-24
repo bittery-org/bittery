@@ -89,7 +89,7 @@ fun RootScreen(graph: AppGraph) {
 								shown.account,
 								onSignedIn = model::choose,
 								onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
-								onOtherAccount = onOtherAccount.takeIf { shown.account != null },
+								onOtherAccount = onOtherAccount.takeIf { shown.account != null && !shown.isOneMore },
 							)
 						}
 					}

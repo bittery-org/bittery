@@ -76,7 +76,8 @@ fun OutsidePage(
 			}
 			if (serverUrl != null)
 				Text(
-					serverUrl.removePrefix("https://"),
+					// One without encryption says so.
+					if (serverUrl.startsWith("http://")) "http://" + nameOfServer(serverUrl) else nameOfServer(serverUrl),
 					Modifier.padding(horizontal = 36.dp, vertical = 20.dp),
 					color = look.inkQuiet,
 					textAlign = TextAlign.Center,

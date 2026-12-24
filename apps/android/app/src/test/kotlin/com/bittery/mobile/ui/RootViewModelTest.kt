@@ -98,6 +98,20 @@ class RootViewModelTest {
 	}
 
 	@Test
+	fun `a Server with a new address asks for it, and whoever turns back goes on as before`() = runTest(dispatcher) {
+		val closed = FakeCore.lena.copy(access = AccountAccessState.Unlocked, waitingReason = AccountWaitingReason.ServerClosed)
+		val model = watch(FakeCore(closed))
+		assertEquals("nothing is lost", Root.Main(closed, listOf(closed)), model.root.value)
+		model.enterNewAddress("lena")
+		assertEquals(Root.SignIn(closed, isOneMore = true), model.root.value)
+		model.addAccount(false)
+		assertEquals(Root.Main(closed, listOf(closed)), model.root.value)
+		model.enterNewAddress("lena")
+		model.choose("lena")
+		assertEquals(Root.Main(closed, listOf(closed)), model.root.value)
+	}
+
+	@Test
 	fun `storage that cannot be read is told apart from an empty Device and can come back`() = runTest(dispatcher) {
 		val core = FakeCore().apply { failure = RuntimeErrorCode.StorageUnavailable }
 		val model = watch(core)

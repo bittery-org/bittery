@@ -50,6 +50,9 @@ sealed interface Root {
 class RootViewModel(private val core: CoreClient, private val activeAccount: ActiveAccount) : ViewModel() {
 	private val isAdding = MutableStateFlow(false)
 
+	/** The Account that signs in again, because its Server has a new address. */
+	private val moving = MutableStateFlow<String?>(null)
+
 	/** Somebody pressed "Lock", so nothing opens by itself. */
 	var isLockedByHand = false
 		private set
@@ -62,8 +65,9 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 				core
 					.observe(ObservationRequest.RuntimeStatus(accountId = null))
 					.filterNotNull()
-					.combine(combine(activeAccount.id, isAdding, ::Pair)) { status, (activeId, isAdding) ->
-						if (isAdding) Root.SignIn(null, isOneMore = true) else rootOf(status, activeId)
+					.combine(combine(activeAccount.id, isAdding, moving, ::Triple)) { status, (activeId, isAdding, moving) ->
+						val moved = moving?.let { id -> (status as RuntimeProjection.RuntimeStatus).value.accounts.find { it.accountId == id } }
+						if (isAdding || moved != null) Root.SignIn(moved, isOneMore = true) else rootOf(status, activeId)
 					}
 					.onStart { emit(Root.Loading) }
 					.catch { failure -> emit(rootOf(failure as? CoreFailure ?: throw failure)) }
@@ -75,11 +79,18 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 
 	fun choose(accountId: String) {
 		isAdding.value = false
+		moving.value = null
 		activeAccount.choose(accountId)
 	}
 
 	fun addAccount(isWanted: Boolean) {
 		isAdding.value = isWanted
+		moving.value = null
+	}
+
+	/** Nothing is lost meanwhile. Whoever turns back goes on as before. */
+	fun enterNewAddress(accountId: String) {
+		moving.value = accountId
 	}
 
 	/** Locks every open Account of this phone. The page changes as soon as Core says so. */

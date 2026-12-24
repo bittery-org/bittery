@@ -62,6 +62,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.AccountStatus
+import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ListedItem
@@ -139,7 +140,14 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val ways by items.places.collectAsStateWithLifecycle()
 		val copies = rowCopies(graph.copying, accountId)
 		val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
-			PlaceFrame(items.query, account.shownName, onPerson = { isAccountOpen = true }, content)
+			val isClosed = account.waitingReason == AccountWaitingReason.ServerClosed
+			PlaceFrame(
+				items.query,
+				account.shownName,
+				onPerson = { isAccountOpen = true },
+				onNewAddress = if (isClosed) ({ root.enterNewAddress(accountId) }) else null,
+				content,
+			)
 		}
 		// What somebody was looking for is no part of the saved state.
 		var newTitle by remember { mutableStateOf("") }

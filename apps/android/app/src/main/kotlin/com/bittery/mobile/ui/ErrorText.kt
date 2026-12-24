@@ -24,6 +24,8 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.VersionEvidenceUnavailable -> R.string.error_vault_updating
 			RuntimeErrorCode.AuthorityMissing -> R.string.mobile_error_gone
 			RuntimeErrorCode.AccessDenied -> R.string.error_not_allowed
+			RuntimeErrorCode.ServerClosed -> R.string.error_server_closed
+			RuntimeErrorCode.AccountLocked -> R.string.error_account_locked
 			RuntimeErrorCode.ReadOnly -> R.string.error_read_only
 			RuntimeErrorCode.QuotaExceeded -> R.string.error_limit_reached
 			RuntimeErrorCode.SizeRejected -> R.string.error_too_large
