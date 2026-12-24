@@ -119,6 +119,7 @@ function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 			stdout,
 			read: (name) => readFileSync(join(target, name), "utf8"),
 			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
+			again: () => run(target, options),
 			docker: () => readFileSync(options.env.DOCKER_LOG, "utf8"),
 		});
 	} finally {
@@ -166,6 +167,22 @@ test("the installer makes the secret part of the address and shows the whole one
 			assert.equal(statSync(join(target, ".env")).mode & 0o777, 0o600);
 		});
 	assert.equal(seen.size, 2);
+});
+
+test("a second run of the installer changes nothing", () => {
+	install(withoutQuestions, ({ read, again, docker }) => {
+		const files = [".env", "Caddyfile", "docker-compose.yml", "bittery"];
+		const before = files.map(read);
+		const calls = docker();
+		const { status, stderr } = again();
+		assert.equal(status, 1);
+		assert.deepEqual(files.map(read), before);
+		// Only the look whether Docker is there.
+		assert.equal(docker(), `${calls}compose version\n`);
+		assert.match(stderr, /nothing was changed/);
+		assert.match(stderr, /\.\/bittery update/);
+		assert.match(stderr, /\.\/bittery address/);
+	});
 });
 
 test("a Server that answers a stranger is stopped", () => {

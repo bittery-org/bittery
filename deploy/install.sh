@@ -136,6 +136,13 @@ prompt_config() {
     read -rp "Install directory [${DEFAULT_INSTALL_DIR}]: " INSTALL_DIR
     INSTALL_DIR=${INSTALL_DIR:-$DEFAULT_INSTALL_DIR}
   fi
+
+  # New secrets would no longer fit the database that is there.
+  if [[ -e "${INSTALL_DIR}/.env" ]]; then
+    error "Bittery is already installed in ${INSTALL_DIR}, so nothing was changed."
+    error "Go there and use ./bittery update VERSION for another release, or ./bittery address for your address."
+    exit 1
+  fi
 }
 
 # ── Generate secrets ───────────────────────────────────────
