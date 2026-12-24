@@ -461,7 +461,7 @@ pub(crate) async fn join_team(
     grant_invited_vaults(transaction, user_id, invitation, &pending_keys).await?;
     keep_requested_vaults_waiting(transaction, &invitation.team_id, &invitation.id, user_id)
         .await?;
-    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
+    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1, pending_vault_keys = NULL WHERE id = $2")
         .bind(now)
         .bind(&invitation.id)
         .execute(&mut **transaction)
@@ -582,7 +582,7 @@ async fn decline_loaded_invitation(
         return Err(AppError::forbidden("This invitation is not for you"));
     }
 
-    query("UPDATE team_invitation SET status = 'declined' WHERE id = $1")
+    query("WITH wishes AS (DELETE FROM team_invitation_vault WHERE invitation_id = $1) UPDATE team_invitation SET status = 'declined', pending_vault_keys = NULL WHERE id = $1")
         .bind(&invitation.id)
         .execute(&mut *transaction)
         .await

@@ -12,6 +12,8 @@ const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 const RATE_LIMIT_STATE_RETENTION_DAYS: i64 = 2;
 /// How long the page behind a link can say why it ended.
 const ENDED_SHARE_LINK_DAYS: i64 = 30;
+/// How long an expired Invitation can be sent again as it was.
+const EXPIRED_INVITATION_DAYS: i64 = 30;
 const TOMBSTONE_RETENTION_DAYS: i64 = 90;
 const TOMBSTONE_BATCH_SIZE: i64 = 200;
 
@@ -124,6 +126,25 @@ pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
         info!(expired, "share-link-cleanup completed");
     }
     Ok(expired)
+}
+
+/// An Invitation that nobody sent again after it expired goes with its wrapped keys and wishes.
+pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query(
+        "DELETE FROM team_invitation WHERE status IN ('pending', 'expired') AND expires_at < $1",
+    )
+    .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if deleted > 0 {
+        info!(
+            deleted,
+            retention_days = EXPIRED_INVITATION_DAYS,
+            "expired-invitation-cleanup completed"
+        );
+    }
+    Ok(deleted)
 }
 
 pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {

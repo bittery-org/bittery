@@ -5,6 +5,7 @@ use sqlx::{query, query_scalar, PgPool};
 
 use crate::{
     domains::teams::invitations::joining_tests::{accept, by_id, in_turn, seed, send},
+    jobs::sql::cleanup_expired_invitations,
     test_support::{
         assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
         seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
@@ -300,6 +301,76 @@ async fn whoever_manages_a_waiting_vault_lets_it_go() {
 
         assert_eq!(dismiss("alice", "managed").await, StatusCode::OK);
         assert_eq!(waiting().await, json!([]));
+    })
+    .await;
+}
+
+/// What the Server keeps of Invitations: wrapped keys and wishes.
+async fn kept(pool: &PgPool) -> (i64, i64) {
+    sqlx::query_as("SELECT (SELECT count(*) FROM team_invitation WHERE pending_vault_keys IS NOT NULL), (SELECT count(*) FROM team_invitation_vault)")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// An Invitation of Alice with the key of `managed` and a wish for `second`.
+async fn invite_with_key_and_wish(app: &ApiTestApp) -> ApiTestResponse {
+    seed_vault(&app.pool, "second", "second", "team", "alice", Some("team")).await;
+    seed_vault_key(&app.pool, "second", "second", "alice", "wrapped", "owner").await;
+    let body = json!({
+        "email": "bob@example.com",
+        "pendingVaultKeys": [{ "vaultId": "managed", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 }],
+        "requestedVaults": [wish("second", "read-only")]
+    });
+    let invitation = send(app, "alice", Method::POST, INVITATIONS, Some(body)).await;
+    assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
+    invitation
+}
+
+#[tokio::test]
+async fn an_answered_invitation_keeps_neither_keys_nor_wishes() {
+    for answer in ["accept", "decline"] {
+        with_api_test_app("answered_invitation", |app| async move {
+            seed_team_of_three(&app.pool).await;
+            let invitation = invite_with_key_and_wish(&app).await;
+            assert_eq!(kept(&app.pool).await, (1, 1));
+
+            let path = by_id(&invitation).replace("/accept", &format!("/{answer}"));
+            let answered = accept(&app, "bob", &path).await;
+
+            assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+            assert_eq!(kept(&app.pool).await, (0, 0), "{answer}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_expired_invitation_is_sent_again_as_it_was_for_thirty_days() {
+    with_api_test_app("expired_invitation", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let invitation = invite_with_key_and_wish(&app).await;
+        let id = invitation.body["invitationId"].as_str().unwrap();
+        let resend = format!("{INVITATIONS}/{id}/resend");
+        let expire = async |days: i32| {
+            query("UPDATE team_invitation SET expires_at = now() - make_interval(days => $1)")
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            cleanup_expired_invitations(&app.pool).await.unwrap()
+        };
+
+        assert_eq!(expire(29).await, 0);
+        assert_eq!(kept(&app.pool).await, (1, 1));
+        let resent = send(&app, "alice", Method::POST, &resend, None).await;
+        assert_eq!(resent.status, StatusCode::OK, "{}", resent.body);
+        assert_eq!(cleanup_expired_invitations(&app.pool).await.unwrap(), 0);
+
+        assert_eq!(expire(31).await, 1);
+        assert_eq!(kept(&app.pool).await, (0, 0));
+        let gone = send(&app, "alice", Method::POST, &resend, None).await;
+        assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.body);
     })
     .await;
 }
