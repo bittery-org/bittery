@@ -21,8 +21,20 @@ enum MainPlace: CaseIterable, Hashable {
 	}
 }
 
+/// What opens on top of a place.
+enum Place: Hashable {
+	case settings
+	case trash
+	case item(String)
+}
+
 /// Where somebody is. It holds IDs and never what lies behind them.
 @MainActor @Observable
 final class Places {
-	var main = MainPlace.items
+	var main = MainPlace.items { didSet { path = [] } }
+	var path: [Place] = []
+	/// Which Items stand on the first page.
+	var items = ItemPlace.everything { didSet { path = [] } }
+
+	var openItem: String? { if case .item(let id)? = path.last { id } else { nil } }
 }

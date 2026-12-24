@@ -44,6 +44,23 @@ actor NativeCoreClient: CoreClient {
 		}
 	}
 
+	func sleep() async {
+		// Nothing to let go of if it never opened.
+		guard let core = try? await opening?.value else { return }
+		try? await core.sleep()
+	}
+
+	func wake() async -> Bool {
+		guard let core = try? await opening?.value else { return true }
+		do {
+			try await core.wake()
+			return true
+		} catch {
+			leave(core)
+			return false
+		}
+	}
+
 	func shutdown() async {
 		if let core = try? await opening?.value { leave(core) }
 		await closing?.value

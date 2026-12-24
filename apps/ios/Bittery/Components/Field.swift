@@ -5,9 +5,12 @@ struct Field: View {
 	let label: LocalizedStringResource
 	@Binding var text: String
 	var placeholder: LocalizedStringResource?
+	var hint: LocalizedStringResource?
 	/// Stands in place of the hint. Whoever checks takes it away as soon as somebody writes.
 	var error: LocalizedStringResource?
 	var isSecret = false
+	var writing: Writing = .row
+	var selection: Binding<TextSelection?>?
 	@FocusState private var isFocused: Bool
 	@Environment(\.look) private var look
 
@@ -17,10 +20,11 @@ struct Field: View {
 				Text(label).writing(.tiny.with { $0.lineHeight = 1.25 }).foregroundStyle(look.inkQuiet)
 					.accessibilityHidden(true)
 				Group {
-					if isSecret { SecureField(text: $text, prompt: prompt) { Text(label) } }
+					if isSecret { SecureField(text: $text, prompt: prompt) { Text(label) }.masterPassword() }
+					else if let selection { TextField(text: $text, selection: selection, prompt: prompt) { Text(label) } }
 					else { TextField(text: $text, prompt: prompt) { Text(label) } }
 				}
-				.writing(.row)
+				.writing(writing)
 				.focused($isFocused)
 				.accessibilityLabel(Text(label))
 			}
@@ -31,11 +35,13 @@ struct Field: View {
 			.contentShape(.rect)
 			.onTapGesture { isFocused = true }
 			if let error { Problem(error).padding(.horizontal, 16) }
+			else if let hint { Text(hint).writing(.tiny).foregroundStyle(look.inkQuiet).padding(.horizontal, 16) }
 		}
 	}
 
-	private var prompt: Text? {
-		placeholder.map { Text($0).foregroundStyle(look.inkQuiet) }
+	/// Without one, iOS would write the name of the field into it once more.
+	private var prompt: Text {
+		placeholder.map { Text($0).foregroundStyle(look.inkQuiet) } ?? Text(verbatim: "")
 	}
 
 	private var layers: [Layer] {
@@ -43,6 +49,12 @@ struct Field: View {
 		let edge = error == nil ? look.brand : look.dangerInk
 		return [Layer(isInner: true, x: 0, y: 0, blur: 0, spread: 1.5, color: edge)]
 	}
+}
+
+extension View {
+	/// Keeps the password manager of the system away: it shall neither offer something here nor keep it. For a
+	/// field with this type iOS does neither, and without a type it guesses.
+	func masterPassword() -> some View { textContentType(.oneTimeCode) }
 }
 
 /// What went wrong, where it went wrong. VoiceOver reads it as soon as it is there.

@@ -1956,5 +1956,7 @@
 	"mobile_local_network_title": "Is your server at home?",
 	"mobile_local_network_text": "An app reaches devices in your network only if you allow it. Bittery uses this only for your server.",
 	"mobile_local_network_allow": "Allow",
-	"mobile_local_network_refused": "Without this permission Bittery reaches no server in your network. You can give it in the settings of Android."
+	"mobile_local_network_refused": "Without this permission Bittery reaches no server in your network. You can give it in the settings of Android.",
+	"mobile_camera_refused_text": "Allow it in the settings of your iPhone. Or open the kit as a PDF, or type the key.",
+	"mobile_biometric_not_set_up": "Set up {way} in the settings of your iPhone first."
 }

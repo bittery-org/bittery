@@ -219,14 +219,14 @@ async function usedSigns(sources) {
 	});
 }
 
-const imageSet = (name, picture) => ({
+const imageSet = (name, picture, rendering = "template") => ({
 	[`Shared.xcassets/${name}.imageset/${name}.svg`]: picture,
 	[`Shared.xcassets/${name}.imageset/Contents.json`]: json({
 		images: [{ filename: `${name}.svg`, idiom: "universal" }],
 		info,
 		properties: {
 			"preserves-vector-representation": true,
-			"template-rendering-intent": "template",
+			"template-rendering-intent": rendering,
 		},
 	}),
 });
@@ -266,14 +266,24 @@ export function logo(source) {
 	};
 }
 
+/** The marks of card schemes, which keep their own colours. */
+export const cardMarks = (source) =>
+	Object.assign(
+		{},
+		...[...source.matchAll(/(\w+): svg\(\s*'([^']+)'/g)].map(([, name, body]) =>
+			imageSet(`card_${name}`, svg(24, 24, body), "original"),
+		),
+	);
+
 async function main([target, sources]) {
 	if (!sources) throw new Error("Which folders?");
 	const text = (file) => readFile(path.join(root, file), "utf8");
-	const [en, de, css, wordmark, signs, inter] = await Promise.all([
+	const [en, de, css, wordmark, cards, signs, inter] = await Promise.all([
 		text("packages/i18n/messages/en.json"),
 		text("packages/i18n/messages/de.json"),
 		text("packages/ui/src/tokens.css"),
 		readFile(path.join(ui, "src/components/wordmark.tsx"), "utf8"),
+		text("packages/app/src/items/card-mark.ts"),
 		usedSigns(sources),
 		fonts(),
 	]);
@@ -296,6 +306,7 @@ async function main([target, sources]) {
 		"Shared.xcassets/page.colorset/Contents.json": launchColor(css),
 		...Object.assign({}, ...pictures),
 		...logo(wordmark),
+		...cardMarks(cards),
 		...inter,
 	});
 }
