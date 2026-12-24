@@ -389,6 +389,14 @@ export type PasskeyStatus = ("active" | "suspect")
 export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-error" | "other")
 export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
 export type TotpDigits = (6 | 7 | 8)
+/**
+ * One Account's membership in one Vault.
+ *
+ * The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
+ * them, so a host that already renders a role does not need a second vocabulary and a
+ * translation table between the two.
+ */
+export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
 export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
@@ -430,6 +438,9 @@ value: WritableVaultCatalogProjection
 type: "items"
 value: ItemsProjection
 } | {
+type: "itemsUpdate"
+value: ItemsUpdate
+} | {
 type: "operations"
 value: OperationsProjection
 } | {
@@ -437,13 +448,16 @@ type: "runtimeStatus"
 value: RuntimeStatusProjection
 })
 /**
- * One Account's membership in one Vault.
- *
- * The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
- * them, so a host that already renders a role does not need a second vocabulary and a
- * translation table between the two.
+ * Who changed an Item last.
  */
-export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
+export type ItemAuthor = ({
+type: "you"
+} | {
+name: string
+type: "member"
+} | {
+type: "formerMember"
+})
 /**
  * The ordinary Item surface. Credential metadata is visible, but signing material is not.
  */
@@ -1304,12 +1318,18 @@ imageUrl?: (string | null)
  * Somebody lost access since the last new key. Owners and admins can replace it.
  */
 keyRotationDue: boolean
+/**
+ * Everybody who can open the Vault, in the order they joined. It is empty for a moment after
+ * this person made the Vault.
+ */
+members: VaultMemberProjection[]
 name: string
 /**
- * This Account's membership in the Vault. A host derives "may I write an Item here"
- * from it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has
- * and a Member does not. The first slice's narrower create rule filters on the Vault
- * type as well.
+ * One Account's membership in one Vault.
+ *
+ * The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
+ * them, so a host that already renders a role does not need a second vocabulary and a
+ * translation table between the two.
  */
 role: ("owner" | "admin" | "member" | "read-only")
 /**
@@ -1319,6 +1339,19 @@ role: ("owner" | "admin" | "member" | "read-only")
 unconfirmedKeyId?: (string | null)
 vaultId: string
 vaultType: VaultProjectionType
+}
+/**
+ * Somebody who can open a Vault.
+ */
+export interface VaultMemberProjection {
+email: string
+/**
+ * This is the person who looks at it.
+ */
+isYou: boolean
+name: string
+role: VaultProjectionRole
+userId: string
 }
 export interface AccountUnlockResult {
 accountId: string
@@ -1431,6 +1464,7 @@ export interface WritableVaultProjection {
 accountId: string
 icon?: (string | null)
 imageUrl?: (string | null)
+members: VaultMemberProjection[]
 name: string
 role: VaultProjectionRole
 vaultId: string
@@ -1450,15 +1484,14 @@ unreadable?: UnreadableItem[]
  */
 unsaved?: UnsavedChange[]
 /**
- * The Vaults these Items live in, so a host can name one and can tell a reader from a
- * writer without asking a second source. Present for the first slice's create affordance;
- * full Vault metadata still belongs to the read path that owns it.
+ * The Vaults these Items live in, and who is in them.
  */
 vaults: VaultProjection[]
 }
 export interface ItemProjection {
 accountId: string
 attachments?: AttachmentProjection[]
+changedBy: ItemAuthor
 createdAt: string
 data: PublicItemDraft
 deletedAt?: (string | null)
@@ -1471,6 +1504,9 @@ status: ItemProjectionStatus
  * Only for a change that was not saved. It is then about this change and not about an Item.
  */
 unsaved?: (UnsavedMark | null)
+/**
+ * When it was changed last, and by whom.
+ */
 updatedAt: string
 vaultId: string
 }
@@ -1583,6 +1619,17 @@ itemId: string
  * Absent when no key on this Device opens the content.
  */
 title: (string | null)
+}
+/**
+ * The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults
+ * and people they are large, and an edited Item changes none of them.
+ */
+export interface ItemsUpdate {
+accountId: string
+items: ItemProjection[]
+replicaRevision: string
+unreadable: UnreadableItem[]
+unsaved: UnsavedChange[]
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.
