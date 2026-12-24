@@ -86,7 +86,7 @@ trial of 155 in Chrome is done too.
 **After steps 10 and 11 of 124**, in lanes that can run side by side. Inside a lane the order counts, because the tickets
 change the same files. Every lane changes the Core protocol and the WASM files, so rebuild those after each merge.
 
-1. People: 142, then 143, 144 and 148
+1. People: 142, then 143, [160](issues/160-sign-ins-in-the-log.md), 144 and 148
 2. Vaults and Items: 145, then 137, the rules of 153, 138 and 150
 3. Access to the device: 147, 146, 149. 147 comes first, because it goes on where step 11 ends.
 4. On its own: 139
