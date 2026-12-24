@@ -13,15 +13,9 @@ export default defineManifest({
 	name: "__MSG_extName__",
 	version,
 	description: "__MSG_extDescription__",
-	permissions: [
-		"storage",
-		"unlimitedStorage",
-		"activeTab",
-		"scripting",
-		"clipboardWrite",
-		"alarms",
-		"nativeMessaging",
-	],
+	// 127 is the first one that opens the window by itself, for a passkey.
+	minimum_chrome_version: "127",
+	permissions: ["clipboardWrite", "offscreen", "unlimitedStorage"],
 	host_permissions: ["<all_urls>"],
 	action: {
 		default_popup: "popup.html",
@@ -33,28 +27,25 @@ export default defineManifest({
 		},
 	},
 	background: {
-		service_worker: "src/background/index.ts",
+		service_worker: "src/runtime/service-worker.ts",
 		type: "module",
 	},
 	content_scripts: [
 		{
 			matches: ["<all_urls>"],
-			js: ["src/page-script/passkey.ts"],
+			js: ["src/runtime/passkey-page.iife.ts"],
 			run_at: "document_start",
-			all_frames: true,
 			world: "MAIN",
 		},
 		{
 			matches: ["<all_urls>"],
-			js: ["src/content-script/passkey-bridge-entry.ts"],
+			js: ["src/runtime/passkey-content.iife.ts"],
 			run_at: "document_start",
-			all_frames: true,
 		},
 		{
 			matches: ["<all_urls>"],
-			js: ["src/content.ts"],
-			run_at: "document_end",
-			all_frames: false,
+			js: ["src/runtime/fill-content.iife.ts"],
+			run_at: "document_idle",
 		},
 	],
 	icons: {
@@ -64,20 +55,15 @@ export default defineManifest({
 		128: "icons/icon-128.png",
 	},
 	content_security_policy: {
-		extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+		extension_pages:
+			"script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'",
 	},
 	web_accessible_resources: [
 		{
-			resources: [
-				"autofill-iframe.html",
-				"save-prompt-iframe.html",
-				"credit-card-autofill-iframe.html",
-				"identity-autofill-iframe.html",
-				"passkey-picker-iframe.html",
-				"passkey-save-target-iframe.html",
-				"icons/lock-icon.png",
-			],
+			resources: ["list.html", "assets/*"],
 			matches: ["<all_urls>"],
+			// So that no website can look whether Bittery is there. Chrome 127 does not do it yet.
+			use_dynamic_url: true,
 		},
 	],
 });

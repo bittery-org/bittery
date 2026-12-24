@@ -32,16 +32,6 @@ const PART_OF_A_PAGE =
 
 const HEADING = "h1, h2, h3, h4, [role=heading]";
 
-const pageAutocomplete = new WeakMap<Control, string>();
-
-/** Keeps the browser's own list away and remembers what the page had written there. */
-export function replaceAutocomplete(input: Control, value: string): void {
-	if (!pageAutocomplete.has(input)) {
-		pageAutocomplete.set(input, input.getAttribute("autocomplete") ?? "");
-	}
-	input.setAttribute("autocomplete", value);
-}
-
 const textOf = (element: Element | null | undefined) =>
 	element?.textContent?.trim() ?? "";
 
@@ -128,17 +118,22 @@ function isCovered(input: Control, box: DOMRect): boolean {
 function isOpaque(element: Element): boolean {
 	if (element.matches("img, video, canvas, iframe, object")) return true;
 	const { backgroundColor, backgroundImage } = getComputedStyle(element);
-	const [, alpha = "1"] =
-		/^rgba\(.*[,/]\s*([\d.]+)\)$/.exec(backgroundColor) ?? [];
-	return backgroundImage !== "none" || Number(alpha) > 0.5;
+	return backgroundImage !== "none" || alphaOf(backgroundColor) > 0.5;
+}
+
+/** How much a colour covers. The browser writes it behind a slash, and only in `rgba()` as the fourth. */
+export function alphaOf(color: string): number {
+	const [, amount, percent] =
+		/(?:\/|^rgba\((?:[^,]+,){3})\s*([\d.e-]+)(%?)\s*\)$/.exec(color) ?? [];
+	if (amount === undefined) return color === "transparent" ? 0 : 1;
+	return Number(amount) / (percent ? 100 : 1);
 }
 
 function describe(input: Control): FieldDescription {
 	const isInput = input instanceof HTMLInputElement;
 	return {
 		type: input.type,
-		autocomplete:
-			pageAutocomplete.get(input) ?? input.getAttribute("autocomplete") ?? "",
+		autocomplete: input.getAttribute("autocomplete") ?? "",
 		words: [
 			labelOf(input),
 			input.name,

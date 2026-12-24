@@ -3,9 +3,8 @@
 Status: ready-for-agent
 Blocked by: none
 
-Move autofill, capture, TOTP, popup, content scripts and the Desktop connection to the Runtime in one
-switch and delete the old background. Connected to Desktop, the Extension follows its lock state and
-keeps its own pending work.
+Done: the Extension runs on the Runtime alone. The old background, content scripts and pages are gone, and the release
+package works in Chrome 127 and 160 without Desktop. What is left is the connection to Desktop.
 
 Desktop does not tell the Extension which Server an Account belongs to. The old background fills in its own
 address, or none, so an Extension without an Account of its own cannot reach the Server. The new connection has to
@@ -43,37 +42,10 @@ The connection to Desktop:
 - **Not now:** the first start with one click. It needs a Session of its own from the Server and comes with 156. Until then
   somebody signs in to the Extension once.
 
-The new look and the ways through it are in the prototype `docs/design-explorations/extension-2027/extension.html`, which
-Git ignores. The end of its `RUNDEN.md` lists what has to be built. First come
-the Runtime and these parts: filling in over several steps, recognising fields, the suggested Vault, and Basic Auth.
-
-What is new in the Extension has its own tickets, 152 to 156. This one moves what it can do today. The parts mentioned
-above follow there.
-
-Maintainer decisions, 2026-12-23:
-
-- An address that somebody adds to an entry after the warning about a similar one counts for everybody who sees it.
-- The fields that a person showed once, and signing in without a question, stay in this browser for now.
-- After somebody typed a login into the browser's own window for Basic Auth, Bittery offers to save it. Found on
-  2026-12-24: Chrome does not show that login to an extension. [155](155-extension-basic-auth.md) asks in Bittery's own
-  window first; the maintainer agreed.
-
-Passkeys are ready in `apps/extension/src/runtime`: `passkey-page.iife.ts` and `passkey-content.iife.ts` replace the two old
-scripts at `document_start`, only for the page itself, and the window shows `PasskeyQuestionPage` before anything else when
-`openQuestion` has one. `tests/browser` shows how they fit together, and its manifest goes away here.
-
-The new small window is ready in `apps/extension/src/window`, with everything it needs without websites and Desktop. It
-opens each Account on its own: it starts anew every time, so it could not remember which Account has refused the master
-password of another one, and each wrong attempt counts at the Server.
-
-The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it
-only gets in the way; Auto-lock and the visible list of [152](152-extension-fills-in.md) do its work.
-
-The design is final: `snapshots/final.html` and `UEBERGABE.md` in the folder of the prototype.
-
-Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
+The design is final: `snapshots/final.html` and `UEBERGABE.md` in `docs/design-explorations/extension-2027`, which Git
+ignores.
 
 ## Done when
 
-The release package works in Chrome 127 and current Chrome, alone and connected to the migrated
-Desktop: sign in, autofill for logins, cards and identities, capture, passkeys, offline write, lock.
+The release package works in Chrome 127 and current Chrome connected to the migrated Desktop: open, lock from both sides, and
+the end of the connection.

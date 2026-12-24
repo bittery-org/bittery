@@ -578,6 +578,15 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	expect(await below.textContent()).not.toContain("Not encrypted");
 	expect(await typed()).toEqual(["", ""]);
 
+	// Whoever writes at once does not want it, also when it is on its way.
+	await page.goto(login);
+	await page.click("[name=user]");
+	await page.keyboard.type("mira");
+	await page.waitForTimeout(1_000);
+	expect(page.frames().length).toBe(1);
+	await page.click("[name=password]");
+	await expect((await list()).getByRole("menuitem")).toBeVisible();
+
 	// With the keys: from the field into the list, back, and again.
 	await page.goto(login);
 	await page.click("[name=user]");
@@ -585,19 +594,20 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await expect(keyed).toBeVisible();
 	await page.keyboard.press("ArrowDown");
 	await expect(keyed).toBeFocused();
+	// More than once, because nothing of the list may stay behind.
+	for (let n = 0; n < 5; n++) {
+		await page.keyboard.press("Escape");
+		await expect.poll(() => page.frames().length).toBe(1);
+		await expect(page.locator("[name=user]")).toBeFocused();
+		await page.keyboard.press("ArrowDown");
+		const back = (await list()).getByRole("menuitem");
+		await expect(back).toBeVisible();
+		await page.keyboard.press("ArrowDown");
+		await expect(back).toBeFocused();
+	}
 	await page.keyboard.press("Escape");
 	await expect.poll(() => page.frames().length).toBe(1);
-	await expect(page.locator("[name=user]")).toBeFocused();
-	// The browser needs a moment until the keys belong to the page again.
-	await expect
-		.poll(
-			async () => {
-				if (page.frames().length === 1) await page.keyboard.press("ArrowDown");
-				return page.frames().length;
-			},
-			{ intervals: [500] },
-		)
-		.toBe(2);
+	await page.keyboard.press("ArrowDown");
 	const again = (await list()).getByRole("menuitem");
 	await expect(again).toBeVisible();
 	await page.waitForTimeout(800);
@@ -620,6 +630,23 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.waitForTimeout(500);
 	// Its address outside is another one, so the browser does not even open it.
 	expect(page.frames().map((it) => it.url())).not.toContain(url);
+	await page.close();
+});
+
+test("a website that names another one still gets only what is its own", async () => {
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	await page.goto(`http://stranger.localhost:${port}/claim`);
+	const root = page.locator("html[data-result]");
+	await expect(root).toBeAttached();
+	const nothing = { closed: true, answers: [] };
+	expect(
+		JSON.parse((await root.getAttribute("data-result")) ?? ""),
+	).toStrictEqual({
+		list: nothing,
+		fill: nothing,
+		passkey: { closed: false, answers: [{ type: "browser" }] },
+	});
 	await page.close();
 });
 
@@ -650,47 +677,54 @@ test("a locked list leads to the window, and has the logins afterwards", async (
 	});
 });
 
+/** Somebody types a login into a website and answers the question about it. */
+function signingIn(page: Page, helper: Page) {
+	const { port } = new URL(website.url);
+	const card = () =>
+		page.frames().find((it) => it.url().endsWith("/list.html"));
+	return {
+		card,
+		words: async () => (await card()?.locator("body").innerText()) ?? "",
+		signIn: async (password: string) => {
+			await page.goto(`http://kornblume.localhost:${port}/login`);
+			await page.fill("[name=user]", "mira@example.com");
+			await page.fill("[name=password]", password);
+			await page.keyboard.press("Escape");
+			await page.click("button");
+			await page.waitForURL("**/session**");
+		},
+		answer: async (name: string) => {
+			await expect.poll(() => card() !== undefined).toBe(true);
+			const button = card()?.getByRole("button", { name, exact: true });
+			await button?.hover();
+			await page.waitForTimeout(800);
+			await button?.click();
+		},
+		/** The names and passwords of the logins that are called like this. */
+		saved: async (title = "Kornblume") =>
+			helper.evaluate(
+				async ({ accountId, title }) => {
+					const items = window.client.items(accountId).getSnapshot();
+					if (items.state !== "ready") return [];
+					return items.value.items.flatMap(({ data }) =>
+						data.category === "login" && data.data.title === title
+							? [[data.data.username, data.data.password]]
+							: [],
+					);
+				},
+				{ accountId: await accountId(helper), title },
+			),
+	};
+}
+
 test("after signing in it asks once whether to save what is new", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
-	const { port } = new URL(website.url);
-	const signIn = async (password: string) => {
-		await page.goto(`http://kornblume.localhost:${port}/login`);
-		await page.fill("[name=user]", "mira@example.com");
-		await page.fill("[name=password]", password);
-		await page.keyboard.press("Escape");
-		await page.click("button");
-		await page.waitForURL("**/session**");
-	};
-	const card = () =>
-		page.frames().find((it) => it.url().endsWith("/list.html"));
-	const answer = async (name: string) => {
-		await expect.poll(() => card() !== undefined).toBe(true);
-		const button = card()?.getByRole("button", { name, exact: true });
-		await button?.hover();
-		await page.waitForTimeout(800);
-		await button?.click();
-	};
-	const saved = async () =>
-		helper.evaluate(
-			async (accountId) => {
-				const items = window.client.items(accountId).getSnapshot();
-				if (items.state !== "ready") return [];
-				return items.value.items.flatMap(({ data }) =>
-					data.category === "login" && data.data.title === "Kornblume"
-						? [[data.data.username, data.data.password]]
-						: [],
-				);
-			},
-			await accountId(helper),
-		);
-
+	const { card, words, signIn, answer, saved } = signingIn(page, helper);
 	await signIn("first secret");
-	await expect.poll(() => card() !== undefined).toBe(true);
-	const words = card()?.locator("body");
-	await expect(words ?? page.locator("none")).toContainText("Save login?");
-	await expect(words ?? page.locator("none")).toContainText("only for you");
-	await expect(words ?? page.locator("none")).not.toContainText("first secret");
+	await expect.poll(words).toContain("Save login?");
+	expect(await words()).toContain("only for you");
+	expect(await words()).not.toContain("first secret");
 	expect(await page.content()).not.toContain("mira@example.com");
 	await answer("Not now");
 	await expect.poll(card).toBeUndefined();
@@ -712,6 +746,88 @@ test("after signing in it asks once whether to save what is new", async () => {
 	await signIn("second secret");
 	await page.waitForTimeout(2_500);
 	expect(card()).toBeUndefined();
+	await page.close();
+	await helper.close();
+});
+
+test("what somebody typed while it was locked waits until it is open", async () => {
+	await withWindow(async ({ page, helper, text, click, type }) => {
+		const { card, words, signIn, answer, saved } = signingIn(page, helper);
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await expect.poll(() => session(helper)).toBe("locked");
+		await signIn("third secret");
+		await expect.poll(words).toContain("Save login?");
+		await answer("Unlock");
+		await expect.poll(text).toContain("Hello, Mira");
+		await type(PASSWORD);
+		await click("Unlock");
+		await expect.poll(() => session(helper)).toBe("unlocked");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		// Unlocking alone changes nothing. The question is there again, and knows more now.
+		await expect.poll(words).toContain("Change password?");
+		expect(await saved()).toEqual([["mira@example.com", "second secret"]]);
+		await answer("Change");
+		await expect.poll(saved).toEqual([["mira@example.com", "third secret"]]);
+		await expect.poll(card).toBeUndefined();
+	});
+});
+
+test("with several logins the person says which one gets the new password", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { card, words, signIn, answer, saved } = signingIn(page, helper);
+	const { port } = new URL(website.url);
+	await helper.evaluate(
+		async ({ accountId, url }) => {
+			const items = window.client.items(accountId).getSnapshot();
+			if (items.state !== "ready") throw new Error("nothing is here");
+			await window.client.createItem({
+				accountId,
+				vaultId: items.value.vaults[0]?.vaultId ?? "",
+				draft: {
+					category: "login",
+					data: {
+						title: "Kornblume for two",
+						url,
+						username: "mira@example.com",
+						password: "shared secret",
+						customFields: [],
+						tags: [],
+					},
+				},
+			});
+		},
+		{
+			accountId: await accountId(helper),
+			url: `http://kornblume.localhost:${port}`,
+		},
+	);
+	await signIn("fourth secret");
+	await expect.poll(words).toContain("Which login do you mean?");
+	const change = card()?.getByRole("button", { name: "Change", exact: true });
+	expect(await change?.isDisabled()).toBe(true);
+	await card()?.getByRole("radio").nth(1).check();
+	await answer("Change");
+	const all = async () => [
+		...(await saved()).flat(),
+		...(await saved("Kornblume for two")).flat(),
+	];
+	// One of the two, and nothing else.
+	await expect
+		.poll(
+			async () => (await all()).filter((it) => it === "fourth secret").length,
+		)
+		.toBe(1);
+	expect(
+		(await all()).filter((it) =>
+			["third secret", "shared secret"].includes(String(it)),
+		),
+	).toHaveLength(1);
 	await page.close();
 	await helper.close();
 });

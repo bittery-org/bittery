@@ -633,6 +633,22 @@ describe("Runtime client requests", () => {
 		await Promise.all(pending);
 	});
 
+	test("an Item that Core did not save is never answered as if it were", async () => {
+		const transport = createFakeRuntimeTransport();
+		const client = createRuntimeClient({ transport });
+		const creating = client.createItem({
+			accountId: "account-1",
+			vaultId: "vault-1",
+			draft: { category: "login", data: { title: "" } },
+		});
+		await transport.settled();
+		transport.answer({
+			type: "succeeded",
+			value: { type: "itemDraftRefused", field: "title" },
+		});
+		await expect(creating).rejects.toThrow();
+	});
+
 	test("routes every ordinary Item mutation through its generated Runtime request", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });

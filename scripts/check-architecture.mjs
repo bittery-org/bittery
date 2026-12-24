@@ -16,18 +16,10 @@ const ignoredDirectory = new Set([
 
 const forbiddenDependencies = new Map([
 	// Building blocks know nothing about Vaults, Accounts or the Runtime.
-	["ui", new Set(["app", "client-runtime", "core", "storage", "sync"])],
-	// The pages that Web and Desktop share. Core owns everything behind them.
-	["app", new Set(["core", "crypto-port", "storage", "sync"])],
-	["core", new Set(["ui"])],
-	["sync", new Set(["core", "storage", "ui"])],
-	["shared", new Set(["core", "storage", "sync", "ui"])],
-	// Core owns Session, keys, cache and Sync of these apps. The TypeScript owners stay out.
-	["web", new Set(["core", "crypto-port", "storage", "sync"])],
-	[
-		"desktop",
-		new Set(["core", "crypto-port", "crypto-wasm", "storage", "sync"]),
-	],
+	["ui", new Set(["app", "client-runtime"])],
+	["shared", new Set(["app", "client-runtime", "ui"])],
+	// Core runs in the process of the app. Its crypto never reaches the window.
+	["desktop", new Set(["crypto-wasm"])],
 ]);
 
 function tokens(source, start = 0, stopAtClosingBrace = false) {

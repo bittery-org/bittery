@@ -93,13 +93,22 @@ function stand(field: Control, kind: FillKind): Place {
 	signal.addEventListener("abort", () => watcher.disconnect());
 	field.addEventListener("keydown", (event) => onKey(mine, event), { signal });
 	// Whoever writes knows what they want.
-	field.addEventListener("input", () => mine.list?.close(), { signal });
+	field.addEventListener(
+		"input",
+		() => {
+			mine.isUnwanted = true;
+			mine.list?.close();
+		},
+		{ signal },
+	);
 	field.addEventListener(
 		"blur",
 		() =>
-			// The focus may have gone into the list.
+			// Somebody may be in the list, or in another window. Then the field is still the one they were in.
 			setTimeout(() => {
-				if (place === mine && document.activeElement !== host) leave();
+				const { activeElement } = document;
+				if (place === mine && activeElement !== host && activeElement !== field)
+					leave();
 			}),
 		{ signal },
 	);
@@ -148,6 +157,7 @@ async function open(): Promise<void> {
 	const mine = place;
 	if (mine === undefined || mine.list || mine.isOpening) return;
 	mine.isOpening = true;
+	mine.isUnwanted = false;
 	try {
 		const list = await openFrame(mine.kind, mine.root, {
 			height: (px) => {
@@ -163,7 +173,8 @@ async function open(): Promise<void> {
 				mine.field.focus();
 			},
 		});
-		if (place !== mine) return list.close();
+		// They went on while it was on its way.
+		if (place !== mine || mine.isUnwanted) return list.close();
 		mine.list = list;
 	} catch {
 		leave();

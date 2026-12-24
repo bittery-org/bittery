@@ -8,30 +8,20 @@
 	},
 	"exports": {
 		"./credit-card": "./src/credit-card.ts",
-		"./password": "./src/password.ts",
 		"./password-analysis": "./src/password-analysis.ts",
 		"./favicon": "./src/favicon.ts",
 		"./identity": "./src/identity.ts",
-		"./api": "./src/api.ts",
 		"./api-client-factory": "./src/api-client-factory.ts",
 		"./api-query": "./src/api-query.ts",
-		"./api-session-refresh": "./src/api-session-refresh.ts",
 		"./totp": "./src/totp.ts",
-		"./crypto": "./src/crypto.ts",
-		"./kdf-policy": "./src/kdf-policy.ts",
 		"./server-address": "./src/server-address.ts",
 		"./server-url": "./src/server-url.ts",
 		"./server-transport-policy": "./src/server-transport-policy.ts",
-		"./session-refresh": "./src/session-refresh.ts",
 		"./types": "./src/types.ts",
-		"./releases": "./src/releases.ts",
-		"./vault-mapping": "./src/vault-mapping.ts",
-		"./item-mapping": "./src/item-mapping.ts",
-		"./testing/item-fixtures": "./src/testing/item-fixtures.ts"
+		"./releases": "./src/releases.ts"
 	},
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
-		"@bittery/crypto-port": "workspace:*",
 		"@bittery/types": "workspace:*",
 		"zxcvbn": "^4.4.2"
 	},

@@ -9,34 +9,20 @@
 		"dev": "node ./scripts/generate-manifest-locales.mjs && vite dev",
 		"build:release": "node ./scripts/generate-manifest-locales.mjs && vite build && node ./scripts/check-service-worker-bundle.mjs && node ./scripts/check-package-pages.mjs",
 		"preview": "vite preview",
-		"test:e2e": "playwright test",
-		"test:e2e:ui": "playwright test --ui",
-		"test:e2e:headed": "playwright test --headed",
-		"test:e2e:debug": "playwright test --debug",
-		"test:browser": "playwright test --config playwright.runtime.config.ts"
+		"test:e2e": "playwright test"
 	},
 	"dependencies": {
-		"@bittery/api-contract": "workspace:*",
 		"@bittery/app": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
-		"@bittery/core": "workspace:*",
-		"@bittery/crypto-port": "workspace:*",
 		"@bittery/crypto-wasm": "workspace:*",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
-		"@bittery/storage": "workspace:*",
-		"@bittery/sync": "workspace:*",
-		"@bittery/types": "workspace:*",
 		"@bittery/ui": "workspace:*",
-		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
-		"@tanstack/react-router": "catalog:",
-		"jsqr": "^1.4.0",
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"tailwindcss": "catalog:",
-		"tw-animate-css": "catalog:",
-		"zod": "catalog:"
+		"tw-animate-css": "catalog:"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",

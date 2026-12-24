@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { FilledValue } from "@bittery/client-runtime/client";
+import { alphaOf } from "../../src/lib/field-detection/recognize";
 import { openPage } from "../page";
 
 const { fillFields, pageFields } = await import(
@@ -84,4 +85,18 @@ test("a code goes into its single fields, and the focus to the last one", () => 
 	);
 	expect(digits.join("")).toBe("123456");
 	expect(document.activeElement?.id).toBe("d6");
+});
+
+test("how much a colour covers does not depend on how it is written", () => {
+	for (const [color, alpha] of [
+		["rgb(255, 255, 255)", 1],
+		["rgba(0, 0, 0, 0)", 0],
+		["rgba(255, 255, 255, 0.8)", 0.8],
+		["oklch(0.94 0.01 285)", 1],
+		["oklch(0.94 0.01 285 / 0)", 0],
+		["color(srgb 1 1 1 / 0.25)", 0.25],
+		["rgb(255 255 255 / 50%)", 0.5],
+		["transparent", 0],
+	] as const)
+		expect({ color, alpha: alphaOf(color) }).toEqual({ color, alpha });
 });

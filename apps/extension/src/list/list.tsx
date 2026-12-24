@@ -6,7 +6,7 @@ import { Button, cn, type SignColor } from "@bittery/ui";
 import { IconLock, IconSearch, IconTriangleAlert } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { applyEarlyTheme } from "@/lib/theme";
+import { applyTheme } from "@/lib/theme";
 import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import type {
 	FromListFrame,
@@ -20,7 +20,9 @@ import { useSeen } from "./use-seen";
 
 type Say = (message: FromListFrame) => void;
 
-applyEarlyTheme();
+applyTheme();
+// The website behind it decides about the ground.
+document.documentElement.style.colorScheme = "normal";
 const root = document.getElementById("root");
 
 /** The page can send messages here too. Only the right id opens something, so a wrong one is no harm. */

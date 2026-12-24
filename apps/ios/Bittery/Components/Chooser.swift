@@ -21,7 +21,6 @@ struct Chooser<ChoiceSign: View>: View {
 	@ViewBuilder let sign: (String) -> ChoiceSign
 	@State private var query = ""
 	@Environment(\.dismiss) private var dismiss
-	@Environment(\.look) private var look
 
 	var body: some View {
 		NavigationStack {
@@ -38,8 +37,7 @@ struct Chooser<ChoiceSign: View>: View {
 			.searchable(ifMany: choices.count > Self.few, text: $query, prompt: Text(ask))
 		}
 		.presentationDetents(choices.count > Self.few ? [.medium, .large] : [.height(CGFloat(choices.count) * 52 + 76), .large])
-		.presentationBackground { look.sheet }
-		.presentationCornerRadius(Sizes.radiusBox)
+		.sheetGround()
 		.bitteryLook()
 	}
 
