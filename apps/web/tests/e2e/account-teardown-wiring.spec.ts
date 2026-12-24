@@ -3,6 +3,8 @@ import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
 	appShell,
+	createItem,
+	expectAllSent,
 	openSetting,
 	openSettings,
 	settingsPage,
@@ -71,6 +73,7 @@ const allowRemoval = (page: Page) =>
 
 test("Log out asks first, and then nothing of the Account is left", async ({
 	page,
+	context,
 }) => {
 	test.setTimeout(300000);
 	await signUpWithoutCredentialArtifacts(page, generateTestUser());
@@ -88,7 +91,20 @@ test("Log out asks first, and then nothing of the Account is left", async ({
 		queryClient.setQueryData(["e2e", "teardown-cache"], "sensitive");
 	});
 
+	// What the Server does not have yet would be lost, so the question says how much that is.
+	await context.setOffline(true);
+	await createItem(page, "login", (form) =>
+		form.locator("#title").fill("Written on the train"),
+	);
 	await openLogOutDialog(page);
+	const lost = page.getByTestId("sign-out-loses");
+	await expect(lost).toHaveText(uiText("sign_out_loses_one"));
+	await page.getByTestId("log-out-cancel").click();
+	await context.setOffline(false);
+	await expectAllSent(page);
+
+	await openLogOutDialog(page);
+	await expect(lost).toHaveCount(0);
 	await page.getByTestId("log-out-cancel").click();
 	await expect(page.getByTestId("log-out-dialog")).toBeHidden();
 	expect(await runtimeAccountId(page)).toBe(accountId);
