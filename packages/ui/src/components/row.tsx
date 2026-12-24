@@ -41,6 +41,8 @@ export interface RowCard {
 	tools?: ReactNode;
 	content: ReactNode;
 	onClose: () => void;
+	/** Beside the arrow on the phone, if it is not "Back". */
+	backWord?: string;
 	testId?: string;
 }
 
@@ -89,7 +91,7 @@ export function Row({
 				className={cn(
 					"relative",
 					card &&
-						"z-6 -mx-(--card-overhang) my-1.5 px-(--card-overhang) phone:fixed phone:inset-0 phone:z-card phone:m-0 phone:overflow-y-auto phone:overscroll-contain phone:bg-sheet phone:px-5 phone:pb-8",
+						"z-6 -mx-(--card-overhang) my-1.5 px-(--card-overhang) [--sheet-inset:calc(var(--card-overhang)+var(--spacing-inset))] phone:fixed phone:inset-0 phone:bottom-(--keyboard,0px) phone:flex phone:flex-col phone:[--sheet-inset:1.25rem] phone:z-card phone:m-0 phone:overflow-y-auto phone:overscroll-contain phone:bg-sheet phone:px-5 phone:pb-8 phone:has-[[data-slot=dialog-footer]]:pb-0",
 				)}
 			>
 				<div className="card-surface" />
@@ -173,7 +175,9 @@ export function Row({
 						)}
 					</div>
 					{card ? (
-						<CardTools onClose={card.onClose}>{card.tools}</CardTools>
+						<CardTools onClose={card.onClose} backWord={card.backWord}>
+							{card.tools}
+						</CardTools>
 					) : (
 						<>
 							{detail && (
@@ -197,7 +201,10 @@ export function Row({
 					)}
 				</div>
 				{card && (
-					<div data-enters-each className="px-inset pb-5 phone:px-0">
+					<div
+						data-enters-each
+						className="px-inset pb-5 has-[[data-slot=dialog-footer]]:pb-0 phone:flex phone:flex-1 phone:flex-col phone:px-0"
+					>
 						{card.content}
 					</div>
 				)}
@@ -209,9 +216,11 @@ export function Row({
 /** One sign to close: the X at the right on a computer, the arrow at the left on a phone. Never both. */
 function CardTools({
 	onClose,
+	backWord,
 	children,
 }: {
 	onClose: () => void;
+	backWord?: string;
 	children: ReactNode;
 }) {
 	const { m } = useI18n();
@@ -226,7 +235,7 @@ function CardTools({
 				className="mr-auto hidden pr-2.5 pl-1 font-quiet text-ink-soft! text-row phone:inline-flex"
 			>
 				<IconChevronLeft />
-				{m.ui_back()}
+				{backWord ?? m.ui_back()}
 			</Button>
 			{children}
 			<IconButton

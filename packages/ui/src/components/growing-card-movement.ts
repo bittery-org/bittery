@@ -11,6 +11,8 @@ const OPEN_MS = 280;
 const CLOSE_MS = 240;
 /** How far outside the window something still counts as seen. */
 const NEAR = 600;
+/** What is only there while the card is open. */
+const ENTERS = "[data-enters], [data-enters-each] > *";
 
 interface Part {
 	rect: DOMRect;
@@ -34,6 +36,8 @@ interface BoxSnapshot {
 	parts: Map<string, Part>;
 	picture: HTMLElement;
 	hadFocus: boolean;
+	/** On the phone the card scrolls, not the page. */
+	scrollTop: number;
 }
 
 const rowOf = (root: HTMLElement, id: string) =>
@@ -46,6 +50,8 @@ export class CardMovement {
 	private running: Animation[] = [];
 	/** Where the row stood before it opened, and how far the page was scrolled then. */
 	private home: { id: string; top: number; scrollY: number } | null = null;
+	/** How far the open card was scrolled before it showed something else. */
+	private stood: number | null = null;
 
 	constructor(private readonly root: () => HTMLElement | null) {}
 
@@ -72,6 +78,7 @@ export class CardMovement {
 				parts: partsOf(box),
 				picture: pictureOf(row, box, rect),
 				hadFocus: row.contains(document.activeElement),
+				scrollTop: box.scrollTop,
 			});
 		}
 		return { places, boxes };
@@ -107,6 +114,56 @@ export class CardMovement {
 				?.focus({ preventScroll: true });
 	}
 
+	/** The open card shows something else, like its form, or what it showed first again. */
+	turn(
+		before: Snapshot,
+		id: string,
+		from: string | undefined,
+		to: string | undefined,
+	) {
+		const root = this.root();
+		const row = root && rowOf(root, id);
+		const was = before.boxes.get(id);
+		if (!root || !row || !was) return;
+		this.stop();
+		const card = boxOf(row);
+		const isPhone = matches("phone");
+		if (from === undefined) this.stood = isPhone ? was.scrollTop : scrollY;
+		if (to === undefined && this.stood !== null) {
+			if (isPhone) card.scrollTop = this.stood;
+			else scrollTo({ top: this.stood, behavior: "instant" });
+			this.stood = null;
+		} else if (isPhone) card.scrollTop = 0;
+		else this.fitIntoWindow(row, was.rect.top);
+
+		if (!matches("calm")) {
+			const surface = surfaceOf(row);
+			if (!isPhone && surface) {
+				this.moveNeighbours(before.places, row, OPEN_MS);
+				this.leavePicture(root, was, 110);
+				this.animate(
+					surface,
+					[
+						{ inset: insetBetween(was.rect, card.getBoundingClientRect()) },
+						{ inset: "0px" },
+					],
+					{ duration: OPEN_MS },
+				);
+				this.moveParts(card, was.parts, OPEN_MS);
+			}
+			for (const element of card.querySelectorAll(ENTERS))
+				this.animate(element, [{ opacity: 0 }, { opacity: 1 }], {
+					duration: 160,
+					delay: 30,
+					fill: "backwards",
+				});
+		}
+		// Back to the button that led there.
+		const opener = to === undefined && from && openerOf(row, from);
+		if (opener) opener.focus({ preventScroll: true });
+		else focusIn(row);
+	}
+
 	private animate(
 		element: Element,
 		frames: Keyframe[],
@@ -122,8 +179,13 @@ export class CardMovement {
 		this.running = [];
 	}
 
-	/** The row stays under the pointer. Only a card that would not fit moves up. */
 	private scrollToCard(row: HTMLElement, id: string, cameFrom?: number) {
+		const top = this.fitIntoWindow(row, cameFrom);
+		this.home = { id, top: cameFrom ?? top, scrollY: scrollY };
+	}
+
+	/** The row stays under the pointer. Only a card that would not fit moves up. */
+	private fitIntoWindow(row: HTMLElement, cameFrom?: number): number {
 		const box = boxOf(row).getBoundingClientRect();
 		const highest = Number.parseFloat(getComputedStyle(row).scrollMarginTop);
 		const top = Math.max(
@@ -131,7 +193,7 @@ export class CardMovement {
 			Math.min(cameFrom ?? box.top, innerHeight - box.height - 24),
 		);
 		scrollBy({ top: box.top - top, behavior: "instant" });
-		this.home = { id, top: cameFrom ?? top, scrollY: scrollY };
+		return top;
 	}
 
 	private scrollHome(row: HTMLElement, id: string) {
@@ -217,23 +279,21 @@ export class CardMovement {
 			});
 			this.moveParts(card, from.parts, OPEN_MS);
 		}
-		card
-			.querySelectorAll<HTMLElement>("[data-enters], [data-enters-each] > *")
-			.forEach((element, index) => {
-				this.animate(
-					element,
-					[
-						{ opacity: 0, transform: "translateY(-6px)" },
-						{ opacity: 1, transform: "none" },
-					],
-					{
-						duration: 200,
-						delay: 50 + index * 18,
-						easing: "cubic-bezier(0.2, 0.6, 0.3, 1)",
-						fill: "backwards",
-					},
-				);
-			});
+		card.querySelectorAll<HTMLElement>(ENTERS).forEach((element, index) => {
+			this.animate(
+				element,
+				[
+					{ opacity: 0, transform: "translateY(-6px)" },
+					{ opacity: 1, transform: "none" },
+				],
+				{
+					duration: 200,
+					delay: 50 + index * 18,
+					easing: "cubic-bezier(0.2, 0.6, 0.3, 1)",
+					fill: "backwards",
+				},
+			);
+		});
 	}
 
 	private shrink(
@@ -449,6 +509,10 @@ const insetBetween = (inner: DOMRect, outer: DOMRect) =>
 /** Writing stands on whole pixels before and after. */
 const onPixel = (value: number) =>
 	Math.round(value * devicePixelRatio) / devicePixelRatio;
+
+/** The button of the card that shows something else in it. It says so with `data-opens`. */
+const openerOf = (row: HTMLElement, view: string) =>
+	row.querySelector<HTMLElement>(`[data-opens~="${CSS.escape(view)}"]`);
 
 const isFocusPlaced = () =>
 	document.activeElement !== null && document.activeElement !== document.body;
