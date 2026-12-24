@@ -14,8 +14,9 @@ Invitation to a new address cannot name a Vault, and nobody can become an admin 
   Delete the step everywhere: requests, answers and errors in Core, the provider and the dialogs, their texts and tests. Core remembers the first key of a User on the Device without
   saying so, in the document it already has, and refuses a different one with one plain sentence. Replacing a Vault key
   follows the same rule.
-- **Eight words for those who want to be sure.** The page of a person shows the words of the key that this Device uses,
-  the own settings show the own words, made from the private key. Core makes them from the same fingerprint as today, read
+- **Eight words for those who want to be sure**, as simple as in Bitwarden: they are only shown. They stand small below the
+  Vaults where somebody gives access, and on the page of a person, for the key that this Device uses. The own settings show
+  the own words, made from the private key. Core makes them from the same fingerprint as today, read
   as a number and divided by 7,776 again and again, with the word lists of [150](150-new-items.md), and shows them in
   German or English, because both apps can be set to different languages. Showing them remembers the key, so the compared
   key is the one that is used. There is nothing to confirm and nothing is stored about it. One sentence says what to do if
@@ -38,7 +39,7 @@ The Server learns which Vaults an invited address is meant to get. It would lear
 
 - The group "Jemand Neues" keeps only the card "Karla ist da", what Karla sees while the Vaults wait, and the message that
   they have arrived. The conversation in which one taps word after word is left out. "Deine acht Wörter" in the settings
-  stays, and the page of a person gets one quiet line that opens the same words.
+  stays. The step that gives access and the page of a person show the words of that person, small and quiet.
 - It promises that an invited person sees the Vaults right after accepting. They see them after that one click.
 - Adding somebody has no "undo". They have the key from that moment, so taking it back is "remove", with a new key.
 - The page behind an Invitation shows who invites and which Team. It shows neither other members nor names of Vaults,

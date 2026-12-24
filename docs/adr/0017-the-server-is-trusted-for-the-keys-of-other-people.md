@@ -11,18 +11,20 @@ Three things stay:
 - **The first key counts.** The key pair of a User is made with the Account and never changes. Core
   remembers on the Device which key it saw first for a User and refuses every other one, also when it
   replaces a Vault key.
-- **Whoever wants to be sure can compare.** The page of a person shows eight words for the key that this
-  Device uses, and that person finds the same words in their own settings, made from their private key.
-  It is never asked for, blocks nothing, and works before or after sharing. Messengers do the same.
+- **Whoever wants to be sure can compare.** Eight words for the key that this Device uses stand where
+  somebody gives access and on the page of a person. That person finds the same words in their own
+  settings, made from their private key. Bittery only shows them: nothing to type, tap or confirm, and
+  nothing is blocked. Bitwarden shows its fingerprint phrase in the same place.
 
 **Rejected.** Demanding the comparison before the first Vault, as it was until now: everybody who shares
 would do it once for each person, and people skip what they do not understand. A Team setting that
-demands it: the Server would keep that setting, so whoever controls the Server could switch it off. A secret in the Invitation link: it proves nothing once the Server sends the mail, and
-whoever holds the link gets in. A signed directory of keys is the only one of these that would work
-without anybody noticing. It is a protocol of its own and can come later without changing this one.
+demands it: the Server would keep that setting, so whoever controls the Server could switch it off. A
+secret in the Invitation link: it proves nothing once the Server sends the mail, and whoever holds the
+link gets in. A signed directory of keys is the only one of these that would work without anybody
+noticing. It is a protocol of its own and can come later without changing this one.
 
 **Consequences.** Somebody who controls the Server while a Vault is shared for the first time can put
-their own key in place of the real one and read that Vault, unless somebody compares the words. A stolen database still opens nothing, and
-Vaults that nobody shares are not affected. `SECURITY.md`, the README and the documentation say this
-openly and do not promise that whoever runs the Server can never read a shared Vault. Keeping strangers
-away from the Server therefore matters more, see ticket 157.
+their own key in place of the real one and read that Vault, unless somebody compares the words. A stolen
+database still opens nothing, and Vaults that nobody shares are not affected. `SECURITY.md`, the README
+and the documentation say this openly and do not promise that whoever runs the Server can never read a
+shared Vault. Keeping strangers away from the Server therefore matters more, see ticket 157.
