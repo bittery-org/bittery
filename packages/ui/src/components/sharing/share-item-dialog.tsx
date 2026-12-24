@@ -70,6 +70,8 @@ export interface ShareItemDialogProps {
 	onCreateShare: (
 		request: CreateShareRequest,
 	) => Promise<CreatedShare | ShareProblem>;
+	/** False on a Server that sends no mail. The code for an address would never arrive. */
+	canLimitToEmails?: boolean;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 }
@@ -88,6 +90,7 @@ export function ShareItemDialog({
 	accountId,
 	item,
 	onCreateShare,
+	canLimitToEmails = true,
 	open: controlledOpen,
 	onOpenChange: controlledOnOpenChange,
 }: ShareItemDialogProps) {
@@ -122,6 +125,7 @@ export function ShareItemDialog({
 		value: ShareAccessMode;
 		label: string;
 		hint: string;
+		disabled?: boolean;
 	}[] = [
 		{
 			value: "anyone",
@@ -131,7 +135,10 @@ export function ShareItemDialog({
 		{
 			value: "email-restricted",
 			label: m.sharing_item_dialog_access_mode_email_restricted(),
-			hint: m.sharing_item_dialog_access_mode_email_restricted_hint(),
+			hint: canLimitToEmails
+				? m.sharing_item_dialog_access_mode_email_restricted_hint()
+				: m.sharing_item_dialog_access_mode_no_mail(),
+			disabled: !canLimitToEmails,
 		},
 	];
 	const expirationLabels: Record<ShareExpirationOption, string> = {
@@ -320,12 +327,17 @@ onValueChange={setAccessMode}
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-{accessModes.map((mode) => (
-<SelectItem key={mode.value} value={mode.value} description={mode.hint}>
-{mode.label}
-</SelectItem>
-))}
-</SelectContent>
+										{accessModes.map((mode) => (
+											<SelectItem
+												key={mode.value}
+												value={mode.value}
+												disabled={mode.disabled}
+												description={mode.hint}
+											>
+												{mode.label}
+											</SelectItem>
+										))}
+									</SelectContent>
 								</Select>
 							</div>
 

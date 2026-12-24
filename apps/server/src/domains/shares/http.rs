@@ -22,7 +22,7 @@ use crate::http::{
     dto::{CursorPage, PageRequest, ProblemDetails, SuccessResponse},
     error::ApiError,
     error_code::ErrorCode,
-    extractors::{ApiJson, ApiJsonBytes, AuthenticatedRequest},
+    extractors::{ApiJson, ApiJsonBytes, AuthenticatedRequest, PublicRequest},
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{
         decode_page_key, page_prefetched, query_limit, timestamp_cursor_key, ApiPageQuery,
@@ -255,6 +255,10 @@ async fn create_share_link(
         share_key_iv: body.share_key_iv.clone(),
     };
     share::validate_create_share_input(&validation)?;
+    // Nobody could open such a link, because the code never arrives.
+    if body.access_mode == ShareLinkAccessMode::EmailRestricted && !state.config.sends_mail() {
+        return Err(crate::error::AppError::bad_request("This server does not send mail").into());
+    }
     let expires_at = share::calculate_expiration(&validation.expires_in)?;
     let already_decided = crate::domains::operations::get_operation_outcome(
         &state.db_pool,
@@ -409,6 +413,7 @@ async fn access_public(
 #[utoipa::path(post, path = "/public/share-links/{token}/email-verifications", operation_id = "requestShareEmailVerification", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailVerificationRequest, responses((status = 202, body = EmailVerificationResponse), ShareErrorResponses))]
 async fn request_email_verification(
     State(state): State<AppState>,
+    request: PublicRequest,
     Path(token): Path<ShareToken>,
     ApiJson(body): ApiJson<EmailVerificationRequest>,
 ) -> Result<(axum::http::StatusCode, Json<EmailVerificationResponse>), ApiError> {
@@ -419,6 +424,7 @@ async fn request_email_verification(
             token: token.0,
             email: body.email.0,
         },
+        request.metadata.language,
     )
     .await?;
     Ok((axum::http::StatusCode::ACCEPTED, Json(response.into())))

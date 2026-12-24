@@ -178,6 +178,11 @@ DB_PASSWORD=${DB_PASSWORD}
 # BITTERY_STORAGE_ACCESS_KEY_ID=bittery
 # BITTERY_STORAGE_SECRET_ACCESS_KEY=${STORAGE_SECRET}
 # BITTERY_STORAGE_CDN_URL=https://${DOMAIN}/cdn
+# Optional email, with the SMTP values of any provider. Recovering an account with a code needs it.
+# SMTP_HOST=smtp.example.com
+# SMTP_USERNAME=
+# SMTP_PASSWORD=''
+# MAIL_FROM="Bittery <bittery@example.com>"
 EOF
 
   if [[ -n "$DATABASE_URL" ]]; then

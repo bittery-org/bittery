@@ -38,7 +38,9 @@ pub(crate) use catalog::{
     remove_vault_image, set_vault_image, update_vault, CreateVaultOperationInput,
     DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
-pub(crate) use favicon::{fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh};
+pub(crate) use favicon::{
+    fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh, FaviconImage,
+};
 pub(crate) use items::{
     apply_create_item, apply_move_item, apply_permanently_delete_item, apply_restore_item,
     apply_set_item_favorite, apply_trash_item, apply_update_item, execute_import_items_operation,

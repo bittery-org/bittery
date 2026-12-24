@@ -13,9 +13,13 @@ use crate::{
     AppState,
 };
 
+use crate::domains::auth::email::TestMailOutcome;
 use crate::domains::teams::{
     self as team,
-    admin::access::{self, MemberAccessInput},
+    admin::{
+        access::{self, MemberAccessInput},
+        test_mail,
+    },
     invitation_handlers, member_handlers,
     shape::{
         member_access_shape, member_device_shape, member_share_link_shape,
@@ -130,6 +134,9 @@ response_dto!(SendInvitationResponse from team::SendInvitationResponse {
 response_dto!(ResendInvitationResponse from team::ResendInvitationResponse {
     invitation_id: String,
     token: String,
+});
+response_dto!(TestMailResponse {
+    outcome: TestMailOutcome,
 });
 response_dto!(AcceptInvitationResponse from team::AcceptInvitationResponse {
     team_id: String,
@@ -632,6 +639,17 @@ async fn member_access(
     ))
 }
 
+#[utoipa::path(post, path = "/test-mails", operation_id = "sendTestMail", tag = "teams", description = "Sends a mail to the admin's own address and answers with what the mail server said.", responses((status = 200, body = TestMailResponse), TeamErrorResponses))]
+async fn send_test_mail(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<TestMailResponse>, ApiError> {
+    let outcome =
+        test_mail::send_test_mail(&state, &request.session.user_id, request.metadata.language)
+            .await?;
+    Ok(Json(TestMailResponse { outcome }))
+}
+
 pub(crate) fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(current_team))
@@ -652,6 +670,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(resend_invitation))
         .routes(routes!(list_members))
         .routes(routes!(member_access))
+        .routes(routes!(send_test_mail))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
 }
 
@@ -671,7 +690,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 19);
+        assert_eq!(operation_count, 20);
     }
 
     #[test]

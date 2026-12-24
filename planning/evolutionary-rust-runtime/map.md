@@ -34,6 +34,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
 | Passkeys | The counter is stored locally before an assertion is released. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
+| Mail | Optional, through any SMTP server. Without it the clients do not offer recovery by code or links for certain addresses. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
 | Removing an Account | Explicit, and never reported as done while data is left. |
@@ -54,8 +55,6 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 8. Last: [126](issues/126-windows-acceptance.md)
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
-
-Can start at any time: [141](issues/141-server-sends-mail.md), a Server that sends mail. Account recovery needs it.
 
 ## What the prototypes show and Bittery cannot do yet
 
@@ -78,7 +77,7 @@ Can start at any time: [141](issues/141-server-sends-mail.md), a Server that sen
 
 **Can start now**, because it touches neither Core nor the WASM files: 151 for Desktop; the function in 152 that says what
 a field is for, with its test pages; a trial of 155 in Chrome; and the Server part of 138, 139, 143 and 149. The Server
-parts share the OpenAPI document and its counts with each other and with 141, so they are merged one after the other.
+parts share the OpenAPI document and its counts, so they are merged one after the other.
 
 **After steps 10 and 11 of 124**, in lanes that can run side by side. Inside a lane the order counts, because the tickets
 change the same files. Every lane changes the Core protocol and the WASM files, so rebuild those after each merge.
@@ -96,7 +95,7 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 | Pages | Need |
 | --- | --- |
 | Items, Vaults, share links | 138, 139, 142, 143, 145, 148, 150 |
-| Before the app | 146 and 149; recovery also needs 141 |
+| Before the app | 146 and 149 |
 | Around it | 137, 143, 144, 146, 147, 149 |
 | Desktop | 66 and 151 |
 | Extension | 74 to 76, 152 to 156 |

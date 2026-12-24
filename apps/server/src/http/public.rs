@@ -2,9 +2,12 @@ use std::sync::OnceLock;
 
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{
-        header::{CACHE_CONTROL, SET_COOKIE},
+        header::{
+            CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, SET_COOKIE,
+            X_CONTENT_TYPE_OPTIONS,
+        },
         HeaderValue, StatusCode,
     },
     response::{IntoResponse, Response},
@@ -16,8 +19,13 @@ use serde_json::json;
 use tracing::warn;
 
 use crate::{
-    domains::vaults::{fetch_and_store_favicon, get_fetched_favicon},
+    domains::{
+        auth::{client_ip_address, enforce_window_limit},
+        vaults::{fetch_and_store_favicon, get_fetched_favicon, FaviconImage},
+    },
+    http::error::ApiError,
     integrations::favicon::normalize_favicon_domain,
+    shared::rate_limit::{SCOPE_WEBSITE_ICON_IP, UNKNOWN_IP_KEY, WEBSITE_ICON_LIMIT},
     AppState,
 };
 
@@ -102,7 +110,24 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
     result
 }
 
-async fn favicon(Path(domain): Path<String>, State(app_state): State<AppState>) -> Response {
+/// An SVG that somebody opens on its own shows its picture and does nothing else.
+const FAVICON_CONTENT_SECURITY: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+fn icon_response(icon: FaviconImage) -> Response {
+    let headers = [
+        (CONTENT_TYPE, icon.content_type.as_str()),
+        (CACHE_CONTROL, FAVICON_CACHE_CONTROL),
+        (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    (headers, icon.data).into_response()
+}
+
+async fn favicon(
+    Path(domain): Path<String>,
+    State(app_state): State<AppState>,
+    request: Request,
+) -> Response {
     let Some(domain) = normalize_favicon_domain(&domain) else {
         return (
             StatusCode::NOT_FOUND,
@@ -114,18 +139,23 @@ async fn favicon(Path(domain): Path<String>, State(app_state): State<AppState>) 
     let pool = &app_state.db_pool;
 
     match get_fetched_favicon(pool, &domain).await {
-        Ok(Some(icon)) => {
-            return (
-                cache_control_header(FAVICON_CACHE_CONTROL),
-                [(axum::http::header::CONTENT_TYPE, icon.content_type)],
-                icon.data,
-            )
-                .into_response();
-        }
+        Ok(Some(icon)) => return icon_response(icon),
         Ok(None) => {}
         Err(_) => {
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to read favicon");
         }
+    }
+
+    let ip = client_ip_address(app_state.config.server.trust_proxy_mode, &request);
+    if let Err(error) = enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        SCOPE_WEBSITE_ICON_IP,
+        ip.as_deref().unwrap_or(UNKNOWN_IP_KEY),
+        WEBSITE_ICON_LIMIT,
+    )
+    .await
+    {
+        return ApiError::from(error).into_response();
     }
 
     match fetch_and_store_favicon(pool, app_state.remote_documents.as_ref(), &domain).await {
@@ -143,12 +173,7 @@ async fn favicon(Path(domain): Path<String>, State(app_state): State<AppState>) 
     }
 
     match get_fetched_favicon(pool, &domain).await {
-        Ok(Some(icon)) => (
-            cache_control_header(FAVICON_CACHE_CONTROL),
-            [(axum::http::header::CONTENT_TYPE, icon.content_type)],
-            icon.data,
-        )
-            .into_response(),
+        Ok(Some(icon)) => icon_response(icon),
         Ok(None) => (
             StatusCode::NOT_FOUND,
             cache_control_header(FAVICON_CACHE_CONTROL),
@@ -161,13 +186,76 @@ async fn favicon(Path(domain): Path<String>, State(app_state): State<AppState>) 
 #[cfg(test)]
 mod tests {
     use super::create_public_http_router;
-    use crate::{test_support::RecordingObjectStorage, AppState};
+    use crate::{
+        integrations::favicon::{RemoteDocument, RemoteDocumentFetcher, RemoteDocumentKind},
+        shared::rate_limit::{SCOPE_WEBSITE_ICON_IP, WEBSITE_ICON_LIMIT},
+        test_support::{with_api_test_app_state, RecordingObjectStorage},
+        AppState,
+    };
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
     use std::sync::Arc;
     use tower::ServiceExt;
+
+    /// Every website has this icon.
+    struct OneIcon;
+
+    #[async_trait::async_trait]
+    impl RemoteDocumentFetcher for OneIcon {
+        async fn fetch(
+            &self,
+            _url: &str,
+            kind: RemoteDocumentKind,
+        ) -> Result<Option<RemoteDocument>, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(
+                matches!(kind, RemoteDocumentKind::Image).then(|| RemoteDocument {
+                    data: b"<svg/>".to_vec(),
+                    content_type: "image/svg+xml".to_owned(),
+                }),
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn an_icon_is_only_a_picture_and_new_ones_are_limited() {
+        let state = |state: AppState| state.with_remote_documents(Arc::new(OneIcon));
+        with_api_test_app_state("website_icon", state, |app| async move {
+            let get = |domain: &'static str| {
+                let router = crate::test_support::create_test_router(app.state.clone());
+                let uri = format!("/favicon/{domain}");
+                async move {
+                    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+                    router.oneshot(request).await.unwrap()
+                }
+            };
+            let icon = get("example.com").await;
+            assert_eq!(icon.status(), StatusCode::OK);
+            assert_eq!(icon.headers()["content-type"], "image/svg+xml");
+            assert_eq!(icon.headers()["x-content-type-options"], "nosniff");
+            let policy = icon.headers()["content-security-policy"].to_str().unwrap();
+            assert!(policy.contains("default-src 'none'") && policy.contains("sandbox"));
+
+            for _ in 0..WEBSITE_ICON_LIMIT.max {
+                app.state
+                    .rate_limiter
+                    .check_and_increment(
+                        SCOPE_WEBSITE_ICON_IP,
+                        "unknown",
+                        WEBSITE_ICON_LIMIT.max,
+                        WEBSITE_ICON_LIMIT.window,
+                    )
+                    .await
+                    .unwrap();
+            }
+            let limited = get("example.org").await;
+            assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+            // One that is stored needs no request.
+            assert_eq!(get("example.com").await.status(), StatusCode::OK);
+        })
+        .await;
+    }
 
     #[tokio::test]
     async fn cdn_route_reports_and_records_storage_failure() {

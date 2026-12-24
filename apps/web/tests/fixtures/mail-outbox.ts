@@ -17,7 +17,11 @@ const webAppDir = path.resolve(
 
 /** Matches `purpose` in the outbox line; mirrors `VerificationPurpose`. */
 export type MailPurpose =
-	"recovery" | "share_email" | "email_change" | "email_changed_notice";
+	| "recovery"
+	| "share_email"
+	| "email_change"
+	| "email_changed_notice"
+	| "test_mail";
 
 export interface MailOutboxEntry {
 	purpose: MailPurpose;

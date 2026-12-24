@@ -27,6 +27,7 @@ use crate::{
     },
     error::AppError,
     shared::{
+        language::Language,
         rate_limit::{
             account_mutation_limit, rate_limited_error, recovery_request_limit,
             SCOPE_CHANGE_PASSWORD_USER, SCOPE_EMAIL_CHANGE_CODE_EMAIL,
@@ -59,12 +60,13 @@ pub(crate) async fn request_email_change_code(
     app_state: &AppState,
     session: &VerifiedSession,
     new_email: &str,
+    language: Language,
 ) -> Result<bool, AppError> {
     require_recent_sign_in(session.password_proved_at)?;
-    if !app_state.config.auth.delivers_mail() {
+    if !app_state.config.sends_mail() {
         return Ok(false);
     }
-    let new_email = validated_new_email(new_email)?;
+    let new_email = validated_email(new_email)?;
     let limit = recovery_request_limit(&app_state.config.rate_limit);
     for (scope, key) in [
         (SCOPE_EMAIL_CHANGE_CODE_USER, session.user_id.clone()),
@@ -89,7 +91,9 @@ pub(crate) async fn request_email_change_code(
     if is_taken {
         codes.issue_for_nobody(purpose, &new_email).await?;
     } else {
-        codes.issue_and_deliver(purpose, &new_email).await?;
+        codes
+            .issue_and_deliver(purpose, &new_email, language)
+            .await?;
     }
     Ok(true)
 }
@@ -98,6 +102,7 @@ pub(crate) async fn update_email(
     app_state: &AppState,
     session: &VerifiedSession,
     input: UpdateEmailInput,
+    language: Language,
 ) -> Result<LogoutResponse, AppError> {
     require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
@@ -106,9 +111,9 @@ pub(crate) async fn update_email(
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     let pool = &app_state.db_pool;
-    let new_email = validated_new_email(&input.new_email)?;
+    let new_email = validated_email(&input.new_email)?;
     // A wrong code is counted here, where no later failure takes that back.
-    let verification_id = if app_state.config.auth.delivers_mail() {
+    let verification_id = if app_state.config.sends_mail() {
         Some(check_email_change_code(app_state, session, &new_email, input.code.as_deref()).await?)
     } else {
         None
@@ -123,7 +128,7 @@ pub(crate) async fn update_email(
         kdf_profile,
     )
     .await?;
-    deliver_email_changed_notice(&app_state.config.auth, &old_email);
+    deliver_email_changed_notice(&app_state.config, &old_email, language);
     record_session_revocations(
         pool,
         &session.user_id,
@@ -152,7 +157,7 @@ pub(crate) async fn update_email(
     Ok(LogoutResponse { success: true })
 }
 
-fn validated_new_email(value: &str) -> Result<String, AppError> {
+pub(super) fn validated_email(value: &str) -> Result<String, AppError> {
     let email = normalize_email(value);
     let is_address = email.len() <= 254
         && !email.chars().any(char::is_whitespace)
@@ -167,11 +172,7 @@ fn validated_new_email(value: &str) -> Result<String, AppError> {
 }
 
 fn verification_codes(app_state: &AppState) -> VerificationCodeService<'_> {
-    VerificationCodeService::new(
-        &app_state.db_pool,
-        &app_state.config.auth,
-        &app_state.config.rate_limit,
-    )
+    VerificationCodeService::new(&app_state.db_pool, &app_state.config)
 }
 
 fn wrong_email_change_code() -> AppError {

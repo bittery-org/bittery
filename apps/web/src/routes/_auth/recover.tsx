@@ -28,6 +28,7 @@ import {
 import { AuthNotice } from "@/components/auth-notice";
 import { InsecureTransportConfirmation } from "@/components/insecure-transport-confirmation";
 import { SecretInput } from "@/components/secret-input";
+import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
 import { downloadRecoveryKit } from "@/lib/recovery-kit";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -53,6 +54,7 @@ function RecoverRouteComponent() {
 	const [insecureTransportConfirmed, setInsecureTransportConfirmed] =
 		useState(false);
 
+	const sendsMail = useServerSendsMail();
 	const [step, setStep] = useState<RecoveryStep>("email");
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
@@ -197,9 +199,13 @@ function RecoverRouteComponent() {
 				</div>
 			) : (
 				<div className="mt-6">
-					<StepIndicator current={STEPS.indexOf(step) + 1} />
+					{sendsMail === false ? (
+						<AuthNotice>{m.auth_recover_no_mail()}</AuthNotice>
+					) : (
+						<StepIndicator current={STEPS.indexOf(step) + 1} />
+					)}
 
-					{step === "email" && (
+					{step === "email" && sendsMail !== false && (
 						<form onSubmit={requestCode} className="space-y-3.5">
 							{ended ? (
 								<AuthNotice>

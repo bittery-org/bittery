@@ -71,7 +71,11 @@ pub struct ApiMetadata {
 }
 
 impl ApiMetadata {
-    pub fn current(registration: RegistrationMetadata, insecure_http_enabled: bool) -> Self {
+    pub fn current(
+        registration: RegistrationMetadata,
+        insecure_http_enabled: bool,
+        sends_mail: bool,
+    ) -> Self {
         let mut capabilities = vec![
             "attachments".to_string(),
             "sync-sse".to_string(),
@@ -79,6 +83,9 @@ impl ApiMetadata {
         ];
         if insecure_http_enabled {
             capabilities.push("insecure-http".to_string());
+        }
+        if sends_mail {
+            capabilities.push("mail".to_string());
         }
         Self {
             server_release: env!("CARGO_PKG_VERSION").to_string(),
@@ -302,8 +309,8 @@ mod tests {
 
     #[test]
     fn insecure_http_capability_requires_operator_enablement() {
-        let disabled = ApiMetadata::current(registration_metadata(), false);
-        let enabled = ApiMetadata::current(registration_metadata(), true);
+        let disabled = ApiMetadata::current(registration_metadata(), false, false);
+        let enabled = ApiMetadata::current(registration_metadata(), true, false);
 
         assert!(!disabled
             .capabilities

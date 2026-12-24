@@ -102,6 +102,13 @@ impl Runtime {
                     role,
                 })
             }
+            RuntimeRequest::SendTestMail { .. } => {
+                let answer = flow.send(&SendTestMail).await?;
+                let outcome = answer
+                    .ok_or_else(|| invalid_answer("The test mail got no answer"))?
+                    .outcome;
+                flow.publish(RuntimeResponse::TestMail { outcome })
+            }
             RuntimeRequest::SetTeamImage { team_id, image, .. } => {
                 require_identifier(&team_id)?;
                 let image = &picture(&image)?;
@@ -316,6 +323,20 @@ impl ServerCommandAttempt for TeamAdminMutationRoute<'_> {
         cancellation: RequestCancellation,
     ) -> AttemptFuture<'s, ()> {
         Box::pin(http.team_admin_mutation(token, *self, cancellation))
+    }
+}
+
+struct SendTestMail;
+
+impl ServerCommandAttempt for SendTestMail {
+    type Output = server_contract::TestMailResponse;
+    fn attempt<'s>(
+        &'s self,
+        http: &'s AuthHttpClient<'s>,
+        token: &'s str,
+        cancellation: RequestCancellation,
+    ) -> AttemptFuture<'s, Self::Output> {
+        Box::pin(http.send_test_mail(token, cancellation))
     }
 }
 

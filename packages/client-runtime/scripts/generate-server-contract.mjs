@@ -72,6 +72,7 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"RenameSessionRequest",
 	"AuditEventsResponse",
 	"MemberAccessResponse",
+	"TestMailResponse",
 	"SignupRequest",
 	"VerifyRecoveryRequest",
 	"VerifyRecoveryResponse",
@@ -111,6 +112,7 @@ const RUNTIME_PROTOCOL_ENUMS = new Set([
 	"ErrorCode",
 	"InvitationStatus",
 	"TeamRole",
+	"TestMailOutcome",
 	"VaultRole",
 ]);
 

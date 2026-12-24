@@ -11,6 +11,7 @@ import {
 	test,
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
+import { mailOutboxNow, waitForMail } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
 import { inviteMember, openTeamPage } from "../fixtures/team";
 import {
@@ -224,6 +225,20 @@ test("the Activity tab lists audit events, filters them, and opens one in detail
 	// The metadata block is the created item's own payload reference.
 	await expect(dialog.locator("pre")).toContainText(vaultId);
 	expect(unauthorized).toEqual([]);
+});
+
+test("an admin sends a test mail to their own address", async ({ page }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, owner);
+	await openAdmin(page);
+	const since = mailOutboxNow();
+
+	await page
+		.getByRole("button", { name: uiText("admin_mail_send_test") })
+		.click();
+
+	await expect(page.getByText(uiText("admin_mail_test_sent"))).toBeVisible();
+	await waitForMail({ purpose: "test_mail", email: owner.email, since });
 });
 
 test("the People tab profiles a member, and that member is redirected off /admin", async ({

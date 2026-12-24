@@ -4,7 +4,7 @@
 //! sent again after one renewal.
 use super::success_command::{SuccessCommand, SuccessCommandWording, MERGE_PATCH};
 use super::*;
-use crate::server_contract::VaultRole;
+use crate::server_contract::{TestMailResponse, VaultRole};
 
 const TEAM_ADMIN_MUTATION_RESPONSE_BYTES: u32 = 64 * 1024;
 
@@ -159,6 +159,22 @@ impl AuthHttpClient<'_> {
             wording: &TEAM_ADMIN_WORDING,
         };
         self.success_command(token, &command, cancellation).await
+    }
+
+    /// Asks the Server for a mail to the admin's own address.
+    pub(crate) async fn send_test_mail(
+        &self,
+        token: &str,
+        cancellation: RequestCancellation,
+    ) -> Result<TeamPageHttpAnswer<TestMailResponse>, RuntimeError> {
+        let command = SuccessCommand {
+            method: HttpMethod::Post,
+            url: self.endpoint(&["api", "v1", "test-mails"])?,
+            body: None,
+            response_bytes: TEAM_ADMIN_MUTATION_RESPONSE_BYTES,
+            wording: &TEAM_ADMIN_WORDING,
+        };
+        self.answered_command(token, &command, cancellation).await
     }
 }
 

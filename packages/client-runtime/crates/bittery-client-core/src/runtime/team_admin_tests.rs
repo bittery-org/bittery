@@ -14,6 +14,7 @@ const VAULT_MEMBER: &str = "/api/v1/vaults/vault-1/members/member-2";
 const TEAM_IMAGE: &str = "/api/v1/teams/team-1/image";
 const VAULT_IMAGE: &str = "/api/v1/vaults/vault-1/image";
 const CONVERSION: &str = "/api/v1/vaults/vault-1/type-conversions";
+const TEST_MAILS: &str = "/api/v1/test-mails";
 const REFRESH: &str = "/api/v1/sessions/current/refresh";
 const MEMBER: &str = "member-2";
 const STRANGER_ACCESS: &str = "/api/v1/teams/team-1/members/someone-else/access";
@@ -185,6 +186,7 @@ impl SerializedHttpExecutor for AdminServer {
                     ], "hasMore": false, "nextCursor": null})
                 }
             }
+            ("POST", TEST_MAILS) => json!({ "outcome": "signInRefused" }),
             ("GET", ACCESS) => {
                 let item_count = if self.scenario == AdminScenario::NegativeCount {
                     -1
@@ -278,6 +280,28 @@ fn change_role(account_id: AccountId) -> RuntimeRequest {
     }
 }
 
+fn send_test_mail(account_id: AccountId) -> RuntimeRequest {
+    RuntimeRequest::SendTestMail { account_id }
+}
+
+#[tokio::test]
+async fn a_test_mail_names_no_address_and_reports_what_the_server_says() {
+    let (runtime, account, server) = setup(AdminScenario::Answered).await;
+    let answer = runtime
+        .request(send_test_mail(account), RequestCancellation::new())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        serde_json::to_value(&answer).unwrap(),
+        json!({ "type": "testMail", "outcome": "signInRefused" })
+    );
+    assert_eq!(server.calls(), [format!("POST {TEST_MAILS}")]);
+    let requests = server.requests.lock().unwrap().clone();
+    assert!(body(&requests[0]).is_empty());
+    runtime.close().await;
+}
+
 /// A picture is `00 ff 0a` here: Core passes bytes on and never judges them.
 fn picture_and_type_commands(account_id: &AccountId) -> Vec<RuntimeRequest> {
     let account_id = || account_id.clone();
@@ -319,6 +343,7 @@ fn every_request(account_id: &AccountId) -> Vec<RuntimeRequest> {
         read_member_access(account_id.clone()),
         rename(account_id.clone()),
         change_role(account_id.clone()),
+        send_test_mail(account_id.clone()),
     ]);
     requests
 }
