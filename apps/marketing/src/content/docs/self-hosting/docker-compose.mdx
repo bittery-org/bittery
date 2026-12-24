@@ -126,6 +126,21 @@ handle {
 }
 ```
 
+### Email
+
+Recovering an account with a code needs a mail server. Add the SMTP settings of your provider to
+`.env` and run `docker compose up -d` again. Single quotes keep a `$` in
+the password as it is:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_USERNAME=bittery@example.com
+SMTP_PASSWORD='your-smtp-password'
+MAIL_FROM="Bittery <bittery@example.com>"
+```
+
+See [Email](/docs/self-hosting/configuration#email) for all settings and the test email.
+
 ### Cache (Valkey)
 
 Enable Redis-compatible caching for rate limiting and pub/sub:

@@ -52,6 +52,8 @@ pub const SCOPE_REVOKE_SESSION_ACTOR: &str = "auth_revoke_session_actor";
 pub const SCOPE_RENAME_SESSION_ACTOR: &str = "auth_rename_session_actor";
 pub const SCOPE_KEY_ROTATION_USER: &str = "key_rotation_user";
 
+pub const SCOPE_TEST_MAIL_USER: &str = "test_mail_user";
+
 /// Sentinel key used when a per-IP scope has no client IP available, so
 /// unproxied deployments still get a shared global backstop rather than no limit.
 pub const UNKNOWN_IP_KEY: &str = "unknown";
@@ -134,6 +136,12 @@ pub fn account_mutation_limit(config: &RateLimitConfig) -> WindowLimit {
         window: ONE_HOUR,
     }
 }
+
+/// Enough to try out the settings of a mail server.
+pub const TEST_MAIL_LIMIT: WindowLimit = WindowLimit {
+    max: 10,
+    window: ONE_HOUR,
+};
 
 /// Each plan copies a whole Vault. One removal needs a plan for every Vault the person manages.
 pub fn key_rotation_limit(config: &RateLimitConfig) -> WindowLimit {

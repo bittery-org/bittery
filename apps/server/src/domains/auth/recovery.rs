@@ -1,7 +1,7 @@
 use super::{
-    encode_hs256_token, enforce_window_limit, hash_normalized_email, request_ip_key,
-    validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse, LogoutResponse,
-    RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
+    credentials::validated_email, encode_hs256_token, enforce_window_limit, hash_normalized_email,
+    request_ip_key, validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse,
+    LogoutResponse, RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
     ResetPasswordResponse, ValidatedKdfProfile, VerifyRecoveryCodeInput,
     VerifyRecoveryCodeResponse, JWT_ISSUER,
 };
@@ -17,7 +17,7 @@ const RECOVERY_JWT_AUDIENCE: &str = "bittery-recovery";
 const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 
 use crate::{
-    config::AuthConfig,
+    config::{AuthConfig, Config},
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::DbVerificationCodeRow,
     domains::{
@@ -46,7 +46,7 @@ pub(crate) async fn request_recovery_verification(
     input: RequestRecoveryVerificationInput,
 ) -> Result<LogoutResponse, AppError> {
     let pool = &app_state.db_pool;
-    let normalized_email = normalize_email(&input.email);
+    let normalized_email = validated_email(&input.email)?;
 
     // Two independent counters rather than one composite `email:ip` key: a composite
     // key mints a fresh budget for every new pair, so rotating IPs for one email (or
@@ -75,14 +75,15 @@ pub(crate) async fn request_recovery_verification(
 	.await
 	.map_err(|error| database_error(error, "Failed to load recovery account"))?;
 
-    if existing_user
-        .as_ref()
-        .and_then(|row| row.encrypted_master_key.as_ref())
-        .is_some()
-    {
-        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit)
-            .issue_and_deliver(VerificationPurpose::Recovery, &normalized_email)
+    let codes = VerificationCodeService::new(pool, &app_state.config);
+    let purpose = VerificationPurpose::Recovery;
+    // Nobody learns here whether an Account exists, so both ways do the same work.
+    if existing_user.is_some_and(|row| row.encrypted_master_key.is_some()) {
+        codes
+            .issue_and_deliver(purpose, &normalized_email, request.language)
             .await?;
+    } else {
+        codes.issue_for_nobody(purpose, &normalized_email).await?;
     }
 
     Ok(LogoutResponse { success: true })
@@ -107,15 +108,14 @@ pub(crate) async fn verify_recovery_code(
     )
     .await?;
 
-    let outcome =
-        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit)
-            .verify_with_lockout_and_consume(
-                VerificationPurpose::Recovery,
-                &normalized_email,
-                &input.code,
-                limiter,
-            )
-            .await?;
+    let outcome = VerificationCodeService::new(pool, &app_state.config)
+        .verify_with_lockout_and_consume(
+            VerificationPurpose::Recovery,
+            &normalized_email,
+            &input.code,
+            limiter,
+        )
+        .await?;
 
     if outcome == LockoutVerificationCodeOutcome::LockoutTriggered {
         // Threshold reached: invalidate any pending recovery code and record an audit
@@ -242,8 +242,7 @@ pub(crate) async fn reset_password(
         &recovery_claims.user_id,
         &input,
         kdf_profile,
-        &app_state.config.auth,
-        &app_state.config.rate_limit,
+        &app_state.config,
     )
     .await?;
     record_session_revocations(
@@ -326,8 +325,7 @@ async fn reset_user_password_with_recovery(
     user_id: &str,
     input: &ResetPasswordInput,
     kdf_profile: ValidatedKdfProfile,
-    auth_config: &AuthConfig,
-    rate_limit_config: &crate::config::RateLimitConfig,
+    config: &Config,
 ) -> Result<(String, Vec<String>), AppError> {
     let now = OffsetDateTime::now_utc();
     let mut transaction = begin_sync_event_transaction(pool)
@@ -378,7 +376,7 @@ async fn reset_user_password_with_recovery(
     .await?;
 
     let revoked_session_ids = end_sessions(&mut transaction, &user_id, None).await?;
-    if !VerificationCodeService::new(pool, auth_config, rate_limit_config)
+    if !VerificationCodeService::new(pool, config)
         .consume_recovery_session(&mut transaction, &verification.id)
         .await?
     {

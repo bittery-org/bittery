@@ -467,6 +467,8 @@ fn bad_request_handler_error(message: &str) -> AppError {
 #[cfg(test)]
 mod email_change_tests;
 #[cfg(test)]
+mod mail_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
 

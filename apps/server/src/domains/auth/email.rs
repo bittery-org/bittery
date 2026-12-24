@@ -10,63 +10,178 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tracing::{info, warn};
+use utoipa::ToSchema;
 
 use crate::{
-    config::AuthConfig, domains::auth::verification_code::VerificationPurpose, error::AppError,
+    config::Config,
+    domains::auth::verification_code::VerificationPurpose,
+    integrations::smtp::{self, Mail, MailProblem},
+    shared::language::Language,
 };
-
-impl AuthConfig {
-    /// Whether this Server can send mail. The development outbox is the only way so far.
-    pub(crate) fn delivers_mail(&self) -> bool {
-        self.dev_stubs_enabled
-    }
-}
 
 /// The single sink every emailed verification code passes through, so a new
 /// purpose cannot be added that issues a code and forgets to send it.
 pub(crate) fn deliver_code(
-    config: &AuthConfig,
+    config: &Config,
     purpose: &VerificationPurpose<'_>,
     email: &str,
     code: &str,
     _delivery_id: &str,
-) -> Result<(), AppError> {
-    if !config.delivers_mail() {
-        return Err(AppError::internal(
-			"Auth email delivery is not configured. Set BITTERY_ENABLE_DEV_AUTH_STUBS=true for local development or configure a real email provider.",
-		));
-    }
-
+    language: Language,
+) {
     #[cfg(test)]
     emailed_code_capture::record(_delivery_id, code);
 
-    let purpose_slug = purpose.slug();
-    info!(%email, %code, purpose = purpose_slug, "[auth-email] Verification code");
-    append_to_dev_outbox(
-        config.dev_mail_outbox.as_deref(),
-        purpose_slug,
-        email,
-        Some(code),
-        purpose_context(purpose),
-    );
-
-    Ok(())
+    let (subject, body) = code_text(purpose, code, language);
+    if !deliver(config, purpose.slug(), email, subject, body) && config.auth.dev_stubs_enabled {
+        let purpose_slug = purpose.slug();
+        info!(%email, %code, purpose = purpose_slug, "[auth-email] Verification code");
+        append_to_dev_outbox(
+            config.auth.dev_mail_outbox.as_deref(),
+            purpose_slug,
+            email,
+            Some(code),
+            purpose_context(purpose),
+        );
+    }
 }
 
 /// Tells the old address that it no longer belongs to the Account. Whoever reads it may not be the
 /// person who changed it, so it does not name the new one.
-pub(crate) fn deliver_email_changed_notice(config: &AuthConfig, old_email: &str) {
-    if !config.delivers_mail() {
-        return;
+pub(crate) fn deliver_email_changed_notice(config: &Config, old_email: &str, language: Language) {
+    const KIND: &str = "email_changed_notice";
+    let (subject, body) = match language {
+        Language::En => (
+            "Your Bittery email address was changed",
+            "This address no longer belongs to your Bittery account. The account now uses another one.\n\nIf that was not you, contact whoever runs your Bittery server.\n",
+        ),
+        Language::De => (
+            "Deine E-Mail-Adresse bei Bittery wurde geändert",
+            "Diese Adresse gehört nicht mehr zu deinem Bittery-Konto. Das Konto nutzt jetzt eine andere.\n\nWarst du das nicht? Dann wende dich an die Person, die euren Bittery-Server betreibt.\n",
+        ),
+    };
+    if !deliver(config, KIND, old_email, subject, body.to_owned()) && config.auth.dev_stubs_enabled
+    {
+        info!(email = %old_email, "[auth-email] The email address of the account was changed");
+        append_to_dev_outbox(
+            config.auth.dev_mail_outbox.as_deref(),
+            KIND,
+            old_email,
+            None,
+            json!({}),
+        );
     }
-    info!(email = %old_email, "[auth-email] The email address of the account was changed");
-    append_to_dev_outbox(
-        config.dev_mail_outbox.as_deref(),
-        "email_changed_notice",
-        old_email,
-        None,
-        json!({}),
-    );
+}
+
+/// How a test mail went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TestMailOutcome {
+    Sent,
+    NotSetUp,
+    Unreachable,
+    NoTls,
+    SignInRefused,
+    Refused,
+    Other,
+}
+
+/// Waits for the mail server, because the admin wants to know what it says.
+pub(crate) async fn deliver_test_mail(
+    config: &Config,
+    to: String,
+    language: Language,
+) -> TestMailOutcome {
+    let Some(smtp) = &config.smtp else {
+        if !config.auth.dev_stubs_enabled {
+            return TestMailOutcome::NotSetUp;
+        }
+        let outbox = config.auth.dev_mail_outbox.as_deref();
+        append_to_dev_outbox(outbox, "test_mail", &to, None, json!({}));
+        return TestMailOutcome::Sent;
+    };
+    let (subject, body) = match language {
+        Language::En => (
+            "Test email from Bittery",
+            "Your Bittery server can send email.\n",
+        ),
+        Language::De => (
+            "Test-E-Mail von Bittery",
+            "Dein Bittery-Server kann E-Mails verschicken.\n",
+        ),
+    };
+    let body = body.to_owned();
+    let Err(error) = smtp::send(smtp, &Mail { to, subject, body }).await else {
+        return TestMailOutcome::Sent;
+    };
+    warn!(problem = ?error.problem, detail = %error.detail, "The test mail could not be sent");
+    match error.problem {
+        MailProblem::Unreachable => TestMailOutcome::Unreachable,
+        MailProblem::NoTls => TestMailOutcome::NoTls,
+        MailProblem::SignInRefused => TestMailOutcome::SignInRefused,
+        MailProblem::Refused => TestMailOutcome::Refused,
+        MailProblem::Other => TestMailOutcome::Other,
+    }
+}
+
+/// Hands a mail to the mail server in the background, or answers that there is none.
+fn deliver(
+    config: &Config,
+    kind: &'static str,
+    to: &str,
+    subject: &'static str,
+    body: String,
+) -> bool {
+    let Some(smtp) = &config.smtp else {
+        return false;
+    };
+    let mail = Mail {
+        to: to.to_owned(),
+        subject,
+        body,
+    };
+    smtp::send_in_background(smtp.clone(), kind, mail);
+    true
+}
+
+fn code_text(
+    purpose: &VerificationPurpose<'_>,
+    code: &str,
+    language: Language,
+) -> (&'static str, String) {
+    let (subject, reason) = match (language, purpose) {
+        (Language::En, VerificationPurpose::Recovery) => (
+            "Your code to recover your Bittery account",
+            "Enter this code in Bittery to recover your account:",
+        ),
+        (Language::En, VerificationPurpose::ShareEmail { .. }) => (
+            "Your code to open a Bittery share link",
+            "Enter this code to open what was shared with you:",
+        ),
+        (Language::En, VerificationPurpose::EmailChange { .. }) => (
+            "Your code to confirm your new email address",
+            "Enter this code in Bittery to use this address for your account:",
+        ),
+        (Language::De, VerificationPurpose::Recovery) => (
+            "Dein Code, um dein Bittery-Konto wiederherzustellen",
+            "Gib diesen Code in Bittery ein, um dein Konto wiederherzustellen:",
+        ),
+        (Language::De, VerificationPurpose::ShareEmail { .. }) => (
+            "Dein Code für einen Freigabelink von Bittery",
+            "Gib diesen Code ein, um zu öffnen, was mit dir geteilt wurde:",
+        ),
+        (Language::De, VerificationPurpose::EmailChange { .. }) => (
+            "Dein Code für deine neue E-Mail-Adresse",
+            "Gib diesen Code in Bittery ein, um diese Adresse für dein Konto zu nutzen:",
+        ),
+    };
+    let ending = match language {
+        Language::En => "It is valid for 15 minutes. If you did not ask for it, ignore this email.",
+        Language::De => {
+            "Er gilt 15 Minuten. Hast du ihn nicht angefordert, ignoriere diese E-Mail."
+        }
+    };
+    (subject, format!("{reason}\n\n{code}\n\n{ending}\n"))
 }
 
 #[derive(Serialize)]

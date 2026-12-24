@@ -1,4 +1,5 @@
 pub mod error;
+pub mod language;
 pub(crate) mod rate_limit;
 pub(crate) mod redis;
 pub(crate) mod shapes;

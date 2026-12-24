@@ -261,6 +261,7 @@ async fn create_session_reuses_existing_desktop_client_id() {
         app_platform: Some("desktop".to_string()),
         user_agent: Some("integration-test".to_string()),
         ip_address: Some("127.0.0.1".to_string()),
+        language: Language::default(),
     };
 
     let first = sessions

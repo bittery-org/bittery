@@ -25,11 +25,7 @@ fn generated_codes_are_six_ascii_digits() {
 async fn codes_expire_exhaust_and_consume_once_for_each_purpose() {
     with_api_test_app("verification_code_lifecycle", |app| async move {
         seed_share_link(&app.pool).await;
-        let codes = VerificationCodeService::new(
-            &app.pool,
-            &app.state.config.auth,
-            &app.state.config.rate_limit,
-        );
+        let codes = VerificationCodeService::new(&app.pool, &app.state.config);
 
         let recovery = VerificationPurpose::Recovery;
         let share_email = VerificationPurpose::ShareEmail {
@@ -77,11 +73,7 @@ async fn a_lockout_burns_pending_codes() {
             )
         },
         |app| async move {
-            let codes = VerificationCodeService::new(
-                &app.pool,
-                &app.state.config.auth,
-                &app.state.config.rate_limit,
-            );
+            let codes = VerificationCodeService::new(&app.pool, &app.state.config);
             let purpose = VerificationPurpose::Recovery;
             let (_, code) = codes
                 .issue(purpose, EMAIL)
@@ -121,11 +113,7 @@ async fn a_code_that_could_not_be_delivered_is_not_left_active() {
         |state| with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")]),
         |app| async move {
             seed_share_link(&app.pool).await;
-            let codes = VerificationCodeService::new(
-                &app.pool,
-                &app.state.config.auth,
-                &app.state.config.rate_limit,
-            );
+            let codes = VerificationCodeService::new(&app.pool, &app.state.config);
 
             for purpose in [
                 VerificationPurpose::Recovery,
@@ -135,7 +123,7 @@ async fn a_code_that_could_not_be_delivered_is_not_left_active() {
                 VerificationPurpose::EmailChange { user_id: USER_ID },
             ] {
                 codes
-                    .issue_and_deliver(purpose, EMAIL)
+                    .issue_and_deliver(purpose, EMAIL, Language::En)
                     .await
                     .expect_err("delivery should fail without the dev stub");
 
@@ -160,13 +148,9 @@ async fn emailed_codes_for_the_same_recipient_are_isolated_by_test_database() {
 
     let verify_in_database = |test_name: &'static str, issued: Arc<tokio::sync::Barrier>| async move {
         with_api_test_app(test_name, |app| async move {
-            let codes = VerificationCodeService::new(
-                &app.pool,
-                &app.state.config.auth,
-                &app.state.config.rate_limit,
-            );
+            let codes = VerificationCodeService::new(&app.pool, &app.state.config);
             codes
-                .issue_and_deliver(VerificationPurpose::Recovery, EMAIL)
+                .issue_and_deliver(VerificationPurpose::Recovery, EMAIL, Language::En)
                 .await
                 .expect("recovery code should be delivered");
             let verification_id = query_scalar::<_, String>(
@@ -300,11 +284,7 @@ async fn a_code_is_worth_nothing_anywhere_else() {
     with_api_test_app("verification_code_scope", |app| async move {
         seed_share_link(&app.pool).await;
         seed_user(&app.pool, "somebody_else", "Else", "else@example.com").await;
-        let codes = VerificationCodeService::new(
-            &app.pool,
-            &app.state.config.auth,
-            &app.state.config.rate_limit,
-        );
+        let codes = VerificationCodeService::new(&app.pool, &app.state.config);
         let purpose = VerificationPurpose::EmailChange { user_id: USER_ID };
         let (_, code) = codes.issue(purpose, EMAIL).await.unwrap();
 

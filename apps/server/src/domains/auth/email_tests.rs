@@ -3,16 +3,12 @@ use std::{fs, path::PathBuf};
 use serde_json::Value;
 
 use super::*;
-use crate::{config::AuthConfig, error::AppErrorCode};
 
-const NOT_CONFIGURED_MESSAGE: &str = "Auth email delivery is not configured. Set BITTERY_ENABLE_DEV_AUTH_STUBS=true for local development or configure a real email provider.";
-
-fn auth_config(dev_stubs_enabled: bool, dev_mail_outbox: Option<PathBuf>) -> AuthConfig {
-    AuthConfig {
-        jwt_secret: "test-jwt-secret".to_string(),
-        dev_stubs_enabled,
-        dev_mail_outbox,
-    }
+fn config(dev_stubs_enabled: bool, dev_mail_outbox: Option<PathBuf>) -> Config {
+    let mut config = Config::for_test();
+    config.auth.dev_stubs_enabled = dev_stubs_enabled;
+    config.auth.dev_mail_outbox = dev_mail_outbox;
+    config
 }
 
 /// Removes its file on drop so a failing assertion cannot leave the temp
@@ -46,31 +42,29 @@ impl Drop for OutboxFile {
 }
 
 #[test]
-fn deliver_code_fails_closed_when_dev_auth_stubs_are_disabled() {
+fn deliver_code_writes_nothing_when_dev_auth_stubs_are_disabled() {
     let outbox = OutboxFile::new("stubs-off");
-    let config = auth_config(false, Some(outbox.path.clone()));
+    let config = config(false, Some(outbox.path.clone()));
 
-    let error = deliver_code(
+    deliver_code(
         &config,
         &VerificationPurpose::Recovery,
         "recipient@test.bittery.com",
         "482913",
         "delivery_stubs_off",
-    )
-    .expect_err("delivery should fail without a configured provider");
+        Language::En,
+    );
 
-    assert_eq!(error.code, AppErrorCode::InternalServerError);
-    assert_eq!(error.message, NOT_CONFIGURED_MESSAGE);
     assert!(
         !outbox.path.exists(),
-        "a failed delivery must not write a code to the outbox"
+        "a code belongs into the outbox only during development"
     );
 }
 
 #[test]
 fn deliver_code_appends_one_json_line_per_purpose() {
     let outbox = OutboxFile::new("purposes");
-    let config = auth_config(true, Some(outbox.path.clone()));
+    let config = config(true, Some(outbox.path.clone()));
 
     deliver_code(
         &config,
@@ -78,8 +72,8 @@ fn deliver_code_appends_one_json_line_per_purpose() {
         "recovery@test.bittery.com",
         "100003",
         "delivery_recovery",
-    )
-    .expect("recovery delivery should succeed");
+        Language::En,
+    );
     deliver_code(
         &config,
         &VerificationPurpose::ShareEmail {
@@ -88,8 +82,8 @@ fn deliver_code_appends_one_json_line_per_purpose() {
         "share@test.bittery.com",
         "100004",
         "delivery_share",
-    )
-    .expect("share email delivery should succeed");
+        Language::En,
+    );
 
     let lines = outbox.lines();
     assert_eq!(lines.len(), 2);
@@ -121,7 +115,7 @@ fn deliver_code_succeeds_when_the_outbox_path_cannot_be_written() {
             rand::random::<u64>()
         ))
         .join("outbox.jsonl");
-    let config = auth_config(true, Some(unwritable));
+    let config = config(true, Some(unwritable));
 
     deliver_code(
         &config,
@@ -129,8 +123,8 @@ fn deliver_code_succeeds_when_the_outbox_path_cannot_be_written() {
         "recovery@test.bittery.com",
         "100005",
         "delivery_unwritable",
-    )
-    .expect("an unwritable outbox must not fail the request");
+        Language::En,
+    );
 }
 
 #[cfg(unix)]
@@ -142,7 +136,7 @@ fn deliver_code_tightens_an_outbox_that_already_exists_world_readable() {
     fs::write(&outbox.path, "").expect("outbox should be creatable");
     fs::set_permissions(&outbox.path, fs::Permissions::from_mode(0o644))
         .expect("outbox permissions should be settable");
-    let config = auth_config(true, Some(outbox.path.clone()));
+    let config = config(true, Some(outbox.path.clone()));
 
     deliver_code(
         &config,
@@ -150,8 +144,8 @@ fn deliver_code_tightens_an_outbox_that_already_exists_world_readable() {
         "recovery@test.bittery.com",
         "100007",
         "delivery_permissions",
-    )
-    .expect("recovery delivery should succeed");
+        Language::En,
+    );
 
     let mode = fs::metadata(&outbox.path)
         .expect("outbox should exist")
@@ -167,7 +161,7 @@ fn deliver_code_tightens_an_outbox_that_already_exists_world_readable() {
 
 #[test]
 fn deliver_code_writes_nothing_when_the_outbox_is_unset() {
-    let config = auth_config(true, None);
+    let config = config(true, None);
 
     deliver_code(
         &config,
@@ -175,8 +169,8 @@ fn deliver_code_writes_nothing_when_the_outbox_is_unset() {
         "recovery@test.bittery.com",
         "100006",
         "delivery_no_outbox",
-    )
-    .expect("delivery should succeed without an outbox");
+        Language::En,
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
+use lettre::message::Mailbox;
 use time::OffsetDateTime;
 
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
@@ -10,6 +11,7 @@ const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 pub struct Config {
     pub database: DatabaseConfig,
     pub auth: AuthConfig,
+    pub(crate) smtp: Option<SmtpConfig>,
     pub storage: StorageConfig,
     pub server: ServerConfig,
     pub redis: RedisConfig,
@@ -29,6 +31,25 @@ pub struct AuthConfig {
     pub jwt_secret: String,
     pub dev_stubs_enabled: bool,
     pub dev_mail_outbox: Option<PathBuf>,
+}
+
+/// The mail server that sends for this Server.
+#[derive(Clone)]
+pub(crate) struct SmtpConfig {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    /// User name and password. A mail server may also know this Server by its address.
+    pub(crate) credentials: Option<(String, String)>,
+    pub(crate) from: Mailbox,
+    pub(crate) tls: SmtpTls,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SmtpTls {
+    FromTheStart,
+    /// The connection has to switch to TLS before anything is sent.
+    StartTls,
+    None,
 }
 
 #[derive(Clone)]
@@ -133,6 +154,11 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Config {
+    /// Whether this Server can send mail. The development outbox counts.
+    pub(crate) fn sends_mail(&self) -> bool {
+        self.smtp.is_some() || self.auth.dev_stubs_enabled
+    }
+
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
@@ -231,6 +257,7 @@ impl Config {
                 dev_mail_outbox: optional(&mut lookup, "BITTERY_DEV_MAIL_OUTBOX")
                     .map(PathBuf::from),
             },
+            smtp: smtp_config(&mut lookup)?,
             storage: StorageConfig {
                 s3,
                 cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
@@ -340,6 +367,64 @@ impl Config {
         })
         .expect("fixed test configuration should be valid")
     }
+}
+
+fn smtp_config(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<Option<SmtpConfig>, ConfigError> {
+    let host = optional(lookup, "SMTP_HOST");
+    let port = optional(lookup, "SMTP_PORT");
+    let username = optional(lookup, "SMTP_USERNAME");
+    // Spaces at the ends may belong to a password.
+    let password = lookup("SMTP_PASSWORD").filter(|value| !value.trim().is_empty());
+    let from = optional(lookup, "MAIL_FROM");
+    let tls = optional(lookup, "SMTP_TLS");
+
+    let (host, from) = match (host, from) {
+        (Some(host), Some(from)) => (host, from),
+        (None, None)
+            if port.is_none() && username.is_none() && password.is_none() && tls.is_none() =>
+        {
+            return Ok(None)
+        }
+        _ => {
+            return Err(ConfigError::new(
+                "SMTP_HOST and MAIL_FROM are both required to send mail. Remove every SMTP_ setting and MAIL_FROM for a server that sends none",
+            ))
+        }
+    };
+    let port = port
+        .map(|value| parse_positive(&value, "SMTP_PORT"))
+        .transpose()?
+        .unwrap_or(587);
+    Ok(Some(SmtpConfig {
+        host,
+        port,
+        credentials: match (username, password) {
+            (Some(username), Some(password)) => Some((username, password)),
+            (None, None) => None,
+            _ => {
+                return Err(ConfigError::new(
+                    "SMTP_USERNAME and SMTP_PASSWORD must be set together",
+                ))
+            }
+        },
+        from: from.parse().map_err(|_| {
+            ConfigError::new(
+                "MAIL_FROM must be an email address, for example Bittery <bittery@example.com>",
+            )
+        })?,
+        tls: match tls.map(|value| value.to_ascii_lowercase()).as_deref() {
+            None if port == 465 => SmtpTls::FromTheStart,
+            None => SmtpTls::StartTls,
+            Some("none") => SmtpTls::None,
+            Some(_) => {
+                return Err(ConfigError::new(
+                    "SMTP_TLS can only be none. Leave it out to send with TLS",
+                ))
+            }
+        },
+    }))
 }
 
 fn required(
@@ -560,6 +645,64 @@ mod tests {
             .to_string();
 
         assert!(error.contains("WEB_APP_URL") && error.contains("https://bittery.example.com"));
+    }
+
+    fn smtp(settings: &[(&'static str, &'static str)]) -> Result<Option<SmtpConfig>, ConfigError> {
+        let mut values = required_values();
+        values.extend([
+            ("NODE_ENV", "production"),
+            ("DATABASE_MAX_CONNECTIONS", "5"),
+        ]);
+        values.extend(settings);
+        parse(&values).map(|config| config.smtp)
+    }
+
+    const HOST: (&str, &str) = ("SMTP_HOST", "smtp.example.com");
+    const FROM: (&str, &str) = ("MAIL_FROM", "Bittery <bittery@example.com>");
+
+    #[test]
+    fn mail_needs_a_host_and_a_sender_and_insists_on_tls() {
+        assert!(smtp(&[]).unwrap().is_none());
+        // Compose passes a setting that nobody made as an empty one.
+        assert!(smtp(&[("SMTP_HOST", ""), ("SMTP_PASSWORD", "")])
+            .unwrap()
+            .is_none());
+
+        let minimal = smtp(&[HOST, FROM]).unwrap().unwrap();
+        assert_eq!((minimal.port, minimal.tls), (587, SmtpTls::StartTls));
+        assert!(minimal.credentials.is_none());
+
+        for (port, tls) in [
+            ("465", SmtpTls::FromTheStart),
+            ("25", SmtpTls::StartTls),
+            ("2525", SmtpTls::StartTls),
+        ] {
+            let config = smtp(&[HOST, FROM, ("SMTP_PORT", port)]).unwrap().unwrap();
+            assert_eq!(config.tls, tls, "port {port}");
+        }
+        let plain = smtp(&[HOST, FROM, ("SMTP_TLS", "none")]).unwrap().unwrap();
+        assert_eq!(plain.tls, SmtpTls::None);
+    }
+
+    #[test]
+    fn half_of_the_mail_settings_stop_the_start_without_naming_the_password() {
+        const PASSWORD: (&str, &str) = ("SMTP_PASSWORD", "very-secret");
+        const USER: (&str, &str) = ("SMTP_USERNAME", "bittery");
+        for settings in [
+            &[HOST][..],
+            &[FROM],
+            &[("SMTP_PORT", "465")],
+            &[("SMTP_TLS", "none")],
+            &[USER, PASSWORD],
+            &[HOST, FROM, USER],
+            &[HOST, FROM, PASSWORD],
+            &[HOST, PASSWORD, ("MAIL_FROM", "nobody")],
+            &[HOST, FROM, ("SMTP_PORT", "mail")],
+            &[HOST, FROM, ("SMTP_TLS", "maybe")],
+        ] {
+            let error = smtp(settings).err().expect("half of the settings");
+            assert!(!error.to_string().contains("very-secret"));
+        }
     }
 
     #[test]

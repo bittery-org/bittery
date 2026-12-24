@@ -60,6 +60,12 @@ The template pre-configures most variables, including `DATABASE_URL`, storage bu
 
 See [Configuration Reference](/docs/self-hosting/configuration) for the full list.
 
+## Email
+
+Set the [SMTP variables](/docs/self-hosting/configuration#email) on the **server** service. Railway
+allows outgoing SMTP [only on the Pro plan and above](https://docs.railway.com/networking/outbound-networking#email-delivery).
+On the Free, Trial and Hobby plans Bittery cannot send email.
+
 ## Updating
 
 Pin the server and web services to the same exact release tag. To update:

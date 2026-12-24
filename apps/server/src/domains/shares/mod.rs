@@ -22,7 +22,7 @@ use crate::{
         public_share_info_shape, share_access_log_shape, share_link_list_entry_shape,
         share_link_list_shape,
     },
-    shared::{rate_limit, transaction::database_error},
+    shared::{language::Language, rate_limit, transaction::database_error},
     AppState,
 };
 
@@ -333,6 +333,7 @@ pub(crate) async fn access_public(
 pub(crate) async fn request_email_verification(
     app_state: &AppState,
     input: RequestEmailVerificationInput,
+    language: Language,
 ) -> Result<RequestEmailVerificationResponse, AppError> {
     let pool = &app_state.db_pool;
     validate_public_token(&input.token)?;
@@ -364,8 +365,7 @@ pub(crate) async fn request_email_verification(
         ));
     }
 
-    let codes =
-        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit);
+    let codes = VerificationCodeService::new(pool, &app_state.config);
     let purpose = VerificationPurpose::ShareEmail {
         share_link_id: &details.link.id,
     };
@@ -383,7 +383,9 @@ pub(crate) async fn request_email_verification(
             "Please wait before requesting another code",
         ));
     }
-    codes.issue_and_deliver(purpose, &normalized_email).await?;
+    codes
+        .issue_and_deliver(purpose, &normalized_email, language)
+        .await?;
 
     Ok(RequestEmailVerificationResponse {
         success: true,
@@ -442,8 +444,7 @@ pub(crate) async fn verify_email_and_access(
         ));
     }
 
-    let verification_codes =
-        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit);
+    let verification_codes = VerificationCodeService::new(pool, &app_state.config);
     let verification_id = match verification_codes
         .verify_with_lockout(
             VerificationPurpose::ShareEmail {

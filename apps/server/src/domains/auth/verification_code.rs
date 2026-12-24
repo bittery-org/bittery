@@ -4,7 +4,7 @@ use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 
 use crate::{
-    config::{AuthConfig, RateLimitConfig},
+    config::{Config, RateLimitConfig},
     db::events::{generate_resource_id, hash_token},
     db::models::DbVerificationCodeRow,
     domains::auth::email::deliver_code,
@@ -12,7 +12,7 @@ use crate::{
     shared::rate_limit::{
         self, recovery_verify_lock_duration, recovery_verify_max_attempts, RateLimiter,
     },
-    shared::transaction::database_error,
+    shared::{language::Language, transaction::database_error},
 };
 
 const VERIFICATION_CODE_TTL: Duration = Duration::minutes(15);
@@ -51,8 +51,7 @@ impl<'a> VerificationPurpose<'a> {
 
 pub(crate) struct VerificationCodeService<'a> {
     pool: &'a PgPool,
-    auth_config: &'a AuthConfig,
-    rate_limit_config: &'a RateLimitConfig,
+    config: &'a Config,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,16 +71,8 @@ pub(crate) enum LockoutVerificationCodeOutcome {
 }
 
 impl<'a> VerificationCodeService<'a> {
-    pub(crate) fn new(
-        pool: &'a PgPool,
-        auth_config: &'a AuthConfig,
-        rate_limit_config: &'a RateLimitConfig,
-    ) -> Self {
-        Self {
-            pool,
-            auth_config,
-            rate_limit_config,
-        }
+    pub(crate) fn new(pool: &'a PgPool, config: &'a Config) -> Self {
+        Self { pool, config }
     }
 
     pub(crate) fn is_valid_code(code: &str) -> bool {
@@ -94,18 +85,18 @@ impl<'a> VerificationCodeService<'a> {
         &self,
         purpose: VerificationPurpose<'_>,
         email: &str,
+        language: Language,
     ) -> Result<(), AppError> {
         let (verification_id, code) = self.issue(purpose, email).await?;
-        let Err(error) = deliver_code(self.auth_config, &purpose, email, &code, &verification_id)
-        else {
-            return Ok(());
-        };
-        // A code nobody received still counts as an active code, which would burn
-        // the caller's lockout budget on a verification they can never pass.
-        if let Err(cleanup_error) = self.consume(self.pool, &verification_id).await {
-            tracing::error!(error = %cleanup_error, "Failed to invalidate an undelivered verification code");
-        }
-        Err(error)
+        deliver_code(
+            self.config,
+            &purpose,
+            email,
+            &code,
+            &verification_id,
+            language,
+        );
+        Ok(())
     }
 
     /// A code that nobody gets. Guessing at it looks like guessing at one that was sent.
@@ -122,6 +113,9 @@ impl<'a> VerificationCodeService<'a> {
         purpose: VerificationPurpose<'_>,
         email: &str,
     ) -> Result<(String, String), AppError> {
+        if !self.config.sends_mail() {
+            return Err(AppError::bad_request("This server does not send mail"));
+        }
         // Somebody who opens a share link may still use an earlier code.
         if !matches!(purpose, VerificationPurpose::ShareEmail { .. }) {
             self.invalidate_pending_codes(purpose, email).await?;
@@ -183,7 +177,7 @@ impl<'a> VerificationCodeService<'a> {
         limiter: &dyn RateLimiter,
     ) -> Result<LockoutVerificationCodeOutcome, AppError> {
         let (scope, max_attempts, lock_duration) =
-            lockout_settings(self.rate_limit_config, purpose);
+            lockout_settings(&self.config.rate_limit, purpose);
         let lockout_key = lockout_key(purpose, email);
 
         if limiter.is_locked(scope, &lockout_key).await?.is_limited() {
