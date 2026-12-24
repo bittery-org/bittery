@@ -3,37 +3,14 @@
 //! Modules that decide something also compile in host tests, because `cargo test` on a native
 //! target is the only place those decisions can be checked.
 
-#[cfg(any(target_arch = "wasm32", test))]
-mod account_retirement;
+#[cfg(target_arch = "wasm32")]
+mod files;
 #[cfg(any(target_arch = "wasm32", test))]
 mod observation_buffer;
 #[cfg(any(target_arch = "wasm32", test))]
 mod observation_slots;
 #[cfg(target_arch = "wasm32")]
 mod web;
-#[cfg(any(target_arch = "wasm32", test))]
-mod web_attachment_bridge;
-#[cfg(target_arch = "wasm32")]
-#[allow(
-    dead_code,
-    reason = "download handles retain explicit cancellation for the closed transfer contract; Runtime abandonment uses Drop"
-)]
-mod web_binary_transfer;
-#[cfg(any(target_arch = "wasm32", test))]
-mod web_binary_transfer_abandonment;
-#[cfg(any(target_arch = "wasm32", feature = "generators", test))]
-#[cfg_attr(test, allow(dead_code))]
-mod web_binary_transfer_control;
-#[cfg(any(target_arch = "wasm32", test))]
-mod web_binary_transfer_policy;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::{open_shared_item, WebClientRuntime};
-#[cfg(all(target_arch = "wasm32", feature = "binding-test-harness"))]
-pub use web_attachment_bridge::WebAttachmentBridgeTestHarness;
-
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub use web_binary_transfer_control::{
-    transfer_control_contract_fixture, transfer_control_contract_schema,
-};

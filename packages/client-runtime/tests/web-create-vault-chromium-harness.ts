@@ -102,19 +102,18 @@ Object.assign(globalThis, {
 			value?: { operationId?: string; vaultId?: string };
 		};
 		try {
-			response = JSON.parse(
-				await composition.runtime.request(
-					`create-${options.name}`,
-					JSON.stringify({
-						type: "createVault",
-						accountId: "account-1",
-						name: options.name,
-						vaultType: options.vaultType ?? "personal",
-						icon: options.vaultType === "shared" ? "users" : "lock",
-					}),
-					{ signal: cancellation.signal },
-				),
-			) as typeof response;
+			const answer = await composition.runtime.request(
+				`create-${options.name}`,
+				JSON.stringify({
+					type: "createVault",
+					accountId: "account-1",
+					name: options.name,
+					vaultType: options.vaultType ?? "personal",
+					icon: options.vaultType === "shared" ? "users" : "lock",
+				}),
+				{ signal: cancellation.signal },
+			);
+			response = JSON.parse(answer.json) as typeof response;
 		} catch (error) {
 			if (!options.preCancel) throw error;
 			response = { type: "failed" };

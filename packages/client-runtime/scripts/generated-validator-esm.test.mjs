@@ -26,7 +26,6 @@ const validators = [
 	"persistence",
 	"platform-storage",
 	"runtime-protocol",
-	"transfer-control",
 ];
 
 for (const validator of validators) {

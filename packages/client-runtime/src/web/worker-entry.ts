@@ -3,9 +3,7 @@
  */
 
 import { IndexedDbReplicaExecutor } from "../indexeddb-executor";
-import { WebAttachmentDownloadSinkExecutor } from "../web-attachment-download-sink";
-import { WebAttachmentUploadSourceExecutor } from "../web-attachment-upload-source";
-import { WebBinaryTransferExecutor } from "../web-binary-transfer-executor";
+import { WebObjectStorage } from "../web-files";
 import { WebHttpTransportExecutor } from "../web-http-transport-executor";
 import { WebStorage } from "../web-storage";
 import { createWorkerHostRpc } from "../worker/host-rpc";
@@ -50,35 +48,7 @@ export function serveWebRuntimeWorker(
 				invoke: (requestJson) => hostRpc.request<string>(requestJson),
 			},
 			httpExecutor: new WebHttpTransportExecutor(),
-			binaryTransferExecutorFactory: () => new WebBinaryTransferExecutor(),
-			prepareAttachmentDownloadSinkRuntimeIncarnation: async (
-				runtimeIncarnation,
-			) => {
-				await hostRpc.request<string>({
-					type: "attachmentDownloadSinkRuntimeScope",
-					runtimeIncarnation,
-					phase: "prepare",
-				});
-			},
-			commitAttachmentDownloadSinkRuntimeIncarnation: async (
-				runtimeIncarnation,
-			) => {
-				await hostRpc.request<string>({
-					type: "attachmentDownloadSinkRuntimeScope",
-					runtimeIncarnation,
-					phase: "commit",
-				});
-			},
-			attachmentDownloadSinkExecutorFactory: (runtimeIncarnation) =>
-				new WebAttachmentDownloadSinkExecutor(
-					(payload) => hostRpc.request<string>(payload),
-					runtimeIncarnation,
-				),
-			attachmentUploadSourceExecutorFactory: (runtimeIncarnation) =>
-				new WebAttachmentUploadSourceExecutor(
-					(payload) => hostRpc.request(payload),
-					runtimeIncarnation,
-				),
+			objectStorage: new WebObjectStorage(),
 			...(deps.deviceTimerLivenessProbe === undefined
 				? {}
 				: { deviceTimerLivenessProbe: deps.deviceTimerLivenessProbe }),

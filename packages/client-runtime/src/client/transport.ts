@@ -5,32 +5,25 @@ import type {
 
 /**
  * The one seam every host substitutes: a Worker channel on Web, a Tauri bridge on Desktop,
- * an MV3 port in the Extension. It carries strings only, because that is the widest shape
- * every one of those channels can pass, and today's `WorkerRuntime` satisfies it structurally.
+ * an MV3 port in the Extension. It carries strings, and the file of an
+ * upload or a download next to them.
  */
 export interface RuntimeTransport {
 	request(
 		requestId: string,
 		requestJson: string,
-		options?: { signal?: AbortSignal },
-	): Promise<string>;
+		options?: { signal?: AbortSignal; file?: Blob },
+	): Promise<{ json: string; file?: Blob }>;
 	observe(
 		observationId: string,
 		requestJson: string,
 		listener: (projectionJson: string) => void,
 		options?: {
 			signal?: AbortSignal;
-			onControl?: (controlJson: string) => void;
 			onError?: (error: unknown) => void;
 		},
 	): Promise<void>;
 	unobserve(observationId: string): Promise<void>;
-	/** Fixed Export output capability supplied by a connection that owns these handles. */
-	beginVaultExportOutput?(observationId: string): Promise<string>;
-	finishVaultExportOutput?(
-		observationId: string,
-		outputLeaseId: string,
-	): Promise<void>;
 	close(): Promise<void>;
 }
 

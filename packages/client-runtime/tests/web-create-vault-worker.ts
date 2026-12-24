@@ -14,10 +14,6 @@ globalThis.fetch = async (...args) => {
 };
 
 type SeedableRuntime = WebClientRuntimeLike & {
-	seedAttachmentUploadTestAuthority(
-		serverUrl: string,
-		mode: string,
-	): Promise<string>;
 	seedCreateVaultTestAuthority(
 		serverUrl: string,
 		secondAccount?: boolean,
@@ -45,82 +41,20 @@ class JoinedCreateVaultRuntime implements WebClientRuntimeLike {
 
 	async open(): Promise<void> {
 		await this.inner.open();
-		if (
-			new URL(self.location.href).searchParams.get("archiveAttachment") === "1"
-		) {
-			const authority = await this.inner.seedAttachmentUploadTestAuthority(
-				self.location.origin,
-				"writable",
-			);
-			const response = await fetch("/archive-item-authority", {
-				method: "POST",
-				body: authority,
-			});
-			if (!response.ok) throw new Error("Archive Item authority setup failed");
-		}
 		await this.inner.seedCreateVaultTestAuthority(
 			self.location.origin,
 			new URL(self.location.href).searchParams.get("secondAccount") === "1",
 		);
 	}
-	request_json(requestId: string, requestJson: string): Promise<string> {
-		return this.inner.request_json(requestId, requestJson);
+	request_json(
+		...args: Parameters<WebClientRuntimeLike["request_json"]>
+	): Promise<string> {
+		return this.inner.request_json(...args);
 	}
 	observe_json(
-		observationId: string,
-		requestJson: string,
-		listener: (projectionJson: string) => void,
-		controlCallback?: (controlJson: string) => void,
+		...args: Parameters<WebClientRuntimeLike["observe_json"]>
 	): void {
-		const probe =
-			new URL(self.location.href).searchParams.get("exportOutput") === "1" &&
-			JSON.parse(requestJson).type === "vaultExport";
-		const witness = (phase: "before" | "after") => {
-			let result = "admitted";
-			try {
-				this.inner.begin_vault_export_output(observationId);
-			} catch (error) {
-				result = String(error).includes(
-					"Export output is unavailable on this observation",
-				)
-					? "refused"
-					: "unexpected-error";
-			}
-			// Nonsecret calibration only; the ordinary Worker router ignores this test message.
-			self.postMessage({ type: "fixtureExportForwarding", phase, result });
-		};
-		this.inner.observe_json(
-			observationId,
-			requestJson,
-			probe
-				? (json) => {
-						witness("before");
-						listener(json);
-						witness("after");
-					}
-				: listener,
-			new URL(self.location.href).searchParams.get("exportThrow") === "1" &&
-				JSON.parse(requestJson).type === "vaultExport"
-				? (controlJson) => {
-						// Real delayed WASM callback, deliberately failed before host delivery.
-						self.postMessage({
-							type: "fixtureExportCallbackThrow",
-							observationId,
-							controlJson,
-						});
-						throw new Error("joined Export terminal callback failure");
-					}
-				: controlCallback,
-		);
-	}
-	begin_vault_export_output(observationId: string): string {
-		return this.inner.begin_vault_export_output(observationId);
-	}
-	finish_vault_export_output(
-		observationId: string,
-		outputLeaseId: string,
-	): void {
-		this.inner.finish_vault_export_output(observationId, outputLeaseId);
+		this.inner.observe_json(...args);
 	}
 	unobserve(observationId: string): void {
 		this.inner.unobserve(observationId);
@@ -163,12 +97,3 @@ serveWebRuntimeWorker(self, {
 			JoinedCreateVaultRuntime as unknown as RuntimeWasm["WebClientRuntime"],
 	}),
 });
-
-// Only this real Worker fixture can request the abrupt error history. The production router
-// ignores the unknown envelope; its ordinary onerror owner must retire the live Runtime realm.
-if (new URL(self.location.href).searchParams.get("exportLoss") === "1") {
-	self.addEventListener("message", (event) => {
-		if (event.data?.type === "fixtureExportOwnerLoss")
-			throw new Error("joined Export owner loss");
-	});
-}

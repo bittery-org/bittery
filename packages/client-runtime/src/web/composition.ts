@@ -1,4 +1,3 @@
-import type { WebVaultCapabilityScope } from "../web-vault-capability-scopes";
 /**
  * The Web main-thread composition root. The host keeps exactly one of these at module scope, above
  * React, because each one is a Worker and a Runtime of its own.
@@ -7,31 +6,6 @@ import type { WebVaultCapabilityScope } from "../web-vault-capability-scopes";
  * which is what lets the Web build prerender its HTML without a Worker global.
  */
 
-import {
-	isAttachmentDownloadSinkCleanupHostRequest,
-	isAttachmentDownloadSinkHostRequest,
-	isAttachmentDownloadSinkRuntimeScopeRequest,
-	WebAttachmentDownloadSinkRegistry,
-} from "../web-attachment-download-sink";
-import {
-	isAttachmentUploadSourceHostRequest,
-	WebAttachmentUploadSourceRegistry,
-} from "../web-attachment-upload-source";
-
-export type {
-	AtomicAttachmentDownloadSink,
-	AttachmentDownloadSinkGrant,
-} from "../web-attachment-download-sink";
-
-import type { AttachmentDownloadSinkGrant } from "../web-attachment-download-sink";
-
-export type {
-	AtomicAttachmentUploadSource,
-	AttachmentUploadSourceGrant,
-} from "../web-attachment-upload-source";
-
-import type { AttachmentUploadSourceGrant } from "../web-attachment-upload-source";
-
 import { WebPlatformStorageHost } from "../web-platform-storage-host";
 import {
 	createSharedWorkerOwner,
@@ -39,7 +13,6 @@ import {
 	type SharedWorkerOwner,
 } from "../worker/owner";
 import { createWorkerRuntime, type WorkerRuntime } from "../worker-runtime";
-import { createAttachmentRuntimeIncarnationTransitions } from "./attachment-runtime-incarnation";
 import { CLAIM_TAB, claimTab, onChangeInAnotherTab } from "./tabs";
 
 export {
@@ -57,71 +30,29 @@ export interface WebClientRuntimeDeps {
 	 */
 	createWorker: () => SharedWorkerHandle;
 	/** Overrides the platform-storage reverse RPC. Tests use it; production does not. */
-	handleHostRequest?: (
-		payload: unknown,
-		signal: AbortSignal,
-	) => Promise<unknown>;
+	handleHostRequest?: (payload: unknown) => Promise<unknown>;
 }
 
 export interface WebClientRuntime {
 	runtime: WorkerRuntime;
-	attachmentDownloadSinks: AttachmentDownloadSinkGrants;
-	/**
-	 * The only Upload-source authority a JavaScript host receives. Runtime-incarnation,
-	 * reverse-RPC, retirement, and cleanup remain private to this composition root.
-	 */
-	attachmentUploadSources: AttachmentUploadSourceGrants;
 	workerOwner: SharedWorkerOwner;
 	/** Calls back when another tab stored something. `recheckDevice` then decides what it means. */
 	onChangeInAnotherTab(listener: () => void): () => void;
 	close(): Promise<void>;
 }
 
-/** A reusable JavaScript-host facade for granting one plaintext Upload source. */
-export interface AttachmentUploadSourceGrants {
-	captureScope(accountId: string, vaultId: string): WebVaultCapabilityScope;
-	release(capabilityId: string): Promise<void>;
-	grant(source: AttachmentUploadSourceGrant): string;
-}
-
-/** A reusable JavaScript-host facade for granting one atomic plaintext Download sink. */
-export interface AttachmentDownloadSinkGrants {
-	captureScope(accountId: string, vaultId: string): WebVaultCapabilityScope;
-	release(capabilityId: string): Promise<void>;
-	grant(sink: AttachmentDownloadSinkGrant): string;
-}
-
 export function createWebClientRuntime(
 	deps: WebClientRuntimeDeps,
 ): WebClientRuntime {
 	const platformStorage = new WebPlatformStorageHost();
-	const attachmentDownloads = new WebAttachmentDownloadSinkRegistry();
-	const attachmentDownloadSinks: AttachmentDownloadSinkGrants = {
-		captureScope: (accountId, vaultId) =>
-			attachmentDownloads.captureScope(accountId, vaultId),
-		release: (id) => attachmentDownloads.release(id),
-		grant: (sink) => attachmentDownloads.grant(sink),
-	};
-	const attachmentUploads = new WebAttachmentUploadSourceRegistry();
-	const attachmentUploadSources: AttachmentUploadSourceGrants = {
-		captureScope: (accountId, vaultId) =>
-			attachmentUploads.captureScope(accountId, vaultId),
-		release: (id) => attachmentUploads.release(id),
-		grant: (source) => attachmentUploads.grant(source),
-	};
 	const fallbackHostRequest =
 		deps.handleHostRequest ?? platformStorage.invoke.bind(platformStorage);
-	const transitionAttachmentRuntimeIncarnation =
-		createAttachmentRuntimeIncarnationTransitions(
-			attachmentDownloads,
-			attachmentUploads,
-		);
 	// A new Worker of the same page is still the same tab.
 	let claiming: Promise<string | undefined> | undefined;
 	let tab: string | undefined;
 	const workerOwner = createSharedWorkerOwner({
 		createWorker: deps.createWorker,
-		handleHostRequest: (payload, signal) => {
+		handleHostRequest: (payload) => {
 			if ((payload as { type?: unknown } | null)?.type === CLAIM_TAB.type) {
 				claiming ??= claimTab().then((claimed) => {
 					tab = claimed;
@@ -129,92 +60,14 @@ export function createWebClientRuntime(
 				});
 				return claiming;
 			}
-			if (isAttachmentDownloadSinkRuntimeScopeRequest(payload)) {
-				return transitionAttachmentRuntimeIncarnation(
-					payload.phase,
-					payload.runtimeIncarnation,
-				);
-			}
-			if (isAttachmentUploadSourceHostRequest(payload)) {
-				if (signal.aborted)
-					return Promise.reject(new Error("Source request cancelled"));
-				return attachmentUploads.invoke(
-					payload.controlRequestJson,
-					payload.runtimeIncarnation,
-				);
-			}
-			if (isAttachmentDownloadSinkHostRequest(payload)) {
-				if (signal.aborted)
-					return Promise.reject(new Error("Sink request cancelled"));
-				return attachmentDownloads.invoke(
-					payload.controlRequestJson,
-					payload.binaryChunk,
-					payload.runtimeIncarnation,
-				);
-			}
-			return fallbackHostRequest(payload, signal);
+			return fallbackHostRequest(payload);
 		},
-		handleClosingHostRequest: (payload, signal) => {
-			if (isAttachmentDownloadSinkRuntimeScopeRequest(payload)) {
-				return transitionAttachmentRuntimeIncarnation(
-					payload.phase,
-					payload.runtimeIncarnation,
-				);
-			}
-			if (isAttachmentUploadSourceHostRequest(payload) && !signal.aborted)
-				return attachmentUploads.invoke(
-					payload.controlRequestJson,
-					payload.runtimeIncarnation,
-				);
-			if (
-				!isAttachmentDownloadSinkCleanupHostRequest(payload) ||
-				signal.aborted
-			)
-				return Promise.reject(new Error("Host request is fenced by close"));
-			return attachmentDownloads.invoke(
-				payload.controlRequestJson,
-				undefined,
-				payload.runtimeIncarnation,
-			);
-		},
-		beforeWorkerTerminate: () =>
-			Promise.all([
-				attachmentDownloads.drainClose(),
-				attachmentUploads.drainClose(),
-			]).then(() => undefined),
-		preserveHostRequestDuringClose: (payload) =>
-			isAttachmentDownloadSinkHostRequest(payload) ||
-			isAttachmentDownloadSinkRuntimeScopeRequest(payload) ||
-			isAttachmentUploadSourceHostRequest(payload),
 	});
-	let closeTask: Promise<void> | undefined;
-	const close = (): Promise<void> => {
-		attachmentDownloads.beginClose();
-		attachmentUploads.beginClose();
-		if (closeTask !== undefined) return closeTask;
-		const closing = workerOwner.close().then(
-			() =>
-				Promise.all([
-					attachmentDownloads.drainClose(),
-					attachmentUploads.drainClose(),
-				]).then(() => undefined),
-			async (error) => {
-				await attachmentDownloads.drainClose();
-				await attachmentUploads.drainClose();
-				throw error;
-			},
-		);
-		closeTask = closing;
-		void closing.catch(() => {
-			if (closeTask === closing) closeTask = undefined;
-		});
-		return closing;
-	};
-	const runtime = createWorkerRuntime(workerOwner.channel("runtime"), close);
+	const runtime = createWorkerRuntime(workerOwner.channel("runtime"), () =>
+		workerOwner.close(),
+	);
 	return {
 		workerOwner,
-		attachmentDownloadSinks,
-		attachmentUploadSources,
 		runtime,
 		onChangeInAnotherTab: (listener) =>
 			onChangeInAnotherTab(() => tab, listener),
