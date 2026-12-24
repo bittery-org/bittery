@@ -31,6 +31,7 @@ struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
 	var lostChanges: Int = 0
 	var replicaRevision: String
 	var unsavedChanges: Int = 0
+	var unsentChanges: Int = 0
 	var waitingReason: AccountWaitingReason? = nil
 }
 
@@ -43,16 +44,19 @@ extension AccountStatus {
 		lostChanges = try fields.decodeIfPresent(Int.self, forKey: .lostChanges) ?? 0
 		replicaRevision = try fields.decode(String.self, forKey: .replicaRevision)
 		unsavedChanges = try fields.decodeIfPresent(Int.self, forKey: .unsavedChanges) ?? 0
+		unsentChanges = try fields.decodeIfPresent(Int.self, forKey: .unsentChanges) ?? 0
 		waitingReason = try fields.decodeIfPresent(AccountWaitingReason.self, forKey: .waitingReason)
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, displayIdentity, lostChanges, replicaRevision, unsavedChanges, waitingReason
+		case access, accountId, displayIdentity, lostChanges, replicaRevision, unsavedChanges, unsentChanges, waitingReason
 	}
 }
 
 enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case reauthenticationRequired
+	case deviceSignedOut
+	case removedFromTeam
 }
 
 struct BiometricAccountUnlock: Decodable, Hashable, Sendable, Unprinted {
@@ -80,6 +84,8 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case notFound = "NOT_FOUND"
 	case forbidden = "FORBIDDEN"
 	case unauthorized = "UNAUTHORIZED"
+	case deviceSignedOut = "DEVICE_SIGNED_OUT"
+	case removedFromTeam = "REMOVED_FROM_TEAM"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
 	case payloadTooLarge = "PAYLOAD_TOO_LARGE"
@@ -102,7 +108,6 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case accountDeletionBlocked = "ACCOUNT_DELETION_BLOCKED"
 	case fieldCannotBeCleared = "FIELD_CANNOT_BE_CLEARED"
 	case searchTooLong = "SEARCH_TOO_LONG"
-	case tooManyHiddenVaults = "TOO_MANY_HIDDEN_VAULTS"
 	case invalidIdempotencyKey = "INVALID_IDEMPOTENCY_KEY"
 	case idempotencyNotAllowed = "IDEMPOTENCY_NOT_ALLOWED"
 	case invalidOperationId = "INVALID_OPERATION_ID"
@@ -171,6 +176,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
+	case travelModeOn = "TRAVEL_MODE_ON"
 }
 
 enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {

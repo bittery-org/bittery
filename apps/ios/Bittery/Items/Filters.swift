@@ -14,6 +14,8 @@ struct Filters: View {
 		}
 		.scrollIndicators(.hidden)
 		.scrollClipDisabled()
+		// A filter is higher to the finger than it looks.
+		.padding(.vertical, -4)
 	}
 }
 

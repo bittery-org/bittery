@@ -60,6 +60,7 @@ extension View {
 
 private struct SystemLook: ViewModifier {
 	@Environment(\.colorScheme) private var scheme
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	func body(content: Content) -> some View {
 		let look = scheme == .dark ? Look.dark : Look.light
@@ -67,6 +68,6 @@ private struct SystemLook: ViewModifier {
 			.environment(\.look, look)
 			.foregroundStyle(look.ink)
 			.tint(look.brand)
-			.writing(.row)
+			.font(Writing.row.font(typeSize))
 	}
 }

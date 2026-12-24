@@ -33,6 +33,7 @@ extension RuntimeErrorCode {
 		case .vaultKeySuperseded: .errorVaultKeyReplaced
 		case .vaultMembersChanged: .errorVaultMembersChanged
 		case .vaultKeyUnconfirmed: .errorVaultKeyUnconfirmed
+		case .travelModeOn: .errorTravelModeOn
 		}
 	}
 }

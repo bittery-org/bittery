@@ -10,7 +10,6 @@ struct LoadingRows: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			ForEach(Array(Self.widths.enumerated()), id: \.offset) { index, width in
-				if index > 0 { RowLine() }
 				HStack(spacing: Sizes.spacingMid) {
 					RoundedRectangle.mark(Sizes.spacingTile).fill(look.quiet)
 						.frame(width: Sizes.spacingTile, height: Sizes.spacingTile)
@@ -18,6 +17,7 @@ struct LoadingRows: View {
 				}
 				.padding(.horizontal, Sizes.spacingInset)
 				.frame(height: Sizes.spacingRow)
+				.overlay(alignment: .top) { if index > 0 { RowLine() } }
 			}
 		}
 		.opacity(pulses ? 0.45 : 1)

@@ -27,6 +27,9 @@ struct Writing: Hashable, Sendable {
 	var strong: Writing { with { $0.weight = Sizes.weightStrong } }
 	var tabular: Writing { with { $0.isTabular = true } }
 
+	/// Only the letters. Whatever is a line of its own takes `writing(_:)`, which gives it its height as well.
+	@MainActor func font(_ typeSize: DynamicTypeSize) -> Font { Font(Fonts.font(self, typeSize) as CTFont) }
+
 	func with(_ change: (inout Writing) -> Void) -> Writing {
 		var changed = self
 		change(&changed)
