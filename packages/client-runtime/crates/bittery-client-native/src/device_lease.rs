@@ -1,7 +1,11 @@
 //! OS-held shared normal-owner / exclusive maintenance exclusion. Core selects the lifecycle.
 
 use bittery_client_core::{RuntimeError, RuntimeErrorCode};
-use std::{fs::File, path::Path};
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom, Write},
+    path::Path,
+};
 
 #[derive(Clone, Copy)]
 pub enum DeviceLeaseMode {
@@ -10,7 +14,7 @@ pub enum DeviceLeaseMode {
 }
 
 pub struct NativeDeviceLease {
-    _file: File,
+    file: File,
 }
 
 impl NativeDeviceLease {
@@ -39,10 +43,31 @@ impl NativeDeviceLease {
             DeviceLeaseMode::Exclusive => file.try_lock(),
         };
         match acquired {
-            Ok(()) => Ok(Some(Self { _file: file })),
+            Ok(()) => Ok(Some(Self { file })),
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),
             Err(std::fs::TryLockError::Error(_)) => Err(unavailable()),
         }
+    }
+
+    /// How often the databases of this folder were replaced. Whoever let go of the lease compares it.
+    pub(crate) fn replacements(&self) -> Result<u64, RuntimeError> {
+        let mut file = &self.file;
+        let mut count = String::new();
+        file.seek(SeekFrom::Start(0)).map_err(|_| unavailable())?;
+        file.take(20)
+            .read_to_string(&mut count)
+            .map_err(|_| unavailable())?;
+        Ok(count.trim().parse().unwrap_or(0))
+    }
+
+    /// Only for whoever has the lease alone.
+    pub(crate) fn count_replacement(&self) -> Result<(), RuntimeError> {
+        let next = self.replacements()?.wrapping_add(1);
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(0)).map_err(|_| unavailable())?;
+        // As long as ever, so nothing of an older number stays behind it.
+        write!(file, "{next:020}").map_err(|_| unavailable())?;
+        file.sync_data().map_err(|_| unavailable())
     }
 }
 

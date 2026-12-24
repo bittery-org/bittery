@@ -11,11 +11,47 @@ accountId: string
 type: "items"
 } | {
 accountId: string
+place: ItemPlace
+/**
+ * Absent as long as nobody has chosen one.
+ */
+sorting: (ItemSorting | null)
+type: "itemList"
+/**
+ * Days begin at midnight where the person is.
+ */
+utcOffsetMinutes: number
+} | {
+accountId: string
+type: "itemPlaces"
+} | {
+accountId: string
+itemId: string
+type: "openItem"
+} | {
+accountId: string
 type: "operations"
 } | {
 accountId: (string | null)
 type: "runtimeStatus"
 })
+/**
+ * Which Items somebody looks at.
+ */
+export type ItemPlace = ({
+type: "everything"
+} | {
+type: "favorites"
+} | {
+type: "vault"
+vaultId: string
+} | {
+tag: string
+type: "tag"
+} | {
+type: "trash"
+})
+export type ItemSorting = ("byVault" | "byUse" | "byName" | "byChange")
 /**
  * The declared envelope every external Runtime request answers with.
  *
@@ -238,6 +274,15 @@ accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
 } | {
+answer: ServerSearch
+type: "serverSearched"
+} | {
+/**
+ * Absent when the Server says none.
+ */
+hint: (string | null)
+type: "secretKeyHintRead"
+} | {
 accountId: string
 type: "signedIn"
 userId: string
@@ -328,6 +373,12 @@ type: "filledIn"
  * Only what was asked for and what the Item has.
  */
 values: FilledValue[]
+} | {
+found: ItemSearchResult
+type: "itemsFound"
+} | {
+type: "itemValueRead"
+value: string
 } | {
 logins: LoginsForPage
 type: "loginsFound"
@@ -437,6 +488,19 @@ export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
+/**
+ * What is at an address that somebody typed.
+ */
+export type ServerSearch = ({
+serverUrl: string
+type: "found"
+} | {
+type: "notEncrypted"
+} | {
+type: "noBittery"
+} | {
+type: "silent"
+})
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
 export type AccountDeletionOutcome = ({
 /**
@@ -460,6 +524,26 @@ export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
  * What a page has a field for. The first three are in a Login, then come cards and identities.
  */
 export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
+/**
+ * The two schemes that most cards belong to.
+ */
+export type CardScheme = ("visa" | "mastercard")
+export type ItemCategory = ("login" | "secure-note" | "credit-card" | "identity" | "authenticator")
+/**
+ * The second line of a row: whose Item it is.
+ */
+export type ItemDetail = ({
+type: "text"
+value: string
+} | {
+type: "cardEnd"
+value: string
+})
+export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
+/**
+ * What a website or a form asks for, in this order.
+ */
+export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
 export type TeardownScope = ({
 accountId: string
 type: "account"
@@ -480,6 +564,15 @@ value: ItemsProjection
 } | {
 type: "itemsUpdate"
 value: ItemsUpdate
+} | {
+type: "itemList"
+value: ItemListProjection
+} | {
+type: "itemPlaces"
+value: ItemPlacesProjection
+} | {
+type: "openItem"
+value: OpenItemProjection
 } | {
 type: "operations"
 value: OperationsProjection
@@ -524,8 +617,30 @@ type: "authoritative"
 operationId: string
 type: "acceptedOverlay"
 })
-export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
+/**
+ * What Items have in common that stand below each other.
+ */
+export type ItemHeading = ({
+type: "inVault"
+vaultId: string
+} | {
+letter: string
+type: "letter"
+} | {
+type: "today"
+} | {
+type: "yesterday"
+} | {
+type: "lastWeek"
+} | {
+isNow: boolean
+month: number
+type: "month"
+year: number
+} | {
+type: "neverUsed"
+})
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam")
 export type RuntimeRequest = ({
@@ -731,6 +846,18 @@ guard: ItemEditGuard
 keep: VersionToKeep
 operationId: string
 type: "chooseVersion"
+} | {
+address: string
+/**
+ * The person allows plain HTTP to another computer.
+ */
+insecureTransportConfirmed: boolean
+type: "findServer"
+} | {
+email: string
+insecureTransportConfirmed: boolean
+serverUrl: string
+type: "readSecretKeyHint"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -947,6 +1074,19 @@ accountId: string
 favorite: boolean
 itemId: string
 type: "setItemFavorite"
+} | {
+accountId: string
+query: string
+type: "searchItems"
+/**
+ * The Vault that somebody looks at. What is in it comes first.
+ */
+vaultId: (string | null)
+} | {
+accountId: string
+itemId: string
+step: ItemStep
+type: "readItemValue"
 } | {
 accountId: string
 itemId: string
@@ -1648,6 +1788,81 @@ text: string
 value: PageValue
 }
 /**
+ * The best hits come first everywhere, and among equals what was used last.
+ */
+export interface ItemSearchResult {
+deleted: ListedItem[]
+/**
+ * Everywhere else.
+ */
+elsewhere: ItemHit[]
+elsewhereCount: number
+/**
+ * In the Vault that somebody looks at.
+ */
+here: ItemHit[]
+hereCount: number
+/**
+ * The Vaults and tags are probably what somebody means, so they stand above the Items.
+ */
+isPlaceMeant: boolean
+/**
+ * What shall be bright in the hits: the query without the short form of a Vault.
+ */
+marked: string
+/**
+ * Names that are a slip of the finger away, if there is nothing else.
+ */
+near: ListedItem[]
+tags: string[]
+vaults: VaultHit[]
+}
+export interface ListedItem {
+/**
+ * The scheme of a card, for its picture.
+ */
+card?: (CardScheme | null)
+category: ItemCategory
+deletedAt?: (string | null)
+detail?: (ItemDetail | null)
+favorite: boolean
+itemId: string
+status: ItemProjectionStatus
+/**
+ * What can be copied from it. The values stay here until somebody asks for one.
+ */
+steps: ItemStep[]
+title: string
+vaultId: string
+/**
+ * The host of its website.
+ */
+website?: (string | null)
+}
+export interface ItemHit {
+item: ListedItem
+/**
+ * Why it is one, if not even its name says so.
+ */
+reason?: (HitReason | null)
+}
+/**
+ * The place in a note where the words stand. Longer numbers are dots: a list shows no door code.
+ */
+export interface HitReason {
+after: string
+before: string
+found: string
+}
+export interface VaultHit {
+/**
+ * Somebody has typed its short form.
+ */
+isNamed: boolean
+itemCount: number
+vaultId: string
+}
+/**
  * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
  */
 export interface LoginsForPage {
@@ -2095,6 +2310,96 @@ leaked: string[]
  * Items whose password has no answer yet, whatever the reason is.
  */
 unchecked: string[]
+}
+/**
+ * Every frame has the whole list. Its rows keep their order while somebody observes it, although they
+ * use and change Items meanwhile.
+ */
+export interface ItemListProjection {
+accountId: string
+sections: ItemSection[]
+/**
+ * The one that was asked for, or the one that suits this many Items and Vaults.
+ */
+sorting: ("byVault" | "byUse" | "byName" | "byChange")
+/**
+ * Items here that no key of this Device opens.
+ */
+unreadable: number
+/**
+ * How many of the sections, sorted by Vault, have something that was used here.
+ */
+usedSections: number
+}
+export interface ItemSection {
+/**
+ * Absent when the list is too short for headings.
+ */
+heading?: (ItemHeading | null)
+items: ListedItem[]
+}
+/**
+ * The ways into the list.
+ */
+export interface ItemPlacesProjection {
+accountId: string
+itemCount: number
+nextVaultColor: VaultColor
+/**
+ * The ones that were used here, the last one first.
+ */
+recentVaultIds: string[]
+/**
+ * The most used first.
+ */
+tags: TagLook[]
+/**
+ * In the order in which people look for them.
+ */
+vaults: VaultProjection[]
+}
+/**
+ * A tag and which of the ten colours it has. The same tag has the same colour on every Device.
+ */
+export interface TagLook {
+color: number
+name: string
+}
+/**
+ * The one Item that is open. Without an `item` it is gone, or somebody may not see it any more.
+ */
+export interface OpenItemProjection {
+accountId: string
+item?: (OpenedItem | null)
+}
+export interface OpenedItem {
+content: ItemProjection
+listed: ListedItem1
+}
+/**
+ * The same as in its row.
+ */
+export interface ListedItem1 {
+/**
+ * The scheme of a card, for its picture.
+ */
+card?: (CardScheme | null)
+category: ItemCategory
+deletedAt?: (string | null)
+detail?: (ItemDetail | null)
+favorite: boolean
+itemId: string
+status: ItemProjectionStatus
+/**
+ * What can be copied from it. The values stay here until somebody asks for one.
+ */
+steps: ItemStep[]
+title: string
+vaultId: string
+/**
+ * The host of its website.
+ */
+website?: (string | null)
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.

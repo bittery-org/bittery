@@ -27,6 +27,7 @@ subtle.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true
+unicode-normalization = "0.1"
 unicode-security = "0.1"
 url.workspace = true
 zeroize.workspace = true

@@ -87,21 +87,36 @@ mod tests {
     }
 
     fn copy_as(app: &tauri::App<MockRuntime>, clipboard: &Clipboard, text: &str, is_secret: bool) {
+        copy_for(app, clipboard, text, is_secret, WAIT);
+    }
+
+    fn copy_for(
+        app: &tauri::App<MockRuntime>,
+        clipboard: &Clipboard,
+        text: &str,
+        is_secret: bool,
+        clear_after: Duration,
+    ) {
         let args = CopyToClipboardArgs {
             text: text.into(),
             is_secret,
         };
-        copy(app.handle(), clipboard.clone(), args, WAIT).unwrap();
+        copy(app.handle(), clipboard.clone(), args, clear_after).unwrap();
     }
 
     #[test]
     fn a_secret_is_marked_and_gone_after_the_time() {
         let (app, clipboard) = (app(), Clipboard::for_test());
-        copy_as(&app, &clipboard, "correct horse", true);
+        copy_for(&app, &clipboard, "correct horse", true, CLEAR_AFTER);
         assert_eq!(clipboard.text().as_deref(), Some("correct horse"));
         assert!(clipboard.is_concealed());
 
-        std::thread::sleep(WAIT * 4);
+        copy_as(&app, &clipboard, "correct horse", true);
+        // A busy computer may take longer, so this waits for the end and not for a time.
+        let given_up = std::time::Instant::now() + Duration::from_secs(10);
+        while clipboard.text().is_some() && std::time::Instant::now() < given_up {
+            std::thread::sleep(WAIT);
+        }
         assert_eq!(clipboard.text(), None);
     }
 

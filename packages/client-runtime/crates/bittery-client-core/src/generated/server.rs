@@ -23,6 +23,39 @@ pub struct AddVaultMemberBody {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApiLimits {
+    #[serde(rename = "bulkImportBytes")]
+    pub bulk_import_bytes: DecimalString,
+    #[serde(rename = "bulkImportItems")]
+    pub bulk_import_items: i32,
+    #[serde(rename = "encryptedVaultKeyBytes")]
+    pub encrypted_vault_key_bytes: DecimalString,
+    #[serde(rename = "itemCiphertextBytes")]
+    pub item_ciphertext_bytes: DecimalString,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiMetadata {
+    pub api: ApiVersionMetadata,
+    pub capabilities: Vec<String>,
+    pub limits: ApiLimits,
+    pub registration: RegistrationMetadata,
+    #[serde(rename = "serverRelease")]
+    pub server_release: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiVersionMetadata {
+    #[serde(rename = "preferredMajor")]
+    pub preferred_major: i32,
+    #[serde(rename = "supportedMajors")]
+    pub supported_majors: Vec<i32>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct AttachmentUploadBody {
     #[serde(rename = "contentType")]
     pub content_type: String,
@@ -390,6 +423,20 @@ pub struct EmailChangeRequest {
     pub srp_salt: String,
     #[serde(rename = "srpVerifier")]
     pub srp_verifier: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmailCheckRequest {
+    pub email: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmailCheckResponse {
+    pub exists: bool,
+    #[serde(rename = "secretKeyHint")]
+    pub secret_key_hint: String,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -1089,6 +1136,13 @@ pub struct RefreshSessionResponse {
     #[serde(rename = "sessionId")]
     pub session_id: String,
     pub token: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistrationMetadata {
+    #[serde(rename = "allowPublicSignup")]
+    pub allow_public_signup: bool,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]

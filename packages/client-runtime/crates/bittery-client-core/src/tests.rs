@@ -461,14 +461,7 @@ async fn an_unlock_delivers_the_items_again() {
     runtime.lock(&account_id).await.unwrap();
     runtime.unlock_account(&account_id).await.unwrap();
     runtime.publish_all();
-    let revisions: Vec<_> = items
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .map(RuntimeProjection::revision)
-        .collect();
-    assert_eq!(revisions.len(), 2);
+    assert_eq!(items.0.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
