@@ -373,15 +373,13 @@ test("a new document asks for the master password and leads back to its page wit
 	test.setTimeout(SIGN_IN_MS * 3 + COLD_START_MS);
 	await signIn(page, user);
 
-	const activity = page.getByRole("tab", {
-		name: uiText("admin_console_tab_activity"),
-		selected: true,
-	});
-	await reloadRoute(page, "/admin?tab=activity", user.password, activity);
+	const devices = page.getByTestId("setting-card");
+	const address = "/settings?setting=devices";
+	await reloadRoute(page, address, user.password, devices);
 	await page.reload();
 	await unlock(page, user.password);
-	await expect(activity).toBeVisible({ timeout: SIGN_IN_MS });
-	expect(new URL(page.url()).search).toBe("?tab=activity");
+	await expect(devices).toBeVisible({ timeout: SIGN_IN_MS });
+	expect(new URL(page.url()).search).toBe("?setting=devices");
 
 	// Anybody can write a link to the login page. It never leads out of the app.
 	await page.goto("/login?redirect=%2F%2Fevil.example%2Fvaults");

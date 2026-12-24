@@ -128,7 +128,7 @@ pub async fn cleanup_pending_attachment_uploads(pool: &PgPool) -> Result<u64, sq
 /// nobody can ask about it any more. The row stays, because the access log belongs to it.
 pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let now = OffsetDateTime::now_utc();
-    let expired = query("UPDATE share_link SET status = 'expired', ended_at = expires_at, encrypted_item_data = NULL, encryption_iv = NULL, encrypted_share_key = NULL, share_key_iv = NULL WHERE status = 'active' AND expires_at <= $1")
+    let expired = query("UPDATE share_link SET status = 'expired', ended_at = expires_at, encrypted_item_data = NULL, encryption_iv = NULL WHERE status = 'active' AND expires_at <= $1")
         .bind(now)
         .execute(pool)
         .await?

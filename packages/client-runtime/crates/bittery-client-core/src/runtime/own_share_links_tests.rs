@@ -11,7 +11,7 @@ const WORK: &str = "vault-work";
 fn link(id: &str, item_id: &str) -> Value {
     json!({
         "id": id, "itemId": item_id, "status": "active", "accessMode": "anyone",
-        "isOneTimeUse": true, "accessCount": 0, "maxAccessCount": 1, "allowedEmails": [],
+        "isOneTimeUse": true, "accessCount": 0, "maxAccessCount": 1,
         "expiresAt": "2099-01-01T00:00:00Z", "createdAt": "2026-01-01T00:00:00Z"
     })
 }

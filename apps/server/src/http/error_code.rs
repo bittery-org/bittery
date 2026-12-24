@@ -29,7 +29,7 @@ pub enum ErrorCode {
     Unauthorized,
     /// 409 — the request conflicts with the current state of the resource.
     Conflict,
-    /// 429 — the caller exceeded a rate limit. Accompanied by `Retry-After`.
+    /// 429 — the caller exceeded a rate limit. `Retry-After` says when it works again, if that is known.
     RateLimited,
     /// 413 — the request body exceeded a protocol limit.
     PayloadTooLarge,
@@ -91,6 +91,8 @@ pub enum ErrorCode {
     OperationOutcomeNotFound,
     /// 409 — the request was sealed or wrapped under a Vault key that has been replaced.
     VaultKeySuperseded,
+    /// 409 — the person has this Vault already. Their role stays as it is.
+    AlreadyVaultMember,
     /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
     RecentSignInRequired,
 }
@@ -133,6 +135,7 @@ impl ErrorCode {
         Self::OperationIdReused,
         Self::OperationOutcomeNotFound,
         Self::VaultKeySuperseded,
+        Self::AlreadyVaultMember,
         Self::RecentSignInRequired,
     ];
 
@@ -172,6 +175,7 @@ impl ErrorCode {
             Self::OperationIdReused => "OPERATION_ID_REUSED",
             Self::OperationOutcomeNotFound => "OPERATION_OUTCOME_NOT_FOUND",
             Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
+            Self::AlreadyVaultMember => "ALREADY_VAULT_MEMBER",
             Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
         }
     }

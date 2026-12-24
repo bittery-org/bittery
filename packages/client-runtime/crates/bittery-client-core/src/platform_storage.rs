@@ -218,7 +218,7 @@ pub(crate) enum PlatformStorageValue {
     LastActivity,
     AccountLocalSecurity(AccountId),
     AccountMetadata(AccountId, Incarnation),
-    VerifiedRecipientKeys(AccountId, Incarnation),
+    KnownKeys(AccountId),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
@@ -231,7 +231,7 @@ impl PlatformStorageValue {
             | Self::LocalSecurity
             | Self::LastActivity
             | Self::AccountLocalSecurity(..)
-            | Self::VerifiedRecipientKeys(..)
+            | Self::KnownKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
             Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) => {
                 PlatformStorageArea::DeviceSecret
@@ -254,9 +254,7 @@ impl PlatformStorageValue {
             Self::AccountMetadata(account_id, incarnation) => {
                 account_key(account_id, incarnation, "metadata")
             }
-            Self::VerifiedRecipientKeys(account_id, incarnation) => {
-                account_key(account_id, incarnation, "verified-recipient-keys")
-            }
+            Self::KnownKeys(account_id) => Ok(format!("{}known-keys", account_prefix(account_id)?)),
             Self::AccountQuickUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "quick-unlock")
             }
@@ -1313,20 +1311,16 @@ impl PlatformStorage {
         .await
     }
 
-    pub(crate) async fn load_verified_recipient_keys(
+    pub(crate) async fn load_known_keys(
         &self,
         metadata: &AccountMetadataDocument,
-    ) -> Result<crate::recipient_keys::VerifiedRecipientKeys, RuntimeError> {
+    ) -> Result<crate::known_keys::KnownKeys, RuntimeError> {
         let document = self
             .load_document(
-                PlatformStorageValue::VerifiedRecipientKeys(
-                    metadata.account_id.clone(),
-                    metadata.incarnation.clone(),
-                ),
-                |value: &crate::recipient_keys::VerifiedRecipientKeys| {
+                PlatformStorageValue::KnownKeys(metadata.account_id.clone()),
+                |value: &crate::known_keys::KnownKeys| {
                     value.validate(
                         &metadata.account_id,
-                        &metadata.incarnation,
                         &metadata.normalized_server_url,
                         &metadata.user_id,
                     )
@@ -1337,31 +1331,27 @@ impl PlatformStorage {
                 if error.code == RuntimeErrorCode::InvariantViolation {
                     RuntimeError::new(
                         RuntimeErrorCode::StorageUnavailable,
-                        "Recipient verification storage is invalid",
+                        "the stored keys of other people are invalid",
                     )
                 } else {
                     error
                 }
             })?;
         Ok(document.unwrap_or_else(|| {
-            crate::recipient_keys::VerifiedRecipientKeys::new(
+            crate::known_keys::KnownKeys::new(
                 metadata.account_id.clone(),
-                metadata.incarnation.clone(),
                 metadata.normalized_server_url.clone(),
                 metadata.user_id.clone(),
             )
         }))
     }
 
-    pub(crate) async fn store_verified_recipient_keys(
+    pub(crate) async fn store_known_keys(
         &self,
-        document: &crate::recipient_keys::VerifiedRecipientKeys,
+        document: &crate::known_keys::KnownKeys,
     ) -> Result<(), RuntimeError> {
         self.store_document(
-            PlatformStorageValue::VerifiedRecipientKeys(
-                document.account_id.clone(),
-                document.incarnation.clone(),
-            ),
+            PlatformStorageValue::KnownKeys(document.account_id.clone()),
             document,
         )
         .await
@@ -1906,102 +1896,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn verified_recipient_keys_survive_reopen_but_not_removal_or_wipe() {
+    async fn known_keys_belong_to_the_account_and_go_with_it() {
         let executor = Arc::new(PrefixStorageExecutor::new(vec![]));
         let storage = PlatformStorage::new(executor.clone());
-        let identity = metadata("recipient-test", "first");
-        let (real, _) = crate::recipient_keys::tests::identities();
-        let mut trust = storage
-            .load_verified_recipient_keys(&identity)
-            .await
-            .unwrap();
-        trust
-            .verify(
-                "recipient",
-                &real.public_key,
-                &bittery_crypto_core::rsa::rsa_public_key_fingerprint(&real.public_key).unwrap(),
-            )
-            .unwrap();
-        storage.store_verified_recipient_keys(&trust).await.unwrap();
+        let identity = metadata("known-keys", "first");
+        let key = &crate::test_fixtures::rsa_identity().public_key;
+        let mut known = storage.load_known_keys(&identity).await.unwrap();
+        known.accept("karla", key).unwrap();
+        storage.store_known_keys(&known).await.unwrap();
         drop(storage);
-        let reopened = PlatformStorage::new(executor.clone());
-        assert_eq!(
-            reopened
-                .load_verified_recipient_keys(&identity)
-                .await
-                .unwrap()
-                .approved_key("recipient", real.public_key.clone())
-                .unwrap(),
-            real.public_key
-        );
-        for isolated in [
-            metadata("other", "first"),
-            metadata("recipient-test", "second"),
-        ] {
-            assert_eq!(
-                reopened
-                    .load_verified_recipient_keys(&isolated)
-                    .await
-                    .unwrap()
-                    .approved_key("recipient", real.public_key.clone())
-                    .unwrap_err()
-                    .code,
-                RuntimeErrorCode::RecipientKeyUnverified
-            );
-        }
+
+        let storage = PlatformStorage::new(executor.clone());
+        let knows = async |identity: &AccountMetadataDocument| {
+            let known = storage.load_known_keys(identity).await;
+            known.map(|known| known.fingerprint_of("karla").is_some())
+        };
+        assert!(knows(&identity).await.unwrap());
+        // A full sign-in belongs to the same Account.
+        let after = metadata("known-keys", "second");
+        assert!(knows(&after).await.unwrap());
+        assert!(!knows(&metadata("other", "first")).await.unwrap());
         let mut other_user = identity.clone();
         other_user.user_id = "other-user".into();
-        assert_eq!(
-            reopened
-                .load_verified_recipient_keys(&other_user)
-                .await
-                .err()
-                .unwrap()
-                .code,
-            RuntimeErrorCode::StorageUnavailable
-        );
         let mut other_server = identity.clone();
         other_server.normalized_server_url = "https://other.example.com".into();
-        assert_eq!(
-            reopened
-                .load_verified_recipient_keys(&other_server)
-                .await
-                .err()
-                .unwrap()
-                .code,
-            RuntimeErrorCode::StorageUnavailable
-        );
-        reopened
-            .delete_account_namespace(&identity.account_id)
-            .await
-            .unwrap();
-        assert_eq!(
-            reopened
-                .load_verified_recipient_keys(&identity)
-                .await
-                .unwrap()
-                .approved_key("recipient", real.public_key.clone())
-                .unwrap_err()
-                .code,
-            RuntimeErrorCode::RecipientKeyUnverified
-        );
+        for other in [other_user, other_server] {
+            let refused = knows(&other).await.unwrap_err();
+            assert_eq!(refused.code, RuntimeErrorCode::StorageUnavailable);
+        }
+
+        let account_id = &identity.account_id;
+        storage.delete_account_namespace(account_id).await.unwrap();
+        assert!(!knows(&identity).await.unwrap());
         assert!(executor.keys().is_empty());
-        reopened
-            .store_verified_recipient_keys(&trust)
-            .await
-            .unwrap();
-        reopened.wipe_runtime_namespace().await.unwrap();
-        assert!(executor.keys().is_empty());
-        assert_eq!(
-            reopened
-                .load_verified_recipient_keys(&identity)
-                .await
-                .unwrap()
-                .approved_key("recipient", real.public_key.clone())
-                .unwrap_err()
-                .code,
-            RuntimeErrorCode::RecipientKeyUnverified
-        );
     }
 
     fn incarnation(value: &str) -> Incarnation {

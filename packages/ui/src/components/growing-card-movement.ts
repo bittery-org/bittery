@@ -43,6 +43,9 @@ interface BoxSnapshot {
 const rowOf = (root: HTMLElement, id: string) =>
 	root.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
 const boxOf = (row: HTMLElement) => row.firstElementChild as HTMLElement;
+/** Above this lies the search. */
+const highestOf = (row: HTMLElement) =>
+	Number.parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
 const surfaceOf = (row: HTMLElement) =>
 	row.querySelector<HTMLElement>(".card-surface");
 
@@ -50,6 +53,8 @@ export class CardMovement {
 	private running: Animation[] = [];
 	/** Where the row stood before it opened, and how far the page was scrolled then. */
 	private home: { id: string; top: number; scrollY: number } | null = null;
+	/** Looks after the open card, as long as there is one. */
+	private watcher: ResizeObserver | null = null;
 	/** How far the open card was scrolled before it showed something else. */
 	private stood: number | null = null;
 
@@ -107,6 +112,7 @@ export class CardMovement {
 				this.shrink(root, closed, wasClosed, isPhone, opened !== null);
 			if (opened) this.grow(root, opened, wasOpened, isPhone);
 		}
+		this.watch(opened);
 		if (opened) focusIn(opened);
 		else if (closed && (wasClosed?.hadFocus || !isFocusPlaced()))
 			closed
@@ -184,12 +190,34 @@ export class CardMovement {
 		this.home = { id, top: cameFrom ?? top, scrollY: scrollY };
 	}
 
+	/**
+	 * A card grows while it is open: the Server answers, or somebody opens more of it. As long as its
+	 * head is in sight, its end stays there too.
+	 */
+	private watch(row: HTMLElement | null) {
+		this.watcher?.disconnect();
+		if (!row || matches("phone") || typeof ResizeObserver === "undefined")
+			return;
+		const box = boxOf(row);
+		let height = box.offsetHeight;
+		this.watcher = new ResizeObserver(() => {
+			const hasGrown = box.offsetHeight > height + 2;
+			height = box.offsetHeight;
+			if (!hasGrown || !box.isConnected) return;
+			const { top, bottom } = box.getBoundingClientRect();
+			if (bottom <= innerHeight || top <= highestOf(row)) return;
+			const isUntouched = this.home?.scrollY === scrollY;
+			this.fitIntoWindow(row, top);
+			if (this.home && isUntouched) this.home.scrollY = scrollY;
+		});
+		this.watcher.observe(box);
+	}
+
 	/** The row stays under the pointer. Only a card that would not fit moves up. */
 	private fitIntoWindow(row: HTMLElement, cameFrom?: number): number {
 		const box = boxOf(row).getBoundingClientRect();
-		const highest = Number.parseFloat(getComputedStyle(row).scrollMarginTop);
 		const top = Math.max(
-			highest || 0,
+			highestOf(row),
 			Math.min(cameFrom ?? box.top, innerHeight - box.height - 24),
 		);
 		scrollBy({ top: box.top - top, behavior: "instant" });

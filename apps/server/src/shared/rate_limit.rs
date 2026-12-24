@@ -63,8 +63,8 @@ pub const UNKNOWN_IP_KEY: &str = "unknown";
 /// Generic, non-enumerating message surfaced to clients when a limit trips.
 pub const RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";
 
-pub fn rate_limited_error() -> AppError {
-    AppError::too_many_requests(RATE_LIMITED_MESSAGE)
+pub fn rate_limited_error(again_in: Duration) -> AppError {
+    AppError::too_many_requests(RATE_LIMITED_MESSAGE, Some(again_in))
 }
 
 // ---------------------------------------------------------------------------
@@ -202,12 +202,32 @@ pub fn share_email_verify_lock_duration(config: &RateLimitConfig) -> Duration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateLimitOutcome {
     Allowed,
-    Limited,
+    Limited { again_in: Duration },
 }
 
 impl RateLimitOutcome {
-    pub fn is_limited(self) -> bool {
-        matches!(self, RateLimitOutcome::Limited)
+    /// `None` when the request may go on.
+    pub fn again_in(self) -> Option<Duration> {
+        match self {
+            Self::Allowed => None,
+            Self::Limited { again_in } => Some(again_in),
+        }
+    }
+
+    /// Redis answers the seconds that are left, and nothing else as zero.
+    fn of_seconds_left(seconds: i64) -> Self {
+        match u64::try_from(seconds) {
+            Ok(0) | Err(_) => Self::Allowed,
+            Ok(seconds) => Self::Limited {
+                again_in: Duration::from_secs(seconds),
+            },
+        }
+    }
+
+    fn until(end: OffsetDateTime, now: OffsetDateTime) -> Self {
+        Self::Limited {
+            again_in: (end - now).try_into().unwrap_or_default(),
+        }
     }
 }
 
@@ -335,11 +355,19 @@ impl RateLimiter for PostgresRateLimiter {
         .await
         .map_err(|error| database_error(error, "Failed to increment rate limit window"))?;
 
-        if count.flatten().is_none() {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
+        if count.flatten().is_some() {
+            return Ok(RateLimitOutcome::Allowed);
         }
+        let started_at = query_scalar::<_, Option<OffsetDateTime>>(
+            "SELECT window_start_at FROM rate_limit_state WHERE scope = $1 AND key = $2",
+        )
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to read rate limit window"))?;
+        let end = started_at.flatten().unwrap_or(now) + window;
+        Ok(RateLimitOutcome::until(end, now))
     }
 
     async fn record_failure(
@@ -386,11 +414,11 @@ impl RateLimiter for PostgresRateLimiter {
         let (attempts, locked_until) = row;
 
         // Already locked: report Limited without recording another attempt.
-        if locked_until.is_some_and(|until| until > now) {
+        if let Some(until) = locked_until.filter(|until| *until > now) {
             tx.commit()
                 .await
                 .map_err(|error| database_error(error, "Failed to commit lockout transaction"))?;
-            return Ok(RateLimitOutcome::Limited);
+            return Ok(RateLimitOutcome::until(until, now));
         }
 
         // A stale lock (or no lock) resets the attempt counter.
@@ -420,11 +448,10 @@ impl RateLimiter for PostgresRateLimiter {
             .await
             .map_err(|error| database_error(error, "Failed to commit lockout transaction"))?;
 
-        if now_locked {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
-        }
+        Ok(match new_locked_until {
+            Some(until) => RateLimitOutcome::until(until, now),
+            None => RateLimitOutcome::Allowed,
+        })
     }
 
     async fn is_locked(&self, scope: &str, key: &str) -> Result<RateLimitOutcome, AppError> {
@@ -439,11 +466,10 @@ impl RateLimiter for PostgresRateLimiter {
         .map_err(|error| database_error(error, "Failed to read lockout state"))?
         .flatten();
 
-        if locked_until.is_some_and(|until| until > now) {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
-        }
+        Ok(match locked_until.filter(|until| *until > now) {
+            Some(until) => RateLimitOutcome::until(until, now),
+            None => RateLimitOutcome::Allowed,
+        })
     }
 
     async fn clear(&self, scope: &str, key: &str) -> Result<(), AppError> {
@@ -464,31 +490,31 @@ impl RateLimiter for PostgresRateLimiter {
 // Redis backend
 // ---------------------------------------------------------------------------
 
-/// Atomic windowed counter: INCR then EXPIRE on first hit; returns 1 when over limit.
+/// Atomic windowed counter: INCR then EXPIRE on first hit; returns the seconds left when over limit.
 const COUNTER_SCRIPT: &str = r#"
 local c = redis.call('INCR', KEYS[1])
 if c == 1 then
   redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
 end
 if c > tonumber(ARGV[2]) then
-  return 1
+  return math.max(redis.call('TTL', KEYS[1]), 1)
 end
 return 0
 "#;
 
-/// Atomic failure/lockout: returns 1 when locked (already or newly), else 0.
 /// How long an un-tripped attempt counter is retained. Long enough that a
 /// drip-fed brute force still accumulates toward the lock, short enough that
 /// abandoned counters evict themselves.
 const ATTEMPTS_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Atomic failure/lockout: returns the seconds left when locked (already or newly), else 0.
 const FAILURE_SCRIPT: &str = r#"
 local akey = KEYS[1]
 local lkey = KEYS[2]
 local max = tonumber(ARGV[1])
 local lock_secs = tonumber(ARGV[2])
 if redis.call('EXISTS', lkey) == 1 then
-  return 1
+  return math.max(redis.call('TTL', lkey), 1)
 end
 local a = redis.call('INCR', akey)
 -- Set the retention TTL once, on the first failure, instead of refreshing it on
@@ -504,7 +530,7 @@ end
 if a >= max then
   redis.call('SET', lkey, '1', 'EX', lock_secs)
   redis.call('DEL', akey)
-  return 1
+  return lock_secs
 end
 return 0
 "#;
@@ -557,7 +583,7 @@ impl RateLimiter for RedisRateLimiter {
         window: Duration,
     ) -> Result<RateLimitOutcome, AppError> {
         let redis_key = Self::counter_key(scope, key);
-        let limited: i64 = self
+        let seconds_left: i64 = self
             .pool
             .eval(
                 COUNTER_SCRIPT,
@@ -569,11 +595,7 @@ impl RateLimiter for RedisRateLimiter {
                 tracing::error!(error = %e, scope, "Redis rate limit counter failed");
                 AppError::internal("Failed to evaluate rate limit")
             })?;
-        Ok(if limited == 1 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
+        Ok(RateLimitOutcome::of_seconds_left(seconds_left))
     }
 
     async fn record_failure(
@@ -585,7 +607,7 @@ impl RateLimiter for RedisRateLimiter {
     ) -> Result<RateLimitOutcome, AppError> {
         let attempts_key = Self::attempts_key(scope, key);
         let lock_key = Self::lock_key(scope, key);
-        let limited: i64 = self
+        let seconds_left: i64 = self
             .pool
             .eval(
                 FAILURE_SCRIPT,
@@ -601,24 +623,18 @@ impl RateLimiter for RedisRateLimiter {
                 tracing::error!(error = %e, scope, "Redis lockout failed");
                 AppError::internal("Failed to record failed attempt")
             })?;
-        Ok(if limited == 1 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
+        Ok(RateLimitOutcome::of_seconds_left(seconds_left))
     }
 
     async fn is_locked(&self, scope: &str, key: &str) -> Result<RateLimitOutcome, AppError> {
         let lock_key = Self::lock_key(scope, key);
-        let exists: i64 = self.pool.exists(lock_key).await.map_err(|e| {
+        // Below zero there is no lock. In its last second a lock has none left.
+        let seconds_left: i64 = self.pool.ttl(lock_key).await.map_err(|e| {
             tracing::error!(error = %e, scope, "Redis lock check failed");
             AppError::internal("Failed to read lockout state")
         })?;
-        Ok(if exists > 0 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
+        let seconds_left = if seconds_left == 0 { 1 } else { seconds_left };
+        Ok(RateLimitOutcome::of_seconds_left(seconds_left))
     }
 
     async fn clear(&self, scope: &str, key: &str) -> Result<(), AppError> {

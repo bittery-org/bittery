@@ -423,8 +423,8 @@ function DownloadPage() {
 							</h4>
 							<p className="mt-1 text-muted-foreground text-sm leading-relaxed">
 								Every Bittery app uses the same zero-knowledge architecture.
-								Your passwords are encrypted on your device before they leave it
-								— we never see your data, no matter which platform you use.
+								Your passwords are encrypted on your device before they leave
+								it, no matter which platform you use.
 							</p>
 						</div>
 					</motion.div>

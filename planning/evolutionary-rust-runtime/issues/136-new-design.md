@@ -19,7 +19,7 @@ must stay quick.
 It comes before 66, because Web, Desktop and Extension share `packages/ui`. It changes views, tokens and texts, not Core.
 
 The maintainer is happy with both prototypes and wants them translated one to one into clean components (2026-12-24). The
-design lives on the branch `new-design`, which starts from `pivot/rust-client-core`, and gets a pull request of its own.
+design lives on `pivot/rust-client-core` with everything else. The maintainer wants one pull request for all of it.
 
 ## Where things live
 

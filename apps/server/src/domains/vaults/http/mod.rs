@@ -34,8 +34,8 @@ use crate::{
     },
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, item_shape, update_vault_shape, vault_available_member_shape,
-        vault_details_shape, vault_list_entry_shape, vault_member_shape,
+        create_attachment_shape, item_shape, update_vault_shape, vault_details_shape,
+        vault_list_entry_shape, vault_member_shape,
     },
     shared::validate_resource_id,
     AppState,
@@ -331,15 +331,6 @@ vault_member_shape!(wire_struct {
 });
 vault_member_shape!(shape_from { vault::VaultMemberResponse => VaultMemberResponse });
 
-vault_available_member_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultAvailableMemberResponse
-});
-vault_available_member_shape!(shape_from {
-    vault::VaultAvailableMemberResponse => VaultAvailableMemberResponse
-});
-
 attachment_download_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
@@ -634,8 +625,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(items::list_items))
         .routes(routes!(items::get_item))
         .routes(routes!(attachments::list_attachments))
-        .routes(routes!(members::list_members))
-        .routes(routes!(members::available_team_members));
+        .routes(routes!(members::list_members));
     let ordinary_writes = OpenApiRouter::new()
         .routes(routes!(catalog::create_vault))
         .routes(routes!(catalog::update_vault_metadata))
@@ -870,7 +860,7 @@ mod tests {
         let rendered = openapi["paths"].to_string();
         // Counted over `paths` alone: the retained Operation outcome schema carries an
         // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 33);
+        assert_eq!(rendered.matches("operationId").count(), 32);
         assert!(!rendered.contains("lookupUser"));
         assert!(rendered.contains("If-Match"));
         assert!(rendered.contains("428"));

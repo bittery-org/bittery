@@ -26,7 +26,6 @@ impl AuthHttpClient<'_> {
             });
         }
         let answer = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,

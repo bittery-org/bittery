@@ -13,9 +13,13 @@ import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
+import { PasswordReportProvider } from "../security/password-reports";
+import { WaitingPasswordsProvider } from "../security/waiting-passwords";
 import { SettingsColumn } from "../settings/settings-column";
+import { InviteDialog } from "../team/invite-dialog";
+import { useArrivedVaults } from "../vaults/arrived-vaults";
+import { GiveAccessProvider } from "../vaults/give-access";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
-import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
 import { VaultKeyTalkProvider } from "../vaults/vault-key-talk";
 import { FrameContext } from "./frame-context";
 import { Dock, Header } from "./header";
@@ -40,13 +44,17 @@ export function AppFrame(props: AppFrameProps) {
 		// Another Account starts with nothing of the one before.
 		<ItemsProvider key={accountId}>
 			<LeavingProvider>
-				<RecipientKeyVerificationProvider>
+				<GiveAccessProvider>
 					<VaultKeyTalkProvider>
 						<ItemActionsProvider>
-							<Frame {...props} />
+							<PasswordReportProvider>
+								<WaitingPasswordsProvider>
+									<Frame {...props} />
+								</WaitingPasswordsProvider>
+							</PasswordReportProvider>
 						</ItemActionsProvider>
 					</VaultKeyTalkProvider>
-				</RecipientKeyVerificationProvider>
+				</GiveAccessProvider>
 			</LeavingProvider>
 		</ItemsProvider>
 	);
@@ -59,11 +67,13 @@ function Frame({ notices, children }: AppFrameProps) {
 	const { openId, close } = useOpenItem();
 	const [query, setQuery] = useQuery(pathname);
 	const [isMakingVault, setIsMakingVault] = useState(false);
+	const [isInviting, setIsInviting] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
 	const page = useRef<HTMLElement>(null);
 	const keys = useRef<ResultKeys | null>(null);
 	const leave = useLeave();
 	const { view } = useItemActions();
+	useArrivedVaults();
 	useScrolledMark();
 	useKeyboardHeight();
 	// In a form ⌘C copies what is marked, as everywhere else.
@@ -74,6 +84,7 @@ function Frame({ notices, children }: AppFrameProps) {
 		() => ({
 			focusSearch: () => input.current?.focus(),
 			newVault: () => setIsMakingVault(true),
+			invite: () => setIsInviting(true),
 		}),
 		[],
 	);
@@ -122,6 +133,7 @@ function Frame({ notices, children }: AppFrameProps) {
 				<Dock isHidden={query !== null && query !== ""} />
 			</div>
 			<NewVaultDialog open={isMakingVault} onOpenChange={setIsMakingVault} />
+			<InviteDialog isOpen={isInviting} onChange={setIsInviting} />
 			<TipLayer />
 		</FrameContext.Provider>
 	);

@@ -32,24 +32,29 @@ type: "failed"
 value: RuntimeError
 })
 export type RuntimeResponse = ({
-members: AvailableVaultMember[]
-type: "availableVaultMembers"
+results: GivenAccess[]
+type: "accessGiven"
 } | {
-members: CurrentVaultMember[]
-type: "vaultMembers"
-} | {
-type: "vaultMemberAdded"
+type: "waitingVaultDismissed"
 userId: string
 vaultId: string
 } | {
-currentRole: (VaultRole | null)
-type: "vaultMemberAddUncertain"
+type: "keyWordsRead"
+words: KeyWords
+} | {
+role: TeamRole
+teamId: string
+type: "teamMemberRoleUpdated"
 userId: string
-vaultId: string
 } | {
 teamId: string
 type: "teamLeft"
 } | {
+/**
+ * One of these Vaults kept its key because somebody is in it who was not in the list when the
+ * person started. They look at the list first and then replace the key.
+ */
+membersChanged: boolean
 type: "memberRemoved"
 vaultIdsDue: string[]
 vaultsDueForOthers: number
@@ -59,10 +64,6 @@ vaultId: string
 } | {
 accountId: string
 type: "vaultKeyConfirmed"
-vaultId: string
-} | {
-members: UnverifiedVaultMember[]
-type: "vaultKeyNeedsVerification"
 vaultId: string
 } | {
 count: number
@@ -88,24 +89,14 @@ invitationId: string
 pending: (boolean | null)
 type: "myTeamInvitationUncertain"
 } | {
-candidate: (InvitationCandidate | null)
-continuationId: (string | null)
 invitationId: string
 token: string
 type: "teamInvitationCreated"
 } | {
 invitationId: string
-token: string
-type: "teamInvitationProvisioned"
+type: "teamInvitationVaultsSet"
 } | {
-invitationId: string
-type: "teamInvitationProvisioningNotRequired"
-} | {
-originalInvitationId: (string | null)
-phase: InvitationUncertainPhase
 type: "teamInvitationUncertain"
-} | {
-type: "invitationContinuationReleased"
 } | {
 invitationId: string
 type: "teamInvitationCancelled"
@@ -174,18 +165,6 @@ role: VaultRole
 type: "vaultMemberRoleUpdated"
 userId: string
 vaultId: string
-} | {
-scope: string
-type: "recipientKeyScope"
-} | {
-fingerprint: string
-type: "ownKeyFingerprint"
-userId: string
-} | {
-type: "recipientKeyVerified"
-} | {
-publicKey: string
-type: "verifiedRecipientKey"
 } | {
 accountId: string
 result: TravelModeCommandResult
@@ -375,13 +354,13 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type VaultRole = ("owner" | "admin" | "member" | "read-only")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
-export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replacementSend")
 export type InvitationAdminAction = ("cancel" | "resend")
 export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
+export type VaultRole = ("owner" | "admin" | "member" | "read-only")
 export type WordLanguage = ("en" | "de")
 /**
  * How good a password is that Bittery made. It follows from the recipe and says nothing about a typed
@@ -436,7 +415,6 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
  */
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
@@ -465,7 +443,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -528,18 +506,24 @@ export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
 accountId: string
-type: "listAvailableVaultMembers"
-vaultId: string
+type: "giveAccess"
+userIds: string[]
+vaults: VaultAccess[]
 } | {
 accountId: string
-type: "listVaultMembers"
-vaultId: string
-} | {
-accountId: string
-role: VaultRole
-type: "addVaultMember"
+type: "dismissWaitingVault"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readKeyWords"
+userId: (string | null)
+} | {
+accountId: string
+role: TeamRole
+teamId: string
+type: "updateTeamMemberRole"
+userId: string
 } | {
 accountId: string
 teamId: string
@@ -586,14 +570,13 @@ email: string
 role: TeamRole
 teamId: string
 type: "createTeamInvitation"
+vaults: VaultAccess[]
 } | {
 accountId: string
-continuationId: string
-type: "provisionTeamInvitation"
-} | {
-accountId: string
-continuationId: string
-type: "releaseInvitationContinuation"
+invitationId: string
+teamId: string
+type: "setTeamInvitationVaults"
+vaults: VaultAccess[]
 } | {
 accountId: string
 invitationId: string
@@ -687,25 +670,6 @@ accountId: string
 type: "convertVaultType"
 vaultId: string
 vaultType: CreateVaultType
-} | {
-accountId: string
-type: "recipientKeyScope"
-} | {
-accountId: string
-type: "ownKeyFingerprint"
-} | {
-accountId: string
-expectedFingerprint: string
-publicKey: string
-recipientUserId: string
-scope: string
-type: "verifyRecipientKey"
-} | {
-accountId: string
-publicKey: string
-recipientUserId: string
-scope: string
-type: "verifiedRecipientKey"
 } | {
 accountId: string
 masterPassword: string
@@ -1083,25 +1047,24 @@ outcome: RuntimeOutcome
 projection: RuntimeProjection
 request: RuntimeRequest
 }
-export interface AvailableVaultMember {
-email: string
-name: string
-publicKey: string
+/**
+ * What became of one person and one Vault.
+ */
+export interface GivenAccess {
+/**
+ * `null` when the person has the Vault now.
+ */
+refused: (RuntimeErrorCode | null)
 userId: string
-}
-export interface CurrentVaultMember {
-email: string
-name: string
-role: VaultRole
-userId: string
+vaultId: string
 }
 /**
- * A Member of the Vault whose key this Account has not verified, or whose key has changed since.
- * The new Vault key is wrapped for nobody before every one of them is verified.
+ * Eight words for the key of somebody. The words of both languages stand for the same key, because the
+ * two people may use the app in different ones.
  */
-export interface UnverifiedVaultMember {
-publicKey: string
-userId: string
+export interface KeyWords {
+de: string[]
+en: string[]
 }
 /**
  * Only authenticated pending Invitations addressed to this User are projected.
@@ -1113,11 +1076,6 @@ invitedBy: string
 role: TeamRole
 teamId: string
 teamName: string
-}
-export interface InvitationCandidate {
-fingerprint: string
-publicKey: string
-recipientUserId: string
 }
 export interface TeamPageData {
 invitations: TeamPageInvitation[]
@@ -1133,18 +1091,29 @@ id: string
 invitedBy: string
 role: TeamPageRole
 status: InvitationStatus
+/**
+ * What the person shall get, of the Vaults that the reader manages.
+ */
+vaults: NamedVaultAccess[]
+}
+/**
+ * The same with the name of the Vault. A list has only those that this User manages.
+ */
+export interface NamedVaultAccess {
+name: string
+role: VaultRole
+vaultId: string
 }
 export interface TeamPageMember {
 email: string
 joinedAt: string
 name: string
 role: TeamPageRole
-/**
- * Vaults this person joined without, because the key had changed since the Invitation. Only
- * the ones the reader manages.
- */
-skippedVaults: string[]
 userId: string
+/**
+ * What this person waits for, of the Vaults that the reader manages.
+ */
+waitingVaults: NamedVaultAccess[]
 }
 export interface TeamPageDetails {
 createdAt: string
@@ -1582,7 +1551,10 @@ shareUrl: string
 export interface ShareLinkSummary {
 accessCount: number
 accessMode: ShareAccessMode
-allowedEmails: ShareAllowedEmail[]
+/**
+ * Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
+ */
+allowedEmail: (string | null)
 createdAt: string
 expiresAt: string
 id: string
@@ -1590,10 +1562,6 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
-}
-export interface ShareAllowedEmail {
-email: string
-verified: boolean
 }
 /**
  * A Login that a person can choose, with a passkey of it or as the place for a new one.
@@ -1925,6 +1893,13 @@ unsavedChanges?: number
 waitingReason?: (AccountWaitingReason | null)
 }
 /**
+ * A Vault that somebody gets, and their role in it.
+ */
+export interface VaultAccess {
+role: VaultRole
+vaultId: string
+}
+/**
  * The admin console's filters as typed fields. Core validates every one of them and builds
  * the Server query itself; a host never supplies a URL, query string or cursor.
  */
@@ -2025,7 +2000,10 @@ userName: string
 }
 export interface CreateShareDraft {
 accessMode: ShareAccessMode
-allowedEmails?: string[]
+/**
+ * Whom an email-restricted link is for. Everybody else gets a link of their own.
+ */
+allowedEmail?: (string | null)
 expiresIn: ShareExpiration
 /**
  * Whoever opens the link can then make one-time codes for good. An Authenticator has nothing

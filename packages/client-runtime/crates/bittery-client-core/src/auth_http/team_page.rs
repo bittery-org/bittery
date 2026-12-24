@@ -14,9 +14,6 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     Members(&'a str, Option<&'a str>),
     Invitations(&'a str, Option<&'a str>),
     MyInvitations(Option<&'a str>),
-    Vaults(&'a str, Option<&'a str>),
-    AvailableVaultMembers(&'a str, Option<&'a str>),
-    VaultMembers(&'a str, Option<&'a str>),
     DeviceSessions(Option<&'a str>),
     OwnShareLinks(Option<&'a str>),
     MemberAccess(&'a str, &'a str),
@@ -70,21 +67,6 @@ impl AuthHttpClient<'_> {
                 false,
                 cursor,
             ),
-            TeamPageHttpRoute::Vaults(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "vaults"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::AvailableVaultMembers(id, cursor) => (
-                self.endpoint(&["api", "v1", "vaults", id, "available-team-members"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::VaultMembers(id, cursor) => (
-                self.endpoint(&["api", "v1", "vaults", id, "members"])?,
-                false,
-                cursor,
-            ),
             TeamPageHttpRoute::DeviceSessions(cursor) => {
                 (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
             }
@@ -104,7 +86,6 @@ impl AuthHttpClient<'_> {
             url.query_pairs_mut().append_pair("cursor", cursor);
         }
         let answer = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Get,

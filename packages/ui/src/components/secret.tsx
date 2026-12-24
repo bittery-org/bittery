@@ -67,7 +67,7 @@ export function HiddenSecret({
 			aria-label={end ? m.ui_ends_in({ end }) : m.ui_hidden()}
 			className={cn(
 				"flex h-6 items-center pl-px",
-				isBig ? "gap-2" : "gap-1.25",
+				isBig ? "gap-2 phone:gap-2.25" : "gap-1.25",
 			)}
 		>
 			{groups.map((dots, group) => (
@@ -76,9 +76,9 @@ export function HiddenSecret({
 					key={group}
 					className={cn(
 						"flex",
-						isBig ? "gap-2 not-last:mr-2" : "gap-1.25",
+						isBig ? "gap-2 not-last:mr-2 phone:gap-2.25" : "gap-1.25",
 						// The phone has room for one group of a card, and for eight dots.
-						end && "phone:not-last:hidden",
+						group > 0 && "phone:hidden",
 					)}
 				>
 					{Array.from({ length: dots }, (_, dot) => (

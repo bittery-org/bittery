@@ -80,18 +80,6 @@ macro_rules! vault_member_shape {
     };
 }
 
-/// A teammate who could be added to this vault, with the key to wrap the vault key for.
-macro_rules! vault_available_member_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            user_id: String,
-            name: String,
-            email: String,
-            public_key: String,
-        } }
-    };
-}
-
 /// A presigned attachment download, with the metadata needed to decrypt what it returns.
 macro_rules! attachment_download_shape {
     ($emit:ident $args:tt) => {
@@ -133,6 +121,5 @@ macro_rules! vault_details_shape {
 
 pub(crate) use {
     attachment_download_shape, bulk_import_item_shape, create_attachment_shape, success_shape,
-    update_vault_shape, vault_available_member_shape, vault_details_shape, vault_list_entry_shape,
-    vault_member_shape,
+    update_vault_shape, vault_details_shape, vault_list_entry_shape, vault_member_shape,
 };

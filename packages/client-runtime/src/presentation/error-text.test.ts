@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { ApiError, ApiTransportError } from "@bittery/api-contract";
 import { overwriteGetLocale } from "@bittery/i18n/paraglide/runtime";
 import type { RuntimeErrorCode } from "../../generated/runtime-protocol/contract";
@@ -52,30 +52,38 @@ describe("what a person reads when something goes wrong", () => {
 		expect(errorText(problem(503))).toBe(runtime("RETRYABLE_TRANSPORT"));
 	});
 
-	test("somebody who tried too often reads that waiting helps", () => {
-		const answer = {
-			code: "RATE_LIMITED",
+	test("somebody who tried too often reads when it works again", () => {
+		const problem = (retryAfterSeconds: number | null) => ({
+			code: "RATE_LIMITED" as const,
 			fieldErrors: [],
 			message: SECRET,
 			requestId: "r",
-			retryAfterSeconds: 60,
+			retryAfterSeconds,
 			retryable: true,
 			status: 429,
-		} as const;
-		const text = "You tried this too often. Wait a few minutes and try again.";
-		expect(
+		});
+		const core = (seconds: number | null) =>
 			errorText(
-				new RuntimeRequestError("RETRYABLE_TRANSPORT", SECRET, {
-					...answer,
-					fieldErrors: [],
-				}),
-			),
-		).toBe(text);
-		expect(
+				new RuntimeRequestError("RATE_LIMITED", SECRET, problem(seconds)),
+			);
+		const page = (seconds: number | null) =>
 			errorText(
-				new ApiError({ type: "t", title: "T", status: 429, code: "C" }, 60),
-			),
-		).toBe(text);
+				new ApiError(
+					{ type: "t", title: "T", status: 429, code: "RATE_LIMITED" },
+					seconds,
+				),
+			);
+		setSystemTime(new Date(2026, 11, 24, 21, 30, 5));
+		overwriteGetLocale(() => "de");
+		for (const text of [core, page]) {
+			expect(text(90)).toBe("Das war zu oft. Ab 21:32 geht es wieder.");
+			expect(text(86_400)).toMatch(/Ab Freitag.* 21:31 geht es wieder\.$/);
+			expect(text(null)).toBe(
+				"Du hast das zu oft versucht. Warte ein paar Minuten und versuche es dann erneut.",
+			);
+		}
+		overwriteGetLocale(() => "en");
+		setSystemTime();
 	});
 
 	test("nothing an unknown error says is shown", () => {

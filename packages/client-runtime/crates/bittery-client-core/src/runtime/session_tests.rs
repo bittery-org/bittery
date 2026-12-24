@@ -79,16 +79,18 @@ fn online_requests() -> Vec<RuntimeRequest> {
     let (team_id, user_id) = ("team-1".to_owned(), "user-2".to_owned());
     let current = crate::SecretString::from(PASSWORD);
     vec![
-        members_page(HOME),
-        Request::ListAvailableVaultMembers {
+        members_page(),
+        Request::GiveAccess {
             account_id: account_id(),
-            vault_id: vault_id.clone(),
+            user_ids: vec![user_id.clone()],
+            vaults: vec![crate::VaultAccess {
+                vault_id: vault_id.clone(),
+                role: VaultRole::Member,
+            }],
         },
-        Request::AddVaultMember {
+        Request::ReadKeyWords {
             account_id: account_id(),
-            vault_id: vault_id.clone(),
-            user_id: user_id.clone(),
-            role: VaultRole::Member,
+            user_id: Some(user_id.clone()),
         },
         Request::RemoveVaultMember {
             account_id: account_id(),
@@ -114,6 +116,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
             team_id,
             email: "somebody@example.test".into(),
             role: TeamRole::Member,
+            vaults: Vec::new(),
         },
         Request::ReadTeamPage {
             account_id: account_id(),
@@ -131,7 +134,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
                 access_mode: ShareAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: true,
-                allowed_emails: Vec::new(),
+                allowed_email: None,
                 show_sender_name: false,
                 include_one_time_secret: false,
             },
@@ -214,6 +217,31 @@ async fn nothing_stays_open_for_a_request_that_the_server_never_answers() {
             device.request(full_sign_in(PASSWORD)).await.unwrap();
             device.settle().await;
         }
+    }
+}
+
+/// The Server has done nothing, so nobody has to look what became of it.
+#[tokio::test]
+async fn too_many_requests_say_when_it_works_again() {
+    let device = device().await;
+    let mut limited = problem(429, "RATE_LIMITED");
+    let header = serde_json::json!({ "name": "Retry-After", "value": "5400" });
+    limited["headers"].as_array_mut().unwrap().push(header);
+    device.server.state().strange = Some(("/".into(), limited));
+    for request in online_requests() {
+        let label = format!("{request:?}");
+        let file = match &request {
+            RuntimeRequest::UploadAttachment { .. } => chosen(b"what the file says"),
+            RuntimeRequest::DownloadAttachment { .. } => Saved::default().target(),
+            _ => None,
+        };
+        let answer = soon(&label, device.request_with(request, file)).await;
+        let Err(error) = answer else {
+            panic!("{label}: {answer:?}")
+        };
+        assert_eq!(error.code, RuntimeErrorCode::RateLimited, "{label}");
+        let problem = error.team_page_problem.expect(&label);
+        assert_eq!(problem.retry_after_seconds, Some(5_400), "{label}");
     }
 }
 
@@ -397,7 +425,7 @@ async fn closing_waits_for_nothing_but_this_device() {
     let device = device().await;
     let opened = opened(&device);
     device.server.steps.stop_at_the_network();
-    let hanging = device.begin(members_page(HOME), None);
+    let hanging = device.begin(members_page(), None);
     device.server.steps.reached().await;
 
     soon("closing", device.runtime.close()).await;
@@ -664,7 +692,7 @@ async fn a_removal_is_never_reported_as_done_while_data_is_left() {
             let device = device().await;
             let opened = opened(&device);
             device.server.steps.stop_at_the_network();
-            let hanging = device.begin(members_page(HOME), None);
+            let hanging = device.begin(members_page(), None);
             device.server.steps.reached().await;
             let remove = || soon("the removal", device.request(removal.clone()));
 

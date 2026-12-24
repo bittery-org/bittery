@@ -158,7 +158,7 @@ export function SearchResults({
 				))}
 				{openId === null && <Highlight at={`${query}:${index}`} />}
 				{isGuess ? (
-					<div className="px-inset pt-4">
+					<div className="flex px-inset pt-4 phone:*:flex-auto">
 						<MakeNew query={query} />
 					</div>
 				) : (
@@ -184,6 +184,11 @@ function useRun(onLeave: () => void) {
 				return void navigate({
 					to: "/vaults/tag/$tagName",
 					params: { tagName: encodeURIComponent(entry.tag) },
+				});
+			case "person":
+				return void navigate({
+					to: "/team",
+					search: { person: entry.person.userId },
 				});
 			case "command":
 				return entry.command.run();

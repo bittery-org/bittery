@@ -208,6 +208,9 @@ export function LabelInput(props: ComponentProps<"textarea">) {
 	);
 }
 
+const nameHint =
+	"col-start-2 pt-1 text-pretty text-ink-quiet text-small leading-4.5 phone:col-span-2 phone:col-start-1 phone:pt-3";
+
 /** The first field of a dialog: what the new thing is called. Its picture stands where the words of the form stand. */
 export function NameField({
 	label,
@@ -233,10 +236,7 @@ export function NameField({
 				/>
 			</div>
 			{hint && !error && (
-				<BaseField.Description
-					render={<div />}
-					className={cn(lineHint, "phone:col-span-2 phone:px-0")}
-				>
+				<BaseField.Description render={<div />} className={nameHint}>
 					{hint}
 				</BaseField.Description>
 			)}
@@ -245,8 +245,8 @@ export function NameField({
 					match
 					role="alert"
 					className={cn(
-						lineHint,
-						"flex animate-rise gap-1.5 text-danger-ink phone:col-span-2 phone:px-0 [&_svg]:mt-0.5 [&_svg]:size-3.5",
+						nameHint,
+						"flex animate-rise gap-1.5 text-danger-ink [&_svg]:mt-0.5 [&_svg]:size-3.5",
 					)}
 				>
 					<IconCircleAlert />

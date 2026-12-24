@@ -11,7 +11,10 @@ export function AsideTitle({
 	children?: ReactNode;
 }) {
 	return (
-		<div className="mt-3 flex min-h-9 items-center justify-between gap-3 pl-inset phone:mt-4">
+		<div
+			data-moves
+			className="steps-back mt-3 mb-3 flex min-h-9 items-center justify-between gap-3 pl-inset phone:mt-4"
+		>
 			<h1 className="font-semibold text-title leading-[1.3] tracking-title">
 				{title}
 			</h1>
@@ -19,6 +22,16 @@ export function AsideTitle({
 		</div>
 	);
 }
+
+/** The one sentence below it. */
+export const AsideLead = ({ children }: { children: ReactNode }) => (
+	<p
+		data-moves
+		className="steps-back -mt-1.5 mb-4 max-w-xl text-pretty px-inset text-ink-soft"
+	>
+		{children}
+	</p>
+);
 
 /** Rows with two lines beside each name, below one sentence. */
 export function AsideRows({
@@ -34,9 +47,7 @@ export function AsideRows({
 }) {
 	return (
 		<>
-			<p className="mt-1.5 mb-4 max-w-xl text-pretty px-inset text-ink-soft">
-				{lead}
-			</p>
+			<AsideLead>{lead}</AsideLead>
 			<Paper
 				aria-label={title}
 				className={cn(

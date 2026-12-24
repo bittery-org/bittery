@@ -99,7 +99,6 @@ impl AuthHttpClient<'_> {
             });
         }
         let answer = self
-            .transport
             .execute(
                 HttpDispatch::new(method, url.into(), headers, body, ROTATION_RESPONSE_BYTES),
                 cancellation,

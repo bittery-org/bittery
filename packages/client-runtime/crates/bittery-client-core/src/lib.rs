@@ -74,27 +74,25 @@ pub use protocol::runtime_protocol_contract_schema;
 pub use protocol::{
     AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
     AccountStatus, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address,
-    AttachmentProjection, AuthenticatorItemData, AvailableVaultMember,
-    BiometricAccountAvailability, BiometricAccountUnlock, BiometricFailure, BiometricHardware,
-    BiometricKind, CreateShareDraft, CreateVaultType, CreatedShareLink, CredentialChange,
-    CreditCardItemData, CurrentVaultMember, CustomField, CustomFieldKind, DeviceSetupDisclosure,
-    DuplicateSourceGuard, EditableItemDraft, EditableLoginItemData, EmergencyKit, IdentityItemData,
-    ImportItemDraft, Incarnation, InvitationAdminAction, InvitationCandidate, InvitationToken,
-    InvitationUncertainPhase, ItemAuthor, ItemCategory, ItemDraft, ItemDuplicateGuard,
-    ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection, ItemsUpdate, LastUsed,
-    LocalDataAccount, LoginItemData, MyInvitationAction, MyTeamInvitation, ObservationRequest,
-    ObservationSink, OperationProjection, OperationProjectionKind, OperationResolution,
-    OperationsProjection, OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason,
-    PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey,
-    RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
-    RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SecureNoteItemData, ShareAccessLog,
-    ShareAccessMode, ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
-    ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm,
-    TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
-    TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark,
-    UnverifiedVaultMember, VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection,
-    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
+    BiometricAccountUnlock, BiometricFailure, BiometricHardware, BiometricKind, CreateShareDraft,
+    CreateVaultType, CreatedShareLink, CredentialChange, CreditCardItemData, CustomField,
+    CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard, EditableItemDraft,
+    EditableLoginItemData, EmergencyKit, GivenAccess, IdentityItemData, ImportItemDraft,
+    Incarnation, InvitationAdminAction, InvitationToken, ItemAuthor, ItemCategory, ItemDraft,
+    ItemDuplicateGuard, ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection,
+    ItemsUpdate, KeyWords, LastUsed, LocalDataAccount, LoginItemData, MyInvitationAction,
+    MyTeamInvitation, NamedVaultAccess, ObservationRequest, ObservationSink, OperationProjection,
+    OperationProjectionKind, OperationResolution, OperationsProjection, OwnShareLink, Passkey,
+    PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft,
+    PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode,
+    RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    SecureNoteItemData, ShareAccessLog, ShareAccessMode, ShareExpiration, ShareLinkStatus,
+    ShareLinkSummary, ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus,
+    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
+    TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess,
+    VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
@@ -114,4 +112,4 @@ pub use runtime::{
 
 pub use runtime::{BiometricPort, BiometricPromptResult};
 
-mod recipient_keys;
+mod known_keys;

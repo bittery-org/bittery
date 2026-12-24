@@ -121,6 +121,8 @@ mod tests {
             unreadable: Vec::new(),
             unsaved: Vec::new(),
             vaults: Vec::new(),
+            next_vault_color: core::server_contract::VaultColor::Teal,
+            last_used: core::LastUsed::default(),
         })
     }
 

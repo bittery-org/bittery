@@ -16,23 +16,8 @@ pub struct DbShareLinkRow {
     pub expires_at: OffsetDateTime,
     pub created_at: OffsetDateTime,
     pub last_accessed_at: Option<OffsetDateTime>,
+    pub allowed_email: Option<String>,
     pub vault_id: String,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbShareLinkAllowedEmailRow {
-    pub id: String,
-    pub share_link_id: String,
-    pub email: String,
-    pub verified: bool,
-    pub verified_at: Option<OffsetDateTime>,
-    pub created_at: OffsetDateTime,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbShareLinkAllowedEmailDeleteRow {
-    pub id: String,
-    pub email: String,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -55,6 +40,7 @@ pub struct DbPublicShareLinkRow {
     pub access_count: i32,
     pub max_access_count: Option<i32>,
     pub expires_at: OffsetDateTime,
+    pub allowed_email: Option<String>,
     /// Only if the link shows who sends it.
     pub sender_name: Option<String>,
 }
@@ -63,8 +49,6 @@ pub struct DbPublicShareLinkRow {
 pub struct DbShareLinkContentRow {
     pub encrypted_item_data: String,
     pub encryption_iv: String,
-    pub encrypted_share_key: String,
-    pub share_key_iv: String,
 }
 
 #[derive(Clone, Debug, FromRow)]

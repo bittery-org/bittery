@@ -147,14 +147,14 @@ impl Runtime {
 
     /// Runs an online request that gives Vault keys to somebody. The Server refuses replaced ones and
     /// changes nothing, so the request is repeated once with the current keys.
-    pub(super) async fn with_current_vault_keys<Attempt>(
+    pub(super) async fn with_current_vault_keys<T, Attempt>(
         &self,
         account_id: &AccountId,
         cancellation: &RequestCancellation,
         attempt: impl Fn() -> Attempt,
-    ) -> Result<RuntimeResponse, RuntimeError>
+    ) -> Result<T, RuntimeError>
     where
-        Attempt: std::future::Future<Output = Result<RuntimeResponse, RuntimeError>>,
+        Attempt: std::future::Future<Output = Result<T, RuntimeError>>,
     {
         match attempt().await {
             Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded => {

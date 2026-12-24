@@ -550,11 +550,7 @@ describe("Bittery API facade", () => {
 				return Response.json(
 					request.url.endsWith("/resend")
 						? { invitationId: "invitation-1", token: "resend-token" }
-						: {
-								invitationId: "invitation-1",
-								token: "send-token",
-								existingUserPublicKey: null,
-							},
+						: { invitationId: "invitation-1", token: "send-token" },
 				);
 			},
 		});
@@ -562,7 +558,6 @@ describe("Bittery API facade", () => {
 		const sent = await client.teams.invitations.send("team-1", {
 			email: "invitee@example.test",
 			role: "member",
-			pendingVaultKeys: null,
 		});
 		const resent = await client.teams.invitations.resend(
 			"team-1",

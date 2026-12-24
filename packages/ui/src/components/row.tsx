@@ -27,6 +27,8 @@ export interface RowProps {
 	look?: keyof typeof looks;
 	/** What can be done without opening the row, at its right end. */
 	actions?: ReactNode;
+	/** With words on several buttons the phone has no room beside a `tall` one, so they stand below. */
+	hasWideActions?: boolean;
 	/** Beside the first row of a letter, if the letters have no headings of their own. */
 	letter?: string;
 	/** The hit of a search that Enter opens. */
@@ -81,6 +83,7 @@ export function Row({
 	columns = DEFAULT_COLUMNS,
 	look = "line",
 	actions,
+	hasWideActions = false,
 	letter,
 	isSelected,
 	onOpen,
@@ -231,7 +234,14 @@ export function Row({
 								</span>
 							)}
 							{isTwoLines ? (
-								<span className="pointer-events-none col-start-3 row-start-1 flex items-center gap-1.5 text-ink-quiet text-small phone:row-span-2 phone:self-center">
+								<span
+									className={cn(
+										"pointer-events-none col-start-3 row-start-1 flex items-center gap-1.5 text-ink-quiet text-small",
+										hasWideActions
+											? "phone:col-span-2 phone:col-start-2 phone:row-start-3 phone:-ml-3 phone:h-11 phone:*:grow"
+											: "phone:row-span-2 phone:self-center",
+									)}
+								>
 									{actions}
 								</span>
 							) : (

@@ -8,7 +8,6 @@ use crate::error::{AppError, AppErrorCode};
 
 use super::{dto::ProblemDetails, error_code::ErrorCode};
 
-const RATE_LIMIT_RETRY_AFTER_SECONDS: u32 = 60;
 pub(crate) const MAX_RETRY_AFTER_SECONDS: u32 = 86_400;
 
 #[derive(Clone, Copy, Debug)]
@@ -202,11 +201,6 @@ impl ApiError {
             }),
         }
     }
-
-    fn with_retry_after(mut self, retry_after: RetryAfter) -> Self {
-        self.retry_after = Some(retry_after);
-        self
-    }
 }
 
 impl From<AppError> for ApiError {
@@ -268,6 +262,13 @@ impl From<AppError> for ApiError {
                 error.message,
                 false,
             ),
+            AppErrorCode::AlreadyVaultMember => (
+                StatusCode::CONFLICT,
+                ErrorCode::AlreadyVaultMember,
+                "Already a vault member",
+                error.message,
+                false,
+            ),
             AppErrorCode::RecentSignInRequired => (
                 StatusCode::FORBIDDEN,
                 ErrorCode::RecentSignInRequired,
@@ -291,12 +292,14 @@ impl From<AppError> for ApiError {
             ),
         };
 
-        let api_error = Self::new(status, code, title, detail, retryable);
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            api_error.with_retry_after(RetryAfter::seconds(RATE_LIMIT_RETRY_AFTER_SECONDS))
-        } else {
-            api_error
-        }
+        let mut api_error = Self::new(status, code, title, detail, retryable);
+        // Rounded up, because a moment too early is refused again.
+        let again_in = error
+            .again_in
+            .map(|again_in| again_in.as_millis().div_ceil(1000));
+        api_error.retry_after =
+            again_in.map(|seconds| RetryAfter::seconds(u32::try_from(seconds).unwrap_or(u32::MAX)));
+        api_error
     }
 }
 
@@ -322,6 +325,8 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::{
         body::to_bytes,
         http::{header::CONTENT_TYPE, StatusCode},
@@ -353,18 +358,16 @@ mod tests {
     }
 
     #[test]
-    fn rate_limits_have_typed_retry_delays() {
-        let rate_limited =
-            super::ApiError::from(AppError::too_many_requests("slow down")).into_response();
-        assert_eq!(rate_limited.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(
-            rate_limited.headers()["retry-after"]
-                .to_str()
-                .unwrap()
-                .parse::<u32>()
-                .unwrap(),
-            super::RATE_LIMIT_RETRY_AFTER_SECONDS
-        );
+    fn a_rate_limit_says_when_it_works_again_if_that_is_known() {
+        let header = |again_in| {
+            let error = AppError::too_many_requests("slow down", again_in);
+            let answer = super::ApiError::from(error).into_response();
+            assert_eq!(answer.status(), StatusCode::TOO_MANY_REQUESTS);
+            let header = answer.headers().get("retry-after");
+            header.map(|seconds| seconds.to_str().unwrap().to_owned())
+        };
+        assert_eq!(header(Some(Duration::from_millis(1_500))).unwrap(), "2");
+        assert_eq!(header(None), None);
     }
 
     #[test]

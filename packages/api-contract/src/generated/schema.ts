@@ -1163,22 +1163,6 @@ export interface paths {
         readonly patch: operations["updateVault"];
         readonly trace?: never;
     };
-    readonly "/api/v1/vaults/{vaultId}/available-team-members": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get: operations["listAvailableTeamMembers"];
-        readonly put?: never;
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/vaults/{vaultId}/deletions": {
         readonly parameters: {
             readonly query?: never;
@@ -1384,10 +1368,6 @@ export interface components {
             readonly role: components["schemas"]["VaultRole"];
             /** Format: int32 */
             readonly vaultKeyVersion: number;
-        };
-        readonly AllowedEmailResponse: {
-            readonly email: string;
-            readonly verified: boolean;
         };
         readonly ApiLimits: {
             readonly bulkImportBytes: components["schemas"]["DecimalString"];
@@ -1601,13 +1581,11 @@ export interface components {
         };
         readonly CreateShareLinkRequest: {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-            readonly allowedEmails?: readonly components["schemas"]["EmailAddress"][] | null;
+            readonly allowedEmail?: components["schemas"]["EmailAddress"] | null;
             readonly encryptedItemData: string;
-            readonly encryptedShareKey: string;
             readonly encryptionIv: string;
             readonly expiresIn: components["schemas"]["ShareExpiration"];
             readonly isOneTimeUse?: boolean;
-            readonly shareKeyIv: string;
             /** @description Whether everybody with the link may read the name of the Account that made it. */
             readonly showSenderName?: boolean;
             readonly tokenHash: string;
@@ -1727,7 +1705,8 @@ export interface components {
                 /** Format: int32 */
                 readonly accessCount: number;
                 readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-                readonly allowedEmails: readonly components["schemas"]["AllowedEmailResponse"][];
+                /** @description Whom an email-restricted link is for. */
+                readonly allowedEmail?: string | null;
                 readonly createdAt: string;
                 readonly expiresAt: string;
                 readonly id: string;
@@ -1746,6 +1725,8 @@ export interface components {
                 readonly email: string;
                 readonly joinedAt: string;
                 readonly name: string;
+                /** @description Whoever gives this person a Vault wraps its key with this one. */
+                readonly publicKey: string;
                 readonly role: components["schemas"]["TeamRole"];
                 readonly userId: string;
                 /** @description Vaults that this person shall get, of those that the caller manages. */
@@ -1785,16 +1766,6 @@ export interface components {
                 readonly storageKey: string;
                 readonly uploadedBy: string;
                 readonly vaultId: string;
-            }[];
-            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
-        };
-        readonly CursorPage_VaultAvailableMemberResponse: {
-            readonly hasMore: boolean;
-            readonly items: readonly {
-                readonly email: string;
-                readonly name: string;
-                readonly publicKey: string;
-                readonly userId: string;
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
@@ -1907,7 +1878,7 @@ export interface components {
          * @description A stable, machine-readable Bittery error code.
          * @enum {string}
          */
-        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED";
+        readonly ErrorCode: "INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED";
         /** @enum {string} */
         readonly EventSource: "audit_log" | "share_access_log";
         readonly FavoriteBody: {
@@ -2231,12 +2202,6 @@ export interface components {
             readonly teamId: string;
             readonly teamName: string;
         };
-        readonly PendingVaultKeyRequest: {
-            readonly encryptedVaultKey: string;
-            readonly vaultId: string;
-            /** Format: int32 */
-            readonly vaultKeyVersion: number;
-        };
         readonly PreparationPage: {
             readonly nextCursor?: string | null;
             readonly records: readonly components["schemas"]["PreparationRecord"][];
@@ -2265,9 +2230,7 @@ export interface components {
         };
         readonly PublicShareAccessResponse: {
             readonly encryptedItemData: string;
-            readonly encryptedShareKey: string;
             readonly encryptionIv: string;
-            readonly shareKeyIv: string;
         };
         readonly PublicShareInfoResponse: {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
@@ -2373,15 +2336,11 @@ export interface components {
         };
         readonly SendInvitationRequest: {
             readonly email: string;
-            readonly pendingVaultKeys?: readonly components["schemas"]["PendingVaultKeyRequest"][] | null;
             /** @description Vaults that the person shall get. They wait after joining until a manager gives access. */
             readonly requestedVaults?: readonly components["schemas"]["RequestedVaultRequest"][] | null;
             readonly role?: components["schemas"]["TeamRole"];
         };
         readonly SendInvitationResponse: {
-            /** @description Only for somebody who can join now, because the sender wraps Vault keys for them. */
-            readonly existingUserId?: string | null;
-            readonly existingUserPublicKey?: string | null;
             readonly invitationId: string;
             readonly token: string;
         };
@@ -2421,7 +2380,8 @@ export interface components {
             /** Format: int32 */
             readonly accessCount: number;
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-            readonly allowedEmails: readonly components["schemas"]["AllowedEmailResponse"][];
+            /** @description Whom an email-restricted link is for. */
+            readonly allowedEmail?: string | null;
             readonly createdAt: string;
             readonly expiresAt: string;
             readonly id: string;
@@ -2559,6 +2519,8 @@ export interface components {
             readonly email: string;
             readonly joinedAt: string;
             readonly name: string;
+            /** @description Whoever gives this person a Vault wraps its key with this one. */
+            readonly publicKey: string;
             readonly role: components["schemas"]["TeamRole"];
             readonly userId: string;
             /** @description Vaults that this person shall get, of those that the caller manages. */
@@ -2664,12 +2626,6 @@ export interface components {
             readonly storageKey: string;
             readonly uploadedBy: string;
             readonly vaultId: string;
-        };
-        readonly VaultAvailableMemberResponse: {
-            readonly email: string;
-            readonly name: string;
-            readonly publicKey: string;
-            readonly userId: string;
         };
         /**
          * @description Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.
@@ -10157,141 +10113,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["UpdateVaultResponse"];
-                };
-            };
-            /** @description Bad request */
-            readonly 400: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Authentication required */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            readonly 403: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            readonly 404: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            readonly 409: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Item version does not match */
-            readonly 412: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Payload too large */
-            readonly 413: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Unsupported media type */
-            readonly 415: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Idempotency key was reused with a different request */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description If-Match is required */
-            readonly 428: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Internal error */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description An identical idempotent request is still pending */
-            readonly 503: {
-                headers: {
-                    /** @description Seconds before retrying */
-                    readonly "Retry-After"?: string;
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly listAvailableTeamMembers: {
-        readonly parameters: {
-            readonly query?: {
-                readonly cursor?: components["schemas"]["PageCursor"];
-                readonly limit?: number;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly vaultId: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Success */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CursorPage_VaultAvailableMemberResponse"];
                 };
             };
             /** @description Bad request */

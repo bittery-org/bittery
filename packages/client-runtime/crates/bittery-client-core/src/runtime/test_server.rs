@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 pub(super) const USER: &str = "user-1";
 /// Somebody else, whom a test does not name.
 const NEIGHBOUR_USER: &str = "user-2";
-const CREATED_AT: &str = "2026-08-23T00:00:00Z";
+pub(super) const CREATED_AT: &str = "2026-08-23T00:00:00Z";
 
 pub(super) const EMAIL: &str = "user-1@example.com";
 pub(super) const PASSWORD: &str = "correct horse battery staple";
@@ -180,6 +180,7 @@ pub(super) struct ServerState {
     pub(super) refused_sessions: usize,
     pub(super) vaults: Vec<ServerVault>,
     pub(super) items: Vec<AuthorityItemRecord>,
+    pub(super) team: super::test_team::Team,
     decisions: BTreeMap<String, Decision>,
     /// Every Operation that changed something, in order.
     pub(super) effects: Vec<String>,
@@ -1146,7 +1147,8 @@ impl ServerState {
             }
             return answer;
         }
-        if let Some(answer) = self.file_request(request) {
+        let answer = self.file_request(request);
+        if let Some(answer) = answer.or_else(|| self.team_request(request)) {
             if request.method != "GET" && self.lose_file_replies > 0 {
                 self.lose_file_replies -= 1;
                 return network_failure();
@@ -1179,11 +1181,6 @@ impl ServerState {
             self.page(request)
         } else if path.starts_with("/api/v1/items/") {
             self.item(path)
-        } else if path.ends_with("/members") {
-            completed(
-                200,
-                &json!({ "items": [], "hasMore": false, "nextCursor": null }),
-            )
         } else {
             problem(503, "UNAVAILABLE")
         }
@@ -1284,6 +1281,7 @@ impl TestServer {
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
+                team: Default::default(),
                 refused_sessions: 0,
                 vaults: Vec::new(),
                 items: Vec::new(),

@@ -13,6 +13,7 @@ export function WebPlatform({ children }: { children: ReactNode }) {
 			serverUrl: getServerUrl(),
 			version: import.meta.env.VITE_APP_VERSION,
 			publicApi: shareLinkApi,
+			invitationUrl: (token) => `${location.origin}/invite/${token}`,
 			openFile,
 			onLogOut: () => setIsLoggingOut(true),
 		}),

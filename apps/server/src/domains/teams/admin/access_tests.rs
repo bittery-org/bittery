@@ -32,7 +32,7 @@ async fn seed_share_link(
     expires_at: OffsetDateTime,
 ) {
     query(
-		"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, 'anyone', content, content, content, content, $6, CASE WHEN content IS NULL THEN now() END FROM (SELECT CASE WHEN $5 = 'active' THEN 'data' END AS content) AS link",
+		"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, 'anyone', content, content, $6, CASE WHEN content IS NULL THEN now() END FROM (SELECT CASE WHEN $5 = 'active' THEN 'data' END AS content) AS link",
 	)
 	.bind(link_id)
 	.bind(item_id)

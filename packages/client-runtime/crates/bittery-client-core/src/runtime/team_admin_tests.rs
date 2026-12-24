@@ -180,9 +180,9 @@ impl SerializedHttpExecutor for AdminServer {
                 } else {
                     json!({"items": [
                         {"userId": USER, "name": "Owner", "email": "owner@example.test",
-                            "role": "owner", "joinedAt": "2026-01-01T00:00:00Z", "waitingVaults": []},
+                            "role": "owner", "joinedAt": "2026-01-01T00:00:00Z", "publicKey": "key", "waitingVaults": []},
                         {"userId": MEMBER, "name": "Member", "email": "member@example.test",
-                            "role": "member", "joinedAt": "2026-01-03T00:00:00Z", "waitingVaults": []}
+                            "role": "member", "joinedAt": "2026-01-03T00:00:00Z", "publicKey": "key", "waitingVaults": []}
                     ], "hasMore": false, "nextCursor": null})
                 }
             }
@@ -637,6 +637,12 @@ async fn invalid_command_input_never_reaches_the_server() {
         user_id: MEMBER.to_owned(),
         role: VaultRole::Member,
     });
+    refused.push(RuntimeRequest::UpdateTeamMemberRole {
+        account_id: account.clone(),
+        team_id: "team-1".to_owned(),
+        user_id: MEMBER.to_owned(),
+        role: crate::server_contract::TeamRole::Owner,
+    });
     refused.push(RuntimeRequest::ReadTeamMemberAccess {
         account_id: account.clone(),
         user_id: "../../users/me".to_owned(),
@@ -669,19 +675,23 @@ async fn invalid_command_input_never_reaches_the_server() {
         .unwrap();
     let before = server.calls().len();
 
-    let own = runtime
-        .request(
-            RuntimeRequest::UpdateVaultMemberRole {
-                account_id: account,
-                vault_id: "vault-1".to_owned(),
-                user_id: USER.to_owned(),
-                role: VaultRole::Admin,
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(own.code, RuntimeErrorCode::AccessDenied);
+    for own in [
+        RuntimeRequest::UpdateVaultMemberRole {
+            account_id: account.clone(),
+            vault_id: "vault-1".to_owned(),
+            user_id: USER.to_owned(),
+            role: VaultRole::Admin,
+        },
+        RuntimeRequest::UpdateTeamMemberRole {
+            account_id: account,
+            team_id: "team-1".to_owned(),
+            user_id: USER.to_owned(),
+            role: crate::server_contract::TeamRole::Member,
+        },
+    ] {
+        let refused = runtime.request(own, RequestCancellation::new()).await;
+        assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    }
     assert_eq!(server.calls().len(), before);
     assert_eq!(
         server.calls(),

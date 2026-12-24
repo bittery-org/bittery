@@ -43,9 +43,8 @@ pub struct TeamPageMember {
     pub email: String,
     pub role: TeamPageRole,
     pub joined_at: String,
-    /// Vaults this person joined without, because the key had changed since the Invitation. Only
-    /// the ones the reader manages.
-    pub skipped_vaults: Vec<String>,
+    /// What this person waits for, of the Vaults that the reader manages.
+    pub waiting_vaults: Vec<super::NamedVaultAccess>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +58,8 @@ pub struct TeamPageInvitation {
     pub invited_by: String,
     pub created_at: String,
     pub expires_at: String,
+    /// What the person shall get, of the Vaults that the reader manages.
+    pub vaults: Vec<super::NamedVaultAccess>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
