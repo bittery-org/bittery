@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 /** Only for reading a path. Nothing is ever sent there. */
 const APP_ORIGIN = "https://app.invalid";
 
@@ -51,6 +49,9 @@ function decode(path: string): string | null {
 }
 
 /** The search parameters of `/login` and `/signup`. Whoever reads `redirect` gets a safe path. */
-export const returnPathSearch = z.object({
-	redirect: z.string().optional().catch(undefined).transform(returnPath),
-});
+export const returnPathSearch = (search: {
+	redirect?: unknown;
+}): { redirect?: string } => {
+	const redirect = returnPath(search.redirect);
+	return redirect === undefined ? {} : { redirect };
+};

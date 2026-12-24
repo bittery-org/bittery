@@ -3,7 +3,7 @@ import {
 	LOADING_SESSION,
 	type RuntimeSessionState,
 } from "@bittery/client-runtime/client";
-import { keepTabCurrent, reportActivity } from "./tab-lifecycle";
+import { keepCurrent, reportActivity } from "./keep-current";
 
 const now = Date.now;
 let visibility: DocumentVisibilityState = "visible";
@@ -42,7 +42,7 @@ test("a page that comes back stays empty until Core has answered, and without an
 	const answer = Promise.withResolvers<{ restartRequired: boolean }>();
 	runtime.recheckDevice.mockImplementationOnce(() => answer.promise);
 	const restart = mock(() => {});
-	keepTabCurrent(runtime, () => {}, restart);
+	keepCurrent(runtime, { restart });
 
 	show("hidden");
 	show("visible");
@@ -64,8 +64,10 @@ test("a page that comes back stays empty until Core has answered, and without an
 test("changes that arrive while Core looks are looked at once more, not one by one", async () => {
 	const runtime = client("locked");
 	let changed = () => {};
-	keepTabCurrent(runtime, (listener) => {
-		changed = listener;
+	keepCurrent(runtime, {
+		onChangeInAnotherTab: (listener) => {
+			changed = listener;
+		},
 	});
 	for (let change = 0; change < 5; change += 1) changed();
 	await Bun.sleep(0);
@@ -74,7 +76,7 @@ test("changes that arrive while Core looks are looked at once more, not one by o
 
 test("Core hears at once that the browser is online again", () => {
 	const runtime = client("locked");
-	keepTabCurrent(runtime, () => {});
+	keepCurrent(runtime);
 	window.dispatchEvent(new window.Event("online"));
 	expect(runtime.networkReturned).toHaveBeenCalledTimes(1);
 });

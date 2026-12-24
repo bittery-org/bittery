@@ -1,0 +1,70 @@
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useState } from "react";
+import { LogOutQuestion } from "../account/log-out-question";
+import { AppFrame } from "../frame/app-frame";
+import { UnsavedChangesNotice } from "../items/unsaved-changes-notice";
+import { SessionEndedNotice } from "../outside/session-ended-notice";
+import { StorageAvailabilityBoundary } from "../outside/storage-availability-boundary";
+import { type Platform, PlatformProvider } from "../platform";
+
+/** Everything around the pages of an unlocked Account, for Web and Desktop. */
+export function OpenApp({
+	platform,
+	children,
+}: {
+	platform: Omit<Platform, "onLogOut">;
+	children: ReactNode;
+}) {
+	const { state } = useRuntimeSession();
+	// It can be locked while a page is open: by the clock, in the menu or in another tab. Somebody who
+	// logs out stays, because the question may still have to say what is left.
+	return (
+		<StorageAvailabilityBoundary>
+			{state === "locked" ? (
+				<LeaveLockedApp />
+			) : (
+				<Pages platform={platform}>{children}</Pages>
+			)}
+		</StorageAvailabilityBoundary>
+	);
+}
+
+function LeaveLockedApp() {
+	const queryClient = useQueryClient();
+	const router = useRouter();
+	// Runs the guard of the route again, and that one knows where to go.
+	useEffect(() => {
+		queryClient.clear();
+		void router.invalidate();
+	}, [queryClient, router]);
+	return null;
+}
+
+function Pages({
+	platform,
+	children,
+}: {
+	platform: Omit<Platform, "onLogOut">;
+	children: ReactNode;
+}) {
+	const [isLoggingOut, setIsLoggingOut] = useState(false);
+	return (
+		<PlatformProvider
+			platform={{ ...platform, onLogOut: () => setIsLoggingOut(true) }}
+		>
+			<AppFrame
+				notices={
+					<>
+						<SessionEndedNotice />
+						<UnsavedChangesNotice />
+					</>
+				}
+			>
+				{children}
+			</AppFrame>
+			<LogOutQuestion open={isLoggingOut} onOpenChange={setIsLoggingOut} />
+		</PlatformProvider>
+	);
+}

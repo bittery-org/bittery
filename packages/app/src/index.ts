@@ -1,14 +1,7 @@
-export {
-	type AccountLeftovers,
-	leftoverLabel,
-	removeAccountFromDevice,
-} from "./account/account-removal";
 export type { VaultExportPayload } from "./export/archive-format";
-export { AppFrame } from "./frame/app-frame";
 export { ItemTile } from "./items/item-tile";
 export { phoneLabel } from "./items/phone-label";
-export { saveFile } from "./items/save-file";
-export { UnsavedChangesNotice } from "./items/unsaved-changes-notice";
+export { saveFile, setHostSaveFile } from "./items/save-file";
 export * from "./outside";
 export {
 	AllItemsPage,
@@ -22,6 +15,12 @@ export { type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-sends-mail";
 export { SettingsPage } from "./settings/settings-page";
+export { AppProviders } from "./start/app-providers";
+export { isUnlocked, requireUnlocked } from "./start/guard";
+export { OpenApp } from "./start/open-app";
+export { createQueryClient } from "./start/query-client";
+export { returnPathSearch } from "./start/return-path";
+export { routerOptions } from "./start/router-options";
 export {
 	RecipientKeyVerificationProvider,
 	useRecipientKeyVerification,

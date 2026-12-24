@@ -13,10 +13,16 @@ const ACTIVITY_EVERY_MS = 5_000;
  * the page comes back after it was hidden, frozen or asleep. Core reads the clock and the stored
  * data, so it does not matter which messages got lost.
  */
-export function keepTabCurrent(
+export function keepCurrent(
 	client: Client,
-	onChangeInAnotherTab: (listener: () => void) => void,
-	restart: () => void = () => window.location.reload(),
+	{
+		onChangeInAnotherTab,
+		restart = () => window.location.reload(),
+	}: {
+		/** Only a browser has tabs. */
+		onChangeInAnotherTab?: (listener: () => void) => void;
+		restart?: () => void;
+	} = {},
 ): void {
 	let running: Promise<void> | undefined;
 	let again = false;
@@ -35,7 +41,7 @@ export function keepTabCurrent(
 	};
 	// The next change or the next return asks again, so a failure needs no answer here.
 	const recheckSoon = () => void recheck().catch(() => {});
-	onChangeInAnotherTab(recheckSoon);
+	onChangeInAnotherTab?.(recheckSoon);
 
 	window.addEventListener("online", () => {
 		void client.networkReturned().catch(() => {});

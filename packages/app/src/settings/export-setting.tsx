@@ -65,7 +65,7 @@ function ExportForm() {
 				controller.signal,
 				vaultIds ?? undefined,
 			);
-			saveFile(archive, `${m.export_file_name()}.bttrx`);
+			if (!(await saveFile(archive, `${m.export_file_name()}.bttrx`))) return;
 			close();
 			toast(m.export_done());
 		} catch (error) {

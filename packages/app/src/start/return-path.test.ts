@@ -48,9 +48,7 @@ describe("the page to open after unlocking", () => {
 
 	test("the login page never sees an unsafe or malformed parameter", () => {
 		for (const search of [{ redirect: "//evil.example" }, { redirect: 7 }, {}])
-			expect(returnPathSearch.parse(search).redirect).toBeUndefined();
-		expect(returnPathSearch.parse({ redirect: "/team" }).redirect).toBe(
-			"/team",
-		);
+			expect(returnPathSearch(search).redirect).toBeUndefined();
+		expect(returnPathSearch({ redirect: "/team" }).redirect).toBe("/team");
 	});
 });

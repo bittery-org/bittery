@@ -1,20 +1,17 @@
-import {
-	type AccountLeftovers,
-	leftoverLabel,
-	removeAccountFromDevice,
-} from "@bittery/app";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { Question } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
+import {
+	type AccountLeftovers,
+	leftoverLabel,
+	removeAccountFromDevice,
+} from "./account-removal";
 
-/**
- * Logging out of the browser removes the Account from it. A shared computer must not keep the Secret
- * Key, and the Web app has no place that shows Accounts nobody is signed in to.
- */
-export function LogOutDialog({
+/** Logging out removes the Account from this Device. A shared computer must not keep the Secret Key. */
+export function LogOutQuestion({
 	open,
 	onOpenChange,
 }: {

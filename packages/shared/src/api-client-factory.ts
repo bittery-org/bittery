@@ -1,6 +1,7 @@
 import {
 	type ApiClient,
 	type ApiClientPlatform,
+	type ApiFetch,
 	createApiClient,
 } from "@bittery/api-contract";
 import { createSessionRefreshingApiClient } from "./api-session-refresh";
@@ -12,6 +13,7 @@ export interface AccountApiClientMetadataOptions {
 	clientPlatform?: string;
 	clientVersion?: string;
 	insecureTransportConfirmed?: boolean;
+	fetch?: ApiFetch;
 }
 
 export interface AccountSessionRefreshOptions {
@@ -174,6 +176,7 @@ export function createApiClientForServer(
 	const resolvedClientId = resolveClientId(clientId);
 	return createApiClient({
 		serverUrl: resolvedServerUrl,
+		fetch: metadata?.fetch,
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({
 				serverUrl: resolvedServerUrl,
