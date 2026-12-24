@@ -33,6 +33,7 @@ export function EmptyPlace({
 	sign,
 	mark,
 	isWelcome = false,
+	hasPeople = false,
 }: PlaceProps & {
 	/** In the first tile: a plus, if the main button makes the first one. */
 	sign?: ReactNode;
@@ -40,6 +41,8 @@ export function EmptyPlace({
 	mark?: ReactNode;
 	/** The very first look at Bittery. */
 	isWelcome?: boolean;
+	/** People belong here, so the tiles are round. */
+	hasPeople?: boolean;
 }) {
 	return (
 		<section
@@ -59,7 +62,8 @@ export function EmptyPlace({
 					>
 						<span
 							className={cn(
-								"grid size-tile place-items-center rounded-mark",
+								"grid size-tile place-items-center",
+								hasPeople ? "rounded-full" : "rounded-mark",
 								sign && row === 0 ? "bg-brand/16 text-brand" : "bg-ink/7",
 							)}
 						>
@@ -107,12 +111,15 @@ export function EmptyPlace({
 export function QuietPlace({
 	sign,
 	isGood = false,
+	isPageTitle = false,
 	...words
 }: Omit<PlaceProps, "title"> & {
 	/** Below the title of a page one sentence is enough. */
 	title?: string;
 	sign: ReactNode;
 	isGood?: boolean;
+	/** Nothing else on the page has a title. */
+	isPageTitle?: boolean;
 }) {
 	return (
 		<section className="grid justify-items-center pt-[clamp(2.5rem,13dvh,7.5rem)] text-center">
@@ -124,7 +131,7 @@ export function QuietPlace({
 			>
 				{sign}
 			</span>
-			<Words {...words} />
+			<Words {...words} level={isPageTitle ? "h1" : "h2"} />
 		</section>
 	);
 }
@@ -168,8 +175,10 @@ function Words({
 	children,
 	actions,
 	isWelcome,
+	level: Title = "h2",
 	className,
 }: Omit<PlaceProps, "title"> & {
+	level?: "h1" | "h2";
 	title?: string;
 	isWelcome?: boolean;
 	className?: string;
@@ -182,14 +191,14 @@ function Words({
 			)}
 		>
 			{title && (
-				<h2
+				<Title
 					className={cn(
 						isWelcome ? "text-hero tracking-hero" : "text-title tracking-title",
 						"text-balance font-semibold leading-[1.3] [overflow-wrap:anywhere]",
 					)}
 				>
 					{title}
-				</h2>
+				</Title>
 			)}
 			{children && (
 				<div

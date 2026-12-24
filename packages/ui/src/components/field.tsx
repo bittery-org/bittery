@@ -208,10 +208,10 @@ export function LabelInput(props: ComponentProps<"textarea">) {
 	);
 }
 
-/** The first field of a dialog: what the new thing is called. Its picture stands where the words of the form stand. */
 const nameHint =
 	"col-start-2 pt-1 text-pretty text-ink-quiet text-small leading-4.5 phone:col-span-2 phone:col-start-1 phone:pt-3";
 
+/** The first field of a dialog: what the new thing is called. Its picture stands where the words of the form stand. */
 export function NameField({
 	label,
 	picture,
@@ -236,10 +236,7 @@ export function NameField({
 				/>
 			</div>
 			{hint && !error && (
-				<BaseField.Description
-					render={<div />}
-					className={nameHint}
-				>
+				<BaseField.Description render={<div />} className={nameHint}>
 					{hint}
 				</BaseField.Description>
 			)}

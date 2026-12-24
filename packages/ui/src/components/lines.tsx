@@ -24,11 +24,14 @@ export function Line({
 	children?: ReactNode;
 }) {
 	return (
-		<li className={cn(
+		<li
+			className={cn(
 				// The line takes no room, so that every row has the same height.
 				"shadow-[0_-1px_0_var(--color-line)] first:shadow-none",
 				className,
-			)} {...props}>
+			)}
+			{...props}
+		>
 			<div
 				className={cn(
 					"flex min-h-11 items-center gap-3 [&>.lucide]:text-ink-quiet",

@@ -20,8 +20,15 @@ export interface RowProps {
 	place?: ReactNode;
 	/** The widths of picture, name, detail and place. */
 	columns?: string;
+	/**
+	 * `tall` has the detail below the name at every width, for what says more than one word about itself.
+	 * `person` is the same, larger, for the one whose page it is.
+	 */
+	look?: keyof typeof looks;
 	/** What can be done without opening the row, at its right end. */
 	actions?: ReactNode;
+	/** With words on several buttons the phone has no room beside a `tall` one, so they stand below. */
+	hasWideActions?: boolean;
 	/** Beside the first row of a letter, if the letters have no headings of their own. */
 	letter?: string;
 	/** The hit of a search that Enter opens. */
@@ -49,6 +56,21 @@ export interface RowCard {
 const DEFAULT_COLUMNS =
 	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_auto]";
 
+const twoLines =
+	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_auto] gap-x-mid phone:grid-rows-[auto_auto] phone:items-start phone:gap-y-0.5 phone:py-3";
+
+const looks = {
+	line: { row: "phone:data-open:h-row", head: "h-row gap-x-mid" },
+	tall: {
+		row: "[--spacing-tile:2.25rem] phone:data-open:h-17",
+		head: cn(twoLines, "h-15 phone:h-auto phone:min-h-17"),
+	},
+	person: {
+		row: "[--spacing-tile:3.5rem] phone:data-open:h-22 phone:[--spacing-tile:4rem]",
+		head: cn(twoLines, "h-22 gap-x-4 phone:h-auto phone:min-h-22"),
+	},
+};
+
 /** A line of the paper. An Item, a person, a setting: all of them have the same axes, and all open here. */
 export function Row({
 	id,
@@ -59,7 +81,9 @@ export function Row({
 	detail,
 	place,
 	columns = DEFAULT_COLUMNS,
+	look = "line",
 	actions,
+	hasWideActions = false,
 	letter,
 	isSelected,
 	onOpen,
@@ -68,6 +92,7 @@ export function Row({
 	className,
 }: RowProps) {
 	const Title = onOpen ? "button" : "span";
+	const isTwoLines = look !== "line" && !card;
 	return (
 		<li
 			data-row={id}
@@ -78,7 +103,8 @@ export function Row({
 			data-testid={testId}
 			data-item-id={id}
 			className={cn(
-				"group/row relative scroll-mt-[calc(var(--below-frame)+var(--card-top,0.75rem))] text-ink phone:data-open:h-row",
+				"group/row relative scroll-mt-[calc(var(--below-frame)+var(--card-top,0.75rem))] text-ink",
+				looks[look].row,
 				// The line begins below the name, not below the picture, and leaves with the row it touches.
 				"before:absolute before:top-0 before:right-inset before:left-[calc(var(--spacing-inset)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line before:transition-opacity first:before:hidden hover:before:opacity-0 data-open:before:opacity-0 data-selected:before:opacity-0 [li:is(:hover,[data-open],[data-selected])+&]:before:opacity-0",
 				!card && "steps-back",
@@ -110,8 +136,9 @@ export function Row({
 						card
 							? "h-20 grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-3.5 px-inset phone:mb-5 phone:h-auto phone:grid-cols-[3rem_minmax(0,1fr)] phone:gap-y-3 phone:p-0"
 							: cn(
-									"h-row gap-x-mid px-inset transition-colors hover:bg-hover group-data-selected/row:bg-transparent",
-									columns,
+									"px-inset transition-colors hover:bg-hover group-data-selected/row:bg-transparent",
+									look === "line" && columns,
+									looks[look].head,
 									"phone:grid-cols-[var(--spacing-tile)_minmax(0,1fr)_auto]",
 								),
 					)}
@@ -120,7 +147,9 @@ export function Row({
 						<span
 							data-travels="picture"
 							className={cn(
-								"loses-color pointer-events-none grid",
+								"pointer-events-none grid",
+								look === "line" && "loses-color",
+								isTwoLines && "col-start-1 row-start-1 phone:row-span-2",
 								card &&
 									"[--spacing-tile:2.5rem] *:text-lead phone:row-start-2 phone:[--spacing-tile:3rem] phone:*:text-big",
 							)}
@@ -134,7 +163,9 @@ export function Row({
 							card
 								? "phone:row-start-2"
 								: "phone:col-start-2 phone:row-start-1",
-							!card && detail && "phone:mt-2 phone:self-start",
+							isTwoLines
+								? "col-start-2 row-start-1 mb-5 phone:mb-0"
+								: !card && detail && "phone:mt-2 phone:self-start",
 						)}
 					>
 						<h3
@@ -183,7 +214,13 @@ export function Row({
 							{detail && (
 								<span
 									data-returns
-									className="pointer-events-none min-w-0 truncate text-ink-soft text-small phone:col-start-2 phone:row-start-1 phone:mb-2 phone:self-end phone:leading-4.5"
+									className={cn(
+										"pointer-events-none min-w-0 text-small",
+										isTwoLines && (look === "person" ? "mt-7" : "mt-5"),
+										isTwoLines
+											? "col-start-2 row-start-1 truncate text-ink-quiet leading-5 phone:row-start-2 phone:mt-0 phone:whitespace-normal"
+											: "truncate text-ink-soft phone:col-start-2 phone:row-start-1 phone:mb-2 phone:self-end phone:leading-4.5",
+									)}
 								>
 									{detail}
 								</span>
@@ -196,7 +233,20 @@ export function Row({
 									{place}
 								</span>
 							)}
-							{actions}
+							{isTwoLines ? (
+								<span
+									className={cn(
+										"pointer-events-none col-start-3 row-start-1 flex items-center gap-1.5 text-ink-quiet text-small",
+										hasWideActions
+											? "phone:col-span-2 phone:col-start-2 phone:row-start-3 phone:-ml-3 phone:h-11 phone:*:grow"
+											: "phone:row-span-2 phone:self-center",
+									)}
+								>
+									{actions}
+								</span>
+							) : (
+								actions
+							)}
 						</>
 					)}
 				</div>
