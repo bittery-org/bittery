@@ -795,7 +795,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 22);
+        assert_eq!(operation_count, 24);
     }
 
     #[test]
