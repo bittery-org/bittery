@@ -52,6 +52,10 @@ impl ObservationSink for Registration {
             self.sink.publish(projection);
         }
     }
+
+    fn retract(&self) {
+        self.sink.retract();
+    }
 }
 
 fn failure(code: RuntimeErrorCode, message: &str) -> RuntimeError {
@@ -59,23 +63,6 @@ fn failure(code: RuntimeErrorCode, message: &str) -> RuntimeError {
         code,
         message: message.into(),
         team_page_problem: None,
-    }
-}
-
-struct RequestLease {
-    state: Arc<Mutex<ConnectionState>>,
-    id: String,
-    cancellation: RequestCancellation,
-}
-
-impl Drop for RequestLease {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-        self.state
-            .lock()
-            .expect("Runtime connection state poisoned")
-            .requests
-            .remove(&self.id);
     }
 }
 
@@ -95,24 +82,17 @@ impl RuntimeConnection {
         }
     }
 
+    /// Admits the request at once, so a Cancel that follows cannot miss it. The caller runs what this
+    /// returns to its end: whoever stops waiting must not stop a change halfway.
+    ///
+    /// `deliver` gets the answer as JSON in the same step in which Core looks at the Session, so it
+    /// neither waits nor calls the Runtime. A caller that cancelled or left gets nothing.
     pub(super) fn request(
         &self,
         id: String,
         request_json: &str,
-    ) -> impl std::future::Future<Output = Result<String, RuntimeError>> + Send + 'static {
-        let pending = self.begin_request(id, request_json);
-        async move { pending?.await }
-    }
-
-    /// Synchronous admission lets IPC acknowledge registration before a subsequent Cancel.
-    pub(super) fn begin_request(
-        &self,
-        id: String,
-        request_json: &str,
-    ) -> Result<
-        impl std::future::Future<Output = Result<String, RuntimeError>> + Send + 'static,
-        RuntimeError,
-    > {
+        deliver: impl FnOnce(String) + Send + 'static,
+    ) -> Result<impl std::future::Future<Output = ()> + Send + 'static, RuntimeError> {
         let request: RuntimeRequest = serde_json::from_str(request_json).map_err(|_| {
             failure(
                 RuntimeErrorCode::InvariantViolation,
@@ -149,33 +129,19 @@ impl RuntimeConnection {
             }
             state.requests.insert(id.clone(), cancellation.clone());
         }
-        let _lease = RequestLease {
-            state: self.state.clone(),
-            id,
-            cancellation: cancellation.clone(),
-        };
-        // The caller owns its wait, while Core owns lifecycle/accepted work. Dropping a renderer
-        // future must not abandon a durable commit or teardown halfway through a capability call.
         let runtime = self.runtime.clone();
+        let state = self.state.clone();
         Ok(async move {
-            let _lease = _lease;
-            let execution_cancellation = cancellation.clone();
-            let delivery_runtime = runtime.clone();
-            let execution = tokio::spawn(async move {
-                RuntimeOutcome::from(runtime.request(request, execution_cancellation).await)
-            });
-            let outcome = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => {
-                    return Err(failure(RuntimeErrorCode::Cancelled, "Renderer request was cancelled"));
+            let answered = runtime.answer(request, None, cancellation, |outcome| {
+                let mut state = state.lock().expect("Runtime connection state poisoned");
+                if state.requests.remove(&id).is_none() {
+                    return;
                 }
-                result = execution => result.map_err(|_| {
-                    failure(RuntimeErrorCode::InvariantViolation, "Runtime request task failed")
-                })?,
-            };
-            delivery_runtime
-                .encode_outcome(outcome)
-                .map(|encoded| encoded.to_string())
+                if let Ok(answer) = serde_json::to_string(&RuntimeOutcome::from(outcome)) {
+                    deliver(answer);
+                }
+            });
+            answered.await;
         })
     }
 
@@ -185,7 +151,7 @@ impl RuntimeConnection {
             .lock()
             .expect("Runtime connection state poisoned")
             .requests
-            .get(id)
+            .remove(id)
         {
             cancellation.cancel();
         }
@@ -327,23 +293,39 @@ mod tests {
         fn publish(&self, projection: RuntimeProjection) {
             self.0.lock().unwrap().push(projection);
         }
+
+        fn retract(&self) {}
     }
 
     const STATUS: &str = r#"{"type":"runtimeStatus","accountId":null}"#;
 
+    /// Sends the request to its end. Nothing means that nobody heard the answer.
+    async fn answer(
+        connection: &RuntimeConnection,
+        id: &str,
+        request: &str,
+    ) -> Result<Option<RuntimeOutcome>, RuntimeError> {
+        let (heard, answer) = tokio::sync::oneshot::channel();
+        let deliver = move |answer| drop(heard.send(answer));
+        connection.request(id.into(), request, deliver)?.await;
+        let answer = answer.await.ok();
+        Ok(answer.map(|answer| serde_json::from_str(&answer).unwrap()))
+    }
+
+    const LOCK: &str = r#"{"type":"lock","accountId":"missing"}"#;
+
     #[tokio::test]
-    async fn synchronous_admission_makes_cancel_effective_before_the_first_poll() {
+    async fn a_request_that_was_cancelled_before_it_ran_answers_nobody() {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
         let connection = RuntimeConnection::new(runtime.clone());
-        let request = r#"{"type":"lock","accountId":"missing"}"#;
-        let pending = connection.begin_request("request".into(), request).unwrap();
-        assert!(connection.begin_request("request".into(), request).is_err());
+        let refuse = |_: String| panic!("nobody waits for this answer");
+        let pending = connection.request("request".into(), LOCK, refuse).unwrap();
+        assert!(connection.request("request".into(), LOCK, refuse).is_err());
         connection.cancel("request");
-        assert_eq!(pending.await.unwrap_err().code, RuntimeErrorCode::Cancelled);
-        let dropped = connection.begin_request("request".into(), request).unwrap();
-        drop(dropped);
-        assert!(connection.request("request".into(), request).await.is_ok());
+        pending.await;
+        let again = answer(&connection, "request", LOCK).await.unwrap();
+        assert!(again.is_some());
         runtime.close().await;
     }
 
@@ -394,25 +376,12 @@ mod tests {
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
         let connection = RuntimeConnection::new(runtime.clone());
-        let answer = connection
-            .request(
-                "request-1".into(),
-                r#"{"type":"lock","accountId":"missing"}"#,
-            )
-            .await
-            .unwrap();
-        let outcome: bittery_client_core::RuntimeOutcome = serde_json::from_str(&answer).unwrap();
+        let outcome = answer(&connection, "request-1", LOCK).await.unwrap();
         assert!(
-            matches!(outcome, bittery_client_core::RuntimeOutcome::Succeeded(bittery_client_core::RuntimeResponse::AccessChanged { account_id, access: bittery_client_core::AccountAccessState::SignedOut }) if account_id.as_str() == "missing")
+            matches!(outcome, Some(RuntimeOutcome::Succeeded(bittery_client_core::RuntimeResponse::AccessChanged { account_id, access: bittery_client_core::AccountAccessState::SignedOut })) if account_id.as_str() == "missing")
         );
         connection.close();
-        let error = connection
-            .request(
-                "request-2".into(),
-                r#"{"type":"lock","accountId":"missing"}"#,
-            )
-            .await
-            .unwrap_err();
+        let error = answer(&connection, "request-2", LOCK).await.err().unwrap();
         assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
         runtime.close().await;
     }
@@ -424,6 +393,8 @@ mod tests {
             fn publish(&self, _projection: RuntimeProjection) {
                 self.0.upgrade().unwrap().close();
             }
+
+            fn retract(&self) {}
         }
         let runtime = Runtime::new();
         runtime.open().await.unwrap();
@@ -449,11 +420,7 @@ mod tests {
         runtime.open().await.unwrap();
         let connection = RuntimeConnection::new(runtime.clone());
         assert_eq!(
-            connection
-                .request("bad".into(), "{")
-                .await
-                .unwrap_err()
-                .code,
+            answer(&connection, "bad", "{").await.err().unwrap().code,
             RuntimeErrorCode::InvariantViolation
         );
         assert_eq!(
@@ -470,19 +437,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancelled_or_dropped_waiter_does_not_abort_runtime_cleanup() {
+    async fn a_caller_that_leaves_does_not_stop_a_wipe() {
         use async_trait::async_trait;
         use bittery_client_core::{
             PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse,
             SerializedPlatformStorageExecutor, SqliteReplica,
         };
-        use tokio::sync::Notify;
+        use tokio::sync::{Notify, Semaphore};
         use zeroize::Zeroizing;
 
-        #[derive(Default)]
         struct CleanupGate {
             entered: Notify,
-            release: Notify,
+            /// Closed until the test opens it for good.
+            gate: Semaphore,
             completed: Notify,
         }
 
@@ -500,7 +467,7 @@ mod tests {
                     PlatformStorageRequest::DeletePrefix { area, .. } => {
                         if *area == PlatformStorageArea::DeviceSecret {
                             self.entered.notify_one();
-                            self.release.notified().await;
+                            let _open = self.gate.acquire().await.unwrap();
                         }
                         if *area == PlatformStorageArea::SessionSecret {
                             self.completed.notify_one();
@@ -513,9 +480,13 @@ mod tests {
             }
         }
 
-        for mode in ["cancel", "close", "drop"] {
+        for mode in ["cancel", "close"] {
             let directory = tempfile::tempdir().unwrap();
-            let gate = Arc::new(CleanupGate::default());
+            let gate = Arc::new(CleanupGate {
+                entered: Notify::new(),
+                gate: Semaphore::new(0),
+                completed: Notify::new(),
+            });
             let runtime = Runtime::with_serialized_executors(
                 Arc::new(SqliteReplica::open(directory.path().join("replica.sqlite")).unwrap()),
                 gate.clone(),
@@ -523,36 +494,17 @@ mod tests {
             );
             runtime.open().await.unwrap();
             let connection = RuntimeConnection::new(runtime.clone());
-            let mut request = Box::pin(connection.request("cleanup".into(), r#"{"type":"wipe"}"#));
-            tokio::select! {
-                () = gate.entered.notified() => {}
-                result = &mut request => panic!("cleanup did not reach its capability gate: {result:?}"),
-            }
+            let refuse = |_: String| panic!("nobody waits for this answer");
+            let wipe = connection.request("cleanup".into(), r#"{"type":"wipe"}"#, refuse);
+            let wiping = tokio::spawn(wipe.unwrap());
+            gate.entered.notified().await;
             match mode {
                 "cancel" => connection.cancel("cleanup"),
                 "close" => connection.close(),
-                "drop" => {}
                 _ => unreachable!(),
             }
-            if mode != "drop" {
-                let result =
-                    tokio::time::timeout(std::time::Duration::from_secs(1), &mut request).await;
-                if result.is_err() {
-                    gate.release.notify_one();
-                }
-                assert_eq!(
-                    result
-                        .expect("caller cancellation must not wait for cleanup storage")
-                        .unwrap_err()
-                        .code,
-                    RuntimeErrorCode::Cancelled,
-                    "{mode}"
-                );
-            }
-            drop(request);
-            gate.release.notify_one();
-            // This verifies continuation at the platform capability seam. Artifact and host
-            // cleanup are deliberately absent; this test does not claim complete Wipe acceptance.
+            gate.gate.add_permits(1);
+            wiping.await.unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(1), gate.completed.notified())
                 .await
                 .expect("Core cleanup must continue after its caller stops waiting");

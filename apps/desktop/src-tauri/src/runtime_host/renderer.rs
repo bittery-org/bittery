@@ -5,9 +5,7 @@ use crate::tauri_api::{
     RuntimeBridgeAttachment, RuntimeBridgeCallArgs, RuntimeBridgeCancelArgs,
     RuntimeBridgeConnectionArgs, RuntimeBridgeMessage, RuntimeBridgeMessageKind,
 };
-use bittery_client_core::{
-    ObservationSink, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
-};
+use bittery_client_core::{ObservationSink, RuntimeError, RuntimeErrorCode, RuntimeProjection};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -154,6 +152,9 @@ impl<R: tauri::Runtime> ObservationSink for ProjectionDelivery<R> {
             event,
         );
     }
+
+    /// Every frame has left for the renderer the moment it was published.
+    fn retract(&self) {}
 }
 
 #[tauri::command]
@@ -178,28 +179,24 @@ fn runtime_request<R: tauri::Runtime>(
         payload_json,
     };
     let connection = state.connection(&trusted_caller(&webview)?, &args.connection_id)?;
-    let pending = connection.begin_request(args.call_id.clone(), &args.payload_json)?;
-    tauri::async_runtime::spawn(async move {
-        let payload_json = match pending.await {
-            Ok(payload) => payload,
-            Err(error) => match serde_json::to_string(&RuntimeOutcome::Failed(error)) {
-                Ok(payload) => payload,
-                Err(_) => return,
-            },
+    let (id, event) = (
+        args.call_id.clone(),
+        format!("runtime-message-{}", args.connection_id),
+    );
+    let request = args.payload_json;
+    let pending = connection.request(id, &request, move |payload_json| {
+        let target = tauri::EventTarget::Webview {
+            label: webview.label().into(),
         };
-        let _ = webview.emit_to(
-            tauri::EventTarget::Webview {
-                label: webview.label().into(),
-            },
-            &format!("runtime-message-{}", args.connection_id),
-            RuntimeBridgeMessage {
-                connection_id: args.connection_id,
-                call_id: args.call_id,
-                payload_json,
-                kind: RuntimeBridgeMessageKind::Response,
-            },
-        );
-    });
+        let message = RuntimeBridgeMessage {
+            connection_id: args.connection_id,
+            call_id: args.call_id,
+            payload_json,
+            kind: RuntimeBridgeMessageKind::Response,
+        };
+        let _ = webview.emit_to(target, &event, message);
+    })?;
+    tauri::async_runtime::spawn(pending);
     Ok(())
 }
 
@@ -317,7 +314,7 @@ pub(super) fn plugin<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bittery_client_core::{AuthClientConfig, ClientPlatform};
+    use bittery_client_core::{AuthClientConfig, ClientPlatform, RuntimeOutcome};
 
     #[tokio::test]
     async fn generated_plugin_commands_use_the_main_webview_capability() {
@@ -520,9 +517,9 @@ mod tests {
         let replacement = bridge.attach("main");
         assert!(bridge.connection("main", &first.connection_id).is_err());
         assert_eq!(
-            old.request("request".into(), r#"{"type":"wipe"}"#)
-                .await
-                .unwrap_err()
+            old.request("request".into(), r#"{"type":"wipe"}"#, drop)
+                .err()
+                .unwrap()
                 .code,
             RuntimeErrorCode::RuntimeClosed
         );

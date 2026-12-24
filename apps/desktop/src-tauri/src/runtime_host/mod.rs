@@ -10,15 +10,14 @@
     reason = "ticket 63 composes capabilities before production caller cutover"
 )]
 
-mod binary_transfer;
 mod biometry;
 mod connection;
 mod device_lease;
-mod file_capabilities;
 mod files;
 mod http;
 mod local_databases;
 mod native;
+mod object_storage;
 mod renderer;
 mod storage;
 #[cfg(all(test, unix))]
