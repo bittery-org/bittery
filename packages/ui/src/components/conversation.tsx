@@ -1,10 +1,10 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { IconCheck, IconMessage, IconX } from "../icons";
 import { cn } from "../lib/utils";
 import { Avatar } from "./avatar";
 import { Button } from "./button";
-import { QuestionLayer } from "./question";
+import { QuestionLayer, questionEnd } from "./question";
 import { StepMarks } from "./step-marks";
 
 /** A second tap this soon belongs to the question before. */
@@ -17,13 +17,19 @@ interface ConversationProps {
 	people: readonly [string, string];
 	/** Open, or how it ended. */
 	state?: "open" | "fits" | "wrong";
+	/** What the two are talking about, while it is open. */
+	sign?: ReactNode;
 	/** How many steps there are, and how many are done. */
 	progress?: { done: number; of: number };
 	title: string;
+	/** Below the title: a sentence, `QuestionPoints`, or a field. */
 	children?: ReactNode;
 	/** None is violet and none has the focus, so Enter leads nowhere. */
-	answers: readonly { value: string; label: string; isNone?: boolean }[];
-	onAnswer: (value: string) => void;
+	answers?: readonly { value: string; label: string; isNone?: boolean }[];
+	onAnswer?: (value: string) => void;
+	/** The end of a step without answers: "Later", and the button that leads on. */
+	end?: ReactNode;
+	testId?: string;
 }
 
 /** A question during which two people speak to each other. Whoever hurries must not pass by accident. */
@@ -32,11 +38,14 @@ export function Conversation({
 	onOpenChange,
 	people,
 	state = "open",
+	sign,
 	progress,
 	title,
 	children,
-	answers,
+	answers = [],
 	onAnswer,
+	end,
+	testId,
 }: ConversationProps) {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -47,9 +56,10 @@ export function Conversation({
 		if (now - answeredAt.current < TOO_SOON_MS) return;
 		answeredAt.current = now;
 		heading.current?.focus();
-		onAnswer(value);
+		onAnswer?.(value);
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
+		if (answers.length === 0) return;
 		const number = Number(event.key);
 		const byNumber = answers[number - 1];
 		if (byNumber && !event.metaKey && !event.ctrlKey) {
@@ -65,12 +75,22 @@ export function Conversation({
 		buttons[(next + buttons.length) % buttons.length]?.focus();
 	};
 
+	// The next step begins at its title, like the first one, or where somebody has to write.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the title says that another step begins
+	useEffect(() => {
+		const field =
+			heading.current?.parentElement?.querySelector<HTMLElement>(
+				"[data-first-focus]",
+			);
+		(field ?? heading.current)?.focus({ preventScroll: true });
+	}, [title]);
+
 	return (
 		<AlertDialog.Root open={open} onOpenChange={onOpenChange}>
-			<QuestionLayer initialFocus={heading}>
+			<QuestionLayer initialFocus={heading} testId={testId}>
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: the keys choose an answer below */}
 				<div onKeyDown={onKeyDown}>
-					<Between people={people} state={state} />
+					<Between people={people} state={state} sign={sign} />
 					{progress && <Progress {...progress} />}
 					<AlertDialog.Title
 						ref={heading}
@@ -80,7 +100,7 @@ export function Conversation({
 						{title}
 					</AlertDialog.Title>
 					<div className="mt-1.5 text-pretty text-ink-soft">{children}</div>
-					<div ref={list} className="mt-4.5 grid gap-2">
+					<div ref={list} className="mt-4.5 grid gap-2 empty:hidden">
 						{answers.map(({ value, label, isNone }) => (
 							<Button
 								key={value}
@@ -95,6 +115,7 @@ export function Conversation({
 							</Button>
 						))}
 					</div>
+					{end && <div className={questionEnd}>{end}</div>}
 				</div>
 			</QuestionLayer>
 		</AlertDialog.Root>
@@ -118,7 +139,10 @@ const between = {
 function Between({
 	people,
 	state,
-}: Pick<ConversationProps, "people"> & { state: keyof typeof between }) {
+	sign: openSign,
+}: Pick<ConversationProps, "people" | "sign"> & {
+	state: keyof typeof between;
+}) {
 	const { sign, look, line } = between[state];
 	const dots = <i className={cn("mx-1 w-5 border-t-2", line)} />;
 	return (
@@ -131,7 +155,7 @@ function Between({
 					look,
 				)}
 			>
-				{sign}
+				{(state === "open" && openSign) || sign}
 			</span>
 			{dots}
 			<Avatar name={people[1]} className="size-11 text-row" />
