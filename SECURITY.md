@@ -42,12 +42,13 @@ These protections assume an authentic, uncompromised client. They do not protect
 
 ### Who Reaches the Server
 
-The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, its version and the four requests of a share link, and administrators can close those as well. The server decides on the route that it matched, before it reads a body or asks the database, and it refuses everything that it does not name. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
+The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, its version, whether it allows plain HTTP, and the four requests of a share link, and administrators can close those as well. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
 
 - **It is a first door.** It replaces neither the sign-in nor any key. Whoever knows it can reach the sign-in.
-- **Browsers** exchange it once for a cookie that no script can read (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.
+- **Browsers** exchange it once for a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). No script can read the cookie itself, but the page of Bittery can ask the server for the secret, because it shows the address on the Emergency Kit and in the settings. Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.
 - **Pictures** in an app cannot send a header, so their address has a key derived from the secret (HMAC-SHA256). It opens pictures and nothing else.
-- **What still knows it:** the history of a browser, everybody who was ever on the server, and any proxy of yours that logs headers.
+- **What still knows it:** the history of a browser, everybody who was ever on the server, and any proxy of yours that logs headers. A link that opens the desktop app is an argument of its start on Linux and Windows, so other programs of the same computer can see it in the list of processes for as long as that takes.
+- **A new secret closes the server for every device** until somebody opens the new address there. That includes a device that was signed out, or whose user was removed, and has not heard of it yet: it cannot be told to delete its data any more. So sign out or remove first, wait until the device was online, and change the secret then. A device that stays offline keeps its encrypted copy.
 
 ### What Clients Do Not Send to the Server in Plaintext
 
