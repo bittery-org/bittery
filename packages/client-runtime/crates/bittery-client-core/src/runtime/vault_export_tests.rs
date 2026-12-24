@@ -302,7 +302,7 @@ async fn concurrent_item_publication_cannot_replace_the_captured_export_snapshot
         .runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(setup.account.clone(), "item-existing"),
+                guard: setup.runtime.edit_guard_of(&setup.account, "item-existing"),
                 account_id: setup.account.clone(),
                 item_id: "item-existing".into(),
                 draft: ItemDraft::Login(changed),

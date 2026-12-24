@@ -1817,24 +1817,13 @@
       ]
     },
     "ItemEditGuard": {
-      "description": "Stateless evidence of the authoritative Item version the caller actually edited.",
+      "description": "What a form showed when it was opened. An edit builds on this and on nothing else.\n\nThe number of a version is not enough: two people can both have a version 2. So this names the\ncontent itself, which is also the same when the Vault gets a new key or somebody marks the Item.",
       "type": "object",
       "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "incarnation": {
+        "contentId": {
           "type": "string"
         },
         "itemId": {
-          "type": "string"
-        },
-        "itemVersion": {
-          "type": "integer",
-          "maximum": 2147483647,
-          "minimum": -2147483648
-        },
-        "lockEpoch": {
           "type": "string"
         },
         "vaultId": {
@@ -1843,12 +1832,9 @@
       },
       "additionalProperties": false,
       "required": [
-        "accountId",
-        "incarnation",
-        "lockEpoch",
         "itemId",
         "vaultId",
-        "itemVersion"
+        "contentId"
       ]
     },
     "ItemProjection": {
@@ -6679,6 +6665,28 @@
           ]
         },
         {
+          "description": "The Item says something else by now than the form showed. Nothing was overwritten, and what the\nperson typed is kept as a change that was not saved.",
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string"
+            },
+            "rejectionCode": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemEditNotSaved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operationId",
+            "rejectionCode"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "itemIds": {
@@ -7914,6 +7922,12 @@
       "description": "Which change was not saved, and why.",
       "type": "object",
       "properties": {
+        "itemCount": {
+          "description": "How many Items belong to this change. A decision about it is one about all of them.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
         "operationId": {
           "type": "string"
         },
@@ -7924,7 +7938,8 @@
       "additionalProperties": false,
       "required": [
         "operationId",
-        "rejectionCode"
+        "rejectionCode",
+        "itemCount"
       ]
     },
     "UnverifiedVaultMember": {

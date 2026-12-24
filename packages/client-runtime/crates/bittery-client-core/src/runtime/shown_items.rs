@@ -29,6 +29,8 @@ struct ShownChange<'a> {
     item_id: String,
     operation: &'a Arc<OperationRecord>,
     overlay: std::borrow::Cow<'a, ItemOverlay>,
+    /// How many Items the operation is about.
+    item_count: usize,
 }
 
 /// The changes in the list, by the identity of their entry. Of the changes that wait, the last one of
@@ -56,14 +58,18 @@ fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
                 item_id: item_id.to_owned(),
                 operation,
                 overlay: std::borrow::Cow::Borrowed(overlay),
+                item_count: 1,
             };
             changes.insert(entry.to_owned(), change);
         } else if is_unsaved {
-            for (item_id, overlay) in imported_overlays(operation, &state.user_id) {
+            let imported = imported_overlays(operation, &state.user_id);
+            let item_count = imported.len();
+            for (item_id, overlay) in imported {
                 let change = ShownChange {
                     item_id: item_id.clone(),
                     operation,
                     overlay: std::borrow::Cow::Owned(overlay),
+                    item_count,
                 };
                 changes.insert(item_id, change);
             }
@@ -254,9 +260,6 @@ fn show(
             guard.replica_revision = state.revision;
             guard.lock_epoch = state.lock_epoch;
         }
-        if let Some(guard) = &mut item.edit_guard {
-            guard.lock_epoch = state.lock_epoch;
-        }
     }
     items.sort_by(|left, right| left.item_id.cmp(&right.item_id));
     ShownItems {
@@ -311,12 +314,9 @@ fn show_confirmed<'a>(
         status: ItemProjectionStatus::Authoritative,
         unsaved: None,
         edit_guard: Some(ItemEditGuard {
-            account_id: account_id.clone(),
-            incarnation: state.incarnation.clone(),
-            lock_epoch: state.lock_epoch,
             item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),
-            item_version: item.version,
+            content_id: super::create::content_id(&data),
         }),
         duplicate_source_guard: Some(ItemDuplicateGuard {
             account_id: account_id.clone(),
@@ -364,15 +364,12 @@ fn show_change<'a>(
         unsaved: operation.rejected.map(|code| UnsavedMark {
             operation_id: operation.given_id().to_owned(),
             rejection_code: spelled(code),
+            item_count: u32::try_from(change.item_count).unwrap_or(u32::MAX),
         }),
-        // Its version is the one that the Item reaches with this change, and the next one builds on it.
         edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
-            account_id: account_id.clone(),
-            incarnation: state.incarnation.clone(),
-            lock_epoch: state.lock_epoch,
             item_id: change.item_id.clone(),
             vault_id: vault_id.to_owned(),
-            item_version: overlay.version,
+            content_id: super::create::content_id(&data),
         }),
         duplicate_source_guard: Some(ItemDuplicateGuard {
             account_id: account_id.clone(),

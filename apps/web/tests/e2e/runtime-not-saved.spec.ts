@@ -92,6 +92,25 @@ test("a change that another device was faster with is shown, and can be saved or
 		await expect(itemRow(page, "Mine again")).toHaveCount(0);
 		await expect(notice).toBeEmpty();
 		await expect(itemRow(page, "Theirs again")).toBeVisible();
+
+		// The form is open while the other device saves. Nothing is overwritten, and nothing is lost.
+		await openItem(page, "Theirs again");
+		await page.getByTestId("item-edit-button").click();
+		const form = page.getByTestId("edit-item-dialog");
+		await form.locator("#title").fill("Typed meanwhile");
+		await renameItem(other, "Theirs again", "Theirs at last");
+		await expect(page.getByText("Theirs at last").first()).toBeAttached({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await form
+			.getByRole("button", {
+				name: uiText("vaults_detail_edit_item_dialog_action_submit"),
+			})
+			.click();
+		await expect(form).toBeHidden();
+		await expect(notice).toContainText(uiText("unsaved_notice"));
+		await expect(itemRow(page, "Typed meanwhile")).toBeVisible();
+		await expect(itemRow(page, "Theirs at last")).toBeVisible();
 	} finally {
 		await otherContext.close();
 	}

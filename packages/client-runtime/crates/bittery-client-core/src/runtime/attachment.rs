@@ -1705,7 +1705,7 @@ impl Runtime {
 
     /// Stores the Item that a file command read after the Server did what it asked for, and leaves
     /// it to the caller to publish it. Other changes in between do not matter, but under another
-    /// Vault key the Item has to be fetched again.
+    /// Vault key the Item has to be fetched again, and one that is gone by now does not come back.
     async fn store_changed_item(
         &self,
         before: &AccountState,
@@ -1717,6 +1717,9 @@ impl Runtime {
         };
         let known = key_version(before);
         self.store_change(&AccountScope::from(before), |state| {
+            if state.item(&item.id).is_none() {
+                return Ok(());
+            }
             if known.is_some() && key_version(state) == known {
                 state.put_item(item.clone());
             } else {

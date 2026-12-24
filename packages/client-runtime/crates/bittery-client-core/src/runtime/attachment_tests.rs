@@ -5099,15 +5099,7 @@ async fn same_item_renames_have_one_writer() {
 #[tokio::test]
 async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admission() {
     let harness = seeded_attachment().await;
-    let current_guard = || {
-        harness.runtime.unlocked_items.lock().unwrap()[&harness.account_id]
-            .items
-            .iter()
-            .find(|item| item.item_id == ITEM_ID)
-            .and_then(|item| item.edit_guard.clone())
-            .expect("the current Item projection must carry its edit guard")
-    };
-    let selected_guard = current_guard();
+    let guard = harness.runtime.edit_guard_of(&harness.account_id, ITEM_ID);
     harness.server.hold_patch.store(true, Ordering::SeqCst);
     let rename_runtime = Arc::clone(&harness.runtime);
     let rename_account = harness.account_id.clone();
@@ -5130,12 +5122,11 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
 
     let acceptance_runtime = Arc::clone(&harness.runtime);
     let acceptance_account = harness.account_id.clone();
-    let stale_guard = selected_guard.clone();
     let acceptance = tokio::spawn(async move {
         acceptance_runtime
             .request(
                 RuntimeRequest::UpdateItem {
-                    guard: stale_guard,
+                    guard,
                     account_id: acceptance_account,
                     item_id: ITEM_ID.into(),
                     draft: draft(),
@@ -5162,33 +5153,12 @@ async fn durable_item_acceptance_cannot_create_an_overlay_behind_rename_admissio
         rename.await.unwrap().unwrap(),
         RuntimeResponse::AttachmentRenamed { .. }
     ));
-    let refusal = acceptance.await.unwrap().unwrap_err();
-    assert_eq!(refusal.code, RuntimeErrorCode::InvariantViolation);
-    let after = harness
-        .runtime
-        .replica()
-        .snapshot(&harness.account_id)
-        .unwrap();
-    assert!(after.operations.is_empty());
-
-    let fresh_guard = current_guard();
-    assert_ne!(fresh_guard.item_version, selected_guard.item_version);
+    // Renaming a file raises the version of its Item and says nothing about the content.
     assert!(matches!(
-        harness
-            .runtime
-            .request(
-                RuntimeRequest::UpdateItem {
-                    guard: fresh_guard,
-                    account_id: harness.account_id.clone(),
-                    item_id: ITEM_ID.into(),
-                    draft: draft(),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap(),
+        acceptance.await.unwrap().unwrap(),
         RuntimeResponse::Accepted { .. }
     ));
+
     let accepted = harness
         .runtime
         .replica()
@@ -5205,7 +5175,7 @@ async fn active_item_operation_refuses_rename_without_patch_or_false_publication
         .runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(harness.account_id.clone(), ITEM_ID),
+                guard: harness.runtime.edit_guard_of(&harness.account_id, ITEM_ID),
                 account_id: harness.account_id.clone(),
                 item_id: ITEM_ID.into(),
                 draft: draft(),

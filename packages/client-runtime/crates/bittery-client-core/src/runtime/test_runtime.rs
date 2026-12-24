@@ -57,6 +57,8 @@ pub(super) fn login(title: &str) -> ItemDraft {
 #[derive(Default)]
 struct ManualClock {
     passed_ms: AtomicU64,
+    /// How far somebody set the clock back. It shows another time then, and a timer runs on.
+    set_back_ms: AtomicU64,
     moved: tokio::sync::Notify,
 }
 
@@ -68,7 +70,7 @@ impl ManualClock {
 
 impl Clock for ManualClock {
     fn now_ms(&self) -> Result<u64, RuntimeError> {
-        Ok(self.now())
+        Ok(self.now() - self.set_back_ms.load(Ordering::SeqCst))
     }
 }
 
@@ -84,6 +86,10 @@ impl DeviceTimer for ManualClock {
             }
             moved.await;
         }
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        self.passed_ms.load(Ordering::SeqCst)
     }
 }
 
@@ -564,6 +570,11 @@ impl TestRuntime {
         self.server.state().now_ms = self.clock.now();
         self.clock.moved.notify_waiters();
         self.settle().await;
+    }
+
+    pub(super) fn set_clock_back(&self, milliseconds: u64) {
+        let set_back = &self.clock.set_back_ms;
+        set_back.fetch_add(milliseconds, Ordering::SeqCst);
     }
 
     /// Ten minutes in which somebody uses the page now and then.

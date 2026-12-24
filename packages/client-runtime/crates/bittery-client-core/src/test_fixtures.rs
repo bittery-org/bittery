@@ -100,6 +100,7 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         }),
         sealed_under: None,
         superseded: false,
+        applied: false,
         rejected: None,
         position: 0,
     }

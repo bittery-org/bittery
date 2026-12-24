@@ -42,6 +42,10 @@ pub(crate) struct OperationRecord {
     /// The Server will never store these bytes. They wait to be sealed under the current key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub superseded: bool,
+    /// The Server applied this. Whoever waits for it looks at the new Items or the new name next, so
+    /// the row ends together with the refresh that brings them, whichever tab does it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub applied: bool,
     /// The final answer. The row stays until the person decides what happens to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected: Option<RejectionCode>,
