@@ -122,6 +122,14 @@ impl OpenedNotes {
         Self(state.device_notes.iter().map(record).collect())
     }
 
+    pub(super) fn of_item(&self, item_id: &str) -> Option<u64> {
+        let times = self
+            .0
+            .values()
+            .filter_map(|(_, lines)| lines.items.get(item_id));
+        times.max().copied()
+    }
+
     /// Only about what is shown. An Item may be in a Vault by now that nobody may see here.
     pub(super) fn last_used(&self, shown: &[ItemProjection]) -> LastUsed {
         let mut items: BTreeMap<&str, u64> = BTreeMap::new();

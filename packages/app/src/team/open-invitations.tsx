@@ -161,6 +161,8 @@ function InvitationRow({
 							disabled={isBusy}
 							aria-label={m.invitation_new_link_for({ email })}
 							data-testid="invitation-new-link"
+							// It makes a link first, so its sign only comes with the check.
+							className="not-data-copied:[&>span:first-child]:hidden"
 							onClick={onNewLink}
 						>
 							{m.invitation_new_link()}

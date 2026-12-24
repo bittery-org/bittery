@@ -25,7 +25,7 @@ export function SleepingRows() {
 		<ul
 			aria-hidden
 			data-arrives
-			className="pointer-events-none absolute inset-x-0 top-[clamp(27rem,58dvh,34rem)] bottom-0 mx-auto w-[min(44rem,100%)] overflow-hidden [mask-image:linear-gradient(transparent,#000_5rem,transparent_92%)] low:top-[clamp(24rem,66dvh,30rem)] columns:mx-0 columns:ml-[calc(max(var(--frame-gutter),(100%-var(--frame-left)-var(--frame-page)-var(--frame-right))/2)+var(--frame-left))] columns:w-[min(var(--frame-page),100%-2*var(--frame-gutter)-var(--frame-left)-var(--frame-right))] phone:top-[62dvh] phone:w-[calc(100%-2rem)]"
+			className="pointer-events-none absolute inset-x-0 top-[clamp(27rem,58dvh,34rem)] bottom-0 mx-auto w-[min(44rem,100%)] overflow-hidden [mask-image:linear-gradient(transparent,#000_5rem,transparent_92%)] low:top-[clamp(24rem,66dvh,30rem)] columns:mx-0 columns:ml-[calc(max(var(--frame-gutter),(100%-var(--frame-left)-var(--frame-page)-var(--frame-right))/2)+var(--frame-left))] columns:w-[min(var(--frame-page),100%-2*var(--frame-gutter)-var(--frame-left)-var(--frame-right))] phone:top-[62dvh] phone:w-[calc(100%-4rem)]"
 		>
 			{WIDTHS.map(([name, second]) => (
 				<li

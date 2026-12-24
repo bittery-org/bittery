@@ -1,7 +1,7 @@
 # 148 — Two people changed the same password: which one counts?
 
 Status: ready-for-agent
-Blocked by: 142
+Blocked by: none
 Core: done, with a first question on the page. An Item in the list has `ownVersion` while the person has to say which
 version counts: their content, its time and `differs`, the names of the fields. The entry itself is the version of the
 Server, with who changed it. `chooseVersion` takes `own` or `theirs` and the `editGuard` of the entry, and answers `false`

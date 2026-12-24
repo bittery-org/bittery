@@ -17,6 +17,7 @@ import { PasswordReportProvider } from "../security/password-reports";
 import { WaitingPasswordsProvider } from "../security/waiting-passwords";
 import { SettingsColumn } from "../settings/settings-column";
 import { InviteDialog } from "../team/invite-dialog";
+import { useTeam } from "../team/use-team";
 import { useArrivedVaults } from "../vaults/arrived-vaults";
 import { GiveAccessProvider } from "../vaults/give-access";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
@@ -74,6 +75,8 @@ function Frame({ notices, children }: AppFrameProps) {
 	const leave = useLeave();
 	const { view } = useItemActions();
 	useArrivedVaults();
+	// Search, Team and the first page all need it, and it should be there when they open.
+	useTeam();
 	useScrolledMark();
 	useKeyboardHeight();
 	// In a form ⌘C copies what is marked, as everywhere else.

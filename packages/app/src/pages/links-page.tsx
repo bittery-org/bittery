@@ -127,12 +127,16 @@ function LinkRow({
 			}
 			titleText={title}
 			columns={asideColumns}
+			// Below the button there is room for the last line up to the edge.
+			className="phone:[&_[data-returns]]:col-end-[-1]"
 			detail={
 				<>
-					<span className="hidden truncate text-ink leading-4.5 phone:block">
+					<span className="hidden truncate pr-24 text-ink leading-4.5 phone:block">
 						{name?.vaultName}
 					</span>
-					<span className="block truncate leading-4.5">{whoMay(link)}</span>
+					<span className="block truncate leading-4.5 phone:pr-24">
+						{whoMay(link)}
+					</span>
 					<span className="block truncate text-ink-quiet text-tiny leading-4 phone:leading-4.5">
 						{[
 							validityOf(link),
@@ -150,7 +154,7 @@ function LinkRow({
 					aria-label={m.share_revoke_named({ title })}
 					onClick={() => onRevoke(title)}
 					data-testid="share-revoke-button"
-					className="relative phone:h-11"
+					className="relative justify-self-end phone:col-start-3 phone:row-start-1 phone:h-11"
 				>
 					{m.share_revoke()}
 				</Button>

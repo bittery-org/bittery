@@ -79,7 +79,7 @@ export const ItemRow = memo(function ItemRow({
 			marks={
 				<>
 					{hasManyVaults && !isInVault && vault && !item.unsaved && (
-						<span className="hidden min-w-0 shrink truncate font-normal text-ink-soft text-small phone:inline">
+						<span className="hidden min-w-0 shrink-[1000] truncate font-normal text-ink-soft text-small phone:inline">
 							{vault.name}
 						</span>
 					)}

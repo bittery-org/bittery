@@ -1,7 +1,7 @@
 # 144 — What somebody could see before they lost access
 
 Status: ready-for-agent
-Blocked by: 142
+Blocked by: none
 Server: done. In `bootstrapSync` each Vault carries `formerMembers` (User, name at that time, `accessEndedAt`; empty for
 those who do not manage it) and each Item `inVaultSince`, also in `getItemAuthority`. "Hide" is `hideFormerVaultMember`
 (`DELETE /vaults/{vaultId}/former-members/{userId}`). An entry stays until somebody hides it; that of a deleted Account
@@ -24,7 +24,7 @@ what somebody had access to, not only what they opened.
 - **Core** makes the list: every Login that was in the Vault then and whose password is not newer. The date of a password
   is the newest entry of its Password history, otherwise the day the Item was made. Logins elsewhere with the same
   password are listed with the reason. So the list is right on every device and nothing else has to be stored.
-- **Before removing** somebody the question shows the same number, from the members of 142.
+- **Before removing** somebody the question shows the same number, from the members of the Vault.
 - "Done" at a single entry is remembered on this device only. "Hide" ends the note for everybody who manages the Vault.
 
 The Server learns nothing new: it ends the access itself and moves the Item.

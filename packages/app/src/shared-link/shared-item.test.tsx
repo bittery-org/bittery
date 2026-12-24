@@ -50,7 +50,7 @@ const EVERYTHING: Required<SharedItemPayload> = {
 	passportNumber: "C01X00T47",
 	driversLicense: "D1234567",
 	identityCardNumber: "L01X00T47",
-	dateOfBirth: "1990-01-31",
+	dateOfBirth: "31 January 1990",
 	totpSecret: "JBSWY3DPEHPK3PXP",
 	totpIssuer: "Example Bank",
 	totpAccountName: "alice at the bank",

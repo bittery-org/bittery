@@ -167,6 +167,17 @@ export function useSections(query: string, vaultId: string | undefined) {
 		away.every((hit) => hit.item.vaultId === only);
 	const vaultName = (id: string | undefined) =>
 		(id && vaultById.get(id)?.name) || "";
+	// The Vault above says how many Items it has, so what lies elsewhere has to be said.
+	const [meant] = isPlaceMeant && vaults.length === 1 ? vaults : [];
+	const outside = meant
+		? away.filter((hit) => hit.item.vaultId !== meant.id).length
+		: 0;
+	const countWord =
+		hits.length === 1
+			? m.items_count_one()
+			: outside > 0 && outside < hits.length
+				? m.search_count_outside({ count: hits.length, outside })
+				: m.items_count({ count: hits.length });
 
 	const awaySection: Section =
 		here.length > 0 && away.length > 0 && !isWide
@@ -181,9 +192,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 							? isPlaceMeant
 								? m.items()
 								: m.search_in({ vault: vaultName(only) })
-							: hits.length === 1
-								? m.items_count_one()
-								: m.items_count({ count: hits.length }),
+							: countWord,
 					entries: away
 						.slice(0, MOST_HITS)
 						.map(item(areInOneVault ? "foundInVault" : "found")),

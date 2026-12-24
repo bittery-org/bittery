@@ -38,6 +38,7 @@ import { MoveChooser } from "./move-chooser";
 import { noteItemUsed } from "./note-use";
 import { useOpenItem } from "./open-item";
 import { MainValue, SignInSteps } from "./sign-in-steps";
+import { inOrder } from "./tag-choices";
 import { longDate } from "./time-word";
 import { UnsavedItemBar } from "./unsaved-item-bar";
 import { VersionQuestion } from "./version-question";
@@ -190,6 +191,7 @@ function MoreActions({ item, canWrite }: { item: Item; canWrite: boolean }) {
 							label={m.item_more()}
 							data-opens="links"
 							data-testid="item-menu-button"
+							className={cn(isMoving && "bg-quiet-strong text-ink")}
 						>
 							<IconEllipsis />
 						</IconButton>
@@ -289,7 +291,7 @@ function Foot({ item }: { item: Item }) {
 			)}
 		>
 			<span className="flex flex-wrap gap-1.5">
-				{item.tags.map((tag) => (
+				{inOrder(item.tags).map((tag) => (
 					<Tag
 						key={tag}
 						color={tagColor(tag)}

@@ -34,7 +34,7 @@ export function SharedLinkPage({
 				"grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center",
 			)}
 		>
-			<header className="flex h-14 w-full items-center justify-between px-[max(1.25rem,(100%-62rem)/2)] phone:h-12 phone:px-4">
+			<header className="flex h-14 w-full items-center justify-between px-[max(1.25rem,(100%-62rem)/2)] phone:h-12 phone:px-7">
 				<span>{back}</span>
 				<OtherLanguage isStored={false} className="text-small" />
 			</header>
@@ -136,7 +136,7 @@ export function SheetMessage({
 				{title}
 			</h1>
 			{text && (
-				<p className="mt-2.5 text-pretty text-ink-soft leading-6 [overflow-wrap:anywhere] not-last:mb-5">
+				<p className="mt-2.5 text-pretty text-ink-soft leading-6 [overflow-wrap:anywhere] mb-5">
 					{text}
 				</p>
 			)}

@@ -21,7 +21,10 @@ import { MOST_RECENT, VaultSign, vaultChoices } from "../vaults/vault-look";
 import { useFrame } from "./frame-context";
 
 const line =
-	"flex h-8 w-full min-w-0 items-center gap-2.5 rounded-full border-transparent border-y bg-clip-padding px-2.5 text-ink-soft transition-colors hover:bg-hover hover:text-ink focus-visible:-outline-offset-2 aria-[current]:bg-quiet-strong aria-[current]:bg-clip-border aria-[current]:font-strong aria-[current]:text-ink [&>.lucide]:-mx-[0.03125rem] [&>.lucide]:text-ink-quiet aria-[current]:[&>.lucide]:text-ink in-data-searching:bg-transparent! in-data-searching:font-normal! in-data-searching:text-ink-soft! in-data-searching:[&>.lucide]:text-ink-quiet!";
+	"flex h-8 w-full min-w-0 items-center gap-2.5 rounded-full border-transparent border-y bg-clip-padding px-2.5 text-ink-soft transition-colors hover:bg-hover hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink focus-visible:-outline-offset-2 aria-[current]:bg-quiet-strong aria-[current]:bg-clip-border aria-[current]:font-strong aria-[current]:text-ink [&>.lucide]:-mx-[0.03125rem] [&>.lucide]:text-ink-quiet aria-[current]:[&>.lucide]:text-ink in-data-searching:bg-transparent! in-data-searching:font-normal! in-data-searching:text-ink-soft! in-data-searching:[&>.lucide]:text-ink-quiet!";
+
+/** What is done and not opened. It stays quiet beside the names, also while somebody searches. */
+const quiet = "text-ink-quiet in-data-searching:text-ink-quiet!";
 
 /** Vaults and tags, on every page, so that nothing moves when somebody changes it. */
 export function VaultColumn({ isSearching }: { isSearching: boolean }) {
@@ -45,7 +48,7 @@ export function VaultColumn({ isSearching }: { isSearching: boolean }) {
 					type="button"
 					onClick={newVault}
 					data-testid="new-vault-button"
-					className={cn(line, "text-ink-quiet")}
+					className={cn(line, quiet)}
 				>
 					<IconPlus />
 					{m.vault_new()}
@@ -115,7 +118,7 @@ function Vaults() {
 					}
 					side="right"
 					trigger={
-						<button type="button" className={cn(line, "text-ink-quiet")}>
+						<button type="button" className={cn(line, quiet)}>
 							<IconSearch />
 							{m.vaults_all()}
 						</button>
@@ -178,7 +181,7 @@ function Tags() {
 					}
 					side="right"
 					trigger={
-						<button type="button" className={cn(line, "text-ink-quiet")}>
+						<button type="button" className={cn(line, quiet)}>
 							<IconSearch />
 							{m.tags_all()}
 						</button>

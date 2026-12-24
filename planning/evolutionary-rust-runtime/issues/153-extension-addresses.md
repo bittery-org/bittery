@@ -1,7 +1,9 @@
 # 153 — Which login belongs to which address
 
 Status: ready-for-agent
-Blocked by: 124, 145 for the rules; 76 for the Extension
+Blocked by: 76 for the Extension
+Core: done. `findLogins` answers for a page, and `setLoginAddress` adds its website to a Login or takes it back. The table of
+examples is in `websites.rs`. What a page may be filled in with comes with 76.
 
 A login goes only to the website it was saved for. This rule exists once, in Core, for the Extension and later for the
 autofill of the native apps.
@@ -10,7 +12,7 @@ autofill of the native apps.
   Core knows where a domain ends from the full Public Suffix List, including its private part, so two customers of one
   hosting service are strangers. The list comes with each release. For IP addresses, `localhost` and names without a dot
   only the same host and port count.
-- **Order:** last used first (145), then by Vault. A line shows what tells the logins apart: the customer, otherwise the
+- **Order:** last used first, then by Vault. A line shows what tells the logins apart: the customer, otherwise the
   user name.
 - **http:** for a login saved with https, a page without encryption gets a warning and nothing is preselected.
 

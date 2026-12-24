@@ -14,7 +14,7 @@ export const TEAM_KEYS = [apiQueryKeys.teams.all];
  * The Team as the Server knows it. Without a connection there is none. It names the Vaults that somebody
  * waits for, so it is asked again when this Device shows other ones, and nothing of it stays behind.
  */
-export function useTeam(isAsked = true) {
+export function useTeam() {
 	const runtime = useRuntimeClient();
 	const { accountId, sortedVaults } = useItems();
 	const vaultIds = sortedVaults.map(({ id }) => id);
@@ -26,7 +26,7 @@ export function useTeam(isAsked = true) {
 			if (!accountId) throw new Error("No unlocked Account");
 			return runtime.readTeamPage({ accountId }, { signal });
 		},
-		enabled: isAsked && accountId !== null,
+		enabled: accountId !== null,
 		placeholderData: (before, query) =>
 			query?.queryKey.includes(accountId) ? before : undefined,
 		// The answer of a moment ago may name a Vault that Travel mode hides now.
@@ -42,8 +42,9 @@ export function useTeam(isAsked = true) {
 			})),
 		}),
 		gcTime: 0,
-		// Others join, leave and answer Invitations, and nothing tells this page about it.
+		// Others join, leave and answer Invitations, and nothing tells this Device about it.
 		refetchOnWindowFocus: "always",
+		refetchOnMount: "always",
 		// Who shows the Team says so in its place. A Vault can be made without it.
 		meta: { showsOwnError: true },
 	});

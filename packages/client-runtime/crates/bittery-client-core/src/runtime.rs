@@ -29,6 +29,7 @@ mod known_keys;
 mod local_access;
 mod local_data;
 mod lock;
+mod logins;
 mod my_invitations;
 mod open;
 mod other_tabs;
@@ -88,6 +89,8 @@ mod import_tests;
 mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
+#[cfg(test)]
+mod logins_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -604,6 +607,7 @@ impl Runtime {
                 self.note_password_handled(account_id, &item_id, is_handled)
                     .await
             }
+            Request::FindLogins { address } => return self.find_logins(&address),
             Request::FindPasskeys {
                 origin,
                 rp_id,

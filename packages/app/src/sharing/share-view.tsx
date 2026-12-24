@@ -30,6 +30,7 @@ import {
 	momentOf,
 	openedWord,
 	validityOf,
+	whoItIsFor,
 	whoMay,
 } from "./share-moment";
 import { SharePreview } from "./share-preview";
@@ -252,7 +253,10 @@ function OpenLinks({ item }: { item: Item }) {
 							validity: validityOf(first),
 							opened: openedWord(first.accessCount),
 						})
-					: m.share_links_open({ count: open.length })}
+					: m.share_links_open({
+							count: open.length,
+							people: peopleWord([...new Set(open.map(whoItIsFor))], 2),
+						})}
 			</p>
 			{open.length === 1 ? (
 				<Button variant="quiet" onClick={() => askToRevoke(first, item.title)}>

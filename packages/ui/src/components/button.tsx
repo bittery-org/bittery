@@ -15,9 +15,9 @@ const buttonVariants = cva(
 			variant: {
 				main: "bg-main font-strong text-on-main shadow-main hover:bg-main-hover disabled:bg-key disabled:bg-none disabled:text-ink-quiet disabled:shadow-key dark:bg-linear-to-b dark:from-main-hover dark:to-main dark:hover:to-main-hover",
 				normal:
-					"bg-key text-ink shadow-key hover:bg-key-hover disabled:opacity-45 [&_svg]:text-ink-soft hover:[&_svg]:text-current",
+					"bg-key text-ink shadow-key hover:bg-key-hover data-popup-open:bg-key-hover disabled:opacity-45 [&_svg]:text-ink-soft hover:[&_svg]:text-current",
 				quiet:
-					"text-ink-soft hover:bg-quiet-strong hover:text-ink disabled:opacity-45",
+					"text-ink-soft hover:bg-quiet-strong hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink disabled:opacity-45",
 				danger:
 					"bg-danger text-on-main hover:brightness-108 disabled:opacity-45",
 				quietDanger:

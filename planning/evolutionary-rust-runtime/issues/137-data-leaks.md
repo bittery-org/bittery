@@ -1,7 +1,7 @@
 # 137 — Say which passwords are in a data leak
 
 Status: ready-for-agent
-Blocked by: 124 (steps 10 and 11), 145
+Blocked by: none
 
 The maintainer wants this (2026-12-23), after the simpler Core and the new look. The security page then knows three
 problems: leaked, reused, weak. A leaked password is the most urgent one. "Old" goes: the prototype no longer shows it,
@@ -15,7 +15,7 @@ and NIST forbids asking for a new password without a reason (SP 800-63B-4, 3.1.1
   whose it is ([Li et al., 2019](https://arxiv.org/abs/1905.13737)). The Server knows that. The service sees an address
   on the internet and, from a browser, the address of the Server. It is also less to build: no route, no cache, no
   limit. The Web has to allow this one address.
-- The Server learns nothing. The result stays on the device, sealed like the record of 145.
+- The Server learns nothing. The result stays on the device, sealed like the record of what was used last.
 - A check runs after a Sync, once for each new or changed password and otherwise at most once a month. One answer has
   about 45 KB, so 1,300 passwords are 60 MB: Core sends each beginning once, in random order and spread out, and goes on
   where it stopped. Without a connection the last result stays, with its date. A failed check never says "no leak
