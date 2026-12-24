@@ -11,6 +11,7 @@ import {
 	isPictureFile,
 	Label,
 	PICTURE_ACCEPT,
+	type SignColor,
 	toast,
 } from "@bittery/ui";
 import { IconImagePlus, IconX } from "@bittery/ui/icons";
@@ -24,6 +25,7 @@ export interface EditVaultData {
 	name: string;
 	icon?: string | null;
 	imageUrl?: string | null;
+	color?: SignColor;
 }
 
 export interface UpdateVaultData {
@@ -210,7 +212,7 @@ function EditVaultDialogForm({
 							>
 								<VaultSign
 									vault={{
-										name: name || m.vaults_edit_dialog_avatar_fallback(),
+										color: vault.color ?? "teal",
 										icon,
 										imageUrl: imagePreview,
 									}}

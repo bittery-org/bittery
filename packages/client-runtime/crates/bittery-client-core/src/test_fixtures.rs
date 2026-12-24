@@ -54,6 +54,8 @@ pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRec
         vault_type: AuthorityVaultType::Personal,
         icon: None,
         image_url: None,
+        short_form: None,
+        color: None,
         encrypted_vault_key,
         role: AuthorityVaultRole::Owner,
         key_version: 1,

@@ -817,6 +817,8 @@ async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
         name: "Travel".into(),
         vault_type: crate::CreateVaultType::Personal,
         icon: "globe".into(),
+        short_form: None,
+        color: None,
     };
     let RuntimeResponse::VaultCreationAccepted {
         operation_id,
@@ -850,7 +852,9 @@ async fn changes_of_a_vault_arrive_in_their_order() {
             account_id: account(),
             vault_id: HOME.into(),
             name: Some(name.into()),
-            icon: crate::VaultIconPatch::Unchanged,
+            icon: crate::VaultTextPatch::Unchanged,
+            short_form: crate::VaultTextPatch::Unchanged,
+            color: None,
         };
         device.request(rename).await.unwrap();
     }

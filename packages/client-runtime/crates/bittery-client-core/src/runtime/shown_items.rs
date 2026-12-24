@@ -10,6 +10,7 @@ use crate::{
         DuplicateSourceGuard, ItemDuplicateGuard, ItemEditGuard, PublicItemDraft, UnsavedMark,
     },
     replica::ItemOverlay,
+    server_contract::VaultColor,
     ItemAuthor, VaultProjection,
 };
 use std::collections::BTreeMap;
@@ -23,7 +24,14 @@ pub(super) struct ShownItems {
     pub(super) unsaved: Vec<crate::UnsavedChange>,
     /// The same object until something about them changes, so nobody has to compare or send them
     /// with every change of an Item.
-    pub(super) vaults: Arc<Vec<VaultProjection>>,
+    pub(super) vaults: Arc<ShownVaults>,
+}
+
+#[derive(Default)]
+pub(super) struct ShownVaults {
+    pub(super) list: Vec<VaultProjection>,
+    /// `None` only before anything is shown.
+    pub(super) next_color: Option<VaultColor>,
 }
 
 impl Drop for ShownItems {
@@ -146,16 +154,18 @@ fn is_same_vault(before: &AccountState, now: &AccountState, vault_id: &str) -> b
 fn shown_vaults(
     before: Option<&AccountState>,
     state: &AccountState,
-    previous: Arc<Vec<VaultProjection>>,
-) -> Arc<Vec<VaultProjection>> {
-    let is_same = before.is_some_and(|before| {
-        before.vaults == state.vaults && before.trusted_keys().eq(state.trusted_keys())
-    });
+    previous: Arc<ShownVaults>,
+) -> Arc<ShownVaults> {
+    let next_color = Some(state.least_used_color());
+    let is_same = previous.next_color == next_color
+        && before.is_some_and(|before| {
+            before.vaults == state.vaults && before.trusted_keys().eq(state.trusted_keys())
+        });
     if is_same {
-        previous
-    } else {
-        Arc::new(visible_vaults(state))
+        return previous;
     }
+    let list = visible_vaults(state);
+    Arc::new(ShownVaults { list, next_color })
 }
 
 /// Decrypts what changed since `previous`.

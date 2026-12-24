@@ -11,6 +11,7 @@ import type {
 	RuntimeErrorCode,
 	UnreadableItem,
 	UnsavedChange,
+	VaultColor,
 	VaultMemberProjection,
 } from "../../generated/runtime-protocol/contract";
 import type { RuntimeSessionSnapshot, RuntimeSnapshot } from "../client";
@@ -72,6 +73,8 @@ export interface RuntimeItemsView {
 	 * The Vaults behind those Items.
 	 */
 	readonly vaults: readonly RuntimeVaultOption[];
+	/** The colour a new Vault gets when nobody chooses one. */
+	readonly nextVaultColor: VaultColor | null;
 	readonly state: RuntimeItemsState;
 	/** The semantic code behind an unavailable list. Never the Rust diagnostic text. */
 	readonly code: RuntimeErrorCode | null;
@@ -85,6 +88,7 @@ const NOTHING = {
 	unsaved: [],
 	accountId: null,
 	vaults: NO_VAULTS,
+	nextVaultColor: null,
 	code: null,
 } satisfies Omit<RuntimeItemsView, "state">;
 
@@ -115,6 +119,7 @@ export function deriveRuntimeItemsView(
 			unsaved: items.value.unsaved ?? [],
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
+			nextVaultColor: items.value.nextVaultColor,
 			state: "ready",
 			code: null,
 		};
@@ -187,6 +192,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 			id: item.vaultId,
 			name: vaults.get(item.vaultId)?.name ?? "",
 			type: vaults.get(item.vaultId)?.vaultType ?? "personal",
+			shortForm: vaults.get(item.vaultId)?.shortForm ?? null,
+			color: vaults.get(item.vaultId)?.color ?? null,
 			icon: vaults.get(item.vaultId)?.icon ?? null,
 			imageUrl: vaults.get(item.vaultId)?.imageUrl ?? null,
 		},
@@ -222,6 +229,8 @@ export function mapRuntimeVaults(
 	return projection.vaults.map((vault) => ({
 		id: vault.vaultId,
 		name: vault.name,
+		shortForm: vault.shortForm ?? null,
+		color: vault.color,
 		type: vault.vaultType,
 		icon: vault.icon ?? null,
 		imageUrl: vault.imageUrl ?? null,

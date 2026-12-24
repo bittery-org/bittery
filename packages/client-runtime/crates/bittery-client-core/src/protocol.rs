@@ -1,3 +1,4 @@
+use crate::server_contract::VaultColor;
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
@@ -512,7 +513,13 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
         name: Option<String>,
-        icon: VaultIconPatch,
+        icon: VaultTextPatch,
+        /// Two to five characters without spaces, for example the initials of a customer.
+        #[serde(default, skip_serializing_if = "VaultTextPatch::is_unchanged")]
+        short_form: VaultTextPatch,
+        /// Absent when it stays as it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<VaultColor>,
     },
     CreateVault {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -520,6 +527,11 @@ pub enum RuntimeRequest {
         name: String,
         vault_type: CreateVaultType,
         icon: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        short_form: Option<String>,
+        /// Without a choice it gets the one that is used least.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<VaultColor>,
     },
     CreateItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -657,13 +669,22 @@ pub enum RuntimeRequest {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub enum VaultIconPatch {
+pub enum VaultTextPatch {
+    #[default]
     Unchanged,
     Clear,
-    Set { value: String },
+    Set {
+        value: String,
+    },
+}
+
+impl VaultTextPatch {
+    fn is_unchanged(&self) -> bool {
+        *self == Self::Unchanged
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -937,13 +958,14 @@ impl fmt::Debug for RuntimeRequest {
                 name,
                 vault_type,
                 icon,
+                ..
             } => formatter
                 .debug_struct("CreateVault")
                 .field("account_id", account_id)
                 .field("name", name)
                 .field("vault_type", vault_type)
                 .field("icon", icon)
-                .finish(),
+                .finish_non_exhaustive(),
             Self::CreateItem {
                 account_id,
                 vault_id,
@@ -2699,6 +2721,9 @@ pub struct WritableVaultProjection {
     pub account_id: AccountId,
     pub vault_id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_form: Option<String>,
+    pub color: VaultColor,
     pub vault_type: VaultProjectionType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -2759,6 +2784,8 @@ pub struct ItemsProjection {
     pub unsaved: Vec<UnsavedChange>,
     /// The Vaults these Items live in, and who is in them.
     pub vaults: Vec<VaultProjection>,
+    /// The colour that a new Vault gets when nobody chooses one: the one that is used least.
+    pub next_vault_color: VaultColor,
 }
 
 /// The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults
@@ -2824,6 +2851,10 @@ pub struct VaultExportItem {
 pub struct VaultProjection {
     pub vault_id: String,
     pub name: String,
+    /// The short form of a customer, for example. Two Vaults may have the same one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_form: Option<String>,
+    pub color: VaultColor,
     pub vault_type: VaultProjectionType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,

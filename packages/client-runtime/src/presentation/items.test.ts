@@ -26,9 +26,11 @@ const PERSONAL_VAULT = {
 	role: "owner" as const,
 	keyRotationDue: false,
 	members: [],
+	color: "teal" as const,
 };
 
 const ONE_ITEM: ItemsProjection = {
+	nextVaultColor: "teal",
 	accountId: "account-1",
 	replicaRevision: "4",
 	vaults: [PERSONAL_VAULT],
@@ -117,6 +119,7 @@ describe("Runtime Items projection mapping", () => {
 		const mapped = mapRuntimeItemsProjection({
 			accountId: "account-1",
 			replicaRevision: "4",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -165,6 +168,7 @@ describe("Runtime Items projection mapping", () => {
 		const [mapped] = mapRuntimeItemsProjection({
 			accountId: "account-1",
 			replicaRevision: "4",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -212,6 +216,7 @@ describe("Runtime Items projection mapping", () => {
 		const [mapped] = mapRuntimeItemsProjection({
 			accountId: "account-1",
 			replicaRevision: "4",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -300,6 +305,7 @@ describe("Runtime Items projection mapping", () => {
 					role: "owner",
 					keyRotationDue: false,
 					members: [],
+					color: "teal" as const,
 				},
 			],
 		});
@@ -307,6 +313,8 @@ describe("Runtime Items projection mapping", () => {
 			id: "vault-1",
 			name: "Personal",
 			type: "personal",
+			shortForm: null,
+			color: "teal",
 			icon: "lock",
 			imageUrl: "https://images.test/vault.png",
 		});
@@ -427,6 +435,7 @@ describe("what an unfinished write looks like to the list", () => {
 		return {
 			accountId: "account-1",
 			replicaRevision: "4",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -474,6 +483,7 @@ describe("the Vaults a create can use", () => {
 			role: "owner" as const,
 			keyRotationDue: true,
 			members: [],
+			color: "teal" as const,
 		},
 		{
 			vaultId: "readonly-1",
@@ -482,6 +492,7 @@ describe("the Vaults a create can use", () => {
 			role: "read-only" as const,
 			keyRotationDue: true,
 			members: [],
+			color: "teal" as const,
 		},
 		{
 			vaultId: "team-1",
@@ -490,6 +501,7 @@ describe("the Vaults a create can use", () => {
 			role: "member" as const,
 			keyRotationDue: true,
 			members: [],
+			color: "teal" as const,
 		},
 	];
 

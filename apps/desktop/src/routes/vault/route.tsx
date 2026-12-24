@@ -264,6 +264,8 @@ function RouteComponent() {
 							type: v.vaultType,
 							icon: v.vaultIcon,
 							imageUrl: v.vaultImageUrl,
+							// Desktop learns the colours with its move to the Runtime.
+							color: "teal" as const,
 						})) || []
 					}
 					selectedVaultId={params.id}

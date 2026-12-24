@@ -234,7 +234,7 @@ function CreateVaultDialogForm({
 							>
 								<VaultSign
 									vault={{
-										name: name || m.vaults_create_dialog_avatar_fallback(),
+										color: "teal",
 										icon,
 										imageUrl: imagePreview,
 									}}

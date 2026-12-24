@@ -173,7 +173,7 @@ const letterAt = (entries: readonly Item[], index: number) => {
 function VaultHeading({
 	vault,
 }: {
-	vault: Parameters<typeof VaultSign>[0]["vault"] & { id: string };
+	vault: Parameters<typeof VaultSign>[0]["vault"] & { id: string; name: string };
 }) {
 	const { m } = useI18n();
 	return (

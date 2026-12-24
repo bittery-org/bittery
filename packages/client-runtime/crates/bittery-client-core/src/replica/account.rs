@@ -2,7 +2,7 @@
 use super::work::{AppliedOperation, OperationKind, OperationRecord, RejectionCode, SealedUnder};
 use crate::{
     account_keys::is_owner_vault_key, platform_storage::VerifiedTravelModePolicy,
-    protocol::Incarnation, AccountId, RuntimeError, RuntimeErrorCode,
+    protocol::Incarnation, server_contract::VaultColor, AccountId, RuntimeError, RuntimeErrorCode,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -102,6 +102,8 @@ pub(crate) struct AuthorityVaultRecord {
     pub vault_type: AuthorityVaultType,
     pub icon: Option<String>,
     pub image_url: Option<String>,
+    pub short_form: Option<String>,
+    pub color: Option<VaultColor>,
     pub encrypted_vault_key: String,
     pub role: AuthorityVaultRole,
     pub key_version: i32,
@@ -119,7 +121,23 @@ pub(crate) struct VaultMember {
     pub role: AuthorityVaultRole,
 }
 
+const COLORS: [VaultColor; 8] = [
+    VaultColor::Teal,
+    VaultColor::Blue,
+    VaultColor::Green,
+    VaultColor::Ochre,
+    VaultColor::Orange,
+    VaultColor::Red,
+    VaultColor::Pink,
+    VaultColor::Gray,
+];
+
 impl AuthorityVaultRecord {
+    /// Everybody sees the same one, also when nobody has chosen any.
+    pub(crate) fn shown_color(&self) -> VaultColor {
+        self.color.clone().unwrap_or(COLORS[0].clone())
+    }
+
     /// Tells one wrapped key from another. It opens nothing.
     pub(crate) fn key_id(&self) -> String {
         hex::encode(Sha256::digest(&self.encrypted_vault_key))
@@ -369,6 +387,24 @@ impl AccountState {
                 || (is_owner_vault_key(&vault.encrypted_vault_key)
                     && vault.key_version >= known.key_version)
         })
+    }
+
+    /// The colour that the fewest Vaults have, those included that wait to be created.
+    pub(crate) fn least_used_color(&self) -> VaultColor {
+        let waiting = self.waiting().filter_map(|work| work.created_vault());
+        let waiting = waiting.map(|vault| vault.shown_color());
+        let used: Vec<_> = self
+            .vaults
+            .values()
+            .map(|vault| vault.shown_color())
+            .chain(waiting)
+            .collect();
+        let count = |color: &&VaultColor| used.iter().filter(|used| *used == *color).count();
+        COLORS
+            .iter()
+            .min_by_key(count)
+            .expect("there are colours")
+            .clone()
     }
 
     /// Which key this Device trusts for each Vault, without what changes with every new Item.

@@ -1043,6 +1043,8 @@ impl Device {
             name: "Made offline".into(),
             vault_type: crate::CreateVaultType::Personal,
             icon: "lock".into(),
+            short_form: None,
+            color: None,
         })
         .await
         .unwrap();
