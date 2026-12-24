@@ -1,0 +1,285 @@
+/**
+ * The list at a field. A content script says that somebody went into one, and a page of the Extension
+ * in a frame shows what fits. The website learns that there is a list, and not what is in it.
+ *
+ * A website can put a frame with this page anywhere. It shows nothing without the id, which only the
+ * content script gets and which counts for one tab and one list.
+ */
+
+import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type { FillKind, FillWish } from "./fill-messages";
+import type {
+	FromListFrame,
+	FromListPage,
+	ListContent,
+	ListRow,
+	ToListPage,
+} from "./list-messages";
+import type { Website } from "./passkey-desk";
+
+type Port = Pick<
+	chrome.runtime.Port,
+	"postMessage" | "disconnect" | "onMessage" | "onDisconnect"
+>;
+type Client = Pick<RuntimeClient, "session" | "items" | "findLogins">;
+
+const MOST_ROWS = 20;
+const KINDS: readonly FillKind[] = ["login", "card", "person"];
+
+interface Choice {
+	accountId: string;
+	itemId: string;
+}
+
+interface Found {
+	content: ListContent;
+	choices: Choice[];
+}
+
+export interface ListDesk {
+	serveWebsite(port: Port, website: Website): void;
+	serveFrame(port: Port, tabId: number): void;
+}
+
+export function createListDesk(
+	client: Client,
+	/** Lets the page ask for the values of this one Item. */
+	allow: (wish: FillWish) => void,
+	openWindow: (tabId: number) => Promise<boolean>,
+): ListDesk {
+	interface Open extends Found {
+		id: string;
+		website: Website;
+		page: Port;
+		frame?: Port;
+	}
+	/** One list for each tab. A new one takes the place of the one before. */
+	const lists = new Map<number, Open>();
+
+	const close = (list: Open, isFieldNext = false) => {
+		if (lists.get(list.website.tabId) === list)
+			lists.delete(list.website.tabId);
+		list.page.postMessage({ type: "close", isFieldNext } satisfies ToListPage);
+		list.frame?.disconnect();
+	};
+
+	const act = async (list: Open, message: FromListFrame) => {
+		const { origin, tabId } = list.website;
+		switch (message.type) {
+			case "height":
+				return list.page.postMessage({
+					type: "height",
+					height: Number(message.height) || 0,
+				} satisfies ToListPage);
+			case "choose": {
+				const choice = list.choices[message.row];
+				if (choice === undefined) return;
+				allow({ ...choice, tabId, origin, isForeign: false });
+				list.page.postMessage({ type: "fill" } satisfies ToListPage);
+				return close(list);
+			}
+			case "openWindow":
+				close(list);
+				await openWindow(tabId);
+				return;
+			case "close":
+				return close(list, true);
+		}
+	};
+
+	return {
+		serveWebsite(port, website) {
+			const { tabId, origin } = website;
+			let mine: Open | undefined;
+			let isGone = false;
+			port.onDisconnect.addListener(() => {
+				isGone = true;
+				if (mine && lists.get(tabId) === mine) {
+					lists.delete(tabId);
+					mine.frame?.disconnect();
+				}
+			});
+			port.onMessage.addListener(async (message: FromListPage) => {
+				const kind = KINDS.find((it) => it === Object(message).kind);
+				if (mine !== undefined || kind === undefined) return;
+				const found = await find(client, kind, origin).catch(() => null);
+				if (isGone) return;
+				if (found === null) return port.disconnect();
+				const before = lists.get(tabId);
+				if (before) close(before);
+				mine = { ...found, id: crypto.randomUUID(), website, page: port };
+				lists.set(tabId, mine);
+				port.postMessage({ type: "show", id: mine.id } satisfies ToListPage);
+			});
+		},
+		serveFrame(port, tabId) {
+			let mine: Open | undefined;
+			port.onMessage.addListener((message: FromListFrame) => {
+				if (mine) return void act(mine, message);
+				const list = lists.get(tabId);
+				if (
+					message.type !== "hello" ||
+					list === undefined ||
+					list.frame !== undefined ||
+					list.id !== message.id
+				)
+					return port.disconnect();
+				mine = list;
+				mine.frame = port;
+				port.postMessage(mine.content);
+			});
+			port.onDisconnect.addListener(() => {
+				if (mine && lists.get(tabId) === mine) close(mine);
+			});
+		},
+	};
+}
+
+/** `null` when there is nothing to say at this field. */
+async function find(
+	client: Client,
+	kind: FillKind,
+	origin: string,
+): Promise<Found | null> {
+	const accounts = await ready(client.session(), (it) =>
+		it.state === "loading" ? undefined : it.accounts,
+	);
+	const open = accounts.filter(({ access }) => access === "unlocked");
+	if (open.length === 0)
+		return accounts.some(({ access }) => access === "locked")
+			? { content: { type: "locked" }, choices: [] }
+			: null;
+	const shown = new Map(
+		await Promise.all(
+			open.map(
+				async ({ accountId }) =>
+					[
+						accountId,
+						await ready(client.items(accountId), (it) =>
+							it.state === "ready"
+								? it.value
+								: it.state === "failed"
+									? null
+									: undefined,
+						),
+					] as const,
+			),
+		),
+	);
+	const vaultOf = (accountId: string, vaultId: string) => {
+		const vaults = shown.get(accountId)?.vaults ?? [];
+		return vaults.find((vault) => vault.vaultId === vaultId);
+	};
+	const rowOf = (
+		accountId: string,
+		vaultId: string,
+		title: string,
+		note: string,
+		losesEncryption = false,
+	): ListRow => {
+		const vault = vaultOf(accountId, vaultId);
+		return {
+			title,
+			note: [note, vault?.name].filter(Boolean).join(" · "),
+			vault: {
+				color: vault?.color ?? "neutral",
+				icon: vault?.icon ?? null,
+				imageUrl: vault?.imageUrl ?? null,
+			},
+			losesEncryption,
+		};
+	};
+
+	if (kind === "login") {
+		const { logins, similar } = await client.findLogins(origin);
+		if (logins.length === 0)
+			return similar
+				? {
+						content: { type: "similar", isSuspicious: similar.isSuspicious },
+						choices: [],
+					}
+				: null;
+		const first = logins.slice(0, MOST_ROWS);
+		const hasTwins = new Set(first.map(({ title }) => title)).size > 1;
+		return {
+			choices: first.map(({ accountId, itemId }) => ({ accountId, itemId })),
+			content: {
+				type: "rows",
+				kind,
+				rows: first.map((it) =>
+					rowOf(
+						it.accountId,
+						it.vaultId,
+						it.userName || it.title,
+						hasTwins && it.userName ? it.title : "",
+						it.losesEncryption,
+					),
+				),
+			},
+		};
+	}
+	// Core refuses them there, whoever chooses.
+	if (!hasEncryption(origin)) return null;
+	const category = kind === "card" ? "credit-card" : "identity";
+	const rows = [...shown].flatMap(([accountId, items]) =>
+		(items?.items ?? [])
+			.filter((it) => !it.deletedAt && !it.unsaved)
+			.flatMap(({ itemId, vaultId, data }) => {
+				if (data.category !== category) return [];
+				const { title } = data.data;
+				const note =
+					data.category === "credit-card"
+						? `•••• ${data.data.cardNumber?.slice(-4) ?? ""}`
+						: data.category === "identity"
+							? (data.data.addresses?.[0]?.street ?? "")
+							: "";
+				const usedAt = items?.lastUsed.items[itemId] ?? "";
+				return [
+					{
+						usedAt,
+						choice: { accountId, itemId },
+						row: rowOf(accountId, vaultId, title, note),
+					},
+				];
+			}),
+	);
+	if (rows.length === 0) return null;
+	const first = rows
+		.sort((a, b) => b.usedAt.localeCompare(a.usedAt))
+		.slice(0, MOST_ROWS);
+	return {
+		choices: first.map(({ choice }) => choice),
+		content: { type: "rows", kind, rows: first.map(({ row }) => row) },
+	};
+}
+
+export function hasEncryption(origin: string): boolean {
+	const { protocol, hostname } = new URL(origin);
+	return (
+		protocol === "https:" ||
+		hostname === "localhost" ||
+		hostname.endsWith(".localhost")
+	);
+}
+
+/** Waits until a store has something to say. */
+function ready<Snapshot, Value>(
+	store: {
+		subscribe(listener: () => void): () => void;
+		getSnapshot(): Snapshot;
+	},
+	read: (snapshot: Snapshot) => Value | undefined,
+): Promise<Value> {
+	return new Promise((resolve) => {
+		let stop: (() => void) | undefined;
+		const look = () => {
+			const value = read(store.getSnapshot());
+			if (value === undefined) return false;
+			resolve(value);
+			stop?.();
+			return true;
+		};
+		stop = store.subscribe(look);
+		if (look()) stop();
+	});
+}

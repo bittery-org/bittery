@@ -39,6 +39,8 @@ const PAGE_ANSWERS_MS = 3_000;
 export interface FillDesk {
 	serveWindow(port: Port): void;
 	serveWebsite(port: Port, website: Website): void;
+	/** For a choice that was not made in the window. */
+	allow(wish: FillWish): void;
 }
 
 export function createFillDesk(
@@ -51,6 +53,14 @@ export function createFillDesk(
 	let open: Open | undefined;
 
 	return {
+		allow(wish) {
+			const mine: Open = { ...wish, tell: () => forget() };
+			const forget = () => {
+				if (open === mine) open = undefined;
+			};
+			setTimeout(forget, pageAnswersMs);
+			open = mine;
+		},
 		serveWindow(port) {
 			let mine: Open | undefined;
 			const forget = () => {

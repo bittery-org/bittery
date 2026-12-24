@@ -67,7 +67,9 @@ export default defineConfig({
 						all_frames: true,
 					},
 				],
-				web_accessible_resources: [],
+				web_accessible_resources: [
+					{ resources: ["list.html"], matches: ["<all_urls>"] },
+				],
 			} as ManifestV3Export,
 		}),
 	],
@@ -75,6 +77,8 @@ export default defineConfig({
 	build: {
 		outDir: BUILT_EXTENSION,
 		emptyOutDir: true,
-		rolldownOptions: { input: [path.join(root, "offscreen.html")] },
+		rolldownOptions: {
+			input: [path.join(root, "offscreen.html"), path.join(root, "list.html")],
+		},
 	},
 });

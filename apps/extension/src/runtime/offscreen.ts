@@ -15,6 +15,7 @@ import { version } from "../../package.json";
 import { serveCallers } from "./callers";
 import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
+import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import type { OpenWindow } from "./wake";
 
@@ -59,10 +60,13 @@ const openWindow = async (tabId: number) =>
 		tabId,
 	} satisfies OpenWindow)) === true;
 
+const fill = createFillDesk(client);
+
 // This has to happen before the first wait: the service worker calls a loaded document ready.
 serveCallers(chrome.runtime.onConnect, {
 	runtime,
 	passkeys: createPasskeyDesk(client, openWindow),
-	fill: createFillDesk(client),
+	fill,
+	list: createListDesk(client, fill.allow, openWindow),
 	clipboard: createClipboardDesk(),
 });
