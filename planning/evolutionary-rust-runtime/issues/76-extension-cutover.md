@@ -15,17 +15,16 @@ The new look and the ways through it are in the prototype `docs/design-explorati
 Git ignores. The end of its `RUNDEN.md` lists what has to be built. First come
 the Runtime and these parts: filling in over several steps, recognising fields, the suggested Vault, and Basic Auth.
 
-HTTP Basic Auth is new and common at the maintainer's work: answer the request with `webRequest.onAuthRequired` before the
-browser shows its own window. Only for the page itself, never for an embedded foreign address, and never twice with a
-login that was refused.
+What is new in the Extension has its own tickets, 152 to 156. This one moves what it can do today. The parts mentioned
+above follow there.
 
 Maintainer decisions, 2026-12-23:
 
 - An address that somebody adds to an entry after the warning about a similar one counts for everybody who sees it.
 - The fields that a person showed once, and signing in without a question, stay in this browser for now.
-- After somebody typed a login into the browser's own window for Basic Auth, Bittery reads it from the request and offers
-  to save it. Only `Basic`, only the page itself, only after the Server accepted it. It stays in memory and is gone when
-  the person says no or the tab closes.
+- After somebody typed a login into the browser's own window for Basic Auth, Bittery offers to save it. Found on
+  2026-12-24: Chrome does not show that login to an extension. [155](155-extension-basic-auth.md) asks in Bittery's own
+  window first, and the maintainer still has to agree.
 
 Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
 
