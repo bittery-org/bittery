@@ -419,7 +419,7 @@ impl Runtime {
         if let Ok(Some(_)) = biometric_unlock {
             let key = &sealed.master_unlock_key;
             let sealed = seal_biometric_unlock(account_id, incarnation, key)?;
-            storage.store_biometric_unlock(&sealed).await?;
+            self.keep_biometric_unlock(&sealed).await?;
         }
         self.access().account(account_id).identity = Some(account_presentation(&metadata));
         self.publish_change();

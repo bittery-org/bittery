@@ -8,6 +8,7 @@ navigation3 = "1.2.2"
 serialization = "1.13.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
+jna = "5.19.1"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -21,6 +22,7 @@ navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref =
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

@@ -428,6 +428,13 @@ mod tests {
         AuthVaultKeyResponse, LoginUserResponse, TravelModeResponse, VaultRole, VaultType,
     };
 
+    fn plain(document: &BiometricUnlockDocument) -> &[u8; MASTER_UNLOCK_KEY_BYTES] {
+        match document.device_key().unwrap() {
+            crate::platform_storage::StoredDeviceKey::Plain(key) => key,
+            crate::platform_storage::StoredDeviceKey::Sealed(_) => panic!("nobody sealed it"),
+        }
+    }
+
     const MUK: [u8; MASTER_UNLOCK_KEY_BYTES] = [0xA5; MASTER_UNLOCK_KEY_BYTES];
     const DEVICE_KEY: [u8; MASTER_UNLOCK_KEY_BYTES] = [0x3C; MASTER_UNLOCK_KEY_BYTES];
     const SECRET_KEY: &str = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
@@ -618,7 +625,7 @@ mod tests {
         assert_eq!(
             *unwrap_master_unlock_key(
                 &biometric_unlock.encrypted_master_unlock_key,
-                &biometric_unlock.device_key
+                plain(&biometric_unlock)
             )
             .unwrap(),
             MUK

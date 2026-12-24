@@ -51,6 +51,40 @@ enum class AccountWaitingReason {
 }
 
 @Serializable
+data class BiometricAccountUnlock(
+	val accountId: String,
+	val failure: BiometricFailure?,
+) {
+	override fun toString() = "BiometricAccountUnlock"
+}
+
+@Serializable
+enum class BiometricFailure {
+	@SerialName("unavailable")
+	Unavailable,
+	@SerialName("notEnrolled")
+	NotEnrolled,
+	@SerialName("notEnabled")
+	NotEnabled,
+	@SerialName("passwordRequired")
+	PasswordRequired,
+	@SerialName("cancelled")
+	Cancelled,
+	@SerialName("failed")
+	Failed,
+	@SerialName("lockedOut")
+	LockedOut,
+	@SerialName("accountChanged")
+	AccountChanged,
+	@SerialName("travelUnverified")
+	TravelUnverified,
+	@SerialName("storageUnavailable")
+	StorageUnavailable,
+	@SerialName("enrollmentChanged")
+	EnrollmentChanged,
+}
+
+@Serializable
 enum class ErrorCode {
 	@SerialName("INTERNAL_ERROR")
 	InternalError,
@@ -272,6 +306,15 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("biometricUnlock")
+	data class BiometricUnlock(
+		val accountId: String,
+		val promptMessage: String,
+	) : RuntimeRequest {
+		override fun toString() = "BiometricUnlock"
+	}
+
+	@Serializable
 	@SerialName("quickUnlock")
 	data class QuickUnlock(
 		val accountId: String,
@@ -307,6 +350,14 @@ sealed interface RuntimeRequest {
 
 @Serializable
 sealed interface RuntimeResponse {
+	@Serializable
+	@SerialName("biometricUnlock")
+	data class BiometricUnlock(
+		val accounts: List<BiometricAccountUnlock>,
+	) : RuntimeResponse {
+		override fun toString() = "BiometricUnlock"
+	}
+
 	@Serializable
 	@SerialName("localData")
 	data class LocalData(

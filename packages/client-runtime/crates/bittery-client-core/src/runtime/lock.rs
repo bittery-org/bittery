@@ -86,8 +86,7 @@ impl Runtime {
             self.end_stored_session(account_id, &state.incarnation)
                 .await;
         }
-        self.platform_storage
-            .remove_unlock_material(account_id, &state.incarnation)
+        self.remove_what_opens(account_id, &state.incarnation)
             .await?;
         {
             let mut access = self.access();
@@ -156,6 +155,15 @@ impl Runtime {
         incarnation: &crate::Incarnation,
     ) -> Result<(), RuntimeError> {
         self.end_stored_session(account_id, incarnation).await;
+        self.remove_what_opens(account_id, incarnation).await
+    }
+
+    async fn remove_what_opens(
+        &self,
+        account_id: &AccountId,
+        incarnation: &crate::Incarnation,
+    ) -> Result<(), RuntimeError> {
+        self.biometric_port().forget(account_id).await;
         self.platform_storage
             .remove_unlock_material(account_id, incarnation)
             .await

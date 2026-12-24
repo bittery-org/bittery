@@ -700,18 +700,27 @@
       ]
     },
     "BiometricFailure": {
-      "type": "string",
-      "enum": [
-        "unavailable",
-        "notEnrolled",
-        "notEnabled",
-        "passwordRequired",
-        "cancelled",
-        "failed",
-        "lockedOut",
-        "accountChanged",
-        "travelUnverified",
-        "storageUnavailable"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unavailable",
+            "notEnrolled",
+            "notEnabled",
+            "passwordRequired",
+            "cancelled",
+            "failed",
+            "lockedOut",
+            "accountChanged",
+            "travelUnverified",
+            "storageUnavailable"
+          ]
+        },
+        {
+          "description": "Another finger or face was added, so the system gave up the key. Biometric unlock is off now.",
+          "type": "string",
+          "const": "enrollmentChanged"
+        }
       ]
     },
     "BiometricHardware": {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -144,6 +145,7 @@ private fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
 		textStyle = Type.title.copy(color = look.ink),
 		keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
 		onKeyboardAction = { model.unlock() },
+		textObfuscationMode = TextObfuscationMode.Hidden,
 		cursorBrush = SolidColor(look.brand),
 		decorator = { inner ->
 			Box(Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp), Alignment.CenterStart) {
