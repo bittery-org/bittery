@@ -474,7 +474,7 @@ test("an import can be held, and nobody ends it by accident", async () => {
 	const rows = Array.from(
 		{ length: count },
 		(_, index) =>
-			`many-${index}.example,https://many-${index}.example,me,pw-${index},`,
+			`many${index}.example,https://many${index}.example,me,pw-${index},`,
 	);
 	await writeFile(
 		filePath,
@@ -516,6 +516,200 @@ test("an import can be held, and nobody ends it by accident", async () => {
 	// Now there is nothing to lose any more.
 	await done.getByRole("button", { name: uiText("import_to_items") }).click();
 	await page.waitForURL((url) => url.pathname === "/vaults");
+});
+
+/** Rows of a Bitwarden export: a folder with Items, each with this title in front of its number. */
+const bitwardenRows = (folder: string, count: number, title: string) =>
+	Array.from(
+		{ length: count },
+		(_, index) =>
+			`${folder},,login,${title} ${index + 1},,,0,https://example.com,lena,pw-${index},`,
+	);
+
+test("short forms go from the titles to the Vaults, and an import whose page closed goes on without duplicates", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const lindenhof = `Lindenhof ${suffix}`;
+	const sonnleitner = `Sonnleitner ${suffix}`;
+	const club = `Verein ${suffix}`;
+	const filePath = `${scratchDir}/company.csv`;
+	await writeFile(
+		filePath,
+		[
+			"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+			...bitwardenRows(lindenhof, 450, "LX · Lindenhof - Basic Auth"),
+			...bitwardenRows(sonnleitner, 5, "WS - Webmail"),
+			...bitwardenRows(club, 5, "Kasse"),
+		].join("\n"),
+	);
+
+	// A tab of its own, because it is closed in the middle.
+	const owner = generateTestUser();
+	const context = await page.context().browser()?.newContext();
+	if (!context) throw new Error("There is no browser.");
+	try {
+		const first = await context.newPage();
+		await signUp(first, owner);
+		await openSettings(first);
+		const card = await openSetting(first, "import");
+		await chooseProvider(card, "bitwarden");
+		await uploadExport(card, filePath);
+		await card.getByTestId("import-confirm-button").click();
+		const asking = card.getByTestId("import-short-forms");
+		await expect(asking).toContainText(
+			uiText("import_short_forms_in", { count: 2 }),
+		);
+		await asking
+			.getByRole("button", {
+				name: uiText("import_short_forms_all", { count: 2 }),
+			})
+			.click();
+		await asking
+			.getByRole("switch", {
+				name: uiText("import_short_form_take", { vault: sonnleitner }),
+			})
+			.click();
+		// The Server gets the first part, and the second one is still on its way when the page closes.
+		let parts = 0;
+		await first.route(/\/item-imports$/, async (route) => {
+			parts += 1;
+			if (parts === 1) await route.continue();
+		});
+		await asking.getByTestId("import-tidy-button").click();
+		await expect.poll(() => parts, { timeout: VAULT_READY_TIMEOUT_MS }).toBe(2);
+		await expect(card.getByTestId("import-running")).toContainText("200");
+		await first.close();
+
+		const second = await context.newPage();
+		await second.goto("/settings");
+		await second.locator("#password").fill(owner.password);
+		await second.keyboard.press("Enter");
+		await expect(settingsPage(second)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		const again = await openSetting(second, "import");
+		// Core had the second part already, and sends it without the page.
+		await expect(again.getByTestId("import-begun")).toContainText(
+			uiText("import_open", { done: 400, total: 460 }),
+		);
+		await chooseProvider(again, "bitwarden");
+		await again.getByTestId("import-file-input").setInputFiles(filePath);
+		await expect(again).toContainText(uiText("import_before_text"));
+		await again
+			.getByRole("button", { name: uiText("import_go_on") })
+			.click({ timeout: VAULT_READY_TIMEOUT_MS });
+		const done = again.getByTestId("import-done");
+		await expect(done.getByRole("status")).toContainText(
+			uiText("import_done", { count: 460, vaults: 3 }),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
+		await expect(done.getByRole("status")).toContainText(
+			uiText("import_done_short_form"),
+		);
+		await expect(again.getByTestId("import-failures")).toHaveCount(0);
+
+		// Every Item once, and only the first Vault was tidied up.
+		const vaults = await second.evaluate(async () => {
+			const place = "/src/lib/runtime.ts";
+			const { runtimeClient } = await import(/* @vite-ignore */ place);
+			const accountId = runtimeClient.resolveAccount();
+			const { value } = runtimeClient.items(accountId).getSnapshot();
+			return value.vaults.map(
+				(vault: { vaultId: string; name: string; shortForm?: string }) => ({
+					name: vault.name,
+					shortForm: vault.shortForm ?? null,
+					titles: value.items
+						.filter(
+							(item: { vaultId: string }) => item.vaultId === vault.vaultId,
+						)
+						.map(
+							(item: { data: { data: { title: string } } }) =>
+								item.data.data.title,
+						)
+						.sort(),
+				}),
+			);
+		});
+		const numbered = (count: number, title: string) =>
+			Array.from(
+				{ length: count },
+				(_, index) => `${title} ${index + 1}`,
+			).sort();
+		for (const expected of [
+			{
+				name: lindenhof,
+				shortForm: "LX",
+				titles: numbered(450, "Lindenhof - Basic Auth"),
+			},
+			{
+				name: sonnleitner,
+				shortForm: null,
+				titles: numbered(5, "WS - Webmail"),
+			},
+			{ name: club, shortForm: null, titles: numbered(5, "Kasse") },
+		])
+			expect(
+				vaults.filter(({ name }: { name: string }) => name === expected.name),
+			).toEqual([expected]);
+
+		// The short form and a word are enough to find one.
+		await second
+			.getByRole("combobox", { name: uiText("search") })
+			.fill("lx basic 449");
+		await expect(
+			second.getByText("Lindenhof - Basic Auth 449", { exact: true }).first(),
+		).toBeVisible();
+	} finally {
+		await context.close();
+	}
+});
+
+test("the export of a Bitwarden organization becomes one Vault for each collection", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const filePath = `${scratchDir}/organization.json`;
+	const login = (name: string, ...collectionIds: string[]) => ({
+		type: 1,
+		name,
+		collectionIds,
+		login: { username: "lena", password: "geheim" },
+	});
+	await writeFile(
+		filePath,
+		JSON.stringify({
+			encrypted: false,
+			collections: [
+				{ id: "one", name: `Büro ${suffix}` },
+				{ id: "two", name: `Server ${suffix}` },
+			],
+			items: [
+				login("Drucker", "one"),
+				login("Router", "one", "two"),
+				login("Backup", "two"),
+			],
+		}),
+	);
+	const card = await openData("import");
+	await chooseProvider(card, "bitwarden");
+	await uploadExport(card, filePath);
+	await expectFound(card, {
+		vaults: [
+			{ name: `Büro ${suffix}`, items: 2 },
+			{ name: `Server ${suffix}`, items: 1 },
+		],
+		warnings: [
+			uiText("vaults_import_warning_several_collections", {
+				title: "Router",
+				vaultName: `Büro ${suffix}`,
+				others: `Server ${suffix}`,
+			}),
+		],
+	});
+	await card.getByTestId("import-confirm-button").click();
+	const done = card.getByTestId("import-done");
+	await expect(done).toContainText(uiText("import_next_share"), {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await done.getByRole("button", { name: uiText("import_to_team") }).click();
+	await page.waitForURL((url) => url.pathname === "/team");
 });
 
 test("an export that cannot be read is refused, and one without Items is empty", async () => {

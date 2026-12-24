@@ -197,10 +197,8 @@ async fn an_unusable_file_is_refused_before_it_is_stored() {
     with_storage(
         RecordingObjectStorage::succeeding(None),
         |app, storage| async move {
-            for (path, limit) in [
-                (VAULT_IMAGE, 2 * 1024 * 1024),
-                (TEAM_IMAGE, 5 * 1024 * 1024),
-            ] {
+            let limit = 2 * 1024 * 1024;
+            for path in [VAULT_IMAGE, TEAM_IMAGE] {
                 let page =
                     put_picture(&app, "vault_owner_user", path, b"<script>alert(1)</script>").await;
                 assert_eq!(page.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);

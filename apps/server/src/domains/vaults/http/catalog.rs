@@ -229,7 +229,7 @@ pub(super) async fn set_image(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
     Path(vault_id): Path<String>,
-    ApiPicture(picture): ApiPicture<VAULT_IMAGE_LIMIT_BYTES>,
+    ApiPicture(picture): ApiPicture,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let result = vault::set_vault_image(
         &state.db_pool,

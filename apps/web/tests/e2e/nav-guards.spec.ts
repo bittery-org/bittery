@@ -112,7 +112,7 @@ test("an owner sees and opens every page", async ({ page }) => {
 		uiText("nav_item_team"),
 	]);
 	await expect(
-		(await accountMenu(page)).filter({ hasText: uiText("nav_item_admin") }),
+		(await accountMenu(page)).filter({ hasText: uiText("admin_title") }),
 	).toHaveCount(1);
 	await page.keyboard.press("Escape");
 	await gotoRoute(
@@ -140,7 +140,7 @@ test("a member sees no Admin and is led away from it", async ({ page }) => {
 		uiText("nav_item_team"),
 	]);
 	await expect(
-		(await accountMenu(page)).filter({ hasText: uiText("nav_item_admin") }),
+		(await accountMenu(page)).filter({ hasText: uiText("admin_title") }),
 	).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await gotoRoute(page, "/admin", page.getByTestId("person-row").first());

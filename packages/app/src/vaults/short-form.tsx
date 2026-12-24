@@ -1,18 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
 import { cn, Field, GroupedInput, plain } from "@bittery/ui";
 import { useItems } from "../items/items-provider";
-
-const LONGEST = 5;
-
-const asShortForm = (text: string) =>
-	text
-		.normalize("NFC")
-		.toUpperCase()
-		.replace(/[^\p{L}\p{N}]/gu, "")
-		.slice(0, LONGEST);
-
-/** Nothing is fine, and one letter is not enough to find something with. */
-export const isShortFormFine = (text: string) => text.length !== 1;
+import { asShortForm } from "./short-form-text";
 
 /** A few letters that lead to a Vault from the search, like the initials of a customer. */
 export function ShortFormLine({

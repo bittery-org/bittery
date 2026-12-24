@@ -95,7 +95,7 @@ Not reachable on a free individual plan, or not worth forcing:
       (`bitwarden-attachment-export-unsupported`) is exercised synthetically.
 - [ ] **Passkeys** (`login.fido2Credentials`) — storable on free Bitwarden, but
       only by registering one against a real site.
-- [ ] **Organization / collections export** — needs an organization.
+- [ ] **Organization / collections export** — needs an organization. Covered synthetically.
 - [ ] **Encrypted / password-protected export** — a one-line variant, covered
       synthetically.
 - [ ] **A live archived item** — the `archivedDate` column is present and honoured,

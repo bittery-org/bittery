@@ -32,6 +32,7 @@ import {
 	type ImportWarning,
 	importProviders,
 } from "./formats";
+import type { BegunImport } from "./import-memory";
 import type { ImportProgress, ImportReport } from "./import-run";
 import { warningText } from "./import-texts";
 import { providerMark } from "./provider-marks";
@@ -45,13 +46,40 @@ const endingsOf = (id: ImportProviderId) =>
 	);
 
 export function ChooseProvider({
+	begun,
 	onChoose,
+	onForget,
 }: {
+	/** What stopped in the middle, until the same file comes again. */
+	begun: readonly BegunImport[];
 	onChoose: (id: ImportProviderId) => void;
+	onForget: () => void;
 }) {
 	const { m } = useI18n();
 	return (
 		<div className={settingStack}>
+			{begun.map(({ hash, parts, total }) => (
+				<SettingText key={hash} data-testid="import-begun">
+					<b>
+						{m.import_open({
+							done: formatNumber(
+								parts.reduce((sum, { next }) => sum + next, 0),
+							),
+							total: formatNumber(total),
+						})}
+					</b>{" "}
+					{m.import_open_text()}
+				</SettingText>
+			))}
+			{begun.length > 0 && (
+				<Button
+					variant="quietLink"
+					className="mb-2 justify-self-start"
+					onClick={onForget}
+				>
+					{m.import_open_forget()}
+				</Button>
+			)}
 			<SettingText>{m.import_from()}</SettingText>
 			<ul>
 				{importProviders.map(({ id, title }, index) => (
@@ -179,14 +207,19 @@ export function Found({
 	providerId,
 	found: { vaults, itemCount, warnings },
 	targets,
+	suggestionCount,
 	onTarget,
+	onNext,
 	onStart,
 	onBack,
 }: {
 	providerId: ImportProviderId;
 	found: FoundExport;
 	targets: Targets;
+	/** For so many Vaults there is still a question. */
+	suggestionCount: number;
 	onTarget: (sourceId: string, vaultId: string | null) => void;
+	onNext: () => void;
 	onStart: () => void;
 	onBack: () => void;
 }) {
@@ -252,11 +285,13 @@ export function Found({
 					variant="main"
 					data-first-focus
 					data-testid="import-confirm-button"
-					onClick={onStart}
+					onClick={suggestionCount > 0 ? onNext : onStart}
 				>
-					{itemCount === 1
-						? m.import_start_one()
-						: m.import_start({ count: formatNumber(itemCount) })}
+					{suggestionCount > 0
+						? m.outside_continue()
+						: itemCount === 1
+							? m.import_start_one()
+							: m.import_start({ count: formatNumber(itemCount) })}
 				</Button>
 			</SettingEnd>
 		</div>
@@ -355,13 +390,17 @@ function Warnings({ warnings }: { warnings: readonly ImportWarning[] }) {
 export function Running({
 	progress: { name, done, total },
 	isHeld,
+	isFromBefore = false,
 	onHold,
 	onGoOn,
+	onStartOver,
 }: {
 	progress: ImportProgress;
 	isHeld: boolean;
+	isFromBefore?: boolean;
 	onHold: () => void;
 	onGoOn: () => void;
+	onStartOver: () => void;
 }) {
 	const { m } = useI18n();
 	const [isHolding, setIsHolding] = useState(false);
@@ -389,13 +428,27 @@ export function Running({
 					/>
 				</div>
 				<small className="text-pretty text-ink-quiet text-small">
-					{isHeld ? m.import_held_text() : m.import_running_text()}
+					{isFromBefore
+						? m.import_before_text()
+						: isHeld
+							? m.import_held_text()
+							: m.import_running_text()}
 				</small>
 			</div>
 			<SettingEnd>
+				{isFromBefore && (
+					<Button
+						variant="quiet"
+						className="-ml-3 mr-auto"
+						onClick={onStartOver}
+					>
+						{m.import_start_over()}
+					</Button>
+				)}
 				{isHeld ? (
 					<Button
 						variant="main"
+						data-first-focus
 						onClick={() => {
 							setIsHolding(false);
 							onGoOn();
@@ -420,13 +473,16 @@ export function Running({
 }
 
 export function Done({
-	report: { importedCount, vaultCount, failures },
+	report: { importedCount, vaultCount, shortFormCount, failures },
+	isShared,
 }: {
 	report: ImportReport;
+	/** Other people had these Vaults too. */
+	isShared: boolean;
 }) {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const isMany = vaultCount > FEW;
+	const isToShare = importedCount > 0 && (isShared || vaultCount > FEW);
 	const missing = failures.reduce((sum, { count }) => sum + count, 0);
 	const toItems = () => navigate({ to: "/vaults" });
 	return (
@@ -449,6 +505,13 @@ export function Done({
 										vaults: vaultCount,
 									})}
 				</b>
+				{shortFormCount > 0 && (
+					<span>
+						{shortFormCount === 1
+							? m.import_done_short_form()
+							: m.import_done_short_forms({ count: shortFormCount })}
+					</span>
+				)}
 			</p>
 			{missing > 0 && importedCount > 0 && (
 				<div
@@ -475,7 +538,7 @@ export function Done({
 				</div>
 			)}
 			<ol className="grid gap-1 [counter-reset:step]">
-				{isMany && (
+				{isToShare && (
 					<Next
 						title={m.import_next_share()}
 						text={m.import_next_share_text()}
@@ -497,8 +560,8 @@ export function Done({
 			</ol>
 			<SettingEnd>
 				<Button
-					variant={isMany ? "normal" : "main"}
-					data-first-focus={!isMany || undefined}
+					variant={isToShare ? "normal" : "main"}
+					data-first-focus={!isToShare || undefined}
 					onClick={toItems}
 				>
 					{m.import_to_items()}

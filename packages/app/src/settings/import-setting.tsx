@@ -3,6 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { IconImport } from "@bittery/ui/icons";
 import { useEffect } from "react";
 import { useLoss } from "../frame/leaving";
+import { useBegunImports } from "../import/import-memory";
 import {
 	ChooseFile,
 	ChooseProvider,
@@ -10,6 +11,7 @@ import {
 	Found,
 	Running,
 } from "../import/import-steps";
+import { ShortForms } from "../import/short-forms-step";
 import type { Importing } from "../import/use-import";
 import { useItems } from "../items/items-provider";
 import { SettingRow } from "./setting-row";
@@ -21,7 +23,8 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	const { accountId } = useItems();
 	const { openId } = useSettings();
 	const operations = useRuntimeOperations(accountId);
-	const { state, reset } = importing;
+	const { state, suggestions, reset } = importing;
+	const begun = useBegunImports(accountId);
 	const isOpen = openId === "import";
 	// What somebody has only looked at is not kept. An import that has begun is.
 	useEffect(() => {
@@ -29,8 +32,9 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	}, [isOpen, state.at, reset]);
 
 	const isRunning = state.at === "running";
+	// Whoever has only chosen an old file again has nothing to lose yet.
 	useLoss(
-		isRunning
+		isRunning && !state.isFromBefore
 			? {
 					title: m.import_leave_question(),
 					text: m.import_leave_text(),
@@ -55,11 +59,17 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 					? m.import_is_held()
 					: isRunning || isSending
 						? m.import_is_running()
-						: m.import_what()
+						: begun.length > 0
+							? m.import_is_open()
+							: m.import_what()
 			}
 		>
 			{state.at === "provider" && (
-				<ChooseProvider onChoose={importing.choose} />
+				<ChooseProvider
+					begun={begun}
+					onChoose={importing.choose}
+					onForget={importing.forget}
+				/>
 			)}
 			{state.at === "file" && (
 				<ChooseFile
@@ -72,14 +82,29 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 				<Found
 					{...state}
 					onTarget={importing.setTarget}
+					suggestionCount={suggestions.length}
+					onNext={importing.askShortForms}
+					onStart={() => importing.start(false)}
+					onBack={importing.back}
+				/>
+			)}
+			{state.at === "shortForms" && (
+				<ShortForms
+					suggestions={suggestions}
+					onChange={importing.setSuggestion}
 					onStart={importing.start}
 					onBack={importing.back}
 				/>
 			)}
 			{state.at === "running" && (
-				<Running {...state} onHold={importing.hold} onGoOn={importing.goOn} />
+				<Running
+					{...state}
+					onHold={importing.hold}
+					onGoOn={importing.goOn}
+					onStartOver={importing.startOver}
+				/>
 			)}
-			{state.at === "done" && <Done report={state.report} />}
+			{state.at === "done" && <Done {...state} />}
 		</SettingRow>
 	);
 }

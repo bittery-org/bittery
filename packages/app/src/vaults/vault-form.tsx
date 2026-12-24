@@ -12,7 +12,8 @@ import {
 import { IconImage, IconPencil } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { isPictureFine, type Picture, usePictureUrl } from "./picture";
-import { isShortFormFine, ShortFormLine } from "./short-form";
+import { ShortFormLine } from "./short-form";
+import { isShortFormFine } from "./short-form-text";
 import { iconFor, vaultIcons } from "./vault-icons";
 import { VaultSign } from "./vault-look";
 
