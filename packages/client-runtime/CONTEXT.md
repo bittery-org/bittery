@@ -154,6 +154,13 @@ and the frame after it is complete again.
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.
 
+`runtime/passkeys.rs` finds, creates and uses passkeys. A host says where a request comes from, which it takes from
+the browser or the system, and shows the choice. Core decides which relying party that origin speaks for,
+writes the client data itself and signs. The private key is opened there and stays there. The counter is
+always 0. A website hears "user verified" only when the master password came along with the request, and
+Core checks it on the Device. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
+with each release (`scripts/update-public-suffix-list.mjs`).
+
 The Extension has one Runtime for the whole browser, in an offscreen document (`apps/extension/src/runtime`).
 It is the host of the Web without tabs: `offscreen.ts` owns the Worker, `service-worker.ts` only opens the
 document, and whoever asks connects to the document itself. So no answer passes the service worker, and

@@ -6,11 +6,16 @@
  */
 
 import type {
+	CreatedPasskey,
 	CreateShareDraft,
 	ItemsProjection,
 	LocalDataAccount,
+	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
+	PasskeyAssertion,
+	PasskeyChoice,
+	PasskeyUse,
 	RuntimeOutcome,
 	RuntimeRequest,
 	RuntimeResponse,
@@ -36,6 +41,7 @@ import { RuntimeRequestError, type RuntimeTransport } from "./transport";
 export type {
 	Address,
 	AuthenticatorItemData,
+	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,
 	DuplicateSourceGuard,
@@ -53,6 +59,8 @@ export type {
 	OperationProjection,
 	OperationsProjection,
 	Passkey,
+	PasskeyAssertion,
+	PasskeyChoice,
 	PasskeyStatus,
 	PasskeyStatusReason,
 	PasswordHistoryEntry,
@@ -887,6 +895,27 @@ export interface RuntimeClient {
 	 * Looking at it does not count. Only this Device remembers it, and nobody has to wait for it.
 	 */
 	noteItemUsed(accountId: string, itemId: string): Promise<void>;
+	/** The passkeys that fit to a website, in every open Account. */
+	findPasskeys(
+		input: Omit<Extract<RuntimeRequest, { type: "findPasskeys" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<PasskeyChoice[]>;
+	/** Where a new passkey for a website could go. */
+	findPasskeyPlaces(
+		input: Omit<Extract<RuntimeRequest, { type: "findPasskeyPlaces" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<PasskeyChoice[]>;
+	usePasskey(
+		accountId: string,
+		passkey: PasskeyUse,
+		options?: RuntimeCallOptions,
+	): Promise<PasskeyAssertion>;
+	/** Nothing is created, and the answer is null, if the website knows one that is here. */
+	createPasskey(
+		accountId: string,
+		passkey: NewPasskey,
+		options?: RuntimeCallOptions,
+	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
 	trashItem(
@@ -1598,6 +1627,38 @@ export function createRuntimeClient(
 				"useNoted",
 				undefined,
 			);
+		},
+		async findPasskeys(input, callOptions) {
+			const { choices } = await call(
+				{ type: "findPasskeys", ...input },
+				"passkeyChoices",
+				callOptions,
+			);
+			return choices;
+		},
+		async findPasskeyPlaces(input, callOptions) {
+			const { choices } = await call(
+				{ type: "findPasskeyPlaces", ...input },
+				"passkeyChoices",
+				callOptions,
+			);
+			return choices;
+		},
+		async usePasskey(accountId, passkey, callOptions) {
+			const { assertion } = await call(
+				{ type: "usePasskey", accountId, passkey },
+				"passkeyUsed",
+				callOptions,
+			);
+			return assertion;
+		},
+		async createPasskey(accountId, passkey, callOptions) {
+			const answer = await call(
+				{ type: "createPasskey", accountId, passkey },
+				["passkeyCreated", "passkeyExists"] as const,
+				callOptions,
+			);
+			return answer.type === "passkeyCreated" ? answer.created : null;
 		},
 		async noteVaultOpened(accountId, vaultId) {
 			await call(

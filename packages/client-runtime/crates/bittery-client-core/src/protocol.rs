@@ -13,6 +13,7 @@ mod current_user;
 mod device_sessions;
 mod invitations;
 mod my_invitations;
+mod passkeys;
 mod rotation;
 mod team_admin;
 mod team_page;
@@ -23,6 +24,9 @@ pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
 };
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
+pub use passkeys::{
+    CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
+};
 pub use rotation::UnverifiedVaultMember;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
@@ -593,6 +597,33 @@ pub enum RuntimeRequest {
         credential_id: String,
         public_key_fingerprint: String,
     },
+    /// The passkeys that a website may be signed in with, in every open Account. The host takes
+    /// `origin` from the browser or the system. Without `allowed` every one of them fits.
+    FindPasskeys {
+        origin: String,
+        #[serde(default)]
+        rp_id: Option<String>,
+        allowed: Vec<String>,
+    },
+    /// Where a new passkey could go: the Logins of this website, the one of the same user first, and
+    /// then a new Login in each Vault. Nothing that this person may only read.
+    FindPasskeyPlaces {
+        origin: String,
+        #[serde(default)]
+        rp_id: Option<String>,
+        user_name: String,
+    },
+    UsePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: PasskeyUse,
+    },
+    /// Answers once the passkey is stored here.
+    CreatePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: NewPasskey,
+    },
     DuplicateItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1074,6 +1105,10 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
+            Self::FindPasskeys { .. }
+            | Self::FindPasskeyPlaces { .. }
+            | Self::UsePasskey { .. }
+            | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::TrashItem {
@@ -1263,6 +1298,8 @@ impl RuntimeRequest {
             | Self::ResetLocalData
             | Self::RecheckDevice
             | Self::NetworkReturned
+            | Self::FindPasskeys { .. }
+            | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
@@ -1283,6 +1320,8 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::RemovePasskey { account_id, .. }
+            | Self::UsePasskey { account_id, .. }
+            | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
@@ -2563,6 +2602,17 @@ pub enum RuntimeResponse {
         base_share_url: String,
     },
     UseNoted,
+    PasskeyChoices {
+        choices: Vec<PasskeyChoice>,
+    },
+    PasskeyUsed {
+        assertion: PasskeyAssertion,
+    },
+    PasskeyCreated {
+        created: CreatedPasskey,
+    },
+    /// One of the excluded passkeys is here already. Nothing was created.
+    PasskeyExists,
     /// The newest first.
     OwnShareLinks {
         links: Vec<OwnShareLink>,
