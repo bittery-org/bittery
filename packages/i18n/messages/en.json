@@ -35,7 +35,6 @@
 	"auth_unlock_action_unlock": "Unlock",
 	"auth_invite_action_decline": "Decline",
 	"nav_item_team": "Team",
-	"nav_item_admin": "Administration",
 	"nav_user_default_name": "User",
 	"nav_menu_log_out": "Log out",
 	"nav_log_out_confirm_title": "Sign out of this device?",
