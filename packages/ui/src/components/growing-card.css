@@ -63,14 +63,16 @@
 			background-color var(--transition-duration-slow),
 			box-shadow var(--transition-duration-slow);
 	}
-	:root:has([data-card]) .paper::before {
-		background: color-mix(in oklch, var(--color-paper), var(--color-page) 62%);
-		box-shadow: 0 0 0 1px var(--color-line);
-	}
-	.dark:root:has([data-card]) .paper::before {
-		background: none;
-		box-shadow: none;
-	}
+}
+
+/* Above the utilities, because those give the paper its ground. */
+:root:has([data-card]) .paper::before {
+	background: color-mix(in oklch, var(--color-paper), var(--color-page) 62%);
+	box-shadow: 0 0 0 1px var(--color-line);
+}
+.dark:root:has([data-card]) .paper::before {
+	background: none;
+	box-shadow: none;
 }
 
 /* On the phone a card fills the screen, and the list behind it stays where it is. */

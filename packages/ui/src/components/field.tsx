@@ -152,7 +152,7 @@ function FieldBody({
 	return (
 		<div
 			className={cn(
-				"-ml-inset flex min-w-0 items-center gap-1.5 phone:ml-0",
+				"-ml-inset flex min-w-0 items-center gap-1.5 group-data-tall/field:ml-0 phone:ml-0",
 				wordAbove && "items-start",
 				!aside && "mr-(--form-aside,0px) phone:mr-0",
 			)}
