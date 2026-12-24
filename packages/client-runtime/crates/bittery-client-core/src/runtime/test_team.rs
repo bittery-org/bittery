@@ -17,6 +17,8 @@ pub(super) struct Team {
     pub(super) refuses: Option<String>,
     /// So many times two requests get in each other's way.
     pub(super) conflicts: usize,
+    /// Whose Accounts are locked.
+    pub(super) locked: Vec<String>,
     /// The new wrapped keys of a Vault that is getting another one, by person.
     staged: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -106,7 +108,8 @@ impl ServerState {
                             "userId": person.id, "name": person.id.to_uppercase(),
                             "email": address(&person.id), "role": person.role, "joinedAt": CREATED_AT,
                             "publicKey": person.public_key,
-                            "waitingVaults": self.named(&person.waits_for)
+                            "waitingVaults": self.named(&person.waits_for),
+                            "canBeLocked": true
                         })
                     });
                     completed(200, &page(people.collect()))
@@ -142,7 +145,23 @@ impl ServerState {
                     person.role = body["role"].as_str().unwrap().to_owned();
                     done()
                 }
+                ("GET", ["locked-accounts"]) => {
+                    let locked = self.team.locked.iter().map(|user_id| {
+                        json!({
+                            "userId": user_id, "name": user_id.to_uppercase(),
+                            "email": address(user_id), "lockedBy": "User One", "lockedAt": CREATED_AT
+                        })
+                    });
+                    completed(200, &page(locked.collect()))
+                }
+                ("DELETE", ["locked-accounts", user_id]) => {
+                    self.team.locked.retain(|locked| locked != user_id);
+                    done()
+                }
                 ("DELETE", ["members", user_id]) => {
+                    if request.query == "lockAccount=true" {
+                        self.team.locked.push(user_id.to_string());
+                    }
                     self.team.people.retain(|person| person.id != *user_id);
                     let mut shared = Vec::new();
                     for vault in &mut self.vaults {

@@ -108,6 +108,7 @@ impl Runtime {
             let route = RotationRoute::RemoveTeamMember {
                 team_id: &team_id,
                 user_id: &user_id,
+                lock_account: false,
             };
             send::<RemoveTeamMemberResponse>(&mut flow, route).await
         });
@@ -135,6 +136,7 @@ impl Runtime {
             RuntimeRequest::RemoveTeamMember {
                 team_id,
                 user_id: member_id,
+                lock_account,
                 ..
             } => {
                 require_identifier(&team_id)?;
@@ -147,6 +149,7 @@ impl Runtime {
                     RotationRoute::RemoveTeamMember {
                         team_id: &team_id,
                         user_id: &member_id,
+                        lock_account,
                     },
                 )
                 .await?

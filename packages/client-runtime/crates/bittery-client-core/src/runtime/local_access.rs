@@ -53,6 +53,13 @@ impl Runtime {
                 self.open_without_connection(&alive, &scope, master_password, silence)
                     .await
             }
+            Err(locked) if locked.code == RuntimeErrorCode::AccountLocked => {
+                // The Session here ended for another reason, so the Device has not heard of it yet.
+                drop((signing_in, alive));
+                let reason = AccountWaitingReason::RemovedFromTeam;
+                self.give_up(&account_id, reason).await?;
+                return Err(locked);
+            }
             Err(error) => Err(error),
             Ok(Checked::Deleted) => {
                 // The removal waits until nobody holds anything of the Account.

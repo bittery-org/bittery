@@ -1581,7 +1581,8 @@
         "OPERATION_OUTCOME_NOT_FOUND",
         "VAULT_KEY_SUPERSEDED",
         "ALREADY_VAULT_MEMBER",
-        "RECENT_SIGN_IN_REQUIRED"
+        "RECENT_SIGN_IN_REQUIRED",
+        "ACCOUNT_LOCKED"
       ]
     },
     "FilledValue": {
@@ -4543,6 +4544,11 @@
           "const": "CREDENTIALS_REJECTED"
         },
         {
+          "description": "The password was right, and an administrator has locked the Account. This Device then keeps\nnothing of it.",
+          "type": "string",
+          "const": "ACCOUNT_LOCKED"
+        },
+        {
           "description": "The Server has deleted the Account. This Device then removes it as well.",
           "type": "string",
           "const": "ACCOUNT_DELETED"
@@ -4940,6 +4946,37 @@
           ]
         },
         {
+          "description": "With `lock_account` the person can no longer sign in at all. The Server allows that only where\n`TeamPageMember::can_be_locked` says so.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "lockAccount": {
+              "type": "boolean"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeTeamMember"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId",
+            "userId",
+            "lockAccount"
+          ]
+        },
+        {
+          "description": "Somebody whose Account this Team has locked can sign in again.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -4950,7 +4987,7 @@
             },
             "type": {
               "type": "string",
-              "const": "removeTeamMember"
+              "const": "unlockAccount"
             },
             "userId": {
               "type": "string"
@@ -7722,6 +7759,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "accountUnlocked"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "waitingVaultDismissed"
             },
             "userId": {
@@ -10355,6 +10409,13 @@
             "$ref": "#/$defs/TeamPageInvitation"
           }
         },
+        "lockedAccounts": {
+          "description": "The newest first. Empty for somebody who does not manage the Team.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamPageLockedAccount"
+          }
+        },
         "members": {
           "type": "array",
           "items": {
@@ -10380,7 +10441,8 @@
         "user",
         "team",
         "members",
-        "invitations"
+        "invitations",
+        "lockedAccounts"
       ]
     },
     "TeamPageDetails": {
@@ -10504,9 +10566,42 @@
         "vaults"
       ]
     },
+    "TeamPageLockedAccount": {
+      "description": "Somebody whose Account this Team has locked. They are not in it any more.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "lockedAt": {
+          "type": "string"
+        },
+        "lockedBy": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "email",
+        "lockedBy",
+        "lockedAt"
+      ]
+    },
     "TeamPageMember": {
       "type": "object",
       "properties": {
+        "canBeLocked": {
+          "description": "This Team invited the person who made the Account, so removing them may lock it as well.",
+          "type": "boolean"
+        },
         "email": {
           "type": "string"
         },
@@ -10537,7 +10632,8 @@
         "email",
         "role",
         "joinedAt",
-        "waitingVaults"
+        "waitingVaults",
+        "canBeLocked"
       ]
     },
     "TeamPageProblem": {

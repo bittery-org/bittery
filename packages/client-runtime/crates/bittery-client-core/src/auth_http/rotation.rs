@@ -12,6 +12,7 @@ pub(crate) enum RotationRoute<'a> {
     RemoveTeamMember {
         team_id: &'a str,
         user_id: &'a str,
+        lock_account: bool,
     },
     RemoveVaultMember {
         vault_id: &'a str,
@@ -47,10 +48,18 @@ impl AuthHttpClient<'_> {
         const PLANS: &str = "vault-key-rotation-plans";
         let mut body = Vec::new();
         let (method, url) = match route {
-            RotationRoute::RemoveTeamMember { team_id, user_id } => (
-                HttpMethod::Delete,
-                self.endpoint(&["api", "v1", "teams", team_id, "members", user_id])?,
-            ),
+            RotationRoute::RemoveTeamMember {
+                team_id,
+                user_id,
+                lock_account,
+            } => {
+                let mut url =
+                    self.endpoint(&["api", "v1", "teams", team_id, "members", user_id])?;
+                if lock_account {
+                    url.query_pairs_mut().append_pair("lockAccount", "true");
+                }
+                (HttpMethod::Delete, url)
+            }
             RotationRoute::RemoveVaultMember { vault_id, user_id } => (
                 HttpMethod::Delete,
                 self.endpoint(&["api", "v1", "vaults", vault_id, "members", user_id])?,

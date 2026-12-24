@@ -46,8 +46,8 @@ pub use team_admin::{
     TeamMemberShareLinkStatus, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
 };
 pub use team_page::{
-    TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageMember,
-    TeamPageProblem, TeamPageRole, TeamPageUser,
+    TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageLockedAccount,
+    TeamPageMember, TeamPageProblem, TeamPageRole, TeamPageUser,
 };
 
 macro_rules! string_id {
@@ -137,7 +137,17 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         team_id: String,
     },
+    /// With `lock_account` the person can no longer sign in at all. The Server allows that only where
+    /// `TeamPageMember::can_be_locked` says so.
     RemoveTeamMember {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        team_id: String,
+        user_id: String,
+        lock_account: bool,
+    },
+    /// Somebody whose Account this Team has locked can sign in again.
+    UnlockAccount {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
@@ -956,6 +966,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::UnlockAccount { account_id, .. }
             | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => formatter
                 .debug_struct("GiveAccess")
@@ -1398,6 +1409,7 @@ impl RuntimeRequest {
         match self {
             Self::GiveAccess { account_id, .. }
             | Self::DismissWaitingVault { account_id, .. }
+            | Self::UnlockAccount { account_id, .. }
             | Self::HideFormerMember { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => Some(account_id),
             Self::LeaveTeam { account_id, .. }
@@ -2470,6 +2482,9 @@ pub enum RuntimeResponse {
         results: Vec<GivenAccess>,
     },
     FormerMemberHidden {
+        user_id: String,
+    },
+    AccountUnlocked {
         user_id: String,
     },
     WaitingVaultDismissed {
@@ -3891,6 +3906,9 @@ pub enum RuntimeErrorCode {
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
     /// whether the email has an Account.
     CredentialsRejected,
+    /// The password was right, and an administrator has locked the Account. This Device then keeps
+    /// nothing of it.
+    AccountLocked,
     /// The Server has deleted the Account. This Device then removes it as well.
     AccountDeleted,
     /// The answer to a request was lost, and the Server then proved that it did not apply it.

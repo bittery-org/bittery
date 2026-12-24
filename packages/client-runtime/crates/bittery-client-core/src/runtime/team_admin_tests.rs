@@ -180,9 +180,9 @@ impl SerializedHttpExecutor for AdminServer {
                 } else {
                     json!({"items": [
                         {"userId": USER, "name": "Owner", "email": "owner@example.test",
-                            "role": "owner", "joinedAt": "2026-01-01T00:00:00Z", "publicKey": "key", "waitingVaults": []},
+                            "role": "owner", "joinedAt": "2026-01-01T00:00:00Z", "publicKey": "key", "canBeLocked": false, "waitingVaults": []},
                         {"userId": MEMBER, "name": "Member", "email": "member@example.test",
-                            "role": "member", "joinedAt": "2026-01-03T00:00:00Z", "publicKey": "key", "waitingVaults": []}
+                            "role": "member", "joinedAt": "2026-01-03T00:00:00Z", "publicKey": "key", "canBeLocked": false, "waitingVaults": []}
                     ], "hasMore": false, "nextCursor": null})
                 }
             }

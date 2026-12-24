@@ -2038,5 +2038,16 @@
 	"desktop_link_question": "A website wants to connect Bittery to this server:",
 	"desktop_link_read": "Read the name carefully. Go on only if you know it.",
 	"desktop_link_nothing_yet": "Bittery sends nothing until you connect. Your accounts stay as they are.",
-	"desktop_link_connect": "Connect"
+	"desktop_link_connect": "Connect",
+	"error_account_locked": "This account is locked. Ask whoever manages your team.",
+	"account_lock": "Also lock the account on this server",
+	"account_lock_text": "{name} can no longer sign in, not even to their own private entries. Nothing is deleted, and you can undo it.",
+	"person_removed_locked": "{name} is no longer in the team and can no longer sign in",
+	"accounts_locked": "Locked accounts",
+	"account_locked_by": "Locked by {person} on {date}",
+	"account_unlock": "Unlock",
+	"account_unlock_for": "Unlock the account of {name}",
+	"account_unlocked": "{name} can sign in again",
+	"event_account_locked": "Locked the account of {person}",
+	"event_account_unlocked": "Unlocked the account of {person}"
 }

@@ -412,6 +412,8 @@ enum class ErrorCode {
 	AlreadyVaultMember,
 	@SerialName("RECENT_SIGN_IN_REQUIRED")
 	RecentSignInRequired,
+	@SerialName("ACCOUNT_LOCKED")
+	AccountLocked,
 }
 
 @Serializable
@@ -1022,6 +1024,8 @@ enum class RuntimeErrorCode {
 	RecipientKeyChanged,
 	@SerialName("CREDENTIALS_REJECTED")
 	CredentialsRejected,
+	@SerialName("ACCOUNT_LOCKED")
+	AccountLocked,
 	@SerialName("ACCOUNT_DELETED")
 	AccountDeleted,
 	@SerialName("NOT_APPLIED")

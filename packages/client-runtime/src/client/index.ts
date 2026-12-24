@@ -562,6 +562,11 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "leaveTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Somebody whose Account this Team has locked can sign in again. */
+	unlockAccount(
+		input: Omit<Extract<RuntimeRequest, { type: "unlockAccount" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	removeTeamMember(
 		input: Omit<Extract<RuntimeRequest, { type: "removeTeamMember" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -1258,6 +1263,13 @@ export function createRuntimeClient(
 		},
 		leaveTeam: async (input, options) => {
 			await call({ type: "leaveTeam", ...input }, "teamLeft", options);
+		},
+		unlockAccount: async (input, options) => {
+			await call(
+				{ type: "unlockAccount", ...input },
+				"accountUnlocked",
+				options,
+			);
 		},
 		removeTeamMember: (input, options) =>
 			call({ type: "removeTeamMember", ...input }, "memberRemoved", options),

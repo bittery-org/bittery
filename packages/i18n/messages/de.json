@@ -2038,5 +2038,16 @@
 	"desktop_link_question": "Eine Website möchte Bittery mit diesem Server verbinden:",
 	"desktop_link_read": "Lies den Namen genau. Geh nur weiter, wenn du ihn kennst.",
 	"desktop_link_nothing_yet": "Bis du verbindest, sendet Bittery nichts. Deine Konten bleiben, wie sie sind.",
-	"desktop_link_connect": "Verbinden"
+	"desktop_link_connect": "Verbinden",
+	"error_account_locked": "Dieses Konto ist gesperrt. Frag jemanden, der dein Team verwaltet.",
+	"account_lock": "Auch das Konto auf diesem Server sperren",
+	"account_lock_text": "{name} kann sich nicht mehr anmelden, auch nicht für die eigenen privaten Einträge. Nichts wird gelöscht, und du kannst es rückgängig machen.",
+	"person_removed_locked": "{name} ist nicht mehr im Team und kann sich nicht mehr anmelden",
+	"accounts_locked": "Gesperrte Konten",
+	"account_locked_by": "Gesperrt von {person} am {date}",
+	"account_unlock": "Entsperren",
+	"account_unlock_for": "Konto von {name} entsperren",
+	"account_unlocked": "{name} kann sich wieder anmelden",
+	"event_account_locked": "Konto von {person} gesperrt",
+	"event_account_unlocked": "Konto von {person} entsperrt"
 }

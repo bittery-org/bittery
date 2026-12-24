@@ -50,6 +50,20 @@ pub struct TeamPageMember {
     pub joined_at: String,
     /// What this person waits for, of the Vaults that the reader manages.
     pub waiting_vaults: Vec<super::NamedVaultAccess>,
+    /// This Team invited the person who made the Account, so removing them may lock it as well.
+    pub can_be_locked: bool,
+}
+
+/// Somebody whose Account this Team has locked. They are not in it any more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TeamPageLockedAccount {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub locked_by: String,
+    pub locked_at: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +89,8 @@ pub struct TeamPageData {
     pub team: Option<TeamPageDetails>,
     pub members: Vec<TeamPageMember>,
     pub invitations: Vec<TeamPageInvitation>,
+    /// The newest first. Empty for somebody who does not manage the Team.
+    pub locked_accounts: Vec<TeamPageLockedAccount>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

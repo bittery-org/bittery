@@ -350,6 +350,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
 	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
+	case accountLocked = "ACCOUNT_LOCKED"
 }
 
 struct HitReason: Decodable, Hashable, Sendable, Unprinted {
@@ -888,6 +889,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case invariantViolation = "INVARIANT_VIOLATION"
 	case recipientKeyChanged = "RECIPIENT_KEY_CHANGED"
 	case credentialsRejected = "CREDENTIALS_REJECTED"
+	case accountLocked = "ACCOUNT_LOCKED"
 	case accountDeleted = "ACCOUNT_DELETED"
 	case notApplied = "NOT_APPLIED"
 	case outcomeUnknown = "OUTCOME_UNKNOWN"

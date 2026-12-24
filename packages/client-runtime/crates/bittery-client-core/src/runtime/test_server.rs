@@ -541,6 +541,9 @@ impl ServerState {
         let Some(proof) = self.prove(attempt_id, &request.json()) else {
             return Some(problem(401, "UNAUTHORIZED"));
         };
+        if self.team.locked.iter().any(|user_id| user_id == USER) {
+            return Some(problem(403, "ACCOUNT_LOCKED"));
+        }
         let (token, ends_at_ms) = self.sign_in();
         let keys = self.vaults.iter().map(|vault| {
             json!({

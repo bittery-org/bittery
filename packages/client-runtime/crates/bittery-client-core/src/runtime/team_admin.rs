@@ -144,6 +144,18 @@ impl Runtime {
                 .await?;
                 Ok(RuntimeResponse::WaitingVaultDismissed { vault_id, user_id })
             }
+            RuntimeRequest::UnlockAccount {
+                team_id, user_id, ..
+            } => {
+                require_identifier(&team_id)?;
+                require_identifier(&user_id)?;
+                flow.send(&TeamAdminMutationRoute::UnlockAccount {
+                    team_id: &team_id,
+                    user_id: &user_id,
+                })
+                .await?;
+                Ok(RuntimeResponse::AccountUnlocked { user_id })
+            }
             RuntimeRequest::ReadServerAddress { .. } => {
                 let answer: server_contract::ServerAddressResponse = flow
                     .read(TeamPageHttpRoute::ServerAddress)

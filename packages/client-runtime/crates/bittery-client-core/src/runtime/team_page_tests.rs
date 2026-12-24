@@ -164,11 +164,14 @@ impl SerializedHttpExecutor for TeamPageServer {
                     json!({"items":[],"hasMore":true,"nextCursor":next})
                 } else {
                     assert!(cursor.is_none());
-                    json!({"items":[{"userId":USER,"name":"Owner","email":"owner@example.test","role":"owner","joinedAt":"2026-01-01T00:00:00Z","publicKey": "key", "waitingVaults":[]}],"hasMore":false,"nextCursor":null})
+                    json!({"items":[{"userId":USER,"name":"Owner","email":"owner@example.test","role":"owner","joinedAt":"2026-01-01T00:00:00Z","publicKey": "key", "waitingVaults":[], "canBeLocked":false}],"hasMore":false,"nextCursor":null})
                 }
             }
             "/api/v1/teams/team-1/invitations" => {
                 json!({"items":[{"id":"open","email":"new@example.test","role":"member","status":"pending","invitedBy":USER,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z","requestedVaults":[]}],"hasMore":false,"nextCursor":null})
+            }
+            "/api/v1/teams/team-1/locked-accounts" => {
+                json!({"items":[],"hasMore":false,"nextCursor":null})
             }
             _ => panic!("unexpected Team route: {path}"),
         };
@@ -217,7 +220,7 @@ async fn team_page_read_uses_the_account_session_and_never_returns_private_ident
     assert!(value.to_string().find("PRIVATE-NOT-FOR-HOST").is_none());
     {
         let requests = server.requests.lock().unwrap();
-        assert_eq!(requests.len(), 5);
+        assert_eq!(requests.len(), 6);
         assert!(requests.iter().all(|request| request["method"] == "GET"
             && request["headers"]
                 .as_array()

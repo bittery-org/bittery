@@ -15,6 +15,7 @@ describe("Runtime client requests", () => {
 			accountId,
 			teamId: "team",
 			userId: "bob",
+			lockAccount: true,
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
@@ -22,6 +23,7 @@ describe("Runtime client requests", () => {
 			accountId,
 			teamId: "team",
 			userId: "bob",
+			lockAccount: true,
 		});
 		transport.answer({
 			type: "succeeded",
@@ -242,6 +244,7 @@ describe("Runtime client requests", () => {
 					team: null,
 					members: [],
 					invitations: [],
+					lockedAccounts: [],
 				},
 			},
 		});
