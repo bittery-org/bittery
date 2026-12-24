@@ -25,6 +25,8 @@ const LONGEST_DELAY_MS: u64 = 5 * 60 * 1_000;
 /// A Server that never comes to an end is asked less and less often.
 const MAX_PAGES: u32 = 100;
 const MAX_REFRESHES: u32 = 3;
+/// After so many attempts in a row an Item without an answer is fetched together with all others.
+const MAX_ATTEMPTS_FOR_AN_ITEM: u32 = 3;
 
 /// Doubles with every failure in a row.
 pub(super) fn backoff_ms(failures: u32) -> u64 {
@@ -130,6 +132,7 @@ struct Plan {
     /// Steps of a fetch that has not come to an end.
     pages: u32,
     refreshes: u32,
+    attempts_for_an_item: u32,
     asked: Vec<Answer>,
     renewal: Retry,
     returns: u64,
@@ -611,7 +614,18 @@ impl Runtime {
                 }
                 _ => false,
             };
+            if !matches!(result, Err(_) | Ok(Fetched::WithoutItem(_))) {
+                plan.attempts_for_an_item = 0;
+            }
             match result {
+                Ok(Fetched::WithoutItem(failure)) => {
+                    plan.attempts_for_an_item += 1;
+                    let waits = plan.attempts_for_an_item < MAX_ATTEMPTS_FOR_AN_ITEM
+                        || self.require_authority_refresh(account_id).await.is_err();
+                    if waits {
+                        self.fetch_later(plan, failure);
+                    }
+                }
                 Ok(Fetched::Everything) => {
                     (plan.fetch, plan.pages, plan.refreshes) = (None, 0, 0);
                     plan.answer(&Ok(()));
@@ -679,6 +693,7 @@ impl Runtime {
         for _ in 0..MAX_PAGES {
             match self.fetch(&link, &mut Vec::new()).await {
                 Ok(Fetched::Everything) => return Ok(()),
+                Ok(Fetched::WithoutItem(failure)) => return Err(failure.into()),
                 Ok(_) => {}
                 Err(failure) => {
                     self.note_failure(&link, &failure).await;

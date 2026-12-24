@@ -40,6 +40,8 @@ pub(super) enum Fetched {
     Page,
     /// The Server or another tab was faster, or everything has to be fetched as a whole.
     StartAgain,
+    /// The Server names a change and cannot say what the Item looks like now.
+    WithoutItem(Failure),
 }
 
 /// What one Item looks like on the Server now.
@@ -222,7 +224,12 @@ impl Runtime {
         for event in &changes.events {
             if event.entity_type == SyncEntityType::Item && !fetched.contains_key(&event.entity_id)
             {
-                let item = self.fetch_item(link, &event.entity_id).await?;
+                let item = match self.fetch_item(link, &event.entity_id).await {
+                    Err(failure) if is_trouble_with(&failure) => {
+                        return Ok(Fetched::WithoutItem(failure));
+                    }
+                    item => item?,
+                };
                 fetched.insert(event.entity_id.clone(), item);
             }
         }
@@ -334,6 +341,12 @@ impl Runtime {
             .expect("waiting reason lock poisoned")
             .remove(account_id);
     }
+}
+
+/// Whether the Server could not answer for one Item, as opposed to an ended Session or this Device.
+fn is_trouble_with(item: &Failure) -> bool {
+    matches!(item, Failure::NoAnswer | Failure::Refused { .. })
+        && react(item, About::Item) == Reaction::Retry
 }
 
 fn since(cursor: &SyncCursor) -> Option<&str> {

@@ -349,6 +349,41 @@ async fn a_cursor_that_the_server_forgot_leads_to_a_new_start() {
     assert_eq!(device.server.state().refreshes, refreshes + 1);
 }
 
+/// The Server cannot name this one Item. What comes after it must not wait for that.
+#[tokio::test]
+async fn an_item_that_the_server_cannot_answer_for_does_not_hold_up_the_changes_after_it() {
+    let device = device().await;
+    let refreshes = device.server.state().refreshes;
+    let answer = problem(500, "INTERNAL_ERROR");
+    device.server.state().strange = Some(("/items/mail/authority".into(), answer));
+    device.server.edit_item("mail", &login("Mail, changed"));
+    device.server.edit_item("wiki", &login("Wiki, changed"));
+
+    device.wait_a_while().await;
+
+    let titles: Vec<_> = device
+        .titles()
+        .into_iter()
+        .map(|(title, _)| title)
+        .collect();
+    assert_eq!(titles, ["Mail, changed", "Wiki, changed"]);
+    assert_eq!(device.server.state().refreshes, refreshes + 1);
+}
+
+#[tokio::test]
+async fn a_long_time_without_a_connection_is_no_reason_to_fetch_everything_again() {
+    let device = device().await;
+    let refreshes = device.server.state().refreshes;
+    device.server.state().offline = true;
+    device.wait_a_while().await;
+    device.server.edit_item("mail", &login("Mail, changed"));
+    device.server.change(|state| state.offline = false);
+    device.wait_a_while().await;
+
+    assert_eq!(device.titles()[0].0, "Mail, changed");
+    assert_eq!(device.server.state().refreshes, refreshes);
+}
+
 #[tokio::test]
 async fn a_server_that_always_has_more_changes_does_not_keep_the_device_busy() {
     let device = device().await;
