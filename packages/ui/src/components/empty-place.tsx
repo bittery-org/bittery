@@ -23,6 +23,8 @@ const ROWS = [
 export const dots =
 	"h-1 bg-[radial-gradient(circle_at_0.125rem_50%,var(--color-ink)_0.1094rem,transparent_0.13rem)] bg-[length:0.5rem_0.25rem]";
 
+const wholeDots = (percent: number) => `round(down, ${percent}%, 0.5rem)`;
+
 /** Something belongs here. The first thing falls into the first row. */
 export function EmptyPlace({
 	title,
@@ -40,7 +42,12 @@ export function EmptyPlace({
 	isWelcome?: boolean;
 }) {
 	return (
-		<section className="grid justify-items-center text-center">
+		<section
+			className={cn(
+				"grid justify-items-center text-center",
+				!isWelcome && "phone:mt-2",
+			)}
+		>
 			<ul
 				aria-hidden
 				className="pointer-events-none relative w-full overflow-hidden rounded-box bg-paper shadow-paper [mask-image:linear-gradient(#000_15%,transparent_97%)] dark:bg-linear-to-b dark:from-[oklch(1_0_0/0.045)] dark:to-[oklch(1_0_0/0.02)] dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.09),inset_0_0_0_1px_oklch(1_0_0/0.05)]"
@@ -48,7 +55,7 @@ export function EmptyPlace({
 				{ROWS.map(([name, second, third], row) => (
 					<li
 						key={name}
-						className="relative grid h-row grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_8.75rem] items-center gap-mid px-inset before:absolute before:top-0 before:right-inset before:left-[calc(var(--spacing-inset)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line first:before:hidden phone:grid-cols-[var(--spacing-tile)_1fr]"
+						className="relative grid h-row grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_8.75rem] items-center gap-inset px-inset before:absolute before:top-0 before:right-0 before:left-[calc(2*var(--spacing-inset)+var(--spacing-tile))] before:h-px before:bg-line first:before:hidden phone:grid-cols-[var(--spacing-tile)_1fr] phone:gap-mid phone:before:left-[calc(var(--spacing-inset)+var(--spacing-tile)+var(--spacing-mid))]"
 					>
 						<span
 							className={cn(
@@ -60,21 +67,26 @@ export function EmptyPlace({
 						</span>
 						<span className="flex min-w-0 items-center gap-2 text-ink-quiet [&_svg]:size-3.5 [&_svg]:fill-current">
 							<i
-								className={cn(
-									dots,
-									sign && row === 0 ? "opacity-42" : "opacity-34",
-								)}
-								style={{ width: `${name}%` }}
+								className={cn(dots, "opacity-34")}
+								style={{ width: wholeDots(name) }}
 							/>
 							{mark}
 						</span>
 						<i
-							className={cn(dots, "opacity-19 phone:hidden")}
-							style={{ width: `${second}%` }}
+							className={cn(
+								dots,
+								"phone:hidden",
+								sign && row === 0 ? "opacity-42" : "opacity-19",
+							)}
+							style={{ width: wholeDots(second) }}
 						/>
 						<i
-							className={cn(dots, "opacity-19 phone:hidden")}
-							style={{ width: `${third}%` }}
+							className={cn(
+								dots,
+								"phone:hidden",
+								sign && row === 0 ? "opacity-42" : "opacity-19",
+							)}
+							style={{ width: wholeDots(third) }}
 						/>
 					</li>
 				))}
@@ -83,7 +95,7 @@ export function EmptyPlace({
 				title={title}
 				actions={actions}
 				isWelcome={isWelcome}
-				className="-mt-2"
+				className={isWelcome ? "-mt-3" : "-mt-2"}
 			>
 				{children}
 			</Words>
@@ -129,7 +141,7 @@ export function Problem({
 		<section
 			role="alert"
 			data-testid={testId}
-			className="mt-3.5 grid grid-cols-[auto_minmax(0,1fr)] gap-4 rounded-box bg-danger-ink/6 p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-danger-ink)_32%,transparent)] phone:grid-cols-1"
+			className="mt-3.5 phone:mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-4 rounded-box bg-danger-ink/6 p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-danger-ink)_32%,transparent)] phone:grid-cols-1"
 		>
 			<span className="grid size-11 place-items-center rounded-mark bg-danger-ink/14 text-danger-ink [&_svg]:size-5">
 				{sign}
@@ -141,7 +153,11 @@ export function Problem({
 				<div className="mt-0.5 max-w-136 text-pretty text-ink-soft">
 					{children}
 				</div>
-				{actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
+				{actions && (
+					<div className="mt-4 flex flex-wrap gap-2 phone:*:flex-auto">
+						{actions}
+					</div>
+				)}
 			</div>
 		</section>
 	);
@@ -168,20 +184,27 @@ function Words({
 			{title && (
 				<h2
 					className={cn(
-						"text-balance font-semibold leading-[1.3] [overflow-wrap:anywhere]",
 						isWelcome ? "text-hero tracking-hero" : "text-title tracking-title",
+						"text-balance font-semibold leading-[1.3] [overflow-wrap:anywhere]",
 					)}
 				>
 					{title}
 				</h2>
 			)}
 			{children && (
-				<div className="mt-1.5 text-balance text-ink-soft">{children}</div>
+				<div
+					className={cn(
+						"text-balance text-ink-soft",
+						isWelcome ? "mt-2" : "mt-1.5",
+					)}
+				>
+					{children}
+				</div>
 			)}
 			{actions && (
 				<div
 					className={cn(
-						"flex flex-wrap justify-center gap-2 phone:w-full",
+						"flex flex-wrap justify-center gap-2 phone:w-full phone:*:flex-auto",
 						isWelcome ? "mt-7 phone:*:w-full" : "mt-5",
 					)}
 				>
