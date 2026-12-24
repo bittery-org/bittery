@@ -1,5 +1,5 @@
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
-import { errorText } from "@bittery/client-runtime/presentation";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -66,6 +66,8 @@ export function SessionEndedNotice() {
 				// What the Server refused in the meantime can be read again.
 				void queryClient.invalidateQueries();
 			} catch (cause) {
+				// A lock was faster, and the page is about to leave.
+				if (isCancelled(cause)) return;
 				setError(
 					rejection(cause) === "CREDENTIALS_REJECTED"
 						? m.session_ended_error_rejected()

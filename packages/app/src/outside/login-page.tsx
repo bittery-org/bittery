@@ -1,7 +1,11 @@
 import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import { Button } from "@bittery/ui";
+import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useAccountServer } from "./account-server";
+import { MessagePage } from "./message-page";
 import { WaitingPage } from "./outside-page";
 import { SignInSteps } from "./sign-in-steps";
 import { SilentServerPage } from "./silent-server-page";
@@ -28,7 +32,29 @@ export function LoginPage({
 
 	if (shown === "locked") return <UnlockPage />;
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
+	if (shown === "unavailable") return <StoppedPage />;
 	return <SignIn returnTo={returnTo} />;
+}
+
+/** What does the work did not start, or is gone. Only a new page gets another one. */
+function StoppedPage() {
+	const { m } = useI18n();
+	return (
+		<MessagePage
+			sign={<IconCircleAlert />}
+			title={m.outside_stopped_title()}
+			text={m.outside_stopped_text()}
+		>
+			<Button
+				variant="main"
+				size="wide"
+				onClick={() => window.location.reload()}
+			>
+				<IconRefresh />
+				{m.outside_stopped_action()}
+			</Button>
+		</MessagePage>
+	);
 }
 
 /** On a new Server nobody can sign in yet. Its first person begins with an Account. */

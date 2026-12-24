@@ -2414,5 +2414,8 @@
 	"server_step_https_only": "Dieser Server nimmt nur verschlüsselte Verbindungen an. Versuch es mit https:// davor.",
 	"settings_kit_downloaded": "Das Blatt ist heruntergeladen",
 	"share_page_code_key": "Schlüssel für den Code",
-	"item_value_websites": "Websites"
+	"item_value_websites": "Websites",
+	"outside_stopped_title": "Bittery konnte nicht starten",
+	"outside_stopped_text": "Lade die Seite neu. Deine Daten sind davon nicht betroffen.",
+	"outside_stopped_action": "Neu laden"
 }

@@ -396,7 +396,7 @@ test("a tab that slept through a log out starts again without the Account", asyn
 	await first.getByTestId("sign-out-button").click();
 	await first.getByTestId("log-out-confirm").click();
 	for (const tab of [first, second])
-		await expect(tab.locator("#secretKey")).toBeVisible({
+		await expect(tab.getByTestId("signin-form")).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 	expect(

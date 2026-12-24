@@ -217,7 +217,7 @@ export function WaitingPage() {
 			</div>
 			<div
 				role="status"
-				className="animate-late justify-self-center pt-[clamp(6rem,30dvh,18rem)] text-ink-quiet"
+				className="grid animate-late content-start justify-self-center pt-[clamp(6rem,30dvh,18rem)] text-ink-quiet"
 			>
 				<Spinner className="size-5" />
 				{/* The first page is rendered before anybody knows the language. */}

@@ -469,11 +469,10 @@ test("revoking a link disables it for the recipient", async ({
 
 	// A deliberate Runtime restart requires real Quick Unlock before reading persisted revocation.
 	await page.reload();
-	await expect(
-		page.getByRole("button", { name: "Unlock Vault", exact: true }),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.locator("#password").fill(user.password);
-	await page.getByRole("button", { name: "Unlock Vault", exact: true }).click();
+	await expect(page.getByTestId("unlock-form")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await unlock(page, user.password);
 	await openItem(page, item.title);
 	const refreshed = await openShareHistory(page);
 	await expect(

@@ -4,9 +4,26 @@ import { IconCheck } from "../icons";
 import { Field } from "./field";
 import { GroupedInput } from "./input";
 
-/** Letters and digits in the groups that are printed on the Emergency Kit. */
-export function groupKey(raw: string, groups: readonly number[]): string {
+/**
+ * Whoever sees "A3-" standing there already types only what follows. A key of another kind keeps its own
+ * beginning, so that the page can say which one it is: no key has a 1 anywhere else.
+ */
+function withBeginning(raw: string, beginning: string): string {
 	const signs = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+	const isAnother = signs[1] === "1" || /^\s*[a-z]\d-/i.test(raw);
+	// One sign alone does not tell yet.
+	return signs.length < 2 || signs.startsWith(beginning) || isAnother
+		? signs
+		: beginning + signs;
+}
+
+/** Letters and digits in the groups that are printed on the Emergency Kit. */
+export function groupKey(
+	raw: string,
+	groups: readonly number[],
+	prefix: string,
+): string {
+	const signs = withBeginning(raw, prefix.replace("-", ""));
 	const parts: string[] = [];
 	let at = 0;
 	for (const length of groups) {
@@ -65,7 +82,7 @@ export function KeyField({
 			<GroupedInput
 				value={value}
 				onChange={onChange}
-				format={(raw) => groupKey(raw, groups)}
+				format={(raw) => groupKey(raw, groups, prefix)}
 				autoCapitalize="characters"
 				placeholder={prefix}
 				className="font-mono tracking-key group-data-tall/field:text-value phone:text-small phone:group-data-tall/field:text-small"

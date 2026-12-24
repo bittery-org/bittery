@@ -268,13 +268,10 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		const restoredReplica = await replicaContents(page);
 		expect(replicaAccountId(restoredReplica)).toBe(persistedAccountId);
 		expect(operations(restoredReplica)).toEqual([acceptedOperationRow]);
-		await expect(
-			page.getByRole("button", { name: "Unlock Vault", exact: true }),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await page.locator("#password").fill(user.password);
-		await page
-			.getByRole("button", { name: "Unlock Vault", exact: true })
-			.click();
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await unlock(page, user.password);
 		await expect(itemRow(page, title)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});

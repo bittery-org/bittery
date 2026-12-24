@@ -28,15 +28,11 @@ test("signup, vault, item, sign out, full sign-in", async ({
 	// until a real password Quick Unlock restores the Runtime's live keys.
 	async function restartIntoVaults() {
 		await page.goto("/vaults");
-		const unlock = page.getByRole("button", {
-			name: uiText("auth_signin_button_unlock_vault"),
-			exact: true,
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: 30000,
 		});
-		await expect(unlock).toBeVisible({ timeout: 30000 });
-		await expect(page.locator("#email")).toBeDisabled();
-		await expect(page.locator("#email")).toHaveValue(user.email);
-		await page.locator("#password").fill(user.password);
-		await unlock.click();
+		await expect(page.locator("#secretKey")).toHaveCount(0);
+		await unlock(page, user.password);
 		await openAllItems(page);
 	}
 	await restartIntoVaults();

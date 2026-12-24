@@ -35,6 +35,8 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 	);
 }
 
+const signsIn = (text: string) => text.replace(/[^\p{L}\d]/gu, "").length;
+
 /**
  * A field that puts what somebody writes into groups, like 4242 4242 or 08 / 29. `format` gets what
  * stands there and returns it as it should stand there. The caret stays behind the same character.
@@ -66,10 +68,11 @@ export function GroupedInput({
 			onChange={({ currentTarget }) => {
 				const caret =
 					currentTarget.selectionStart ?? currentTarget.value.length;
-				written.current = currentTarget.value
-					.slice(0, caret)
-					.replace(/[^\p{L}\d]/gu, "").length;
-				onChange(format(currentTarget.value));
+				const next = format(currentTarget.value);
+				// What the format puts in front moves the caret along.
+				const added = Math.max(0, signsIn(next) - signsIn(currentTarget.value));
+				written.current = signsIn(currentTarget.value.slice(0, caret)) + added;
+				onChange(next);
 			}}
 			{...props}
 		/>

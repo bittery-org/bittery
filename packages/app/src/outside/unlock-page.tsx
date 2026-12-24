@@ -2,6 +2,7 @@ import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
 	errorText,
+	isCancelled,
 } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
@@ -66,6 +67,8 @@ export function UnlockPage({
 				await runtime.quickUnlock({ accountId, masterPassword });
 				announce(m.unlock_done());
 			} catch (error) {
+				// A lock was faster. The page stays what it is.
+				if (isCancelled(error)) return;
 				if (
 					!(error instanceof RuntimeRequestError) ||
 					error.code !== "CREDENTIALS_REJECTED"

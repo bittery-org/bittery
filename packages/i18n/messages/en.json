@@ -2414,5 +2414,8 @@
 	"server_step_https_only": "This server only accepts encrypted connections. Try it with https:// in front.",
 	"settings_kit_downloaded": "The sheet is downloaded",
 	"share_page_code_key": "Key for the code",
-	"item_value_websites": "Websites"
+	"item_value_websites": "Websites",
+	"outside_stopped_title": "Bittery could not start",
+	"outside_stopped_text": "Reload the page. Your data is not affected.",
+	"outside_stopped_action": "Reload"
 }
