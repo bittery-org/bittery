@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Server: done. Core sends `shortForm` and `color` with `createVault` and `updateVaultMetadata` (`null` clears) and reads
+both in `bootstrapSync`. The colours are in `VaultColor`; the client chooses the one used least for a new Vault.
 
 Companies often begin every title with a short form of the customer: "AB · Lindenhof - Basic Auth". The maintainer
 wants it at the Vault instead (2026-12-23), so that titles stay clean and the short form still finds everything.
