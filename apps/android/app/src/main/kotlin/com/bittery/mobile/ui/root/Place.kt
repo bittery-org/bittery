@@ -12,9 +12,15 @@ import kotlinx.serialization.Serializable
 sealed interface Place : NavKey {
 	@Serializable data object Items : Place
 
+	@Serializable data class Item(val itemId: String) : Place
+
 	@Serializable data object Security : Place
 
 	@Serializable data object Team : Place
+
+	@Serializable data object Trash : Place
+
+	@Serializable data object Settings : Place
 }
 
 /** The three places of the app, in the bar for the thumb. */
@@ -28,6 +34,13 @@ enum class MainPlace(val place: Place, @StringRes val label: Int, @DrawableRes v
 fun NavBackStack<NavKey>.goTo(place: MainPlace) {
 	removeRange(1, size)
 	if (place.place != Place.Items) add(place.place)
+}
+
+/** Opens [place] on top, once. Beside a list one Item takes the place of another. */
+fun NavBackStack<NavKey>.open(place: Place) {
+	if (last() == place) return
+	if (place is Place.Item && last() is Place.Item) removeAt(lastIndex)
+	add(place)
 }
 
 private fun NavBackStack<NavKey>.removeRange(from: Int, to: Int) = repeat(to - from) { removeAt(lastIndex) }

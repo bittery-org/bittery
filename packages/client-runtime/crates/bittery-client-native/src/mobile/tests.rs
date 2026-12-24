@@ -130,6 +130,42 @@ fn broken_databases_are_told_and_a_reset_brings_an_empty_one() {
         .unwrap();
 }
 
+/// Answers one request like this and says what it was asked.
+fn answers(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/favicon/github.com", server.local_addr().unwrap());
+    let asked = std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let mut request = vec![0; 4096];
+        let length = stream.read(&mut request).unwrap();
+        // Whoever has seen enough hangs up.
+        let _ = stream.write_all(&answer);
+        String::from_utf8_lossy(&request[..length]).into_owned()
+    });
+    (url, asked)
+}
+
+#[test]
+fn a_picture_is_loaded_and_anything_else_is_none() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = run(BitteryCore::open(config(directory.path()), Keys::new())).unwrap();
+    let load = |head: &str, body: &[u8]| {
+        let length = body.len();
+        let head = format!("HTTP/1.1 {head}\r\nContent-Length: {length}\r\n\r\n");
+        let (url, asked) = answers([head.as_bytes(), body].concat());
+        let picture = run(core.picture(url));
+        assert!(asked.join().unwrap().starts_with("GET /favicon/github.com"));
+        picture
+    };
+    let image = "200 OK\r\nContent-Type: image/png";
+    assert_eq!(load(image, b"picture").unwrap(), b"picture");
+    assert!(load("200 OK\r\nContent-Type: text/html", b"a page").is_none());
+    assert!(load("404 Not Found\r\nContent-Type: image/png", b"no").is_none());
+    assert!(load(image, &vec![0; 600 * 1024]).is_none());
+    assert!(run(core.picture("file:///etc/hosts".into())).is_none());
+}
+
 const SET_TIME: &str = r#"{"type":"setMasterPasswordReentryPeriod","periodMs":"1209600000"}"#;
 
 #[test]

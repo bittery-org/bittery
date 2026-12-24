@@ -1,7 +1,10 @@
 //! The Runtime for an app in Kotlin or Swift. Requests, answers and projections cross as the JSON of the
 //! Runtime protocol, so no type is written a second time. The app supplies a folder and `DeviceKeys`.
 
+#[cfg(target_os = "android")]
+mod android;
 mod keys;
+mod picture;
 
 use crate::{device_id, works_without_storage, NativeRuntime};
 use bittery_client_core::{
@@ -10,6 +13,7 @@ use bittery_client_core::{
 };
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
 use keys::{BoundBiometrics, SealedSecrets};
+use picture::Pictures;
 use std::{path::PathBuf, sync::Arc};
 use tokio::{sync::oneshot, task::JoinHandle};
 use zeroize::Zeroizing;
@@ -99,6 +103,7 @@ pub struct Observation {
 pub struct BitteryCore {
     /// Both are there until the end.
     parts: Option<(Arc<NativeRuntime>, tokio::runtime::Runtime)>,
+    pictures: Arc<Pictures>,
 }
 
 #[uniffi::export]
@@ -116,6 +121,7 @@ impl BitteryCore {
             .enable_all()
             .build()
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let pictures = Arc::new(Pictures::new()?);
         let opening = workers.spawn(open_native(config, keys));
         let native = opening
             .await
@@ -130,6 +136,7 @@ impl BitteryCore {
         };
         Ok(Arc::new(Self {
             parts: Some((Arc::new(native), workers)),
+            pictures,
         }))
     }
 
@@ -162,6 +169,14 @@ impl BitteryCore {
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
         let handle = native.core().observe(observation, Arc::new(Sink(sink)))?;
         Ok(Arc::new(Observation { _handle: handle }))
+    }
+
+    /// The sign of a website or the picture of a Vault. `None` when there is none.
+    pub async fn picture(&self, url: String) -> Option<Vec<u8>> {
+        let (_, workers) = self.parts();
+        let pictures = self.pictures.clone();
+        let loading = workers.spawn(async move { pictures.load(&url).await });
+        loading.await.ok()?
     }
 
     /// The app sleeps soon. Until `wake`, no file is locked, others may use the databases, and whatever

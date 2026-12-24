@@ -1946,5 +1946,11 @@
 	"mobile_storage_title": "Your saved data cannot be opened",
 	"mobile_storage_text": "Try again first. If that does not help, reset the local data. Bittery then loads everything again from your server.",
 	"mobile_storage_reset_text": "Bittery deletes the vaults and items stored on this device and loads them again after you unlock. Your Secret Key and quick unlock stay.",
-	"mobile_storage_reset_failed": "The reset is not finished. Try again."
+	"mobile_storage_reset_failed": "The reset is not finished. Try again.",
+	"mobile_biometric_use_password": "Use password",
+	"mobile_server_silent": "Nobody answers there. Check the address and your connection.",
+	"mobile_scan_refused_text": "Allow it in the settings of Android. Or open the kit as a PDF, or type the key.",
+	"mobile_open_settings": "Open settings",
+	"mobile_open_website": "Open {website} in the browser",
+	"mobile_fingerprint_not_set_up": "Set up a fingerprint in the settings of Android first."
 }

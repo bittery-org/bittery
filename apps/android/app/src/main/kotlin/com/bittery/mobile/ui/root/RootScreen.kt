@@ -5,21 +5,34 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
+import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.ui.outside.BrokenStorageScreen
 import com.bittery.mobile.ui.outside.MessagePage
-import com.bittery.mobile.ui.outside.ServerStep
+import com.bittery.mobile.ui.outside.SignInScreen
 import com.bittery.mobile.ui.outside.UnlockScreen
 import com.bittery.mobile.ui.outside.WaitingPage
+import com.bittery.mobile.ui.settings.OtherAccountSheet
+import com.bittery.mobile.ui.settings.SignOutQuestion
 import com.bittery.mobile.ui.text
+import com.bittery.mobile.ui.theme.look
 
 /**
  * The gate. Unlocking is no place somebody can go back to, so the places that were open wait behind it and
@@ -27,36 +40,76 @@ import com.bittery.mobile.ui.text
  */
 @Composable
 fun RootScreen(graph: AppGraph) {
-	val model = viewModel { RootViewModel(graph.core, graph.activeAccount) }
+	val model = viewModel { RootViewModel(graph.core, graph.settings) }
 	val root by model.root.collectAsStateWithLifecycle()
+	val isCovered by graph.presence.isCovered.collectAsStateWithLifecycle()
 	val places = rememberNavBackStack(Place.Items)
 	val behind = rememberSaveableStateHolder()
-	if (root is Root.SignIn)
-		LaunchedEffect(Unit) {
-			places.clear()
-			places.add(Place.Items)
-			behind.removeState(BEHIND)
-		}
-	AnimatedContent(
-		root,
-		transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
-		contentKey = { it::class },
-		label = "root",
-	) { shown ->
-		when (shown) {
-			Root.Loading -> WaitingPage()
-			Root.BrokenStorage -> BrokenStorageScreen(graph.core, onRetry = model::retry)
-			is Root.Stopped ->
-				MessagePage(
-					sign = R.drawable.lucide_triangle_alert,
-					title = R.string.outside_stopped_title,
-					text = shown.code.text,
-				)
-			is Root.SignIn -> ServerStep()
-			is Root.Unlock -> UnlockScreen(graph.core, shown.account)
-			is Root.Main -> behind.SaveableStateProvider(BEHIND) { MainScreen(shown.account, places) }
-		}
+	val here = root
+	// What was open belongs to one Account.
+	val accountId = (here as? Root.Main)?.account?.accountId
+	var opened by remember { mutableStateOf(accountId) }
+	fun forget() {
+		places.clear()
+		places.add(Place.Items)
+		behind.removeState(BEHIND)
 	}
+	LaunchedEffect(here) {
+		if (here is Root.SignIn && !here.isOneMore) forget()
+		if (accountId != null && opened != null && opened != accountId) forget()
+		if (accountId != null) opened = accountId
+		if (here !is Root.Main) graph.pictures.forget()
+	}
+	CompositionLocalProvider(LocalPictures provides graph.pictures) {
+		AnimatedContent(
+			root,
+			transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
+			contentKey = { it::class to (it as? Root.Main)?.account?.accountId },
+			label = "root",
+		) { shown ->
+			when (shown) {
+				Root.Loading -> WaitingPage()
+				Root.BrokenStorage -> BrokenStorageScreen(graph.core, onRetry = model::retry)
+				is Root.Stopped ->
+					MessagePage(
+						sign = R.drawable.lucide_triangle_alert,
+						title = R.string.outside_stopped_title,
+						text = shown.code.text,
+					)
+				is Root.SignIn ->
+					// Once an Account has left this phone, its address leaves the fields too.
+					key(shown.account?.accountId) {
+						SignInScreen(
+							graph.core,
+							shown.account?.displayIdentity,
+							onSignedIn = model::choose,
+							onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
+						)
+					}
+				is Root.Unlock -> Locked(graph, model, shown)
+				is Root.Main -> behind.SaveableStateProvider(BEHIND) { MainScreen(graph, model, shown, places) }
+			}
+		}
+		// In the moment of coming back, before Core has looked at the clock.
+		if (isCovered && root is Root.Main) Box(Modifier.fillMaxSize().background(look.page))
+	}
+}
+
+@Composable
+private fun Locked(graph: AppGraph, model: RootViewModel, shown: Root.Unlock) {
+	var isChoosing by remember { mutableStateOf(false) }
+	var isLeaving by remember { mutableStateOf(false) }
+	UnlockScreen(graph.core, shown.account, asksAtOnce = !model.isLockedByHand, onOtherAccount = { isChoosing = true })
+	if (isChoosing)
+		OtherAccountSheet(
+			shown.account,
+			shown.all,
+			onChoose = model::choose,
+			onAdd = { model.addAccount(true) },
+			onRemove = { isLeaving = true },
+			onLeave = { isChoosing = false },
+		)
+	if (isLeaving) SignOutQuestion(graph.core, shown.account.accountId) { isLeaving = false }
 }
 
 private const val BEHIND = "main"

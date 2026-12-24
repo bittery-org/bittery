@@ -14,17 +14,30 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -32,45 +45,189 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
-import com.bittery.mobile.core.protocol.AccountStatus
-import com.bittery.mobile.ui.components.LoadingRows
+import com.bittery.mobile.core.protocol.ItemPlace
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
+import com.bittery.mobile.ui.components.LocalMessages
+import com.bittery.mobile.ui.components.Message
+import com.bittery.mobile.ui.components.MessageLine
+import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.components.Sign
-import com.bittery.mobile.ui.items.Filters
+import com.bittery.mobile.ui.items.Copying
+import com.bittery.mobile.ui.items.ItemActions
+import com.bittery.mobile.ui.items.ItemsScreen
+import com.bittery.mobile.ui.items.ItemsViewModel
+import com.bittery.mobile.ui.items.LocalServerUrl
+import com.bittery.mobile.ui.items.OpenItemScreen
+import com.bittery.mobile.ui.items.OpenItemViewModel
 import com.bittery.mobile.ui.items.PlaceFrame
+import com.bittery.mobile.ui.items.RowCopies
+import com.bittery.mobile.ui.items.TrashScreen
+import com.bittery.mobile.ui.items.TrashViewModel
+import com.bittery.mobile.ui.items.address
+import com.bittery.mobile.ui.items.placeOf
+import com.bittery.mobile.ui.settings.AccountActions
+import com.bittery.mobile.ui.settings.AccountSheet
+import com.bittery.mobile.ui.settings.SettingsScreen
+import com.bittery.mobile.ui.settings.SettingsViewModel
+import com.bittery.mobile.ui.settings.SignOutQuestion
+import com.bittery.mobile.ui.settings.shownName
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.appGround
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
+import kotlinx.coroutines.launch
 
-/** Everything behind the gate: the place that is open, and the bar below it. */
+/**
+ * Everything behind the gate: the place that is open, and the bar below it. The ViewModels belong to this
+ * screen, so a Lock ends them with all they know.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MainScreen(account: AccountStatus, places: NavBackStack<NavKey>) {
-	Box(Modifier.fillMaxSize().appGround(look)) {
-		NavDisplay(
-			places,
-			entryProvider =
-				entryProvider {
-					entry<Place.Items> {
-						PlaceFrame(account) {
-							Filters()
-							LoadingRows(Modifier.padding(start = 16.dp, top = 36.dp, end = 16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
+fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: NavBackStack<NavKey>) {
+	val account = shown.account
+	val accountId = account.accountId
+	val messages = remember { Messages() }
+	var isAccountOpen by remember { mutableStateOf(false) }
+	var isSigningOut by remember { mutableStateOf(false) }
+	CompositionLocalProvider(
+		LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
+		LocalMessages provides messages,
+		LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty(),
+	) {
+		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
+		val ways by items.places.collectAsStateWithLifecycle()
+		val copies = rowCopies(graph.copying, accountId)
+		val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
+			PlaceFrame(items.query, account.shownName, onPerson = { isAccountOpen = true }, content)
+		}
+		val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= WIDE.dp
+		Box(Modifier.fillMaxSize().appGround(look)) {
+			NavDisplay(
+				places,
+				sceneStrategies = listOf(remember(isWide) { TwoPanes(isWide) }),
+				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+				entryProvider =
+					entryProvider {
+						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, copies, onOpen = { places.open(Place.Item(it)) }) } }
+						entry<Place.Item>(metadata = asDetail) { place ->
+							val model = viewModel { OpenItemViewModel(graph.core, accountId, place.itemId) }
+							OpenItemScreen(
+								model,
+								ways?.vaults.orEmpty(),
+								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
+								itemActions(graph.copying, accountId, model) { tag ->
+									items.goTo(ItemPlace.Tag(tag))
+									places.goTo(MainPlace.Items)
+								},
+								onBack = { places.removeLastOrNull() },
+							)
 						}
-					}
-					entry<Place.Security> { PlaceFrame(account) {} }
-					entry<Place.Team> { PlaceFrame(account) {} }
-				},
-		)
-		// Whoever writes needs the room.
-		if (!WindowInsets.isImeVisible) Dock(places, Modifier.align(Alignment.BottomCenter))
+						entry<Place.Security> { frame {} }
+						entry<Place.Team> { frame {} }
+						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, ways?.vaults.orEmpty()) } }
+						entry<Place.Settings> {
+							val colors by graph.settings.colors.collectAsStateWithLifecycle()
+							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, colors, graph.settings::choose) }
+						}
+					},
+			)
+			val isBesideItem = isWide && (places.last() is Place.Item || places.last() == Place.Items)
+			val isDockShown = (isBesideItem || places.last() !is Place.Item) && !WindowInsets.isImeVisible
+			Column(
+				if (isBesideItem) Modifier.fillMaxWidth(LIST_SHARE).align(Alignment.BottomStart)
+				else Modifier.widthIn(max = 480.dp).align(Alignment.BottomCenter),
+			) {
+				MessageLine(messages, if (isDockShown) Modifier else Modifier.safeDrawingPadding().padding(bottom = 12.dp))
+				// Whoever writes needs the room.
+				if (isDockShown) Dock(places)
+			}
+		}
 	}
+	if (isAccountOpen)
+		AccountSheet(
+			account,
+			shown.all,
+			object : AccountActions {
+				override fun choose(accountId: String) = root.choose(accountId)
+
+				override fun add() = root.addAccount(true)
+
+				override fun openSettings() = places.open(Place.Settings)
+
+				override fun openTrash() = places.open(Place.Trash)
+
+				override fun lock() = root.lock(shown.all)
+
+				override fun signOut() {
+					isSigningOut = true
+				}
+			},
+			onLeave = { isAccountOpen = false },
+		)
+	if (isSigningOut) SignOutQuestion(graph.core, accountId) { isSigningOut = false }
+}
+
+/** Says what went wrong, in the words of the app. */
+@Composable
+private fun sayProblem(): (RuntimeErrorCode) -> Unit {
+	val messages = LocalMessages.current
+	val words = LocalResources.current
+	return { problem -> messages.say(Message(words.getString(problem.text), isProblem = true)) }
+}
+
+@Composable
+private fun rowCopies(copying: Copying, accountId: String): RowCopies {
+	val copied by copying.copied.collectAsStateWithLifecycle()
+	val next by copying.next.collectAsStateWithLifecycle()
+	val scope = rememberCoroutineScope()
+	val haptics = LocalHapticFeedback.current
+	val say = sayProblem()
+	return RowCopies(copied, next) { item, step ->
+		scope.launch {
+			val problem = copying.copyStep(accountId, item, step)
+			if (problem != null) say(problem) else haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+		}
+	}
+}
+
+@Composable
+private fun itemActions(copying: Copying, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
+	val rows = rowCopies(copying, accountId)
+	val scope = rememberCoroutineScope()
+	val haptics = LocalHapticFeedback.current
+	val browser = LocalUriHandler.current
+	val say = sayProblem()
+	return ItemActions(
+		rows.copied,
+		rows.next,
+		onCopyStep = { item, step -> rows.onCopy(item.listed, step) },
+		onCopyValue = { item, value ->
+			val itemId = item.listed.itemId
+			copying.copyValue(accountId, itemId, placeOf(itemId, value.label), value.text, value.isSecret)
+			haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+		},
+		onFavorite = { item -> scope.launch { model.setFavorite(!item.listed.favorite)?.let(say) } },
+		onWebsite = { item ->
+			copying.noteUse(accountId, item.listed.itemId)
+			item.address?.let(browser::openUri)
+		},
+		onTag = onTag,
+	)
 }
 
 @Composable
@@ -93,7 +250,7 @@ private fun Dock(places: NavBackStack<NavKey>, modifier: Modifier = Modifier) {
 				.selectableGroup(),
 		) {
 			for (main in MainPlace.entries)
-				DockPlace(main, isHere = places.last() == main.place, Modifier.weight(1f)) { places.goTo(main) }
+				DockPlace(main, isHere = main.place == (places.last().takeIf { it !is Place.Item } ?: Place.Items), Modifier.weight(1f)) { places.goTo(main) }
 		}
 		val label = stringResource(R.string.item_new)
 		Box(

@@ -1109,15 +1109,6 @@ sealed interface RuntimeRequest {
 	data object NetworkReturned : RuntimeRequest
 
 	@Serializable
-	@SerialName("quickUnlockAccounts")
-	data class QuickUnlockAccounts(
-		val accountIds: List<String>,
-		val masterPassword: String,
-	) : RuntimeRequest {
-		override fun toString() = "QuickUnlockAccounts"
-	}
-
-	@Serializable
 	@SerialName("quickUnlock")
 	data class QuickUnlock(
 		val accountId: String,
@@ -1245,8 +1236,20 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("activityRecorded")
+	data object ActivityRecorded : RuntimeResponse
+
+	@Serializable
 	@SerialName("networkReturnNoted")
 	data object NetworkReturnNoted : RuntimeResponse
+
+	@Serializable
+	@SerialName("deviceRechecked")
+	data class DeviceRechecked(
+		val restartRequired: Boolean,
+	) : RuntimeResponse {
+		override fun toString() = "DeviceRechecked"
+	}
 
 	@Serializable
 	@SerialName("localSecuritySettings")
@@ -1283,6 +1286,14 @@ sealed interface RuntimeResponse {
 		val accounts: List<BiometricAccountUnlock>,
 	) : RuntimeResponse {
 		override fun toString() = "BiometricUnlock"
+	}
+
+	@Serializable
+	@SerialName("masterPasswordReentryPeriod")
+	data class MasterPasswordReentryPeriod(
+		val periodMs: String,
+	) : RuntimeResponse {
+		override fun toString() = "MasterPasswordReentryPeriod"
 	}
 
 	@Serializable

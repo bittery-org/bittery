@@ -2,6 +2,11 @@ package com.bittery.mobile.ui
 
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.BiometricAccountAvailability
+import com.bittery.mobile.core.protocol.BiometricAccountUnlock
+import com.bittery.mobile.core.protocol.BiometricFailure
+import com.bittery.mobile.core.protocol.BiometricHardware
+import com.bittery.mobile.core.protocol.BiometricKind
 import com.bittery.mobile.core.protocol.ErrorCode
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeError
@@ -9,7 +14,9 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeamPageProblem
+import com.bittery.mobile.ui.outside.Biometrics
 import com.bittery.mobile.ui.outside.Unlock
 import com.bittery.mobile.ui.outside.UnlockViewModel
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -33,7 +40,7 @@ class UnlockViewModelTest {
 		var asked = 0
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
-			asked++
+			if (request is RuntimeRequest.QuickUnlock) asked++
 			return RuntimeOutcome.Failed(error)
 		}
 
@@ -53,7 +60,7 @@ class UnlockViewModelTest {
 
 	@Test
 	fun `a wrong password is gone from the field, and the third one gets more help`() {
-		val model = UnlockViewModel(RefusingCore(RuntimeError(RuntimeErrorCode.CredentialsRejected, "")), "a")
+		val model = UnlockViewModel(RefusingCore(RuntimeError(RuntimeErrorCode.CredentialsRejected, "")), "a", "", asksAtOnce = false)
 		model.attempt()
 		assertEquals("", model.masterPassword.text.toString())
 		assertEquals(Unlock.Refused(R.string.unlock_wrong, 1), model.unlock.value)
@@ -66,12 +73,56 @@ class UnlockViewModelTest {
 	fun `a pause counts down, and nothing is asked meanwhile`() = runTest(dispatcher) {
 		val problem = TeamPageProblem(ErrorCode.RateLimited, emptyList(), "", "", 2, true, 429)
 		val core = RefusingCore(RuntimeError(RuntimeErrorCode.RateLimited, "", problem))
-		val model = UnlockViewModel(core, "a")
+		var slept = 0L
+		val model = UnlockViewModel(core, "a", "", asksAtOnce = false) { testScheduler.currentTime + slept }
 		model.attempt()
 		assertEquals(Unlock.Paused(2), model.unlock.value)
 		model.attempt()
 		assertEquals(1, core.asked)
 		advanceTimeBy(2_001)
 		assertEquals(Unlock.Rested, model.unlock.value)
+		// The app sleeps through the next one, and no `delay` counts that.
+		model.attempt()
+		slept = 60_000
+		advanceTimeBy(1_001)
+		assertEquals(Unlock.Rested, model.unlock.value)
+	}
+
+	/** The finger of Lena, or nobody's. */
+	private class Finger(var answer: BiometricFailure?) : CoreClient {
+		var prompts = 0
+
+		override suspend fun request(request: RuntimeRequest): RuntimeOutcome =
+			RuntimeOutcome.Succeeded(
+				when (request) {
+					is RuntimeRequest.BiometricAvailability ->
+						RuntimeResponse.BiometricAvailability(
+							listOf(BiometricAccountAvailability("a", enabled = true, failure = null)),
+							BiometricHardware(hasHardware = true, isEnrolled = true, kind = BiometricKind.Fingerprint),
+							"0",
+						)
+					is RuntimeRequest.BiometricUnlock -> {
+						prompts++
+						RuntimeResponse.BiometricUnlock(listOf(BiometricAccountUnlock("a", answer)))
+					}
+					else -> error("not asked here: $request")
+				},
+			)
+
+		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
+	}
+
+	@Test
+	fun `the prompt comes by itself once, but not after a lock by hand`() {
+		val core = Finger(BiometricFailure.Cancelled)
+		val model = UnlockViewModel(core, "a", "", asksAtOnce = true)
+		// Whoever closes the prompt wants to type. That is no mistake.
+		assertEquals(1 to Unlock.Asking, core.prompts to model.unlock.value)
+		assertEquals(Biometrics.Ready, model.biometrics.value)
+		core.answer = BiometricFailure.Failed
+		model.unlockWithBiometrics()
+		assertEquals(Unlock.Refused(R.string.unlock_biometric_failed, 1), model.unlock.value)
+		UnlockViewModel(core, "a", "", asksAtOnce = false)
+		assertEquals(2, core.prompts)
 	}
 }
