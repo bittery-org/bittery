@@ -192,8 +192,10 @@ function storedItem(
 
 async function installTransportControl(context: BrowserContext): Promise<{
 	disconnect: () => void;
-	/** How many requests the Server has not answered yet. */
-	waitingForAnswer: () => number;
+	/** The requests that the Server has not answered yet. */
+	waitingForAnswer: () => string[];
+	/** After a page is closed: nobody hears any more what became of its requests. */
+	forgetWaiting: () => void;
 	attemptedAfterDisconnect: TransportRecord[];
 	responsesAfterDisconnect: TransportRecord[];
 }> {
@@ -241,7 +243,9 @@ async function installTransportControl(context: BrowserContext): Promise<{
 		disconnect: () => {
 			disconnected = true;
 		},
-		waitingForAnswer: () => waiting.size,
+		waitingForAnswer: () =>
+			[...waiting].map((request) => `${request.method()} ${request.url()}`),
+		forgetWaiting: () => waiting.clear(),
 		attemptedAfterDisconnect,
 		responsesAfterDisconnect,
 	};
@@ -337,6 +341,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		);
 		await page.close();
 		await initialWorkerClosed;
+		authorityTransport.forgetWaiting();
 
 		// A new Page replaces both the browser document process and its dedicated
 		// Runtime Worker while preserving only this browser profile's durable stores.
@@ -389,7 +394,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 				})
 				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
 		);
-		await expect.poll(() => authorityTransport.waitingForAnswer()).toBe(0);
+		await expect.poll(() => authorityTransport.waitingForAnswer()).toEqual([]);
 		authorityTransport.disconnect();
 		await openVault(page, vaultId);
 		await expect(itemRow(page, title)).toBeVisible({

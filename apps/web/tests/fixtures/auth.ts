@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { inflateSync } from "node:zlib";
+import { constants, inflateSync } from "node:zlib";
 import { test as base, expect, type Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import { runE2eSql, sqlString } from "./e2e-database";
@@ -140,7 +140,10 @@ function readEmergencyKit(pdf: Buffer): EmergencyKit {
 	const words = [...file.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
 		.map(([, stream = ""]) => {
 			try {
-				return inflateSync(Buffer.from(stream, "latin1")).toString("latin1");
+				// A stream may end in what looks like the line break behind it, and then misses it here.
+				return inflateSync(Buffer.from(stream, "latin1"), {
+					finishFlush: constants.Z_SYNC_FLUSH,
+				}).toString("latin1");
 			} catch {
 				return "";
 			}
