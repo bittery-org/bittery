@@ -125,3 +125,15 @@ pub(super) async fn remove_member(
     .notify_sync(&state)?;
     Ok(Json(result.into()))
 }
+
+#[utoipa::path(delete, path = "/vaults/{vaultId}/waiting-members/{userId}", operation_id = "dismissWaitingVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The Vault no longer waits for this person", body = SuccessResponse), VaultErrorResponses))]
+pub(super) async fn dismiss_waiting_member(
+    State(state): State<AppState>,
+    auth: AuthenticatedRequest,
+    Path((vault_id, user_id)): Path<(String, String)>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    let result =
+        vault::dismiss_waiting_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
+            .await?;
+    Ok(Json(result.into()))
+}

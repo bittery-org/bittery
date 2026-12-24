@@ -656,6 +656,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(members::add_member))
         .routes(routes!(members::update_member_role))
         .routes(routes!(members::remove_member))
+        .routes(routes!(members::dismiss_waiting_member))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES));
     let item_writes = OpenApiRouter::new()
         .routes(routes!(items::create_item))
@@ -868,7 +869,7 @@ mod tests {
         let rendered = openapi["paths"].to_string();
         // Counted over `paths` alone: the retained Operation outcome schema carries an
         // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 31);
+        assert_eq!(rendered.matches("operationId").count(), 32);
         assert!(!rendered.contains("lookupUser"));
         assert!(rendered.contains("If-Match"));
         assert!(rendered.contains("428"));

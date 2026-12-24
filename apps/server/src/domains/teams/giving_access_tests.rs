@@ -268,3 +268,38 @@ async fn only_who_manages_the_team_finds_its_invitations() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn whoever_manages_a_waiting_vault_lets_it_go() {
+    with_api_test_app("dismiss_waiting", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let invitation = invite(&app, "alice", json!([wish("managed", "member")])).await;
+        accept(&app, "bob", &by_id(&invitation)).await;
+        let dismiss = async |user: &str, vault: &str| {
+            let path = format!("/api/v1/vaults/{vault}/waiting-members/bob");
+            send(&app, user, Method::DELETE, &path, None).await.status
+        };
+        let waiting = async || {
+            let members = "/api/v1/teams/team/members";
+            seen(&app, "alice", members, ("userId", "bob"), "waitingVaults").await
+        };
+
+        for (user, vault) in [
+            ("adam", "managed"),
+            ("bob", "managed"),
+            ("alice", "adams"),
+            ("alice", "missing"),
+        ] {
+            assert_eq!(
+                dismiss(user, vault).await,
+                StatusCode::FORBIDDEN,
+                "{user} {vault}"
+            );
+        }
+        assert_eq!(waiting().await, json!([vault("managed", "member")]));
+
+        assert_eq!(dismiss("alice", "managed").await, StatusCode::OK);
+        assert_eq!(waiting().await, json!([]));
+    })
+    .await;
+}
