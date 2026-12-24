@@ -1,12 +1,4 @@
-import {
-	errorText,
-	isCancelled,
-	type RuntimeVaultOption,
-} from "@bittery/client-runtime/presentation";
-import {
-	useRuntimeRemoveVaultMember,
-	useRuntimeUpdateVaultMemberRole,
-} from "@bittery/client-runtime/react";
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -18,33 +10,12 @@ import {
 	Line,
 	Lines,
 	ManyChooser,
-	Menu,
-	MenuChoice,
-	MenuContent,
-	MenuItem,
-	MenuSeparator,
-	MenuTrigger,
-	Question,
-	QuestionPoints,
-	toast,
 } from "@bittery/ui";
-import {
-	IconChevronDown,
-	IconEye,
-	IconLogOut,
-	IconUserPlus,
-} from "@bittery/ui/icons";
-import { type ReactNode, useState } from "react";
-import { useItems } from "../items/items-provider";
-import { firstNameOf } from "./people";
-import {
-	useAddMembers,
-	useMissingMembers,
-	VAULT_MEMBER_KEYS,
-} from "./use-vault-members";
+import { IconUserPlus } from "@bittery/ui/icons";
+import { useState } from "react";
+import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
+import { useAddMembers, useMissingMembers } from "./use-vault-members";
 import { VaultSign } from "./vault-look";
-
-type Member = RuntimeVaultOption["members"][number];
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
 const MANY = 8;
@@ -94,7 +65,7 @@ function Members({ vault, onShare }: MembersProps) {
 	);
 	const { add, isAdding } = useAddMembers();
 	const hasMany = missing.length > MANY;
-	const [leaving, setLeaving] = useState<Member | null>(null);
+	const [leaving, setLeaving] = useState<VaultMember | null>(null);
 	const [isAsking, setIsAsking] = useState(false);
 	return (
 		<>
@@ -154,7 +125,7 @@ function Members({ vault, onShare }: MembersProps) {
 			</Lines>
 			{/* Not in the row, because that goes before the Server has answered. */}
 			{leaving && (
-				<RemoveQuestion
+				<RemoveFromVault
 					vault={vault}
 					member={leaving}
 					isOpen={isAsking}
@@ -200,150 +171,5 @@ function Members({ vault, onShare }: MembersProps) {
 				</div>
 			)}
 		</>
-	);
-}
-
-export const roleName = {
-	owner: (m) => m.vaults_common_role_owner(),
-	admin: (m) => m.vaults_common_role_admin(),
-	member: (m) => m.vaults_common_role_member(),
-	"read-only": (m) => m.vaults_common_role_read_only(),
-} satisfies Record<
-	Member["role"],
-	(m: ReturnType<typeof useI18n>["m"]) => string
->;
-
-const ROLES = ["admin", "member", "read-only"] as const;
-
-/** What somebody may do in the Vault. Nobody changes the owner, and admins do not change each other. */
-function MemberRole({
-	vault,
-	member,
-	onRemove,
-}: {
-	vault: RuntimeVaultOption;
-	member: Member;
-	onRemove: () => void;
-}): ReactNode {
-	const { m } = useI18n();
-	const updateRole = useRuntimeUpdateVaultMemberRole(VAULT_MEMBER_KEYS);
-	const role = roleName[member.role](m);
-	const canChange =
-		!member.isYou &&
-		member.role !== "owner" &&
-		(vault.role === "owner" ||
-			(vault.role === "admin" && member.role !== "admin"));
-	if (!canChange)
-		return <span className="text-ink-quiet text-small">{role}</span>;
-	const name = firstNameOf(member.name);
-	return (
-		<Menu>
-			<MenuTrigger
-				render={
-					<Button
-						variant="quiet"
-						className="-mr-3"
-						busy={updateRole.isPending && m.members_role_changing()}
-						aria-label={m.members_role_of({ name, role })}
-						data-testid="member-role"
-					/>
-				}
-			>
-				{role}
-				<IconChevronDown className="size-3.5" />
-			</MenuTrigger>
-			<MenuContent>
-				<MenuChoice
-					value={member.role}
-					onChange={(next) =>
-						updateRole.mutate(
-							{ vaultId: vault.id, userId: member.userId, role: next },
-							{ onError: (error) => toast.error(errorText(error)) },
-						)
-					}
-					options={ROLES.map((value) => ({
-						value,
-						label: roleName[value](m),
-					}))}
-				/>
-				<MenuSeparator />
-				<MenuItem isDangerous onClick={onRemove} data-testid="member-remove">
-					{m.members_remove_from({ vault: vault.name })}
-				</MenuItem>
-			</MenuContent>
-		</Menu>
-	);
-}
-
-function RemoveQuestion({
-	vault,
-	member,
-	isOpen,
-	onChange,
-}: {
-	vault: RuntimeVaultOption;
-	member: Member;
-	isOpen: boolean;
-	onChange: (isOpen: boolean) => void;
-}) {
-	const { m } = useI18n();
-	const { items } = useItems();
-	const name = firstNameOf(member.name);
-	const removal = useRuntimeRemoveVaultMember(VAULT_MEMBER_KEYS);
-	const passwords = items.filter(
-		({ vaultId, password }) => vaultId === vault.id && password,
-	).length;
-	const remove = async () => {
-		try {
-			const { vaultIdsDue, vaultsDueForOthers } = await removal.mutateAsync({
-				vaultId: vault.id,
-				userId: member.userId,
-			});
-			onChange(false);
-			toast(m.members_removed({ name, vault: vault.name }), {
-				description:
-					vaultIdsDue.length + vaultsDueForOthers > 0
-						? m.members_key_due()
-						: undefined,
-			});
-		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
-		}
-	};
-	return (
-		<Question
-			open={isOpen}
-			onOpenChange={onChange}
-			title={m.members_remove_title({ name, vault: vault.name })}
-			cancelLabel={m.cancel()}
-			confirmLabel={m.members_remove({ name })}
-			isDangerous
-			staysOpen
-			busy={removal.isPending && m.members_removing()}
-			testId="remove-member-question"
-			onConfirm={() => void remove()}
-		>
-			<QuestionPoints
-				points={[
-					{
-						sign: <IconLogOut />,
-						title: m.members_remove_at_once(),
-						text: m.members_remove_at_once_text({ name }),
-					},
-					...(passwords > 0
-						? [
-								{
-									sign: <IconEye />,
-									title:
-										passwords === 1
-											? m.members_could_see_one({ name })
-											: m.members_could_see({ name, count: passwords }),
-									text: m.members_could_see_text(),
-								},
-							]
-						: []),
-				]}
-			/>
-		</Question>
 	);
 }

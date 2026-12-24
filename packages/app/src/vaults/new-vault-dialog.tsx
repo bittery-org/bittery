@@ -15,7 +15,7 @@ import { IconPlus } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useItems } from "../items/items-provider";
-import { useTeamPeople } from "../team/use-team-people";
+import { useTeamPeople } from "../team/use-team";
 import { firstNameOf, peopleWord } from "./people";
 import { useMakeVault } from "./use-make-vault";
 import { useAddMembers } from "./use-vault-members";

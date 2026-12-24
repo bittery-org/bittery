@@ -13,6 +13,9 @@ import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
+import { PasswordReportProvider } from "../security/password-reports";
+import { WaitingPasswordsProvider } from "../security/waiting-passwords";
+import { InviteDialog } from "../team/invite-dialog";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
 import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
 import { VaultKeyTalkProvider } from "../vaults/vault-key-talk";
@@ -42,7 +45,11 @@ export function AppFrame(props: AppFrameProps) {
 				<RecipientKeyVerificationProvider>
 					<VaultKeyTalkProvider>
 						<ItemActionsProvider>
-							<Frame {...props} />
+							<PasswordReportProvider>
+								<WaitingPasswordsProvider>
+									<Frame {...props} />
+								</WaitingPasswordsProvider>
+							</PasswordReportProvider>
 						</ItemActionsProvider>
 					</VaultKeyTalkProvider>
 				</RecipientKeyVerificationProvider>
@@ -58,6 +65,7 @@ function Frame({ notices, children }: AppFrameProps) {
 	const { openId, close } = useOpenItem();
 	const [query, setQuery] = useQuery(pathname);
 	const [isMakingVault, setIsMakingVault] = useState(false);
+	const [isInviting, setIsInviting] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
 	const page = useRef<HTMLElement>(null);
 	const keys = useRef<ResultKeys | null>(null);
@@ -73,6 +81,7 @@ function Frame({ notices, children }: AppFrameProps) {
 		() => ({
 			focusSearch: () => input.current?.focus(),
 			newVault: () => setIsMakingVault(true),
+			invite: () => setIsInviting(true),
 		}),
 		[],
 	);
@@ -117,6 +126,7 @@ function Frame({ notices, children }: AppFrameProps) {
 				<Dock isHidden={query !== null && query !== ""} />
 			</div>
 			<NewVaultDialog open={isMakingVault} onOpenChange={setIsMakingVault} />
+			<InviteDialog isOpen={isInviting} onChange={setIsInviting} />
 			<TipLayer />
 		</FrameContext.Provider>
 	);

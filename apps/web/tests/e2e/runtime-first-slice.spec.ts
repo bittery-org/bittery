@@ -3,7 +3,6 @@ import type { Page, Route } from "@playwright/test";
 import { nanoid } from "nanoid";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
-import { uiText } from "../fixtures/messages";
 import {
 	createItem,
 	createVault,
@@ -399,14 +398,7 @@ test("an online page opens while a write still waits for its answer", async ({
 		await expect.poll(() => heldWrites).toBe(1);
 
 		await page.getByRole("link", { name: "Team", exact: true }).click();
-		await expect(
-			page
-				.getByRole("tab", {
-					name: uiText("team_page_tab_members"),
-					exact: true,
-				})
-				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
-		).toBeVisible();
+		await expect(page.getByTestId("person-row").first()).toBeVisible();
 	} finally {
 		release();
 		await page.context().unrouteAll({ behavior: "ignoreErrors" });

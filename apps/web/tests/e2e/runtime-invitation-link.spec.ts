@@ -14,8 +14,8 @@ import { uiText } from "../fixtures/messages";
 import {
 	inviteMember,
 	leaveTeam,
-	memberRow,
 	openTeamPage,
+	personRow,
 	readOwnFingerprint,
 } from "../fixtures/team";
 import {
@@ -92,10 +92,10 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 		await openVault(member, personalId);
 		const personalItem = await createLogin(member);
 		const fingerprint = await readOwnFingerprint(member);
-		await leaveTeam(member, owner.organizationName);
+		await leaveTeam(member, returning.email, owner.organizationName);
 
 		await returnToTab(page);
-		await expect(memberRow(page, returning.email)).toHaveCount(0, {
+		await expect(personRow(page, returning.email)).toHaveCount(0, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		const link = await inviteMember(
@@ -126,10 +126,10 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 			),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await member.waitForURL("**/team");
-		await expect(memberRow(member, owner.email)).toBeVisible({
+		await expect(personRow(member, owner.email)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(memberRow(member, returning.email)).toBeVisible();
+		await expect(personRow(member, returning.email)).toBeVisible();
 
 		await openVault(member, sharedVault);
 		await openItem(member, sharedItem);
@@ -156,29 +156,25 @@ test("an invitation without a checked fingerprint still has a link", async ({
 			await inviteMember(page, invited.email),
 			invited,
 		);
-		await leaveTeam(member, owner.organizationName);
+		await leaveTeam(member, invited.email, owner.organizationName);
 	} finally {
 		await context.close();
 	}
 	await returnToTab(page);
-	await expect(memberRow(page, invited.email)).toHaveCount(0, {
+	await expect(personRow(page, invited.email)).toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 
-	await page
-		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
-		.click();
+	await page.getByTestId("invite-button").click();
 	const dialog = page.getByTestId("invite-dialog");
-	await dialog.locator("#email").fill(invited.email);
+	await dialog.locator("#invite-email").fill(invited.email);
 	await page.getByTestId("invite-submit-button").click();
 	await page
 		.getByRole("button", { name: uiText("recipient_key_cancel") })
 		.click();
 
 	await expect(page.getByTestId("invite-link-value")).toContainText("/invite/");
-	await expect(
-		dialog.getByText(uiText("team_invite_dialog_without_vaults")),
-	).toBeVisible();
+	await expect(dialog.getByText(uiText("invite_without_vaults"))).toBeVisible();
 });
 
 test("an Invitation for another address is not answered before the Account is switched", async ({

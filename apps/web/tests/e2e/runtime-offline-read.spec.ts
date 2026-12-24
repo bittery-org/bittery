@@ -384,16 +384,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 
 		// The frame reads the Items on every page, so the one observation lives on. Without a network
 		// it has to fill a page that was never open before.
-		await gotoRoute(
-			page,
-			"/team",
-			page
-				.getByRole("tab", {
-					name: uiText("team_page_tab_members"),
-					exact: true,
-				})
-				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
-		);
+		await gotoRoute(page, "/team", page.getByTestId("person-row").first());
 		await expect.poll(() => authorityTransport.waitingForAnswer()).toEqual([]);
 		authorityTransport.disconnect();
 		await openVault(page, vaultId);

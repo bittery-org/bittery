@@ -185,6 +185,11 @@ function useRun(onLeave: () => void) {
 					to: "/vaults/tag/$tagName",
 					params: { tagName: encodeURIComponent(entry.tag) },
 				});
+			case "person":
+				return void navigate({
+					to: "/team",
+					search: { person: entry.person.userId },
+				});
 			case "command":
 				return entry.command.run();
 			case "deleted":

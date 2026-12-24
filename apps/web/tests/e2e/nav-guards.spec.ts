@@ -118,12 +118,12 @@ test("an owner sees and opens every page", async ({ page }) => {
 	await gotoRoute(
 		page,
 		"/security",
-		page.getByText(uiText("sentinel_score_gauge_label")),
+		page.getByText(uiText("security_nothing")),
 	);
 	await gotoRoute(
 		page,
 		"/admin",
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
+		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	);
 	await expect(page).toHaveURL(/\/admin/);
 });
@@ -143,16 +143,12 @@ test("a member sees no Admin and is led away from it", async ({ page }) => {
 		(await accountMenu(page)).filter({ hasText: uiText("nav_item_admin") }),
 	).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await gotoRoute(
-		page,
-		"/admin",
-		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
-	);
+	await gotoRoute(page, "/admin", page.getByTestId("person-row").first());
 	await expect(page).toHaveURL(/\/team$/);
 	await gotoRoute(
 		page,
 		"/security",
-		page.getByText(uiText("sentinel_score_gauge_label")),
+		page.getByText(uiText("security_nothing")),
 	);
 	await expect(page).toHaveURL(/\/security$/);
 });

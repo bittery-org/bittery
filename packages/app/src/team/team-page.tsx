@@ -1,0 +1,237 @@
+import type { TeamPageData } from "@bittery/client-runtime/protocol";
+import { useI18n } from "@bittery/i18n/react";
+import {
+	Avatar,
+	Button,
+	CardList,
+	EmptyPlace,
+	LoadingRows,
+	Paper,
+	Problem,
+	Row,
+	type RowCard,
+} from "@bittery/ui";
+import {
+	IconChevronDown,
+	IconOffline,
+	IconRefresh,
+	IconUserPlus,
+} from "@bittery/ui/icons";
+import { useMemo, useState } from "react";
+import { useFrame } from "../frame/frame-context";
+import { useOpenCard } from "../frame/open-card";
+import { useItems } from "../items/items-provider";
+import { AsideTitle } from "../pages/aside-page";
+import { LeaveQuestion, RemoveQuestion } from "./leaving-the-team";
+import { OpenInvitations } from "./open-invitations";
+import { PersonCard } from "./person-card";
+import { sharedVaults, teamRoleName } from "./person-words";
+import { TeamRow } from "./team-row";
+import { canManageTeam, type TeamPerson, useTeam } from "./use-team";
+
+/** With more people somebody looks for a name. */
+const MANY = 8;
+
+/** Everybody in the Team, and whoever is invited. */
+export function TeamPage() {
+	const { m } = useI18n();
+	const { data, isError, refetch } = useTeam();
+	if (data) return <Team {...data} />;
+	return (
+		<>
+			<AsideTitle title={m.nav_item_team()} />
+			{isError ? (
+				<Problem
+					sign={<IconOffline />}
+					title={m.team_not_here()}
+					testId="team-problem"
+					actions={
+						<Button size="big" onClick={() => void refetch()}>
+							<IconRefresh />
+							{m.try_again()}
+						</Button>
+					}
+				>
+					{m.team_not_here_text()}
+				</Problem>
+			) : (
+				<LoadingRows label={m.team_loading()} />
+			)}
+		</>
+	);
+}
+
+function Team({ team, members, invitations, user }: TeamPageData) {
+	const { m } = useI18n();
+	const { focusSearch, invite } = useFrame();
+	const { openId, open, close } = useOpenCard("person");
+	const canManage = canManageTeam(team);
+	const people = useMemo(() => {
+		const isMe = ({ userId }: TeamPerson) => Number(userId === user.id);
+		return [...members].sort(
+			(a, b) =>
+				isMe(b) - isMe(a) ||
+				(members.length > MANY ? a.name.localeCompare(b.name) : 0),
+		);
+	}, [members, user.id]);
+	const [leaving, setLeaving] = useState<TeamPerson | null>(null);
+	const isAlone = members.length + invitations.length < 2;
+	const inviteButton = (look: "main" | "normal") =>
+		canManage && (
+			<Button
+				variant={look}
+				size={look === "main" ? "big" : "normal"}
+				onClick={invite}
+				data-testid="invite-button"
+			>
+				<IconUserPlus />
+				{m.invite_person()}
+			</Button>
+		);
+	return (
+		<CardList
+			openId={openId}
+			onClose={close}
+			onLeaveTop={focusSearch}
+			className="relative"
+		>
+			<AsideTitle title={m.nav_item_team()}>
+				{!isAlone && inviteButton("normal")}
+			</AsideTitle>
+			<Paper aria-label={m.nav_item_team()}>
+				{people.map((person) => (
+					<PersonRow
+						key={person.userId}
+						person={person}
+						isMe={person.userId === user.id}
+						onOpen={() => open(person.userId)}
+						card={
+							person.userId === openId
+								? {
+										under: person.email,
+										content: (
+											<PersonCard
+												person={person}
+												isMe={person.userId === user.id}
+												onRemove={
+													canManage &&
+													person.userId !== user.id &&
+													person.role !== "owner"
+														? () => setLeaving(person)
+														: undefined
+												}
+												onLeave={
+													person.userId === user.id && person.role !== "owner"
+														? () => setLeaving(person)
+														: undefined
+												}
+											/>
+										),
+										onClose: close,
+										testId: "person-card",
+									}
+								: null
+						}
+					/>
+				))}
+			</Paper>
+			{isAlone && (
+				<EmptyPlace
+					title={m.team_alone()}
+					hasPeople
+					actions={inviteButton("main")}
+				>
+					{m.team_alone_text()}
+				</EmptyPlace>
+			)}
+			{team && canManage && (
+				<>
+					<OpenInvitations teamId={team.id} invitations={invitations} />
+					<TeamRow
+						team={team}
+						isOpen={openId === "team"}
+						onOpen={() => open("team")}
+						onClose={close}
+					/>
+				</>
+			)}
+			{team && (
+				<>
+					<RemoveQuestion
+						teamId={team.id}
+						person={leaving?.userId === user.id ? null : leaving}
+						onClose={() => setLeaving(null)}
+						onRemoved={close}
+					/>
+					<LeaveQuestion
+						team={team}
+						isOpen={leaving?.userId === user.id}
+						onClose={() => setLeaving(null)}
+					/>
+				</>
+			)}
+		</CardList>
+	);
+}
+
+function PersonRow({
+	person,
+	isMe,
+	onOpen,
+	card,
+}: {
+	person: TeamPerson;
+	isMe: boolean;
+	onOpen: () => void;
+	card: RowCard | null;
+}) {
+	const { m } = useI18n();
+	const { sortedVaults } = useItems();
+	const { name, email, role, skippedVaults } = person;
+	const count = sharedVaults(sortedVaults, person.userId).length;
+	const waiting = skippedVaults.length;
+	const vaultWord =
+		count > 1
+			? m.person_vaults({ count })
+			: count === 1
+				? m.person_one_vault()
+				: waiting > 1
+					? m.person_vaults_wait({ count: waiting })
+					: waiting === 1
+						? m.person_one_vault_waits()
+						: m.person_no_vaults();
+	return (
+		<Row
+			id={person.userId}
+			testId="person-row"
+			picture={<Avatar name={name} />}
+			title={
+				isMe && !card ? (
+					<>
+						{name} <span className="text-ink-quiet">{m.members_me()}</span>
+					</>
+				) : (
+					name
+				)
+			}
+			titleText={name}
+			marks={
+				role !== "member" && (
+					<span className="font-quiet text-ink-quiet text-small">
+						{teamRoleName[role](m)}
+					</span>
+				)
+			}
+			detail={email}
+			actions={
+				<span className="pointer-events-none flex items-center gap-2 text-ink-quiet text-small phone:col-start-3 phone:row-start-1 phone:mt-2.5 phone:gap-1 phone:self-start">
+					{vaultWord}
+					<IconChevronDown className="size-3.5" />
+				</span>
+			}
+			onOpen={onOpen}
+			card={card}
+			className="phone:[&_[data-returns]]:col-end-[-1]"
+		/>
+	);
+}

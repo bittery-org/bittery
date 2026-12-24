@@ -18,6 +18,7 @@ import { useTheme } from "next-themes";
 import { useLock } from "../frame/account-menu";
 import { useFrame } from "../frame/frame-context";
 import { useItemActions } from "../items/item-actions";
+import { canManageTeam, useTeam } from "../team/use-team";
 
 export interface Command {
 	id: string;
@@ -34,7 +35,8 @@ export interface Command {
 export function useCommands(): Command[] {
 	const navigate = useNavigate();
 	const { create } = useItemActions();
-	const { newVault } = useFrame();
+	const { newVault, invite } = useFrame();
+	const canInvite = canManageTeam(useTeam().data?.team);
 	const { resolvedTheme, setTheme } = useTheme();
 	const lock = useLock();
 	return [
@@ -53,14 +55,21 @@ export function useCommands(): Command[] {
 			words: m.command_words_new_vault(),
 			run: newVault,
 		},
-		{
-			id: "invite",
-			label: m.command_invite(),
-			Sign: IconUserPlus,
-			words: m.command_words_invite(),
-			isCommon: true,
-			run: () => navigate({ to: "/team" }),
-		},
+		...(canInvite
+			? [
+					{
+						id: "invite",
+						label: m.invite_person(),
+						Sign: IconUserPlus,
+						words: m.command_words_invite(),
+						isCommon: true,
+						run: () => {
+							void navigate({ to: "/team" });
+							invite();
+						},
+					},
+				]
+			: []),
 		{
 			id: "security",
 			label: m.security(),

@@ -2,7 +2,7 @@ import { expect, finishSignup, test, waitForAppReady } from "../fixtures/auth";
 import { EMPTY_E2E_DATABASE, runE2eSql } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import { openShareForm } from "../fixtures/sharing";
-import { memberRow, openTeamPage } from "../fixtures/team";
+import { openTeamPage, personRow } from "../fixtures/team";
 import {
 	createItem,
 	createVault,
@@ -78,15 +78,15 @@ test("the first person becomes the administrator and closes the signup", async (
 	await waitForAppReady(page);
 
 	await openTeamPage(page);
-	await expect(memberRow(page, testUser.email)).toContainText(
-		uiText("team_members_role_owner"),
+	await expect(personRow(page, testUser.email)).toContainText(
+		uiText("team_role_owner"),
 	);
 	await page.getByTestId("user-menu").click();
 	await page
 		.getByRole("menuitem", { name: uiText("nav_item_admin"), exact: true })
 		.click();
 	await expect(
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
+		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(page.getByTestId("admin-mail")).toContainText(
 		uiText("admin_mail_not_set_up"),
