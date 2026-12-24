@@ -1,7 +1,12 @@
 # 146 — Open Bittery without a connection
 
 Status: ready-for-agent
-Blocked by: 124 (steps 10 and 11)
+Blocked by: none
+Core: done. `quickUnlock` opens without a connection by itself. `useRuntimeSession().offline` is set while the Server does not
+answer, with `completeAt` for the sentence, or `null` if this Device never had everything. A pause answers `RATE_LIMITED`
+with the seconds, with and without a connection. `exportVaults` takes the master password, and both export pages ask for it.
+`quickUnlockAccounts` sends a password only to the Server of an Account that it fits on this Device. The sentence itself is
+missing on the pages.
 
 In the train the password for the hotel is on the device, but the master password does not open it: Quick unlock always
 signs in at the Server. The prototype opens and says "Offline. You see the state of 10:12".

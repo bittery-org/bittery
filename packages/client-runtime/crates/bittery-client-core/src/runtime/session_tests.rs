@@ -447,6 +447,7 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
     let secret_answers = [
         RuntimeRequest::ExportVaults {
             account_id: account(),
+            master_password: PASSWORD.into(),
             vault_ids: vec![HOME.into()],
         },
         RuntimeRequest::DeviceSetup {

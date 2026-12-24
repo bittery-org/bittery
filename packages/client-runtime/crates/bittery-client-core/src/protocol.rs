@@ -755,10 +755,12 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         attachment_id: String,
     },
-    /// Everything in these Vaults in the clear.
+    /// Everything in these Vaults in the clear, for somebody who enters the master password again.
     ExportVaults {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        master_password: crate::SecretString,
         vault_ids: Vec<String>,
     },
     /// The code of this moment. A list says only that an Item has one, so nobody but Core needs the key.
@@ -853,11 +855,12 @@ impl fmt::Debug for RuntimeRequest {
             Self::ExportVaults {
                 account_id,
                 vault_ids,
+                ..
             } => formatter
                 .debug_struct("ExportVaults")
                 .field("account_id", account_id)
                 .field("vault_ids", vault_ids)
-                .finish(),
+                .finish_non_exhaustive(),
             Self::ItemTotp {
                 account_id,
                 item_id,
@@ -3591,6 +3594,18 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub unsent_changes: u32,
+    /// Set while the Server does not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline: Option<OfflineStatus>,
+}
+
+/// The person sees what was complete at some time. A change after that may be missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OfflineStatus {
+    /// `None` when this Device never had everything.
+    pub complete_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

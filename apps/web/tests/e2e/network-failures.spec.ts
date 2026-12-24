@@ -24,6 +24,7 @@ import {
 	closeVaultMembers,
 	createItem,
 	createVault,
+	expectAllSent,
 	gotoRoute,
 	itemRow,
 	VAULT_READY_TIMEOUT_MS,
@@ -119,9 +120,7 @@ test.beforeAll(async ({ browser }) => {
 			await sheet.locator("#password").fill(`Network-Pass-${suffix}!`);
 		});
 		// The other browser gets the Item from the Server.
-		await expect(
-			setupPage.getByTestId("item-detail-status-pending"),
-		).toHaveCount(0);
+		await expectAllSent(setupPage);
 	} finally {
 		await setupContext.close();
 	}

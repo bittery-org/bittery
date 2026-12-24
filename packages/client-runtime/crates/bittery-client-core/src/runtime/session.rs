@@ -185,6 +185,10 @@ pub(super) struct AccountAccess {
     pub(super) closed_as: AccountAccessState,
     pub(super) identity: Option<AccountDisplayIdentity>,
     pub(super) waiting_reason: Option<AccountWaitingReason>,
+    pub(super) wrong_passwords: super::password_here::WrongPasswords,
+    /// The Server refused a password that fits here, so somebody has changed it elsewhere.
+    pub(super) has_other_password: bool,
+    pub(super) contact: super::freshness::Contact,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -197,6 +201,9 @@ impl Default for AccountAccess {
             closed_as: AccountAccessState::SignedOut,
             identity: None,
             waiting_reason: None,
+            wrong_passwords: Default::default(),
+            has_other_password: false,
+            contact: Default::default(),
             is_leaving: false,
         }
     }
@@ -450,6 +457,7 @@ impl Runtime {
         }
         let account = access.account(account_id);
         account.waiting_reason = None;
+        account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
         // Somebody whose Session at the Server ended enters the password while the Account is open.
         // Then everything goes on, unless the credentials are new.

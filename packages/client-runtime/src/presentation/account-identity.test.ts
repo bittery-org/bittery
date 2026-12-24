@@ -33,6 +33,7 @@ function session(
 		accountId,
 		accounts: [account("account-a"), account("account-b")],
 		waitingReason: null,
+		offline: null,
 		unsentChanges: 0,
 		code: null,
 	};

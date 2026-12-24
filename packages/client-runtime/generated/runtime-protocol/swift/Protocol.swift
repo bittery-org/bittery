@@ -29,6 +29,7 @@ struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
 	var accountId: String
 	var displayIdentity: AccountDisplayIdentity? = nil
 	var lostChanges: Int = 0
+	var offline: OfflineStatus? = nil
 	var replicaRevision: String
 	var unsavedChanges: Int = 0
 	var unsentChanges: Int = 0
@@ -42,6 +43,7 @@ extension AccountStatus {
 		accountId = try fields.decode(String.self, forKey: .accountId)
 		displayIdentity = try fields.decodeIfPresent(AccountDisplayIdentity.self, forKey: .displayIdentity)
 		lostChanges = try fields.decodeIfPresent(Int.self, forKey: .lostChanges) ?? 0
+		offline = try fields.decodeIfPresent(OfflineStatus.self, forKey: .offline)
 		replicaRevision = try fields.decode(String.self, forKey: .replicaRevision)
 		unsavedChanges = try fields.decodeIfPresent(Int.self, forKey: .unsavedChanges) ?? 0
 		unsentChanges = try fields.decodeIfPresent(Int.self, forKey: .unsentChanges) ?? 0
@@ -49,7 +51,7 @@ extension AccountStatus {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, displayIdentity, lostChanges, replicaRevision, unsavedChanges, unsentChanges, waitingReason
+		case access, accountId, displayIdentity, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
 	}
 }
 
@@ -139,6 +141,10 @@ enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 	private enum CodingKeys: String, CodingKey {
 		case accountId, type
 	}
+}
+
+struct OfflineStatus: Decodable, Hashable, Sendable, Unprinted {
+	var completeAt: String?
 }
 
 struct RuntimeError: Decodable, Hashable, Sendable, Unprinted {
