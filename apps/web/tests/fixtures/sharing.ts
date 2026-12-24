@@ -11,7 +11,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { DEFAULT_E2E_DATABASE, runE2eSql, sqlString } from "./e2e-database";
 import { uiText } from "./messages";
-import { openItemMenu, VAULT_READY_TIMEOUT_MS } from "./vault";
+import { expectAllSent, openItemMenu, VAULT_READY_TIMEOUT_MS } from "./vault";
 
 export type ShareAccessMode = "anyone" | "email-restricted";
 export type ShareExpiration = "1hour" | "1day" | "7days" | "14days" | "30days";
@@ -87,6 +87,8 @@ export async function createShareLink(
 	page: Page,
 	options: CreateShareLinkOptions = {},
 ): Promise<string> {
+	// Only an Item that the Server has can be shared.
+	await expectAllSent(page);
 	const dialog = await openShareDialog(page);
 
 	const accessMode = options.accessMode ?? "anyone";

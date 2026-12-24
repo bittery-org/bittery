@@ -2218,5 +2218,6 @@
 	"unlock_pause": "A short pause to protect you.",
 	"unlock_pause_seconds": "Go on in {seconds} s.",
 	"unlock_pause_minutes": "Go on in {minutes} min.",
-	"unlock_pause_over": "Now you can try again."
+	"unlock_pause_over": "Now you can try again.",
+	"sign_up_done_invited": "Your account is ready. You see the vaults of your team as soon as somebody shares them with you."
 }

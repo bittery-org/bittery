@@ -2218,5 +2218,6 @@
 	"unlock_pause": "Kurze Pause zu deinem Schutz.",
 	"unlock_pause_seconds": "Weiter in {seconds} s.",
 	"unlock_pause_minutes": "Weiter in {minutes} Min.",
-	"unlock_pause_over": "Jetzt kannst du es wieder versuchen."
+	"unlock_pause_over": "Jetzt kannst du es wieder versuchen.",
+	"sign_up_done_invited": "Dein Konto ist da. Die Tresore deines Teams siehst du, sobald sie jemand für dich freigibt."
 }

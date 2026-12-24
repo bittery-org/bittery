@@ -445,7 +445,7 @@ test("a log out ends the Session of every tab, also when the Server is slow", as
 		await first.getByTestId("sign-out-button").click();
 		await first.getByTestId("log-out-confirm").click();
 		for (const tab of [first, second])
-			await expect(tab.locator("#secretKey")).toBeVisible({
+			await expect(tab.getByTestId("signin-form")).toBeVisible({
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
 		await expect.poll(sessions).toBe("0");

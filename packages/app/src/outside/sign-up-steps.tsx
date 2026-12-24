@@ -358,7 +358,8 @@ function AccountStep({
 					toast.warning(m.sign_up_sign_in_again());
 					return onSignIn();
 				}
-				toast.success(m.sign_up_done());
+				if (account.invitationToken === null) toast.success(m.sign_up_done());
+				else toast.success(m.sign_up_done_invited(), { duration: 8000 });
 				onOpen();
 			} catch (error) {
 				const isUnknown = mayHaveBeenApplied(error);
