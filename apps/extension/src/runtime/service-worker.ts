@@ -1,0 +1,61 @@
+/**
+ * Opens the document that runs the Runtime when somebody needs it. Callers then talk to the document
+ * themselves, so nothing they say passes here, and a restart of this worker interrupts nobody.
+ */
+
+import { OFFSCREEN_PAGE, type OpenWindow, WAKE } from "./wake";
+
+let opening: Promise<void> | undefined;
+
+async function isOpen(): Promise<boolean> {
+	const documents = await chrome.runtime.getContexts({
+		contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+	});
+	return documents.length > 0;
+}
+
+async function open(): Promise<void> {
+	if (await isOpen()) return;
+	try {
+		await chrome.offscreen.createDocument({
+			url: OFFSCREEN_PAGE,
+			reasons: [chrome.offscreen.Reason.WORKERS],
+			justification: "Keeps the unlocked Vaults and their keys in one Worker.",
+		});
+	} catch (error) {
+		// The service worker before this one may have opened it. Chrome allows only one.
+		if (!(await isOpen())) throw error;
+	}
+}
+
+/** The small window at the sign of Bittery. A website can neither cover nor move it. */
+async function openWindow({ tabId }: OpenWindow): Promise<void> {
+	const { active, windowId } = await chrome.tabs.get(tabId);
+	if (!active) throw new Error("Nobody looks at this tab.");
+	await chrome.action.openPopup({ windowId });
+}
+
+function workFor(
+	message: unknown,
+	sender: chrome.runtime.MessageSender,
+): Promise<void> | undefined {
+	if (message === WAKE) {
+		opening ??= open().finally(() => {
+			opening = undefined;
+		});
+		return opening;
+	}
+	const { type } = Object(message) as Partial<OpenWindow>;
+	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
+	if (type === "bittery:open-window" && isFromRuntime)
+		return openWindow(message as OpenWindow);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+	const work = workFor(message, sender);
+	work?.then(
+		() => answer(true),
+		() => answer(false),
+	);
+	return work !== undefined;
+});

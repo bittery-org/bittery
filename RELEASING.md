@@ -23,6 +23,7 @@ Running the workflow again for the same version updates the existing release bra
 
 Before merging:
 
+- Fetch the current Public Suffix List with `node packages/client-runtime/scripts/update-public-suffix-list.mjs`. It decides which website may use a passkey.
 - Confirm the proposed version is appropriate.
 - Review the comparison link in the pull request description.
 - Confirm user-facing changes are ready to publish.
