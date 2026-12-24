@@ -98,7 +98,7 @@ async function pinnedErrorToast(): Promise<Locator> {
 }
 
 /** The label the query cache hangs on every error toast (`apps/web/src/router.tsx`). */
-const RETRY_ACTION_LABEL = uiText("server_read_retry");
+const RETRY_ACTION_LABEL = uiText("try_again");
 
 /** One text for a Server that cannot be reached and for one that has a problem. */
 const SERVER_PROBLEM = uiText("error_server_problem");
@@ -200,12 +200,12 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 	const offline = page.getByTestId("server-read-offline");
 	await gotoRoute(page, "/admin", offline);
-	await expect(offline).toContainText(uiText("server_read_offline_title"));
+	await expect(offline).toContainText(uiText("server_needed"));
 
 	await simulator.clearInterceptions();
 	await offline.getByRole("button", { name: RETRY_ACTION_LABEL }).click();
 	await expect(
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
+		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });
 

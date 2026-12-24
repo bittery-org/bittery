@@ -224,6 +224,7 @@ function LostDevice() {
 			{m.security_lost_device()}
 			<Link
 				to="/settings"
+				search={{ setting: "devices" }}
 				className="ml-1 rounded-in text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink"
 			>
 				{m.security_sign_out_there()}

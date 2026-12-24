@@ -4,17 +4,19 @@ import { useI18n } from "@bittery/i18n/react";
 import { Avatar, GroupWord, Paper, Row, RowGroup } from "@bittery/ui";
 import { IconLink } from "@bittery/ui/icons";
 import { useMemo } from "react";
+import { useOpenCard } from "../frame/open-card";
 import { useItems } from "../items/items-provider";
 import { timeWord } from "../items/time-word";
 import type { TeamPerson } from "../team/use-team";
-import { eventWord, type KnownNames } from "./event-words";
+import { DeedCard } from "./deed-card";
+import { eventWord, hasFailed, type KnownNames } from "./event-words";
 
 /** What somebody did several times in a row stands there once. */
 interface Deed {
-	latest: AuditLogEvent;
+	/** The last one first. */
+	events: [AuditLogEvent, ...AuditLogEvent[]];
 	who: string;
 	what: string;
-	count: number;
 }
 
 /** The newest first, under the day or the month in which it happened. */
@@ -42,8 +44,9 @@ export function Events({
 					: m.admin_somebody());
 			const what = eventWord(event, known);
 			const last = deeds.at(-1);
-			if (last && last.who === who && last.what === what) last.count++;
-			else deeds.push({ latest: event, who, what, count: 1 });
+			if (last && last.who === who && last.what === what)
+				last.events.push(event);
+			else deeds.push({ events: [event], who, what });
 		}
 		return [...byDay];
 	}, [events, known, m]);
@@ -51,7 +54,7 @@ export function Events({
 		<RowGroup key={day} heading={<GroupWord>{day}</GroupWord>}>
 			<Paper aria-label={day}>
 				{deeds.map((deed) => (
-					<DeedRow key={deed.latest.id} deed={deed} />
+					<DeedRow key={deed.events[0].id} deed={deed} />
 				))}
 			</Paper>
 		</RowGroup>
@@ -62,8 +65,11 @@ export function Events({
 const isFromOutside = ({ source }: AuditLogEvent) =>
 	source === "share_access_log";
 
-function DeedRow({ deed: { latest, who, what, count } }: { deed: Deed }) {
+function DeedRow({ deed: { events, who, what } }: { deed: Deed }) {
 	const { m } = useI18n();
+	const { openId, open, close } = useOpenCard("event");
+	const [latest] = events;
+	const count = events.length;
 	return (
 		<Row
 			id={latest.id}
@@ -78,11 +84,7 @@ function DeedRow({ deed: { latest, who, what, count } }: { deed: Deed }) {
 			titleText={latest.actor.email ?? undefined}
 			columns="grid-cols-[var(--spacing-tile)_minmax(0,0.6fr)_minmax(0,1.6fr)_auto]"
 			detail={
-				<span
-					className={
-						latest.result === "failure" ? "text-danger-ink" : undefined
-					}
-				>
+				<span className={hasFailed(latest) ? "text-danger-ink" : undefined}>
 					{count > 1 ? m.admin_times({ what, count }) : what}
 				</span>
 			}
@@ -95,6 +97,17 @@ function DeedRow({ deed: { latest, who, what, count } }: { deed: Deed }) {
 				</time>
 			}
 			className="phone:[&_[data-returns]]:col-end-[-1]"
+			onOpen={() => open(latest.id)}
+			card={
+				openId === latest.id
+					? {
+							under: what,
+							content: <DeedCard events={events} />,
+							onClose: close,
+							testId: "event-card",
+						}
+					: null
+			}
 		/>
 	);
 }

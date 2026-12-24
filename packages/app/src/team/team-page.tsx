@@ -1,3 +1,4 @@
+import { isConnectionRequired } from "@bittery/client-runtime/presentation";
 import type { TeamPageData } from "@bittery/client-runtime/protocol";
 import { useI18n } from "@bittery/i18n/react";
 import {
@@ -7,21 +8,16 @@ import {
 	EmptyPlace,
 	LoadingRows,
 	Paper,
-	Problem,
 	Row,
 	type RowCard,
 } from "@bittery/ui";
-import {
-	IconChevronDown,
-	IconOffline,
-	IconRefresh,
-	IconUserPlus,
-} from "@bittery/ui/icons";
+import { IconChevronDown, IconUserPlus } from "@bittery/ui/icons";
 import { useMemo, useState } from "react";
 import { useFrame } from "../frame/frame-context";
 import { useOpenCard } from "../frame/open-card";
 import { useItems } from "../items/items-provider";
 import { AsideTitle } from "../pages/aside-page";
+import { ServerProblem } from "../pages/server-problem";
 import { LeaveQuestion, RemoveQuestion } from "./leaving-the-team";
 import { OpenInvitations } from "./open-invitations";
 import { PersonCard } from "./person-card";
@@ -35,25 +31,16 @@ const MANY = 8;
 /** Everybody in the Team, and whoever is invited. */
 export function TeamPage() {
 	const { m } = useI18n();
-	const { data, isError, refetch } = useTeam();
+	const { data, error, refetch } = useTeam();
 	if (data) return <Team {...data} />;
 	return (
 		<>
 			<AsideTitle title={m.nav_item_team()} />
-			{isError ? (
-				<Problem
-					sign={<IconOffline />}
-					title={m.team_not_here()}
-					testId="team-problem"
-					actions={
-						<Button size="big" onClick={() => void refetch()}>
-							<IconRefresh />
-							{m.try_again()}
-						</Button>
-					}
-				>
-					{m.team_not_here_text()}
-				</Problem>
+			{error ? (
+				<ServerProblem
+					isOffline={isConnectionRequired(error)}
+					onRetry={() => void refetch()}
+				/>
 			) : (
 				<LoadingRows label={m.team_loading()} />
 			)}
@@ -113,6 +100,7 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 											<PersonCard
 												person={person}
 												isMe={person.userId === user.id}
+												canManage={canManage}
 												onRemove={
 													canManage &&
 													person.userId !== user.id &&

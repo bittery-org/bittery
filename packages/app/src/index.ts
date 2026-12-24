@@ -18,6 +18,7 @@ export {
 	VaultPage,
 } from "./pages/item-pages";
 export { LinksPage } from "./pages/links-page";
+export { ServerProblem } from "./pages/server-problem";
 export { TrashPage } from "./pages/trash-page";
 export { type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";

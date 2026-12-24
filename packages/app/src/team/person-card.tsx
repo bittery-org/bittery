@@ -1,3 +1,4 @@
+import { useRuntimeTeamMemberAccess } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, DialogFooter, FieldGroup, Line, Lines } from "@bittery/ui";
 import { IconLock } from "@bittery/ui/icons";
@@ -5,6 +6,7 @@ import { useState } from "react";
 import { useItems } from "../items/items-provider";
 import { MemberRole, RemoveFromVault } from "../vaults/member-role";
 import { VaultSign } from "../vaults/vault-look";
+import { HiddenVaults, PersonActivity } from "./person-activity";
 import { sharedVaults, teamRoleName } from "./person-words";
 import type { TeamPerson } from "./use-team";
 
@@ -12,11 +14,14 @@ import type { TeamPerson } from "./use-team";
 export function PersonCard({
 	person,
 	isMe,
+	canManage,
 	onRemove,
 	onLeave,
 }: {
 	person: TeamPerson;
 	isMe: boolean;
+	/** Owners and admins see where somebody is signed in, and all of their Vaults. */
+	canManage: boolean;
 	/** Only for whoever may. */
 	onRemove?: () => void;
 	onLeave?: () => void;
@@ -24,6 +29,13 @@ export function PersonCard({
 	const { m } = useI18n();
 	const { sortedVaults } = useItems();
 	const shared = sharedVaults(sortedVaults, person.userId);
+	const read = useRuntimeTeamMemberAccess(
+		canManage && !isMe ? person.userId : null,
+	);
+	const access = read.status === "ready" ? read.data : undefined;
+	const hidden = (access?.vaults ?? []).filter(
+		({ id }) => !shared.some(({ vault }) => vault.id === id),
+	);
 	const [leftId, setLeftId] = useState<string | null>(null);
 	const [isAsking, setIsAsking] = useState(false);
 	const left = shared.find(({ vault }) => vault.id === leftId);
@@ -79,7 +91,9 @@ export function PersonCard({
 							}
 						/>
 					))}
-					{shared.length + person.skippedVaults.length === 0 && (
+					<HiddenVaults vaults={hidden} />
+					{shared.length + person.skippedVaults.length + hidden.length ===
+						0 && (
 						<Line
 							title={
 								<span className="text-ink-quiet">{m.person_no_vault()}</span>
@@ -88,6 +102,7 @@ export function PersonCard({
 					)}
 				</Lines>
 			</FieldGroup>
+			{access && <PersonActivity {...access} />}
 			{left && (
 				<RemoveFromVault
 					vault={left.vault}

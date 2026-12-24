@@ -29,6 +29,12 @@ const detailsOf = ({ metadataJson }: AuditLogEvent): Details => {
 	}
 };
 
+/** The Server calls a refused change a success, because its answer was one. */
+export const hasFailed = ({ action, result }: AuditLogEvent): boolean =>
+	result === "failure" ||
+	action.endsWith("_rejected") ||
+	action === "recovery_verification_locked";
+
 /** An event in words. Without a name it says what kind of thing it was, never an id. */
 export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 	const details = detailsOf(event);

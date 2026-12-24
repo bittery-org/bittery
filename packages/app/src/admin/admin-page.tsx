@@ -2,6 +2,8 @@ import {
 	AUDIT_LOG_PAGE_SIZE,
 	canLoadMoreAuditEvents,
 	deriveAuditLogQuery,
+	serverReadKey,
+	TEAM_ADMIN_SERVER_READS,
 } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeAuditLog,
@@ -11,6 +13,7 @@ import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
 	Button,
+	CardList,
 	Chooser,
 	LoadingRows,
 	Menu,
@@ -20,8 +23,12 @@ import {
 	QuietPlace,
 } from "@bittery/ui";
 import { IconChevronDown, IconHistory } from "@bittery/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useFrame } from "../frame/frame-context";
+import { useOpenCard } from "../frame/open-card";
 import { AsideLead, AsideTitle } from "../pages/aside-page";
+import { ServerProblem } from "../pages/server-problem";
 import { firstNameOf } from "../vaults/people";
 import { Events } from "./events";
 import { MailRow } from "./mail-row";
@@ -70,6 +77,9 @@ export function AdminPage() {
 		item: m.admin_only_items(),
 		share: m.admin_only_links(),
 	};
+	const { openId, close } = useOpenCard("event");
+	const { focusSearch } = useFrame();
+	const queryClient = useQueryClient();
 	const chosen = people.find(({ userId }) => userId === person);
 	return (
 		<>
@@ -116,13 +126,29 @@ export function AdminPage() {
 					</MenuContent>
 				</Menu>
 			</div>
-			{log.status !== "ready" ? (
+			{log.status === "offline" || log.status === "failed" ? (
+				<ServerProblem
+					isOffline={log.status === "offline"}
+					onRetry={() =>
+						void queryClient.invalidateQueries({
+							queryKey: serverReadKey(TEAM_ADMIN_SERVER_READS.auditLog),
+						})
+					}
+				/>
+			) : log.status !== "ready" ? (
 				<LoadingRows label={m.admin_loading()} />
 			) : log.data.events.length === 0 ? (
 				<QuietPlace sign={<IconHistory />}>{m.admin_nothing()}</QuietPlace>
 			) : (
 				<>
-					<Events events={log.data.events} people={people} />
+					<CardList
+						openId={openId}
+						onClose={close}
+						onLeaveTop={focusSearch}
+						className="relative"
+					>
+						<Events events={log.data.events} people={people} />
+					</CardList>
 					{canLoadMoreAuditEvents(log.data, limit) && (
 						<div className="flex justify-center py-4">
 							<Button
@@ -134,6 +160,11 @@ export function AdminPage() {
 						</div>
 					)}
 				</>
+			)}
+			{kind === "failure" && log.status === "ready" && (
+				<p className="text-pretty px-inset py-5 text-ink-quiet text-small">
+					{m.admin_no_sign_ins()}
+				</p>
 			)}
 		</>
 	);
