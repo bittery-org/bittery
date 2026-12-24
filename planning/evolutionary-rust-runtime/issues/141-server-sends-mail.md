@@ -1,14 +1,17 @@
 # 141 — A Server can send mail
 
-Status: ready-for-human
+Status: ready-for-agent
 Blocked by: nothing
 
-The maintainer decides whether and when. Found while building 134: codes only reach the development outbox, and
-production refuses that. So on a real Server nobody recovers an Account by emailed code, nobody opens a share link that
-is limited to email addresses, and an email address changes without a code.
+The maintainer wants this next, with any SMTP provider (2026-12-24). Found while building 134: codes only reach the
+development outbox, and production refuses that. So on a real Server nobody recovers an Account by emailed code, nobody
+opens a share link that is limited to email addresses, and an email address changes without a code.
 
-- **Two settings**: `SMTP_URL` (with the user name and password) and `MAIL_FROM`. Any mail provider works with them.
-  The Server refuses to start when only one is set, when the URL cannot be read, or when it would send without TLS.
+- **Settings** as every provider lists them: `SMTP_HOST`, `SMTP_PORT` (587 by default), `SMTP_USERNAME`,
+  `SMTP_PASSWORD` and `MAIL_FROM`. User name and password may both be missing, for a mail server that knows the Server
+  by its address. Port 465 speaks TLS from the start, every other port has to switch to it before anything is sent.
+  Only `SMTP_TLS=none` sends without, for a mail server in the same private network; the Server warns about it when it
+  starts. It refuses to start with half of the settings, and never logs the password.
 - **Without them** the Server runs as today and says so to its clients. The Web then does not offer what cannot work:
   the recovery page names the reason and sends the person to whoever runs the Server, and a share link cannot be limited
   to addresses.

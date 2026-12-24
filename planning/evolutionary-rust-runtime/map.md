@@ -30,6 +30,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
 | Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
 | Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
+| Inviting | An owner or admin may learn from an Invitation that an address already has an Account; giving Vaults with it needs that person's public key. |
 | Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
 | Passkeys | The counter is stored locally before an assertion is released. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
@@ -46,7 +47,8 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
-5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md)
+5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md),
+   then 152 to 156 below
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
@@ -54,5 +56,51 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
 Can start at any time: [141](issues/141-server-sends-mail.md), a Server that sends mail. Account recovery needs it.
+
+## What the prototypes show and Bittery cannot do yet
+
+| Ticket | What it does |
+| --- | --- |
+| [137](issues/137-data-leaks.md) | Which passwords are in a data leak |
+| [138](issues/138-vault-short-form.md) | Short form and colour of a Vault, moving in with many Vaults |
+| [139](issues/139-share-links-say-who-sends.md) | Who sends a share link, all links on one page |
+| [142](issues/142-who-is-in-a-vault.md) | Who is in a Vault, who changed an Item |
+| [143](issues/143-give-access.md) | Many Vaults for a person at once and with an Invitation, Team role |
+| [144](issues/144-what-somebody-could-see.md) | What somebody could see before they lost access |
+| [145](issues/145-what-i-use.md) | Last used, and Favorites for each person |
+| [146](issues/146-open-without-a-connection.md) | Open without a connection, how fresh, master password before an export |
+| [147](issues/147-what-a-device-gives-up.md) | A signed-out device clears itself, Travel mode names what stays |
+| [148](issues/148-which-one-counts.md) | Two people changed the same password |
+| [149](issues/149-account-page.md) | Name, dates, an Emergency Kit that can be read back |
+| [150](issues/150-new-items.md) | Passwords from words, PIN, files on a new Item |
+| [151](issues/151-clipboard.md) | A copied password does not stay |
+| [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
+
+**Can start now**, because it touches neither Core nor the WASM files: 151 for Desktop; the function in 152 that says what
+a field is for, with its test pages; a trial of 155 in Chrome; and the Server part of 138, 139, 143 and 149. The Server
+parts share the OpenAPI document and its counts with each other and with 141, so they are merged one after the other.
+
+**After steps 10 and 11 of 124**, in lanes that can run side by side. Inside a lane the order counts, because the tickets
+change the same files. Every lane changes the Core protocol and the WASM files, so rebuild those after each merge.
+
+1. People: 142, then 143, 144 and 148
+2. Vaults and Items: 145, then 137, the rules of 153, 138 and 150
+3. Access to the device: 147, 146, 149. 147 comes first, because it goes on where step 11 ends.
+4. On its own: 139
+
+**The Extension** follows 74 and 76: 153, then 152, 154 and 155 side by side, then 156. 76 then moves only what the
+Extension can do today; filling in over several steps, the suggested Vault and Basic Auth are in these tickets.
+
+**Before the pages of 136**
+
+| Pages | Need |
+| --- | --- |
+| Items, Vaults, share links | 138, 139, 142, 143, 145, 148, 150 |
+| Before the app | 146 and 149; recovery also needs 141 |
+| Around it | 137, 143, 144, 146, 147, 149 |
+| Desktop | 66 and 151 |
+| Extension | 74 to 76, 152 to 156 |
+
+A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 
 Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.
