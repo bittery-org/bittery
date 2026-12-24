@@ -412,6 +412,10 @@ export function VaultImportDialog({
 }: VaultImportDialogProps) {
 	const navigate = useNavigate();
 	const { m } = useI18n();
+	const mappingModes: { value: "create" | "existing"; label: string }[] = [
+		{ value: "create", label: m.vaults_import_mapping_mode_create() },
+		{ value: "existing", label: m.vaults_import_mapping_mode_existing() },
+	];
 	const importProviders = useMemo(() => getImportProviders(), []);
 	const [selectedFileName, setSelectedFileName] = useState("");
 	const [dialogStep, setDialogStep] = useState<ImportDialogStep>("manager");
@@ -435,6 +439,16 @@ export function VaultImportDialog({
 		setMappingTargetVaultId,
 		setMappingTargetVaultName,
 	} = useVaultImport();
+	const existingVaultOptions = existingVaults.map((vault) => ({
+		value: vault.vaultId,
+		label:
+			vault.role === "read-only"
+				? m.vaults_import_mapping_target_vault_read_only({
+						vaultName: vault.vaultName,
+					})
+				: vault.vaultName,
+		disabled: vault.role === "read-only",
+	}));
 	const resetDialogState = useCallback(() => {
 		setSelectedFileName("");
 		setDialogStep("manager");
@@ -1052,8 +1066,9 @@ export function VaultImportDialog({
 
 												<div className="grid gap-2 sm:grid-cols-[170px_1fr]">
 													<Select
+														items={mappingModes}
 														value={mapping.mode}
-														onValueChange={(value: "create" | "existing") =>
+														onValueChange={(value) =>
 															setMappingMode(sourceVault.id, value)
 														}
 														disabled={isBusy}
@@ -1062,12 +1077,14 @@ export function VaultImportDialog({
 															<SelectValue />
 														</SelectTrigger>
 														<SelectContent>
-															<SelectItem value="create">
-																{m.vaults_import_mapping_mode_create()}
-															</SelectItem>
-															<SelectItem value="existing">
-																{m.vaults_import_mapping_mode_existing()}
-															</SelectItem>
+															{mappingModes.map((option) => (
+																<SelectItem
+																	key={option.value}
+																	value={option.value}
+																>
+																	{option.label}
+																</SelectItem>
+															))}
 														</SelectContent>
 													</Select>
 
@@ -1085,7 +1102,8 @@ export function VaultImportDialog({
 														/>
 													) : (
 														<Select
-															value={mapping.targetVaultId ?? ""}
+															items={existingVaultOptions}
+															value={mapping.targetVaultId ?? null}
 															onValueChange={(value) =>
 																setMappingTargetVaultId(sourceVault.id, value)
 															}
@@ -1102,17 +1120,13 @@ export function VaultImportDialog({
 																		{m.vaults_import_mapping_empty_no_existing_vaults()}
 																	</SelectItem>
 																) : (
-																	existingVaults.map((vault) => (
+																	existingVaultOptions.map((option) => (
 																		<SelectItem
-																			key={vault.vaultId}
-																			value={vault.vaultId}
-																			disabled={vault.role === "read-only"}
+																			key={option.value}
+																			value={option.value}
+																			disabled={option.disabled}
 																		>
-																			{vault.role === "read-only"
-																				? m.vaults_import_mapping_target_vault_read_only(
-																						{ vaultName: vault.vaultName },
-																					)
-																				: vault.vaultName}
+																			{option.label}
 																		</SelectItem>
 																	))
 																)}

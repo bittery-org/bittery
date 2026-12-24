@@ -30,7 +30,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 	Input,
-	ScrollArea,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -1089,6 +1088,18 @@ function FilterBar({
 	onReset: () => void;
 	onUpdate: (next: Partial<Filters>) => void;
 }) {
+	const actionGroups = (
+		["all", "auth", "team", "vault", "item", "share", "other"] as const
+	).map((value) => ({ value, label: getActionGroupLabel(value, m) }));
+	const results = (["all", "success", "failure"] as const).map((value) => ({
+		value,
+		label: getResultLabel(value, m),
+	}));
+	const actors = [
+		{ value: "all", label: m.admin_page_filter_actor_option_all() },
+		...members.map((member) => ({ value: member.userId, label: member.name })),
+	];
+
 	return (
 		<div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
 			<div className="relative min-w-52 flex-1">
@@ -1101,53 +1112,49 @@ function FilterBar({
 				/>
 			</div>
 			<Select
-				onValueChange={(value) =>
-					onUpdate({ actionGroup: value as ActionGroup })
-				}
+				items={actionGroups}
+				onValueChange={(actionGroup) => onUpdate({ actionGroup })}
 				value={filters.actionGroup}
 			>
 				<SelectTrigger className="h-8 w-36">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					{(
-						["all", "auth", "team", "vault", "item", "share", "other"] as const
-					).map((value) => (
-						<SelectItem key={value} value={value}>
-							{getActionGroupLabel(value, m)}
+					{actionGroups.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
 						</SelectItem>
 					))}
 				</SelectContent>
 			</Select>
 			<Select
-				onValueChange={(value) => onUpdate({ result: value as ResultFilter })}
+				items={results}
+				onValueChange={(result) => onUpdate({ result })}
 				value={filters.result}
 			>
 				<SelectTrigger className="h-8 w-32">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					{(["all", "success", "failure"] as const).map((value) => (
-						<SelectItem key={value} value={value}>
-							{getResultLabel(value, m)}
+					{results.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
 						</SelectItem>
 					))}
 				</SelectContent>
 			</Select>
 			<Select
-				onValueChange={(value) => onUpdate({ actorUserId: value })}
+				items={actors}
+				onValueChange={(actorUserId) => onUpdate({ actorUserId })}
 				value={filters.actorUserId}
 			>
 				<SelectTrigger className="h-8 w-40">
 					<SelectValue placeholder={m.admin_page_filter_actor_placeholder()} />
 				</SelectTrigger>
 				<SelectContent>
-					<SelectItem value="all">
-						{m.admin_page_filter_actor_option_all()}
-					</SelectItem>
-					{members.map((member) => (
-						<SelectItem key={member.userId} value={member.userId}>
-							{member.name}
+					{actors.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -1360,7 +1367,7 @@ function EventDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{event && (
-					<ScrollArea className="max-h-[70vh]">
+					<div className="max-h-[70vh] overflow-y-auto">
 						<div className="space-y-4">
 							<div className="grid gap-2 sm:grid-cols-2">
 								<Detail
@@ -1417,7 +1424,7 @@ function EventDialog({
 								</pre>
 							</div>
 						</div>
-					</ScrollArea>
+					</div>
 				)}
 			</DialogContent>
 		</Dialog>

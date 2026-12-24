@@ -64,7 +64,7 @@ export function FAQSection() {
 					viewport={{ once: true, margin: "-80px" }}
 					transition={{ duration: 0.4 }}
 				>
-					<Accordion type="single" collapsible className="w-full">
+					<Accordion className="w-full">
 						{faqs.map((faq, i) => (
 							<AccordionItem key={faq.question} value={`item-${i}`}>
 								<AccordionTrigger className="py-4 text-left font-medium text-[15px] hover:no-underline">

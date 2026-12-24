@@ -138,19 +138,14 @@ export function DeleteAccountDialog({
 
 	return (
 		<AlertDialog open={open} onOpenChange={handleOpenChange}>
-			<AlertDialogTrigger asChild>
-				<Button variant="destructive">
-					<Trash2 className="mr-2 h-4 w-4" />
-					{m.settings_delete_account_dialog_trigger()}
-				</Button>
+			<AlertDialogTrigger render={<Button variant="destructive" />}>
+				<Trash2 className="mr-2 h-4 w-4" />
+				{m.settings_delete_account_dialog_trigger()}
 			</AlertDialogTrigger>
 			<AlertDialogContent
 				data-testid="delete-account-dialog"
 				data-account-id={target.runtimeAccountId}
 				data-account-email={target.email}
-				onEscapeKeyDown={(event) => {
-					if (busy) event.preventDefault();
-				}}
 			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>
@@ -158,9 +153,9 @@ export function DeleteAccountDialog({
 							? m.settings_delete_account_dialog_incomplete_title()
 							: m.settings_delete_account_dialog_title()}
 					</AlertDialogTitle>
-					<AlertDialogDescription asChild>
+					<AlertDialogDescription render={<div />}>
 						{leftovers ? (
-							<p>{m.settings_delete_account_dialog_incomplete_local()}</p>
+							m.settings_delete_account_dialog_incomplete_local()
 						) : (
 							<div className="space-y-3">
 								<p>

@@ -48,8 +48,8 @@ export function DevicesCard() {
 						{m.dashboard_home_devices_description()}
 					</p>
 				</div>
-				<Button variant="ghost" size="sm" asChild>
-					<Link to="/settings">{m.dashboard_home_view_all()}</Link>
+				<Button variant="ghost" size="sm" render={<Link to="/settings" />}>
+					{m.dashboard_home_view_all()}
 				</Button>
 			</div>
 			<div className="divide-y">

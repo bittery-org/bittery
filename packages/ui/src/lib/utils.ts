@@ -70,3 +70,10 @@ export function resolveSelectedAccountId(
 	);
 	return (preferred ?? accounts[0])?.accountId;
 }
+
+/**
+ * The layer of everything that opens above the page, set on the Portal and nowhere inside it. A
+ * modal Menu or Select puts an unseen surface behind itself. With an own `z-index` on the dialog
+ * below, that surface would lie under the dialog, and one click beside would close both.
+ */
+export const portalLayer = "relative z-50";

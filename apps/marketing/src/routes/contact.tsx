@@ -298,26 +298,28 @@ function ContactPage() {
 								it costs nothing.
 							</p>
 							<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a href="/docs/self-hosting/overview">
-										Set up your server
-										<ArrowRight className="size-4" />
-									</a>
+								<Button
+									size="lg"
+									className="gap-2 rounded-full px-7"
+									render={<a href="/docs/self-hosting/overview" />}
+								>
+									Set up your server
+									<ArrowRight className="size-4" />
 								</Button>
 								<Button
 									size="lg"
 									variant="outline"
 									className="gap-2 rounded-full px-7"
-									asChild
+									render={
+										<a
+											href="https://github.com/bittery-org/bittery"
+											target="_blank"
+											rel="noopener noreferrer"
+										/>
+									}
 								>
-									<a
-										href="https://github.com/bittery-org/bittery"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Globe className="size-4" />
-										View source
-									</a>
+									<Globe className="size-4" />
+									View source
 								</Button>
 							</div>
 						</div>

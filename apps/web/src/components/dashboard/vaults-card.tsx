@@ -19,8 +19,8 @@ export function VaultsCard() {
 				<h2 className="min-w-0 flex-1 font-medium text-sm">
 					{m.dashboard_stats_card_vaults_title()}
 				</h2>
-				<Button variant="ghost" size="sm" asChild>
-					<Link to="/vaults">{m.dashboard_home_view_all()}</Link>
+				<Button variant="ghost" size="sm" render={<Link to="/vaults" />}>
+					{m.dashboard_home_view_all()}
 				</Button>
 			</div>
 			{itemsView.state === "loading" ? (

@@ -86,7 +86,7 @@ export function ActiveRail({ containerRef, className }: ActiveRailProps) {
 		observer.observe(container, {
 			subtree: true,
 			childList: true,
-			attributeFilter: [TARGET_ATTRIBUTE, "class", "data-state"],
+			attributeFilter: [TARGET_ATTRIBUTE, "class"],
 		});
 		window.addEventListener("resize", schedule);
 

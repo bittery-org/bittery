@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -32,12 +32,12 @@ export interface ConfirmDialogProps {
 	/**
 	 * Both optional so a row-level "remove this member" dialog can stay
 	 * uncontrolled and let its own trigger open it, which is how two of the call
-	 * sites already worked. Radix reads an undefined `open` as uncontrolled.
+	 * sites already worked. Base UI reads an undefined `open` as uncontrolled.
 	 */
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 	/** Renders inside `AlertDialogTrigger`. Omit for a controlled dialog. */
-	trigger?: ReactNode;
+	trigger?: ReactElement;
 	title: ReactNode;
 	description: ReactNode;
 	/** Extra body between the header and the footer — a confirmation field, say. */
@@ -57,8 +57,6 @@ export interface ConfirmDialogProps {
 	 * of those actions is mid-flight against the server when the dialog closes.
 	 */
 	busy?: boolean;
-	/** Independent of `busy`: the action is invalid, but Cancel stays live. */
-	confirmDisabled?: boolean;
 	/** Paints the confirm action as destructive. */
 	destructive?: boolean;
 	testId?: string;
@@ -77,7 +75,6 @@ export function ConfirmDialog({
 	confirmLabel,
 	onConfirm,
 	busy = false,
-	confirmDisabled = false,
 	destructive = false,
 	testId,
 	cancelTestId,
@@ -85,9 +82,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			{trigger ? (
-				<AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-			) : null}
+			{trigger ? <AlertDialogTrigger render={trigger} /> : null}
 			<AlertDialogContent data-testid={testId}>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
@@ -100,7 +95,7 @@ export function ConfirmDialog({
 					</AlertDialogCancel>
 					<AlertDialogAction
 						onClick={onConfirm}
-						disabled={busy || confirmDisabled}
+						disabled={busy}
 						variant={destructive ? "destructive" : "default"}
 						data-testid={confirmTestId}
 					>

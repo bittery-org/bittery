@@ -5,8 +5,6 @@ interface TagBadgeProps {
 	name: string;
 	onRemove?: () => void;
 	onClick?: () => void;
-	size?: "sm" | "md";
-	className?: string;
 }
 
 const TAG_COLORS = [
@@ -31,16 +29,12 @@ export function TagBadge({
 	name,
 	onRemove,
 	onClick,
-	size = "sm",
-	className,
 }: TagBadgeProps) {
 	const color = getTagColorFromName(name);
 
 	const baseClassName = cn(
-		"inline-flex items-center gap-1.5 rounded-md border bg-foreground/3 font-medium text-muted-foreground transition-colors",
-		size === "sm" ? "px-2 py-0.5 text-xs" : "px-2.5 py-1 text-sm",
+		"inline-flex items-center gap-1.5 rounded-md border bg-foreground/3 px-2 py-0.5 font-medium text-muted-foreground text-xs transition-colors",
 		onClick && "cursor-pointer hover:bg-accent",
-		className,
 	);
 
 	const dot = (
@@ -63,9 +57,7 @@ export function TagBadge({
 					}}
 					className="ml-0.5 rounded-full hover:bg-accent"
 				>
-					<IconX
-						className={cn(size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5")}
-					/>
+					<IconX className="h-3 w-3" />
 				</button>
 			)}
 		</>

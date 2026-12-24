@@ -1,18 +1,15 @@
-import { Collapsible as CollapsiblePrimitive } from "radix-ui";
-import type * as React from "react";
+import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 
 import { cn } from "../lib/utils.js";
 
-function Collapsible({
-	...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.Root>) {
+function Collapsible({ ...props }: CollapsiblePrimitive.Root.Props) {
 	return <CollapsiblePrimitive.Root data-slot="collapsible" {...props} />;
 }
 
 function CollapsibleTrigger({
 	className,
 	...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.Trigger>) {
+}: CollapsiblePrimitive.Trigger.Props) {
 	return (
 		<CollapsiblePrimitive.Trigger
 			data-slot="collapsible-trigger"
@@ -25,9 +22,9 @@ function CollapsibleTrigger({
 function CollapsibleContent({
 	className,
 	...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.Content>) {
+}: CollapsiblePrimitive.Panel.Props) {
 	return (
-		<CollapsiblePrimitive.Content
+		<CollapsiblePrimitive.Panel
 			data-slot="collapsible-content"
 			className={cn("overflow-hidden", className)}
 			{...props}

@@ -169,10 +169,10 @@ function RenameDeviceDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogTrigger asChild>
-				<Button variant="ghost" size="icon" className="h-8 w-8">
-					<Edit2 className="h-4 w-4" />
-				</Button>
+			<DialogTrigger
+				render={<Button variant="ghost" size="icon" className="h-8 w-8" />}
+			>
+				<Edit2 className="h-4 w-4" />
 			</DialogTrigger>
 			<DialogContent>
 				<form onSubmit={handleSubmit}>
@@ -246,16 +246,18 @@ function RevokeDeviceDialog({
 
 	return (
 		<AlertDialog open={open} onOpenChange={setOpen}>
-			<AlertDialogTrigger asChild>
-				<Button
-					variant="ghost"
-					size="icon"
-					className="h-8 w-8 text-destructive hover:text-destructive"
-					data-testid="revoke-device-button"
-					data-device-id={session.id}
-				>
-					<LogOut className="h-4 w-4" />
-				</Button>
+			<AlertDialogTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon"
+						className="h-8 w-8 text-destructive hover:text-destructive"
+						data-testid="revoke-device-button"
+						data-device-id={session.id}
+					/>
+				}
+			>
+				<LogOut className="h-4 w-4" />
 			</AlertDialogTrigger>
 			<AlertDialogContent>
 				<AlertDialogHeader>

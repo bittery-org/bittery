@@ -42,13 +42,15 @@ function RouteComponent() {
 						</p>
 					</div>
 					<div className="ml-auto flex shrink-0 items-center gap-2">
-						<Button variant="outline" size="sm" asChild>
-							<Link to="/settings">
-								{m.dashboard_home_button_account_settings()}
-							</Link>
+						<Button
+							variant="outline"
+							size="sm"
+							render={<Link to="/settings" />}
+						>
+							{m.dashboard_home_button_account_settings()}
 						</Button>
-						<Button size="sm" asChild>
-							<Link to="/vaults">{m.dashboard_home_button_open_vaults()}</Link>
+						<Button size="sm" render={<Link to="/vaults" />}>
+							{m.dashboard_home_button_open_vaults()}
 						</Button>
 					</div>
 				</div>

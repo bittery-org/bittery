@@ -32,11 +32,9 @@ export function RecentActivityCard() {
 						{m.dashboard_home_recent_description()}
 					</p>
 				</div>
-				<Button variant="ghost" size="sm" asChild>
-					<Link to="/vaults">
-						{m.dashboard_home_view_all()}
-						<ArrowRight className="ml-1 size-3.5" />
-					</Link>
+				<Button variant="ghost" size="sm" render={<Link to="/vaults" />}>
+					{m.dashboard_home_view_all()}
+					<ArrowRight className="ml-1 size-3.5" />
 				</Button>
 			</div>
 			{recentItems.length > 0 ? (

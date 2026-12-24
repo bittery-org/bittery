@@ -10,24 +10,22 @@ import { cn } from "../lib/utils";
 
 interface PasswordGeneratorProps {
 	onPasswordGenerated?: (password: string) => void;
-	defaultOptions?: PasswordOptions;
-	triggerButton?: React.ReactNode;
+	triggerButton: React.ReactElement;
 }
 
 export function PasswordGenerator({
 	onPasswordGenerated,
-	defaultOptions,
 	triggerButton,
 }: PasswordGeneratorProps) {
 	const { m } = useI18n();
 	const [password, setPassword] = useState("");
 	const [isOpen, setIsOpen] = useState(false);
 	const [options, setOptions] = useState<PasswordOptions>({
-		length: defaultOptions?.length ?? 20,
-		lowercase: defaultOptions?.lowercase ?? true,
-		uppercase: defaultOptions?.uppercase ?? true,
-		numbers: defaultOptions?.numbers ?? true,
-		symbols: defaultOptions?.symbols ?? true,
+		length: 20,
+		lowercase: true,
+		uppercase: true,
+		numbers: true,
+		symbols: true,
 	});
 
 	const handleGenerate = useCallback(() => {
@@ -114,13 +112,7 @@ export function PasswordGenerator({
 				setPassword("");
 			}}
 		>
-			<PopoverTrigger asChild>
-				{triggerButton || (
-					<Button type="button" variant="outline" size="icon">
-						<RefreshCw size={16} />
-					</Button>
-				)}
-			</PopoverTrigger>
+			<PopoverTrigger render={triggerButton} />
 			<PopoverContent className="w-80" align="start" side="left">
 				<div className="space-y-4">
 					<div className="space-y-2">

@@ -48,6 +48,10 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 	const verification = useRecipientKeyVerification();
 	const queryClient = useQueryClient();
 	const { m } = useI18n();
+	const roles: { value: "admin" | "member"; label: string }[] = [
+		{ value: "member", label: m.team_role_member() },
+		{ value: "admin", label: m.team_role_admin() },
+	];
 	const active = useRef<{
 		controller: AbortController;
 		accountId?: string;
@@ -213,11 +217,9 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger asChild>
-				<Button size="sm" className="h-8 px-2 sm:px-3">
-					<UserPlus className="mr-1.5 h-3.5 w-3.5" />
-					<span className="text-xs">{m.team_invite_dialog_trigger()}</span>
-				</Button>
+			<DialogTrigger render={<Button size="sm" className="h-8 px-2 sm:px-3" />}>
+				<UserPlus className="mr-1.5 h-3.5 w-3.5" />
+				<span className="text-xs">{m.team_invite_dialog_trigger()}</span>
 			</DialogTrigger>
 			<DialogContent
 				className="max-h-[85vh] overflow-y-auto"
@@ -246,16 +248,16 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 						</div>
 						<div className="grid gap-2">
 							<Label htmlFor="role">{m.team_invite_dialog_field_role()}</Label>
-							<Select
-								value={role}
-								onValueChange={(v: "admin" | "member") => setRole(v)}
-							>
+							<Select items={roles} value={role} onValueChange={setRole}>
 								<SelectTrigger>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="member">{m.team_role_member()}</SelectItem>
-									<SelectItem value="admin">{m.team_role_admin()}</SelectItem>
+									{roles.map((option) => (
+										<SelectItem key={option.value} value={option.value}>
+											{option.label}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 							<p className="text-muted-foreground text-xs">

@@ -127,11 +127,9 @@ export function NewKeyDialog({
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			{!onClose && (
-				<DialogTrigger asChild>
-					<Button variant="outline">
-						{icon}
-						{texts.trigger}
-					</Button>
+				<DialogTrigger render={<Button variant="outline" />}>
+					{icon}
+					{texts.trigger}
 				</DialogTrigger>
 			)}
 			<DialogContent className="sm:max-w-md" data-testid={testId}>

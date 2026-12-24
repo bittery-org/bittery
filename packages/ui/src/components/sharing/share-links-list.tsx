@@ -35,7 +35,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../dialog";
-import { ScrollArea } from "../scroll-area";
 import { Skeleton } from "../skeleton";
 import { toast } from "../sonner";
 
@@ -342,7 +341,7 @@ export function ShareLinksList({
 						</DialogDescription>
 					</DialogHeader>
 
-					<ScrollArea className="max-h-96">
+					<div className="max-h-96 overflow-y-auto">
 						{isLoadingAccessLogs ? (
 							<div className="space-y-2">
 								<Skeleton className="h-12" />
@@ -399,7 +398,7 @@ export function ShareLinksList({
 								</p>
 							</div>
 						)}
-					</ScrollArea>
+					</div>
 				</DialogContent>
 			</Dialog>
 

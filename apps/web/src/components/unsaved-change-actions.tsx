@@ -66,14 +66,11 @@ export function UnsavedChangeActions({
 	return (
 		<div className="flex shrink-0 flex-wrap gap-2">
 			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						size="sm"
-						variant="outline"
-						disabled={isBusy || vaults.length === 0}
-					>
-						{m.unsaved_action_save()}
-					</Button>
+				<DropdownMenuTrigger
+					disabled={isBusy || vaults.length === 0}
+					render={<Button size="sm" variant="outline" />}
+				>
+					{m.unsaved_action_save()}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent>
 					{vaults.map((vault) => (

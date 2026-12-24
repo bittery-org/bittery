@@ -317,15 +317,17 @@ function VaultDetailPage() {
 						)}
 						{hasManageActions && (
 							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										variant="ghost"
-										size="sm"
-										className="size-7 p-0"
-										data-testid="vault-menu-button"
-									>
-										<Dots className="size-3.5" />
-									</Button>
+								<DropdownMenuTrigger
+									render={
+										<Button
+											variant="ghost"
+											size="sm"
+											className="size-7 p-0"
+											data-testid="vault-menu-button"
+										/>
+									}
+								>
+									<Dots className="size-3.5" />
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
 									{canManageMembers && (

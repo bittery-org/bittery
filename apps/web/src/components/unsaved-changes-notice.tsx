@@ -52,10 +52,8 @@ export function UnsavedChangesNotice() {
 			</p>
 			{isShown && (
 				<Dialog>
-					<DialogTrigger asChild>
-						<Button size="sm" variant="outline">
-							{m.unsaved_notice_action()}
-						</Button>
+					<DialogTrigger render={<Button size="sm" variant="outline" />}>
+						{m.unsaved_notice_action()}
 					</DialogTrigger>
 					<DialogContent data-testid="unsaved-changes-dialog">
 						<DialogHeader>

@@ -26,15 +26,19 @@ export function DesktopDownloadButton() {
 	);
 
 	return (
-		<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-			<a
-				href={getPrimaryDownloadForOS(os)?.url ?? RELEASES_PAGE_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-			>
-				<Download className="size-4" />
-				{LABELS[os]}
-			</a>
+		<Button
+			size="lg"
+			className="gap-2 rounded-full px-7"
+			render={
+				<a
+					href={getPrimaryDownloadForOS(os)?.url ?? RELEASES_PAGE_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+				/>
+			}
+		>
+			<Download className="size-4" />
+			{LABELS[os]}
 		</Button>
 	);
 }

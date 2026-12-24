@@ -209,12 +209,13 @@ function InvitationPage() {
 	}
 
 	const wayOut = (
-		<Button variant="outline" asChild>
-			{sessionMode === "signedIn" ? (
-				<Link to="/team">{m.auth_invite_action_go_to_teams()}</Link>
-			) : (
-				<Link to="/login">{m.auth_invite_action_go_to_sign_in()}</Link>
-			)}
+		<Button
+			variant="outline"
+			render={<Link to={sessionMode === "signedIn" ? "/team" : "/login"} />}
+		>
+			{sessionMode === "signedIn"
+				? m.auth_invite_action_go_to_teams()
+				: m.auth_invite_action_go_to_sign_in()}
 		</Button>
 	);
 
@@ -270,8 +271,8 @@ function InvitationPage() {
 					currentEmail,
 				})}
 			>
-				<Button variant="outline" asChild>
-					<Link to="/home">{m.auth_invite_action_go_to_dashboard()}</Link>
+				<Button variant="outline" render={<Link to="/home" />}>
+					{m.auth_invite_action_go_to_dashboard()}
 				</Button>
 				<Button
 					onClick={() => switchAccount.mutate(invitation.email)}

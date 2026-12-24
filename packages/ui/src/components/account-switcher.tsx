@@ -22,7 +22,6 @@ import type React from "react";
 import { useState } from "react";
 import { cn, getAccountLabel, hasAccountChoice } from "../lib/utils.js";
 import { AccountAvatar } from "./account-avatar.js";
-import { Button } from "./button.js";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -43,7 +42,6 @@ export interface AccountSwitcherAccount {
 
 export interface AccountSwitcherLabels {
 	accountsLabel?: string;
-	noAccountLabel?: string;
 	noAccountsAdded?: string;
 	manageAccountsLabel?: string;
 	addAccountLabel?: string;
@@ -60,9 +58,6 @@ export interface AccountSwitcherProps {
 
 	/** List of unlocked account IDs (with MUKs in memory) */
 	unlockedAccountIds: string[];
-
-	/** Loading state */
-	isLoading?: boolean;
 
 	/** Callback when user selects an account */
 	onAccountSelect: (accountId: string) => void;
@@ -91,11 +86,7 @@ export interface AccountSwitcherProps {
 	/** Optional: callback when user clicks "Settings" */
 	onSettings?: () => void;
 
-	/** Optional: custom trigger element */
-	trigger?: React.ReactNode;
-
-	/** Optional: align menu to start or end */
-	align?: "start" | "end";
+	trigger: React.ReactElement;
 
 	/** Optional: localized/overridden labels */
 	labels?: AccountSwitcherLabels;
@@ -120,7 +111,6 @@ export function AccountSwitcher({
 	accounts,
 	activeAccountId,
 	unlockedAccountIds,
-	isLoading = false,
 	onAccountSelect,
 	onAddAccount,
 	onLockAll,
@@ -131,15 +121,12 @@ export function AccountSwitcher({
 	showSettings = false,
 	onSettings,
 	trigger,
-	align = "start",
 	labels,
 }: AccountSwitcherProps) {
 	const [open, setOpen] = useState(false);
-	const activeAccount = accounts.find((a) => a.accountId === activeAccountId);
 	const canSwitchAccounts = hasAccountChoice(accounts);
 	const resolvedLabels: Required<AccountSwitcherLabels> = {
 		accountsLabel: "Accounts",
-		noAccountLabel: "No account",
 		noAccountsAdded: "No accounts added",
 		manageAccountsLabel: "Manage Accounts",
 		addAccountLabel: "Add Account",
@@ -165,37 +152,12 @@ export function AccountSwitcher({
 		showAddAccountAction ||
 		showSettingsAction;
 
-	// Default trigger: Avatar with email
-	const defaultTrigger = (
-		<Button
-			variant="ghost"
-			className="flex items-center gap-2 px-2 text-foreground hover:bg-accent"
-			disabled={isLoading}
-		>
-			<AccountAvatar account={activeAccount} size="md" />
-			<div className="flex flex-col items-start text-left">
-				<span className="font-medium text-sm">
-					{activeAccount
-						? getAccountLabel(activeAccount)
-						: resolvedLabels.noAccountLabel}
-				</span>
-				{activeAccount && (
-					<span className="text-muted-foreground text-xs">
-						{activeAccount.email}
-					</span>
-				)}
-			</div>
-		</Button>
-	);
-
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
-			<DropdownMenuTrigger asChild>
-				{trigger || defaultTrigger}
-			</DropdownMenuTrigger>
+			<DropdownMenuTrigger  render={trigger} />
 
 			<DropdownMenuContent
-				align={align}
+				align="start"
 				className="relative w-[272px] overflow-hidden"
 			>
 				{/* Brand moment: faint purple gradient wash at the top of the menu */}

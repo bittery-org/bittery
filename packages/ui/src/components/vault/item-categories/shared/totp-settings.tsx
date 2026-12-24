@@ -23,7 +23,6 @@ interface TotpAdvancedSettingsProps {
 	onAlgorithmChange: (algorithm: TotpAlgorithm) => void;
 	onDigitsChange: (digits: TotpDigits) => void;
 	onPeriodChange: (period: number) => void;
-	defaultExpanded?: boolean;
 }
 
 export function TotpAdvancedSettings({
@@ -33,10 +32,28 @@ export function TotpAdvancedSettings({
 	onAlgorithmChange,
 	onDigitsChange,
 	onPeriodChange,
-	defaultExpanded = false,
 }: TotpAdvancedSettingsProps) {
 	const { m } = useI18n();
-	const [showAdvanced, setShowAdvanced] = useState(defaultExpanded);
+	const algorithms: { value: TotpAlgorithm; label: string }[] = [
+		{
+			value: "SHA1",
+			label: m.vaults_detail_items_totp_settings_option_algorithm_sha1(),
+		},
+		{
+			value: "SHA256",
+			label: m.vaults_detail_items_totp_settings_option_algorithm_sha256(),
+		},
+		{
+			value: "SHA512",
+			label: m.vaults_detail_items_totp_settings_option_algorithm_sha512(),
+		},
+	];
+	const codeLengths: { value: TotpDigits; label: string }[] = [
+		{ value: 6, label: m.vaults_detail_items_totp_settings_option_digits_6() },
+		{ value: 7, label: m.vaults_detail_items_totp_settings_option_digits_7() },
+		{ value: 8, label: m.vaults_detail_items_totp_settings_option_digits_8() },
+	];
+	const [showAdvanced, setShowAdvanced] = useState(false);
 
 	return (
 		<div className="overflow-hidden rounded-lg border bg-card">
@@ -69,24 +86,19 @@ export function TotpAdvancedSettings({
 								{m.vaults_detail_items_totp_settings_field_algorithm()}
 							</Label>
 							<Select
+								items={algorithms}
 								value={algorithm}
-								onValueChange={(value) =>
-									onAlgorithmChange(value as TotpAlgorithm)
-								}
+								onValueChange={onAlgorithmChange}
 							>
 								<SelectTrigger>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="SHA1">
-										{m.vaults_detail_items_totp_settings_option_algorithm_sha1()}
-									</SelectItem>
-									<SelectItem value="SHA256">
-										{m.vaults_detail_items_totp_settings_option_algorithm_sha256()}
-									</SelectItem>
-									<SelectItem value="SHA512">
-										{m.vaults_detail_items_totp_settings_option_algorithm_sha512()}
-									</SelectItem>
+									{algorithms.map((option) => (
+										<SelectItem key={option.value} value={option.value}>
+											{option.label}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>
@@ -95,24 +107,19 @@ export function TotpAdvancedSettings({
 								{m.vaults_detail_items_totp_settings_field_code_length()}
 							</Label>
 							<Select
-								value={String(digits)}
-								onValueChange={(value) =>
-									onDigitsChange(Number(value) as TotpDigits)
-								}
+								items={codeLengths}
+								value={digits}
+								onValueChange={onDigitsChange}
 							>
 								<SelectTrigger>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="6">
-										{m.vaults_detail_items_totp_settings_option_digits_6()}
-									</SelectItem>
-									<SelectItem value="7">
-										{m.vaults_detail_items_totp_settings_option_digits_7()}
-									</SelectItem>
-									<SelectItem value="8">
-										{m.vaults_detail_items_totp_settings_option_digits_8()}
-									</SelectItem>
+									{codeLengths.map((option) => (
+										<SelectItem key={option.value} value={option.value}>
+											{option.label}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>

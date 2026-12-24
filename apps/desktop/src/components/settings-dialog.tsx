@@ -20,7 +20,7 @@ import { useI18n } from "@/providers/i18n-provider";
 type SettingsTab = "general" | "security" | "advanced";
 
 const FULL_SCREEN_DIALOG_CLASS =
-	"fixed inset-0 z-50 flex h-screen w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 sm:max-w-none";
+	"fixed inset-0 flex h-screen w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 sm:max-w-none";
 
 interface SettingsDialogProps {
 	open: boolean;

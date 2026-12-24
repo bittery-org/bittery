@@ -15,7 +15,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 	getAccountLabel,
-	ScrollArea,
 	AccountSwitcher as SharedAccountSwitcher,
 	toast,
 } from "@bittery/ui";
@@ -215,7 +214,6 @@ export function AccountSwitcher() {
 				accounts={accountsData}
 				activeAccountId={activeAccountId}
 				unlockedAccountIds={unlockedAccountIdsList}
-				isLoading={switchAccount.isPending}
 				labels={{
 					accountsLabel: m.vaults_sidebar_account_switcher_menu_accounts(),
 					noAccountsAdded:
@@ -236,7 +234,6 @@ export function AccountSwitcher() {
 				showSettings={true}
 				onSettings={handleSettings}
 				trigger={trigger}
-				align="start"
 			/>
 
 			<Dialog open={showManageAccounts} onOpenChange={setShowManageAccounts}>
@@ -250,7 +247,7 @@ export function AccountSwitcher() {
 						</DialogDescription>
 					</DialogHeader>
 
-					<ScrollArea className="max-h-[65vh]">
+					<div className="max-h-[65vh] overflow-y-auto">
 						<div className="flex flex-col gap-3 px-5 pb-5">
 							{accountsData.length === 0 && (
 								<div className="rounded-lg border border-dashed px-4 py-10 text-center text-muted-foreground text-sm">
@@ -288,7 +285,7 @@ export function AccountSwitcher() {
 								{m.vaults_sidebar_account_switcher_menu_add_account()}
 							</button>
 						</div>
-					</ScrollArea>
+					</div>
 				</DialogContent>
 			</Dialog>
 

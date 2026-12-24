@@ -108,7 +108,7 @@ async function openSettingsGeneral(): Promise<void> {
 	}
 	const general = page.getByTestId("settings-tab-general");
 	await general.click();
-	await expect(general).toHaveAttribute("data-state", "active");
+	await expect(general).toHaveAttribute("aria-selected", "true");
 }
 
 /**
@@ -274,7 +274,7 @@ async function confirmImport(
 		dialog.getByText(uiText("vaults_import_summary_failed_vaults_title")),
 	).toBeHidden();
 
-	// Radix gives every dialog its own screen-reader "Close" button, so the
+	// Every dialog has its own screen-reader "Close" button, so the
 	// summary's own dismissal is taken through the action that names a route.
 	await dialog
 		.getByRole("button", {

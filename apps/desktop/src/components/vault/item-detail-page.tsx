@@ -312,10 +312,12 @@ export function ItemDetailPage({
 							{m.vaults_detail_items_detail_action_edit()}
 						</Button>
 						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button variant="ghost" size="sm" className="size-7 p-0">
-									<IconEllipsis className="size-4" />
-								</Button>
+							<DropdownMenuTrigger
+								render={
+									<Button variant="ghost" size="sm" className="size-7 p-0" />
+								}
+							>
+								<IconEllipsis className="size-4" />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end">
 								<DropdownMenuItem

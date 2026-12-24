@@ -281,10 +281,16 @@ export function ItemDetailPane({
 									</Button>
 								)}
 								<DropdownMenu>
-									<DropdownMenuTrigger asChild>
-										<Button variant="ghost" size="sm" className="size-7 p-0">
-											<Dots className="h-4 w-4" />
-										</Button>
+									<DropdownMenuTrigger
+										render={
+											<Button
+												variant="ghost"
+												size="sm"
+												className="size-7 p-0"
+											/>
+										}
+									>
+										<Dots className="h-4 w-4" />
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end">
 										<DropdownMenuItem

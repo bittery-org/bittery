@@ -118,6 +118,22 @@ export function ShareItemDialog({
 
 	const [isCreating, setIsCreating] = useState(false);
 
+	const accessModes: {
+		value: ShareAccessMode;
+		label: string;
+		hint: string;
+	}[] = [
+		{
+			value: "anyone",
+			label: m.sharing_item_dialog_access_mode_anyone(),
+			hint: m.sharing_item_dialog_access_mode_anyone_hint(),
+		},
+		{
+			value: "email-restricted",
+			label: m.sharing_item_dialog_access_mode_email_restricted(),
+			hint: m.sharing_item_dialog_access_mode_email_restricted_hint(),
+		},
+	];
 	const expirationLabels: Record<ShareExpirationOption, string> = {
 		"1hour": m.sharing_item_dialog_expiration_1hour(),
 		"1day": m.sharing_item_dialog_expiration_1day(),
@@ -231,12 +247,10 @@ export function ShareItemDialog({
 					}
 			>
 				{!isControlled && (
-					<DialogTrigger asChild>
-						<Button size="sm" variant="outline">
+					<DialogTrigger  render={<Button size="sm" variant="outline" />}>
 							<IconShare className="mr-2 h-4 w-4" />
 							{m.sharing_item_dialog_trigger()}
-						</Button>
-					</DialogTrigger>
+						</DialogTrigger>
 				)}
 				<DialogContent className="sm:max-w-md" data-testid="share-item-dialog">
 					<DialogHeader>
@@ -298,28 +312,20 @@ export function ShareItemDialog({
 							<div className="space-y-2">
 								<Label>{m.sharing_item_dialog_field_access_mode()}</Label>
 								<Select
-									value={accessMode}
-									onValueChange={(value: ShareAccessMode) =>
-										setAccessMode(value)
-									}
+items={accessModes}
+value={accessMode}
+onValueChange={setAccessMode}
 								>
 									<SelectTrigger>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										<SelectItem
-											value="anyone"
-											description={m.sharing_item_dialog_access_mode_anyone_hint()}
-										>
-											{m.sharing_item_dialog_access_mode_anyone()}
-										</SelectItem>
-										<SelectItem
-											value="email-restricted"
-											description={m.sharing_item_dialog_access_mode_email_restricted_hint()}
-										>
-											{m.sharing_item_dialog_access_mode_email_restricted()}
-										</SelectItem>
-									</SelectContent>
+{accessModes.map((mode) => (
+<SelectItem key={mode.value} value={mode.value} description={mode.hint}>
+{mode.label}
+</SelectItem>
+))}
+</SelectContent>
 								</Select>
 							</div>
 
@@ -370,10 +376,9 @@ export function ShareItemDialog({
 							<div className="space-y-2">
 								<Label>{m.sharing_item_dialog_field_expires_in()}</Label>
 								<Select
-									value={expiresIn}
-									onValueChange={(value: ShareExpirationOption) =>
-										setExpiresIn(value)
-									}
+items={expirationLabels}
+value={expiresIn}
+onValueChange={setExpiresIn}
 								>
 									<SelectTrigger>
 										<SelectValue />
@@ -452,8 +457,7 @@ export function ShareItemDialog({
 							/>
 							{m.sharing_item_dialog_confirm_title()}
 						</AlertDialogTitle>
-						<AlertDialogDescription asChild>
-							<div>
+						<AlertDialogDescription  render={<div  />}>
 								{m.sharing_item_dialog_confirm_description({
 								itemTitle: item.title,
 								})}
@@ -471,8 +475,7 @@ export function ShareItemDialog({
 										{m.sharing_item_dialog_confirm_security_item_recommendation()}
 									</li>
 								</ul>
-							</div>
-						</AlertDialogDescription>
+							</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>

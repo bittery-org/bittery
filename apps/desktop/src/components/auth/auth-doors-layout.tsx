@@ -171,19 +171,21 @@ export function AuthDoorsLayout({
 									open={isServerPopoverOpen}
 									onOpenChange={setIsServerPopoverOpen}
 								>
-									<PopoverTrigger asChild>
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											className="h-7 gap-1 px-3 text-muted-foreground/70 text-xs hover:text-muted-foreground sm:px-4"
-										>
-											<Server size={12} />
-											<span className="max-w-44 truncate">
-												{getServerLabel(activeServerUrl)}
-											</span>
-											<ChevronDown size={12} className="opacity-60" />
-										</Button>
+									<PopoverTrigger
+										render={
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												className="h-7 gap-1 px-3 text-muted-foreground/70 text-xs hover:text-muted-foreground sm:px-4"
+											/>
+										}
+									>
+										<Server size={12} />
+										<span className="max-w-44 truncate">
+											{getServerLabel(activeServerUrl)}
+										</span>
+										<ChevronDown size={12} className="opacity-60" />
 									</PopoverTrigger>
 									<PopoverContent align="start" className="w-72 p-2">
 										<p className="px-1 pb-2 font-medium text-[0.65rem] text-muted-foreground uppercase tracking-[0.1em]">
