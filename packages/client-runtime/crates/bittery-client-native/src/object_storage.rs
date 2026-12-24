@@ -6,17 +6,25 @@ use bittery_client_core::{
     ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, RuntimeError, TransferFailed,
 };
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use std::path::{Path, PathBuf};
 use tokio::{
     fs::File,
     io::{AsyncSeekExt, AsyncWriteExt},
 };
 use tokio_util::io::ReaderStream;
 
-pub(crate) struct NativeObjectStorage(reqwest::Client);
+pub(crate) struct NativeObjectStorage {
+    client: reqwest::Client,
+    /// Uploads wait here. Android has no folder of the system for that.
+    directory: PathBuf,
+}
 
 impl NativeObjectStorage {
-    pub(crate) fn new() -> Result<Self, RuntimeError> {
-        Ok(Self(exact_http_client()?))
+    pub(crate) fn new(directory: &Path) -> Result<Self, RuntimeError> {
+        Ok(Self {
+            client: exact_http_client()?,
+            directory: directory.to_path_buf(),
+        })
     }
 }
 
@@ -34,7 +42,7 @@ struct Upload {
 impl ObjectStorage for NativeObjectStorage {
     async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
         let url = exact_http_url(url).map_err(|_| TransferFailed)?;
-        let response = self.0.get(url).send().await;
+        let response = self.client.get(url).send().await;
         let response = response.and_then(reqwest::Response::error_for_status);
         let response = response.map_err(|_| TransferFailed)?;
         if response.status().is_redirection() {
@@ -44,9 +52,9 @@ impl ObjectStorage for NativeObjectStorage {
     }
 
     async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
-        let content = tempfile::tempfile().map_err(|_| TransferFailed)?;
+        let content = tempfile::tempfile_in(&self.directory).map_err(|_| TransferFailed)?;
         Ok(Box::new(Upload {
-            client: self.0.clone(),
+            client: self.client.clone(),
             url: exact_http_url(url).map_err(|_| TransferFailed)?,
             content: File::from_std(content),
             length: 0,
@@ -125,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_download_gives_the_content_and_nothing_after_a_refusal() {
-        let objects = NativeObjectStorage::new().unwrap();
+        let objects = NativeObjectStorage::new(&std::env::temp_dir()).unwrap();
         let content = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsealed";
         let (url, asked) = storage(content, 0).await;
         let mut download = objects.download(&url).await.unwrap();
@@ -148,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_arrives_whole_and_says_what_the_storage_answered() {
-        let objects = NativeObjectStorage::new().unwrap();
+        let objects = NativeObjectStorage::new(&std::env::temp_dir()).unwrap();
         for (answer, expected) in [
             (
                 &b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"[..],

@@ -27,7 +27,7 @@ class FakeCore(vararg accounts: AccountStatus = arrayOf(lena)) : CoreClient {
 	var failure: RuntimeErrorCode? = null
 	val requests = mutableListOf<RuntimeRequest>()
 
-	override fun observe(observation: ObservationRequest): Flow<RuntimeProjection> {
+	override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> {
 		return accounts.map {
 			failure?.let { code -> throw CoreFailure(code) }
 			RuntimeProjection.RuntimeStatus(RuntimeStatusProjection(null, it, closed = false, revision = "1"))

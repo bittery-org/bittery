@@ -28,19 +28,23 @@ life of the Runtime, and Desktop, Android and iOS share it. The UniFFI layer com
 
 ```rust
 impl BitteryCore {                                  // one per process
-    pub fn open(config: CoreConfig, keys: Arc<dyn DeviceKeys>) -> Arc<Self>;
-    pub async fn request(&self, request_json: String) -> String;          // RuntimeOutcome
-    pub fn observe(&self, observation_json: String, sink: Arc<dyn ProjectionSink>) -> Arc<Observation>;
-    pub async fn shutdown(&self);
+    pub async fn open(config: CoreConfig, keys: Arc<dyn DeviceKeys>) -> Result<Arc<Self>, CoreError>;
+    pub async fn request(&self, request_json: String) -> String;          // always a RuntimeOutcome
+    pub fn observe(&self, observation_json: String, sink: Arc<dyn ProjectionSink>) -> Result<Arc<Observation>, CoreError>;
+    pub async fn shutdown(&self) -> Result<(), CoreError>;
 }
-pub trait ProjectionSink { fn publish(&self, projection_json: String); }
+// Freeing an Observation ends it.
+pub trait ProjectionSink {
+    fn publish(&self, projection_json: String);
+    fn retract(&self);                              // nothing of it may be shown any more: the Account locked
+}
 pub trait DeviceKeys {
     fn seal(&self, plain: Vec<u8>) -> Result<Vec<u8>, KeyError>;
-    fn open(&self, sealed: Vec<u8>) -> Result<Vec<u8>, KeyError>;
+    fn unseal(&self, sealed: Vec<u8>) -> Result<Vec<u8>, KeyError>;
     fn biometric_status(&self) -> BiometricStatus;
-    async fn seal_biometric(&self, account_id: String, plain: Vec<u8>, prompt: String) -> Result<Vec<u8>, KeyError>;
-    async fn open_biometric(&self, account_id: String, sealed: Vec<u8>, prompt: String) -> Result<Vec<u8>, KeyError>;
-    fn delete_biometric(&self, account_id: String) -> Result<(), KeyError>;
+    fn seal_for_biometrics(&self, account_id: String, plain: Vec<u8>) -> Result<Vec<u8>, KeyError>;
+    async fn unseal_with_biometrics(&self, account_id: String, sealed: Vec<u8>, prompt_message: String) -> Result<Vec<u8>, KeyError>;
+    fn forget_biometrics(&self, account_id: String) -> Result<(), KeyError>;
 }
 ```
 
@@ -62,7 +66,6 @@ switch to.
 
 | # | Addition | Why |
 | --- | --- | --- |
-| C1 | A biometric port that seals and opens bytes | Android binds the key itself to the fingerprint |
 | C2 | The list of Items with its search, sections and order | The list needs no passwords, and the JVM cannot wipe strings |
 | C3 | One open Item | Only the opened one crosses |
 | C6 | Foreground and background as signals | Core cannot see them on a phone; `networkReturned` exists |
@@ -89,8 +92,10 @@ One-time codes, Auto-lock, the Emergency Kit, the generator, `findLogins` and pa
 - **Storage key.** One AES-256-GCM key in the Keystore, not exportable. It seals what Core marks as secret.
   `setUnlockedDeviceRequired(true)` only from Android 15, because the documentation lists bugs before. If the key is lost,
   Core asks for Full sign-in.
-- **Biometric key.** One key for each Account with `setUserAuthenticationRequired(true)`, `AUTH_BIOMETRIC_STRONG` for every
-  use and `setInvalidatedByBiometricEnrollment(true)`. The prompt gets the cipher as `CryptoObject`, so the hardware
+- **Biometric key.** One RSA key pair for each Account in the Keystore; on iOS a P-256 key in the Secure Enclave. Core seals
+  its biometric copy again with every password unlock and with a new master password, when no prompt is open. So the public
+  half seals without asking anybody. The private half has `setUserAuthenticationRequired(true)`, `AUTH_BIOMETRIC_STRONG` for
+  every use and `setInvalidatedByBiometricEnrollment(true)`. The prompt gets the cipher as `CryptoObject`, so the hardware
   refuses to decrypt without a match. No PIN fallback; the second button is "Use password". After a new fingerprint Core
   deletes the sealed copy, and the app offers to turn it on again after the next password unlock.
 - **Screenshots and recent apps.** `FLAG_SECURE` on every window, always, in release builds. Debug builds leave it off, so

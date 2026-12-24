@@ -90,7 +90,7 @@ fun Field(
 				interactionSource = interactions,
 				cursorBrush = SolidColor(look.brand),
 				decorator = { decorated(it) },
-				textObfuscationMode = TextObfuscationMode.RevealLastTyped,
+				textObfuscationMode = TextObfuscationMode.Hidden,
 			)
 		else
 			BasicTextField(
