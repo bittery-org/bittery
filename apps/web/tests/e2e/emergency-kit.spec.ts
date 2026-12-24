@@ -222,6 +222,9 @@ test("the camera reads the code, and is off as soon as it has the key", async ({
 	});
 	await expect(scanner).toBeHidden();
 	expect(await cameras()).toEqual(["ended", "ended"]);
+	await expect(
+		page.getByRole("button", { name: uiText("outside_continue") }),
+	).toBeFocused();
 	await page.keyboard.press("Enter");
 	await page.locator("#password").fill(user.password);
 	await page.keyboard.press("Enter");
