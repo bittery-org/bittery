@@ -424,6 +424,7 @@ async fn a_clock_that_is_set_back_makes_no_wait_longer() {
         device.wait_a_while().await;
         let attempts = device.server.writes().len();
         while device.server.writes().len() == attempts {
+            device.use_the_page().await;
             device.advance(1_000).await;
         }
 
@@ -1047,6 +1048,75 @@ async fn several_edits_survive_a_new_vault_key() {
         .all(|work| applied(&device, work)));
     assert_eq!(device.server.state().effects.len(), 3);
     assert!(stored(&device, "mail").contains("Second"));
+    assert!(device.item("mail").unwrap().favorite);
+}
+
+/// My first change expects version 2. Somebody else's version 2 wins, and my form is still open. The
+/// number is the same, the content is not.
+#[tokio::test]
+async fn a_form_does_not_overwrite_what_somebody_else_saved_meanwhile() {
+    let device = device().await;
+    device.server.state().offline = true;
+    device.accept(device.edit("mail", "Mine, first")).await;
+    let form = device.edit("mail", "Mine, second");
+    device.server.edit_item("mail", &login("Theirs"));
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+
+    let answer = device.request(form).await.unwrap();
+    let RuntimeResponse::ItemEditNotSaved { rejection_code, .. } = answer else {
+        panic!("expected an edit that was not saved, got {answer:?}");
+    };
+    assert_eq!(rejection_code, "item_version_conflict");
+    device.wait_a_while().await;
+
+    assert!(stored(&device, "mail").contains("Theirs"));
+    let titles = device.titles();
+    assert!(titles.contains(&("Theirs".into(), ItemProjectionStatus::Authoritative)));
+    assert!(titles.contains(&("Mine, second".into(), ItemProjectionStatus::Failed)));
+}
+
+/// The form is about an Item that is gone when the person saves it.
+#[tokio::test]
+async fn what_was_typed_for_an_item_that_is_gone_is_not_lost() {
+    let device = device().await;
+    let form = device.edit("mail", "Mine");
+    device.server.change(|state| {
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+    });
+    device.settle().await;
+    assert!(device.item("mail").is_none());
+
+    device.request(form).await.unwrap();
+
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 1);
+    assert_eq!(unsaved[0].rejection_code, "item_not_found");
+    let saved = save_as_new(&device, &unsaved[0].operation_id, WORK).await;
+    device.deliver().await;
+    assert!(stored(&device, &saved.item_ids[0]).contains("Mine"));
+}
+
+/// Neither changes what the Item says.
+#[tokio::test]
+async fn a_form_stays_valid_when_the_vault_gets_a_new_key_or_somebody_marks_the_item() {
+    let device = device().await;
+    let form = device.edit("mail", "Mine");
+    device.server.change(|state| {
+        let mail = state.items.iter_mut().find(|item| item.id == "mail");
+        let mail = mail.unwrap();
+        (mail.version, mail.favorite) = (mail.version + 1, true);
+        state.event("item_updated", "item", "mail", Some(HOME));
+    });
+    device.server.replace_key(HOME, NEW_KEY);
+    device.wait_a_while().await;
+
+    let edit = device.accept(form).await;
+    device.deliver().await;
+    assert!(applied(&device, &edit));
+
+    assert!(stored(&device, "mail").contains("Mine"));
     assert!(device.item("mail").unwrap().favorite);
 }
 

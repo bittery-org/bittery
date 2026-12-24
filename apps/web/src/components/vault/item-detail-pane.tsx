@@ -47,6 +47,7 @@ import { UnsavedChangeActions } from "@/components/unsaved-change-actions";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
+import { reportItemEdit } from "@/hooks/use-item-editor";
 import { useRuntimeItemAttachments } from "@/hooks/use-runtime-item-attachments";
 import {
 	useMoveItem,
@@ -148,32 +149,34 @@ export function ItemDetailPane({
 
 			updateItem.mutate(
 				{
-					itemId: selectedItem.id,
-					vaultId: selectedItem.vaultId,
-					accountId: selectedItem.accountId,
+					item: selectedItem.projection,
 					data: { tags: newTags },
 				},
 				{
+					onSuccess: (edit) => {
+						if (edit.type !== "accepted")
+							reportItemEdit(edit, "", m.unsaved_status());
+					},
 					onSettled: () => {
 						setIsUpdatingTags(false);
 					},
 				},
 			);
 		},
-		[selectedItem, updateItem],
+		[selectedItem, updateItem, m],
 	);
 
 	const handleRestorePassword = async (password: string) => {
 		if (!selectedItem) return;
 		try {
-			await updateItem.mutateAsync({
-				itemId: selectedItem.id,
-				vaultId: selectedItem.vaultId,
-				accountId: selectedItem.accountId,
+			const edit = await updateItem.mutateAsync({
+				item: selectedItem.projection,
 				data: { password },
 			});
-			toast.success(
+			reportItemEdit(
+				edit,
 				m.vaults_detail_items_password_history_dialog_toast_restore_success(),
+				m.unsaved_status(),
 			);
 			setIsPasswordHistoryOpen(false);
 		} catch (error) {

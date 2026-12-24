@@ -122,6 +122,11 @@ export type RuntimeAccepted = Omit<
 	Extract<RuntimeResponse, { type: "accepted" }>,
 	"type"
 >;
+/** Not saved means that the Item says something else by now than the form showed. */
+export type RuntimeItemEdit = Extract<
+	RuntimeResponse,
+	{ type: "accepted" | "itemEditNotSaved" }
+>;
 export type DeleteAccountInput = Omit<
 	Extract<RuntimeRequest, { type: "deleteAccount" }>,
 	"type"
@@ -805,7 +810,7 @@ export interface RuntimeClient {
 	updateItem(
 		input: UpdateItemInput,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
+	): Promise<RuntimeItemEdit>;
 	removePasskey(
 		input: RemovePasskeyInput,
 		options?: RuntimeCallOptions,
@@ -1408,9 +1413,11 @@ export function createRuntimeClient(
 			);
 			return { operationId, itemId, replicaRevision };
 		},
-		async updateItem(input, callOptions) {
-			return accepted(
-				await call({ type: "updateItem", ...input }, "accepted", callOptions),
+		updateItem(input, callOptions) {
+			return call(
+				{ type: "updateItem", ...input },
+				["accepted", "itemEditNotSaved"],
+				callOptions,
 			);
 		},
 		async removePasskey(input, callOptions) {

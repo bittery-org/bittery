@@ -377,7 +377,7 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
     runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: edited,
@@ -506,11 +506,9 @@ fn ordinary_item_requests_reject_injected_private_credentials() {
         });
         if request_type == "updateItem" {
             value["itemId"] = serde_json::json!("item-existing");
-            value["guard"] = serde_json::to_value(crate::ItemEditGuard::test_fixture(
-                AccountId::from(ACCOUNT),
-                "item-existing",
-            ))
-            .unwrap();
+            value["guard"] = serde_json::json!({
+                "itemId": "item-existing", "vaultId": TEST_VAULT_ID, "contentId": "content"
+            });
         } else {
             value["vaultId"] = serde_json::json!(TEST_VAULT_ID);
         }
@@ -524,65 +522,26 @@ fn ordinary_item_requests_reject_injected_private_credentials() {
 }
 
 #[tokio::test]
-async fn ordinary_item_guard_rejects_stale_and_foreign_authority_before_acceptance() {
+async fn an_edit_guard_of_another_item_is_refused() {
     let executor = RecordingExecutor::seeded_attachment_free_item(false);
     let (runtime, account_id) = unlocked_runtime(executor).await;
-    let guard = visible(&runtime, &account_id).items[0]
-        .edit_guard
-        .clone()
-        .unwrap();
-    for changed in [
-        {
-            let mut value = guard.clone();
-            value.item_version += 1;
-            value
-        },
-        {
-            let mut value = guard.clone();
-            value.account_id = "other-account".into();
-            value
-        },
-        {
-            let mut value = guard.clone();
-            value.incarnation = "other-incarnation".into();
-            value
-        },
-        {
-            let mut value = guard.clone();
-            value.item_id = "other-item".into();
-            value
-        },
-        {
-            let mut value = guard.clone();
-            value.vault_id = "other-vault".into();
-            value
-        },
-        {
-            let mut value = guard.clone();
-            value.lock_epoch += 1;
-            value
-        },
-    ] {
-        let error = runtime
-            .request(
-                RuntimeRequest::UpdateItem {
-                    account_id: account_id.clone(),
-                    item_id: "item-existing".into(),
-                    guard: changed,
-                    draft: draft(),
-                },
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-        assert!(runtime
-            .replica()
-            .snapshot(&account_id)
-            .unwrap()
-            .operations
-            .is_empty());
-    }
+    let mut guard = runtime.edit_guard_of(&account_id, "item-existing");
+    guard.item_id = "other-item".into();
+    let edit = RuntimeRequest::UpdateItem {
+        account_id: account_id.clone(),
+        item_id: "item-existing".into(),
+        guard,
+        draft: draft(),
+    };
+
+    let answer = runtime.request(edit, RequestCancellation::new()).await;
+
+    assert_eq!(
+        answer.unwrap_err().code,
+        RuntimeErrorCode::InvariantViolation
+    );
+    let state = runtime.replica().snapshot(&account_id).unwrap();
+    assert!(state.operations.is_empty());
 }
 
 fn plaintext_markers() -> [&'static str; 6] {
@@ -1016,12 +975,12 @@ async fn category_independent_item_acceptance_has_no_login_admission_guard() {
             let (runtime, account_id) = unlocked_runtime(executor).await;
             let request = match action {
                 RemainingKindCase::Update => RuntimeRequest::UpdateItem {
-                    guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                    guard: runtime.edit_guard_of(&account_id, "item-existing"),
                     account_id,
                     item_id: "item-existing".into(),
                     draft: draft.clone(),
                 },
-                _ => action.request(account_id),
+                _ => action.request(&runtime, account_id),
             };
             assert!(matches!(
                 runtime
@@ -1514,10 +1473,10 @@ impl RemainingKindCase {
         matches!(self, Self::Restore | Self::PermanentlyDelete)
     }
 
-    fn request(self, account_id: AccountId) -> RuntimeRequest {
+    fn request(self, runtime: &Runtime, account_id: AccountId) -> RuntimeRequest {
         match self {
             Self::Update => RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
                 account_id,
                 item_id: "item-existing".into(),
                 draft: draft(),
@@ -1589,7 +1548,7 @@ async fn login_password_update_retains_previous_password_in_encrypted_history_af
     runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: next,
@@ -1652,7 +1611,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
         runtime
             .request(
                 RuntimeRequest::UpdateItem {
-                    guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                    guard: runtime.edit_guard_of(&account_id, "item-existing"),
                     account_id: account_id.clone(),
                     item_id: "item-existing".into(),
                     draft,
@@ -1693,7 +1652,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
     runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: serde_json::from_value(
@@ -1736,7 +1695,7 @@ async fn failed_password_history_acceptance_preserves_prior_authority() {
     assert!(runtime
         .request(
             RuntimeRequest::UpdateItem {
-                guard: crate::ItemEditGuard::test_fixture(account_id.clone(), "item-existing"),
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: update,
@@ -1770,7 +1729,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
         failed_executor.fail_commits.store(true, Ordering::SeqCst);
         assert!(failed_runtime
             .request(
-                case.request(failed_account_id.clone()),
+                case.request(&failed_runtime, failed_account_id.clone()),
                 RequestCancellation::new(),
             )
             .await
@@ -1785,7 +1744,10 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
         let (runtime, account_id) = unlocked_runtime(executor.clone()).await;
         let (_, item_id, revision) = accepted(
             runtime
-                .request(case.request(account_id.clone()), RequestCancellation::new())
+                .request(
+                    case.request(&runtime, account_id.clone()),
+                    RequestCancellation::new(),
+                )
                 .await
                 .unwrap(),
         );
@@ -1918,7 +1880,7 @@ async fn existing_item_cancellation_has_one_durable_acceptance_boundary() {
     pre_cancelled.cancel();
     let error = pre_runtime
         .request(
-            RemainingKindCase::Trash.request(account_id.clone()),
+            RemainingKindCase::Trash.request(&pre_runtime, account_id.clone()),
             pre_cancelled,
         )
         .await
@@ -1937,7 +1899,7 @@ async fn existing_item_cancellation_has_one_durable_acceptance_boundary() {
     *post_executor.cancel_after_commit.lock().unwrap() = Some(post_cancelled.clone());
     let error = post_runtime
         .request(
-            RemainingKindCase::Trash.request(account_id.clone()),
+            RemainingKindCase::Trash.request(&post_runtime, account_id.clone()),
             post_cancelled,
         )
         .await
@@ -1955,7 +1917,7 @@ async fn a_lock_racing_the_existing_item_commit_fences_without_accepting_work() 
 
     let error = runtime
         .request(
-            RemainingKindCase::Trash.request(account_id.clone()),
+            RemainingKindCase::Trash.request(&runtime, account_id.clone()),
             RequestCancellation::new(),
         )
         .await
@@ -1975,7 +1937,7 @@ async fn attachment_bearing_move_accepts_without_mutating_source_authority() {
 
     let response = runtime
         .request(
-            RemainingKindCase::Move.request(account_id.clone()),
+            RemainingKindCase::Move.request(&runtime, account_id.clone()),
             RequestCancellation::new(),
         )
         .await

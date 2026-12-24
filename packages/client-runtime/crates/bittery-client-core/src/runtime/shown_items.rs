@@ -254,9 +254,6 @@ fn show(
             guard.replica_revision = state.revision;
             guard.lock_epoch = state.lock_epoch;
         }
-        if let Some(guard) = &mut item.edit_guard {
-            guard.lock_epoch = state.lock_epoch;
-        }
     }
     items.sort_by(|left, right| left.item_id.cmp(&right.item_id));
     ShownItems {
@@ -311,12 +308,9 @@ fn show_confirmed<'a>(
         status: ItemProjectionStatus::Authoritative,
         unsaved: None,
         edit_guard: Some(ItemEditGuard {
-            account_id: account_id.clone(),
-            incarnation: state.incarnation.clone(),
-            lock_epoch: state.lock_epoch,
             item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),
-            item_version: item.version,
+            content_id: super::create::content_id(&data),
         }),
         duplicate_source_guard: Some(ItemDuplicateGuard {
             account_id: account_id.clone(),
@@ -365,14 +359,10 @@ fn show_change<'a>(
             operation_id: operation.given_id().to_owned(),
             rejection_code: spelled(code),
         }),
-        // Its version is the one that the Item reaches with this change, and the next one builds on it.
         edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
-            account_id: account_id.clone(),
-            incarnation: state.incarnation.clone(),
-            lock_epoch: state.lock_epoch,
             item_id: change.item_id.clone(),
             vault_id: vault_id.to_owned(),
-            item_version: overlay.version,
+            content_id: super::create::content_id(&data),
         }),
         duplicate_source_guard: Some(ItemDuplicateGuard {
             account_id: account_id.clone(),

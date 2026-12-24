@@ -948,6 +948,19 @@ impl Runtime {
             .copied()
     }
 
+    /// The guard of an Item as the list shows it now.
+    #[cfg(test)]
+    pub(crate) fn edit_guard_of(
+        &self,
+        account_id: &AccountId,
+        item_id: &str,
+    ) -> crate::ItemEditGuard {
+        let shown = self.unlocked_items.lock().unwrap();
+        let mut items = shown[account_id].items.iter();
+        let item = items.find(|item| item.item_id == item_id).unwrap();
+        item.edit_guard.clone().unwrap()
+    }
+
     #[cfg(test)]
     pub(crate) fn has_live_master_unlock_key(
         &self,

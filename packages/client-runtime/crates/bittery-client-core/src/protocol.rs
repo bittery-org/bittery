@@ -2347,6 +2347,12 @@ pub enum RuntimeResponse {
         )]
         replica_revision: u64,
     },
+    /// The Item says something else by now than the form showed. Nothing was overwritten, and what the
+    /// person typed is kept as a change that was not saved.
+    ItemEditNotSaved {
+        operation_id: String,
+        rejection_code: String,
+    },
     ImportBatchAccepted {
         operation_id: String,
         vault_id: String,
@@ -2869,22 +2875,17 @@ pub struct UnreadableItem {
     pub vault_id: String,
 }
 
-/// Stateless evidence of the authoritative Item version the caller actually edited.
+/// What a form showed when it was opened. An edit builds on this and on nothing else.
+///
+/// The number of a version is not enough: two people can both have a version 2. So this names the
+/// content itself, which is also the same when the Vault gets a new key or somebody marks the Item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemEditGuard {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub lock_epoch: u64,
     pub item_id: String,
     pub vault_id: String,
-    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
-    pub item_version: i32,
+    pub content_id: String,
 }
 
 /// Selection evidence for same-Vault Duplicate. This names either one confirmed Item version
@@ -2943,20 +2944,6 @@ mod duplicate_source_guard_tests {
             .unwrap(),
             serde_json::json!({"type":"acceptedOverlay","operationId":"operation-1"})
         );
-    }
-}
-
-#[cfg(test)]
-impl ItemEditGuard {
-    pub(crate) fn test_fixture(account_id: AccountId, item_id: &str) -> Self {
-        Self {
-            account_id,
-            incarnation: Incarnation::from("incarnation-1"),
-            lock_epoch: 0,
-            item_id: item_id.into(),
-            vault_id: "vault-1".into(),
-            item_version: 1,
-        }
     }
 }
 

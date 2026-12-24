@@ -35,10 +35,8 @@ import { ItemDetailPane } from "@/components/vault/item-detail-pane";
 import { ItemList } from "@/components/vault/item-list";
 import { ItemListState } from "@/components/vault/item-list-state";
 import { useAcceptItem } from "@/hooks/use-accept-item";
-import {
-	useDeleteItem,
-	useUpdateItem,
-} from "@/hooks/use-runtime-item-mutations";
+import { useItemEditor } from "@/hooks/use-item-editor";
+import { useDeleteItem } from "@/hooks/use-runtime-item-mutations";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/_app/vaults/tag/$tagName")({
@@ -74,11 +72,10 @@ function TagPage() {
 
 	const availableTags = useAvailableTags(taggedItems);
 	const acceptItem = useAcceptItem();
-	const updateItem = useUpdateItem();
+	const editor = useItemEditor(accountId);
 	const deleteItem = useDeleteItem();
 
 	const [isCreateItemSheetOpen, setIsCreateItemSheetOpen] = useState(false);
-	const [isEditItemDialogOpen, setIsEditItemDialogOpen] = useState(false);
 	const [isDeleteItemDialogOpen, setIsDeleteItemDialogOpen] = useState(false);
 
 	const selectedItemId =
@@ -129,18 +126,6 @@ function TagPage() {
 		});
 		setIsCreateItemSheetOpen(false);
 		toast.success(m.vaults_detail_toast_item_created());
-	};
-
-	const handleUpdateItem = async (data: DecryptedItemData) => {
-		if (!selectedItem) return;
-		await updateItem.mutateAsync({
-			itemId: selectedItem.id,
-			vaultId: selectedItem.vaultId,
-			accountId: selectedItem.accountId,
-			data,
-		});
-		setIsEditItemDialogOpen(false);
-		toast.success(m.vaults_detail_toast_item_updated());
 	};
 
 	const handleDeleteItem = async () => {
@@ -211,7 +196,7 @@ function TagPage() {
 				availableTags={availableTags}
 				canWriteItems={canWriteItems}
 				onClose={handleCloseDetail}
-				onEdit={() => setIsEditItemDialogOpen(true)}
+				onEdit={() => editor.open(selectedItem)}
 				onDelete={() => setIsDeleteItemDialogOpen(true)}
 			/>
 
@@ -226,11 +211,13 @@ function TagPage() {
 
 			{/* Edit Item Sheet */}
 			<EditItemSheet
-				open={isEditItemDialogOpen && !!selectedItem}
-				onOpenChange={setIsEditItemDialogOpen}
-				item={selectedItem}
-				onUpdateItem={handleUpdateItem}
-				isSubmitting={updateItem.isPending}
+				open={editor.item !== null}
+				onOpenChange={(open) => {
+					if (!open) editor.close();
+				}}
+				item={editor.item}
+				onUpdateItem={editor.submit}
+				isSubmitting={editor.isSubmitting}
 				dataTestId="edit-item-dialog"
 			/>
 

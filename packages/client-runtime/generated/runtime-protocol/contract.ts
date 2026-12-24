@@ -297,6 +297,10 @@ operationId: string
 replicaRevision: string
 type: "accepted"
 } | {
+operationId: string
+rejectionCode: string
+type: "itemEditNotSaved"
+} | {
 itemIds: string[]
 operationId: string
 replicaRevision: string
@@ -1542,14 +1546,14 @@ sourceItemId: string
 vaultId: string
 }
 /**
- * Stateless evidence of the authoritative Item version the caller actually edited.
+ * What a form showed when it was opened. An edit builds on this and on nothing else.
+ *
+ * The number of a version is not enough: two people can both have a version 2. So this names the
+ * content itself, which is also the same when the Vault gets a new key or somebody marks the Item.
  */
 export interface ItemEditGuard {
-accountId: string
-incarnation: string
+contentId: string
 itemId: string
-itemVersion: number
-lockEpoch: string
 vaultId: string
 }
 /**
