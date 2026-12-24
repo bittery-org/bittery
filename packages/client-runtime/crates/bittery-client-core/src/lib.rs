@@ -84,8 +84,8 @@ pub use protocol::{
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
     UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, UnverifiedVaultMember, VaultExport,
-    VaultExportItem, VaultIconPatch, VaultMemberProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]

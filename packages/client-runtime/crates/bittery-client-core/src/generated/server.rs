@@ -1710,7 +1710,8 @@ pub struct VaultAvailableMemberResponse {
     pub user_id: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum VaultColor {
     #[serde(rename = "teal")]
     Teal,

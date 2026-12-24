@@ -113,6 +113,7 @@ const RUNTIME_PROTOCOL_ENUMS = new Set([
 	"InvitationStatus",
 	"TeamRole",
 	"TestMailOutcome",
+	"VaultColor",
 	"VaultRole",
 ]);
 

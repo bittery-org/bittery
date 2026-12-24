@@ -463,6 +463,8 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         },
         icon: vault.icon.clone(),
         image_url: vault.image_url.clone(),
+        short_form: vault.short_form.clone(),
+        color: vault.color.clone(),
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
         key_rotation_due: vault.key_rotation_due,

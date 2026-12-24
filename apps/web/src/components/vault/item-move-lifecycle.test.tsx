@@ -142,6 +142,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 		const projection = (vaultId: string): ItemsProjection => ({
 			accountId: "account",
 			replicaRevision: "1",
+			nextVaultColor: "teal" as const,
 			vaults: ["source", "target"].map((vaultId) => ({
 				vaultId,
 				name: vaultId,
@@ -149,6 +150,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 				role: "owner",
 				keyRotationDue: false,
 				members: [],
+				color: "teal" as const,
 			})),
 			items: [
 				{

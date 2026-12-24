@@ -41,16 +41,25 @@ function vault(vaultId: string, vaultType: "personal" | "team" = "personal") {
 		role: "owner" as const,
 		keyRotationDue: false,
 		members: [],
+		color: "teal" as const,
 	};
 }
 
 function stats(
-	projection: Omit<ItemsProjection, "accountId" | "replicaRevision">,
+	projection: Omit<
+		ItemsProjection,
+		"accountId" | "replicaRevision" | "nextVaultColor"
+	>,
 ) {
 	return deriveDashboardStats(
 		deriveRuntimeItemsView(UNLOCKED, {
 			state: "ready",
-			value: { accountId: "account-1", replicaRevision: "1", ...projection },
+			value: {
+				accountId: "account-1",
+				replicaRevision: "1",
+				nextVaultColor: "teal",
+				...projection,
+			},
 		}),
 	);
 }
@@ -106,12 +115,20 @@ describe("the Dashboard's Vault and Item counts", () => {
 });
 
 function vaults(
-	projection: Omit<ItemsProjection, "accountId" | "replicaRevision">,
+	projection: Omit<
+		ItemsProjection,
+		"accountId" | "replicaRevision" | "nextVaultColor"
+	>,
 ) {
 	return deriveDashboardVaults(
 		deriveRuntimeItemsView(UNLOCKED, {
 			state: "ready",
-			value: { accountId: "account-1", replicaRevision: "1", ...projection },
+			value: {
+				accountId: "account-1",
+				replicaRevision: "1",
+				nextVaultColor: "teal",
+				...projection,
+			},
 		}),
 	).map(({ vault, itemCount }) => ({ id: vault.id, itemCount }));
 }

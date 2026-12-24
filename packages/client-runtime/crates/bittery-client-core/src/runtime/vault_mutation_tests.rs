@@ -1,5 +1,5 @@
 use super::{operation_fixtures::*, *};
-use crate::VaultIconPatch;
+use crate::VaultTextPatch;
 
 fn vaults(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::VaultProjection> {
     let projection = runtime
@@ -24,7 +24,9 @@ async fn rename_is_durably_accepted_without_publishing_unconfirmed_vault_authori
                 account_id: h.account_id.clone(),
                 vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                 name: Some("  Renamed Vault  ".into()),
-                icon: VaultIconPatch::Unchanged,
+                icon: VaultTextPatch::Unchanged,
+                short_form: crate::VaultTextPatch::Unchanged,
+                color: None,
             },
             RequestCancellation::new(),
         )
@@ -59,11 +61,11 @@ async fn rename_is_durably_accepted_without_publishing_unconfirmed_vault_authori
 async fn invalid_metadata_is_rejected_before_durable_acceptance() {
     let h = seeded(true).await;
     for (name, icon) in [
-        (Some(" x ".into()), VaultIconPatch::Unchanged),
-        (Some("x".repeat(201)), VaultIconPatch::Unchanged),
+        (Some(" x ".into()), VaultTextPatch::Unchanged),
+        (Some("x".repeat(201)), VaultTextPatch::Unchanged),
         (
             None,
-            VaultIconPatch::Set {
+            VaultTextPatch::Set {
                 value: "i".repeat(129),
             },
         ),
@@ -76,6 +78,8 @@ async fn invalid_metadata_is_rejected_before_durable_acceptance() {
                     vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                     name,
                     icon,
+                    short_form: crate::VaultTextPatch::Unchanged,
+                    color: None,
                 },
                 RequestCancellation::new(),
             )
@@ -150,7 +154,9 @@ async fn pending_deletion_refuses_new_item_import_and_metadata_work_but_keeps_re
             account_id: h.account_id.clone(),
             vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
             name: Some("Later rename".into()),
-            icon: VaultIconPatch::Unchanged,
+            icon: VaultTextPatch::Unchanged,
+            short_form: crate::VaultTextPatch::Unchanged,
+            color: None,
         },
         RuntimeRequest::DeleteVault {
             account_id: h.account_id.clone(),
@@ -321,10 +327,10 @@ async fn pending_destination_deletion_refuses_move_and_preserves_source_writes()
 #[tokio::test]
 async fn an_icon_patch_keeps_its_exact_three_state_bytes() {
     for (icon, expected) in [
-        (VaultIconPatch::Unchanged, "{}"),
-        (VaultIconPatch::Clear, r#"{"icon":null}"#),
+        (VaultTextPatch::Unchanged, "{}"),
+        (VaultTextPatch::Clear, r#"{"icon":null}"#),
         (
-            VaultIconPatch::Set {
+            VaultTextPatch::Set {
                 value: "star".into(),
             },
             r#"{"icon":"star"}"#,
@@ -339,6 +345,8 @@ async fn an_icon_patch_keeps_its_exact_three_state_bytes() {
                     vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
                     name: None,
                     icon,
+                    short_form: crate::VaultTextPatch::Unchanged,
+                    color: None,
                 },
                 RequestCancellation::new(),
             )

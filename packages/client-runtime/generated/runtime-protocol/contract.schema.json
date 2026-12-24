@@ -1950,6 +1950,10 @@
             "$ref": "#/$defs/ItemProjection"
           }
         },
+        "nextVaultColor": {
+          "description": "The colour that a new Vault gets when nobody chooses one: the one that is used least.",
+          "$ref": "#/$defs/VaultColor"
+        },
         "replicaRevision": {
           "type": "string",
           "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
@@ -1980,7 +1984,8 @@
         "accountId",
         "replicaRevision",
         "items",
-        "vaults"
+        "vaults",
+        "nextVaultColor"
       ]
     },
     "ItemsUpdate": {
@@ -4686,14 +4691,29 @@
             "accountId": {
               "type": "string"
             },
+            "color": {
+              "description": "Absent when it stays as it is.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VaultColor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "icon": {
-              "$ref": "#/$defs/VaultIconPatch"
+              "$ref": "#/$defs/VaultTextPatch"
             },
             "name": {
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "shortForm": {
+              "description": "Two to five characters without spaces, for example the initials of a customer.",
+              "$ref": "#/$defs/VaultTextPatch"
             },
             "type": {
               "type": "string",
@@ -4718,11 +4738,28 @@
             "accountId": {
               "type": "string"
             },
+            "color": {
+              "description": "Without a choice it gets the one that is used least.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VaultColor"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "icon": {
               "type": "string"
             },
             "name": {
               "type": "string"
+            },
+            "shortForm": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "type": "string",
@@ -7987,6 +8024,19 @@
         "publicKey"
       ]
     },
+    "VaultColor": {
+      "type": "string",
+      "enum": [
+        "teal",
+        "blue",
+        "green",
+        "ochre",
+        "orange",
+        "red",
+        "pink",
+        "gray"
+      ]
+    },
     "VaultExport": {
       "description": "Everything in some Vaults in the clear.",
       "type": "object",
@@ -8048,7 +8098,131 @@
         "updatedAt"
       ]
     },
-    "VaultIconPatch": {
+    "VaultMemberProjection": {
+      "description": "Somebody who can open a Vault.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "isYou": {
+          "description": "This is the person who looks at it.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/VaultProjectionRole"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "email",
+        "role",
+        "isYou"
+      ]
+    },
+    "VaultProjection": {
+      "description": "One Vault as an Items reader needs it: enough to label it and to know what may be written.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/VaultColor"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "imageUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keyRotationDue": {
+          "description": "Somebody lost access since the last new key. Owners and admins can replace it.",
+          "type": "boolean"
+        },
+        "members": {
+          "description": "Everybody who can open the Vault, in the order they joined. It is empty for a moment after\nthis person made the Vault.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultMemberProjection"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "description": "This Account's membership in the Vault. A host derives \"may I write an Item here\"\nfrom it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has\nand a Member does not. The first slice's narrower create rule filters on the Vault\ntype as well.",
+          "$ref": "#/$defs/VaultProjectionRole"
+        },
+        "shortForm": {
+          "description": "The short form of a customer, for example. Two Vaults may have the same one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unconfirmedKeyId": {
+          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vaultId": {
+          "type": "string"
+        },
+        "vaultType": {
+          "$ref": "#/$defs/VaultProjectionType"
+        }
+      },
+      "required": [
+        "vaultId",
+        "name",
+        "color",
+        "vaultType",
+        "role",
+        "keyRotationDue",
+        "members"
+      ]
+    },
+    "VaultProjectionRole": {
+      "description": "One Account's membership in one Vault.\n\nThe values are the Server's own closed `VaultRole` set, spelled the way the Server spells\nthem, so a host that already renders a role does not need a second vocabulary and a\ntranslation table between the two.",
+      "type": "string",
+      "enum": [
+        "owner",
+        "admin",
+        "member",
+        "read-only"
+      ]
+    },
+    "VaultProjectionType": {
+      "type": "string",
+      "enum": [
+        "personal",
+        "team"
+      ]
+    },
+    "VaultRole": {
+      "type": "string",
+      "enum": [
+        "owner",
+        "admin",
+        "member",
+        "read-only"
+      ]
+    },
+    "VaultTextPatch": {
       "oneOf": [
         {
           "type": "object",
@@ -8095,119 +8269,6 @@
         }
       ]
     },
-    "VaultMemberProjection": {
-      "description": "Somebody who can open a Vault.",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "isYou": {
-          "description": "This is the person who looks at it.",
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        },
-        "role": {
-          "$ref": "#/$defs/VaultProjectionRole"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "userId",
-        "name",
-        "email",
-        "role",
-        "isYou"
-      ]
-    },
-    "VaultProjection": {
-      "description": "One Vault as an Items reader needs it: enough to label it and to know what may be written.",
-      "type": "object",
-      "properties": {
-        "icon": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "imageUrl": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "keyRotationDue": {
-          "description": "Somebody lost access since the last new key. Owners and admins can replace it.",
-          "type": "boolean"
-        },
-        "members": {
-          "description": "Everybody who can open the Vault, in the order they joined. It is empty for a moment after\nthis person made the Vault.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VaultMemberProjection"
-          }
-        },
-        "name": {
-          "type": "string"
-        },
-        "role": {
-          "description": "This Account's membership in the Vault. A host derives \"may I write an Item here\"\nfrom it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has\nand a Member does not. The first slice's narrower create rule filters on the Vault\ntype as well.",
-          "$ref": "#/$defs/VaultProjectionRole"
-        },
-        "unconfirmedKeyId": {
-          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "vaultId": {
-          "type": "string"
-        },
-        "vaultType": {
-          "$ref": "#/$defs/VaultProjectionType"
-        }
-      },
-      "required": [
-        "vaultId",
-        "name",
-        "vaultType",
-        "role",
-        "keyRotationDue",
-        "members"
-      ]
-    },
-    "VaultProjectionRole": {
-      "description": "One Account's membership in one Vault.\n\nThe values are the Server's own closed `VaultRole` set, spelled the way the Server spells\nthem, so a host that already renders a role does not need a second vocabulary and a\ntranslation table between the two.",
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member",
-        "read-only"
-      ]
-    },
-    "VaultProjectionType": {
-      "type": "string",
-      "enum": [
-        "personal",
-        "team"
-      ]
-    },
-    "VaultRole": {
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member",
-        "read-only"
-      ]
-    },
     "WritableVaultCatalogProjection": {
       "type": "object",
       "properties": {
@@ -8234,6 +8295,9 @@
         "accountId": {
           "type": "string"
         },
+        "color": {
+          "$ref": "#/$defs/VaultColor"
+        },
         "icon": {
           "type": [
             "string",
@@ -8258,6 +8322,12 @@
         "role": {
           "$ref": "#/$defs/VaultProjectionRole"
         },
+        "shortForm": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "vaultId": {
           "type": "string"
         },
@@ -8269,6 +8339,7 @@
         "accountId",
         "vaultId",
         "name",
+        "color",
         "vaultType",
         "role",
         "members"

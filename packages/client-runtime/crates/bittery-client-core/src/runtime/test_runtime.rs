@@ -280,6 +280,7 @@ struct Seen {
     unreadable: Mutex<Vec<crate::UnreadableItem>>,
     unsaved: Mutex<Vec<crate::UnsavedChange>>,
     vaults: Mutex<Vec<VaultProjection>>,
+    next_vault_color: Mutex<Option<crate::server_contract::VaultColor>>,
     /// How often the Vaults were sent.
     vault_frames: AtomicU64,
     operations: Mutex<Vec<OperationProjection>>,
@@ -294,6 +295,7 @@ impl ObservationSink for Seen {
                 *self.unreadable.lock().unwrap() = items.unreadable;
                 *self.unsaved.lock().unwrap() = items.unsaved;
                 *self.vaults.lock().unwrap() = items.vaults;
+                *self.next_vault_color.lock().unwrap() = Some(items.next_vault_color);
                 self.vault_frames.fetch_add(1, Ordering::SeqCst);
             }
             RuntimeProjection::ItemsUpdate(items) => {
@@ -977,6 +979,11 @@ impl TestRuntime {
 
     pub(super) fn vaults(&self) -> Vec<VaultProjection> {
         self.seen.vaults.lock().unwrap().clone()
+    }
+
+    pub(super) fn next_vault_color(&self) -> crate::server_contract::VaultColor {
+        let next = self.seen.next_vault_color.lock().unwrap().clone();
+        next.expect("the Vaults were shown")
     }
 
     pub(super) fn vault_ids(&self) -> Vec<String> {

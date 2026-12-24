@@ -52,6 +52,8 @@ async fn create_vault_coexists_with_an_active_item_operation_without_stealing_it
                 name: "Personal secrets".into(),
                 vault_type: CreateVaultType::Personal,
                 icon: "lock".into(),
+                short_form: None,
+                color: None,
             },
             RequestCancellation::new(),
         )
@@ -106,6 +108,8 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
                 name: "Pending must stay hidden".into(),
                 vault_type: CreateVaultType::Personal,
                 icon: "lock".into(),
+                short_form: None,
+                color: None,
             },
             RequestCancellation::new(),
         )
@@ -148,6 +152,8 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
                 name: "Restart Vault".into(),
                 vault_type: CreateVaultType::Personal,
                 icon: "lock".into(),
+                short_form: None,
+                color: None,
             },
             RequestCancellation::new(),
         )
@@ -223,6 +229,8 @@ async fn a_lock_epoch_fence_at_create_vault_commit_accepts_no_work() {
                 name: "Fenced Vault".into(),
                 vault_type: CreateVaultType::Personal,
                 icon: "lock".into(),
+                short_form: None,
+                color: None,
             },
             RequestCancellation::new(),
         )
@@ -264,6 +272,8 @@ fn create_vault(account_id: &AccountId) -> RuntimeRequest {
         name: "  Personal secrets  ".into(),
         vault_type: CreateVaultType::Personal,
         icon: "lock".into(),
+        short_form: None,
+        color: None,
     }
 }
 
@@ -297,7 +307,7 @@ async fn an_accepted_vault_is_one_exact_request_with_a_key_for_this_user_only() 
         body,
         json!({
             "name": "Personal secrets", "vaultType": "personal", "icon": "lock",
-            "encryptedVaultKey": wrapped
+            "encryptedVaultKey": wrapped, "shortForm": null, "color": "teal"
         })
     );
     let unwrap = |vault: &str, user: &str| {

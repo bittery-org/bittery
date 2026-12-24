@@ -113,6 +113,8 @@ mod test_runtime;
 #[cfg(test)]
 mod test_server;
 #[cfg(test)]
+mod vault_look_tests;
+#[cfg(test)]
 mod vault_mutation_tests;
 #[cfg(test)]
 mod vault_people_tests;
@@ -482,8 +484,16 @@ impl Runtime {
                 vault_id,
                 name,
                 icon,
+                short_form,
+                color,
             } => {
-                self.accept_vault_update(account_id, vault_id, name, icon, cancelled())
+                let change = vault_mutation::VaultChange {
+                    name,
+                    icon,
+                    short_form,
+                    color,
+                };
+                self.accept_vault_update(account_id, vault_id, change, cancelled())
                     .await
             }
             Request::CreateVault {
@@ -491,8 +501,17 @@ impl Runtime {
                 name,
                 vault_type,
                 icon,
+                short_form,
+                color,
             } => {
-                self.accept_create_vault(account_id, name, vault_type, icon, cancelled())
+                let vault = create_vault::NewVault {
+                    name,
+                    vault_type,
+                    icon,
+                    short_form,
+                    color,
+                };
+                self.accept_create_vault(account_id, vault, cancelled())
                     .await
             }
             Request::CreateItem {
