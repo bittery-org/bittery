@@ -1,16 +1,15 @@
-import { describe, expect, test } from "bun:test";
-import { resolveAuthBootstrapServerUrl } from "./auth-server";
+import { expect, test } from "bun:test";
+import { getServerUrl } from "./auth-server";
 
-describe("auth server bootstrap URL", () => {
-	test("allows a remote HTTP URL so the user can complete its security ceremony", () => {
-		expect(
-			resolveAuthBootstrapServerUrl("http://server.example/custom/prefix"),
-		).toBe("http://server.example/custom/prefix");
+test("a page asks the Server that it came from, and a prerender asks nobody", () => {
+	expect(getServerUrl()).toBe("https://server.invalid");
+	const { window } = globalThis;
+	Object.assign(globalThis, {
+		window: { location: { origin: "https://bittery.example" } },
 	});
-
-	test("still rejects malformed server URLs", () => {
-		expect(() => resolveAuthBootstrapServerUrl("ftp://server.example")).toThrow(
-			"Configured server URL is invalid.",
-		);
-	});
+	try {
+		expect(getServerUrl()).toBe("https://bittery.example");
+	} finally {
+		Object.assign(globalThis, { window });
+	}
 });

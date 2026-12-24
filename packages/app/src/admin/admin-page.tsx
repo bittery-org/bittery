@@ -25,6 +25,7 @@ import {
 import { IconChevronDown, IconHistory } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { WhoGetsIn } from "../door/who-gets-in";
 import { useFrame } from "../frame/frame-context";
 import { useOpenCard } from "../frame/open-card";
 import { AsideLead, AsideTitle } from "../pages/aside-page";
@@ -88,7 +89,10 @@ export function AdminPage() {
 		<>
 			<AsideTitle title={m.admin_title()} />
 			<AsideLead>{m.admin_lead()}</AsideLead>
-			<MailRow />
+			<div className="grid gap-3">
+				<WhoGetsIn />
+				<MailRow />
+			</div>
 			<div className="mt-5 -mb-10 relative z-5 flex h-10 items-center justify-end gap-1 pointer-events-none *:pointer-events-auto phone:mb-0">
 				<Chooser
 					title={m.admin_all_people()}

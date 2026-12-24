@@ -92,7 +92,7 @@ impl AuthHttpClient<'_> {
                     "Invitation request was cancelled",
                 ));
             }
-            Err(error) if error.code == RuntimeErrorCode::RateLimited => return Err(error),
+            Err(error) if error.proves_nothing_was_done() => return Err(error),
             Err(_) => return Ok(MyInvitationMutationAnswer::Uncertain),
         };
         match answer {

@@ -4,12 +4,14 @@ import type {
 	RuntimeAuditLogQuery,
 	RuntimeClient,
 	RuntimeMemberRemoval,
+	RuntimeServerAddress,
 	RuntimeTeamAdmin,
 	RuntimeTeamMemberAccess,
 	RuntimeTeamUpdated,
 	RuntimeVaultMemberRoleUpdated,
 } from "../../client";
 import type { ServerReadState } from "../../presentation/server-read";
+import { serverReadKey } from "../../presentation/server-read";
 import {
 	readAuditLog,
 	readTeamAdmin,
@@ -153,5 +155,26 @@ export function useRuntimeRemoveVaultMember(
 		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
 		pendingKey: ({ userId }) => userId,
 		invalidateAfterReconnect: true,
+	});
+}
+
+const SERVER_ADDRESS = "serverAddress";
+
+/** The whole address of the Server, with its secret part, and whether share links open without it. */
+export function useRuntimeServerAddress(): ServerReadState<RuntimeServerAddress> {
+	return useRuntimeServerRead(
+		SERVER_ADDRESS,
+		(runtime, accountId, signal) =>
+			runtime.readServerAddress(accountId, { signal }),
+		{ isDecrypted: true, showsOwnError: true },
+	);
+}
+
+/** Opens or closes share links for people without the whole address. */
+export function useRuntimeSetShareLinksOpen() {
+	return useRuntimeServerCommand<boolean, void>({
+		send: (runtime, accountId, open, signal) =>
+			runtime.setShareLinksOpen({ accountId, open }, { signal }),
+		invalidates: () => [serverReadKey(SERVER_ADDRESS)],
 	});
 }

@@ -90,10 +90,18 @@
         "name": {
           "type": "string"
         },
+        "pictureKey": {
+          "description": "Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It\nopens pictures and nothing else. Absent where a cookie does it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "secretKeyHint": {
           "type": "string"
         },
         "serverUrl": {
+          "description": "Without its secret part, so that it can be shown.",
           "type": "string"
         },
         "teamAvatarUrl": {
@@ -233,6 +241,11 @@
           "description": "The person is not in the Team any more, so nothing of the Account is left here.",
           "type": "string",
           "const": "removedFromTeam"
+        },
+        {
+          "description": "The Server wants the secret part of its address, which is a new one now. Everything here stays,\nand a sign-in with the whole address goes on.",
+          "type": "string",
+          "const": "serverClosed"
         }
       ]
     },
@@ -1538,6 +1551,7 @@
         "UNAUTHORIZED",
         "DEVICE_SIGNED_OUT",
         "REMOVED_FROM_TEAM",
+        "SERVER_CLOSED",
         "CONFLICT",
         "RATE_LIMITED",
         "PAYLOAD_TOO_LARGE",
@@ -1567,7 +1581,8 @@
         "OPERATION_OUTCOME_NOT_FOUND",
         "VAULT_KEY_SUPERSEDED",
         "ALREADY_VAULT_MEMBER",
-        "RECENT_SIGN_IN_REQUIRED"
+        "RECENT_SIGN_IN_REQUIRED",
+        "ACCOUNT_LOCKED"
       ]
     },
     "FilledValue": {
@@ -4529,6 +4544,11 @@
           "const": "CREDENTIALS_REJECTED"
         },
         {
+          "description": "The password was right, and an administrator has locked the Account. This Device then keeps\nnothing of it.",
+          "type": "string",
+          "const": "ACCOUNT_LOCKED"
+        },
+        {
           "description": "The Server has deleted the Account. This Device then removes it as well.",
           "type": "string",
           "const": "ACCOUNT_DELETED"
@@ -4552,6 +4572,11 @@
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"
+        },
+        {
+          "description": "The Server answers only people who have its whole address. It looked at nothing else.",
+          "type": "string",
+          "const": "SERVER_CLOSED"
         },
         {
           "description": "The Server holds a newer key of the Vault. It changed nothing.",
@@ -4921,6 +4946,37 @@
           ]
         },
         {
+          "description": "With `lock_account` the person can no longer sign in at all. The Server allows that only where\n`TeamPageMember::can_be_locked` says so.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "lockAccount": {
+              "type": "boolean"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "removeTeamMember"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId",
+            "userId",
+            "lockAccount"
+          ]
+        },
+        {
+          "description": "Somebody whose Account this Team has locked can sign in again.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -4931,7 +4987,7 @@
             },
             "type": {
               "type": "string",
-              "const": "removeTeamMember"
+              "const": "unlockAccount"
             },
             "userId": {
               "type": "string"
@@ -5530,6 +5586,46 @@
           ]
         },
         {
+          "description": "The whole address of the Server, and whether share links open without it. Online-only.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readServerAddress"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Only for administrators of the Server. Online-only.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "open": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setShareLinksOpen"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "open"
+          ]
+        },
+        {
           "description": "Online-only. The Server takes the address of the admin who asks.",
           "type": "object",
           "properties": {
@@ -5835,7 +5931,7 @@
           ]
         },
         {
-          "description": "Looks whether a Bittery answers at what somebody typed as its address.",
+          "description": "Looks whether a Bittery answers at what somebody typed as its address.\n\nEvery `server_url` of a request may be the whole address with its secret part, and has to be when\nthe Server is closed without it.",
           "type": "object",
           "properties": {
             "address": {
@@ -7663,6 +7759,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "accountUnlocked"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "waitingVaultDismissed"
             },
             "userId": {
@@ -7950,7 +8063,8 @@
             "invitationId": {
               "type": "string"
             },
-            "token": {
+            "link": {
+              "description": "Everything that the person needs: the whole address of the Server and the token.",
               "type": "string"
             },
             "type": {
@@ -7962,7 +8076,7 @@
           "required": [
             "type",
             "invitationId",
-            "token"
+            "link"
           ]
         },
         {
@@ -8019,7 +8133,7 @@
             "invitationId": {
               "type": "string"
             },
-            "token": {
+            "link": {
               "type": "string"
             },
             "type": {
@@ -8031,7 +8145,7 @@
           "required": [
             "type",
             "invitationId",
-            "token"
+            "link"
           ]
         },
         {
@@ -8384,6 +8498,41 @@
           "required": [
             "type",
             "teamId"
+          ]
+        },
+        {
+          "description": "It has the secret part, so a page shows it only to somebody who asks for it.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "shareLinksOpen": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "serverAddress"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "shareLinksOpen"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shareLinksOpenSet"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {
@@ -9775,7 +9924,7 @@
       "description": "What is at an address that somebody typed.",
       "oneOf": [
         {
-          "description": "Everything about the Account goes to this address.",
+          "description": "Everything about the Account goes to this address. It has the secret part, so a page shows only\nits host.",
           "type": "object",
           "properties": {
             "serverUrl": {
@@ -9790,6 +9939,24 @@
           "required": [
             "type",
             "serverUrl"
+          ]
+        },
+        {
+          "description": "A Bittery is there and answers only people with its whole address. `has_secret` says whether this\none had a secret part, which is a wrong one then.",
+          "type": "object",
+          "properties": {
+            "hasSecret": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "closed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "hasSecret"
           ]
         },
         {
@@ -10242,6 +10409,13 @@
             "$ref": "#/$defs/TeamPageInvitation"
           }
         },
+        "lockedAccounts": {
+          "description": "The newest first. Empty for somebody who does not manage the Team.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TeamPageLockedAccount"
+          }
+        },
         "members": {
           "type": "array",
           "items": {
@@ -10267,7 +10441,8 @@
         "user",
         "team",
         "members",
-        "invitations"
+        "invitations",
+        "lockedAccounts"
       ]
     },
     "TeamPageDetails": {
@@ -10391,9 +10566,42 @@
         "vaults"
       ]
     },
+    "TeamPageLockedAccount": {
+      "description": "Somebody whose Account this Team has locked. They are not in it any more.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "lockedAt": {
+          "type": "string"
+        },
+        "lockedBy": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "name",
+        "email",
+        "lockedBy",
+        "lockedAt"
+      ]
+    },
     "TeamPageMember": {
       "type": "object",
       "properties": {
+        "canBeLocked": {
+          "description": "This Team invited the person who made the Account, so removing them may lock it as well.",
+          "type": "boolean"
+        },
         "email": {
           "type": "string"
         },
@@ -10424,7 +10632,8 @@
         "email",
         "role",
         "joinedAt",
-        "waitingVaults"
+        "waitingVaults",
+        "canBeLocked"
       ]
     },
     "TeamPageProblem": {

@@ -1,4 +1,5 @@
 export { AdminPage } from "./admin/admin-page";
+export { knockAt } from "./door/knock";
 export type { VaultExportPayload } from "./export/archive-format";
 export { ItemTile } from "./items/item-tile";
 export { phoneLabel } from "./items/phone-label";
@@ -14,7 +15,7 @@ export {
 export { LinksPage } from "./pages/links-page";
 export { ServerProblemRoute } from "./pages/server-problem";
 export { TrashPage } from "./pages/trash-page";
-export { type Platform, PlatformProvider } from "./platform";
+export { type Knocked, type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-sends-mail";
 export { SecurityPage } from "./security/security-page";

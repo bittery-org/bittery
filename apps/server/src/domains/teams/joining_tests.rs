@@ -67,14 +67,14 @@ async fn accept_link(
     invitation: &ApiTestResponse,
 ) -> ApiTestResponse {
     let path = "/api/v1/public/team-invitations/accept";
-    let body = json!({ "token": invitation.body["token"] });
+    let body = json!({ "token": invitation.invitation_token() });
     send(app, user, Method::POST, path, Some(body)).await
 }
 
 /// What somebody without an Account does with the link.
 async fn with_link(app: &ApiTestApp, step: &str, invitation: &ApiTestResponse) -> ApiTestResponse {
     let path = format!("/api/v1/public/team-invitations/{step}");
-    let body = json!({ "token": invitation.body["token"] });
+    let body = json!({ "token": invitation.invitation_token() });
     let json = HeaderValue::from_static("application/json");
     let headers = HeaderMap::from_iter([(CONTENT_TYPE, json)]);
     let answer = app.api_json(Method::POST, &path, Some(body), headers).await;

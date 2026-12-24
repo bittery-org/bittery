@@ -184,7 +184,7 @@ impl Runtime {
         });
         let new_key = SecretString::from(key.as_str());
         let kit = EmergencyKit {
-            server_url: installed.metadata.normalized_server_url.clone(),
+            server_url: self.address_to_pass_on(&installed.metadata).await?,
             email: normalize_email(&installed.metadata.email),
             // A new Secret Key ends the Recovery Key.
             secret_key: Some(match kind {
@@ -421,7 +421,7 @@ impl Runtime {
             let sealed = seal_biometric_unlock(account_id, incarnation, key)?;
             self.keep_biometric_unlock(&sealed).await?;
         }
-        self.access().account(account_id).identity = Some(account_presentation(&metadata));
+        self.access().account(account_id).describe(&metadata);
         self.publish_change();
         Ok(true)
     }
@@ -493,7 +493,7 @@ impl Installed {
         runtime: &'a Runtime,
     ) -> Result<AuthHttpClient<'a>, RuntimeError> {
         runtime.sessionless_http(
-            &self.metadata.normalized_server_url,
+            &self.metadata.whole_address(),
             self.metadata.insecure_transport_confirmed,
         )
     }

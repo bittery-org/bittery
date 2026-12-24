@@ -19,6 +19,7 @@ async-trait.workspace = true
 base64.workspace = true
 bittery-crypto-core.workspace = true
 hex.workspace = true
+hmac.workspace = true
 idna = "1"
 percent-encoding = "2"
 publicsuffix = "2.3.0"

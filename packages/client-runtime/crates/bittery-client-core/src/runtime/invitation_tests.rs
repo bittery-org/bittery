@@ -75,14 +75,14 @@ impl SerializedHttpExecutor for InvitationServer {
                     "createdAt": "2026-01-01T00:00:00Z", "expiresAt": "2099-01-01T00:00:00Z"}],
                 "hasMore": false, "nextCursor": null
             }),
-            ("POST", INVITATIONS) => json!({"invitationId": "open", "token": "first-token"}),
+            ("POST", INVITATIONS) => json!({"invitationId": "open", "link": "first-link"}),
             (
                 "DELETE",
                 "/api/v1/teams/team-1/invitations/open"
                 | "/api/v1/teams/team-1/invitations/declined",
             ) => json!({"success": true}),
             ("POST", "/api/v1/teams/team-1/invitations/open/resend") => {
-                json!({"invitationId": "open", "token": "second-token"})
+                json!({"invitationId": "open", "link": "second-link"})
             }
             (method, path) => panic!("unexpected Invitation request: {method} {path}"),
         };
@@ -171,7 +171,7 @@ async fn an_invitation_has_one_link_and_carries_no_keys() {
     let setup = setup(InvitationScenario::Admin).await;
     let created = setup.request(setup.create()).await.unwrap();
     let expected =
-        json!({ "type": "teamInvitationCreated", "invitationId": "open", "token": "first-token" });
+        json!({ "type": "teamInvitationCreated", "invitationId": "open", "link": "first-link" });
     assert_eq!(created, expected);
     let body = json!({ "email": "new@example.test", "role": "member", "requestedVaults": [] });
     assert_eq!(setup.changes(), [("POST".to_owned(), body)]);
@@ -186,7 +186,7 @@ async fn an_invitation_is_repeated_or_withdrawn_in_the_current_team() {
     }
     assert!(setup.changes().is_empty());
     let resent = setup.request(setup.resend("team-1")).await.unwrap();
-    assert_eq!(resent["token"], "second-token");
+    assert_eq!(resent["link"], "second-link");
     let cancelled = setup.request(setup.cancel("team-1")).await.unwrap();
     assert_eq!(cancelled["type"], "teamInvitationCancelled");
     let declined = RuntimeRequest::CancelTeamInvitation {

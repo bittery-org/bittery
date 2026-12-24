@@ -25,16 +25,6 @@
                 }
               }
             }
-          },
-          "500": {
-            "description": "Metadata lookup failed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           }
         },
         "security": [
@@ -861,6 +851,16 @@
               }
             }
           },
+          "403": {
+            "description": "The password was right, and the Account is locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "headers": {
@@ -1267,6 +1267,151 @@
         },
         "security": [
           {}
+        ]
+      }
+    },
+    "/api/v1/door": {
+      "get": {
+        "tags": [
+          "door"
+        ],
+        "description": "Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session.",
+        "operationId": "getServerAddress",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAddressResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      },
+      "post": {
+        "tags": [
+          "door"
+        ],
+        "description": "Gives a browser the cookie that opens this Server. The request has the secret part of the address in `Bittery-Door`, or it is refused like every other one.",
+        "operationId": "openDoor",
+        "responses": {
+          "204": {
+            "description": "The cookie is set"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/door/share-links": {
+      "put": {
+        "tags": [
+          "door"
+        ],
+        "description": "Only for the administrators of this Server.",
+        "operationId": "setShareLinksOpen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinksOpenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
         ]
       }
     },
@@ -5727,7 +5872,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SendInvitationResponse"
+                  "$ref": "#/components/schemas/InvitationLinkResponse"
                 }
               }
             }
@@ -6011,7 +6156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResendInvitationResponse"
+                  "$ref": "#/components/schemas/InvitationLinkResponse"
                 }
               }
             }
@@ -6274,6 +6419,280 @@
         ]
       }
     },
+    "/api/v1/teams/{teamId}/locked-accounts": {
+      "get": {
+        "tags": [
+          "team-members"
+        ],
+        "description": "The Accounts that this Team has locked, the newest first. Only for its owner and admins.",
+        "operationId": "listLockedAccounts",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageCursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage_LockedAccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teams/{teamId}/locked-accounts/{userId}": {
+      "delete": {
+        "tags": [
+          "team-members"
+        ],
+        "description": "Lets somebody sign in again. They get their own Vaults back, not the Team.",
+        "operationId": "unlockAccount",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teams/{teamId}/members": {
       "get": {
         "tags": [
@@ -6437,6 +6856,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "lockAccount",
+            "in": "query",
+            "description": "Also locks the Account. Only for one that was made with an Invitation of this Team.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -12341,8 +12769,7 @@
           "serverRelease",
           "api",
           "capabilities",
-          "limits",
-          "registration"
+          "limits"
         ],
         "properties": {
           "api": {
@@ -12357,9 +12784,6 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ApiLimits"
-          },
-          "registration": {
-            "$ref": "#/components/schemas/RegistrationMetadata"
           },
           "serverRelease": {
             "type": "string"
@@ -13502,6 +13926,59 @@
           }
         }
       },
+      "CursorPage_LockedAccountResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "userId",
+                "name",
+                "email",
+                "lockedBy",
+                "lockedAt"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "lockedAt": {
+                  "type": "string"
+                },
+                "lockedBy": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "userId": {
+                  "type": "string"
+                }
+              }
+            },
+            "maxItems": 500
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CursorPage_PendingInvitationResponse": {
         "type": "object",
         "required": [
@@ -13824,9 +14301,14 @@
                 "role",
                 "joinedAt",
                 "publicKey",
-                "waitingVaults"
+                "waitingVaults",
+                "canBeLocked"
               ],
               "properties": {
+                "canBeLocked": {
+                  "type": "boolean",
+                  "description": "This Team invited the person who made the Account, so removing them may lock it."
+                },
                 "email": {
                   "type": "string"
                 },
@@ -14492,6 +14974,7 @@
           "UNAUTHORIZED",
           "DEVICE_SIGNED_OUT",
           "REMOVED_FROM_TEAM",
+          "SERVER_CLOSED",
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
@@ -14521,7 +15004,8 @@
           "OPERATION_OUTCOME_NOT_FOUND",
           "VAULT_KEY_SUPERSEDED",
           "ALREADY_VAULT_MEMBER",
-          "RECENT_SIGN_IN_REQUIRED"
+          "RECENT_SIGN_IN_REQUIRED",
+          "ACCOUNT_LOCKED"
         ]
       },
       "EventSource": {
@@ -14708,6 +15192,22 @@
           },
           "teamName": {
             "type": "string"
+          }
+        }
+      },
+      "InvitationLinkResponse": {
+        "type": "object",
+        "required": [
+          "invitationId",
+          "link"
+        ],
+        "properties": {
+          "invitationId": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string",
+            "description": "The whole address of this Server with the token of the Invitation. Nobody can read it again."
           }
         }
       },
@@ -14945,6 +15445,33 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "LockedAccountResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "lockedBy",
+          "lockedAt"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "lockedAt": {
+            "type": "string"
+          },
+          "lockedBy": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
           }
         }
       },
@@ -16041,18 +16568,6 @@
           }
         }
       },
-      "RegistrationMetadata": {
-        "type": "object",
-        "required": [
-          "allowPublicSignup"
-        ],
-        "properties": {
-          "allowPublicSignup": {
-            "type": "boolean",
-            "description": "True until the first person has signed up."
-          }
-        }
-      },
       "RegistrationStatusResponse": {
         "type": "object",
         "required": [
@@ -16127,21 +16642,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ResendInvitationResponse": {
-        "type": "object",
-        "required": [
-          "invitationId",
-          "token"
-        ],
-        "properties": {
-          "invitationId": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          }
-        }
       },
       "ResetPasswordRequest": {
         "type": "object",
@@ -16318,18 +16818,20 @@
         },
         "additionalProperties": false
       },
-      "SendInvitationResponse": {
+      "ServerAddressResponse": {
         "type": "object",
         "required": [
-          "invitationId",
-          "token"
+          "address",
+          "shareLinksOpen"
         ],
         "properties": {
-          "invitationId": {
-            "type": "string"
+          "address": {
+            "type": "string",
+            "description": "With its secret part."
           },
-          "token": {
-            "type": "string"
+          "shareLinksOpen": {
+            "type": "boolean",
+            "description": "Whether share links open without the secret part."
           }
         }
       },
@@ -16561,6 +17063,18 @@
           "exhausted",
           "revoked"
         ]
+      },
+      "ShareLinksOpenRequest": {
+        "type": "object",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "ShareToken": {
         "type": "string",
@@ -17061,9 +17575,14 @@
           "role",
           "joinedAt",
           "publicKey",
-          "waitingVaults"
+          "waitingVaults",
+          "canBeLocked"
         ],
         "properties": {
+          "canBeLocked": {
+            "type": "boolean",
+            "description": "This Team invited the person who made the Account, so removing them may lock it."
+          },
           "email": {
             "type": "string"
           },

@@ -344,10 +344,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let invitation_token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let invitation_token = send_response.invitation_token();
 
         let list_response = app
             .api_json(
@@ -477,10 +474,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             resend_response.body["invitationId"],
             json!(invitation_id.clone())
         );
-        assert!(
-            resend_response.body["token"].is_string(),
-            "resend must hand back the rotated invite token"
-        );
+        assert_ne!(resend_response.invitation_token(), invitation_token);
         let resent_expires_at = query_scalar::<_, OffsetDateTime>(
             "SELECT expires_at FROM team_invitation WHERE id = $1",
         )
@@ -732,10 +726,7 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let token = send_response.invitation_token();
 
         let stored =
             query_scalar::<_, String>("SELECT token_hash FROM team_invitation WHERE id = $1")
@@ -821,10 +812,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let original_token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let original_token = send_response.invitation_token();
 
         let hash_before =
             query_scalar::<_, String>("SELECT token_hash FROM team_invitation WHERE id = $1")
@@ -850,10 +838,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
             resend_response.body["invitationId"],
             json!(invitation_id.clone())
         );
-        let rotated_token = resend_response.body["token"]
-            .as_str()
-            .expect("resend should return a fresh invitation token")
-            .to_string();
+        let rotated_token = resend_response.invitation_token();
         assert_ne!(
             rotated_token, original_token,
             "resend must not hand back the token it was given at creation time"
@@ -964,10 +949,7 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
             )
             .await;
         resend_response.assert_contract_status();
-        let rotated_token = resend_response.body["token"]
-            .as_str()
-            .expect("resend should return a fresh invitation token")
-            .to_string();
+        let rotated_token = resend_response.invitation_token();
         assert_ne!(rotated_token, original_token);
 
         let stored =
@@ -1174,10 +1156,7 @@ async fn team_invitation_accept_and_decline_paths() {
             .as_str()
             .expect("accept invitation id should exist")
             .to_string();
-        let accept_token = accept_invitation.body["token"]
-            .as_str()
-            .expect("accept token should exist")
-            .to_string();
+        let accept_token = accept_invitation.invitation_token();
 
         let wrong_user_session = app.issue_session(&fixture.no_team_user_id).await;
         let wrong_user_accept = app
@@ -1247,10 +1226,7 @@ async fn team_invitation_accept_and_decline_paths() {
             .as_str()
             .expect("decline invitation id should exist")
             .to_string();
-        let decline_token = decline_invitation.body["token"]
-            .as_str()
-            .expect("decline token should exist")
-            .to_string();
+        let decline_token = decline_invitation.invitation_token();
 
         let decline_user_session = app.issue_session(&fixture.decline_user_id).await;
         let decline_response = app

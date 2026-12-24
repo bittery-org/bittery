@@ -28,6 +28,7 @@ mod ports;
 mod protocol;
 mod replica;
 mod runtime;
+mod server_address;
 #[cfg(not(target_arch = "wasm32"))]
 mod sqlite_file;
 #[cfg(not(target_arch = "wasm32"))]
@@ -61,6 +62,8 @@ pub use http_transport::SerializedHttpExecutor;
 pub use http_transport::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
 };
+#[doc(hidden)]
+pub use server_address::{server_and_door, DoorHeader};
 
 #[cfg(feature = "generators")]
 #[doc(hidden)]

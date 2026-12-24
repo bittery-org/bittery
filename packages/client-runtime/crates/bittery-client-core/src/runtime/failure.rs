@@ -13,6 +13,8 @@ pub(super) enum Reaction {
     Reject(RejectionCode),
     /// The Server work of this Account rests until somebody signs in. Everything local goes on.
     SignIn,
+    /// The same until somebody signs in with the whole address. Nothing of the Account is given up.
+    NeedsAddress,
     /// This Device must not keep anything of the Account.
     GiveUp(AccountWaitingReason),
 }
@@ -31,8 +33,20 @@ pub(super) enum About {
 pub(super) fn end_of_session(failure: &Failure) -> Option<AccountWaitingReason> {
     match react(failure, About::Everything) {
         Reaction::SignIn => Some(AccountWaitingReason::ReauthenticationRequired),
+        Reaction::NeedsAddress => Some(AccountWaitingReason::ServerClosed),
         Reaction::GiveUp(reason) => Some(reason),
         _ => None,
+    }
+}
+
+/// Whether the Device has to delete what it has of the Account. Named one by one, so that a new reason
+/// cannot delete anything by accident.
+pub(super) fn leaves_nothing_here(reason: AccountWaitingReason) -> bool {
+    match reason {
+        AccountWaitingReason::ReauthenticationRequired | AccountWaitingReason::ServerClosed => {
+            false
+        }
+        AccountWaitingReason::DeviceSignedOut | AccountWaitingReason::RemovedFromTeam => true,
     }
 }
 
@@ -46,6 +60,9 @@ pub(super) fn react(failure: &Failure, about: About) -> Reaction {
             return Reaction::Retry
         }
     };
+    if *code == ErrorCode::ServerClosed {
+        return Reaction::NeedsAddress;
+    }
     match (status, about) {
         (401, _) => match code {
             ErrorCode::DeviceSignedOut => Reaction::GiveUp(AccountWaitingReason::DeviceSignedOut),
@@ -120,6 +137,23 @@ mod tests {
             reaction(404, ErrorCode::NotFound),
             Reaction::Reject(RejectionCode::ItemNotFound)
         );
+    }
+
+    /// Whoever runs the Server may have a new secret, and nobody loses anything because of that.
+    #[test]
+    fn a_closed_server_rejects_no_change_and_gives_nothing_up() {
+        for about in EVERYTHING {
+            let closed = refused(403, ErrorCode::ServerClosed);
+            assert_eq!(react(&closed, about), Reaction::NeedsAddress);
+        }
+        for (reason, gives_up) in [
+            (AccountWaitingReason::ReauthenticationRequired, false),
+            (AccountWaitingReason::ServerClosed, false),
+            (AccountWaitingReason::DeviceSignedOut, true),
+            (AccountWaitingReason::RemovedFromTeam, true),
+        ] {
+            assert_eq!(leaves_nothing_here(reason), gives_up, "{reason:?}");
+        }
     }
 
     #[test]

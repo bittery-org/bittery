@@ -1,3 +1,4 @@
+pub(crate) mod account_lock;
 pub(crate) mod admin;
 pub(crate) mod audit;
 mod departure;

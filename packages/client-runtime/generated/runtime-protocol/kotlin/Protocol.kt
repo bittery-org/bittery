@@ -20,6 +20,7 @@ enum class AccountAccessState {
 data class AccountDisplayIdentity(
 	val email: String,
 	val name: String,
+	val pictureKey: String? = null,
 	val secretKeyHint: String,
 	val serverUrl: String,
 	val teamAvatarUrl: String?,
@@ -59,6 +60,8 @@ enum class AccountWaitingReason {
 	DeviceSignedOut,
 	@SerialName("removedFromTeam")
 	RemovedFromTeam,
+	@SerialName("serverClosed")
+	ServerClosed,
 }
 
 @Serializable
@@ -347,6 +350,8 @@ enum class ErrorCode {
 	DeviceSignedOut,
 	@SerialName("REMOVED_FROM_TEAM")
 	RemovedFromTeam,
+	@SerialName("SERVER_CLOSED")
+	ServerClosed,
 	@SerialName("CONFLICT")
 	Conflict,
 	@SerialName("RATE_LIMITED")
@@ -407,6 +412,8 @@ enum class ErrorCode {
 	AlreadyVaultMember,
 	@SerialName("RECENT_SIGN_IN_REQUIRED")
 	RecentSignInRequired,
+	@SerialName("ACCOUNT_LOCKED")
+	AccountLocked,
 }
 
 @Serializable
@@ -1058,6 +1065,8 @@ enum class RuntimeErrorCode {
 	RecipientKeyChanged,
 	@SerialName("CREDENTIALS_REJECTED")
 	CredentialsRejected,
+	@SerialName("ACCOUNT_LOCKED")
+	AccountLocked,
 	@SerialName("ACCOUNT_DELETED")
 	AccountDeleted,
 	@SerialName("NOT_APPLIED")
@@ -1068,6 +1077,8 @@ enum class RuntimeErrorCode {
 	RateLimited,
 	@SerialName("CONNECTION_REQUIRED")
 	ConnectionRequired,
+	@SerialName("SERVER_CLOSED")
+	ServerClosed,
 	@SerialName("VAULT_KEY_SUPERSEDED")
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")
@@ -1797,6 +1808,14 @@ sealed interface ServerSearch {
 		val serverUrl: String,
 	) : ServerSearch {
 		override fun toString() = "Found"
+	}
+
+	@Serializable
+	@SerialName("closed")
+	data class Closed(
+		val hasSecret: Boolean,
+	) : ServerSearch {
+		override fun toString() = "Closed"
 	}
 
 	@Serializable

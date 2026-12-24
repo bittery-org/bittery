@@ -4,6 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { whyGivenUp } from "../account/given-up";
 import { LogOutQuestion } from "../account/log-out-question";
+import { NewAddressNotice } from "../door/new-address-notice";
 import { AppFrame } from "../frame/app-frame";
 import { useForgottenImports } from "../import/import-memory";
 import { UnsavedChangesNotice } from "../items/unsaved-changes-notice";
@@ -81,6 +82,7 @@ function Pages({
 				notices={
 					<>
 						<SessionEndedNotice />
+						<NewAddressNotice />
 						<UnsavedChangesNotice />
 					</>
 				}

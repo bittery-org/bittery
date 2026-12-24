@@ -21,7 +21,7 @@
 
 ## Get started
 
-1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its address in the browser. The first person who signs up becomes the administrator.
+1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its whole address in the browser. The first person who signs up becomes the administrator.
 2. Invite everybody else from the Team page.
 3. [**Download the apps**](https://bittery.com/download) for desktop and browser, and enter the address of your server.
 
@@ -62,6 +62,8 @@ pnpm run db:start
 pnpm run db:migrate
 pnpm run dev
 ```
+
+Open [localhost:3001/open#devd-evde-vdev-devd-evde](http://localhost:3001/open#devd-evde-vdev-devd-evde) once in your browser, because a server is closed without the secret part of its address. Use Chrome or Firefox, or HTTPS: Safari keeps no such cookie for `http://localhost`.
 
 Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003).
 
@@ -107,6 +109,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/bittery
 JWT_SECRET=<random-secret>
 CORS_ORIGIN=http://localhost:3000,http://localhost:3001
 WEB_APP_URL=http://localhost:3001
+BITTERY_DOOR_KEY=devd-evde-vdev-devd-evde
 TRUST_PROXY_MODE=none
 BITTERY_ALLOW_INSECURE_HTTP=false
 ```

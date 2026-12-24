@@ -23,7 +23,9 @@ use crate::{
     shared::{language::Language, transaction::database_error},
 };
 
-use super::control::{require_current_verifier, sign_out_devices, SignedOutBecause};
+use super::control::{
+    require_current_verifier, require_unlocked_account, sign_out_devices, SignedOutBecause,
+};
 use super::user_agent::parse_user_agent;
 #[cfg(test)]
 use super::user_agent::{build_device_name, detect_platform};
@@ -455,6 +457,8 @@ impl PostgresSessionStore {
             .await
             .map_err(|error| database_error(error, "Session store is unavailable"))?;
         require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
+        // After the password, so that nobody else learns it. Locking waits for the row that is held here.
+        require_unlocked_account(&mut transaction, user_id).await?;
 
         // Another tab of the same browser keeps its Session. The name belongs to the browser.
         let mut before = None;

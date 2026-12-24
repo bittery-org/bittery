@@ -14,7 +14,6 @@ import {
 } from "@bittery/ui";
 import { useState } from "react";
 import { isEmail } from "../outside/email";
-import { usePlatform } from "../platform";
 import { LinkToCopy } from "../sharing/link-to-copy";
 import { peopleWord } from "../vaults/people";
 import { type InvitedRole, useInvite } from "./use-invite";
@@ -22,7 +21,7 @@ import { useTeam } from "./use-team";
 import { useVaultsToGive, WishedVaults } from "./wished-vaults";
 
 export interface SentInvitation {
-	token: string;
+	link: string;
 	email: string;
 	/** What the person gets as soon as they are here. */
 	vaults: readonly NamedVaultAccess[];
@@ -107,13 +106,13 @@ function InviteForm({
 			return;
 		}
 		if (!team || isSending) return;
-		const token = await invite({
+		const link = await invite({
 			teamId: team.id,
 			email: address,
 			role,
 			vaults,
 		});
-		if (token) onSent({ token, email: address, vaults });
+		if (link) onSent({ link, email: address, vaults });
 	};
 	return (
 		<form
@@ -169,13 +168,12 @@ function InviteForm({
 }
 
 function InvitationLink({
-	token,
+	link,
 	email,
 	vaults,
 	onDone,
 }: SentInvitation & { onDone: () => void }) {
 	const { m } = useI18n();
-	const { invitationUrl } = usePlatform();
 	return (
 		<div className="grid gap-2 phone:flex phone:flex-1 phone:flex-col phone:gap-2.5">
 			<p className="mb-1 text-pretty text-ink-soft">
@@ -187,7 +185,7 @@ function InvitationLink({
 						})}
 			</p>
 			<LinkToCopy
-				url={invitationUrl(token)}
+				url={link}
 				place="invitation"
 				name={m.invite_link()}
 				testId="invite"

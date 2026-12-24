@@ -67,15 +67,10 @@ pub struct ApiMetadata {
     #[schema(max_items = 32)]
     pub capabilities: Vec<String>,
     pub limits: ApiLimits,
-    pub registration: RegistrationMetadata,
 }
 
 impl ApiMetadata {
-    pub fn current(
-        registration: RegistrationMetadata,
-        insecure_http_enabled: bool,
-        sends_mail: bool,
-    ) -> Self {
+    pub fn current(insecure_http_enabled: bool, sends_mail: bool) -> Self {
         let mut capabilities = vec![
             "attachments".to_string(),
             "sync-sse".to_string(),
@@ -102,16 +97,8 @@ impl ApiMetadata {
                 bulk_import_bytes: DecimalString::from(BULK_IMPORT_BYTES),
                 bulk_import_items: BULK_IMPORT_ITEMS,
             },
-            registration,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistrationMetadata {
-    /// True until the first person has signed up.
-    pub allow_public_signup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -298,19 +285,21 @@ mod tests {
 
     use super::{
         ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails,
-        ProblemFieldError, RegistrationMetadata,
+        ProblemFieldError,
     };
 
-    fn registration_metadata() -> RegistrationMetadata {
-        RegistrationMetadata {
-            allow_public_signup: true,
-        }
+    /// Strangers may ask for this, so whoever adds something here tells everybody.
+    #[test]
+    fn the_metadata_has_nothing_about_the_people_of_the_server() {
+        let said = serde_json::to_value(ApiMetadata::current(true, true)).unwrap();
+        let names: Vec<&String> = said.as_object().unwrap().keys().collect();
+        assert_eq!(names, ["api", "capabilities", "limits", "serverRelease"]);
     }
 
     #[test]
     fn insecure_http_capability_requires_operator_enablement() {
-        let disabled = ApiMetadata::current(registration_metadata(), false, false);
-        let enabled = ApiMetadata::current(registration_metadata(), true, false);
+        let disabled = ApiMetadata::current(false, false);
+        let enabled = ApiMetadata::current(true, false);
 
         assert!(!disabled
             .capabilities

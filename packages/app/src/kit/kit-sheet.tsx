@@ -4,7 +4,7 @@ import { cn, LogoSign } from "@bittery/ui";
 import { Fragment, type ReactNode } from "react";
 import { useAccountServer } from "../outside/account-server";
 import { KitCode } from "./kit-code";
-import { serverOnKit } from "./server-on-kit";
+import { addressOnKit, serverOnKit } from "./server-on-kit";
 
 export type KeyName = "secretKey" | "recoveryKey";
 
@@ -38,7 +38,7 @@ function Sheet({
 					)}
 				>
 					{owner && <span>{owner}</span>}
-					<span>{serverOnKit(url)}</span>
+					<span>{kit ? addressOnKit(kit.serverUrl) : serverOnKit(url)}</span>
 				</p>
 				{children}
 				<div

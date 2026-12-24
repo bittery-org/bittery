@@ -1,13 +1,18 @@
+import { isServerClosed } from "@bittery/api-contract";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
+import {
+	readServerAddress,
+	wholeAddress,
+} from "@bittery/shared/server-address";
 import {
 	InsecureTransportError,
 	isRemoteHttpServer,
 } from "@bittery/shared/server-transport-policy";
-import { normalizeServerUrl } from "@bittery/shared/server-url";
 import { Button, Field, Input, Switch } from "@bittery/ui";
-import { useState } from "react";
-import type { AccountServer } from "./account-server";
-import type { ConnectToServer } from "./account-server-provider";
+import { useRef, useState } from "react";
+import { textInKitFile } from "../kit/read-kit";
+import type { ConnectToServer, FoundServer } from "./account-server-provider";
 import {
 	OutsideForm,
 	OutsidePage,
@@ -17,41 +22,64 @@ import {
 } from "./outside-page";
 import { useAttempt } from "./use-attempt";
 
-/** Whatever somebody writes for an address, as one that requests can go to. */
-const readAddress = (address: string) =>
-	normalizeServerUrl(address, {
-		operatorEnabled: true,
-		accountConfirmed: true,
-	});
-
 /** The first question of an app that did not come from a Server: where is it? */
 export function ServerStep({
 	address,
 	onAddressChange,
 	connect,
+	isClosed = false,
 	onFound,
 	onBack,
 }: {
 	address: string;
 	onAddressChange: (address: string) => void;
 	connect: ConnectToServer;
-	onFound: (server: Omit<AccountServer, "askAgain">) => void;
+	/** The address that this Device knows does not open the Server any more. */
+	isClosed?: boolean;
+	onFound: (server: FoundServer) => void;
 	onBack?: () => void;
 }) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const kitFile = useRef<HTMLInputElement>(null);
+	const next = useRef<HTMLButtonElement>(null);
 	const search = useAttempt();
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<string | undefined>(
+		isClosed ? m.closed_refused() : undefined,
+	);
 	const [allowsHttp, setAllowsHttp] = useState(false);
-	const url = readAddress(address);
-	const needsConsent = url !== null && isRemoteHttpServer(url);
+	const typed = readServerAddress(address);
+	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
+
+	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
+	const readFromKit = async (file: File) => {
+		const text = await textInKitFile(file).catch(() => null);
+		const kit =
+			text && (await runtime.readEmergencyKit(text).catch(() => null));
+		if (!kit) return setError(m.kit_read_no_kit());
+		setError(undefined);
+		onAddressChange(kit.serverUrl);
+		next.current?.focus();
+	};
 
 	const look = () =>
 		search.run(async () => {
-			if (url === null) return setError(m.server_step_nobody());
-			const server = connect(url, allowsHttp);
+			if (typed === null) return setError(m.server_step_nobody());
+			const server = connect(wholeAddress(typed.url, typed.secret), allowsHttp);
 			try {
+				// Everybody may ask this, so it says whether a Bittery is there. The next one opens only
+				// with the whole address.
 				await server.api.meta.get();
+				await server.api.auth.registrationStatus();
 			} catch (cause) {
+				if (isServerClosed(cause))
+					return setError(
+						typed.secret !== null
+							? m.closed_refused()
+							: typed.hasSecondPart
+								? m.closed_cut_off()
+								: m.closed_part_missing(),
+					);
 				return setError(
 					cause instanceof InsecureTransportError &&
 						cause.reason === "OPERATOR_DISABLED"
@@ -101,6 +129,7 @@ export function ServerStep({
 					</label>
 				)}
 				<Button
+					ref={next}
 					type="submit"
 					variant="main"
 					size="wide"
@@ -110,13 +139,32 @@ export function ServerStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
-			{onBack && (
-				<QuietLinks>
+			<QuietLinks>
+				<button
+					type="button"
+					onClick={() => kitFile.current?.click()}
+					className={quietLink}
+				>
+					{m.server_step_from_kit()}
+				</button>
+				{onBack && (
 					<button type="button" onClick={onBack} className={quietLink}>
 						{m.ui_back()}
 					</button>
-				</QuietLinks>
-			)}
+				)}
+			</QuietLinks>
+			<input
+				ref={kitFile}
+				type="file"
+				accept=".pdf,.txt,application/pdf,text/plain"
+				hidden
+				data-testid="kit-file"
+				onChange={({ currentTarget }) => {
+					const file = currentTarget.files?.[0];
+					currentTarget.value = "";
+					if (file) void readFromKit(file);
+				}}
+			/>
 		</OutsidePage>
 	);
 }

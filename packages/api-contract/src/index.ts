@@ -25,6 +25,7 @@ export {
 	type ApiProblem,
 	type ApiProblemFieldError,
 	isApiErrorStatus,
+	isServerClosed,
 	isUnauthorizedApiError,
 	normalizeApiError,
 } from "./errors.ts";

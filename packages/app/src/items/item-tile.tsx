@@ -27,14 +27,14 @@ export function ItemTile({
 	item: Pick<Item, "title" | "category" | "url" | "cardNumber">;
 	className?: string;
 }) {
-	const { serverUrl } = usePlatform();
+	const { serverUrl, pictureKey } = usePlatform();
 	const Sign = itemSigns[item.category];
 	return (
 		<Tile
 			name={item.title}
 			picture={
 				item.url
-					? getFaviconUrl(item.url, 64, serverUrl)
+					? getFaviconUrl(item.url, 64, serverUrl, pictureKey)
 					: cardMark(item.cardNumber)
 			}
 			sign={Sign && <Sign />}

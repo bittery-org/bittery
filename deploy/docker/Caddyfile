@@ -1,3 +1,19 @@
+{
+	# Caddy writes the headers of a request with every error of the server. The one that opens Bittery
+	# stays out, and so does the key in the address of a picture. Cookies are left out by Caddy itself.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Bittery-Door delete
+				request>uri query {
+					replace k REDACTED
+				}
+			}
+		}
+	}
+}
+
 {$DOMAIN} {
 	# Disable proxy buffering for the realtime SSE hint stream.
 	handle /api/v1/sync/events {
@@ -23,7 +39,11 @@
 			Content-Security-Policy "sandbox; default-src 'none'"
 			Content-Disposition "attachment"
 		}
-		reverse_proxy storage:9000
+		reverse_proxy storage:9000 {
+			# Its addresses are signed. What opens Bittery is nothing for it.
+			header_up -Cookie
+			header_up -Bittery-Door
+		}
 	}
 
 	# Favicon proxy route → server

@@ -55,6 +55,10 @@ pub(crate) enum TeamAdminMutationRoute<'a> {
         vault_id: &'a str,
         user_id: &'a str,
     },
+    UnlockAccount {
+        team_id: &'a str,
+        user_id: &'a str,
+    },
     HideFormerMember {
         vault_id: &'a str,
         user_id: &'a str,
@@ -168,6 +172,11 @@ impl AuthHttpClient<'_> {
             TeamAdminMutationRoute::DismissWaitingVault { vault_id, user_id } => (
                 HttpMethod::Delete,
                 self.endpoint(&["api", "v1", "vaults", vault_id, "waiting-members", user_id])?,
+                None,
+            ),
+            TeamAdminMutationRoute::UnlockAccount { team_id, user_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "teams", team_id, "locked-accounts", user_id])?,
                 None,
             ),
             TeamAdminMutationRoute::HideFormerMember { vault_id, user_id } => (

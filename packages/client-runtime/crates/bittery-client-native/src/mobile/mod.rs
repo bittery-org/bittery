@@ -187,10 +187,12 @@ impl BitteryCore {
         Ok(Arc::new(Observation { _handle: handle }))
     }
 
-    /// The sign of a website or the picture of a Vault. `None` when there is none.
+    /// The sign of a website or the picture of a Vault. `None` when there is none. Core adds what opens
+    /// the Server, so the app passes on the address as it is.
     pub async fn picture(&self, url: String) -> Option<Vec<u8>> {
-        let (_, workers) = self.parts();
+        let (native, workers) = self.parts();
         let pictures = self.pictures.clone();
+        let url = native.core().picture_address(url);
         let loading = workers.spawn(async move { pictures.load(&url).await });
         loading.await.ok()?
     }

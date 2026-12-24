@@ -1,4 +1,5 @@
 pub(crate) mod auth;
+pub(crate) mod door;
 pub(crate) mod operations;
 pub(crate) mod sessions;
 pub(crate) mod shares;

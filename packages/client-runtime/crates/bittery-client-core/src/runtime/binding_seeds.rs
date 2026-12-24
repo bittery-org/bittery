@@ -90,7 +90,7 @@ impl Runtime {
                 .store_current_session(&session)
                 .await?;
             self.unlock_test_account(&account_id)?;
-            self.access().account(&account_id).identity = Some(account_presentation(&metadata));
+            self.access().account(&account_id).describe(&metadata);
             installed.push(DeviceCatalogAccount {
                 account_id,
                 active_incarnation: Some(incarnation),

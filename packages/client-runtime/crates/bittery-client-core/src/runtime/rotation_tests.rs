@@ -406,6 +406,7 @@ impl Setup {
             account_id: self.account_id.clone(),
             team_id: "team-1".into(),
             user_id: "member-2".into(),
+            lock_account: false,
         })
         .await
     }

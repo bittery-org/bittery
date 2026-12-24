@@ -43,18 +43,15 @@ import {
  * page back to a working baseline for the price of one navigation.
  *
  * Every failure here is injected at the transport, never with `setOffline()`.
- * The web app is served by the Vite dev server on another port and code-splits
+ * The web app is served by the Vite dev server and code-splits
  * every route, so cutting the whole context off the network stops the route
  * chunk from ever loading: the app renders nothing and there is no offline
  * behaviour left to observe. Blocking the API origin is the condition being
  * tested - the server is gone, the client is not.
  */
 
-/** The API server; see `playwright.config.ts`. */
-const API_ORIGIN = "http://localhost:3010";
-
 /** Every request the app makes to the API. */
-const API_URL_PATTERN = `${API_ORIGIN}/**`;
+const API_URL_PATTERN = "**/api/**";
 
 /** Signup, WASM key generation, the seed item and one SRP sign-in. */
 const SETUP_BUDGET_MS = 420000;
@@ -215,7 +212,7 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 	// What the page before had asked for may still arrive.
 	const asked = new Set<Request>();
 	const remember = (request: Request) => {
-		if (request.url().startsWith(API_ORIGIN)) asked.add(request);
+		if (request.url().includes("/api/")) asked.add(request);
 	};
 	let answers = 0;
 	const count = (response: Response) => {
@@ -285,7 +282,7 @@ for (const failure of [
 
 		const response = page.waitForResponse(
 			(candidate) =>
-				candidate.url().startsWith(API_ORIGIN) &&
+				candidate.url().includes("/api/") &&
 				candidate.status() === expectedStatus,
 			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
 		);

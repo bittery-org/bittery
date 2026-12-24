@@ -126,7 +126,7 @@ impl Runtime {
                 let mut access = self.access();
                 let account = access.account(&account_id);
                 account.closed_as = AccountAccessState::Locked;
-                account.identity = Some(account_presentation(&prepared.metadata));
+                account.describe(&prepared.metadata);
                 access.touch();
             }
             let keys = VaultKeyMaterial::new(
