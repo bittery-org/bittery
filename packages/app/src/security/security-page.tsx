@@ -1,0 +1,233 @@
+import { useI18n } from "@bittery/i18n/react";
+import {
+	CardList,
+	LoadingRows,
+	Paper,
+	PaperHeading,
+	QuietPlace,
+	Row,
+	type RowCard,
+	toast,
+} from "@bittery/ui";
+import {
+	IconChevronDown,
+	IconLaptop,
+	IconShield,
+	IconShieldCheck,
+} from "@bittery/ui/icons";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef } from "react";
+import { useFrame } from "../frame/frame-context";
+import { ItemUnder } from "../items/item-card";
+import { ItemTile } from "../items/item-tile";
+import { type Item, useItems } from "../items/items-provider";
+import { useOpenItem } from "../items/open-item";
+import { AsideLead, AsideTitle } from "../pages/aside-page";
+import { ChangePassword } from "./change-password";
+import type { PasswordGroup, PasswordReport } from "./password-report";
+import { usePasswordReport } from "./password-reports";
+import { protectionWord } from "./protection-word";
+import { useWaitingPasswords } from "./waiting-passwords";
+
+/** Which passwords somebody should change, and how to change each of them. */
+export function SecurityPage() {
+	const { m } = useI18n();
+	const report = usePasswordReport();
+	if (!report)
+		return (
+			<>
+				<AsideTitle title={m.security()} />
+				<LoadingRows label={m.security_looking()} />
+			</>
+		);
+	if (report.total === 0)
+		return (
+			<>
+				<AsideTitle title={m.security()} />
+				<QuietPlace sign={<IconShield />}>{m.security_nothing()}</QuietPlace>
+			</>
+		);
+	return (
+		<>
+			{report.toDo === 0 ? (
+				<QuietPlace
+					isGood
+					isPageTitle
+					sign={<IconShieldCheck />}
+					title={m.security_all_good()}
+				>
+					{report.total === 1
+						? m.security_all_good_one()
+						: m.security_all_good_text({ count: report.total })}
+				</QuietPlace>
+			) : (
+				<ToDo report={report} />
+			)}
+			<LostDevice />
+		</>
+	);
+}
+
+function ToDo({ report }: { report: PasswordReport }) {
+	const { m } = useI18n();
+	const { focusSearch } = useFrame();
+	const { openId, open, close } = useOpenItem();
+	useWordAboutWaiting(openId);
+	const items = report.groups.flatMap(({ items }) => items);
+	const title =
+		report.toDo === 1
+			? m.security_change_one()
+			: m.security_change({ count: report.toDo });
+	return (
+		<CardList
+			openId={items.some(({ id }) => id === openId) ? openId : null}
+			onClose={close}
+			onLeaveTop={focusSearch}
+			className="relative"
+		>
+			<AsideTitle title={title} />
+			<AsideLead>{m.security_lead({ count: report.total })}</AsideLead>
+			{report.groups.map((group) => (
+				<Group key={group.items[0].id} group={group}>
+					{group.items.map((item) => (
+						<PasswordRow
+							key={item.id}
+							item={item}
+							onOpen={() => (item.id === openId ? close() : open(item.id))}
+							card={
+								item.id === openId
+									? {
+											under: <ItemUnder item={item} />,
+											content: <ChangePassword item={item} onSaved={close} />,
+											onClose: close,
+											testId: "change-password-card",
+										}
+									: null
+							}
+						/>
+					))}
+				</Group>
+			))}
+		</CardList>
+	);
+}
+
+function Group({
+	group: { problem, items, isAlsoWeak },
+	children,
+}: {
+	group: PasswordGroup;
+	children: ReactNode;
+}) {
+	const { m } = useI18n();
+	const { vaultById } = useItems();
+	const [first] = items;
+	// Inside one Vault the heading says it, and the rows do not have to.
+	const vault =
+		items.every(({ vaultId }) => vaultId === first.vaultId) &&
+		vaultById.get(first.vaultId)?.name;
+	const count = items.length;
+	const heading =
+		problem === "weak"
+			? m.security_guessable()
+			: [
+					vault
+						? m.security_same_in({ count, vault })
+						: m.security_same({ count }),
+					isAlsoWeak
+						? m.security_same_weak()
+						: count === 2
+							? m.security_same_one_is_enough()
+							: ".",
+				].join("");
+	return (
+		<section>
+			<PaperHeading>{heading}</PaperHeading>
+			<Paper aria-label={heading}>{children}</Paper>
+		</section>
+	);
+}
+
+function PasswordRow({
+	item,
+	onOpen,
+	card,
+}: {
+	item: Item;
+	onOpen: () => void;
+	card: RowCard | null;
+}) {
+	const { m } = useI18n();
+	const { names, vaultById } = useItems();
+	const vault = vaultById.get(item.vaultId)?.name;
+	const waits = useWaitingPasswords().of(item) !== undefined;
+	return (
+		<Row
+			id={item.id}
+			testId="password-row"
+			picture={<ItemTile item={item} />}
+			title={
+				<>
+					{item.title}
+					{!card && vault && names.hasTwin(item) && (
+						<span className="font-normal text-ink-quiet">
+							{" "}
+							{m.trash_in({ vault })}
+						</span>
+					)}
+				</>
+			}
+			titleText={item.title}
+			columns="grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.45fr)_auto]"
+			detail={
+				waits ? (
+					<span className="text-ink">{m.change_waits()}</span>
+				) : (
+					protectionWord(item)
+				)
+			}
+			actions={
+				<span className="pointer-events-none flex items-center gap-2 font-medium text-ink-soft text-small transition-colors group-hover/row:text-ink">
+					{m.security_change_it()}
+					<IconChevronDown className="size-3.5 text-ink-quiet" />
+				</span>
+			}
+			onOpen={onOpen}
+			card={card}
+		/>
+	);
+}
+
+/** Whoever closes the card after they have taken the new password along learns that it is still here. */
+function useWordAboutWaiting(openId: string | null) {
+	const { m } = useI18n();
+	const { items } = useItems();
+	const waiting = useWaitingPasswords();
+	const lastId = useRef(openId);
+	useEffect(() => {
+		const last = items.find(({ id }) => id === lastId.current);
+		if (openId === null && last && waiting.of(last))
+			toast(m.change_waits_here());
+		lastId.current = openId;
+	});
+}
+
+/** Somebody who comes here because something went wrong may look for this. */
+function LostDevice() {
+	const { m } = useI18n();
+	return (
+		<p
+			data-moves
+			className="steps-back flex items-center gap-1.5 px-inset py-5 text-ink-quiet text-small"
+		>
+			<IconLaptop />
+			{m.security_lost_device()}
+			<Link
+				to="/settings"
+				className="ml-1 rounded-in text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink"
+			>
+				{m.security_sign_out_there()}
+			</Link>
+		</p>
+	);
+}

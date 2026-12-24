@@ -1,6 +1,5 @@
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { getDomainFromUrl } from "@bittery/shared/favicon";
 import {
 	Button,
 	cn,
@@ -41,6 +40,7 @@ import { useOpenItem } from "./open-item";
 import { MainValue, SignInSteps } from "./sign-in-steps";
 import { longDate } from "./time-word";
 import { UnsavedItemBar } from "./unsaved-item-bar";
+import { websiteOf } from "./website";
 
 /** The open Item of a list, and what its row shows then. */
 export function useItemCards() {
@@ -65,7 +65,7 @@ export function useItemCards() {
 							testId: "item-card",
 						}
 					: {
-							under: <Under item={item} />,
+							under: <ItemUnder item={item} />,
 							tools: item.unsaved ? undefined : <Tools item={item} />,
 							content: <Content item={item} />,
 							onClose,
@@ -94,23 +94,24 @@ function CardContent({ item, view }: { item: Item; view: CardView }) {
 	}
 }
 
-function Under({ item }: { item: Item }) {
+/** Below the name in an open card: where it belongs to, and who sees it. */
+export function ItemUnder({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const vault = useItems().vaultById.get(item.vaultId);
-	const website = item.url ? getDomainFromUrl(item.url) : null;
+	const website = websiteOf(item);
 	return (
 		<>
-			{website && /^(https?:\/\/)?[^:]+$/.test(item.url ?? "") ? (
+			{website ? (
 				<a
-					href={item.url?.startsWith("http") ? item.url : `https://${item.url}`}
+					href={website.href}
 					target="_blank"
 					rel="noreferrer noopener"
 					onClick={() => noteItemUsed(runtime, item)}
-					aria-label={m.item_open_website({ website })}
+					aria-label={m.item_open_website({ website: website.name })}
 					className="inline-flex items-center gap-1 rounded-in font-quiet text-ink-soft hover:text-ink [&_svg]:size-3.5 [&_svg]:text-ink-quiet"
 				>
-					{website}
+					{website.name}
 					<IconArrowUpRight />
 				</a>
 			) : (

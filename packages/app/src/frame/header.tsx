@@ -3,7 +3,7 @@ import { Button, cn, Wordmark } from "@bittery/ui";
 import { IconPlus } from "@bittery/ui/icons";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useItemActions } from "../items/item-actions";
-import { useWeakPasswordCount } from "../security/weak-password-count";
+import { usePasswordReport } from "../security/password-reports";
 import { AccountMenu } from "./account-menu";
 import { isAside, places } from "./places";
 
@@ -42,7 +42,7 @@ const useIsAside = () =>
 
 function Places() {
 	const { m } = useI18n();
-	const toDo = useWeakPasswordCount();
+	const toDo = usePasswordReport()?.toDo ?? 0;
 	const isElsewhere = useIsAside();
 	return (
 		<nav
