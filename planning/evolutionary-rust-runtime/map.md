@@ -49,7 +49,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 1. Done: a green build with fast tests, and current dependencies.
 2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
 3. Web: done, also in the new look of [136](issues/136-new-design.md). What it still misses is in the table below.
-4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
+4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
 5. Extension: it can host the Runtime, and Core has the passkeys. Next is [76](issues/76-extension-cutover.md),
    then 152 to 156 below
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)

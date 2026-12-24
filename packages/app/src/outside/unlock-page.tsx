@@ -14,12 +14,22 @@ import {
 	announce,
 	Button,
 	cn,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuTrigger,
 	matches,
 	toast,
 	Wordmark,
 } from "@bittery/ui";
+import { IconFingerprint, IconLogOut } from "@bittery/ui/icons";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { useBiometrics, wayOf } from "../account/biometrics";
+import { LogOutQuestion } from "../account/log-out-question";
+import { openOthers, sayWhoIsLocked } from "../account/open-others";
+import { OtherAccounts } from "../account/other-accounts";
 import { useFieldTravel } from "./field-travel";
 import { LeaveAccountQuestion } from "./leave-account-question";
 import {
@@ -41,11 +51,14 @@ const SHOWN_IN_SECONDS = 90;
 export function UnlockPage({
 	said,
 	onOpen,
+	onAddAccount,
 }: {
 	/** Why somebody has to unlock, if it is not just the lock. */
 	said?: string;
 	/** Core has stored everything that the next visit needs. */
 	onOpen?: () => void;
+	/** Leads to the sign-in for one more Account, if this app keeps several. */
+	onAddAccount?: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -55,6 +68,16 @@ export function UnlockPage({
 	const [problem, setProblem] = useState<string | null>(null);
 	const [isRested, setIsRested] = useState(false);
 	const [isLeaving, setIsLeaving] = useState(false);
+	const [hasWritten, setHasWritten] = useState(false);
+	const { data: biometrics } = useBiometrics();
+	const own = biometrics?.accounts.find((it) => it.accountId === accountId);
+	const way = biometrics ? wayOf(biometrics.hardware, m) : "";
+	// Whoever has begun to write wants to send what they wrote.
+	const isWithFinger =
+		own?.enabled === true &&
+		own.failure === null &&
+		problem === null &&
+		!hasWritten;
 	const unlocking = useAttempt();
 	const tries = useRef(0);
 	const field = useRef<HTMLDivElement>(null);
@@ -81,6 +104,28 @@ export function UnlockPage({
 			);
 	};
 
+	const unlockWithFinger = () =>
+		unlocking.run(async () => {
+			if (!biometrics || accountId === null) return;
+			const accountIds = biometrics.accounts
+				.filter((it) => it.failure === null)
+				.map((it) => it.accountId);
+			try {
+				const answers = await runtime.biometricUnlock({
+					accountIds,
+					promptMessage: m.unlock_biometric_prompt(),
+				});
+				const mine = answers.find((it) => it.accountId === accountId);
+				if (mine?.failure === "cancelled") return;
+				if (mine?.failure !== null) return refuse(m.unlock_biometric_failed());
+				announce(m.unlock_done());
+				onOpen?.();
+				sayWhoIsLocked(runtime, accountId, m);
+			} catch (error) {
+				if (!isCancelled(error)) refuse(errorText(error));
+			}
+		});
+
 	const unlock = () =>
 		unlocking.run(async () => {
 			const masterPassword = input.current?.value ?? "";
@@ -90,6 +135,9 @@ export function UnlockPage({
 				await runtime.quickUnlock({ accountId, masterPassword });
 				announce(m.unlock_done());
 				onOpen?.();
+				// The page does not wait for the others.
+				if (onAddAccount)
+					void openOthers(runtime, accountId, masterPassword, m);
 			} catch (error) {
 				// A lock was faster. The page stays what it is.
 				if (isCancelled(error)) return;
@@ -152,7 +200,13 @@ export function UnlockPage({
 									(isRested ? m.unlock_pause_over() : said) ??
 									(waitingReason === "reauthenticationRequired"
 										? m.unlock_session_ended()
-										: m.unlock_locked())}
+										: own?.enabled && own.failure === "passwordRequired"
+											? m.unlock_password_due({ way })
+											: !isWithFinger
+												? m.unlock_locked()
+												: biometrics?.hardware.kind === "touchId"
+													? m.unlock_touch_text()
+													: m.unlock_biometric_text({ way }))}
 							</span>
 							{/* Outside of what is read out, or a screen reader would count along. */}
 							{isPaused && (
@@ -192,7 +246,8 @@ export function UnlockPage({
 								aria-invalid={problem ? true : undefined}
 								placeholder={m.master_password()}
 								disabled={isPaused}
-								onInput={() => {
+								onInput={({ currentTarget }) => {
+									setHasWritten(currentTarget.value !== "");
 									setProblem(null);
 									setIsRested(false);
 								}}
@@ -200,16 +255,18 @@ export function UnlockPage({
 							/>
 						</div>
 						<Button
-							type="submit"
+							type={isWithFinger ? "button" : "submit"}
+							onClick={isWithFinger ? () => void unlockWithFinger() : undefined}
 							variant="main"
 							size="big"
 							busy={unlocking.isRunning && m.unlock_busy()}
 							disabled={isPaused}
 							data-arrives
-							data-testid="unlock-submit"
+							data-testid={isWithFinger ? "unlock-biometric" : "unlock-submit"}
 							className="absolute top-2.5 right-2 phone:static phone:mt-3 phone:h-12 phone:w-full phone:text-row"
 						>
-							{m.unlock_action()}
+							{isWithFinger && <IconFingerprint />}
+							{isWithFinger ? way : m.unlock_action()}
 						</Button>
 					</form>
 					<div data-arrives>
@@ -217,14 +274,36 @@ export function UnlockPage({
 							<Link to="/recover" className={quietLink}>
 								{m.master_password_forgot()}
 							</Link>
-							<button
-								type="button"
-								onClick={() => setIsLeaving(true)}
-								data-testid="use-different-account"
-								className={quietLink}
-							>
-								{m.unlock_other_account()}
-							</button>
+							{onAddAccount ? (
+								<Menu>
+									<MenuTrigger
+										data-testid="use-different-account"
+										className={quietLink}
+									>
+										{m.unlock_other_account()}
+									</MenuTrigger>
+									<MenuContent align="center">
+										<OtherAccounts
+											onAdd={onAddAccount}
+											onChoose={(choose) => choose()}
+										/>
+										<MenuSeparator />
+										<MenuItem onClick={() => setIsLeaving(true)} isDangerous>
+											<IconLogOut />
+											{m.account_remove_here()}
+										</MenuItem>
+									</MenuContent>
+								</Menu>
+							) : (
+								<button
+									type="button"
+									onClick={() => setIsLeaving(true)}
+									data-testid="use-different-account"
+									className={quietLink}
+								>
+									{m.unlock_other_account()}
+								</button>
+							)}
 						</QuietLinks>
 					</div>
 				</div>
@@ -232,12 +311,16 @@ export function UnlockPage({
 			<div data-arrives>
 				<OutsideFoot className="absolute inset-x-0 bottom-5" />
 			</div>
-			<LeaveAccountQuestion
-				open={isLeaving}
-				onOpenChange={setIsLeaving}
-				accountId={accountId}
-				email={identity?.email ?? ""}
-			/>
+			{onAddAccount ? (
+				<LogOutQuestion open={isLeaving} onOpenChange={setIsLeaving} />
+			) : (
+				<LeaveAccountQuestion
+					open={isLeaving}
+					onOpenChange={setIsLeaving}
+					accountId={accountId}
+					email={identity?.email ?? ""}
+				/>
+			)}
 		</main>
 	);
 }

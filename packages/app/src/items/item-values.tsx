@@ -289,7 +289,7 @@ function Files({ item }: { item: Item }) {
 		setLoadingId(attachment.id);
 		try {
 			const { bytes, fileName } = await download.mutateAsync(attachment);
-			openFile(bytes, fileName);
+			await openFile(bytes, fileName);
 		} catch (error) {
 			toast.error(errorText(error));
 		} finally {

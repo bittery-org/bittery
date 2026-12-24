@@ -21,7 +21,9 @@ function bridgeFixture() {
 	const calls: Array<{ type: string; callId?: string }> = [];
 	let requestAdmission = Promise.resolve();
 	let observationAdmission = Promise.resolve();
-	const bridge: DesktopRuntimeBridge = {
+	const bridge: {
+		-readonly [Name in keyof DesktopRuntimeBridge]: DesktopRuntimeBridge[Name];
+	} = {
 		runtimeAttach: async () => ({
 			connectionId: "connection-a",
 			eventName: "runtime-test",
@@ -35,6 +37,13 @@ function bridgeFixture() {
 		runtimeRequest: async ({ callId }) => {
 			calls.push({ type: "request", callId });
 			await requestAdmission;
+		},
+		runtimeGiveFile: async ({ callId }, bytes) => {
+			calls.push({ type: `give ${bytes.byteLength} bytes`, callId });
+		},
+		runtimeTakeFile: async ({ callId }) => {
+			calls.push({ type: "take", callId });
+			return new TextEncoder().encode("passport").buffer;
 		},
 		runtimeObserve: async ({ callId }) => {
 			calls.push({ type: "observe", callId });
@@ -64,7 +73,8 @@ function bridgeFixture() {
 			callId: string,
 			payloadJson: string,
 			connectionId = "connection-a",
-		) => listener?.({ connectionId, callId, kind, payloadJson }),
+			hasFile = false,
+		) => listener?.({ connectionId, callId, kind, payloadJson, hasFile }),
 	};
 }
 
@@ -181,5 +191,22 @@ describe("native Runtime renderer transport", () => {
 			code: "INVARIANT_VIOLATION",
 		});
 		await next.close();
+	});
+
+	test("a file goes before its request, and comes after its answer", async () => {
+		const fixture = bridgeFixture();
+		const transport = await connectDesktopRuntime(fixture.bridge);
+		const response = transport.request("caller", "{}", {
+			file: new Blob(["scan"]),
+		});
+		await Bun.sleep(0);
+		expect(fixture.calls.map(({ type }) => type)).toEqual([
+			"give 4 bytes",
+			"request",
+		]);
+		const callId = fixture.calls[1]?.callId as string;
+		fixture.send("response", callId, failure, "connection-a", true);
+		expect(await (await response).file?.text()).toBe("passport");
+		await transport.close();
 	});
 });

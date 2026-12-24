@@ -45,6 +45,15 @@ import { useItemEditor } from "./use-item-editor";
 /** What the open card shows instead of the Item. */
 export type CardView = "edit" | "share" | "links";
 
+/** A Vault of another Account that is open here. */
+export interface TargetElsewhere {
+	accountId: string;
+	vaultId: string;
+	name: string;
+	/** How the person tells that Account from this one. */
+	account: string;
+}
+
 interface ItemActions {
 	/** Opens the dialog for a new Item, in the Vault on the page if there is one. */
 	create: (title?: string) => void;
@@ -59,6 +68,8 @@ interface ItemActions {
 	/** Core keeps the old one with the Item. Says whether it worked. */
 	changePassword: (item: Item, password: string) => Promise<boolean>;
 	move: (item: Item, target: RuntimeVaultOption) => Promise<void>;
+	/** Copies it there and moves this one to the Trash. */
+	moveToAccount: (item: Item, target: TargetElsewhere) => Promise<void>;
 	duplicate: (item: Item) => void;
 	toggleFavorite: (item: Item) => void;
 	/** Into the Trash, with a way back. */
@@ -144,7 +155,6 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			moveItem.mutateAsync({
 				accountId: item.accountId,
 				itemId: item.id,
-				targetAccountId: item.accountId,
 				targetVaultId: to,
 			});
 		const isMoved = await attempt(async () => {
@@ -160,6 +170,32 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 				onClick: () => void attempt(() => send(item.vaultId)),
 			},
 		});
+	};
+
+	/** It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it. */
+	const moveToAccount = async (item: Item, target: TargetElsewhere) => {
+		const { title } = item;
+		const { account } = target;
+		const id = `move-${item.id}`;
+		if (!(await attempt(() => askAboutKeys(item.vaultId)))) return;
+		toast.loading(m.item_moving_to_account({ title, account }), { id });
+		try {
+			await runtime.moveItemToAccount({
+				accountId: item.accountId,
+				itemId: item.id,
+				targetAccountId: target.accountId,
+				targetVaultId: target.vaultId,
+			});
+			toast(m.item_moved_to_account({ title, vault: target.name, account }), {
+				id,
+			});
+		} catch (error) {
+			// The lock page may be there by now, so this names nothing.
+			toast.error(
+				isCancelled(error) ? m.item_move_interrupted() : errorText(error),
+				{ id },
+			);
+		}
 	};
 
 	const actions: ItemActions = {
@@ -199,6 +235,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			return isSaved;
 		},
 		move,
+		moveToAccount,
 		duplicate: (item) =>
 			void attempt(async () => {
 				const sourceGuard = item.projection.duplicateSourceGuard;

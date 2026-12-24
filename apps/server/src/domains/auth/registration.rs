@@ -17,7 +17,7 @@ use crate::{
     domains::{
         sessions::service::{format_rfc3339, RequestMetadata},
         teams::{join_team, load_pending_invitation_by_token},
-        vaults::key::validate_encrypted_vault_key,
+        vaults::{key::validate_encrypted_vault_key, VAULT_NAME_MAX_CHARS},
     },
     error::AppError,
     shared::{
@@ -117,6 +117,7 @@ pub(crate) async fn signup(
     insert_personal_vault(
         &mut transaction,
         &vault_id,
+        input.vault_name.as_deref(),
         &user_id,
         &input.encrypted_vault_key,
     )
@@ -222,6 +223,7 @@ pub(crate) async fn signup_with_invitation(
     insert_personal_vault(
         &mut transaction,
         &personal_vault_id,
+        input.vault_name.as_deref(),
         &user_id,
         &input.encrypted_vault_key,
     )
@@ -398,15 +400,17 @@ async fn insert_team(
 async fn insert_personal_vault(
     transaction: &mut sqlx::Transaction<'_, Postgres>,
     vault_id: &str,
+    name: Option<&str>,
     user_id: &str,
     encrypted_vault_key: &str,
 ) -> Result<(), AppError> {
     validate_encrypted_vault_key(encrypted_vault_key)?;
     query(
-        "INSERT INTO vault (id, name, type, icon, created_by_id) VALUES ($1, 'Personal', 'personal'::vault_type, 'lock', $2)",
+        "INSERT INTO vault (id, name, type, icon, created_by_id) VALUES ($1, $3, 'personal'::vault_type, 'person', $2)",
     )
     .bind(vault_id)
     .bind(user_id)
+    .bind(name.unwrap_or("Personal"))
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to create personal vault"))?;
@@ -424,6 +428,14 @@ async fn insert_personal_vault(
     Ok(())
 }
 
+fn validate_first_vault_name(name: Option<&str>) -> Result<(), AppError> {
+    let fits = |name: &str| !name.trim().is_empty() && name.chars().count() <= VAULT_NAME_MAX_CHARS;
+    if name.is_none_or(fits) {
+        return Ok(());
+    }
+    Err(AppError::bad_request("Invalid vault name"))
+}
+
 fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, AppError> {
     if let Some(user_id) = input.user_id.as_deref() {
         validate_resource_id(user_id)?;
@@ -434,6 +446,7 @@ fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, App
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
+    validate_first_vault_name(input.vault_name.as_deref())?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }
 
@@ -450,6 +463,7 @@ fn validate_signup_with_invitation_input(
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
+    validate_first_vault_name(input.vault_name.as_deref())?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }
 

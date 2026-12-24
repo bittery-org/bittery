@@ -1,7 +1,7 @@
 # 157 — A Server that answers only its own people
 
 Status: ready-for-agent
-Blocked by: 136; for Desktop 66, for the Extension 76
+Blocked by: 136; for the Extension 76
 
 A new Server is closed. Its address has a secret part behind the `#`, `https://bittery.example.com/open#<20 characters>`,
 and without it the Server answers only what a share link needs

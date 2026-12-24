@@ -11,7 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { CodeRing } from "../items/code-ring";
 import { itemSigns } from "../items/item-tile";
-import { useOneTimeCode } from "../items/one-time-code";
+import { useSharedCode } from "../items/one-time-code";
 import { SharedRow } from "./shared-row";
 import { mainOf, rowsOf } from "./shared-rows";
 import { useCopyShared } from "./use-copy-shared";
@@ -161,7 +161,7 @@ function MainSecret({
 function MainCode({ item }: { item: SharedItemPayload }) {
 	const { m } = useI18n();
 	const copy = useCopyShared();
-	const code = useOneTimeCode(item);
+	const code = useSharedCode(item);
 	const label = m.item_step_code();
 	return (
 		<div className={mainBox} data-testid="shared-main">
@@ -194,7 +194,7 @@ function MainCode({ item }: { item: SharedItemPayload }) {
 
 function CodeRow({ item }: { item: SharedItemPayload }) {
 	const { m } = useI18n();
-	const code = useOneTimeCode(item);
+	const code = useSharedCode(item);
 	if (!code) return null;
 	return (
 		<SharedRow

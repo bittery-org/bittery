@@ -90,6 +90,6 @@ What changes without a click is said with `announce`.
 
 ## Not rebuilt yet
 
-Every page of Web is new. Desktop and the Extension still use the old parts (`select`, `popover`, `command`,
-`card`, `badge`, `checkbox`, `label`, `input-group` and the like) and the old names at the end of
-`tokens.css`. Do not use either in new code. Whoever rebuilds the last page that needs one deletes it.
+Every page of Web and Desktop is new. The Extension still uses the old parts (`select`, `command`, `card`,
+`checkbox`, `label` and the like) and the old names at the end of `tokens.css`. Do not use either in new code.
+Whoever rebuilds the last page that needs one deletes it.
