@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import Testing
 @testable import Bittery
@@ -33,5 +34,22 @@ struct KitTests {
 		try Data("Notfall-Kit\nbittery:emergency-kit?v=1&k=abc und mehr".utf8).write(to: file)
 		defer { try? FileManager.default.removeItem(at: file) }
 		#expect(await KitFile.text(in: file) == "bittery:emergency-kit?v=1&k=abc")
+	}
+
+	@Test func theCodeIsFoundOnAKitThatWasPrintedAsPDF() async throws {
+		let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+		defer { try? FileManager.default.removeItem(at: file) }
+		let text = "bittery:emergency-kit?v=1&k=\(String(repeating: "ABCDEF2345", count: 16))"
+		let maker = try #require(CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(text.utf8)]))
+		let code = try #require(maker.outputImage)
+		let picture = try #require(CIContext().createCGImage(code, from: code.extent))
+		var page = CGRect(x: 0, y: 0, width: 595, height: 842)
+		let paper = try #require(CGContext(file as CFURL, mediaBox: &page, nil))
+		paper.beginPDFPage(nil)
+		paper.interpolationQuality = .none
+		paper.draw(picture, in: CGRect(x: 400, y: 640, width: 120, height: 120))
+		paper.endPDFPage()
+		paper.closePDF()
+		#expect(await KitFile.text(in: file) == text)
 	}
 }
