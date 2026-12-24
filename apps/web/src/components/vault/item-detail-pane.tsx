@@ -367,11 +367,11 @@ export function ItemDetailPane({
 						/>
 						{!selectedItem.unsaved && (
 							<ItemAttachments
+								key={`${shareAccountId}:${selectedItem.id}:files`}
 								attachments={itemAttachments.attachments}
 								isLoading={itemAttachments.isLoading}
 								onDecryptMeta={itemAttachments.decryptMeta}
 								onUpload={(file) => itemAttachments.upload.mutateAsync(file)}
-								onPrepareUpload={itemAttachments.prepareUpload}
 								onDownload={(attachment) =>
 									itemAttachments.download.mutateAsync(attachment)
 								}
