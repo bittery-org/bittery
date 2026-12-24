@@ -13,6 +13,7 @@ import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
+import { SettingsColumn } from "../settings/settings-column";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
 import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
 import { VaultKeyTalkProvider } from "../vaults/vault-key-talk";
@@ -98,7 +99,11 @@ function Frame({ notices, children }: AppFrameProps) {
 						page.current?.querySelector<HTMLElement>("[data-row-hit]")?.focus()
 					}
 				/>
-				<VaultColumn isSearching={query !== null && !vaultId} />
+				{pathname.startsWith("/settings") && query === null ? (
+					<SettingsColumn />
+				) : (
+					<VaultColumn isSearching={query !== null && !vaultId} />
+				)}
 				<main ref={page} id="results" className="app-page">
 					{notices}
 					{query === null ? (

@@ -33,7 +33,7 @@ export function Line({
 			>
 				{picture}
 				<div className="min-w-0 flex-1 py-1.5">
-					<p className="truncate leading-5">{title}</p>
+					<div className="truncate leading-5">{title}</div>
 					{detail && (
 						<p className="text-ink-quiet text-small leading-4.5 [overflow-wrap:anywhere]">
 							{detail}

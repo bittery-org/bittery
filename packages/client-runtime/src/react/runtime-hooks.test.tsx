@@ -12,7 +12,6 @@ import {
 	useRuntimeDeviceSessions,
 	useRuntimeItems,
 	useRuntimeSession,
-	useRuntimeWritableVaults,
 } from "./index";
 
 function itemsProjection(accountId: string, title: string) {
@@ -199,75 +198,6 @@ describe("creating a Vault from React", () => {
 			vaultId: "vault-1",
 			replicaRevision: "7",
 		});
-		view.unmount();
-	});
-});
-
-describe("writable Vault authority from React", () => {
-	test("shares the Device catalog and preserves Account identity", async () => {
-		const transport = createFakeRuntimeTransport();
-		const client = createRuntimeClient({ transport });
-
-		function Catalog({ label }: { label: string }) {
-			const snapshot = useRuntimeWritableVaults();
-			const value =
-				snapshot.state === "ready"
-					? snapshot.value.vaults
-							.map((vault) => `${vault.accountId}:${vault.vaultId}`)
-							.join(",")
-					: snapshot.state;
-			return <p data-testid={label}>{value}</p>;
-		}
-
-		const view = render(
-			host(
-				client,
-				<>
-					<Catalog label="first" />
-					<Catalog label="second" />
-				</>,
-			),
-		);
-		await flush(transport);
-		expect(transport.openObservations()).toHaveLength(1);
-		expect(transport.openObservations()[0]?.request).toEqual({
-			type: "writableVaultCatalog",
-		});
-
-		await act(async () => {
-			transport.publish({
-				type: "writableVaultCatalog",
-				value: {
-					revision: "8",
-					vaults: [
-						{
-							accountId: "account-1",
-							vaultId: "vault-a",
-							name: "Alpha",
-							vaultType: "personal",
-							role: "owner",
-							members: [],
-							color: "teal" as const,
-						},
-						{
-							accountId: "account-2",
-							vaultId: "vault-b",
-							name: "Beta",
-							vaultType: "team",
-							role: "admin",
-							members: [],
-							color: "teal" as const,
-						},
-					],
-				},
-			});
-		});
-		expect(screen.getByTestId("first").textContent).toBe(
-			"account-1:vault-a,account-2:vault-b",
-		);
-		expect(screen.getByTestId("second").textContent).toBe(
-			"account-1:vault-a,account-2:vault-b",
-		);
 		view.unmount();
 	});
 });

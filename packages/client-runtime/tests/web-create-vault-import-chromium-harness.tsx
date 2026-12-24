@@ -4,23 +4,16 @@ import type {
 	OperationsProjection,
 	UnsavedChange,
 } from "@bittery/client-runtime/protocol";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
-import { useVaultImport } from "../../../apps/web/src/hooks/use-vault-import";
-import type { ImportPreview } from "../../../apps/web/src/lib/import";
-import { createRuntimeClient, type RuntimeStore } from "../src/client";
-import { RuntimeProvider } from "../src/react";
+import { type ImportReport, ImportRun } from "../../app/src/import/import-run";
+import {
+	createRuntimeClient,
+	type ImportItemDraft,
+	type RuntimeStore,
+} from "../src/client";
 import { createWebClientRuntime } from "../src/web/composition";
 
 export type JoinedImportScenario =
 	"new" | "existing" | "later-rejection" | "multi-account";
-type ImportHook = ReturnType<typeof useVaultImport>;
-interface ImportHookView {
-	stage: ImportHook["progress"]["stage"];
-	error: string | null;
-	summary: ImportHook["summary"];
-	targetVaultId: string | null;
-}
 export interface JoinedImportResult {
 	scenario: JoinedImportScenario;
 	existingVaultId: string | null;
@@ -32,15 +25,12 @@ export interface JoinedImportResult {
 	operations: { state: "ready"; value: OperationsProjection };
 	items: ItemProjection[];
 	unsaved: UnsavedChange[];
-	beforeRemount: ImportHookView;
-	afterRemount: ImportHookView;
+	report: ImportReport;
+	targetVaultId: string;
 }
 
 declare global {
 	var __joinedRuntimeClient: ReturnType<typeof createRuntimeClient>;
-	var __runtimeImportActiveAccount: string | null;
-	var __runtimeImportAccountListeners: Set<() => void>;
-	var __runtimeImportParse: (file: File) => Promise<ImportPreview>;
 	var exerciseJoinedRuntimeImportDefault: (
 		scenario?: JoinedImportScenario,
 	) => Promise<JoinedImportResult>;
@@ -56,84 +46,22 @@ const runtimeClient = createRuntimeClient({
 	transport: composition.runtime,
 });
 globalThis.__joinedRuntimeClient = runtimeClient;
-globalThis.__runtimeImportActiveAccount = "account-1";
-globalThis.__runtimeImportAccountListeners = new Set();
 
-function preview(count: number): ImportPreview {
-	const categories = [
-		"login",
-		"secure-note",
-		"credit-card",
-		"identity",
-		"totp",
+function drafts(count: number): ImportItemDraft[] {
+	const data = [
+		{ category: "login" },
+		{ category: "secure-note", note: "secret note" },
+		{ category: "credit-card" },
+		{ category: "identity" },
+		{ category: "authenticator", totpSecret: "JBSWY3DPEHPK3PXP" },
 	] as const;
-	return {
-		providerId: "chrome",
-		sourceVaults: [
-			{
-				id: "source-default",
-				name: "Imported default",
-				itemCount: count,
-				skippedCount: 0,
-			},
-		],
-		sourceItems: Array.from({ length: count }, (_, index) => {
-			const category = categories[index % categories.length] ?? "login";
-			const title = `Imported ${index}`;
-			return {
-				providerId: "chrome",
-				id: `source-${index}`,
-				sourceVaultId: "source-default",
-				title,
-				category,
-				favorite: index === 0,
-				data: {
-					title,
-					...(category === "secure-note" ? { note: "secret note" } : {}),
-					...(category === "totp" ? { totpSecret: "JBSWY3DPEHPK3PXP" } : {}),
-				},
-			};
-		}),
-		warnings: [],
-		errors: [],
-		summary: {
-			vaultCount: 1,
-			itemCount: count,
-			skippedCount: 0,
-			warningCount: 0,
-			errorCount: 0,
-		},
-	};
-}
-globalThis.__runtimeImportParse = async () => preview(5);
-let latestHook: ImportHook | null = null;
-function currentHook(): ImportHook {
-	if (latestHook === null) throw new Error("Import hook is not mounted");
-	return latestHook;
-}
-function hookView(): ImportHookView {
-	const hook = currentHook();
-	return {
-		stage: hook.progress.stage,
-		error: hook.error?.code ?? null,
-		summary: hook.summary,
-		targetVaultId: hook.mappings["source-default"]?.targetVaultId ?? null,
-	};
-}
-function Probe() {
-	latestHook = useVaultImport();
-	return <output data-testid="stage">{latestHook.progress.stage}</output>;
-}
-function mount(container: HTMLElement): Root {
-	const root = createRoot(container);
-	flushSync(() =>
-		root.render(
-			<RuntimeProvider client={runtimeClient}>
-				<Probe />
-			</RuntimeProvider>,
-		),
-	);
-	return root;
+	return Array.from({ length: count }, (_, index) => {
+		const { category, ...rest } = data[index % data.length] ?? data[0];
+		return {
+			draft: { category, data: { title: `Imported ${index}`, ...rest } },
+			favorite: index === 0,
+		} as ImportItemDraft;
+	});
 }
 async function paint(): Promise<void> {
 	await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -169,7 +97,7 @@ async function readProjection<T>(
 					(response) => response.json(),
 				);
 				throw new Error(
-					`${String(error)}: ${JSON.stringify({ projection: store.getSnapshot(), hook: hookView(), routes: observation.routes })}`,
+					`${String(error)}: ${JSON.stringify({ projection: store.getSnapshot(), routes: observation.routes })}`,
 				);
 			},
 		);
@@ -191,12 +119,9 @@ Object.assign(globalThis, {
 		scenario: JoinedImportScenario = "new",
 	): Promise<JoinedImportResult> {
 		const count = scenario === "later-rejection" ? 201 : 5;
-		globalThis.__runtimeImportParse = async () => preview(count);
 		const targetAccountId =
 			scenario === "multi-account" ? "account-2" : "account-1";
-		const container = document.createElement("div");
-		document.body.append(container);
-		let root: Root | null = mount(container);
+		const release = runtimeClient.session().subscribe(() => {});
 		try {
 			// With multiple installed Accounts, the Runtime intentionally makes no implicit selection.
 			runtimeClient.selectAccount("account-1");
@@ -229,43 +154,19 @@ Object.assign(globalThis, {
 					),
 				);
 			}
-			await paint();
-			await paint();
-			await currentHook().parseFile(
-				new File(["default"], "default.csv"),
-				"chrome",
-			);
-			await paint();
-			await paint();
-			if (existingVaultId !== null) {
-				flushSync(() =>
-					currentHook().setMappingMode("source-default", "existing"),
-				);
-				flushSync(() =>
-					currentHook().setMappingTargetVaultId(
-						"source-default",
-						existingVaultId,
-					),
-				);
-			}
-			await currentHook().executeImport();
-			await paint();
-			const beforeRemount = hookView();
-			root.unmount();
-			root = null;
-			latestHook = null;
-			root = mount(container);
-			await paint();
-			const afterRemount = hookView();
+			const report = await new ImportRun(runtimeClient, targetAccountId, [
+				{
+					name: "Imported default",
+					vaultId: existingVaultId,
+					items: drafts(count),
+				},
+			]).go(new AbortController().signal, () => {});
+			if (report === null) throw new Error("Nobody held the import");
 			const expectedCount = scenario === "later-rejection" ? 200 : 5;
-			if (beforeRemount.summary?.importedCount !== expectedCount)
-				throw new Error(
-					`Import presentation did not complete the expected batch: ${JSON.stringify(beforeRemount)}`,
-				);
 			const savedItems = (value: ItemsProjection) =>
 				value.items.filter(
 					(item) =>
-						item.vaultId === beforeRemount.targetVaultId && !item.unsaved,
+						item.data?.data.title.startsWith("Imported") && !item.unsaved,
 				);
 			const itemProjection = await readProjection(
 				runtimeClient.items(targetAccountId),
@@ -290,13 +191,11 @@ Object.assign(globalThis, {
 				sourceAfter,
 				operations: { state: "ready", value: operations },
 				items,
-				beforeRemount,
-				afterRemount,
+				report,
+				targetVaultId: items[0]?.vaultId ?? "",
 			};
 		} finally {
-			root?.unmount();
-			latestHook = null;
-			container.remove();
+			release();
 			await composition.runtime.request("wipe-import", '{"type":"wipe"}');
 			await composition.close();
 		}

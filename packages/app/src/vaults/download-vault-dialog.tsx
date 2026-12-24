@@ -49,7 +49,7 @@ export function DownloadVaultDialog({
 				runtime,
 				setProgress,
 				controller.signal,
-				vault.id,
+				[vault.id],
 			);
 			saveFile(archive, `${fileNameOf(vault.name)}.bttrx`);
 			toast(m.vault_downloaded({ vault: vault.name }));

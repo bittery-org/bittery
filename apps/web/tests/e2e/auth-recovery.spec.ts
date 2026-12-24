@@ -1,9 +1,10 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
 	enterCredentials,
 	expect,
 	generateTestUser,
 	saveEmergencyKit,
+	showKit,
 	signIn,
 	signOut,
 	signUp,
@@ -13,8 +14,17 @@ import {
 } from "../fixtures/auth";
 import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
-import { confirmEmailChange, requestEmailChange } from "../fixtures/settings";
-import { appShell, gotoRoute } from "../fixtures/vault";
+import {
+	confirmEmailChange,
+	requestEmailChange,
+	takeNewKit,
+} from "../fixtures/settings";
+import {
+	appShell,
+	gotoRoute,
+	openSetting,
+	settingsPage,
+} from "../fixtures/vault";
 
 /**
  * Account recovery end to end: regenerate the Recovery Key in Settings, change
@@ -49,47 +59,28 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
-/** Creates the Recovery Key that the open dialog is about, and answers it. */
-async function takeNewRecoveryKey(page: Page, dialog: Locator) {
-	// It is sealed under the current keys, so it has to prove the password.
-	await dialog.locator("#currentPassword").fill(user.password);
-	await dialog.locator('button[type="submit"]').click();
-
-	const keyValue = page.getByTestId("new-key-value");
-	await expect(keyValue).toBeVisible({ timeout: 30000 });
-	const newKey = (await keyValue.innerText()).trim();
-	expect(newKey).toMatch(/^R1-/);
-
-	// The new key is only stored once the user confirms they wrote it down.
-	const confirm = dialog.locator('[data-slot="dialog-footer"] button').last();
-	await expect(confirm).toBeDisabled();
-	await dialog.locator('input[type="checkbox"]').check();
-	await expect(confirm).toBeEnabled();
-	await confirm.click();
-	await expect(dialog).toBeHidden({ timeout: KEY_WORK_MS });
-	return newKey;
-}
-
-test("Settings regenerates the Recovery Key and shows it once", async ({
+test("Settings makes a new kit, whose Recovery Key counts once it is saved", async ({
 	page,
 }) => {
 	test.setTimeout(KEY_WORK_MS * 2);
-
 	await signIn(page, user);
-	const securityTab = page.getByTestId("settings-tab-security");
-	await gotoRoute(page, "/settings", securityTab);
-	await securityTab.click();
+	await gotoRoute(page, "/settings", settingsPage(page));
+	const card = await openSetting(page, "kit");
+	await card.getByRole("button", { name: uiText("kit_no_make_new") }).click();
+	const password = card.locator("#kit-password");
+	await password.fill("not the master password");
+	await page.keyboard.press("Enter");
+	await expect(card.getByRole("alert")).toHaveText(
+		uiText("error_master_password_wrong"),
+		{ timeout: KEY_WORK_MS },
+	);
+	await password.fill(user.password);
+	await page.keyboard.press("Enter");
 
-	await page
-		.getByRole("button", {
-			name: uiText("settings_recovery_key_regenerate_trigger"),
-		})
-		.click();
-
-	const dialog = page.getByTestId("regenerate-recovery-key-dialog");
-	await expect(dialog).toBeVisible();
-	recoveryKey = await takeNewRecoveryKey(page, dialog);
-
+	const kit = await takeNewKit(page);
+	expect(kit.secretKey).toBe(user.secretKey);
+	expect(kit.recoveryKey).not.toBe(recoveryKey);
+	recoveryKey = kit.recoveryKey;
 	await signOut(page);
 });
 
@@ -98,17 +89,14 @@ test("a changed email address is the one that recovery then uses", async ({
 }) => {
 	test.setTimeout(KEY_WORK_MS * 2);
 	await signIn(page, user);
-	await gotoRoute(page, "/settings", page.getByTestId("settings-tab-account"));
+	await gotoRoute(page, "/settings", settingsPage(page));
 	const newEmail = generateTestUser().email;
-	const { dialog, code } = await requestEmailChange(page, user, newEmail);
-	await confirmEmailChange(page, user, dialog, code);
+	const change = await requestEmailChange(page, user, newEmail);
+	await confirmEmailChange(page, user, newEmail, change);
 	user = { ...user, email: newEmail };
 
-	// The change ended the old Recovery Key, and the page offers a new one.
-	recoveryKey = await takeNewRecoveryKey(
-		page,
-		page.getByTestId("setup-recovery-key-dialog"),
-	);
+	// The change ended the old Recovery Key, and the new kit follows at once.
+	recoveryKey = (await takeNewKit(page)).recoveryKey;
 	await signOut(page);
 });
 
@@ -242,7 +230,7 @@ test.describe("recovery", () => {
 
 	// Last, because a failure here skips every test after it.
 	test("recovering ends in an unlocked Account", async () => {
-		await recoveredPage.getByTestId("kit-done").click();
+		await showKit(recoveredPage, recoveredUser.secretKey);
 		await expect(appShell(recoveredPage)).toBeVisible();
 	});
 });

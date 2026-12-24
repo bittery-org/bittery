@@ -2,7 +2,7 @@ import { type UseMutationResult, useMutation } from "@tanstack/react-query";
 import type {
 	ItemsProjection,
 	OperationsProjection,
-	WritableVaultCatalogProjection,
+	TravelModeProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
 	type CreateVaultInput,
@@ -30,12 +30,14 @@ export function useRuntimeItems(
 	);
 }
 
-/** Device-wide writable Vault authority shared by every React consumer. */
-export function useRuntimeWritableVaults(): RuntimeSnapshot<WritableVaultCatalogProjection> {
+/** Whether Travel mode is on for an Account. Only the setting itself says so. */
+export function useRuntimeTravelMode(
+	accountId: string | null | undefined,
+): RuntimeSnapshot<TravelModeProjection> {
 	const client = useRuntimeClient();
 	return useRuntimeStore(
-		client.writableVaults(),
-		IDLE_SNAPSHOT as RuntimeSnapshot<WritableVaultCatalogProjection>,
+		accountId == null ? null : client.travelMode(accountId),
+		IDLE_SNAPSHOT as RuntimeSnapshot<TravelModeProjection>,
 	);
 }
 

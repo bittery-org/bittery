@@ -215,29 +215,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				],
 				target: "browser",
 				format: "esm",
-				plugins: [
-					{
-						name: "joined-import-host-boundaries",
-						setup(build) {
-							for (const [filter, path] of [
-								[/^@\/lib\/import$/, "import-provider"],
-								[/^@\/providers\/i18n-provider$/, "i18n"],
-							] as const) {
-								build.onResolve({ filter }, () => ({
-									path,
-									namespace: "joined-import",
-								}));
-							}
-							build.onLoad(
-								{ filter: /.*/, namespace: "joined-import" },
-								({ path }) => ({
-									loader: "js",
-									contents: joinedImportModule(path),
-								}),
-							);
-						},
-					},
-				],
 			}),
 		]);
 		expect(harnessBuild.success).toBe(true);
@@ -720,7 +697,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					read();
 				});
 			});
-			// Let the actual React continuation attempt its next step while the fresh authority
+			// Let the import attempt its next step while the fresh authority
 			// exchange remains held. Receipt projection alone must not force a premature batch.
 			await importPage.evaluate(
 				() =>
@@ -735,21 +712,11 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			const settledImport = await pendingImport;
 			if ("error" in settledImport) throw settledImport.error;
 			const imported = settledImport.value;
-			const acceptedTarget = imported.beforeRemount.targetVaultId;
-			expect(acceptedTarget).toMatch(/^[0-9a-f-]{36}$/);
-			expect(imported.beforeRemount.stage).toBe("completed");
-			expect(imported.beforeRemount.error).toBeNull();
-			expect(imported.beforeRemount.summary).toMatchObject({
+			expect(imported.targetVaultId).toMatch(/^[0-9a-f-]{36}$/);
+			expect(imported.report).toEqual({
 				importedCount: 5,
-				skippedCount: 0,
-				createdVaultCount: 1,
-				failedVaultCount: 0,
-			});
-			expect(imported.afterRemount).toEqual({
-				stage: "idle",
-				error: null,
-				summary: null,
-				targetVaultId: null,
+				vaultCount: 1,
+				failures: [],
 			});
 			expect(imported.items).toHaveLength(5);
 			expect(
@@ -771,7 +738,7 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				server.port,
 				(value) => value.completed,
 			);
-			expect(importObservation.vault?.id).toBe(acceptedTarget);
+			expect(importObservation.vault?.id).toBe(imported.targetVaultId);
 			expect(importObservation.routes).toContain("put");
 			expect(importObservation.importAttempts).toBe(2);
 			expect(importObservation.importEffects).toBe(1);
@@ -804,13 +771,13 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					scenario,
 				)) as typeof imported;
 				const expectedCount = scenario === "later-rejection" ? 200 : 5;
-				expect(result.beforeRemount.stage).toBe("completed");
-				expect(result.beforeRemount.error).toBeNull();
-				expect(result.beforeRemount.summary).toMatchObject({
+				expect(result.report).toEqual({
 					importedCount: expectedCount,
-					skippedCount: scenario === "later-rejection" ? 1 : 0,
-					createdVaultCount: scenario === "later-rejection" ? 1 : 0,
-					failedVaultCount: scenario === "later-rejection" ? 1 : 0,
+					vaultCount: 1,
+					failures:
+						scenario === "later-rejection"
+							? [{ name: "Imported default", count: 1 }]
+							: [],
 				});
 				expect(result.items).toHaveLength(expectedCount);
 				expect(
@@ -829,13 +796,8 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				const decisions = Object.values(state.importDecisions ?? {});
 				expect(decisions).toHaveLength(scenario === "later-rejection" ? 2 : 1);
 				if (scenario !== "later-rejection")
-					expect(result.beforeRemount.targetVaultId).toBe(
-						result.existingVaultId,
-					);
+					expect(result.targetVaultId).toBe(result.existingVaultId ?? "");
 				else {
-					expect(result.beforeRemount.summary?.failedVaults).toMatchObject([
-						{ itemCount: 1 },
-					]);
 					expect(
 						decisions.map(({ body }) => JSON.parse(body).items.length),
 					).toEqual([200, 1]);
@@ -889,28 +851,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 		}
 	}, 120_000);
 });
-
-function joinedImportModule(path: string): string {
-	switch (path) {
-		case "import-provider":
-			return `
-				export class ImportProviderError extends Error {}
-				export const getImportProvider = (id) => id === "chrome" ? ({
-					id: "chrome", title: "Chrome", canParse: () => true,
-					parse: (file) => globalThis.__runtimeImportParse(file),
-					toDecryptedItemData: item => item,
-				}) : null;
-			`;
-		case "i18n":
-			return `export const useI18n = () => ({ m: {
-				vaults_import_source_vault_no_folder: () => "No folder",
-				vaults_import_source_vault_chrome_passwords: () => "Chrome passwords",
-				vaults_import_source_vault_no_group: () => "No group",
-			} });`;
-		default:
-			throw new Error(`unknown joined Import module: ${path}`);
-	}
-}
 
 async function waitForServerState(
 	port: number,

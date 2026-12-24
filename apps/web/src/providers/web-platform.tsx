@@ -11,6 +11,7 @@ export function WebPlatform({ children }: { children: ReactNode }) {
 	const platform = useMemo(
 		(): Platform => ({
 			serverUrl: getServerUrl(),
+			version: import.meta.env.VITE_APP_VERSION,
 			publicApi: shareLinkApi,
 			openFile,
 			onLogOut: () => setIsLoggingOut(true),

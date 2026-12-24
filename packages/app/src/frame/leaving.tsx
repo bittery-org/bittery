@@ -1,5 +1,5 @@
 import { isLayerOpen, Question } from "@bittery/ui";
-import { useRouter } from "@tanstack/react-router";
+import { type BlockerFn, useRouter } from "@tanstack/react-router";
 import {
 	createContext,
 	type ReactNode,
@@ -93,15 +93,23 @@ export function LeavingProvider({ children }: { children: ReactNode }) {
 		const { losses, steps } = leaving;
 		return history.block({
 			enableBeforeUnload: () => findLoss(losses) !== null,
-			blockerFn: ({ action }: { action: string }) => {
+			blockerFn: ({
+				action,
+				currentLocation,
+				nextLocation,
+			}: Parameters<BlockerFn>[0]) => {
 				if (action === "BACK") {
 					if (isLayerOpen()) {
 						pressEscape();
 						return true;
 					}
 					const goBack = steps.at(-1);
-					goBack?.();
-					return goBack !== undefined;
+					if (goBack) {
+						goBack();
+						return true;
+					}
+					// The page stays, and what somebody has on it.
+					if (currentLocation.pathname === nextLocation.pathname) return false;
 				}
 				const loss = findLoss(losses);
 				if (!loss) return false;

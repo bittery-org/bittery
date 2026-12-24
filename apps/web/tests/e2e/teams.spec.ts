@@ -32,10 +32,12 @@ import {
 	itemCard,
 	itemRow,
 	openItem,
+	openSetting,
 	openVault,
 	openVaultMembers,
 	reloadRoute,
 	returnToTab,
+	settingsPage,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -248,23 +250,10 @@ async function replaceVaultKey(
 }
 
 async function deleteAccount(page: Page, user: TestUser): Promise<void> {
-	const trigger = page.getByRole("button", {
-		name: uiText("settings_delete_account_dialog_trigger"),
-	});
-	await gotoRoute(
-		page,
-		"/settings",
-		page.getByRole("tab", { name: uiText("settings_tab_general") }),
-	);
-	await page.getByRole("tab", { name: uiText("settings_tab_general") }).click();
-	await trigger.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(user.email);
-	await dialog.locator("#deletePassword").fill(user.password);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
-	await dialog.getByTestId("delete-account-confirm").click();
+	await gotoRoute(page, "/settings", settingsPage(page));
+	const card = await openSetting(page, "delete");
+	await card.locator("#delete-password").fill(user.password);
+	await card.getByTestId("delete-account-confirm").click();
 	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 }
 

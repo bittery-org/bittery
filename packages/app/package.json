@@ -26,7 +26,8 @@
 		"@tanstack/react-router": "catalog:",
 		"jszip": "^3.10.2",
 		"next-themes": "catalog:",
-		"pdf-lib": "^1.17.1"
+		"pdf-lib": "^1.17.1",
+		"qr": "^0.7.2"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",

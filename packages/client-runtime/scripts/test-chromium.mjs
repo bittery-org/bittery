@@ -6,7 +6,6 @@ import { join } from "node:path";
 const allSuites = [
 	"tests/web-device-timer.chromium.test.ts",
 	"tests/web-create-vault.chromium.test.ts",
-	"../../apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
 ];
 const selectors = new Map([
 	["device-timer", ["tests/web-device-timer.chromium.test.ts"]],
@@ -27,20 +26,17 @@ if (suites === undefined) {
 	process.exit(2);
 }
 
-let bindingsRoot;
-if (suites.some((suite) => suite.startsWith("tests/"))) {
-	bindingsRoot = mkdtempSync(
-		join(process.env.TMPDIR ?? tmpdir(), "bittery-test-bindings."),
-	);
-	const built = spawnSync("./scripts/build-web-bindings.sh", [bindingsRoot], {
-		stdio: "inherit",
-		env: { ...process.env, BITTERY_BINDING_TEST_HARNESS: "1" },
-	});
-	if (built.error) throw built.error;
-	if (built.status !== 0) {
-		rmSync(bindingsRoot, { recursive: true, force: true });
-		process.exit(built.status ?? 1);
-	}
+const bindingsRoot = mkdtempSync(
+	join(process.env.TMPDIR ?? tmpdir(), "bittery-test-bindings."),
+);
+const built = spawnSync("./scripts/build-web-bindings.sh", [bindingsRoot], {
+	stdio: "inherit",
+	env: { ...process.env, BITTERY_BINDING_TEST_HARNESS: "1" },
+});
+if (built.error) throw built.error;
+if (built.status !== 0) {
+	rmSync(bindingsRoot, { recursive: true, force: true });
+	process.exit(built.status ?? 1);
 }
 
 // Every suite launches Chromium through tests/support/chromium.ts, which forces new headless
@@ -61,17 +57,12 @@ for (const suite of suites) {
 		stdio: "inherit",
 		env: {
 			...suiteEnvironment,
-			...(bindingsRoot === undefined
-				? {}
-				: {
-						BITTERY_TEST_BINDINGS_ROOT: bindingsRoot,
-					}),
+			BITTERY_TEST_BINDINGS_ROOT: bindingsRoot,
 		},
 	});
 	if (result.error) throw result.error;
 	if (result.status !== 0) {
-		if (bindingsRoot !== undefined)
-			rmSync(bindingsRoot, { recursive: true, force: true });
+		rmSync(bindingsRoot, { recursive: true, force: true });
 		process.exit(result.status ?? 1);
 	}
 }
