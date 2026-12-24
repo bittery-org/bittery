@@ -124,9 +124,11 @@ impl NativePlatformStorage {
             }
             _ => return Err(unavailable()),
         }
-        device
-            .pragma_update(None, "synchronous", "FULL")
-            .map_err(|_| unavailable())?;
+        for (setting, value) in [("synchronous", "FULL"), ("secure_delete", "ON")] {
+            device
+                .pragma_update(None, setting, value)
+                .map_err(|_| unavailable())?;
+        }
         Ok(Self {
             state: Arc::new(tokio::sync::Mutex::new(StorageState {
                 device,
@@ -520,6 +522,8 @@ mod tests {
                 .await;
             }
         }
+        let stored = std::fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&stored).contains("account:%_é:"));
         drop(storage);
         let reopened = open(&path).unwrap();
         assert_eq!(

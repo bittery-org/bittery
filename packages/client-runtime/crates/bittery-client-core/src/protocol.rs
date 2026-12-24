@@ -3727,6 +3727,8 @@ pub enum BiometricFailure {
     Cancelled,
     Failed,
     LockedOut,
+    /// Another finger or face was added, so the system gave up the key. Biometric unlock is off now.
+    EnrollmentChanged,
     AccountChanged,
     TravelUnverified,
     StorageUnavailable,

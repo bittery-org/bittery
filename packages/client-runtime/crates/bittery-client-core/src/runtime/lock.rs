@@ -145,6 +145,7 @@ impl Runtime {
                 token: session.token.clone(),
             });
         }
+        self.biometric_port().forget(account_id).await;
         storage
             .remove_unlock_material(account_id, incarnation)
             .await

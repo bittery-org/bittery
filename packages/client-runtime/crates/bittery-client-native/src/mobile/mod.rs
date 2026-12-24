@@ -1,0 +1,264 @@
+//! The Runtime for an app in Kotlin or Swift. Requests, answers and projections cross as the JSON of the
+//! Runtime protocol, so no type is written a second time. The app supplies a folder and `DeviceKeys`.
+
+mod keys;
+
+use crate::{device_id, works_without_storage, NativeRuntime};
+use bittery_client_core::{
+    AuthClientConfig, ClientPlatform, ObservationHandle, ObservationSink, RequestCancellation,
+    RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
+};
+pub use keys::{BiometricStatus, DeviceKeys, KeyError};
+use keys::{BoundBiometrics, SealedSecrets};
+use std::{path::PathBuf, sync::Arc};
+use tokio::sync::oneshot;
+use zeroize::Zeroizing;
+
+/// Two threads are enough: one may talk to the app while the other goes on. What blocks has its own.
+const WORKERS: usize = 2;
+
+#[derive(uniffi::Record)]
+pub struct CoreConfig {
+    /// Belongs to the Runtime alone, and no backup may contain it.
+    pub data_dir: String,
+    pub app_version: String,
+}
+
+/// Why something could not even begin. The code is one of the protocol's `RuntimeErrorCode`.
+#[derive(Debug, uniffi::Error)]
+pub enum CoreError {
+    Refused { code: String },
+}
+
+impl std::fmt::Display for CoreError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self::Refused { code } = self;
+        formatter.write_str(code)
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+impl From<RuntimeError> for CoreError {
+    fn from(error: RuntimeError) -> Self {
+        // The message is for developers and never for a person, so it stays here.
+        let code = serde_json::to_value(error.code).ok();
+        let code = code.as_ref().and_then(|code| code.as_str());
+        Self::Refused {
+            code: code.unwrap_or("INVARIANT_VIOLATION").to_owned(),
+        }
+    }
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for CoreError {
+    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        failure(RuntimeErrorCode::InvariantViolation).into()
+    }
+}
+
+fn failure(code: RuntimeErrorCode) -> RuntimeError {
+    RuntimeError {
+        code,
+        message: "The native app could not be served".into(),
+        team_page_problem: None,
+    }
+}
+
+/// Gets every state of one observation, on a thread of the Runtime that holds a lock. So it only hands
+/// the text on, returns at once and never calls `BitteryCore`.
+#[uniffi::export(with_foreign)]
+pub trait ProjectionSink: Send + Sync {
+    fn publish(&self, projection_json: String) -> Result<(), CoreError>;
+    /// Whatever was published here and not shown yet is void, for example because the Account locked.
+    fn retract(&self) -> Result<(), CoreError>;
+}
+
+struct Sink(Arc<dyn ProjectionSink>);
+
+impl ObservationSink for Sink {
+    fn publish(&self, projection: RuntimeProjection) {
+        if let Ok(projection) = serde_json::to_string(&projection) {
+            // A sink that fails is broken, and nothing else may stop because of it.
+            let _ = self.0.publish(projection);
+        }
+    }
+
+    fn retract(&self) {
+        let _ = self.0.retract();
+    }
+}
+
+/// Freeing it ends the observation.
+#[derive(uniffi::Object)]
+pub struct Observation {
+    _handle: Arc<ObservationHandle>,
+}
+
+/// The one Runtime of this process.
+#[derive(uniffi::Object)]
+pub struct BitteryCore {
+    /// Both are there until the end.
+    parts: Option<(Arc<NativeRuntime>, tokio::runtime::Runtime)>,
+}
+
+#[uniffi::export]
+impl BitteryCore {
+    /// Databases that cannot be read are no failure here. `observe` then answers `STORAGE_UNAVAILABLE`,
+    /// and `request` only resets them. After a reset the app opens a new one.
+    #[uniffi::constructor]
+    pub async fn open(
+        config: CoreConfig,
+        keys: Arc<dyn DeviceKeys>,
+    ) -> Result<Arc<Self>, CoreError> {
+        let workers = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(WORKERS)
+            .thread_name("bittery-core")
+            .enable_all()
+            .build()
+            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let opening = workers.spawn(open_native(config, keys));
+        let native = opening
+            .await
+            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        // A Runtime of Tokio must not end inside of a future.
+        let native = match native {
+            Ok(native) => native,
+            Err(error) => {
+                workers.shutdown_background();
+                return Err(error.into());
+            }
+        };
+        Ok(Arc::new(Self {
+            parts: Some((Arc::new(native), workers)),
+        }))
+    }
+
+    /// Always answers with a `RuntimeOutcome`. Dropping the call tells the Runtime that nobody waits any
+    /// more, and a change that has begun still comes to its end.
+    pub async fn request(&self, request_json: String) -> String {
+        let request_json = Zeroizing::new(request_json);
+        let outcome = match self.begin(&request_json) {
+            Ok((answer, _cancel)) => answer.await.ok(),
+            Err(error) => Some(spelled(RuntimeOutcome::Failed(error))),
+        };
+        let mut outcome = outcome.unwrap_or_else(|| {
+            spelled(RuntimeOutcome::Failed(failure(
+                RuntimeErrorCode::RuntimeClosed,
+            )))
+        });
+        std::mem::take(&mut *outcome)
+    }
+
+    pub fn observe(
+        &self,
+        observation_json: String,
+        sink: Arc<dyn ProjectionSink>,
+    ) -> Result<Arc<Observation>, CoreError> {
+        let (native, _) = self.parts();
+        if let Some(error) = native.startup_error() {
+            return Err(error.clone().into());
+        }
+        let observation = serde_json::from_str(&observation_json)
+            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let handle = native.core().observe(observation, Arc::new(Sink(sink)))?;
+        Ok(Arc::new(Observation { _handle: handle }))
+    }
+
+    /// Ends all work and lets others at the databases. Apart from tests, only a reset needs it: a process
+    /// that ends loses nothing.
+    pub async fn shutdown(&self) -> Result<(), CoreError> {
+        let (native, workers) = self.parts();
+        let native = native.clone();
+        let ended = workers.spawn(async move { native.shutdown().await });
+        let ended = ended
+            .await
+            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        Ok(ended?)
+    }
+}
+
+type Begun = (oneshot::Receiver<Zeroizing<String>>, CancelOnDrop);
+
+impl BitteryCore {
+    fn parts(&self) -> &(Arc<NativeRuntime>, tokio::runtime::Runtime) {
+        self.parts.as_ref().expect("it is there until the end")
+    }
+
+    fn begin(&self, request_json: &str) -> Result<Begun, RuntimeError> {
+        let request: RuntimeRequest = serde_json::from_str(request_json)
+            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let (native, workers) = self.parts();
+        if let Some(error) = native.startup_error() {
+            if !works_without_storage(&request) {
+                return Err(error.clone());
+            }
+        }
+        let cancellation = RequestCancellation::new();
+        let cancel = CancelOnDrop(cancellation.clone());
+        let core = native.core().clone();
+        let (heard, answer) = oneshot::channel();
+        workers.spawn(async move {
+            let deliver = |outcome: Result<_, _>| {
+                // Nobody waits any more, so nobody gets it.
+                let _ = heard.send(spelled(RuntimeOutcome::from(outcome)));
+            };
+            core.answer(request, None, cancellation, deliver).await;
+        });
+        Ok((answer, cancel))
+    }
+}
+
+impl Drop for BitteryCore {
+    fn drop(&mut self) {
+        let Some((native, workers)) = self.parts.take() else {
+            return;
+        };
+        // The app may free it on a thread that must not wait.
+        std::thread::spawn(move || {
+            let _ = workers.block_on(native.shutdown());
+            drop(native);
+            workers.shutdown_background();
+        });
+    }
+}
+
+struct CancelOnDrop(RequestCancellation);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+fn spelled(outcome: RuntimeOutcome) -> Zeroizing<String> {
+    let text = serde_json::to_string(&outcome);
+    Zeroizing::new(text.unwrap_or_else(|_| {
+        r#"{"type":"failed","value":{"code":"INVARIANT_VIOLATION","message":""}}"#.into()
+    }))
+}
+
+async fn open_native(
+    config: CoreConfig,
+    keys: Arc<dyn DeviceKeys>,
+) -> Result<NativeRuntime, RuntimeError> {
+    let unavailable = || failure(RuntimeErrorCode::StorageUnavailable);
+    let directory = PathBuf::from(config.data_dir);
+    let prepared = directory.clone();
+    let sealing = keys.clone();
+    let (client_id, secrets) = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&prepared).map_err(|_| unavailable())?;
+        let id = device_id(&prepared).map_err(|_| unavailable())?;
+        let secrets = SealedSecrets::open(&prepared.join("secrets.sqlite"), sealing)?;
+        Ok::<_, RuntimeError>((id, secrets))
+    })
+    .await
+    .map_err(|_| unavailable())??;
+    let client = AuthClientConfig::new(client_id, ClientPlatform::Mobile, config.app_version)?;
+    let native = NativeRuntime::open(directory, Arc::new(secrets), client).await?;
+    let biometrics = Arc::new(BoundBiometrics::new(keys));
+    native.core().install_biometric_port(biometrics);
+    Ok(native)
+}
+
+#[cfg(test)]
+mod tests;

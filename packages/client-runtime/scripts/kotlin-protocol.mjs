@@ -6,6 +6,7 @@ export const androidSurface = {
 	ObservationRequest: ["runtimeStatus"],
 	RuntimeProjection: ["runtimeStatus"],
 	RuntimeRequest: [
+		"biometricUnlock",
 		"inspectLocalData",
 		"lock",
 		"quickUnlock",
@@ -16,6 +17,7 @@ export const androidSurface = {
 	],
 	RuntimeResponse: [
 		"accessChanged",
+		"biometricUnlock",
 		"localData",
 		"localDataReset",
 		"signedIn",

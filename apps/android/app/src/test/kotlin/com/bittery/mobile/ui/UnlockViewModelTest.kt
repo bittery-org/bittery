@@ -37,7 +37,7 @@ class UnlockViewModelTest {
 			return RuntimeOutcome.Failed(error)
 		}
 
-		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection> = emptyFlow()
+		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
 	}
 
 	private val dispatcher = UnconfinedTestDispatcher()
