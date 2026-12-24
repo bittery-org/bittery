@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef, SealedUnder},
+    server_contract::VaultColor,
     CreateVaultType,
 };
 use bittery_crypto_core::{
@@ -14,23 +15,42 @@ use bittery_crypto_core::{
 pub(super) const VAULT_NAME_MAX_CHARS: usize = 200;
 pub(super) const VAULT_ICON_MAX_CHARS: usize = 128;
 
+/// What a person chose for a new Vault.
+pub(super) struct NewVault {
+    pub(super) name: String,
+    pub(super) vault_type: CreateVaultType,
+    pub(super) icon: String,
+    pub(super) short_form: Option<String>,
+    pub(super) color: Option<VaultColor>,
+}
+
+/// Two to five visible characters.
+pub(super) fn is_short_form(value: &str) -> bool {
+    let is_visible = |character: char| !character.is_whitespace() && !character.is_control();
+    (2..=5).contains(&value.chars().count()) && value.chars().all(is_visible)
+}
+
 impl Runtime {
     pub(super) async fn accept_create_vault(
         &self,
         account_id: AccountId,
-        name: String,
-        vault_type: CreateVaultType,
-        icon: String,
+        mut vault: NewVault,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         require_not_cancelled(&cancellation, "caller cancelled before durable acceptance")?;
-        let (name, icon) = (name.trim(), icon.trim());
-        if !(2..=VAULT_NAME_MAX_CHARS).contains(&name.chars().count()) {
+        for text in [&mut vault.name, &mut vault.icon] {
+            *text = text.trim().to_owned();
+        }
+        vault.short_form = vault.short_form.map(|it| it.trim().to_owned());
+        if !(2..=VAULT_NAME_MAX_CHARS).contains(&vault.name.chars().count()) {
             return Err(invalid_request("Vault name is outside the shared bound"));
         }
-        if !(1..=VAULT_ICON_MAX_CHARS).contains(&icon.chars().count()) {
+        if !(1..=VAULT_ICON_MAX_CHARS).contains(&vault.icon.chars().count()) {
             return Err(invalid_request("Vault icon is outside the shared bound"));
+        }
+        if !vault.short_form.as_deref().is_none_or(is_short_form) {
+            return Err(invalid_request("a short form has two to five characters"));
         }
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
@@ -39,7 +59,8 @@ impl Runtime {
                     &state.user_id,
                     &session.keys,
                     &vault_id,
-                    (name, vault_type, icon),
+                    &vault,
+                    vault.color.clone().unwrap_or(state.least_used_color()),
                     now,
                 )?;
                 Ok((operation, vault_id))
@@ -57,7 +78,8 @@ fn prepare_vault(
     user_id: &str,
     material: &VaultKeyMaterial,
     vault_id: &str,
-    (name, vault_type, icon): (&str, CreateVaultType, &str),
+    vault: &NewVault,
+    color: VaultColor,
     accepted_at: &str,
 ) -> Result<OperationRecord, RuntimeError> {
     let vault_key = Zeroizing::new(generate_encryption_key());
@@ -81,13 +103,15 @@ fn prepare_vault(
         )?,
     };
     let body = serde_json::json!({
-        "name": name,
-        "vaultType": match vault_type {
+        "name": vault.name,
+        "vaultType": match vault.vault_type {
             CreateVaultType::Personal => "personal",
             CreateVaultType::Shared => "team",
         },
         "encryptedVaultKey": encrypted_vault_key,
-        "icon": icon,
+        "icon": vault.icon,
+        "shortForm": vault.short_form,
+        "color": color,
     });
     Ok(vault_operation(
         OperationKind::CreateVault,

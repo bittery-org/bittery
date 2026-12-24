@@ -64,6 +64,7 @@ export type {
 	ShareLinkSummary,
 	TotpAlgorithm,
 	TotpDigits,
+	VaultColor,
 	VaultExport,
 	VaultExportItem,
 	VaultMemberProjection,
@@ -200,7 +201,7 @@ export type CreateVaultInput = Omit<
 	Extract<RuntimeRequest, { type: "createVault" }>,
 	"type"
 >;
-/** A rename or a new icon, accepted on this Device and sent when the Server can be reached. */
+/** A new name, icon, short form or colour, accepted on this Device and sent when the Server can be reached. */
 export type UpdateVaultInput = Omit<
 	Extract<RuntimeRequest, { type: "updateVault" }>,
 	"type"

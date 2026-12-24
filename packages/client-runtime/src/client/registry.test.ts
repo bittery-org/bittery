@@ -8,6 +8,7 @@ function itemsProjection(accountId: string, title: string) {
 		value: {
 			accountId,
 			replicaRevision: "1",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -125,6 +126,7 @@ describe("observation registry", () => {
 			role: "owner" as const,
 			keyRotationDue: false,
 			members: [],
+			color: "teal" as const,
 		};
 		const frame = (title: string) => itemsProjection("account-1", title).value;
 		const update = (title: string) => {
