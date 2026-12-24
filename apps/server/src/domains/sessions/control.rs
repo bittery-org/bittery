@@ -64,6 +64,24 @@ pub(crate) async fn require_current_verifier(
         .ok_or_else(|| AppError::unauthorized("Invalid credentials"))
 }
 
+/// The caller holds the row of the User.
+pub(crate) async fn require_unlocked_account(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let is_locked: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM account_lock WHERE user_id = $1)")
+            .bind(user_id)
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to check the Account"))?;
+    if is_locked {
+        Err(AppError::account_locked())
+    } else {
+        Ok(())
+    }
+}
+
 /// Ends the User's Sessions, all but the `kept` one, together with the change that ends them. The
 /// caller has replaced the credentials already, so no sign-in with the old ones comes in behind this.
 pub(crate) async fn end_sessions(

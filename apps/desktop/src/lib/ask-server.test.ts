@@ -3,18 +3,24 @@ import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import type { AskServerArgs } from "../generated/tauri-commands";
 import { askServer } from "./ask-server";
 
+const SECRET = "k7qm-x2pd-9rtw-h4vz-c3nb";
+
 function client(url: string, answer: () => Promise<string>) {
 	const asked: AskServerArgs[] = [];
-	const fetch = askServer(true, {
-		askServer: async (args) => {
-			asked.push(args);
-			return {
-				status: 200,
-				contentType: "application/json",
-				body: await answer(),
-			};
+	const fetch = askServer(
+		`${url}/open#${SECRET}`,
+		{ insecureTransportConfirmed: true },
+		{
+			askServer: async (args) => {
+				asked.push(args);
+				return {
+					status: 200,
+					contentType: "application/json",
+					body: await answer(),
+				};
+			},
 		},
-	});
+	);
 	return { asked, api: createApiClientForServer(url, undefined, { fetch }) };
 }
 
@@ -26,7 +32,8 @@ test("a question names the Server and what is asked, also below a path", async (
 	expect(data.allowPublicSignup).toBe(true);
 	expect(asked).toEqual([
 		{
-			serverUrl: "https://example.test/bittery",
+			serverUrl: `https://example.test/bittery/open#${SECRET}`,
+			asStranger: false,
 			insecureTransportConfirmed: true,
 			method: "GET",
 			path: "/api/v1/auth/registration-status",

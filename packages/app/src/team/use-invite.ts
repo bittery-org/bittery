@@ -20,7 +20,7 @@ interface NewInvitation {
 	vaults: VaultAccess[];
 }
 
-/** Makes an Invitation and answers with the token of its link, or with nothing if there is none. */
+/** Makes an Invitation and answers with its link, or with nothing if there is none. */
 export function useInvite() {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -37,7 +37,7 @@ export function useInvite() {
 	const invite = async (input: NewInvitation): Promise<string | null> => {
 		try {
 			const created = await creation.mutateAsync(input);
-			if (created.type === "teamInvitationCreated") return created.token;
+			if (created.type === "teamInvitationCreated") return created.link;
 			toast.warning(m.invite_uncertain());
 		} catch (error) {
 			if (!isCancelled(error))

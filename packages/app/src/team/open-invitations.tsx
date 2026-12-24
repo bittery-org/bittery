@@ -22,7 +22,6 @@ import { IconMail, IconX } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useItems } from "../items/items-provider";
-import { usePlatform } from "../platform";
 import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
 import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
 import { type OpenInvitation, TEAM_KEYS } from "./use-team";
@@ -194,7 +193,6 @@ function useInvitationCommands(teamId: string) {
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();
-	const { invitationUrl } = usePlatform();
 	/** A new link that the browser did not want to copy so long after the click. */
 	const [linkToShow, setLinkToShow] = useState<SentInvitation | null>(null);
 	const address = ({ id }: OpenInvitation) => ({
@@ -260,14 +258,14 @@ function useInvitationCommands(teamId: string) {
 				if (answer.type === "teamInvitationAdminUncertain")
 					return void toast.warning(m.invitation_unclear());
 				try {
-					await copyText(invitationUrl(answer.token), {
+					await copyText(answer.link, {
 						place: linkPlace(invitation.id),
 						isSecret: true,
 						announcement: m.item_copied_secret({ label: m.invite_link() }),
 					});
 					toast(m.invitation_new_link_copied());
 				} catch {
-					setLinkToShow({ ...invitation, token: answer.token });
+					setLinkToShow({ ...invitation, link: answer.link });
 				}
 			}),
 		withdraw: (invitation: OpenInvitation) =>

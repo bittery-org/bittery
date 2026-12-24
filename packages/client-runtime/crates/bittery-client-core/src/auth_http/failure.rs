@@ -23,6 +23,10 @@ impl From<RuntimeError> for Failure {
     fn from(error: RuntimeError) -> Self {
         match error.code {
             RuntimeErrorCode::Cancelled => Self::Cancelled,
+            RuntimeErrorCode::ServerClosed => Self::Refused {
+                status: 403,
+                code: ErrorCode::ServerClosed,
+            },
             _ => Self::Local(error),
         }
     }
@@ -42,6 +46,10 @@ impl From<Failure> for RuntimeError {
                 RuntimeErrorCode::RetryableTransport,
                 "the answer is too large",
             ),
+            Failure::Refused {
+                code: ErrorCode::ServerClosed,
+                ..
+            } => return server_closed(),
             Failure::Refused { status, .. } => {
                 let code = match status {
                     401 => RuntimeErrorCode::AuthenticationRequired,
@@ -65,6 +73,17 @@ impl AuthHttpClient<'_> {
         cancellation: RequestCancellation,
     ) -> Result<HttpResponse, RuntimeError> {
         let answer = self.transport.execute(request, cancellation).await?;
+        if let HttpResponse::Completed {
+            status: 403,
+            headers,
+            body,
+        } = &answer
+        {
+            let problem = server_problem(headers, body);
+            if problem.is_some_and(|it| it.code == ErrorCode::ServerClosed) {
+                return Err(server_closed());
+            }
+        }
         if let HttpResponse::Completed {
             status: 429,
             headers,
@@ -124,6 +143,14 @@ impl AuthHttpClient<'_> {
         );
         self.ask(request, cancellation).await
     }
+}
+
+/// The Server looked at nothing else, so this says nothing about the Account or the request.
+fn server_closed() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::ServerClosed,
+        "the Server needs its whole address",
+    )
 }
 
 fn refused(status: u16, headers: &[HttpHeader], body: &[u8]) -> Failure {

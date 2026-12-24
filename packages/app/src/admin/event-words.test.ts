@@ -41,6 +41,15 @@ test("what this Device does not know is told without an id", () => {
 	expect(word("something_new", "7f3a")).toBe("Changed something");
 });
 
+test("an Account that the Team locked is named although its User is gone", () => {
+	expect(word("team_account_locked", "gone", { name: "Oskar Lindner" })).toBe(
+		"Locked the account of Oskar Lindner",
+	);
+	expect(word("team_account_unlocked", "gone", { name: "Oskar Lindner" })).toBe(
+		"Unlocked the account of Oskar Lindner",
+	);
+});
+
 test("many failed tries are told with their number", () => {
 	expect(word("sign_in_failed", "mila", { tries: 1 })).toBe(
 		"Could not sign in",

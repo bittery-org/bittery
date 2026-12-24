@@ -256,6 +256,10 @@ pub struct ItemPlacesProjection {
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub item_count: u32,
     pub next_vault_color: VaultColor,
+    /// Changes that the Server refused, until the person has decided about them. Also those that no list
+    /// shows, such as a change in a Vault that is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<UnsavedChange>,
 }
 
 impl fmt::Debug for ItemPlacesProjection {

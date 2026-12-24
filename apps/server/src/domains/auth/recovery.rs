@@ -70,7 +70,7 @@ pub(crate) async fn request_recovery_verification(
     .await?;
 
     let existing_user = query_as::<_, DbRecoveryUserDataRow>(
-		"SELECT id, encrypted_master_key, encrypted_private_key, secret_key_hint, recovery_key_hint FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
+		"SELECT id, encrypted_master_key, encrypted_private_key, secret_key_hint, recovery_key_hint FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
 	)
 	.bind(&normalized_email)
 	.fetch_optional(pool)
@@ -79,7 +79,7 @@ pub(crate) async fn request_recovery_verification(
 
     let codes = VerificationCodeService::new(pool, &app_state.config);
     let purpose = VerificationPurpose::Recovery;
-    // Nobody learns here whether an Account exists, so both ways do the same work.
+    // Nobody learns here whether an Account exists or is locked, so both ways do the same work.
     if existing_user.is_some_and(|row| row.encrypted_master_key.is_some()) {
         codes
             .issue_and_deliver(purpose, &normalized_email, request.language)
@@ -160,7 +160,7 @@ async fn load_user_id_by_email(
     pool: &PgPool,
     normalized_email: &str,
 ) -> Result<Option<String>, AppError> {
-    query_scalar::<_, String>("SELECT id FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1")
+    query_scalar::<_, String>("SELECT id FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
         .bind(normalized_email)
         .fetch_optional(pool)
         .await
@@ -270,7 +270,7 @@ async fn load_recovery_data(
 ) -> Result<Option<DbRecoveryUserDataRow>, AppError> {
     let now = OffsetDateTime::now_utc();
     query_as::<_, DbRecoveryUserDataRow>(
-        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM verification_code rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.purpose = 'recovery' AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND u.encrypted_master_key IS NOT NULL LIMIT 1",
+        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM verification_code rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.purpose = 'recovery' AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND u.encrypted_master_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
     )
     .bind(verification_id)
     .bind(now)
@@ -326,7 +326,7 @@ async fn reset_user_password_with_recovery(
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
 
     let user_id = query_scalar::<_, String>(
-        "SELECT id FROM \"user\" WHERE id = $1 AND LOWER(email) = LOWER($2) LIMIT 1",
+        "SELECT id FROM \"user\" u WHERE id = $1 AND LOWER(email) = LOWER($2) AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
     )
     .bind(user_id)
     .bind(&verification.email)

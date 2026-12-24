@@ -8,6 +8,7 @@ use super::*;
 
 /// A Session that the Server has not been told about yet. It lives in memory for one attempt.
 pub(super) struct SessionToEnd {
+    /// With its secret part.
     server_url: String,
     insecure_transport_confirmed: bool,
     token: crate::SecretString,
@@ -175,13 +176,14 @@ impl Runtime {
         let session = storage.load_current_session(account_id, incarnation).await;
         let metadata = storage.load_account_metadata(account_id, incarnation).await;
         let server = match metadata {
-            Ok(Some(it)) => Some((it.normalized_server_url, it.insecure_transport_confirmed)),
+            Ok(Some(it)) => Some((it.whole_address(), it.insecure_transport_confirmed)),
             // Another tab has removed the Account.
             _ => {
                 let access = self.access();
                 let account = access.accounts.get(account_id);
                 let identity = account.and_then(|account| account.identity.as_ref());
-                identity.map(|identity| (identity.server_url.clone(), false))
+                identity
+                    .map(|identity| (self.known_address_in(&access, &identity.server_url), false))
             }
         };
         if let (Ok(Some(session)), Some((server_url, insecure_transport_confirmed))) =

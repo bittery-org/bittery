@@ -138,7 +138,7 @@ impl Runtime {
         })?;
         AuthHttpClient::new(
             &self.http_transport,
-            server_url,
+            &self.known_address(server_url),
             insecure_transport_confirmed,
             config,
         )
@@ -271,6 +271,7 @@ impl Runtime {
                     RuntimeErrorCode::ConnectionRequired
                         | RuntimeErrorCode::RetryableTransport
                         | RuntimeErrorCode::RateLimited
+                        | RuntimeErrorCode::ServerClosed
                 ),
             } {
                 keep_the_code();
@@ -329,7 +330,7 @@ impl Runtime {
         };
         let settled = settle_submission(&http, answer?, submitted, cancellation.clone());
         let verified = alive.run(&cancellation, settled).await;
-        if matches!(&verified, Err(error) if error.code == RuntimeErrorCode::RateLimited) {
+        if matches!(&verified, Err(error) if error.proves_nothing_was_done()) {
             keep_the_code();
         }
         let evidence = AuthenticationInstallationEvidence::new(

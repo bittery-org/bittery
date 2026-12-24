@@ -21,6 +21,7 @@ pub enum AppErrorCode {
     VaultKeySuperseded,
     AlreadyVaultMember,
     RecentSignInRequired,
+    AccountLocked,
     #[serde(rename = "TOO_MANY_REQUESTS")]
     TooManyRequests,
     #[serde(rename = "PAYLOAD_TOO_LARGE")]
@@ -86,6 +87,14 @@ impl AppError {
         Self::new(
             AppErrorCode::AlreadyVaultMember,
             "User is already a member of this vault".to_owned(),
+        )
+    }
+
+    /// Only for somebody who has just proved the master password.
+    pub(crate) fn account_locked() -> Self {
+        Self::new(
+            AppErrorCode::AccountLocked,
+            "An administrator has locked this account.".to_owned(),
         )
     }
 

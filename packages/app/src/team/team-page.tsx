@@ -20,6 +20,7 @@ import { AsideTitle } from "../pages/aside-page";
 import { ServerProblem } from "../pages/server-problem";
 import { FormerMemberNotices } from "./former-member-notice";
 import { LeaveQuestion, RemoveQuestion } from "./leaving-the-team";
+import { LockedAccounts } from "./locked-accounts";
 import { NewcomerNotice } from "./newcomers";
 import { OpenInvitations } from "./open-invitations";
 import { PersonCard } from "./person-card";
@@ -50,7 +51,13 @@ export function TeamPage() {
 	);
 }
 
-function Team({ team, members, invitations, user }: TeamPageData) {
+function Team({
+	team,
+	members,
+	invitations,
+	lockedAccounts,
+	user,
+}: TeamPageData) {
 	const { m } = useI18n();
 	const { focusSearch, invite } = useFrame();
 	const { openId, open, close } = useOpenCard("person");
@@ -152,6 +159,7 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 						onOpen={() => open("team")}
 						onClose={close}
 					/>
+					<LockedAccounts teamId={team.id} accounts={lockedAccounts} />
 				</>
 			)}
 			{team && (

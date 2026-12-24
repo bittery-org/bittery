@@ -6,8 +6,11 @@
 use super::operation_fixtures::{auth_config, MemoryPlatform, PlainReplica};
 use super::projections::SeenParts;
 use super::test_files::chosen;
-use super::test_server::{Credentials, Step, Steps, TestServer, NEIGHBOUR, SECRET_KEY, USER};
+use super::test_server::{
+    Credentials, Step, Steps, TestServer, DOOR, NEIGHBOUR, NEIGHBOUR_DOOR, SECRET_KEY, USER,
+};
 use super::*;
+use crate::server_address::DoorSecret;
 use crate::{
     platform_storage::{
         AccountMetadataDocument, CurrentSessionDocument, DeviceCatalogAccount,
@@ -546,7 +549,7 @@ async fn installed_disk(
             .install(account_id.clone(), USER.into(), incarnation.clone(), None)
             .await
             .unwrap();
-        let metadata = AccountMetadataDocument::new(
+        let mut metadata = AccountMetadataDocument::new(
             account_id.clone(),
             incarnation.clone(),
             USER.into(),
@@ -560,11 +563,13 @@ async fn installed_disk(
             START_MS,
             false,
             bittery_crypto_core::current_kdf_profile(),
-        );
-        storage
-            .store_account_metadata(&metadata.unwrap())
-            .await
-            .unwrap();
+        )
+        .unwrap();
+        metadata.door = DoorSecret::parse(match *server_url {
+            NEIGHBOUR => NEIGHBOUR_DOOR,
+            _ => DOOR,
+        });
+        storage.store_account_metadata(&metadata).await.unwrap();
         let quick_unlock = QuickUnlockDocument::new(
             account_id.clone(),
             incarnation.clone(),
@@ -1146,7 +1151,7 @@ pub(super) fn quick_unlock(password: &str) -> RuntimeRequest {
 /// Everything that a new Device asks for.
 pub(super) fn full_sign_in(password: &str) -> RuntimeRequest {
     RuntimeRequest::SignIn {
-        server_url: HOME_SERVER.into(),
+        server_url: format!("{HOME_SERVER}/open#{DOOR}"),
         email: super::test_server::EMAIL.into(),
         master_password: password.into(),
         secret_key: SECRET_KEY.into(),

@@ -41,7 +41,6 @@ fn metadata_with(capabilities: &[&str]) -> Value {
             "encryptedVaultKeyBytes": "1",
             "itemCiphertextBytes": "1",
         },
-        "registration": {"allowPublicSignup": false},
     })
 }
 
@@ -64,6 +63,13 @@ async fn ask(answer: Value, request: RuntimeRequest) -> (RuntimeResponse, Vec<St
     (answer.unwrap(), asked)
 }
 
+fn found_without_mail(server_url: String) -> ServerSearch {
+    ServerSearch::Found {
+        server_url,
+        sends_mail: false,
+    }
+}
+
 async fn find(answer: Value, address: &str, confirmed: bool) -> (ServerSearch, Vec<String>) {
     let request = RuntimeRequest::FindServer {
         address: address.into(),
@@ -79,13 +85,14 @@ async fn find(answer: Value, address: &str, confirmed: bool) -> (ServerSearch, V
 async fn a_bittery_is_found_under_what_people_type() {
     let (found, asked) = find(json_answer(&metadata()), " bittery.brandt.example/ ", false).await;
     let server_url = "https://bittery.brandt.example".to_owned();
-    let sends_mail = false;
-    let expected = ServerSearch::Found {
-        server_url,
-        sends_mail,
-    };
-    assert_eq!(found, expected);
-    assert_eq!(asked, ["https://bittery.brandt.example/api/meta"]);
+    assert_eq!(found, found_without_mail(server_url));
+    assert_eq!(
+        asked,
+        [
+            "https://bittery.brandt.example/api/meta",
+            "https://bittery.brandt.example/api/v1/auth/registration-status"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -105,12 +112,39 @@ async fn nobody_is_asked_without_encryption_before_the_person_agrees() {
     assert_eq!((found, asked.len()), (ServerSearch::NotEncrypted, 0));
     let (found, asked) = find(json_answer(&metadata()), address, true).await;
     let server_url = address.to_owned();
-    let sends_mail = false;
-    let expected = ServerSearch::Found {
-        server_url,
-        sends_mail,
-    };
-    assert_eq!((found, asked.len()), (expected, 1));
+    assert_eq!((found, asked.len()), (found_without_mail(server_url), 2));
+}
+
+/// The page says whether the part behind the `#` is missing or a wrong one.
+#[tokio::test]
+async fn a_closed_server_is_a_bittery_that_wants_its_whole_address() {
+    let closed = json!({
+        "code": "SERVER_CLOSED", "status": 403, "title": "", "detail": "", "instance": "",
+        "requestId": "", "retryable": false, "type": "", "errors": [],
+    });
+    let closed = json!({
+        "type": "completed", "status": 403,
+        "headers": [{ "name": "content-type", "value": "application/problem+json" }],
+        "body": serde_json::to_vec(&closed).unwrap(),
+    });
+    for (address, has_secret) in [
+        ("bittery.brandt.example", false),
+        ("bittery.brandt.example/open#k7qm-x2pd", false),
+        ("bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb", true),
+    ] {
+        let (found, asked) = find(closed.clone(), address, false).await;
+        assert_eq!(found, ServerSearch::Closed { has_secret }, "{address}");
+        assert!(asked.iter().all(|url| !url.contains("k7qm")));
+    }
+}
+
+#[tokio::test]
+async fn what_is_found_opens_with_the_secret_that_was_typed() {
+    let address = "bittery.brandt.example/open#K7QMX2PD9RTWH4VZC3NB/invitation";
+    let (found, asked) = find(json_answer(&metadata()), address, false).await;
+    let server_url = "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb".to_owned();
+    assert_eq!(found, found_without_mail(server_url));
+    assert!(asked.iter().all(|url| !url.contains('#')));
 }
 
 #[tokio::test]

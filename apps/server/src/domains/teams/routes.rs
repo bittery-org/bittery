@@ -3,8 +3,8 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use serde::Serialize;
-use utoipa::{IntoResponses, ToSchema};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, IntoResponses, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -14,8 +14,9 @@ use crate::{
 };
 
 use crate::domains::auth::email::TestMailOutcome;
+use crate::domains::door::whole_address;
 use crate::domains::teams::{
-    self as team,
+    self as team, account_lock,
     admin::{
         access::{self, MemberAccessInput},
         test_mail,
@@ -35,7 +36,7 @@ use crate::http::{
     },
     error::ApiError,
     error_code::ErrorCode,
-    extractors::{ApiJson, ApiMergePatch, ApiPicture, AuthenticatedRequest},
+    extractors::{ApiJson, ApiMergePatch, ApiPicture, ApiQuery, AuthenticatedRequest},
     one_time_secret,
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{page_values, ApiPageQuery, CursorContext},
@@ -99,6 +100,15 @@ response_dto!(TeamMemberResponse from team::TeamMemberResponse {
     public_key: String,
     /// Vaults that this person shall get, of those that the caller manages.
     waiting_vaults: Vec<RequestedVault>,
+    /// This Team invited the person who made the Account, so removing them may lock it.
+    can_be_locked: bool,
+});
+response_dto!(LockedAccountResponse from account_lock::LockedAccount {
+    user_id: String,
+    name: String,
+    email: String,
+    locked_by: String,
+    locked_at: String,
 });
 response_dto!(InvitationDetailsResponse from team::TeamInvitationDetailsResponse {
     id: String,
@@ -130,13 +140,10 @@ response_dto!(InvitationListResponse from invitation_handlers::TeamInvitationLis
     /// Of the Vaults that the Invitation asks for, those that the caller manages.
     requested_vaults: Vec<RequestedVault>,
 });
-response_dto!(SendInvitationResponse from team::SendInvitationResponse {
+response_dto!(InvitationLinkResponse {
     invitation_id: String,
-    token: String,
-});
-response_dto!(ResendInvitationResponse from team::ResendInvitationResponse {
-    invitation_id: String,
-    token: String,
+    /// The whole address of this Server with the token of the Invitation. Nobody can read it again.
+    link: String,
 });
 response_dto!(TestMailResponse {
     outcome: TestMailOutcome,
@@ -365,11 +372,21 @@ struct RemoveTeamMemberResponse {
     shared_vault_ids: Vec<String>,
 }
 
-#[utoipa::path(delete, path = "/teams/{teamId}/members/{userId}", operation_id = "removeTeamMember", description = "Ends a Team membership and the member's Sessions. Removing yourself is leaving the Team.", tag = "teams", params(("teamId" = String, Path), ("userId" = String, Path)), responses((status = 200, body = RemoveTeamMemberResponse), TeamErrorResponses))]
+#[derive(Debug, Deserialize, IntoParams, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query, rename_all = "camelCase")]
+struct RemoveTeamMemberQuery {
+    /// Also locks the Account. Only for one that was made with an Invitation of this Team.
+    #[serde(default)]
+    lock_account: bool,
+}
+
+#[utoipa::path(delete, path = "/teams/{teamId}/members/{userId}", operation_id = "removeTeamMember", description = "Ends a Team membership and the member's Sessions. Removing yourself is leaving the Team.", tag = "teams", params(("teamId" = String, Path), ("userId" = String, Path), RemoveTeamMemberQuery), responses((status = 200, body = RemoveTeamMemberResponse), TeamErrorResponses))]
 async fn remove_member(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path((team_id, user_id)): Path<(String, String)>,
+    ApiQuery(query): ApiQuery<RemoveTeamMemberQuery>,
 ) -> Result<Json<RemoveTeamMemberResponse>, ApiError> {
     let shared_vault_ids = team::remove_team_member(
         &state.db_pool,
@@ -378,12 +395,46 @@ async fn remove_member(
             team_id,
             user_id: user_id.clone(),
             client_id: request.effective_client_id(),
+            locks_account: query.lock_account,
         },
     )
     .await
     .notify_sync(&state)?;
     state.notify_sessions_ended(&user_id);
     Ok(Json(RemoveTeamMemberResponse { shared_vault_ids }))
+}
+
+#[utoipa::path(get, path = "/teams/{teamId}/locked-accounts", operation_id = "listLockedAccounts", description = "The Accounts that this Team has locked, the newest first. Only for its owner and admins.", tag = "team-members", params(("teamId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<LockedAccountResponse>), TeamErrorResponses))]
+async fn locked_accounts(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path(team_id): Path<String>,
+    ApiPageQuery(page): ApiPageQuery,
+) -> Result<Json<CursorPage<LockedAccountResponse>>, ApiError> {
+    let user_id = &request.session.user_id;
+    let locked = account_lock::list(&state.db_pool, user_id, &team_id).await?;
+    let values: Vec<LockedAccountResponse> = locked.into_iter().map(Into::into).collect();
+    Ok(Json(page_values(
+        values,
+        &page,
+        CursorContext::new(
+            user_id,
+            "locked-accounts",
+            &team_id,
+            &state.config.auth.jwt_secret,
+        ),
+        |account| account.user_id.clone(),
+    )?))
+}
+
+#[utoipa::path(delete, path = "/teams/{teamId}/locked-accounts/{userId}", operation_id = "unlockAccount", description = "Lets somebody sign in again. They get their own Vaults back, not the Team.", tag = "team-members", params(("teamId" = String, Path), ("userId" = String, Path)), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
+async fn unlock_account(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path((team_id, user_id)): Path<(String, String)>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    account_lock::unlock(&state.db_pool, &request.session.user_id, &team_id, &user_id).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/public/team-invitations/details", operation_id = "getTeamInvitation", tag = "team-invitations", request_body = InvitationTokenRequest, responses((status = 200, body = InvitationDetailsResponse), TeamErrorResponses))]
@@ -454,29 +505,34 @@ async fn list_invitations(
     )?))
 }
 
-#[utoipa::path(post, path = "/teams/{teamId}/invitations", operation_id = "sendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), request_body = SendInvitationRequest, responses((status = 200, body = SendInvitationResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+#[utoipa::path(post, path = "/teams/{teamId}/invitations", operation_id = "sendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), request_body = SendInvitationRequest, responses((status = 200, body = InvitationLinkResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
 async fn send_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     headers: HeaderMap,
     Path(team_id): Path<String>,
     ApiJson(body): ApiJson<SendInvitationRequest>,
-) -> Result<Json<SendInvitationResponse>, ApiError> {
+) -> Result<Json<InvitationLinkResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
-    Ok(Json(
-        team::send_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::SendInvitationInput {
-                team_id,
-                email: body.email,
-                role: body.role,
-                requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
-            },
-        )
-        .await?
-        .into(),
-    ))
+    let invitation = team::send_invitation(
+        &state.db_pool,
+        &request.session.user_id,
+        team::SendInvitationInput {
+            team_id,
+            email: body.email,
+            role: body.role,
+            requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
+        },
+    )
+    .await?;
+    Ok(Json(invitation_link(&state, invitation)))
+}
+
+fn invitation_link(state: &AppState, invitation: team::MadeInvitation) -> InvitationLinkResponse {
+    InvitationLinkResponse {
+        invitation_id: invitation.id,
+        link: format!("{}/{}", whole_address(state), invitation.token),
+    }
 }
 
 fn requested_vaults(vaults: Vec<RequestedVaultRequest>) -> Vec<(String, VaultRole)> {
@@ -595,26 +651,24 @@ async fn cancel_invitation(
     ))
 }
 
-#[utoipa::path(post, path = "/teams/{teamId}/invitations/{invitationId}/resend", operation_id = "resendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), responses((status = 200, body = ResendInvitationResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+#[utoipa::path(post, path = "/teams/{teamId}/invitations/{invitationId}/resend", operation_id = "resendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), responses((status = 200, body = InvitationLinkResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
 async fn resend_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     headers: HeaderMap,
     Path((team_id, invitation_id)): Path<(String, String)>,
-) -> Result<Json<ResendInvitationResponse>, ApiError> {
+) -> Result<Json<InvitationLinkResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
-    Ok(Json(
-        team::resend_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::ManagedInvitationInput {
-                team_id,
-                invitation_id,
-            },
-        )
-        .await?
-        .into(),
-    ))
+    let invitation = team::resend_invitation(
+        &state.db_pool,
+        &request.session.user_id,
+        team::ManagedInvitationInput {
+            team_id,
+            invitation_id,
+        },
+    )
+    .await?;
+    Ok(Json(invitation_link(&state, invitation)))
 }
 
 #[utoipa::path(get, path = "/teams/{teamId}/members", operation_id = "listTeamMembers", tag = "team-members", params(("teamId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<TeamMemberResponse>), TeamErrorResponses))]
@@ -706,6 +760,8 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(update_team))
         .routes(routes!(set_image, remove_image))
         .routes(routes!(remove_member, update_member_role))
+        .routes(routes!(locked_accounts))
+        .routes(routes!(unlock_account))
         .routes(routes!(invitation_by_token))
         .routes(routes!(pending_invitations))
         .routes(routes!(list_invitations))
@@ -739,7 +795,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 22);
+        assert_eq!(operation_count, 24);
     }
 
     #[test]

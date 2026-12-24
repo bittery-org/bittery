@@ -124,6 +124,17 @@ impl ApiError {
         }
     }
 
+    /// For everybody who does not know the secret part of the address.
+    pub(crate) fn server_closed() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::ServerClosed,
+            "Server closed",
+            "This server answers only people who have its whole address.",
+            false,
+        )
+    }
+
     fn no_session(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,
@@ -294,6 +305,13 @@ impl From<AppError> for ApiError {
                 StatusCode::FORBIDDEN,
                 ErrorCode::RecentSignInRequired,
                 "Recent sign-in required",
+                error.message,
+                false,
+            ),
+            AppErrorCode::AccountLocked => (
+                StatusCode::FORBIDDEN,
+                ErrorCode::AccountLocked,
+                "Account locked",
                 error.message,
                 false,
             ),

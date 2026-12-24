@@ -14,6 +14,16 @@ process.env.VITE_APP_VERSION ??= JSON.parse(
 // code, so it must not reach `import.meta.env`. Set by playwright.config.ts.
 const isE2E = process.env.E2E === "1";
 
+/**
+ * Where the Server of this dev server runs. The browser sees one address for both, as behind the Caddy of
+ * an installation, because the cookie that opens a Server goes to no other one.
+ */
+const SERVER = process.env.BITTERY_DEV_SERVER ?? "http://localhost:3000";
+const proxy = Object.fromEntries(
+	// "/favicon.ico" belongs to the page itself.
+	["/api/", "/cdn/", "/favicon/"].map((path) => [path, SERVER]),
+);
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
@@ -40,6 +50,7 @@ export default defineConfig({
 		host: true,
 		port: 3001,
 		allowedHosts: ["bittery.test"],
+		proxy,
 		// One dev server serves every Playwright worker, and a dependency
 		// re-optimization broadcasts `full-reload` to all of them at once - so one
 		// worker's navigation reloads the others' pages mid-flow.

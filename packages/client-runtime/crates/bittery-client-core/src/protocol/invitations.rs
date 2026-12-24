@@ -14,10 +14,6 @@ impl From<String> for InvitationToken {
 }
 
 impl InvitationToken {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Borrow the one-time value only for an explicit presentation handoff.
     /// Native bindings copy it into an opaque, redacted object before the Core
     /// response is dropped; ordinary generated records never carry this value.

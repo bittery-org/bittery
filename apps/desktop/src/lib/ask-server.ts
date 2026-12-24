@@ -6,19 +6,25 @@ import * as native from "./native";
  * itself, so the Tauri process asks, and knows which few questions there are.
  */
 export function askServer(
-	insecureTransportConfirmed: boolean,
+	/** The whole address, or the short one of an Account whose secret Core knows. */
+	address: string,
+	{
+		insecureTransportConfirmed,
+		asStranger = false,
+	}: { insecureTransportConfirmed: boolean; asStranger?: boolean },
 	bridge: Pick<typeof native, "askServer"> = native,
 ): ApiFetch {
 	return async (request) => {
 		const url = new URL(request.url);
 		// The Server can lie below a path of its own.
-		const start = url.pathname.lastIndexOf("/api/");
+		const start = Math.max(url.pathname.lastIndexOf("/api/"), 0);
 		const answer = await bridge
 			.askServer({
-				serverUrl: url.origin + url.pathname.slice(0, Math.max(start, 0)),
+				serverUrl: address,
+				asStranger,
 				insecureTransportConfirmed,
 				method: request.method,
-				path: url.pathname.slice(Math.max(start, 0)) + url.search,
+				path: url.pathname.slice(start) + url.search,
 				body: request.method === "GET" ? null : await request.text(),
 			})
 			// What `fetch` throws when nobody answers.

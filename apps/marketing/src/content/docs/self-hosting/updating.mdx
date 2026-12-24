@@ -2,7 +2,7 @@
 title: Updating
 description: Keep your self-hosted Bittery instance up to date.
 category: self-hosting
-order: 5
+order: 6
 ---
 
 # Updating
@@ -11,36 +11,30 @@ Bittery publishes new Docker images to `ghcr.io/bittery-org` with every release.
 
 ## Docker Compose
 
-<Steps>
-<Step title="Choose the target release">
+Name the release, in the directory of your installation:
+
 ```bash
 cd ~/bittery
-sed -i 's/^BITTERY_RELEASE=.*/BITTERY_RELEASE=0.5.1/' .env
-docker compose pull
-```
-</Step>
-<Step title="Restart the services">
-```bash
-COMPOSE_PROFILES=builtin-db docker compose up -d
+./bittery update 0.6.0
 ```
 
-Adjust `COMPOSE_PROFILES` to match your setup (e.g. `builtin-db,storage,cache`).
-</Step>
-<Step title="Verify">
+It changes the server and the web app together, takes over the new `docker-compose.yml` and `Caddyfile`,
+and checks afterwards that strangers still stay outside. A file that you have changed stays as it is, and
+the new one is put beside it.
+
+### By hand
+
+Without the installer:
+
 ```bash
+sed -i 's/^BITTERY_RELEASE=.*/BITTERY_RELEASE=0.6.0/' .env
+docker compose pull
+docker compose up -d
 docker compose ps
 ```
 
-All services should show `(healthy)` within a minute.
-</Step>
-</Steps>
-
-<Callout type="tip">
-You can combine both steps into a single command:
-```bash
-docker compose pull && COMPOSE_PROFILES=builtin-db docker compose up -d
-```
-</Callout>
+Read the notes of the release first. If it needs a new setting, the server does not start and names it in
+`docker compose logs server`. `COMPOSE_PROFILES` in `.env` says which optional services run.
 
 ## Railway
 

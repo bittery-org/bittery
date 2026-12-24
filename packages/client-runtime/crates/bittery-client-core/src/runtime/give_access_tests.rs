@@ -286,6 +286,7 @@ async fn a_new_key_waits_until_the_list_has_shown_everybody() {
         account_id: account(),
         team_id: "team-1".into(),
         user_id: "karla".into(),
+        lock_account: false,
     };
     let answer = device.request(remove).await.unwrap();
 
@@ -528,4 +529,39 @@ async fn a_member_becomes_an_admin_of_the_team_and_a_member_again() {
         let karla = &admin.members[0];
         assert_eq!(karla.role, super::team_page::role(role));
     }
+}
+
+#[tokio::test]
+async fn whoever_is_locked_out_stands_on_the_team_page_until_they_are_let_in_again() {
+    let device = device().await;
+    let locked = || async {
+        let page = RuntimeRequest::ReadTeamPage {
+            account_id: account(),
+        };
+        let RuntimeResponse::TeamPage { page } = device.request(page).await.unwrap() else {
+            panic!("expected the Team")
+        };
+        let locked = page.locked_accounts.into_iter();
+        let locked: Vec<_> = locked.map(|it| (it.user_id, it.locked_by)).collect();
+        locked
+    };
+    let remove = |user_id: &str, lock_account| RuntimeRequest::RemoveTeamMember {
+        account_id: account(),
+        team_id: "team-1".into(),
+        user_id: user_id.into(),
+        lock_account,
+    };
+    device.request(remove("jonas", false)).await.unwrap();
+    assert_eq!(locked().await, []);
+
+    device.request(remove("karla", true)).await.unwrap();
+    assert_eq!(locked().await, [("karla".into(), "User One".into())]);
+
+    let unlock = RuntimeRequest::UnlockAccount {
+        account_id: account(),
+        team_id: "team-1".into(),
+        user_id: "karla".into(),
+    };
+    device.request(unlock).await.unwrap();
+    assert_eq!(locked().await, []);
 }

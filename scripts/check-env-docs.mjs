@@ -41,7 +41,6 @@ const DOCS_ONLY_VARS = new Map([
 	],
 	["POSTGRES_DB", "read by the built-in postgres image, not by the server"],
 	["POSTGRES_USER", "read by the built-in postgres image, not by the server"],
-	["VITE_SERVER_URL", "build-time variable for the web SPA (apps/web)"],
 ]);
 
 // Read by the server, but deliberately absent from the self-hosting docs.

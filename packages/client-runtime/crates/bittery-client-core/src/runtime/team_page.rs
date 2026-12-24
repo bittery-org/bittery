@@ -4,9 +4,10 @@ use super::give_access::vaults_here;
 use super::*;
 use crate::{
     auth_http::TeamPageHttpRoute,
+    platform_storage::AccountMetadataDocument,
     protocol::{
-        TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageMember, TeamPageRole,
-        TeamPageUser,
+        TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
+        TeamPageRole, TeamPageUser,
     },
     server_contract,
 };
@@ -20,6 +21,7 @@ const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
 pub(super) enum TeamPageListKind {
     Members,
     Invitations,
+    LockedAccounts,
     MyInvitations,
     DeviceSessions,
     OwnShareLinks,
@@ -30,6 +32,7 @@ impl TeamPageListKind {
         match self {
             Self::Members => TeamPageHttpRoute::Members(id, cursor),
             Self::Invitations => TeamPageHttpRoute::Invitations(id, cursor),
+            Self::LockedAccounts => TeamPageHttpRoute::LockedAccounts(id, cursor),
             Self::MyInvitations => TeamPageHttpRoute::MyInvitations(cursor),
             Self::DeviceSessions => TeamPageHttpRoute::DeviceSessions(cursor),
             Self::OwnShareLinks => TeamPageHttpRoute::OwnShareLinks(cursor),
@@ -68,6 +71,7 @@ impl Runtime {
                     team: None,
                     members: Vec::new(),
                     invitations: Vec::new(),
+                    locked_accounts: Vec::new(),
                 }),
             });
         };
@@ -84,15 +88,28 @@ impl Runtime {
         }
         let members: Vec<server_contract::TeamMemberResponse> =
             flow.pages(&team.id, TeamPageListKind::Members).await?;
-        let can_view_invitations = matches!(
+        let manages_team = matches!(
             details.user_role,
             server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
         );
-        let invitations: Vec<server_contract::InvitationListResponse> = if can_view_invitations {
+        let invitations: Vec<server_contract::InvitationListResponse> = if manages_team {
             flow.pages(&team.id, TeamPageListKind::Invitations).await?
         } else {
             Vec::new()
         };
+        let locked: Vec<server_contract::LockedAccountResponse> = if manages_team {
+            flow.pages(&team.id, TeamPageListKind::LockedAccounts)
+                .await?
+        } else {
+            Vec::new()
+        };
+        let locked = locked.into_iter().map(|it| TeamPageLockedAccount {
+            user_id: it.user_id,
+            name: it.name,
+            email: it.email,
+            locked_by: it.locked_by,
+            locked_at: it.locked_at,
+        });
         let invitations = invitations.into_iter().map(|item| TeamPageInvitation {
             id: item.id,
             email: item.email,
@@ -105,9 +122,10 @@ impl Runtime {
         });
         let page = TeamPageData {
             user,
-            team: Some(team_details(details)),
+            team: Some(team_details(details, &flow.metadata)),
             members: team_members(&flow.expected, members),
             invitations: invitations.collect(),
+            locked_accounts: locked.collect(),
         };
         Ok(RuntimeResponse::TeamPage {
             page: Box::new(page),
@@ -115,11 +133,21 @@ impl Runtime {
     }
 }
 
-pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> TeamPageDetails {
+pub(super) fn team_details(
+    details: server_contract::TeamDetailsResponse,
+    account: &AccountMetadataDocument,
+) -> TeamPageDetails {
+    let mut image_url = details.image_url;
+    let key = picture_key(account.door.as_ref());
+    open_picture(
+        &mut image_url,
+        &account.normalized_server_url,
+        key.as_deref(),
+    );
     TeamPageDetails {
         id: details.id,
         name: details.name,
-        image_url: details.image_url,
+        image_url,
         owner_id: details.owner_id,
         owner_name: details.owner_name,
         user_role: role(details.user_role),
@@ -142,6 +170,7 @@ pub(super) fn team_members(
         role: role(member.role),
         joined_at: member.joined_at,
         waiting_vaults: vaults_here(state, member.waiting_vaults),
+        can_be_locked: member.can_be_locked,
     });
     members.collect()
 }

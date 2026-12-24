@@ -52,7 +52,7 @@ If you want the fastest path to a running instance, start with the Railway templ
 
 Bittery uses zero-knowledge encryption — your server never sees plaintext vault data. A stolen database cannot be decrypted without the master password and Secret Key.
 
-The running server deserves protection all the same. It tells the apps which key belongs to which person, so somebody who controls it could read a vault that is shared for the first time while they do. [Zero-Knowledge Architecture](/docs/security/zero-knowledge) explains this and how two people can check it with eight words. Let only your team reach the server if you can, for example through a VPN.
+The running server deserves protection all the same. It tells the apps which key belongs to which person, so somebody who controls it could read a vault that is shared for the first time while they do. [Zero-Knowledge Architecture](/docs/security/zero-knowledge) explains this and how two people can check it with eight words. So a new server is closed: its address has a secret part, and without it the server answers only share links. See [Who Gets In](/docs/self-hosting/address).
 
 <Callout type="warning">
 Always run Bittery behind HTTPS. The included Caddy configuration handles this automatically with Let's Encrypt certificates.

@@ -12,6 +12,7 @@ use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
+use crate::{platform_storage::AccountMetadataDocument, server_address::DoorSecret};
 use std::{collections::BTreeMap, future::Future, sync::MutexGuard};
 use tokio::sync::watch;
 
@@ -184,6 +185,8 @@ pub(super) struct AccountAccess {
     /// What it is without a Session.
     pub(super) closed_as: AccountAccessState,
     pub(super) identity: Option<AccountDisplayIdentity>,
+    /// What opens its Server. No host sees it here.
+    pub(super) door: Option<DoorSecret>,
     pub(super) waiting_reason: Option<AccountWaitingReason>,
     pub(super) wrong_passwords: super::password_here::WrongPasswords,
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
@@ -200,6 +203,7 @@ impl Default for AccountAccess {
             until_lock: Lifetime::default(),
             closed_as: AccountAccessState::SignedOut,
             identity: None,
+            door: None,
             waiting_reason: None,
             wrong_passwords: Default::default(),
             has_other_password: false,
@@ -210,6 +214,11 @@ impl Default for AccountAccess {
 }
 
 impl AccountAccess {
+    pub(super) fn describe(&mut self, metadata: &AccountMetadataDocument) {
+        self.identity = Some(account_presentation(metadata));
+        self.door = metadata.door.clone();
+    }
+
     pub(super) fn state(&self) -> AccountAccessState {
         match self.session {
             Some(_) => AccountAccessState::Unlocked,

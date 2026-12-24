@@ -13,10 +13,12 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     Details(&'a str),
     Members(&'a str, Option<&'a str>),
     Invitations(&'a str, Option<&'a str>),
+    LockedAccounts(&'a str, Option<&'a str>),
     MyInvitations(Option<&'a str>),
     DeviceSessions(Option<&'a str>),
     OwnShareLinks(Option<&'a str>),
     MemberAccess(&'a str, &'a str),
+    ServerAddress,
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
 }
 
@@ -62,6 +64,11 @@ impl AuthHttpClient<'_> {
                 false,
                 cursor,
             ),
+            TeamPageHttpRoute::LockedAccounts(id, cursor) => (
+                self.endpoint(&["api", "v1", "teams", id, "locked-accounts"])?,
+                false,
+                cursor,
+            ),
             TeamPageHttpRoute::MyInvitations(cursor) => (
                 self.endpoint(&["api", "v1", "users", "me", "team-invitations"])?,
                 false,
@@ -78,6 +85,9 @@ impl AuthHttpClient<'_> {
                 false,
                 None,
             ),
+            TeamPageHttpRoute::ServerAddress => {
+                (self.endpoint(&["api", "v1", "door"])?, false, None)
+            }
             TeamPageHttpRoute::AuditEvents(filter, cursor, limit) => {
                 (self.audit_events_url(filter, limit)?, false, cursor)
             }
@@ -179,14 +189,14 @@ pub(crate) fn refused_server_answer(
     problem: Option<TeamPageProblem>,
     fallback: &str,
 ) -> RuntimeError {
-    let code = if status == 403 {
+    let says = |code| problem.as_ref().is_some_and(|problem| problem.code == code);
+    let code = if status == 403 && says(server_contract::ErrorCode::AccountLocked) {
+        RuntimeErrorCode::AccountLocked
+    } else if status == 403 {
         RuntimeErrorCode::AccessDenied
     } else if status == 404 {
         RuntimeErrorCode::AuthorityMissing
-    } else if problem
-        .as_ref()
-        .is_some_and(|problem| problem.code == server_contract::ErrorCode::VaultKeySuperseded)
-    {
+    } else if says(server_contract::ErrorCode::VaultKeySuperseded) {
         RuntimeErrorCode::VaultKeySuperseded
     } else if status >= 500 || problem.as_ref().is_some_and(|problem| problem.retryable) {
         RuntimeErrorCode::RetryableTransport

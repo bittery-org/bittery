@@ -11,6 +11,7 @@
     "allow-copy-to-clipboard",
     "allow-restart",
     "allow-save-file",
+    "allow-take-server-link",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-start-dragging",

@@ -1,3 +1,5 @@
+// First, before anything reads the address bar.
+import "./lib/door";
 import { AppProviders, createQueryClient, routerOptions } from "@bittery/app";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
 import { runtimeClient } from "./lib/runtime";

@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# What this writes may hold secrets, so it is for its owner alone.
+umask 077
+
+# Looks after this installation of Bittery. It stands beside docker-compose.yml and .env.
+
+REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+fail() { echo "$1" >&2; exit 1; }
+
+# The last line counts, as it does for Docker Compose.
+setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
+
+usage() {
+  echo "Usage: ./bittery COMMAND"
+  echo ""
+  echo "  address          Show the whole address. Its last part is secret"
+  echo "  check            Knock like a stranger, and stop Bittery if that gets in"
+  echo "  update VERSION   Change to another release, for example 0.6.0"
+}
+
+show_address() {
+  local key
+  key="$(setting BITTERY_DOOR_KEY)"
+  [[ -n "$key" ]] || fail "BITTERY_DOOR_KEY is missing in .env"
+  echo "https://$(setting DOMAIN)/open#${key}"
+}
+
+# Asks Caddy on this machine what every client asks before a sign-in, without the secret part. Nothing
+# secret is sent, so it does not matter yet whether the certificate is there.
+knock() {
+  local domain
+  domain="$(setting DOMAIN)"
+  curl -sk --max-time 10 --resolve "${domain}:443:127.0.0.1" \
+    "https://${domain}/api/v1/auth/registration-status" || true
+}
+
+check() {
+  local answer tries="${1:-1}"
+  while true; do
+    answer="$(knock)"
+    case "$answer" in
+      *'"SERVER_CLOSED"'*)
+        echo "  ✓ Without the secret part: closed"
+        return 0
+        ;;
+      *'"allowPublicSignup"'*)
+        docker compose stop
+        fail "  ✗ Bittery answered without the secret part of its address, so it was stopped.
+    Something in front of the server adds the secret. Look for Bittery-Door in the Caddyfile."
+        ;;
+    esac
+    tries=$((tries - 1))
+    [[ $tries -gt 0 ]] || break
+    sleep 2
+  done
+  echo "  ? Could not check yet, because Caddy does not answer. It may still wait for its certificate."
+  echo "    Try again with: ./bittery check"
+}
+
+# A file that somebody changed stays, and the new one is put beside it.
+refresh() {
+  local name="$1" old="$2" new="$3" work
+  work="$(mktemp -d)"
+  curl -fsSL "${REPO_BASE_URL}/v${new}/deploy/docker/${name}" -o "${work}/new"
+  if curl -fsSL "${REPO_BASE_URL}/v${old}/deploy/docker/${name}" -o "${work}/old" &&
+    cmp -s "$name" "${work}/old"; then
+    cat "${work}/new" > "$name"
+  elif ! cmp -s "$name" "${work}/new"; then
+    cat "${work}/new" > "${name}.${new}"
+    echo "  ! You have changed ${name}. The new one is in ${name}.${new}. Compare them."
+  fi
+  rm -rf "$work"
+}
+
+update() {
+  local new="${1#v}" old settings caddyfile
+  [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Name the release, for example: ./bittery update 0.6.0"
+  old="$(setting BITTERY_RELEASE)"
+  refresh docker-compose.yml "$old" "$new"
+  caddyfile="$(cksum < Caddyfile)"
+  refresh Caddyfile "$old" "$new"
+  settings="$(sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env)"
+  printf '%s\n' "$settings" > .env
+  docker compose pull
+  docker compose up -d
+  # Caddy reads its file only when it starts, and a changed one alone does not start it again.
+  if [[ "$caddyfile" != "$(cksum < Caddyfile)" ]]; then
+    docker compose restart caddy
+  fi
+  check 30
+  echo "  ✓ Bittery ${new} is running"
+  refresh bittery "$old" "$new"
+}
+
+# In a function, so that the shell has read all of it before an update replaces this file.
+main() {
+  [[ -f .env ]] || fail ".env is missing beside this script"
+  case "${1:-}" in
+    address) show_address ;;
+    check) check ;;
+    check-new) check 30 ;;
+    update) update "${2:-}" ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"
+exit
