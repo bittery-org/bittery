@@ -406,7 +406,7 @@ async fn insert_personal_vault(
 ) -> Result<(), AppError> {
     validate_encrypted_vault_key(encrypted_vault_key)?;
     query(
-        "INSERT INTO vault (id, name, type, icon, created_by_id) VALUES ($1, $3, 'personal'::vault_type, 'lock', $2)",
+        "INSERT INTO vault (id, name, type, icon, created_by_id) VALUES ($1, $3, 'personal'::vault_type, 'person', $2)",
     )
     .bind(vault_id)
     .bind(user_id)
