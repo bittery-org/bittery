@@ -1,13 +1,16 @@
 import { isApiErrorStatus } from "@bittery/api-contract";
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
-import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
+import {
+	deriveActiveAccountDisplayIdentity,
+	errorText,
+} from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { Avatar, Button } from "@bittery/ui";
+import { Avatar, Button, toast } from "@bittery/ui";
 import {
 	IconCheck,
 	IconCircleAlert,
@@ -15,7 +18,7 @@ import {
 	IconUsers,
 	IconX,
 } from "@bittery/ui/icons";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useAnswerInvitation } from "../runtime/use-answer-invitation";
@@ -77,6 +80,13 @@ export function InvitationPage({ token }: { token: string }) {
 		if (given === null) void query.refetch();
 		else void navigate({ to: given === "accepted" ? "/team" : "/vaults" });
 	}, token);
+	// Whoever has no Account can still say no.
+	const refusal = useMutation({
+		mutationFn: () => api.teams.invitations.declinePublic(token),
+		networkMode: "always",
+		onError: (error) => toast.error(errorText(error)),
+		onSettled: () => query.refetch(),
+	});
 
 	// Before everything else: the Account opens before its signup has left this page, and it is the
 	// signup that accepts the Invitation.
@@ -93,7 +103,8 @@ export function InvitationPage({ token }: { token: string }) {
 		);
 	if (session.state === "loading" || query.isLoading) return <WaitingPage />;
 	if (!invitation)
-		return isApiErrorStatus(query.error, 404) ? (
+		return isApiErrorStatus(query.error, 404) ||
+			isApiErrorStatus(query.error, 400) ? (
 			<EndedPage
 				sign={<IconCircleAlert />}
 				title={m.invite_gone_title()}
@@ -170,16 +181,7 @@ export function InvitationPage({ token }: { token: string }) {
 				{m.invite_accept()}
 			</Button>
 			<QuietLinks>
-				{isSignedIn ? (
-					<button
-						type="button"
-						disabled={answer.isPending}
-						onClick={() => answer.decline(invitation.id)}
-						className={quietLink}
-					>
-						{m.invite_decline()}
-					</button>
-				) : (
+				{!isSignedIn && (
 					<button
 						type="button"
 						onClick={() => goTo("email")}
@@ -188,6 +190,16 @@ export function InvitationPage({ token }: { token: string }) {
 						{m.invite_have_account()}
 					</button>
 				)}
+				<button
+					type="button"
+					disabled={answer.isPending || refusal.isPending}
+					onClick={() =>
+						isSignedIn ? answer.decline(invitation.id) : refusal.mutate()
+					}
+					className={quietLink}
+				>
+					{m.invite_decline()}
+				</button>
 			</QuietLinks>
 			<SmallPrint>
 				{m.invite_until({

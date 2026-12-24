@@ -131,7 +131,7 @@ pub(crate) async fn get_team(
     }
 
     let team = query_as::<_, DbTeamDetailsRow>(
-		"SELECT t.id, t.name, t.type::text AS team_type, t.owner_id, owner.name AS owner_name, u.role::text AS user_role, (SELECT COUNT(*)::bigint FROM \"user\" member WHERE member.team_id = t.id) AS member_count, t.image_key, t.created_at, t.updated_at FROM team t INNER JOIN \"user\" owner ON t.owner_id = owner.id INNER JOIN \"user\" u ON u.id = $1 WHERE t.id = $2 LIMIT 1",
+		"SELECT t.id, t.name, t.type::text AS team_type, t.owner_id, owner.name AS owner_name, u.role::text AS user_role, (SELECT COUNT(*)::bigint FROM \"user\" member WHERE member.team_id = t.id) AS member_count, t.image_key, t.created_at, t.updated_at, (SELECT COUNT(*)::int FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id WHERE waiting.user_id = u.id AND v.team_id = t.id) AS waiting_vault_count, (SELECT inviter.name FROM team_invitation ti JOIN \"user\" inviter ON inviter.id = ti.invited_by_id AND inviter.team_id = t.id WHERE ti.team_id = t.id AND ti.email = u.email AND ti.status = 'accepted' ORDER BY ti.accepted_at DESC LIMIT 1) AS invited_by FROM team t INNER JOIN \"user\" owner ON t.owner_id = owner.id INNER JOIN \"user\" u ON u.id = $1 WHERE t.id = $2 LIMIT 1",
 	)
 	.bind(user_id)
 	.bind(&input.team_id)
@@ -154,6 +154,8 @@ pub(crate) async fn get_team(
             .and_then(|key| object_storage.public_url(key)),
         created_at: format_timestamp(team.created_at),
         updated_at: format_timestamp(team.updated_at),
+        waiting_vault_count: team.waiting_vault_count.unsigned_abs(),
+        invited_by: team.invited_by,
     })
 }
 

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { AuditLogEvent } from "@bittery/client-runtime/protocol";
 import { setLocale } from "@bittery/i18n/paraglide/runtime";
 import { deviceOf } from "./device-of";
-import { eventWord, hasFailed, type KnownNames } from "./event-words";
+import { eventWord, type KnownNames } from "./event-words";
 
 setLocale("en", { reload: false });
 
@@ -41,10 +41,16 @@ test("what this Device does not know is told without an id", () => {
 	expect(word("something_new", "7f3a")).toBe("Changed something");
 });
 
-test("a refused change has failed, whatever the Server calls it", () => {
-	expect(hasFailed(event("item_update_rejected", "a"))).toBe(true);
-	expect(hasFailed(event("recovery_verification_locked", "a"))).toBe(true);
-	expect(hasFailed(event("item_created", "a"))).toBe(false);
+test("many failed tries are told with their number", () => {
+	expect(word("sign_in_failed", "mila", { tries: 1 })).toBe(
+		"Could not sign in",
+	);
+	expect(word("sign_in_failed", "mila", { tries: 30 })).toBe(
+		"Could not sign in, 30 times",
+	);
+	expect(word("recovery_code_failed", "mila", { tries: 4 })).toBe(
+		"Entered a wrong code for the recovery, 4 times",
+	);
 });
 
 test("an iPhone is no Mac", () => {

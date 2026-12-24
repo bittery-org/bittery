@@ -967,16 +967,16 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 						},
 					),
 				public: (token) =>
-					call("GET", "/api/v1/public/team-invitations/{token}", {
-						params: { path: { token } },
+					call("POST", "/api/v1/public/team-invitations/details", {
+						body: { token },
 					}),
 				acceptPublic: (token) =>
-					call("POST", "/api/v1/public/team-invitations/{token}/accept", {
-						params: { path: { token } },
+					call("POST", "/api/v1/public/team-invitations/accept", {
+						body: { token },
 					}),
 				declinePublic: (token, write) =>
-					call("POST", "/api/v1/public/team-invitations/{token}/decline", {
-						params: { path: { token } },
+					call("POST", "/api/v1/public/team-invitations/decline", {
+						body: { token },
 						headers: writeHeaders(write),
 					}),
 			},

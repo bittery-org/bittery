@@ -126,6 +126,8 @@ pub(super) fn team_details(details: server_contract::TeamDetailsResponse) -> Tea
         member_count: details.member_count,
         created_at: details.created_at,
         updated_at: details.updated_at,
+        waiting_vault_count: details.waiting_vault_count.unsigned_abs(),
+        invited_by: details.invited_by,
     }
 }
 

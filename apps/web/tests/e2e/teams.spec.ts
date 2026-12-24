@@ -300,20 +300,48 @@ test("the owner sets and removes the picture of the Team", async ({ page }) => {
 	await expect(row.locator("img")).toHaveCount(0);
 });
 
-test("a new recipient invitation publishes one link and a pending Team entry", async ({
+test("whoever has the link of an invitation declines it without an Account", async ({
 	page,
+	browser,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, owner);
 	await openTeamPage(page);
 	const email = inviteeAddress();
 	const link = await inviteMember(page, email, "member");
-	expect(new URL(link).pathname).toMatch(/^\/invite\/[^/]+$/);
+	expect(link).toMatch(/\/invite#[\w-]{32}$/);
 	const invitation = invitationRow(page, email);
 	await expect(invitation).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(invitation).toContainText(uiText("team_role_member"));
+
+	const stranger = await browser.newContext();
+	try {
+		const view = await stranger.newPage();
+		const paths: string[] = [];
+		view.on("request", (request) => paths.push(request.url()));
+		const decline = view.getByRole("button", {
+			name: uiText("invite_decline"),
+		});
+		await openInviteLink(view, link, decline);
+		await decline.click();
+		await expect(
+			view.getByRole("heading", { name: uiText("invite_declined_title") }),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		// A browser never sends what stands behind the `#`, and Bittery puts it into no path.
+		const token = new URL(link).hash.slice(1);
+		expect(paths.filter((url) => url.split("#")[0]?.includes(token))).toEqual(
+			[],
+		);
+	} finally {
+		await stranger.close();
+	}
+	await returnToTab(page);
+	await expect(invitation).toContainText(uiText("invitation_declined"), {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 	// The tests below share this Team and expect only their own invitations.
-	await withdrawInvitation(page, email);
+	await invitation.getByTestId("invitation-withdraw").click();
+	await expect(invitation).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 });
 
 test("an invitation can have a fresh link and is then withdrawn", async ({
@@ -338,7 +366,7 @@ test("an invitation can have a fresh link and is then withdrawn", async ({
 		toastWithText(page, uiText("invitation_new_link_copied")),
 	).toBeVisible();
 	const secondLink = await page.evaluate(() => navigator.clipboard.readText());
-	expect(new URL(secondLink).pathname).toMatch(/^\/invite\/[^/]+$/);
+	expect(secondLink).toMatch(/\/invite#[\w-]{32}$/);
 	expect(secondLink).not.toBe(firstLink);
 
 	const stale = await browser.newContext();
@@ -821,9 +849,10 @@ test("a pending invitation reaches an account that signed up on its own", async 
 	}
 
 	// The owner's open Team page learns of it when the owner comes back to the tab.
-	await expect(invitationRow(page, invitee.email)).toBeVisible();
+	const row = invitationRow(page, invitee.email);
+	await expect(row).not.toContainText(uiText("invitation_declined"));
 	await returnToTab(page);
-	await expect(invitationRow(page, invitee.email)).toHaveCount(0, {
+	await expect(row).toContainText(uiText("invitation_declined"), {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 });

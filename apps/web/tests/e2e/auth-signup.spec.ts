@@ -94,7 +94,7 @@ test("the Invitation names the Team, and the Emergency Kit comes before the Acco
 	expect(await page.locator("main").innerText()).not.toContain(
 		kit.secretKey.slice(-5),
 	);
-	await expect(page).toHaveURL(/\/invite\//);
+	await expect(page).toHaveURL(/\/invite#/);
 });
 
 test("the kit comes as text when nothing can make the PDF", async ({
@@ -141,7 +141,7 @@ test("a second Account for the same address is refused", async ({
 		uiText("sign_up_not_created_title"),
 		{ timeout: VAULT_READY_TIMEOUT_MS },
 	);
-	await expect(page).toHaveURL(/\/invite\//);
+	await expect(page).toHaveURL(/\/invite#/);
 	await expect(page.getByTestId("kit-done")).toHaveCount(0);
 	expect((await saveEmergencyKit(page)).secretKey).not.toBe(refused.secretKey);
 	await expect(page.getByTestId("kit-done")).toBeEnabled();

@@ -77,7 +77,7 @@ export function nativeReadOnlyVault(
 			// whenever scoped User cleanup is unproved.
 			owner = await signUpFromInvite(
 				member,
-				new URL(`/invite/${encodeURIComponent(token)}`, page.url()).href,
+				new URL(`/invite#${token}`, page.url()).href,
 				owner,
 				async (registered) => {
 					owner = registered;

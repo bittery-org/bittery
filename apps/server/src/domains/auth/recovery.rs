@@ -1,7 +1,9 @@
 use super::{
-    credentials::validated_email, encode_hs256_token, enforce_window_limit, hash_normalized_email,
-    request_ip_key, validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse,
-    LogoutResponse, RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
+    credentials::validated_email,
+    encode_hs256_token, enforce_window_limit, hash_normalized_email, request_ip_key,
+    sign_in_log::{record, record_failure},
+    validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse, LogoutResponse,
+    RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
     ResetPasswordResponse, ValidatedKdfProfile, VerifyRecoveryCodeInput,
     VerifyRecoveryCodeResponse, JWT_ISSUER,
 };
@@ -18,7 +20,7 @@ const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 
 use crate::{
     config::{AuthConfig, Config},
-    db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
+    db::events::begin_sync_event_transaction,
     db::models::DbVerificationCodeRow,
     domains::{
         auth::verification_code::{
@@ -117,50 +119,36 @@ pub(crate) async fn verify_recovery_code(
         )
         .await?;
 
-    if let LockoutVerificationCodeOutcome::LockoutTriggered { again_in } = outcome {
-        // Threshold reached: invalidate any pending recovery code and record an audit
-        // event so the lockout is observable.
-        if let Some(user_id) = load_user_id_by_email(pool, &normalized_email).await? {
-            if let Err(error) = insert_audit_event(
-                pool,
-                &generate_resource_id("audit"),
+    // Asked in every case, so that nobody learns from the time whether there is an Account.
+    let user_id = load_user_id_by_email(pool, &normalized_email).await?;
+    let verification_id = match outcome {
+        LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
+        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => {
+            record_failure(app_state, request, user_id, "recovery_code_failed");
+            return Ok(VerifyRecoveryCodeResponse {
+                success: false,
+                recovery_token: None,
+            });
+        }
+        LockoutVerificationCodeOutcome::Locked { again_in } => {
+            return Err(rate_limited_error(again_in));
+        }
+        LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
+            record_failure(app_state, request, user_id, "recovery_verification_locked");
+            return Err(rate_limited_error(again_in));
+        }
+    };
+    let recovery_token = match user_id {
+        Some(user_id) => {
+            record(pool, request, &user_id, "recovery_code_accepted", None).await?;
+            Some(create_recovery_token(
+                &app_state.config.auth,
+                &verification_id,
                 &user_id,
-                "recovery_verification_locked",
-                "user",
-                &user_id,
-                None,
-            )
-            .await
-            {
-                tracing::error!(error = %error, "Failed to record recovery lockout audit event");
-            }
+                &normalized_email,
+            )?)
         }
-        return Err(rate_limited_error(again_in));
-    }
-
-    if let LockoutVerificationCodeOutcome::Locked { again_in } = outcome {
-        return Err(rate_limited_error(again_in));
-    }
-
-    let recovery_token = match outcome {
-        LockoutVerificationCodeOutcome::Valid { verification_id } => {
-            load_user_id_by_email(pool, &normalized_email)
-                .await?
-                .map(|user_id| {
-                    create_recovery_token(
-                        &app_state.config.auth,
-                        &verification_id,
-                        &user_id,
-                        &normalized_email,
-                    )
-                })
-                .transpose()?
-        }
-        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => None,
-        LockoutVerificationCodeOutcome::Locked { .. }
-        | LockoutVerificationCodeOutcome::LockoutTriggered { .. } => {
-            unreachable!("recovery lockout outcomes are handled above")
-        }
+        None => None,
     };
     Ok(VerifyRecoveryCodeResponse {
         success: recovery_token.is_some(),
@@ -176,7 +164,7 @@ async fn load_user_id_by_email(
         .bind(normalized_email)
         .fetch_optional(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to load user for recovery lockout"))
+        .map_err(|error| database_error(error, "Failed to load the User of a recovery"))
 }
 
 pub(crate) async fn get_recovery_data(
@@ -259,20 +247,14 @@ pub(crate) async fn reset_password(
         .create_session(&user_id, &input.srp_verifier, request)
         .await?;
 
-    insert_audit_event(
+    record(
         pool,
-        &generate_resource_id("audit"),
+        request,
         &user_id,
         "password_reset_via_recovery",
-        "user",
-        &user_id,
         Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
     )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record recovery audit event");
-        AppError::internal("Failed to record recovery audit event")
-    })?;
+    .await?;
 
     Ok(ResetPasswordResponse {
         token: session.token,
