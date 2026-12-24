@@ -7,7 +7,7 @@ describe("the page to open after unlocking", () => {
 		"/vaults/vault_1?itemId=item_1",
 		"/vaults/tag/a%2Fb",
 		"/vaults/tag/100%25",
-		"/invite/token-1",
+		"/invite#token-1",
 		"/security?note=https%3A%2F%2Fexample.com",
 	])
 		test(`keeps ${path} with its search parameters`, () => {

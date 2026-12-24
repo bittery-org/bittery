@@ -188,7 +188,7 @@ export function createInvitation(email: string, teamName: string): string {
 		INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at)
 			VALUES ('invitation_${team}', '${team}', '${sqlString(email)}', 'owner', 'user_e2e_founder', '${tokenHash}', now() + interval '1 day');`,
 	);
-	return `/invite/${token}`;
+	return `/invite#${token}`;
 }
 
 /** Sign an account up through the link of an invitation. It ends on the team page. */

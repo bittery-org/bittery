@@ -24,6 +24,7 @@ import {
 	createVault,
 	expectAllSent,
 	gotoRoute,
+	returnToTab,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -183,7 +184,11 @@ test("an admin sees where a member is signed in, and that member is led away fro
 		await signUpFromInvite(memberPage, inviteUrl, invitee);
 
 		const unauthorized = recordUnauthorized(page);
-		await gotoRoute(page, "/team", personRow(page, invitee.email));
+		// The open Team page learns of it when somebody comes back to the tab.
+		await returnToTab(page);
+		await expect(personRow(page, invitee.email)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		const card = await openPerson(page, invitee.email);
 		// A new Member shares no Vault and has made no link, but is signed in once.
 		await expect(card).toContainText(uiText("person_no_vault"));

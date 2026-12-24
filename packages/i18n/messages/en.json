@@ -2417,6 +2417,8 @@
 	"invitation_new_link": "New link",
 	"invitation_new_link_for": "New link for {email}",
 	"invitation_new_link_copied": "New link copied. The old one no longer works.",
+	"invitation_declined": "declined",
+	"invitation_remove_for": "Remove the invitation for {email}",
 	"invitation_withdraw": "Withdraw",
 	"invitation_withdraw_for": "Withdraw the invitation for {email}",
 	"invitation_withdraw_question": "Withdraw the invitation?",
