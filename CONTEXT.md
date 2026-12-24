@@ -154,7 +154,7 @@ Locking automatically after a period of inactivity, configured per device. Activ
 _Avoid_: idle timeout, session timeout
 
 **Sign out**:
-End the session, turn biometric unlock off, and discard the quick-unlock material and the cached items. The account stays on the device, but getting back in needs a full sign-in.
+End the session, turn biometric unlock off, and discard the quick-unlock material, the cached items and every change that was not sent yet. The person hears before how many changes those are. The account stays on the device, but getting back in needs a full sign-in. A device that its owner signs out on another one, or whose person is removed from the team, does the same as soon as it is online, also while it is locked.
 _Avoid_: log out, disconnect, lock
 
 **Remove**:
@@ -250,11 +250,11 @@ _Avoid_: fingerprint, safety number, verification
 ### Travel mode
 
 **Travel mode**:
-A server-held policy that hides chosen vaults on every one of the user's devices and erases their local data, until the user turns it off with their master password.
+A server-held policy that names the vaults that stay with a person during a journey. Everything else is erased from every device and left out of everything the server sends, also of a new sign-in and of what somebody shares later. A vault that the person creates on the way stays. Only the master password ends it.
 _Avoid_: border mode, panic mode, incognito
 
 **Hidden vault**:
-A vault travel mode is currently suppressing. Its keys and cached items are erased from the device, not merely filtered out of the UI.
+A vault that does not stay during a journey. Its keys and cached items are erased from the device, not merely filtered out of the UI. The app says neither which vaults those are nor how many; only the setting itself says that travel mode is on.
 _Avoid_: masked vault, disabled vault
 
 ### Security

@@ -60,13 +60,10 @@ impl Runtime {
     ) -> Result<RuntimeProjection, RuntimeError> {
         Ok(match request {
             ObservationRequest::TravelMode { account_id } => {
-                let state = self.require_snapshot(account_id)?;
-                let policy = state.travel_policy.as_ref();
                 RuntimeProjection::TravelMode(crate::TravelModeProjection {
                     account_id: account_id.clone(),
                     revision: access.revision,
-                    enforcement: travel_commands::travel_enforcement(&state),
-                    last_verified_policy: policy.map(travel_commands::policy_projection),
+                    is_on: self.require_snapshot(account_id)?.is_travelling(),
                 })
             }
             ObservationRequest::WritableVaultCatalog => {
@@ -214,6 +211,8 @@ impl Runtime {
                 waiting_reason: account.and_then(|account| account.waiting_reason),
                 lost_changes: state.lost_changes,
                 unsaved_changes: u32::try_from(state.unsaved().count()).unwrap_or(u32::MAX),
+                unsent_changes: u32::try_from(state.waiting().filter(|work| !work.applied).count())
+                    .unwrap_or(u32::MAX),
             }
         };
         states.map(status).collect()

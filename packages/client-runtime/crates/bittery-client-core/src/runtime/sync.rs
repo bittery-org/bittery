@@ -4,7 +4,7 @@
 //! change here first looks whether it still builds on what was there when the first request went out.
 use super::changes::AccountScope;
 use super::confirmed_keys::confirm_keys;
-use super::failure::{react, About, Reaction};
+use super::failure::{end_of_session, react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::worker::Link;
@@ -80,16 +80,17 @@ impl Runtime {
         let policy = self.read_travel_policy(link).await;
         if let Err(failure) = &policy {
             // The previous policy stays in force until a later refresh can read it.
-            if before.travel_policy.is_none()
-                || react(failure, About::Everything) == Reaction::SignIn
-            {
+            if before.travel_policy.is_none() || end_of_session(failure).is_some() {
                 return Err(failure.clone());
             }
         }
         // The key of a Vault may be newer than its Items here, or the other way round. Without an
         // event about a Vault both belong together, and an Item that does not open never will.
         let later = self.fetch_changes(link, &refresh.cursor).await?;
-        if later.requires_full_refresh || concerns_vaults(&later) {
+        let is_outdated = later.requires_full_refresh
+            || concerns_vaults(&later)
+            || later.events.iter().any(changes_the_policy);
+        if is_outdated {
             return Ok(Fetched::StartAgain);
         }
         let account_id = &link.scope.account_id;
@@ -106,11 +107,11 @@ impl Runtime {
                 if let Ok(policy) = &policy {
                     state.apply_travel_policy(policy.clone());
                 }
-                let hidden = state.hidden_vault_ids();
                 let mut vaults = refresh.vaults.clone();
                 let mut items = refresh.items.clone();
-                vaults.retain(|vault| !hidden.contains(&vault.id));
-                items.retain(|item| !hidden.contains(&item.vault_id));
+                // The pages may be older than the policy.
+                vaults.retain(|vault| state.stays(&vault.id));
+                items.retain(|item| state.stays(&item.vault_id));
                 let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 self.seal_waiting_work_again(state, keys);
@@ -208,7 +209,7 @@ impl Runtime {
             None
         };
         if let Some(Err(failure)) = &policy {
-            if react(failure, About::Everything) == Reaction::SignIn {
+            if end_of_session(failure).is_some() {
                 return Err(failure.clone());
             }
         }
@@ -313,12 +314,15 @@ impl Runtime {
         })
     }
 
-    pub(super) fn mark_reauthentication_required(&self, account_id: &AccountId) {
-        let reason = Some(AccountWaitingReason::ReauthenticationRequired);
+    /// The Server work of the Account rests from now on. The worker gives up what has to go.
+    pub(super) fn note_end_of_session(&self, account_id: &AccountId, reason: AccountWaitingReason) {
         let mut access = self.access();
-        if std::mem::replace(&mut access.account(account_id).waiting_reason, reason) != reason {
+        let known = &mut access.account(account_id).waiting_reason;
+        if known.replace(reason) != Some(reason) {
             access.touch();
             self.publish_in(&mut access);
+            drop(access);
+            self.wake_workers();
         }
     }
 }
@@ -372,7 +376,7 @@ pub(super) fn take_item(
             return;
         }
     };
-    if state.hidden_vault_ids().contains(&item.vault_id) {
+    if !state.stays(&item.vault_id) {
         state.items.remove(item_id);
         return;
     }

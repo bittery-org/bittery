@@ -1,0 +1,134 @@
+//! What a Device keeps when its Session is over.
+use super::test_runtime::*;
+use super::test_server::*;
+use super::*;
+
+const HOME: &str = "vault-home";
+
+async fn device() -> TestRuntime {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "bank", &login("Bank"));
+    TestRuntime::start(&server).await
+}
+
+fn titles(device: &TestRuntime) -> Vec<String> {
+    let titles = device.titles().into_iter();
+    titles.map(|(title, _)| title).collect()
+}
+
+/// Nothing readable, nothing encrypted, and no way in without the Secret Key.
+async fn assert_nothing_is_left(device: &TestRuntime, reason: AccountWaitingReason) {
+    let status = device.status();
+    assert_eq!(status.access, AccountAccessState::SignedOut);
+    assert_eq!(status.waiting_reason, Some(reason));
+    let email = status.display_identity.unwrap().email;
+    assert_eq!(email, EMAIL, "the Account stays in the list");
+    let stored = device.disk.stored().await;
+    for left in ["bank", "encryptedData", "encryptedVaultKey", "operationId"] {
+        assert!(!stored.contains(left), "{left} is left: {stored}");
+    }
+    let unlock = device.enter_password(PASSWORD).await.unwrap_err();
+    assert_eq!(unlock.code, RuntimeErrorCode::AuthenticationRequired);
+}
+
+#[tokio::test]
+async fn a_device_that_was_signed_out_while_it_was_locked_and_offline_keeps_nothing() {
+    let device = device().await;
+    device.server.state().offline = true;
+    device.accept(device.edit("bank", "Never sent")).await;
+    device.lock().await;
+    device.settle().await;
+    let device = device.crash_and_restart().await;
+    device.server.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    device.advance(60_000).await;
+    assert!(device.disk.stored().await.contains("bank"));
+
+    device.server.state().offline = false;
+    device.advance(5 * 60_000).await;
+
+    assert_nothing_is_left(&device, AccountWaitingReason::DeviceSignedOut).await;
+    // It is no secret how to come back.
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    device.settle().await;
+    assert_eq!(device.status().waiting_reason, None);
+    let state = device.runtime.require_snapshot(&account()).unwrap();
+    assert!(state.item("bank").is_some() && state.operations.is_empty());
+}
+
+#[tokio::test]
+async fn an_open_device_closes_at_once() {
+    for (code, reason) in [
+        ("DEVICE_SIGNED_OUT", AccountWaitingReason::DeviceSignedOut),
+        ("REMOVED_FROM_TEAM", AccountWaitingReason::RemovedFromTeam),
+    ] {
+        let device = device().await;
+        device.server.end_sessions(Some(code));
+        device.server.hint();
+        device.settle().await;
+        assert_nothing_is_left(&device, reason).await;
+    }
+}
+
+/// The page hears only that the Session is over. Core asks why.
+#[tokio::test]
+async fn it_does_not_matter_which_request_hears_it_first() {
+    let device = device().await;
+    device.server.state().stalled = Some("/teams".into());
+    let page = RuntimeRequest::ReadTeamPage {
+        account_id: account(),
+    };
+    let hanging = device.begin(page, None);
+    device.settle().await;
+    device.server.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    device.server.change(|state| state.stalled = None);
+    device.settle().await;
+    assert!(hanging.await.unwrap().is_err());
+    assert_nothing_is_left(&device, AccountWaitingReason::DeviceSignedOut).await;
+}
+
+#[tokio::test]
+async fn every_other_end_of_a_session_keeps_everything() {
+    let device = device().await;
+    device.server.state().offline = true;
+    device.accept(device.edit("bank", "Not sent yet")).await;
+    device.server.end_sessions(None);
+    device.server.state().offline = false;
+    device.advance(5 * 60_000).await;
+
+    let status = device.status();
+    assert_eq!(status.access, AccountAccessState::Unlocked);
+    let reason = AccountWaitingReason::ReauthenticationRequired;
+    assert_eq!(status.waiting_reason, Some(reason));
+    assert_eq!(titles(&device), ["Not sent yet"]);
+
+    device.lock().await;
+    device.advance(60 * 60_000).await;
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+    assert!(device.disk.stored().await.contains("bank"));
+    device.enter_password(PASSWORD).await.unwrap();
+    device.deliver().await;
+    assert_eq!(device.server.contents().len(), 1);
+    assert_eq!(titles(&device), ["Not sent yet"]);
+}
+
+#[tokio::test]
+async fn a_sign_out_says_before_what_is_lost_and_leaves_nothing() {
+    let device = device().await;
+    assert_eq!(device.status().unsent_changes, 0);
+    device.server.state().offline = true;
+    device.accept(device.edit("bank", "Never sent")).await;
+    device.accept(create(HOME, "Shop")).await;
+    assert_eq!(device.status().unsent_changes, 2);
+    device.lock().await;
+    assert_eq!(device.status().unsent_changes, 2);
+
+    let sign_out = RuntimeRequest::SignOut {
+        account_id: account(),
+    };
+    device.request(sign_out).await.unwrap();
+
+    assert_eq!(device.status().unsent_changes, 0);
+    let stored = device.disk.stored().await;
+    assert!(!stored.contains("bank") && !stored.contains("encryptedData"));
+}

@@ -111,8 +111,6 @@ mod own_share_links_tests;
 #[cfg(test)]
 mod passkeys_tests;
 #[cfg(test)]
-mod policy_tests;
-#[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
 mod rotation_tests;
@@ -124,6 +122,8 @@ mod share_management_tests;
 mod share_unsent_tests;
 #[cfg(test)]
 mod sign_in_tests;
+#[cfg(test)]
+mod signed_out_tests;
 #[cfg(test)]
 mod startup_tests;
 #[cfg(test)]
@@ -142,6 +142,8 @@ mod test_runtime;
 mod test_server;
 #[cfg(test)]
 mod test_team;
+#[cfg(test)]
+mod travel_mode_tests;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -835,20 +837,11 @@ impl Runtime {
             | Request::RevokeDeviceSession { .. }) => {
                 self.request_device_sessions(request, cancelled()).await
             }
-            Request::SetTravelModeHiddenVaults {
-                account_id,
-                hidden_vault_ids,
-            } => {
-                let action = travel_commands::TravelSelectionAction::Save;
-                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
-                    .await
-            }
             Request::EnableTravelMode {
                 account_id,
-                hidden_vault_ids,
+                staying_vault_ids,
             } => {
-                let action = travel_commands::TravelSelectionAction::Enable;
-                self.change_travel_mode_selection(account_id, hidden_vault_ids, action, cancelled())
+                self.enable_travel_mode(account_id, staying_vault_ids, cancelled())
                     .await
             }
             Request::DisableTravelMode {
@@ -857,9 +850,6 @@ impl Runtime {
             } => {
                 self.disable_travel_mode(account_id, master_password, cancelled())
                     .await
-            }
-            Request::RefreshTravelMode { account_id } => {
-                self.refresh_travel_mode(account_id, cancelled()).await
             }
             // Everything else is about the Team.
             request => self.request_team_admin(request, cancelled()).await,

@@ -178,9 +178,10 @@ pub(crate) async fn get_team_vaults(
     ensure_team_admin(actor.role)?;
 
     let team_vaults = query_as::<_, DbTeamVaultRow>(
-        "SELECT id, name FROM vault WHERE team_id = $1 ORDER BY created_at ASC",
+        "SELECT id, name FROM vault WHERE team_id = $1 AND stays_with($2, id) ORDER BY created_at ASC",
     )
     .bind(&input.team_id)
+    .bind(user_id)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load team vaults"))?;
@@ -308,7 +309,7 @@ pub(crate) mod member_handlers {
         }
 
         let members = query_as::<_, DbTeamMemberRow>(
-			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, u.public_key, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1) AS waiting_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
+			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, u.public_key, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1 AND stays_with($2, v.id)) AS waiting_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)

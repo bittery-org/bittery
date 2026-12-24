@@ -1,5 +1,7 @@
-//! One function decides what follows from a failure, and there are only four answers.
-use crate::{auth_http::Failure, replica::RejectionCode, server_contract::ErrorCode};
+//! One function decides what follows from a failure, and there are only a few answers.
+use crate::{
+    auth_http::Failure, replica::RejectionCode, server_contract::ErrorCode, AccountWaitingReason,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Reaction {
@@ -11,6 +13,8 @@ pub(super) enum Reaction {
     Reject(RejectionCode),
     /// The Server work of this Account rests until somebody signs in. Everything local goes on.
     SignIn,
+    /// This Device must not keep anything of the Account.
+    GiveUp(AccountWaitingReason),
 }
 
 /// What a failed request was about.
@@ -21,6 +25,15 @@ pub(super) enum About {
     Changes,
     /// A refresh and everything it needs. It never asks for another refresh.
     Everything,
+}
+
+/// What is wrong with the Session, if that is the reason. Every other end of one keeps what is here.
+pub(super) fn end_of_session(failure: &Failure) -> Option<AccountWaitingReason> {
+    match react(failure, About::Everything) {
+        Reaction::SignIn => Some(AccountWaitingReason::ReauthenticationRequired),
+        Reaction::GiveUp(reason) => Some(reason),
+        _ => None,
+    }
 }
 
 pub(super) fn react(failure: &Failure, about: About) -> Reaction {
@@ -34,7 +47,11 @@ pub(super) fn react(failure: &Failure, about: About) -> Reaction {
         }
     };
     match (status, about) {
-        (401, _) => Reaction::SignIn,
+        (401, _) => match code {
+            ErrorCode::DeviceSignedOut => Reaction::GiveUp(AccountWaitingReason::DeviceSignedOut),
+            ErrorCode::RemovedFromTeam => Reaction::GiveUp(AccountWaitingReason::RemovedFromTeam),
+            _ => Reaction::SignIn,
+        },
         (408 | 425 | 429 | 500..=599, _) | (_, About::Everything) => Reaction::Retry,
         // An older Server does not know this request yet, which says nothing about its content.
         _ if matches!(

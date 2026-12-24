@@ -177,6 +177,8 @@ pub(super) struct ServerState {
     pub(super) kdf_iterations: Option<u32>,
     /// Tokens of the Sessions that somebody signed out of.
     pub(super) signed_out: Vec<String>,
+    /// The code that the token of an ended Session gets, if somebody else ended it.
+    ended: BTreeMap<String, &'static str>,
     sessions: Vec<Session>,
     issued_tokens: usize,
     pub(super) now_ms: u64,
@@ -202,7 +204,8 @@ pub(super) struct ServerState {
     pub(super) lose_file_replies: usize,
     pub(super) page_size: usize,
     pub(super) refreshes: usize,
-    pub(super) hidden_vaults: Vec<String>,
+    /// The Vaults that stay, while Travel mode is on.
+    pub(super) staying: Option<Vec<String>>,
     pub(super) travel_policy_unreadable: bool,
     /// Requests whose path contains this wait until it is cleared.
     pub(super) stalled: Option<String>,
@@ -757,6 +760,10 @@ impl ServerState {
             former: Vec::new(),
         });
         self.event("vault_created", "vault", vault_id, Some(vault_id));
+        if let Some(staying) = &mut self.staying {
+            staying.push(vault_id.into());
+            self.event("travel_mode_updated", "user", USER, None);
+        }
         json!({ "status": "applied", "vaultId": vault_id })
     }
 
@@ -1091,26 +1098,23 @@ impl ServerState {
             if self.prove(&attempt_id, &body).is_none() {
                 return problem(401, "UNAUTHORIZED");
             }
-            self.hidden_vaults.clear();
+            self.staying = None;
             self.event("travel_mode_updated", "user", USER, None);
         } else if request.method != "GET" {
-            let body = request.json();
-            self.hidden_vaults = body["hiddenVaultIds"]
-                .as_array()
-                .expect("Travel mode names the hidden Vaults")
-                .iter()
-                .map(|id| id.as_str().unwrap().to_owned())
-                .collect();
+            if self.staying.is_some() {
+                return problem(409, "CONFLICT");
+            }
+            let staying = serde_json::from_value(request.json()["stayingVaultIds"].clone());
+            self.staying = Some(staying.expect("Travel mode names the Vaults that stay"));
             self.event("travel_mode_updated", "user", USER, None);
+            if self.lose_replies > 0 {
+                self.lose_replies -= 1;
+                return network_failure();
+            }
         }
-        let enabled = !self.hidden_vaults.is_empty();
         completed(
             200,
-            &json!({
-                "enabled": enabled, "hiddenVaultIds": self.hidden_vaults,
-                "enabledAt": enabled.then_some("2023-11-14T22:13:20Z"),
-                "updatedAt": "2023-11-14T22:13:20Z"
-            }),
+            &json!({ "enabled": self.staying.is_some(), "stayingVaultIds": self.staying.clone().unwrap_or_default() }),
         )
     }
 
@@ -1128,7 +1132,9 @@ impl ServerState {
         }
         if self.session(request).is_none() {
             self.refused_sessions += 1;
-            return problem(401, "UNAUTHORIZED");
+            let token = request.header("authorization").unwrap_or_default();
+            let code = self.ended.get(token.trim_start_matches("Bearer "));
+            return problem(401, code.copied().unwrap_or("UNAUTHORIZED"));
         }
         if request.path == "/api/v1/sessions/current" && request.method == "DELETE" {
             let token = self.session(request).unwrap().token.clone();
@@ -1309,7 +1315,8 @@ impl TestServer {
                 lose_file_replies: 0,
                 page_size: 500,
                 refreshes: 0,
-                hidden_vaults: Vec::new(),
+                staying: None,
+                ended: BTreeMap::new(),
                 travel_policy_unreadable: false,
                 stalled: None,
                 on_the_way: None,
@@ -1492,10 +1499,26 @@ impl TestServer {
         });
     }
 
+    /// Somebody else ends every Session there is. The code says why, if the devices have to know.
+    pub(super) fn end_sessions(&self, code: Option<&'static str>) {
+        self.change(|state| {
+            for session in state.sessions.drain(..) {
+                state.ended.extend(code.map(|code| (session.token, code)));
+            }
+        });
+    }
+
+    /// Something happened, and the devices may look.
+    pub(super) fn hint(&self) {
+        self.change(|state| state.event("travel_mode_updated", "user", USER, None));
+    }
+
     /// Changes the Travel policy on another device.
     pub(super) fn hide_vaults(&self, vault_ids: &[&str]) {
         self.change(|state| {
-            state.hidden_vaults = vault_ids.iter().map(|id| (*id).to_owned()).collect();
+            let staying = state.vaults.iter().map(|vault| vault.id.clone());
+            let staying = staying.filter(|id| !vault_ids.contains(&id.as_str()));
+            state.staying = (!vault_ids.is_empty()).then(|| staying.collect());
             state.event("travel_mode_updated", "user", USER, None);
         });
     }

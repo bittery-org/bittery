@@ -5,7 +5,7 @@
 //! network. What came back is checked again in the change that stores it. A Lock, a removal and the
 //! end of the Runtime cancel the requests, and one Account never waits for another.
 use super::changes::AccountScope;
-use super::failure::{react, About, Reaction};
+use super::failure::end_of_session;
 use super::hints::Hints;
 use super::lock::SessionToEnd;
 use super::sync::Fetched;
@@ -21,6 +21,9 @@ use tokio::sync::oneshot;
 
 const FIRST_DELAY_MS: u64 = 1_000;
 const LONGEST_DELAY_MS: u64 = 5 * 60 * 1_000;
+
+/// A locked Device that stays online asks this often whether it may keep what it has.
+const ASK_WHILE_LOCKED_MS: u64 = 15 * 60 * 1_000;
 
 /// A Server that never comes to an end is asked less and less often.
 const MAX_PAGES: u32 = 100;
@@ -143,6 +146,8 @@ struct Plan {
     /// When the Session is to be renewed, by the clock.
     renew_at_ms: u64,
     renewal: Retry,
+    /// When a locked Device asks again what it may keep.
+    permission: Retry,
     returns: u64,
 }
 
@@ -160,6 +165,7 @@ impl Plan {
         self.note_answer();
         self.tries.clear();
         self.renewal.at_ms = 0;
+        self.permission.at_ms = 0;
         self.fetch.get_or_insert_default().at_ms = 0;
     }
 
@@ -360,9 +366,17 @@ impl Runtime {
             if self.is_closed() || self.replica.snapshot(&account_id).is_none() {
                 return;
             }
+            if let Some(reason) = self.has_to_give_up(&account_id) {
+                if self.give_up(&account_id, reason).await.is_err() {
+                    // Without its Session it asks no more. After the next start it is told again.
+                    wake.await;
+                }
+                continue;
+            }
             let link = self.link(&account_id).await;
             if matches!(&link, Err(Failure::Refused { .. })) && self.is_unlocked(&account_id) {
-                self.mark_reauthentication_required(&account_id);
+                let reason = AccountWaitingReason::ReauthenticationRequired;
+                self.note_end_of_session(&account_id, reason);
             }
             let Ok(link) = link else {
                 // A pause ends by itself. Everything else needs the person.
@@ -484,6 +498,9 @@ impl Runtime {
                 }
             }
         }
+        if !self.is_unlocked(account_id) && plan.permission.wait_ms(self.elapsed()) == 0 {
+            self.ask_while_locked(link, plan).await;
+        }
         // One tab at a time sends and fetches, and it starts with what the one before it stored.
         let mut turn = None;
         while self.next_to_send(account_id, plan).is_some() {
@@ -519,6 +536,38 @@ impl Runtime {
         self.fetch_if_due(link, plan, &mut turn).await;
         drop(turn);
         self.next_attempt_in(account_id, plan)
+    }
+
+    /// Neither answer needs a key: whether somebody has signed this Device out, and which Vaults may be
+    /// here during a journey.
+    async fn ask_while_locked(&self, link: &Link<'_>, plan: &mut Plan) {
+        let account_id = &link.scope.account_id;
+        match self.read_travel_policy(link).await {
+            Ok(policy) => {
+                let state = self.replica.snapshot(account_id);
+                if state.is_some_and(|state| state.travel_policy.as_ref() != Some(&policy)) {
+                    let stored = self.change_account(&link.scope, |state| {
+                        state.apply_travel_policy(policy.clone());
+                        Ok(())
+                    });
+                    let _ = stored.await;
+                }
+                plan.permission = Retry {
+                    failures: 0,
+                    at_ms: self.elapsed().saturating_add(ASK_WHILE_LOCKED_MS),
+                };
+            }
+            Err(failure) => {
+                match end_of_session(&failure) {
+                    // Somebody who unlocks gets a new one anyway, so nobody has to hear of it.
+                    Some(AccountWaitingReason::ReauthenticationRequired) => {
+                        plan.permission.at_ms = u64::MAX;
+                    }
+                    Some(_) => self.note_failure(link, &failure).await,
+                    None => plan.permission.later(self.elapsed()),
+                }
+            }
+        }
     }
 
     fn renewal_in(&self, plan: &Plan) -> u64 {
@@ -679,19 +728,28 @@ impl Runtime {
         sends
             .chain(fetch.filter(|_| is_unlocked))
             .chain(is_unlocked.then(|| self.renewal_in(plan)))
+            .chain((!is_unlocked).then(|| plan.permission.wait_ms(now_ms)))
             .min()
     }
 
     /// The one reaction that concerns the whole Account. The caller decides when to try again.
     async fn note_failure(&self, link: &Link<'_>, failure: &Failure) {
-        if react(failure, About::Everything) != Reaction::SignIn {
+        let Some(reason) = end_of_session(failure) else {
             return;
-        }
+        };
         // It says nothing when another Session is in use by now.
         let used = link.used.lock().expect("used token lock poisoned").clone();
         if self.token(link).await.ok() == used {
-            self.mark_reauthentication_required(&link.scope.account_id);
+            self.note_end_of_session(&link.scope.account_id, reason);
         }
+    }
+
+    fn has_to_give_up(&self, account_id: &AccountId) -> Option<AccountWaitingReason> {
+        let access = self.access();
+        let account = access.accounts.get(account_id)?;
+        let is_done = account.state() == AccountAccessState::SignedOut;
+        let reason = account.waiting_reason?;
+        (!is_done && reason != AccountWaitingReason::ReauthenticationRequired).then_some(reason)
     }
 }
 

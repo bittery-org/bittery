@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from "bun:test";
 import {
+	accountsWithTheirWork,
 	type BegunImport,
 	begunImports,
 	forgetImport,
@@ -53,6 +54,19 @@ test("it goes when the Account leaves the Device, and nothing else does", () => 
 	expect(begunImports("oskar")).toHaveLength(1);
 	forgetImportsExceptOf([]);
 	expect([...device.keys()]).toEqual(["bittery_sorting_list"]);
+});
+
+test("it goes with a Sign out, because Core has not kept the rest", () => {
+	rememberImport("lena", begun("a", 5));
+	rememberImport("oskar", begun("a", 5));
+	forgetImportsExceptOf(
+		accountsWithTheirWork([
+			{ accountId: "lena", access: "signedOut" },
+			{ accountId: "oskar", access: "locked" },
+		]),
+	);
+	expect(begunImports("lena")).toEqual([]);
+	expect(begunImports("oskar")).toHaveLength(1);
 });
 
 test("a file is known by what is in it, not by its name", async () => {

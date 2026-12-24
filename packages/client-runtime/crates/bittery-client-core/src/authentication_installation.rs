@@ -8,9 +8,10 @@ use crate::{
     authentication::VerifiedAuthentication,
     platform_storage::{
         AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
-        QuickUnlockDocument, VerifiedTravelModePolicy,
+        QuickUnlockDocument,
     },
     protocol::{AccountId, Incarnation},
+    replica::TravelPolicy,
     RuntimeError, RuntimeErrorCode,
 };
 
@@ -35,9 +36,9 @@ impl AuthenticationInstallationEvidence {
 }
 
 /// Fully prepared generation documents. Construction validates all authenticated timestamps and
-/// filters hidden Travel Mode Vault keys before any installation write starts.
+/// names what Travel mode leaves here before any installation write starts.
 pub(crate) struct PreparedAuthenticatedInstallation {
-    pub(crate) travel_policy: VerifiedTravelModePolicy,
+    pub(crate) travel_policy: TravelPolicy,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
@@ -45,7 +46,7 @@ pub(crate) struct PreparedAuthenticatedInstallation {
     pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
 }
 
-/// The wrapped key of every Vault by its ID, as a sign-in answers them. Hidden Vaults are included.
+/// The wrapped key of every Vault by its ID, as a sign-in answers them.
 pub(crate) type KeysOnServer = HashMap<String, String>;
 
 pub(crate) fn keys_on_server(verified: &VerifiedAuthentication) -> KeysOnServer {
@@ -56,7 +57,7 @@ pub(crate) fn keys_on_server(verified: &VerifiedAuthentication) -> KeysOnServer 
 
 /// Fully prepared writes for re-authenticating one existing Account generation.
 pub(crate) struct PreparedQuickUnlock {
-    pub(crate) travel_policy: VerifiedTravelModePolicy,
+    pub(crate) travel_policy: TravelPolicy,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
@@ -112,7 +113,7 @@ struct ValidatedAuthentication {
     token: Zeroizing<String>,
     session_id: String,
     user: crate::server_contract::LoginUserResponse,
-    verified_travel_mode: VerifiedTravelModePolicy,
+    travel_policy: TravelPolicy,
     expires_at_ms: u64,
     server_expires_at_ms: u64,
 }
@@ -161,7 +162,6 @@ fn validate_authenticated_session(
             )
         })?;
 
-    let verified_travel_mode = prepare_verified_travel_policy(&verified.travel_mode, now_ms)?;
     Ok(ValidatedAuthentication {
         now_ms,
         normalized_server_url: verified.normalized_server_url,
@@ -170,7 +170,7 @@ fn validate_authenticated_session(
         token: verified.token,
         session_id: verified.session_id,
         user: verified.user,
-        verified_travel_mode,
+        travel_policy: verified.travel_mode.into(),
         expires_at_ms,
         server_expires_at_ms,
     })
@@ -232,7 +232,7 @@ pub(crate) fn prepare_authenticated_installation(
     current_session.renew_halfway(authenticated.now_ms);
 
     Ok(PreparedAuthenticatedInstallation {
-        travel_policy: authenticated.verified_travel_mode,
+        travel_policy: authenticated.travel_policy,
         metadata,
         quick_unlock,
         biometric_unlock,
@@ -307,7 +307,7 @@ pub(crate) fn prepare_quick_unlock(
     current_session.renew_halfway(authenticated.now_ms);
 
     Ok(PreparedQuickUnlock {
-        travel_policy: authenticated.verified_travel_mode,
+        travel_policy: authenticated.travel_policy,
         keys_on_server,
         metadata: updated_metadata,
         quick_unlock: updated_quick_unlock,
@@ -399,35 +399,6 @@ pub(crate) fn parse_session_expiry_ms(expires_at: &str) -> Result<u64, RuntimeEr
     timestamp_nanos_to_ms(timestamp)
 }
 
-/// Validates one authenticated Travel response for installation and local retained-Session release.
-pub(crate) fn prepare_verified_travel_policy(
-    response: &crate::server_contract::TravelModeResponse,
-    now_ms: u64,
-) -> Result<VerifiedTravelModePolicy, RuntimeError> {
-    let policy = VerifiedTravelModePolicy {
-        enabled: response.enabled,
-        hidden_vault_ids: response.hidden_vault_ids.clone(),
-        server_enabled_at_ms: response
-            .enabled_at
-            .as_deref()
-            .map(parse_server_timestamp_ms)
-            .transpose()?,
-        server_updated_at_ms: Some(parse_server_timestamp_ms(&response.updated_at)?),
-        verified_at_ms: Some(now_ms),
-    };
-    policy
-        .validate()
-        .map_err(|_| invalid_authenticated_session())?;
-    Ok(policy)
-}
-
-fn parse_server_timestamp_ms(value: &str) -> Result<u64, RuntimeError> {
-    let timestamp = OffsetDateTime::parse(value, &Rfc3339)
-        .map_err(|_| invalid_server_timestamp())?
-        .unix_timestamp_nanos();
-    timestamp_nanos_to_ms(timestamp).map_err(|_| invalid_server_timestamp())
-}
-
 fn timestamp_nanos_to_ms(timestamp: i128) -> Result<u64, RuntimeError> {
     if timestamp < 0 {
         return Err(invalid_session_expiry());
@@ -440,13 +411,6 @@ fn invalid_session_expiry() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationUnavailable,
         "Server Session expiry is invalid",
-    )
-}
-
-fn invalid_server_timestamp() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationUnavailable,
-        "Server Travel Mode timestamp is invalid",
     )
 }
 
@@ -509,9 +473,7 @@ mod tests {
             vault_keys: vec![vault_key("visible"), vault_key("hidden")],
             travel_mode: TravelModeResponse {
                 enabled: true,
-                enabled_at: Some("2029-01-01T00:00:00Z".into()),
-                hidden_vault_ids: vec!["hidden".into()],
-                updated_at: "2029-01-02T00:00:00Z".into(),
+                staying_vault_ids: vec!["visible".into()],
             },
         }
     }
@@ -677,13 +639,7 @@ mod tests {
         );
         assert_eq!(
             prepared.travel_policy,
-            VerifiedTravelModePolicy {
-                enabled: true,
-                hidden_vault_ids: vec!["hidden".into()],
-                server_enabled_at_ms: Some(1_861_920_000_000),
-                server_updated_at_ms: Some(1_862_006_400_000),
-                verified_at_ms: Some(1_700_000_000_000),
-            }
+            TravelPolicy::Only(["visible".to_owned()].into())
         );
     }
 
@@ -699,19 +655,6 @@ mod tests {
         let mut malformed_expiry = verified();
         malformed_expiry.expires_at = "not-a-time".into();
         cases.push(malformed_expiry);
-        let mut inconsistent_travel = verified();
-        inconsistent_travel.travel_mode.enabled_at = None;
-        cases.push(inconsistent_travel);
-        let mut malformed_travel = verified();
-        malformed_travel.travel_mode.updated_at = "not-a-time".into();
-        cases.push(malformed_travel);
-        let mut duplicate_hidden = verified();
-        duplicate_hidden
-            .travel_mode
-            .hidden_vault_ids
-            .push("hidden".into());
-        cases.push(duplicate_hidden);
-
         for value in cases {
             let error = prepare_authenticated_installation(
                 value,

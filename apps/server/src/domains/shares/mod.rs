@@ -501,7 +501,7 @@ async fn require_visible_share_link<'e>(
     user_id: &str,
 ) -> Result<(), AppError> {
     let visible = query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin')))",
+        "SELECT EXISTS (SELECT 1 FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin')))",
     )
     .bind(link_id)
     .bind(user_id)

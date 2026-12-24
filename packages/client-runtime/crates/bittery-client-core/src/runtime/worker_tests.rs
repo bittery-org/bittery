@@ -627,11 +627,11 @@ async fn an_older_refresh_does_not_bring_hidden_vaults_back() {
         .unwrap();
     first.settle().await;
 
-    first.server.state().hidden_vaults = vec![WORK.into()];
-    let refresh = RuntimeRequest::RefreshTravelMode {
+    let travel = RuntimeRequest::EnableTravelMode {
         account_id: account(),
+        staying_vault_ids: vec![HOME.into()],
     };
-    second.request(refresh).await.unwrap();
+    second.request(travel).await.unwrap();
     assert!(!second.disk.stored().await.contains("wiki"));
     // It goes on, but does not hear about the new policy yet.
     stall(&first, "/travel-mode");

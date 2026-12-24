@@ -48,6 +48,16 @@ pub async fn request_context_middleware(
         Err(error) => return ApiError::from(error).into_response(),
     };
 
+    if let (None, Some(token)) = (&verified_session, &metadata.auth_token) {
+        match state.sessions.signed_out_because(token).await {
+            Ok(Some(reason)) => {
+                request.extensions_mut().insert(reason);
+            }
+            Ok(None) => {}
+            Err(error) => return ApiError::from(error).into_response(),
+        }
+    }
+
     request.extensions_mut().insert(metadata);
     if let Some(session) = verified_session.clone() {
         request.extensions_mut().insert(session);

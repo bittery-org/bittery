@@ -28,14 +28,6 @@ mod vault_acceptance;
 mod hidden_vault_acceptance;
 
 #[cfg(test)]
-#[path = "native_travel_settings_acceptance.rs"]
-mod travel_settings_acceptance;
-
-#[cfg(test)]
-#[path = "native_travel_loss_acceptance.rs"]
-mod travel_loss_acceptance;
-
-#[cfg(test)]
 mod tests {
     use super::super::files::{given, Opened};
     use super::*;
@@ -86,8 +78,6 @@ mod tests {
         pub(super) target_vault_id: String,
         #[serde(default)]
         incoming_travel: bool,
-        #[serde(default)]
-        foreground_travel: Option<super::travel_settings_acceptance::Scenario>,
         pub(super) policy_request: std::path::PathBuf,
         pub(super) policy_acknowledgement: std::path::PathBuf,
         network_control: std::path::PathBuf,
@@ -95,8 +85,6 @@ mod tests {
         network_blocked_move: std::path::PathBuf,
         network_deletion_target: std::path::PathBuf,
         network_deletion_reply: std::path::PathBuf,
-        #[serde(default)]
-        pub(super) network_travel_committed: std::path::PathBuf,
     }
 
     fn observed_snapshot(
@@ -136,7 +124,8 @@ mod tests {
             // observe() can succeed after capturing an initial projection whose delivery
             // token is then paused before sink publication, leaving this sample empty.
             Ok(None) => {}
-            Err(error) if error.code == RuntimeErrorCode::AuthorityMissing => {}
+            // The first refresh has not told yet what Travel mode leaves here.
+            Err(error) if error.code == RuntimeErrorCode::AuthorityMissing => return Ok(None),
             Err(error) => {
                 return Err(format!(
                     "{stage}: Items observation failed: {:?}",
@@ -149,24 +138,7 @@ mod tests {
                 ));
             }
         }
-        let RuntimeProjection::TravelMode(travel) = snapshot(
-            native.core(),
-            ObservationRequest::TravelMode {
-                account_id: account_id.clone(),
-            },
-        )
-        .map_err(|error| format!("{stage}: Travel readiness: {error}"))?
-        else {
-            return Err(format!("{stage}: Expected Travel readiness projection"));
-        };
-        if travel.account_id != *account_id {
-            return Err(format!("{stage}: Travel readiness Account differs"));
-        }
-        if travel.enforcement == bittery_client_core::TravelModeEnforcement::Unverified {
-            return Ok(None);
-        }
-        // Verification may finish between the two public observations. Recheck once
-        // strictly; an earlier refused sample alone cannot prove current unavailability.
+        // Recheck once, strictly.
         match snapshot(
             native.core(),
             ObservationRequest::Items {
@@ -244,9 +216,7 @@ mod tests {
             let Some(items) = sample_acceptance_items(native, account_id, "Provisioned Item wait")?
             else {
                 if tokio::time::Instant::now() >= deadline {
-                    return Err(
-                        "Provisioned Item wait timed out with Unverified Travel enforcement".into(),
-                    );
+                    return Err("Provisioned Item wait timed out before the first refresh".into());
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 continue;
@@ -578,9 +548,7 @@ mod tests {
             let Some(items) = sample_acceptance_items(native, account_id, "Reconnected Move wait")?
             else {
                 if tokio::time::Instant::now() >= deadline {
-                    return Err(
-                        "Reconnected Move wait timed out with Unverified Travel enforcement".into(),
-                    );
+                    return Err("Reconnected Move wait timed out before the first refresh".into());
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 continue;
@@ -777,34 +745,6 @@ mod tests {
         wait_for_acceptance_item(native, &account_id, &credentials.expected_item_title)
             .await
             .map_err(|error| format!("Sign-in Item convergence: {error}"))?;
-        if let Some(loss) = credentials.foreground_travel {
-            if matches!(
-                loss,
-                super::travel_settings_acceptance::Scenario::CallerDrop
-            ) {
-                super::travel_loss_acceptance::caller_drop(
-                    native,
-                    &account_id,
-                    credentials,
-                    &credentials.password,
-                    &credentials.expected_item_title,
-                )
-                .await?;
-            } else if !matches!(
-                loss,
-                super::travel_settings_acceptance::Scenario::RuntimeLoss
-            ) {
-                super::travel_settings_acceptance::exercise(
-                    native,
-                    &account_id,
-                    credentials,
-                    &credentials.password,
-                    &credentials.expected_item_title,
-                    loss,
-                )
-                .await?;
-            }
-        }
         acceptance_vault_rename(native, &account_id, credentials)
             .await
             .map_err(|error| format!("Sign-in Vault rename: {error}"))?;
@@ -938,32 +878,15 @@ mod tests {
                     .output()
                     .map_err(|_| format!("Cannot start native acceptance {phase} process"))?;
                 eprint!("{}", String::from_utf8_lossy(&output.stderr));
-                let accepted = if phase == "travel-loss-dispatch" {
-                    output.status.code() == Some(super::travel_loss_acceptance::PROCESS_EXIT)
-                        && String::from_utf8_lossy(&output.stderr)
-                            .contains(super::travel_loss_acceptance::PROCESS_BOUNDARY)
-                } else {
-                    output.status.success()
-                        && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed")
-                };
+                let accepted = output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed");
                 if accepted {
                     Ok(())
                 } else {
                     Err(format!("Native acceptance {phase} process failed"))
                 }
             };
-            let credentials = acceptance_credentials()?;
-            let loss = if matches!(
-                credentials.foreground_travel,
-                Some(super::travel_settings_acceptance::Scenario::RuntimeLoss)
-            ) {
-                run("travel-loss-dispatch").and_then(|()| run("travel-loss-restore"))
-            } else {
-                Ok(())
-            };
-            let result = loss
-                .and_then(|()| run("sign-in"))
-                .and_then(|()| run("restore"));
+            let result = run("sign-in").and_then(|()| run("restore"));
             if let Err(error) = result {
                 if let Err(cleanup_error) = run("cleanup") {
                     let retained = directory.keep();
@@ -1001,46 +924,6 @@ mod tests {
             );
         }
         let flow = match phase.to_str() {
-            Some("travel-loss-dispatch") => {
-                async {
-                    let account = sign_in_acceptance_account(
-                        &native,
-                        &credentials.server_url,
-                        &credentials.email,
-                        &credentials.password,
-                        &credentials.secret_key,
-                    )
-                    .await?;
-                    wait_for_acceptance_item(&native, &account, &credentials.expected_item_title)
-                        .await?;
-                    super::travel_loss_acceptance::dispatch_process_loss(
-                        &native,
-                        &account,
-                        &credentials,
-                        &directory,
-                    )
-                    .await
-                }
-                .await
-            }
-            Some("travel-loss-restore") => {
-                async {
-                    let account = AccountId::from(
-                        std::fs::read_to_string(directory.join("travel-loss-account-id"))
-                            .map_err(|_| "Cannot read Travel loss Account identity")?,
-                    );
-                    check_access(&native, &account, AccountAccessState::Locked)?;
-                    super::travel_loss_acceptance::restore_process_loss(
-                        &native,
-                        &account,
-                        &credentials,
-                        &credentials.password,
-                        &credentials.expected_item_title,
-                    )
-                    .await
-                }
-                .await
-            }
             Some("sign-in") => acceptance_sign_in(&native, &credentials, &directory).await,
             Some("restore") => {
                 async {

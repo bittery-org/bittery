@@ -1,5 +1,6 @@
 //! Renewing the Session. Only the worker does it, and long before the Session ends, so ordinary use
 //! never meets an ended one. A Session that the Server refuses cannot be renewed any more.
+use super::failure::end_of_session;
 use super::worker::{session_required, Link};
 use super::*;
 use crate::{
@@ -77,14 +78,32 @@ impl Runtime {
             () = cancellation.cancelled() => return Err(Failure::Cancelled.into()),
             guard = self.work.renewals.lock(account_id) => guard,
         };
-        let current = self.stored_session(account_id, incarnation).await?;
-        if let Some(current) = current.filter(|current| &*current.token != refused_token) {
-            return Ok(current);
+        let mut current = self.stored_session(account_id, incarnation).await?;
+        if let Some(newer) = current.take_if(|current| &*current.token != refused_token) {
+            return Ok(newer);
         }
         let installed = self.replica.snapshot(account_id);
         if installed.is_some_and(|state| state.incarnation == *incarnation) {
-            self.mark_reauthentication_required(account_id);
+            let reason = match &current {
+                Some(refused) => self.why_it_ended(refused).await,
+                None => Some(AccountWaitingReason::ReauthenticationRequired),
+            };
+            if let Some(reason) = reason {
+                self.note_end_of_session(account_id, reason);
+            }
         }
         Err(session_required())
+    }
+
+    /// The answers of the pages do not say it, so this asks once more. `None` when nobody answers. Then
+    /// the worker finds out.
+    async fn why_it_ended(&self, refused: &CurrentSessionDocument) -> Option<AccountWaitingReason> {
+        match self.ask_for_travel_policy(refused).await {
+            Err(Failure::NoAnswer) => None,
+            answer => {
+                let reason = answer.err().and_then(|failure| end_of_session(&failure));
+                Some(reason.unwrap_or(AccountWaitingReason::ReauthenticationRequired))
+            }
+        }
     }
 }

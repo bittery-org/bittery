@@ -8,8 +8,8 @@ use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
-use super::access::load_vault_access;
 use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
+use super::{access::load_vault_access, travel_mode::take_along};
 use super::{
     ByteBoundedPage, ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
     UpdateVaultResponse, VaultDetailsResponse, VaultIdInput, VaultListEntryResponse,
@@ -108,7 +108,7 @@ pub(crate) async fn list_vaults_page(
                     + octet_length(vk.role::text) + octet_length(vk.encrypted_vault_key)
                     + octet_length(v.created_by_id))::bigint AS estimated_bytes
             FROM vault_key vk JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1
+            WHERE vk.user_id = $1 AND stays_with(vk.user_id, vk.vault_id)
               AND ($2::timestamptz IS NULL OR (v.created_at, v.id) > ($2, $3))
             ORDER BY v.created_at, v.id LIMIT $4
         ), weighted AS (
@@ -175,7 +175,7 @@ pub(crate) async fn get_vault(
     input: VaultIdInput,
 ) -> Result<VaultDetailsResponse, AppError> {
     let Some(vault) = query_as::<_, DbVaultGetRow>(
-		"SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS user_role, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count, (SELECT COUNT(*)::bigint FROM vault_key member WHERE member.vault_id = v.id) AS member_count, v.created_at FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2 LIMIT 1",
+		"SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS user_role, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count, (SELECT COUNT(*)::bigint FROM vault_key member WHERE member.vault_id = v.id) AS member_count, v.created_at FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2 AND stays_with(vk.user_id, vk.vault_id) LIMIT 1",
 	)
 	.bind(user_id)
 	.bind(&input.vault_id)
@@ -257,13 +257,10 @@ pub(crate) async fn execute_create_vault_operation(
                     &input.vault.encrypted_vault_key,
                 )
                 .await?;
-                insert_vault_created_sync_event(
-                    &mut transaction,
-                    vault_id,
-                    user_id,
-                    input.vault.client_id.as_deref(),
-                )
-                .await?;
+                let client_id = input.vault.client_id.as_deref();
+                take_along(&mut transaction, user_id, client_id, vault_id).await?;
+                insert_vault_created_sync_event(&mut transaction, vault_id, user_id, client_id)
+                    .await?;
                 insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
                 Decision::Applied(json!({ "vaultId": vault_id }))
             }

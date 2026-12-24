@@ -72,15 +72,6 @@ async fn every_link_says_which_item_it_opens() {
 }
 
 #[tokio::test]
-async fn travel_mode_does_not_say_that_a_link_is_missing() {
-    let device = device().await;
-    device.server.hide_vaults(&[WORK]);
-    device.settle().await;
-    let links = names(device.request(own_links()).await);
-    assert_eq!(links, [["link-1", "Bank", "Vault vault-home"]]);
-}
-
-#[tokio::test]
 async fn a_lock_ends_the_list() {
     let device = device().await;
     device.server.steps.stop_at_the_network();

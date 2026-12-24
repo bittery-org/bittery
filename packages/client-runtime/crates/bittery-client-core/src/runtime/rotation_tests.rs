@@ -235,10 +235,7 @@ impl SerializedHttpExecutor for VaultServer {
         } else if path.ends_with("/finalize") {
             self.finalize(steps[0])
         } else if path.ends_with("/travel-mode") {
-            answer(
-                &json!({ "enabled": false, "hiddenVaultIds": [], "enabledAt": null,
-                "updatedAt": "2023-11-14T22:13:20Z" }),
-            )
+            answer(&json!({ "enabled": false, "stayingVaultIds": [] }))
         } else if path.ends_with("/sync/changes") {
             let changed = std::mem::take(&mut self.state.lock().unwrap().changed);
             let events: Vec<Value> = changed

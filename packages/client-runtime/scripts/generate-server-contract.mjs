@@ -29,7 +29,7 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"DeleteAccountRequest",
 	"DeleteAccountResponse",
 	"DisableTravelModeRequest",
-	"HiddenVaultsRequest",
+	"EnableTravelModeRequest",
 	"FavoriteBody",
 	"ItemResponseDto",
 	"MoveItemBody",

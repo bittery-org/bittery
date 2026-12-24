@@ -1,3 +1,4 @@
+import type { AccountStatus } from "@bittery/client-runtime/protocol";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
@@ -97,14 +98,24 @@ export function forgetImportsExceptOf(accountIds: readonly string[]) {
 }
 
 /**
- * An Account can leave in many ways, also in another tab. All of them end here, at the latest when
- * somebody opens the app again. A page of a stranger must not call it, because it starts the Runtime.
+ * The Accounts whose imports can go on. Signing out deletes what Core has accepted but not sent, so
+ * whoever went on after it would leave out Items that are nowhere.
+ */
+export const accountsWithTheirWork = (
+	accounts: readonly Pick<AccountStatus, "accountId" | "access">[],
+) =>
+	accounts
+		.filter(({ access }) => access !== "signedOut")
+		.map(({ accountId }) => accountId);
+
+/**
+ * An Account can leave or be signed out in many ways, also in another tab. All of them end here, before
+ * somebody can sign in again. A page of a stranger must not call it, because it starts the Runtime.
  */
 export function useForgottenImports() {
 	const { accounts, state } = useRuntimeSession();
 	const isKnown = state !== "loading" && state !== "unavailable";
-	// Whoever has signed out keeps what waits to be sent, so their import can still go on.
-	const here = accounts.map(({ accountId }) => accountId).join(" ");
+	const here = accountsWithTheirWork(accounts).join(" ");
 	useEffect(() => {
 		if (isKnown) forgetImportsExceptOf(here.split(" "));
 	}, [isKnown, here]);

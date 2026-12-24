@@ -1,5 +1,5 @@
 import { readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
-import { createServer, request, type ServerResponse } from "node:http";
+import { createServer, request } from "node:http";
 import type { Socket } from "node:net";
 import { join } from "node:path";
 
@@ -22,45 +22,12 @@ export async function nativeNetwork(directory: string) {
 	const acknowledgement = join(directory, "network-acknowledgement");
 	writeFileSync(control, "online", { mode: 0o600 });
 	writeFileSync(acknowledgement, "online", { mode: 0o600 });
-	const travelCommitted = join(directory, "network-travel-committed");
-	writeFileSync(travelCommitted, "", { mode: 0o600 });
-	let heldTravelReply: ServerResponse | undefined;
-	const travelLossEvidence = {
-		mutations: 0,
-		committedRepliesHeld: 0,
-		policySuccessfulReads: 0,
-		passwordStarts: 0,
-		loginFinishes: 0,
-		explicitUnlockStarts: 0,
-		explicitUnlockFinishes: 0,
-	};
 	const syncResponses: SyncDiagnostic[] = [];
 	let mode = "online";
 	let refused = 0;
 	let blockedMoves = 0;
 	let blockedDeletionItems = 0;
 	let lostDeletions = 0;
-	let travelDisableAttempts = 0;
-	let travelDisableRepliesLost = 0;
-	let travelDisableRequestsPrevented = 0;
-	let travelDisableSuccessfulReplies = 0;
-	let travelDisableDeniedReplies = 0;
-	let travelPolicySuccessfulReadsAfterDenial = 0;
-	let travelPasswordStarts = 0;
-	let travelLoginFinishes = 0;
-	let travelPolicyReadsAfterLoss = 0;
-	let travelPolicyReadsPrevented = 0;
-	let travelPolicySuccessfulReadsAfterLoss = 0;
-	const travelSelectionEvidence = {
-		saves: 0,
-		enables: 0,
-		requestsPrevented: 0,
-		repliesLost: 0,
-		successfulMutations: 0,
-		policySuccessfulReadsAfterLoss: 0,
-		passwordStarts: 0,
-		loginFinishes: 0,
-	};
 	const deletionTarget = join(directory, "network-deletion-target");
 	const deletionReply = join(directory, "network-deletion-reply");
 	writeFileSync(deletionTarget, "", { mode: 0o600 });
@@ -88,108 +55,6 @@ export async function nativeNetwork(directory: string) {
 			incoming.method === "POST" &&
 			/^\/api\/v1\/items\/[0-9a-f-]{36}\/moves$/.test(incoming.url ?? "");
 		const path = incoming.url ?? "";
-		const travelMode = mode;
-		const selectionAttempt =
-			travelMode === "travel-selection-before" ||
-			travelMode === "travel-selection-after";
-		const saveSelection =
-			incoming.method === "PUT" && path === "/api/v1/travel-mode/hidden-vaults";
-		const enableSelection =
-			incoming.method === "POST" && path === "/api/v1/travel-mode/enable";
-		const travelLoss =
-			travelMode === "travel-loss-held" ||
-			travelMode === "travel-loss-reconcile" ||
-			travelMode === "travel-loss-unlock";
-		// The later explicit cleanup is Disable. Count Save/Enable for the full fixture,
-		// including after convergence, so a delayed replay cannot escape the assertion.
-		if (saveSelection || enableSelection) travelLossEvidence.mutations++;
-		if (travelLoss) {
-			if (
-				incoming.method === "POST" &&
-				path === "/api/v1/auth/login-attempts"
-			) {
-				if (travelMode === "travel-loss-unlock")
-					travelLossEvidence.explicitUnlockStarts++;
-				else travelLossEvidence.passwordStarts++;
-			}
-			if (
-				incoming.method === "POST" &&
-				/^\/api\/v1\/auth\/login-attempts\/[^/]+\/finish$/.test(path)
-			) {
-				if (travelMode === "travel-loss-unlock")
-					travelLossEvidence.explicitUnlockFinishes++;
-				else travelLossEvidence.loginFinishes++;
-			}
-			if (
-				travelMode === "travel-loss-held" &&
-				incoming.method === "GET" &&
-				path === "/api/v1/travel-mode"
-			) {
-				incoming.socket.destroy();
-				return;
-			}
-		}
-		if (selectionAttempt) {
-			if (saveSelection) travelSelectionEvidence.saves++;
-			if (enableSelection) travelSelectionEvidence.enables++;
-			if (incoming.method === "POST" && path === "/api/v1/auth/login-attempts")
-				travelSelectionEvidence.passwordStarts++;
-			if (
-				incoming.method === "POST" &&
-				/^\/api\/v1\/auth\/login-attempts\/[^/]+\/finish$/.test(path)
-			)
-				travelSelectionEvidence.loginFinishes++;
-		}
-		if (
-			travelMode === "travel-selection-before" &&
-			(saveSelection || enableSelection)
-		) {
-			travelSelectionEvidence.requestsPrevented++;
-			incoming.socket.destroy();
-			return;
-		}
-		const travelAttempt = [
-			"travel-disable-before",
-			"travel-disable-after",
-			"travel-disable-retry",
-			"travel-disable-uncertain",
-			"travel-disable-reconcile",
-			"travel-disable-wrong-password",
-			"travel-disable-password-retry",
-		].includes(travelMode);
-		const disable =
-			incoming.method === "POST" && path === "/api/v1/travel-mode/disable";
-		if (travelAttempt) {
-			if (disable) travelDisableAttempts++;
-			if (incoming.method === "POST" && path === "/api/v1/auth/login-attempts")
-				travelPasswordStarts++;
-			if (
-				incoming.method === "GET" &&
-				path === "/api/v1/travel-mode" &&
-				(travelDisableRepliesLost > 0 || travelDisableRequestsPrevented > 0)
-			)
-				travelPolicyReadsAfterLoss++;
-			if (
-				incoming.method === "POST" &&
-				/^\/api\/v1\/auth\/login-attempts\/[^/]+\/finish$/.test(path)
-			)
-				travelLoginFinishes++;
-		}
-		if (travelMode === "travel-disable-before" && disable) {
-			travelDisableRequestsPrevented++;
-			incoming.socket.destroy();
-			return;
-		}
-		if (
-			travelMode === "travel-disable-uncertain" &&
-			travelDisableRepliesLost > 0 &&
-			incoming.method === "GET" &&
-			path === "/api/v1/travel-mode"
-		) {
-			travelPolicyReadsPrevented++;
-			incoming.socket.destroy();
-			return;
-		}
 		const targetDeletion =
 			target !== undefined &&
 			incoming.method === "POST" &&
@@ -260,92 +125,6 @@ export async function nativeNetwork(directory: string) {
 				agent: false,
 			},
 			(response) => {
-				if (
-					travelLoss &&
-					incoming.method === "GET" &&
-					path === "/api/v1/travel-mode" &&
-					response.statusCode === 200
-				)
-					travelLossEvidence.policySuccessfulReads++;
-				if (
-					travelMode === "travel-loss-held" &&
-					enableSelection &&
-					response.statusCode === 200
-				) {
-					response.on("error", () => outgoing.destroy());
-					response.on("end", () => {
-						// Retain only the socket, after the actual Server body is consumed.
-						// A second mutation is a test failure, never another held response owner.
-						if (heldTravelReply || travelLossEvidence.committedRepliesHeld) {
-							outgoing.destroy();
-							return;
-						}
-						heldTravelReply = outgoing;
-						travelLossEvidence.committedRepliesHeld++;
-						writeFileSync(travelCommitted, "enable-committed");
-					});
-					response.resume();
-					return;
-				}
-				if (
-					selectionAttempt &&
-					incoming.method === "GET" &&
-					path === "/api/v1/travel-mode" &&
-					response.statusCode === 200 &&
-					(travelSelectionEvidence.requestsPrevented > 0 ||
-						travelSelectionEvidence.repliesLost > 0)
-				)
-					travelSelectionEvidence.policySuccessfulReadsAfterLoss++;
-				if (
-					selectionAttempt &&
-					(saveSelection || enableSelection) &&
-					response.statusCode === 200
-				) {
-					travelSelectionEvidence.successfulMutations++;
-					if (travelMode === "travel-selection-after") {
-						response.on("error", () => outgoing.destroy());
-						response.on("end", () => {
-							travelSelectionEvidence.repliesLost++;
-							outgoing.destroy();
-						});
-						response.resume();
-						return;
-					}
-				}
-				if (
-					travelAttempt &&
-					incoming.method === "GET" &&
-					path === "/api/v1/travel-mode" &&
-					response.statusCode === 200 &&
-					(travelDisableRepliesLost > 0 || travelDisableRequestsPrevented > 0)
-				)
-					travelPolicySuccessfulReadsAfterLoss++;
-				if (travelAttempt && disable && response.statusCode === 200)
-					travelDisableSuccessfulReplies++;
-				if (travelAttempt && disable && response.statusCode === 401)
-					travelDisableDeniedReplies++;
-				if (
-					travelAttempt &&
-					incoming.method === "GET" &&
-					path === "/api/v1/travel-mode" &&
-					response.statusCode === 200 &&
-					travelDisableDeniedReplies > 0
-				)
-					travelPolicySuccessfulReadsAfterDenial++;
-				if (
-					(travelMode === "travel-disable-after" ||
-						travelMode === "travel-disable-uncertain") &&
-					disable &&
-					response.statusCode === 200
-				) {
-					response.on("error", () => outgoing.destroy());
-					response.on("end", () => {
-						travelDisableRepliesLost++;
-						outgoing.destroy();
-					});
-					response.resume();
-					return;
-				}
 				const syncPath = (incoming.url ?? "").split("?")[0] ?? "";
 				if (syncPath.startsWith("/api/v1/sync/") && syncResponses.length < 96) {
 					const record: SyncDiagnostic = {
@@ -509,18 +288,6 @@ export async function nativeNetwork(directory: string) {
 			next !== "offline" &&
 			next !== "moves-blocked" &&
 			next !== "bootstrap-only" &&
-			next !== "travel-selection-before" &&
-			next !== "travel-selection-after" &&
-			next !== "travel-loss-held" &&
-			next !== "travel-loss-reconcile" &&
-			next !== "travel-loss-unlock" &&
-			next !== "travel-disable-after" &&
-			next !== "travel-disable-before" &&
-			next !== "travel-disable-retry" &&
-			next !== "travel-disable-uncertain" &&
-			next !== "travel-disable-reconcile" &&
-			next !== "travel-disable-wrong-password" &&
-			next !== "travel-disable-password-retry" &&
 			next !== "deletion-first"
 		)
 			return;
@@ -551,10 +318,6 @@ export async function nativeNetwork(directory: string) {
 			}
 		}
 		mode = next;
-		if (mode !== "travel-loss-held" && heldTravelReply) {
-			heldTravelReply.destroy();
-			heldTravelReply = undefined;
-		}
 		if (mode === "offline" || mode === "deletion-first")
 			for (const socket of sockets) socket.destroy();
 		writeFileSync(acknowledgement, mode);
@@ -567,34 +330,11 @@ export async function nativeNetwork(directory: string) {
 		blockedMove,
 		deletionTarget,
 		deletionReply,
-		travelCommitted,
-		get travelLossEvidence() {
-			return { ...travelLossEvidence };
-		},
 		get deletionRequests() {
 			return deletionRequests.slice();
 		},
 		get lostDeletions() {
 			return lostDeletions;
-		},
-		get travelDisableEvidence() {
-			return {
-				attempts: travelDisableAttempts,
-				repliesLost: travelDisableRepliesLost,
-				requestsPrevented: travelDisableRequestsPrevented,
-				successfulReplies: travelDisableSuccessfulReplies,
-				deniedReplies: travelDisableDeniedReplies,
-				policySuccessfulReadsAfterDenial:
-					travelPolicySuccessfulReadsAfterDenial,
-				passwordStarts: travelPasswordStarts,
-				loginFinishes: travelLoginFinishes,
-				policyReadsAfterLoss: travelPolicyReadsAfterLoss,
-				policyReadsPrevented: travelPolicyReadsPrevented,
-				policySuccessfulReadsAfterLoss: travelPolicySuccessfulReadsAfterLoss,
-			};
-		},
-		get travelSelectionEvidence() {
-			return { ...travelSelectionEvidence };
 		},
 		get blockedDeletionItems() {
 			return blockedDeletionItems;

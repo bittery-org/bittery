@@ -93,7 +93,6 @@ impl Runtime {
 }
 
 /// With the name that this Device shows for a Vault, so nobody gives another one than they think.
-/// Travel mode hides Vaults that the Server still names here.
 pub(super) fn vaults_here(
     state: &AccountState,
     vaults: Vec<RequestedVault>,

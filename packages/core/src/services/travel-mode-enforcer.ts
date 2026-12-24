@@ -16,7 +16,6 @@ import {
 	isVaultHidden,
 	mapTravelModeResponse,
 	type TravelModeApiClient,
-	type TravelModeDisableProof,
 	type TravelModeServerResponse,
 } from "./travel-mode-service";
 import type { VaultRepository } from "./vault-repository";
@@ -181,12 +180,28 @@ export class TravelModeEnforcer {
 		);
 	}
 
+	private async vaultIdsHere(accountId: string): Promise<string[]> {
+		const keys = (await this.storage.getVaultKeys(accountId)) ?? [];
+		const vaults = (await this.itemCache.getCachedVaults(accountId)) ?? [];
+		const items = (await this.itemCache.getCachedItems(accountId)) ?? [];
+		return [
+			...new Set([
+				...keys.map(({ vaultId }) => vaultId),
+				...vaults.map(({ id }) => id),
+				...items.map(({ vaultId }) => vaultId),
+			]),
+		];
+	}
+
 	async fetchFromServer(
 		accountId: string,
 		apiClient: TravelModeApiClient,
 	): Promise<TravelModeConfig> {
 		const { data: response } = await apiClient.travelMode.get();
-		const config = mapTravelModeResponse(response);
+		const config = mapTravelModeResponse(
+			response,
+			await this.vaultIdsHere(accountId),
+		);
 		await this.applyConfig(accountId, config);
 		return config;
 	}
@@ -244,76 +259,6 @@ export class TravelModeEnforcer {
 		}
 	}
 
-	async setHiddenVaults(
-		accountId: string,
-		hiddenVaultIds: string[],
-		apiClient: TravelModeApiClient,
-	): Promise<TravelModeConfig> {
-		const { data: response } = await apiClient.travelMode.setHiddenVaults({
-			hiddenVaultIds,
-		});
-		const config = mapTravelModeResponse(response);
-		await this.applyConfig(accountId, config);
-		return config;
-	}
-
-	async enable(
-		accountId: string,
-		hiddenVaultIds: string[],
-		apiClient: TravelModeApiClient,
-	): Promise<TravelModeConfig> {
-		const { data: response } = await apiClient.travelMode.enable({
-			hiddenVaultIds,
-		});
-		const config = mapTravelModeResponse(response);
-		await this.applyConfig(accountId, config);
-		return config;
-	}
-
-	async disable(
-		accountId: string,
-		apiClient: TravelModeApiClient,
-		proof: TravelModeDisableProof,
-	): Promise<TravelModeConfig> {
-		const { data: response } = await apiClient.travelMode.disable({
-			attemptId: proof.attemptId,
-			clientPublicKey: proof.clientPublicKey,
-			clientProof: proof.clientProof,
-		});
-		const config = mapTravelModeResponse(response);
-		await this.applyConfig(accountId, config);
-		return config;
-	}
-
-	async applySyncEventMetadata(
-		accountId: string,
-		metadata: Record<string, unknown> | undefined,
-	): Promise<TravelModeConfig> {
-		if (!metadata) {
-			return this.getConfig(accountId);
-		}
-
-		const enabled =
-			typeof metadata.enabled === "boolean"
-				? metadata.enabled
-				: this.getConfig(accountId).enabled;
-		const hiddenVaultIds = Array.isArray(metadata.hiddenVaultIds)
-			? metadata.hiddenVaultIds.filter(
-					(v): v is string => typeof v === "string",
-				)
-			: this.getConfig(accountId).hiddenVaultIds;
-
-		const config: TravelModeConfig = {
-			enabled,
-			hiddenVaultIds,
-			enabledAt: enabled ? Date.now() : null,
-			updatedAt: Date.now(),
-		};
-
-		await this.applyConfig(accountId, config);
-		return config;
-	}
-
 	async stripVaultKeysIfActive(
 		accountId: string,
 		vaultKeys: VaultKeyData[],
@@ -323,23 +268,6 @@ export class TravelModeEnforcer {
 			await this.storage.storeVaultKeys(filtered, accountId);
 		}
 		return filtered;
-	}
-
-	async handleSyncEvent(
-		event: { type: string; metadata?: Record<string, unknown> },
-		accountId: string,
-		restoreCallback?: () => Promise<void>,
-	): Promise<void> {
-		if (event.type !== "travel_mode_updated") {
-			return;
-		}
-
-		const previous = this.getConfig(accountId);
-		const config = await this.applySyncEventMetadata(accountId, event.metadata);
-
-		if (!config.enabled && previous.enabled && restoreCallback) {
-			await restoreCallback();
-		}
 	}
 }
 

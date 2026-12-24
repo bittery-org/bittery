@@ -376,7 +376,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -395,17 +395,12 @@ export type AuditEventResult = ("success" | "failure")
 export type AuditEventSource = ("audit_log" | "share_access_log")
 export type TestMailOutcome = ("sent" | "notSetUp" | "unreachable" | "noTls" | "signInRefused" | "refused" | "other")
 export type TravelModeCommandResult = ({
-enforcement: TravelModeEnforcement
-policy: TravelModePolicy
 type: "confirmed"
 } | {
-policy: TravelModePolicy
 type: "retryRequired"
 } | {
-lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
-export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
 export type ItemDraft = ({
 category: "login"
 data: LoginItemData
@@ -465,7 +460,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -525,7 +520,7 @@ type: "acceptedOverlay"
 export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
-export type AccountWaitingReason = "reauthenticationRequired"
+export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam")
 export type RuntimeRequest = ({
 accountId: string
 type: "giveAccess"
@@ -702,15 +697,11 @@ masterPassword: string
 type: "disableTravelMode"
 } | {
 accountId: string
-hiddenVaultIds: string[]
+/**
+ * Everything else goes from every Device, also what somebody shares later.
+ */
+stayingVaultIds: string[]
 type: "enableTravelMode"
-} | {
-accountId: string
-hiddenVaultIds: string[]
-type: "setTravelModeHiddenVaults"
-} | {
-accountId: string
-type: "refreshTravelMode"
 } | {
 type: "inspectLocalData"
 } | {
@@ -1363,16 +1354,6 @@ maskedIp: (string | null)
 maskedUserAgent: (string | null)
 }
 /**
- * Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
- */
-export interface TravelModePolicy {
-enabled: boolean
-hiddenVaultIds: string[]
-serverEnabledAtMs: (string | null)
-serverUpdatedAtMs: (string | null)
-verifiedAtMs: (string | null)
-}
-/**
  * Transient setup disclosure: never part of an observation or persisted projection.
  */
 export interface DeviceSetupDisclosure {
@@ -1793,8 +1774,10 @@ pointer: string
 }
 export interface TravelModeProjection {
 accountId: string
-enforcement: TravelModeEnforcement
-lastVerifiedPolicy: (TravelModePolicy | null)
+/**
+ * Nothing says which Vaults are missing, or how many.
+ */
+isOn: boolean
 revision: string
 }
 export interface WritableVaultCatalogProjection {
@@ -2144,6 +2127,10 @@ replicaRevision: string
  * Refused changes that the person still has to decide about. `ItemsProjection` says which.
  */
 unsavedChanges?: number
+/**
+ * Accepted changes that the Server does not have yet. A Sign out loses them, and `unsaved_changes`.
+ */
+unsentChanges?: number
 waitingReason?: (AccountWaitingReason | null)
 }
 /**
