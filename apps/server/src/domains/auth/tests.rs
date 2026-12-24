@@ -500,7 +500,7 @@ async fn an_invited_signup_leaves_out_a_vault_whose_key_was_replaced() {
             .unwrap()
             .iter()
             .any(|entry| entry["vaultId"] == json!(fixture.team_vault_id)));
-        let skipped: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_skipped")
+        let skipped: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_waiting")
             .fetch_all(&app.pool)
             .await
             .unwrap();

@@ -9,7 +9,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     app::NotifySyncExt,
-    db::enums::{InvitationStatus, TeamRole},
+    db::enums::{InvitationStatus, TeamRole, VaultRole},
     AppState,
 };
 
@@ -25,6 +25,7 @@ use crate::domains::teams::{
         member_access_shape, member_device_shape, member_share_link_shape,
         member_vault_access_shape, team_details_shape, team_summary_shape,
     },
+    RequestedVault,
 };
 
 use crate::http::{
@@ -54,12 +55,24 @@ request_dto!(PendingVaultKeyRequest {
     #[schema(minimum = 1)]
     vault_key_version: i32,
 });
+request_dto!(RequestedVaultRequest {
+    vault_id: String,
+    role: VaultRole,
+});
+request_dto!(SetInvitationVaultsRequest {
+    #[schema(max_items = 500)]
+    vaults: Vec<RequestedVaultRequest>,
+});
+request_dto!(UpdateTeamMemberRoleRequest { role: TeamRole });
 request_dto!(SendInvitationRequest {
     email: String,
     #[serde(default = "default_member_role")]
     role: TeamRole,
     #[schema(max_items = 100)]
     pending_vault_keys: Option<Vec<PendingVaultKeyRequest>>,
+    /// Vaults that the person shall get. They wait after joining until a manager gives access.
+    #[schema(max_items = 500)]
+    requested_vaults: Option<Vec<RequestedVaultRequest>>,
 });
 team_summary_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
@@ -91,8 +104,8 @@ response_dto!(TeamMemberResponse from team::TeamMemberResponse {
     email: String,
     role: TeamRole,
     joined_at: String,
-    /// Vaults this person joined without, because their key had been replaced since the invitation.
-    skipped_vaults: Vec<String>,
+    /// Vaults that this person shall get, of those that the caller manages.
+    waiting_vaults: Vec<RequestedVault>,
 });
 response_dto!(InvitationDetailsResponse from team::TeamInvitationDetailsResponse {
     id: String,
@@ -121,6 +134,8 @@ response_dto!(InvitationListResponse from invitation_handlers::TeamInvitationLis
     invited_by: String,
     created_at: String,
     expires_at: String,
+    /// Of the Vaults that the Invitation asks for, those that the caller manages.
+    requested_vaults: Vec<RequestedVault>,
 });
 response_dto!(SendInvitationResponse from team::SendInvitationResponse {
     invitation_id: String,
@@ -478,6 +493,36 @@ async fn send_invitation(
                 email: body.email,
                 role: body.role,
                 pending_vault_keys,
+                requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
+            },
+        )
+        .await?
+        .into(),
+    ))
+}
+
+fn requested_vaults(vaults: Vec<RequestedVaultRequest>) -> Vec<(String, VaultRole)> {
+    vaults
+        .into_iter()
+        .map(|vault| (vault.vault_id, vault.role))
+        .collect()
+}
+
+#[utoipa::path(put, path = "/teams/{teamId}/invitations/{invitationId}/vaults", operation_id = "setTeamInvitationVaults", description = "Replaces the Vaults that an open Invitation asks for, of those that the caller manages.", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path)), request_body = SetInvitationVaultsRequest, responses((status = 200, body = SuccessResponse), (status = 422, description = "Invalid request body", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+async fn set_invitation_vaults(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path((team_id, invitation_id)): Path<(String, String)>,
+    ApiJson(body): ApiJson<SetInvitationVaultsRequest>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    Ok(Json(
+        team::set_invitation_vaults(
+            &state.db_pool,
+            &request.session.user_id,
+            team::SetInvitationVaultsInput {
+                team_id,
+                invitation_id,
+                vaults: requested_vaults(body.vaults),
             },
         )
         .await?
@@ -622,6 +667,28 @@ async fn list_members(
     )?))
 }
 
+#[utoipa::path(patch, path = "/teams/{teamId}/members/{userId}", operation_id = "updateTeamMemberRole", description = "Makes a Member an admin or an admin a Member. Open Invitations of somebody who may no longer invite are withdrawn.", tag = "team-members", params(("teamId" = String, Path), ("userId" = String, Path)), request_body(content = UpdateTeamMemberRoleRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 422, description = "Invalid request body", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+async fn update_member_role(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    Path((team_id, user_id)): Path<(String, String)>,
+    ApiMergePatch(body): ApiMergePatch<UpdateTeamMemberRoleRequest>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    Ok(Json(
+        member_handlers::update_team_member_role(
+            &state.db_pool,
+            &request.session.user_id,
+            member_handlers::UpdateTeamMemberRoleInput {
+                team_id,
+                user_id,
+                role: body.role,
+            },
+        )
+        .await?
+        .into(),
+    ))
+}
+
 #[utoipa::path(get, path = "/teams/{teamId}/members/{userId}/access", operation_id = "getTeamMemberAccess", tag = "team-members", params(("teamId" = String, Path), ("userId" = String, Path)), responses((status = 200, body = MemberAccessResponse), TeamErrorResponses))]
 async fn member_access(
     State(state): State<AppState>,
@@ -657,11 +724,12 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(list_team_vaults))
         .routes(routes!(update_team))
         .routes(routes!(set_image, remove_image))
-        .routes(routes!(remove_member))
+        .routes(routes!(remove_member, update_member_role))
         .routes(routes!(invitation_by_token))
         .routes(routes!(pending_invitations))
         .routes(routes!(list_invitations))
         .routes(routes!(send_invitation))
+        .routes(routes!(set_invitation_vaults))
         .routes(routes!(accept_invitation))
         .routes(routes!(accept_invitation_by_id))
         .routes(routes!(decline_invitation))
@@ -690,7 +758,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 20);
+        assert_eq!(operation_count, 22);
     }
 
     #[test]

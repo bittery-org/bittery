@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::{query, query_as, PgPool};
 use time::OffsetDateTime;
 
 use crate::{
     config::format_timestamp,
     db::enums::TeamRole,
-    db::events::{begin_sync_event_transaction, generate_resource_id},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
     domains::stored_objects::{self, Picture},
     error::AppError,
@@ -15,6 +16,7 @@ use crate::{
     shared::transaction::database_error,
 };
 
+use super::requested_vaults::RequestedVault;
 use super::shape::{team_details_shape, team_summary_shape};
 
 #[cfg(test)]
@@ -76,7 +78,7 @@ pub struct TeamMemberResponse {
     pub email: String,
     pub role: TeamRole,
     pub joined_at: String,
-    pub skipped_vaults: Vec<String>,
+    pub waiting_vaults: Vec<RequestedVault>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -275,7 +277,7 @@ async fn change_team_image(
     Ok(SuccessResponse { success: true })
 }
 
-async fn assert_manages_team<'e>(
+pub(super) async fn assert_manages_team<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
     team_id: &str,
@@ -305,7 +307,7 @@ pub(crate) mod member_handlers {
         }
 
         let members = query_as::<_, DbTeamMemberRow>(
-			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, ARRAY(SELECT v.name FROM vault_access_skipped skipped JOIN vault v ON v.id = skipped.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE skipped.user_id = u.id AND v.team_id = $1 ORDER BY v.name) AS skipped_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
+			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1) AS waiting_vaults FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)
@@ -321,10 +323,88 @@ pub(crate) mod member_handlers {
                 email: member.email,
                 role: member.role,
                 joined_at: format_timestamp(member.joined_at),
-                skipped_vaults: member.skipped_vaults,
+                waiting_vaults: member.waiting_vaults.0,
             })
             .collect())
     }
+
+    pub(crate) struct UpdateTeamMemberRoleInput {
+        pub team_id: String,
+        pub user_id: String,
+        pub role: TeamRole,
+    }
+
+    /// Makes a Member an admin or an admin a Member. The owner stays the only one.
+    pub(crate) async fn update_team_member_role(
+        pool: &PgPool,
+        actor_id: &str,
+        input: UpdateTeamMemberRoleInput,
+    ) -> Result<SuccessResponse, AppError> {
+        let UpdateTeamMemberRoleInput {
+            team_id,
+            user_id,
+            role,
+        } = input;
+        if role == TeamRole::Owner {
+            return Err(AppError::bad_request("Invalid member role"));
+        }
+        let mut transaction = begin_sync_event_transaction(pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to start Team role change"))?;
+        assert_manages_team(&mut *transaction, actor_id, &team_id).await?;
+        if user_id == actor_id {
+            return Err(AppError::bad_request("Cannot change your own role"));
+        }
+        let member = load_team_membership_actor(&mut *transaction, &user_id)
+            .await?
+            .filter(|member| member.team_id.as_deref() == Some(&team_id))
+            .ok_or_else(|| AppError::not_found("Member not found"))?;
+        if member.role == TeamRole::Owner {
+            return Err(AppError::forbidden("The team owner cannot be changed"));
+        }
+        if member.role == role {
+            return Ok(SuccessResponse { success: true });
+        }
+        query("UPDATE \"user\" SET role = $1::team_role WHERE id = $2")
+            .bind(role)
+            .bind(&user_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to change a Team role"))?;
+        if !role.can_manage() {
+            withdraw_invitations(&mut transaction, &team_id, &user_id).await?;
+        }
+        insert_audit_event(
+            &mut *transaction,
+            &generate_resource_id("audit"),
+            actor_id,
+            "team_member_role_changed",
+            "user",
+            &user_id,
+            Some(json!({ "teamId": team_id, "role": role })),
+        )
+        .await?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| database_error(error, "Failed to commit Team role change"))?;
+        Ok(SuccessResponse { success: true })
+    }
+}
+
+/// Nobody joins through somebody who may no longer invite.
+pub(super) async fn withdraw_invitations(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    team_id: &str,
+    inviter_id: &str,
+) -> Result<(), AppError> {
+    query("DELETE FROM team_invitation WHERE team_id = $1 AND invited_by_id = $2 AND status = 'pending'")
+        .bind(team_id)
+        .bind(inviter_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to withdraw Invitations"))?;
+    Ok(())
 }
 
 pub(super) async fn create_personal_team_for_user(

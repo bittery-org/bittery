@@ -1,0 +1,243 @@
+//! Vaults that an Invitation asks for, and the Team role, through the routes.
+use axum::http::{Method, StatusCode};
+use serde_json::{json, Value};
+use sqlx::{query, query_scalar, PgPool};
+
+use crate::{
+    domains::teams::invitations::joining_tests::{accept, by_id, in_turn, seed, send},
+    test_support::{
+        assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
+        seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
+    },
+};
+
+const INVITATIONS: &str = "/api/v1/teams/team/invitations";
+
+/// Adam manages the Vault `adams`, and Mia is a Member of the Team who is in no Vault.
+async fn seed_team_of_three(pool: &PgPool) {
+    seed(pool).await;
+    seed_vault(pool, "adams", "adams", "team", "adam", Some("team")).await;
+    seed_vault_key(pool, "adams", "adams", "adam", "wrapped", "owner").await;
+    seed_user(pool, "mia", "mia", "mia@example.com").await;
+    assign_user_to_team(pool, "mia", "team", "member").await;
+}
+
+async fn invite(app: &ApiTestApp, user: &str, vaults: Value) -> ApiTestResponse {
+    let body = json!({ "email": "bob@example.com", "requestedVaults": vaults });
+    send(app, user, Method::POST, INVITATIONS, Some(body)).await
+}
+
+/// What `field` of the first entry that matches says to this User.
+async fn seen(app: &ApiTestApp, user: &str, list: &str, id: (&str, &str), field: &str) -> Value {
+    let page = send(app, user, Method::GET, list, None).await;
+    let entries = page.body["items"].as_array().unwrap();
+    let entry = entries.iter().find(|entry| entry[id.0] == json!(id.1));
+    entry.unwrap_or_else(|| panic!("{}", page.body))[field].clone()
+}
+
+fn vault(id: &str, role: &str) -> Value {
+    json!({ "vaultId": id, "name": id, "role": role })
+}
+
+fn wish(id: &str, role: &str) -> Value {
+    json!({ "vaultId": id, "role": role })
+}
+
+#[tokio::test]
+async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
+    with_api_test_app("requested_vaults", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        seed_user(&app.pool, "olga", "olga", "olga@example.com").await;
+        seed_team(&app.pool, "other", "Other", "olga", "organization").await;
+        assign_user_to_team(&app.pool, "olga", "other", "owner").await;
+
+        for not_allowed in ["adams", "own", "lonely", "missing"] {
+            let refused = invite(&app, "alice", json!([wish(not_allowed, "member")])).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{not_allowed}");
+        }
+        let owner = invite(&app, "alice", json!([wish("managed", "owner")])).await;
+        assert_eq!(owner.status, StatusCode::BAD_REQUEST);
+        let invitation = invite(&app, "alice", json!([wish("managed", "read-only")])).await;
+        assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
+        let id = invitation.body["invitationId"].as_str().unwrap();
+        let token = invitation.body["token"].as_str().unwrap();
+
+        // Everybody with the link can read this page, so it names no Vault.
+        let path = format!("/api/v1/public/team-invitations/{token}");
+        let page = app
+            .api_json(Method::GET, &path, None, authenticated_json_headers("none"))
+            .await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(!page.body.to_string().contains("managed"), "{}", page.body);
+
+        let set = async |user: &str, team: &str, vaults: Value| {
+            let path = format!("/api/v1/teams/{team}/invitations/{id}/vaults");
+            let body = json!({ "vaults": vaults });
+            send(&app, user, Method::PUT, &path, Some(body)).await.status
+        };
+        // Each manager sees and changes only the wishes for their own Vaults.
+        let adams = json!([wish("adams", "admin")]);
+        assert_eq!(set("adam", "team", adams).await, StatusCode::OK);
+        let managed = json!([wish("managed", "member")]);
+        assert_eq!(set("alice", "team", managed.clone()).await, StatusCode::OK);
+        for (user, team, status) in [
+            ("adam", "team", StatusCode::FORBIDDEN),
+            ("mia", "team", StatusCode::FORBIDDEN),
+            ("olga", "team", StatusCode::FORBIDDEN),
+            ("olga", "other", StatusCode::NOT_FOUND),
+        ] {
+            assert_eq!(set(user, team, managed.clone()).await, status, "{user}");
+        }
+        let entry = ("id", id);
+        for (user, vaults) in [
+            ("alice", json!([vault("managed", "member")])),
+            ("adam", json!([vault("adams", "admin")])),
+        ] {
+            let requested = seen(&app, user, INVITATIONS, entry, "requestedVaults").await;
+            assert_eq!(requested, vaults, "{user}");
+        }
+
+        let joined = accept(&app, "bob", &by_id(&invitation)).await;
+
+        assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+        assert_eq!(set("alice", "team", json!([])).await, StatusCode::NOT_FOUND);
+        let shared: i64 = query_scalar("SELECT count(*) FROM vault_key WHERE user_id = 'bob' AND vault_id IN ('managed', 'adams')")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(shared, 0);
+        let members = "/api/v1/teams/team/members";
+        let bob = ("userId", "bob");
+        for (user, vaults) in [
+            ("alice", json!([vault("managed", "member")])),
+            ("adam", json!([vault("adams", "admin")])),
+            ("mia", json!([])),
+            ("bob", json!([])),
+        ] {
+            let waiting = seen(&app, user, members, bob, "waitingVaults").await;
+            assert_eq!(waiting, vaults, "{user}");
+        }
+
+        let key = json!({ "role": "member", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 });
+        let path = "/api/v1/vaults/managed/members/bob";
+        let added = send(&app, "alice", Method::PUT, path, Some(key)).await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        let waiting = seen(&app, "alice", members, bob, "waitingVaults").await;
+        assert_eq!(waiting, json!([]));
+    })
+    .await;
+}
+
+/// The person joins all the same. Only the wish ends together with the right to make it.
+#[tokio::test]
+async fn a_wish_ends_if_whoever_made_it_lost_the_vault_before_somebody_joined() {
+    with_api_test_app("requested_vaults_lost", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let invitation = invite(&app, "alice", json!([wish("managed", "member")])).await;
+        let path = by_id(&invitation);
+
+        let joined = overtaken_by(
+            &app.pool,
+            "UPDATE vault_key SET role = 'member' WHERE vault_id = 'managed'",
+            accept(&app, "bob", &path),
+        )
+        .await;
+
+        assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
+        let waiting: i64 = query_scalar("SELECT count(*) FROM vault_access_waiting")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(waiting, 0);
+    })
+    .await;
+}
+
+async fn change_role(app: &ApiTestApp, actor: &str, user: &str, role: &str) -> ApiTestResponse {
+    let session = app.issue_session(actor).await;
+    let mut headers = authenticated_json_headers(&session.token);
+    headers.insert(
+        "content-type",
+        "application/merge-patch+json".parse().unwrap(),
+    );
+    let path = format!("/api/v1/teams/team/members/{user}");
+    let body = Some(json!({ "role": role }));
+    let answer = app.api_json(Method::PATCH, &path, body, headers).await;
+    answer.assert_contract_status();
+    answer
+}
+
+async fn roles(pool: &PgPool) -> String {
+    query_scalar("SELECT string_agg(id || ':' || role, ' ' ORDER BY id) FROM \"user\" WHERE team_id = 'team'")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_owner_or_admin_changes_the_team_role_of_others_but_not_the_owners() {
+    with_api_test_app("team_role", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let before = roles(&app.pool).await;
+        for (actor, user, role, status) in [
+            ("mia", "mia", "admin", StatusCode::FORBIDDEN),
+            ("mia", "adam", "member", StatusCode::FORBIDDEN),
+            ("mia", "nobody", "admin", StatusCode::FORBIDDEN),
+            ("bob", "mia", "admin", StatusCode::FORBIDDEN),
+            ("adam", "adam", "member", StatusCode::BAD_REQUEST),
+            ("alice", "alice", "member", StatusCode::BAD_REQUEST),
+            ("adam", "alice", "member", StatusCode::FORBIDDEN),
+            ("adam", "mia", "owner", StatusCode::BAD_REQUEST),
+            ("alice", "adam", "owner", StatusCode::BAD_REQUEST),
+            ("adam", "bob", "admin", StatusCode::NOT_FOUND),
+        ] {
+            let refused = change_role(&app, actor, user, role).await;
+            assert_eq!(refused.status, status, "{actor} {user} {role}");
+        }
+        assert_eq!(roles(&app.pool).await, before);
+
+        let made_admin = change_role(&app, "adam", "mia", "admin").await;
+        assert_eq!(made_admin.status, StatusCode::OK, "{}", made_admin.body);
+        assert_eq!(
+            roles(&app.pool).await,
+            "adam:admin alice:owner mia:admin"
+        );
+        let invitation = invite(&app, "mia", json!([])).await;
+        assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
+        let made_member = change_role(&app, "alice", "mia", "member").await;
+        assert_eq!(made_member.status, StatusCode::OK, "{}", made_member.body);
+        assert_eq!(roles(&app.pool).await, before);
+        // Nobody joins through somebody who may not invite any more.
+        let joined = accept(&app, "bob", &by_id(&invitation)).await;
+        assert_eq!(joined.status, StatusCode::NOT_FOUND, "{}", joined.body);
+        let logged: Vec<String> = query_scalar("SELECT user_id || '>' || entity_id FROM audit_log WHERE action = 'team_member_role_changed' ORDER BY created_at")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(logged, ["adam>mia", "alice>mia"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn of_two_admins_who_demote_each_other_one_stays_admin() {
+    with_api_test_app("team_role_race", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        query("UPDATE \"user\" SET role = 'admin' WHERE id = 'mia'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let (first, second) = in_turn(
+            &app.pool,
+            change_role(&app, "adam", "mia", "member"),
+            change_role(&app, "mia", "adam", "member"),
+        )
+        .await;
+
+        assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+        assert_eq!(second.status, StatusCode::FORBIDDEN, "{}", second.body);
+        assert_eq!(roles(&app.pool).await, "adam:admin alice:owner mia:member");
+    })
+    .await;
+}

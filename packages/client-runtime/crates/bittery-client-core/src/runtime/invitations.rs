@@ -273,6 +273,7 @@ impl ForegroundServerFlow<'_> {
                     email: email.to_owned(),
                     role: Some(role.clone()),
                     pending_vault_keys: None,
+                    requested_vaults: None,
                 },
                 self.cancellation.clone(),
             )
@@ -472,6 +473,7 @@ impl ForegroundServerFlow<'_> {
                     email: binding.email,
                     role: Some(binding.role),
                     pending_vault_keys: Some(pending_vault_keys),
+                    requested_vaults: None,
                 },
                 self.cancellation.clone(),
             )

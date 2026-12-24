@@ -1348,7 +1348,7 @@ async fn an_accepted_invitation_leaves_out_a_vault_whose_key_was_replaced() {
         assert_eq!(joined, ["current-vault"]);
 
         let members = format!("/api/v1/teams/{}/members", fixture.team_id);
-        let skipped = |headers| {
+        let waiting = |headers| {
             let (app, members) = (&app, &members);
             async move {
                 let page = app.api_json(Method::GET, members, None, headers).await;
@@ -1358,14 +1358,17 @@ async fn an_accepted_invitation_leaves_out_a_vault_whose_key_was_replaced() {
                     .unwrap()
                     .iter()
                     .find(|member| member["userId"] == json!(joining))
-                    .unwrap()["skippedVaults"]
+                    .unwrap()["waitingVaults"]
                     .clone()
             }
         };
-        assert_eq!(skipped(owner_headers()).await, json!(["replaced-vault"]));
+        assert_eq!(
+            waiting(owner_headers()).await,
+            json!([{ "vaultId": "replaced-vault", "name": "replaced-vault", "role": "member" }])
+        );
         // The name of a Vault is only for people who manage it.
         let own = authenticated_json_headers(&session.token);
-        assert_eq!(skipped(own).await, json!([]));
+        assert_eq!(waiting(own).await, json!([]));
 
         let added = app
             .api_json(
@@ -1376,7 +1379,7 @@ async fn an_accepted_invitation_leaves_out_a_vault_whose_key_was_replaced() {
             )
             .await;
         assert_eq!(added.status, StatusCode::OK, "{}", added.body);
-        assert_eq!(skipped(owner_headers()).await, json!([]));
+        assert_eq!(waiting(owner_headers()).await, json!([]));
     })
     .await;
 }

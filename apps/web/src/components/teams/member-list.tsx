@@ -1,5 +1,5 @@
-import type { TeamMember } from "@bittery/api-contract";
 import { errorText } from "@bittery/client-runtime/presentation";
+import type { TeamPageMember } from "@bittery/client-runtime/protocol";
 import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { apiQueryKeys } from "@bittery/shared/api-query";
@@ -19,7 +19,7 @@ const REFRESHED_KEYS = [...VAULT_MEMBER_KEYS, apiQueryKeys.teams.all];
 
 interface MemberListProps {
 	teamId: string;
-	members: readonly TeamMember[];
+	members: readonly TeamPageMember[];
 	currentUserId?: string;
 	canManageMembers: boolean;
 }
@@ -67,7 +67,7 @@ export function MemberList({
 			.toUpperCase()
 			.slice(0, 2);
 
-	const getRoleLabel = (role: TeamMember["role"]) => {
+	const getRoleLabel = (role: TeamPageMember["role"]) => {
 		switch (role) {
 			case "owner":
 				return m.team_members_role_owner();
@@ -78,7 +78,7 @@ export function MemberList({
 		}
 	};
 
-	const getRoleBadgeVariant = (role: TeamMember["role"]) => {
+	const getRoleBadgeVariant = (role: TeamPageMember["role"]) => {
 		if (role === "owner") return "default" as const;
 		if (role === "admin") return "secondary" as const;
 		return "outline" as const;

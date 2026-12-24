@@ -48,7 +48,7 @@ pub(crate) use items::{
 };
 pub(crate) use members::{
     add_vault_member, announce_changed_member, available_team_members, list_vault_members,
-    remove_vault_member, update_vault_member_role,
+    remove_vault_member, update_vault_member_role, validate_vault_member_role,
 };
 pub(crate) use pagination::ByteBoundedPage;
 
