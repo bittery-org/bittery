@@ -20,6 +20,9 @@ function cleanupDetachedFields<T extends AutofillField>(
 }
 
 export function cleanupDetachedAutofillState() {
+	for (const input of contentState.recognized.keys()) {
+		if (!input.isConnected) contentState.recognized.delete(input);
+	}
 	cleanupDetachedFields(contentState.detectedFields, hideAutofillOverlay);
 	cleanupDetachedFields(
 		contentState.detectedCreditCardFields,
@@ -64,6 +67,7 @@ export function cleanupAutofillState() {
 		hideFieldIcon(field);
 	}
 
+	contentState.recognized.clear();
 	contentState.detectedFields.clear();
 	contentState.detectedCreditCardFields.clear();
 	contentState.detectedIdentityFields.clear();

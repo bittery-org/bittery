@@ -22,6 +22,7 @@ import type {
 	BroadcastActiveAccountChangedArgs,
 	BroadcastLockEventArgs,
 	BroadcastUnlockEventArgs,
+	CopyToClipboardArgs,
 	KeychainDeleteArgs,
 	KeychainGetArgs,
 	KeychainSetArgs,
@@ -92,6 +93,13 @@ export async function broadcastActiveAccountChanged(
  */
 export async function setUiTheme(args: SetUiThemeArgs): Promise<void> {
 	await invoke<null>("set_ui_theme", args);
+}
+
+/** The Tauri process clears a secret by itself, so nothing has to happen here afterwards. */
+export async function copyToClipboard(
+	args: CopyToClipboardArgs,
+): Promise<void> {
+	await invoke<null>("copy_to_clipboard", args);
 }
 
 /** Inactive until the native Runtime plugin is registered by the Desktop cutover. */

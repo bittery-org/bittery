@@ -1,16 +1,8 @@
 import {
-	type CreditCardFieldType,
 	createEnhancedObserver,
-	detectCredentialFields,
-	detectCreditCardFields,
-	detectIdentityFields,
-	detectMultiStepForm,
-	detectOTPFields,
-	groupCreditCardFieldsByForm,
-	groupIdentityFieldsByForm,
-	type IdentityFieldType,
 	observeShadowRoots,
-} from "../lib/field-detection";
+} from "../lib/field-detection/observers";
+import type { FieldMeaning } from "../lib/field-detection/purpose";
 import {
 	cleanupDetachedAutofillState,
 	handleCreditCardFieldBlur,
@@ -28,195 +20,137 @@ import {
 	injectAutofillBlockerStyles,
 } from "./browser-autofill";
 import { attachFormSubmitListeners } from "./capture";
+import { isLoginName, recognize } from "./recognized";
 import { contentState, DETECTION_DEBOUNCE_MS } from "./state";
-import type { CredentialField, CreditCardField, IdentityField } from "./types";
+import type {
+	CredentialFieldType,
+	CreditCardFieldType,
+	IdentityFieldType,
+} from "./types";
 
-/**
- * Enhanced password field detection with support for:
- * - Shadow DOM traversal
- * - Multi-step forms
- * - Dynamic forms
- * - Advanced field type identification
- */
-export function detectPasswordFields(root: Document | ShadowRoot = document) {
-	// Use enhanced detection for comprehensive field discovery
-	const enhancedFields = [
-		...detectCredentialFields(root),
-		...detectOTPFields(root),
-	];
+/** What Bittery offers at a field. A new password and a newsletter get nothing. */
+type Offer =
+	| { list: "credential"; type: CredentialFieldType }
+	| { list: "creditCard"; type: CreditCardFieldType }
+	| { list: "identity"; type: IdentityFieldType };
 
-	for (const enhancedField of enhancedFields) {
-		const input = enhancedField.element;
+function offerFor(meaning: FieldMeaning | undefined): Offer | null {
+	if (!meaning || meaning.purpose === "newsletter") return null;
+	const { value } = meaning;
+	switch (value) {
+		case "username":
+			return isLoginName(meaning)
+				? { list: "credential", type: "username" }
+				: null;
+		case "currentPassword":
+			return { list: "credential", type: "password" };
+		case "newPassword":
+			return null;
+		case "code":
+			return { list: "credential", type: "otp" };
+		case "cardNumber":
+		case "cardName":
+		case "cardExpiry":
+		case "cardExpiryMonth":
+		case "cardExpiryYear":
+		case "cardCvv":
+			return { list: "creditCard", type: value };
+		default:
+			return { list: "identity", type: value };
+	}
+}
 
-		if (contentState.detectedFields.has(input)) continue;
-
-		// Only process credential-related fields with sufficient confidence
-		if (enhancedField.confidence < 0.1) continue;
-
-		// Filter to credential + OTP types
+/** Recognizes the fields of a page and offers what fits at each of them. */
+export function detectFields(root: Document | ShadowRoot = document) {
+	recognize(root);
+	for (const [input, meaning] of contentState.recognized) {
+		if (input.getRootNode() !== root) continue;
+		const { form } = input;
 		if (
-			!["username", "email", "password", "otp"].includes(enhancedField.type)
+			form &&
+			meaning.value.endsWith("Password") &&
+			!contentState.processedForms.has(form)
 		) {
-			continue;
-		}
-
-		const field: CredentialField = {
-			input,
-			type: enhancedField.type as "username" | "email" | "password" | "otp",
-			confidence: enhancedField.confidence,
-			shadowRoot: enhancedField.shadowRoot,
-		};
-		contentState.detectedFields.set(input, field);
-		prewarmOverlay("credential");
-
-		// Aggressively disable browser's native autofill
-		// Chrome often ignores autocomplete="off", so we use multiple strategies
-		disableChromeAutofill(input, field.type);
-		input.setAttribute("data-bittery-detected", "true");
-
-		// Also disable on the parent form if it exists
-		const form = input.closest("form");
-		if (form && !form.hasAttribute("data-bittery-processed")) {
-			form.setAttribute("autocomplete", "off");
-			form.setAttribute("data-lpignore", "true"); // LastPass ignore
-			form.setAttribute("data-bittery-processed", "true");
-
-			// Add CSS to hide Chrome's autofill dropdown UI
-			injectAutofillBlockerStyles();
-
-			// Detect multi-step form characteristics
-			const multiStepInfo = detectMultiStepForm(form);
-			if (multiStepInfo.isMultiStep) {
-				form.setAttribute("data-bittery-multistep", "true");
-				form.setAttribute(
-					"data-bittery-total-steps",
-					String(multiStepInfo.totalSteps),
-				);
-			}
-		}
-
-		// Add focus listener
-		input.addEventListener("focus", () => handleFieldFocus(field));
-		input.addEventListener("blur", () => handleFieldBlur(field));
-
-		// Add form submission listeners
-		if (form && !contentState.processedForms.has(form)) {
 			attachFormSubmitListeners(form);
 			contentState.processedForms.add(form);
 		}
+		const offer = offerFor(meaning);
+		if (offer) register(input, offer);
 	}
-
-	// Also scan for Shadow DOM roots and observe them
 	scanForShadowRoots(root);
+}
 
-	// Detect credit card fields
-	detectCreditCardFieldsOnPage(root);
+function register(input: HTMLInputElement, offer: Offer) {
+	if (
+		contentState.detectedFields.has(input) ||
+		contentState.detectedCreditCardFields.has(input) ||
+		contentState.detectedIdentityFields.has(input)
+	) {
+		return;
+	}
+	prewarmOverlay(offer.list);
+	switch (offer.list) {
+		case "credential":
+			contentState.detectedFields.set(input, { input, type: offer.type });
+			disableChromeAutofill(input, offer.type);
+			input.setAttribute("data-bittery-detected", "true");
+			if (input.form) {
+				input.form.setAttribute("autocomplete", "off");
+				input.form.setAttribute("data-lpignore", "true"); // LastPass ignore
+			}
+			injectAutofillBlockerStyles();
+			break;
+		case "creditCard":
+			contentState.detectedCreditCardFields.set(input, {
+				input,
+				type: offer.type,
+			});
+			disableChromeAutofillForCreditCard(input);
+			break;
+		case "identity":
+			contentState.detectedIdentityFields.set(input, {
+				input,
+				type: offer.type,
+			});
+			disableChromeAutofillForIdentity(input);
+			break;
+	}
+	input.addEventListener("focus", () => showOffer(input));
+	input.addEventListener("blur", () => hideOffer(input));
+}
 
-	// Detect identity/address fields
-	detectIdentityFieldsOnPage(root);
+/** A page can turn its login into a sign-up. Then the field no longer offers what it did. */
+function showOffer(input: HTMLInputElement) {
+	const list = offerFor(contentState.recognized.get(input))?.list;
+	const credential = contentState.detectedFields.get(input);
+	const card = contentState.detectedCreditCardFields.get(input);
+	const identity = contentState.detectedIdentityFields.get(input);
+	if (list === "credential" && credential) handleFieldFocus(credential);
+	else if (list === "creditCard" && card) handleCreditCardFieldFocus(card);
+	else if (list === "identity" && identity) handleIdentityFieldFocus(identity);
+}
+
+function hideOffer(input: HTMLInputElement) {
+	const credential = contentState.detectedFields.get(input);
+	const card = contentState.detectedCreditCardFields.get(input);
+	const identity = contentState.detectedIdentityFields.get(input);
+	if (credential) handleFieldBlur(credential);
+	else if (card) handleCreditCardFieldBlur(card);
+	else if (identity) handleIdentityFieldBlur(identity);
 }
 
 /**
- * Enhanced credit card field detection
+ * Pages hide the password until the user name is there, or keep a field read-only until somebody
+ * enters it. The observer sees neither, so an unknown field is looked at when it gets the focus.
  */
-function detectCreditCardFieldsOnPage(root: Document | ShadowRoot = document) {
-	const creditCardFields = detectCreditCardFields(root);
-	const formGroups = groupCreditCardFieldsByForm(creditCardFields);
-
-	for (const enhancedField of creditCardFields) {
-		const input = enhancedField.element;
-
-		if (contentState.detectedCreditCardFields.has(input)) continue;
-
-		// Skip fields already registered as credential fields to avoid dual focus handlers
-		if (contentState.detectedFields.has(input)) continue;
-
-		// Only process credit card fields with sufficient confidence
-		if (enhancedField.confidence < 0.1) continue;
-
-		// Find the form group this field belongs to
-		const formGroup = formGroups.find(
-			(g) =>
-				g.form === enhancedField.form ||
-				g.cardNumberField?.element === input ||
-				g.expiryField?.element === input ||
-				g.cvvField?.element === input ||
-				g.nameField?.element === input,
-		);
-
-		const field: CreditCardField = {
-			input,
-			type: enhancedField.type as CreditCardFieldType,
-			confidence: enhancedField.confidence,
-			shadowRoot: enhancedField.shadowRoot,
-			formGroup,
-		};
-		contentState.detectedCreditCardFields.set(input, field);
-		prewarmOverlay("creditCard");
-
-		// Aggressively disable browser's native credit card autofill
-		disableChromeAutofillForCreditCard(input);
-		input.setAttribute("data-bittery-cc-detected", "true");
-
-		// Add focus/blur listeners for credit card autofill
-		input.addEventListener("focus", () => handleCreditCardFieldFocus(field));
-		input.addEventListener("blur", () => handleCreditCardFieldBlur(field));
-	}
-}
-
-/**
- * Enhanced identity field detection
- */
-function detectIdentityFieldsOnPage(root: Document | ShadowRoot = document) {
-	const identityFields = detectIdentityFields(root);
-	const formGroups = groupIdentityFieldsByForm(identityFields);
-
-	for (const enhancedField of identityFields) {
-		const input = enhancedField.element;
-
-		if (contentState.detectedIdentityFields.has(input)) continue;
-
-		// Skip fields already registered as credential or credit card fields to avoid dual focus handlers
-		if (contentState.detectedFields.has(input)) continue;
-		if (contentState.detectedCreditCardFields.has(input)) continue;
-
-		// Only process identity fields with sufficient confidence
-		if (enhancedField.confidence < 0.1) continue;
-
-		// Find the form group this field belongs to
-		const formGroup = formGroups.find(
-			(g) =>
-				g.form === enhancedField.form ||
-				g.firstNameField?.element === input ||
-				g.lastNameField?.element === input ||
-				g.emailField?.element === input ||
-				g.phoneField?.element === input ||
-				g.streetField?.element === input ||
-				g.cityField?.element === input ||
-				g.stateField?.element === input ||
-				g.postalCodeField?.element === input ||
-				g.countryField?.element === input ||
-				g.dateOfBirthField?.element === input,
-		);
-
-		const field: IdentityField = {
-			input,
-			type: enhancedField.type as IdentityFieldType,
-			confidence: enhancedField.confidence,
-			shadowRoot: enhancedField.shadowRoot,
-			formGroup,
-		};
-		contentState.detectedIdentityFields.set(input, field);
-		prewarmOverlay("identity");
-
-		// Aggressively disable browser's native address/identity autofill
-		disableChromeAutofillForIdentity(input);
-		input.setAttribute("data-bittery-identity-detected", "true");
-
-		// Add focus/blur listeners for identity autofill
-		input.addEventListener("focus", () => handleIdentityFieldFocus(field));
-		input.addEventListener("blur", () => handleIdentityFieldBlur(field));
-	}
+export function setupFocusDetection() {
+	document.addEventListener("focusin", (event) => {
+		const input = event.composedPath()[0];
+		if (!(input instanceof HTMLInputElement)) return;
+		if (contentState.recognized.has(input)) return;
+		detectFields(input.getRootNode() as Document | ShadowRoot);
+		showOffer(input);
+	});
 }
 
 /**
@@ -231,7 +165,7 @@ function scanForShadowRoots(root: Document | ShadowRoot = document) {
 		) {
 			contentState.observedShadowRoots.add(element.shadowRoot);
 			// Detect fields within shadow root
-			detectPasswordFields(element.shadowRoot);
+			detectFields(element.shadowRoot);
 			// Set up observer for this shadow root
 			setupShadowRootObserver(element.shadowRoot);
 		}
@@ -249,7 +183,7 @@ function setupShadowRootObserver(shadowRoot: ShadowRoot) {
 		}
 		contentState.detectionTimeout = setTimeout(() => {
 			cleanupDetachedAutofillState();
-			detectPasswordFields(shadowRoot);
+			detectFields(shadowRoot);
 		}, DETECTION_DEBOUNCE_MS);
 	}, shadowRoot);
 }
@@ -261,7 +195,7 @@ export function setupShadowRootWatcher() {
 			contentState.observedShadowRoots.add(shadowRoot);
 			// Small delay to allow shadow DOM content to initialize
 			setTimeout(() => {
-				detectPasswordFields(shadowRoot);
+				detectFields(shadowRoot);
 				setupShadowRootObserver(shadowRoot);
 			}, 50);
 		}
@@ -277,7 +211,7 @@ export function setupDynamicDetectionObserver() {
 		}
 		contentState.detectionTimeout = setTimeout(() => {
 			cleanupDetachedAutofillState();
-			detectPasswordFields();
+			detectFields();
 		}, DETECTION_DEBOUNCE_MS);
 	}, document);
 }

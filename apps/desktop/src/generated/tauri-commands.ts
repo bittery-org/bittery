@@ -17,6 +17,15 @@ export type BroadcastLockEventArgs = { reason: string, };
 export type BroadcastUnlockEventArgs = { accounts: Array<string>, };
 
 /**
+ * `copy_to_clipboard(text, isSecret)`
+ */
+export type CopyToClipboardArgs = { text: string, 
+/**
+ * A secret is marked for the system and cleared after 30 seconds and when the app quits.
+ */
+isSecret: boolean, };
+
+/**
  * What `check_extension_biometric_status` answers.
  *
  * `available` is whether the OS offers biometry at all; `enabled` additionally

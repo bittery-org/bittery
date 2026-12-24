@@ -11,6 +11,7 @@ import {
 	AccountProvider,
 	createDesktopClientRuntime,
 } from "./contexts/account-context";
+import { copyThroughTauri } from "./lib/clipboard";
 import {
 	initCreateItemIntentBridge,
 	peekViewItemIntent,
@@ -18,6 +19,7 @@ import {
 import { setupMacOSResetMenu } from "./lib/macos-reset-menu";
 import { createDesktopApiClient, queryClient } from "./lib/providers";
 import { initializeStorage } from "./lib/storage";
+import { copyToClipboard } from "./lib/tauri-commands";
 import { I18nProvider } from "./providers/i18n-provider";
 import { DesktopPlatformProvider } from "./providers/platform-provider";
 import { DesktopSyncProvider } from "./providers/sync-provider";
@@ -46,6 +48,7 @@ declare module "@tanstack/react-router" {
 }
 
 async function initializeApp() {
+	copyThroughTauri(navigator.clipboard, copyToClipboard);
 	// Initialize storage adapter (loads Tauri plugins)
 	await initializeStorage();
 	const apiClient = await createDesktopApiClient();

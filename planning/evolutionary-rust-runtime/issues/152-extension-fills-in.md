@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: 76, 153
+What a field is for: done. `fieldPurposes` in `apps/extension/src/lib/field-detection/purpose.ts` gives purpose and value
+for each field; `recognizeFields` reads the page for it. The forms and the table are in `apps/extension/tests/lib`.
 
 Somebody chooses a login once. The password on the next page and the code on the one after come by themselves.
 

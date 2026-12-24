@@ -6,8 +6,9 @@ import {
 } from "./autofill";
 import { setupAjaxDetection } from "./capture";
 import {
-	detectPasswordFields,
+	detectFields,
 	setupDynamicDetectionObserver,
+	setupFocusDetection,
 	setupShadowRootWatcher,
 } from "./detection";
 import { restorePendingSavePrompt } from "./save-prompt";
@@ -50,7 +51,7 @@ export function initContentScript() {
 	setupAjaxDetection();
 
 	const runInitialDetection = () => {
-		detectPasswordFields();
+		detectFields();
 		restorePendingSavePrompt();
 		setupShadowRootWatcher();
 	};
@@ -62,6 +63,7 @@ export function initContentScript() {
 	}
 
 	setupDynamicDetectionObserver();
+	setupFocusDetection();
 
 	window.addEventListener("beforeunload", () => {
 		cleanupAutofillState();

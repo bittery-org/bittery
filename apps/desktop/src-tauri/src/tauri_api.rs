@@ -157,6 +157,16 @@ pub struct SetUiThemeArgs {
     pub theme: DesktopTheme,
 }
 
+/// `copy_to_clipboard(text, isSecret)`
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct CopyToClipboardArgs {
+    pub text: String,
+    /// A secret is marked for the system and cleared after 30 seconds and when the app quits.
+    pub is_secret: bool,
+}
+
 /// `extension_biometric_unlock(challenge, extensionId, accountId?)`
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]

@@ -1,9 +1,11 @@
+import type { FieldMeaning } from "../lib/field-detection/purpose";
 import type { CredentialField, CreditCardField, IdentityField } from "./types";
 
 export const FORM_SUBMISSION_DEBOUNCE_MS = 500;
 export const DETECTION_DEBOUNCE_MS = 100;
 
 export const contentState = {
+	recognized: new Map<HTMLInputElement, FieldMeaning>(),
 	detectedFields: new Map<HTMLInputElement, CredentialField>(),
 	detectedCreditCardFields: new Map<HTMLInputElement, CreditCardField>(),
 	detectedIdentityFields: new Map<HTMLInputElement, IdentityField>(),

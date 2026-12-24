@@ -1,12 +1,8 @@
 import { generateTotp } from "@bittery/shared/totp";
 import type { DecryptedItem } from "@bittery/shared/types";
-import {
-	detectFieldType,
-	detectOTPFields,
-	isFieldVisible,
-} from "../../lib/field-detection";
 import { hostnameMatches } from "../../lib/hostname";
 import { sendMessage } from "../../lib/messaging";
+import { fieldsToFill, fillInput, recognize } from "../recognized";
 import { contentState } from "../state";
 import type { CredentialField } from "../types";
 import { hideFieldIcon, showFieldIcon } from "./icon";
@@ -150,120 +146,60 @@ function handleKeyboardNavigation(event: KeyboardEvent) {
 	}
 }
 
-function fillInputWithEvents(input: HTMLInputElement, value: string) {
-	input.value = value;
-	input.dispatchEvent(new Event("input", { bubbles: true }));
-	input.dispatchEvent(new Event("change", { bubbles: true }));
-}
+const formsOfThePage = () =>
+	new Set(Array.from(contentState.recognized.keys(), (input) => input.form));
 
-function sortInputsByDomOrder(inputs: HTMLInputElement[]): HTMLInputElement[] {
-	return [...inputs].sort((a, b) => {
-		if (a === b) return 0;
-		const position = a.compareDocumentPosition(b);
-		if (position & Node.DOCUMENT_POSITION_PRECEDING) return 1;
-		if (position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
-		return 0;
-	});
-}
-
-function isPotentialOtpSegmentInput(input: HTMLInputElement): boolean {
-	if (input.maxLength !== 1) return false;
-	if (input.disabled || input.readOnly) return false;
-	if (!isFieldVisible(input)) return false;
-
-	const inputMode = input.inputMode?.toLowerCase() || "";
-	const pattern = input.pattern?.toLowerCase() || "";
-	return (
-		inputMode === "numeric" ||
-		inputMode === "tel" ||
-		pattern.includes("[0-9]") ||
-		pattern.includes("\\d")
-	);
-}
-
-function getOtpInputCandidates(
-	referenceInput: HTMLInputElement,
-): HTMLInputElement[] {
-	const referenceForm = referenceInput.closest("form");
-	const detectedOtpInputs = detectOTPFields(document)
-		.map((field) => field.element)
-		.filter(
-			(input) =>
-				input.isConnected &&
-				!input.disabled &&
-				!input.readOnly &&
-				isFieldVisible(input),
-		);
-
-	const fallbackScope: ParentNode = referenceForm || document;
-	const fallbackOtpSegments = Array.from(
-		fallbackScope.querySelectorAll<HTMLInputElement>("input"),
-	).filter(isPotentialOtpSegmentInput);
-
-	let candidates = Array.from(
-		new Set([...detectedOtpInputs, ...fallbackOtpSegments]),
-	);
-
-	if (referenceForm) {
-		const sameFormCandidates = candidates.filter(
-			(input) => input.closest("form") === referenceForm,
-		);
-		if (sameFormCandidates.length > 0) {
-			candidates = sameFormCandidates;
-		}
-	}
-
-	const { type: referenceType } = detectFieldType(referenceInput);
-	if (
-		(referenceType === "otp" || isPotentialOtpSegmentInput(referenceInput)) &&
-		!candidates.includes(referenceInput)
-	) {
-		candidates.push(referenceInput);
-	}
-
-	return sortInputsByDomOrder(candidates);
-}
-
-async function autofillTotpCodeForItem(
-	referenceInput: HTMLInputElement,
+/** The code may stand in a form of its own, beside the one for the login. */
+async function fillCode(
+	form: HTMLFormElement | null,
 	item: DecryptedItem,
 ): Promise<boolean> {
 	if (!item.totpSecret) return false;
+	const inputs =
+		[form, ...formsOfThePage()]
+			.map((candidate) => fieldsToFill(candidate, "code"))
+			.find(({ length }) => length > 0) ?? [];
+	const [first] = inputs;
+	if (!first) return false;
 
 	try {
-		const result = await generateTotp({
+		const { code } = await generateTotp({
 			secret: item.totpSecret,
 			algorithm: item.totpAlgorithm,
 			digits: item.totpDigits,
 			period: item.totpPeriod,
 		});
-		const otpCode = result.code.replace(/\s+/g, "");
-		if (!otpCode) return false;
-
-		const otpInputs = getOtpInputCandidates(referenceInput);
-		if (otpInputs.length === 0) return false;
-
-		const segmentedInputs = otpInputs.filter(isPotentialOtpSegmentInput);
-		if (segmentedInputs.length >= 4 && segmentedInputs.length <= 8) {
-			segmentedInputs.forEach((input, index) => {
-				fillInputWithEvents(input, otpCode[index] ?? "");
-			});
+		if (first.maxLength !== 1) {
+			fillInput(first, code);
 			return true;
 		}
-
-		const targetInput = otpInputs.includes(referenceInput)
-			? referenceInput
-			: otpInputs[0];
-		if (!targetInput) return false;
-
-		const valueToFill =
-			targetInput.maxLength === 1 ? (otpCode[0] ?? "") : otpCode;
-		fillInputWithEvents(targetInput, valueToFill);
+		for (const [index, input] of inputs.entries()) {
+			fillInput(input, code[index] ?? "");
+		}
 		return true;
 	} catch (error) {
 		console.warn("Failed to autofill TOTP code:", error);
 		return false;
 	}
+}
+
+/** Fills in the login of one form. A field for a new password never gets the old one. */
+async function fillLogin(
+	form: HTMLFormElement | null,
+	item: DecryptedItem,
+): Promise<boolean> {
+	let isFilled = false;
+	for (const [field, value] of [
+		["username", item.username],
+		["currentPassword", item.password],
+	] as const) {
+		if (!value) continue;
+		for (const input of fieldsToFill(form, field)) {
+			fillInput(input, value);
+			isFilled = true;
+		}
+	}
+	return (await fillCode(form, item)) || isFilled;
 }
 
 // Handle autofill selection
@@ -275,69 +211,8 @@ async function handleAutofillSelect(
 
 	contentState.isAutofilling = true;
 
-	if (field.type === "otp") {
-		await autofillTotpCodeForItem(field.input, item);
-	} else {
-		if (field.type === "password" && item.password) {
-			fillInputWithEvents(field.input, item.password);
-		} else if (
-			(field.type === "username" || field.type === "email") &&
-			item.username
-		) {
-			fillInputWithEvents(field.input, item.username);
-		}
-
-		const form = field.input.closest("form") || document;
-
-		if (field.type === "password") {
-			let usernameField: HTMLInputElement | undefined;
-
-			for (const [input, detectedField] of contentState.detectedFields) {
-				if (
-					input !== field.input &&
-					(detectedField.type === "username" || detectedField.type === "email")
-				) {
-					const fieldForm = input.closest("form");
-					if (fieldForm === (field.input.closest("form") || null)) {
-						usernameField = input;
-						break;
-					}
-					if (!usernameField) {
-						usernameField = input;
-					}
-				}
-			}
-
-			if (!usernameField) {
-				usernameField = Array.from(
-					form.querySelectorAll<HTMLInputElement>(
-						'input[type="text"], input[type="email"]',
-					),
-				).find(
-					(input) =>
-						input !== field.input &&
-						(input.autocomplete?.includes("username") ||
-							input.autocomplete?.includes("email") ||
-							input.name?.toLowerCase().includes("username") ||
-							input.name?.toLowerCase().includes("email")),
-				);
-			}
-
-			if (usernameField && item.username) {
-				fillInputWithEvents(usernameField, item.username);
-			}
-		} else if (field.type === "username" || field.type === "email") {
-			const passwordField = Array.from(
-				form.querySelectorAll<HTMLInputElement>('input[type="password"]'),
-			).find((input) => input !== field.input);
-
-			if (passwordField && item.password) {
-				fillInputWithEvents(passwordField, item.password);
-			}
-		}
-
-		await autofillTotpCodeForItem(field.input, item);
-	}
+	if (field.type === "otp") await fillCode(field.input.form, item);
+	else await fillLogin(field.input.form, item);
 
 	setTimeout(() => {
 		contentState.isAutofilling = false;
@@ -348,12 +223,8 @@ async function handleAutofillSelect(
 }
 
 /**
- * Fill a credential item into the current page without a focused field.
- *
- * Triggered by the popup's "Fill" / "Autofill on this page" actions via a
- * runtime message. Locates the best visible username/password inputs (and any
- * OTP inputs) on the page and fills them, mirroring the overlay-select flow.
- * Returns `true` when at least one field was populated.
+ * Fills a login into the page without a field that somebody has chosen, for the "Fill" of the
+ * popup. Returns whether there was something to fill in.
  */
 export async function fillCredentialItem(
 	item: DecryptedItem,
@@ -367,61 +238,19 @@ export async function fillCredentialItem(
 	await updateAutofillTimestamp();
 
 	contentState.isAutofilling = true;
-	let filled = false;
-
 	try {
-		const isFillable = (input: HTMLInputElement) =>
-			input.isConnected &&
-			!input.disabled &&
-			!input.readOnly &&
-			isFieldVisible(input);
-
-		const passwordInput = Array.from(
-			document.querySelectorAll<HTMLInputElement>('input[type="password"]'),
-		).find(isFillable);
-
-		let usernameInput: HTMLInputElement | undefined;
-		for (const [input, detectedField] of contentState.detectedFields) {
-			if (
-				(detectedField.type === "username" || detectedField.type === "email") &&
-				isFillable(input)
-			) {
-				usernameInput = input;
-				break;
-			}
-		}
-
-		if (!usernameInput) {
-			const scope: ParentNode = passwordInput?.closest("form") ?? document;
-			usernameInput = Array.from(
-				scope.querySelectorAll<HTMLInputElement>(
-					'input[type="text"], input[type="email"], input:not([type])',
-				),
-			).find(isFillable);
-		}
-
-		if (usernameInput && item.username) {
-			fillInputWithEvents(usernameInput, item.username);
-			filled = true;
-		}
-
-		if (passwordInput && item.password) {
-			fillInputWithEvents(passwordInput, item.password);
-			filled = true;
-		}
-
-		const otpReference = passwordInput ?? usernameInput;
-		if (otpReference && item.totpSecret) {
-			const otpFilled = await autofillTotpCodeForItem(otpReference, item);
-			filled = filled || otpFilled;
-		}
+		recognize(document);
+		const forms = [...formsOfThePage()];
+		const form =
+			forms.find((one) => fieldsToFill(one, "currentPassword").length > 0) ??
+			forms.find((one) => fieldsToFill(one, "username").length > 0) ??
+			null;
+		return await fillLogin(form, item);
 	} finally {
 		setTimeout(() => {
 			contentState.isAutofilling = false;
 		}, 100);
 	}
-
-	return filled;
 }
 
 // Show unlock prompt (when extension is locked)
