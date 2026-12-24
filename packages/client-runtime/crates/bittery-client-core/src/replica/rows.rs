@@ -147,6 +147,7 @@ struct Head {
     lost_changes: u32,
     applied: Vec<AppliedOperation>,
     known_keys: BTreeMap<String, KnownKey>,
+    checks_leaks: bool,
 }
 
 pub(super) fn mark(state: &AccountState) -> String {
@@ -176,6 +177,7 @@ pub(super) fn difference(
                 lost_changes: after.lost_changes,
                 applied: after.applied.clone(),
                 known_keys: after.known_keys.clone(),
+                checks_leaks: after.checks_leaks,
             })?,
         },
         put: Vec::new(),
@@ -233,6 +235,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         lost_changes: head.lost_changes,
         applied: head.applied,
         known_keys: head.known_keys,
+        checks_leaks: head.checks_leaks,
         ..AccountState::new(account_id.clone(), head.user_id, head.incarnation)
     };
     (mark(&state) == stored.mark).then_some(state)

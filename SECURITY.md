@@ -49,6 +49,14 @@ These protections assume an authentic, uncompromised client. They do not protect
 - RSA private key (decrypted)
 - Plaintext passwords, notes, or any item data
 
+### Data Leaks
+
+Bittery can look for your passwords in known data leaks. The check is off until you turn it on, for each device. Your device then asks the service [Have I Been Pwned](https://haveibeenpwned.com/Passwords) itself. It sends the first five characters of the SHA-1 hash of a password and compares the answer on the device. It sends no name, no cookie and no key, asks for padded answers, and asks in random order.
+
+- **The service** sees five characters and an address on the internet. Many different passwords share the same five characters.
+- **Your server** hears nothing. It knows whose passwords these are, and for somebody who knows that, five characters make guessing a password easier.
+- **The result** stays on your device, encrypted like everything else there.
+
 ## Cryptographic Architecture
 
 ### Key Derivation

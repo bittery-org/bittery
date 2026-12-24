@@ -1,5 +1,5 @@
-//! What this person noted on this Device only: when they used an Item or a Vault, and which passwords
-//! they ticked off that somebody else could see.
+//! What is noted on this Device only: when this person used an Item or a Vault, which passwords they
+//! ticked off that somebody else could see, and which ones are in a data leak.
 //!
 //! One record for each Vault, sealed under the master unlock key. So a Vault that goes takes its
 //! record along, also while the Account is locked, and nothing here ever needs the Server. A record
@@ -22,6 +22,17 @@ struct Notes {
     items: BTreeMap<String, u64>,
     /// By Item: the password is taken care of for everybody who lost access until then.
     handled: BTreeMap<String, String>,
+    leaks: BTreeMap<String, LeakAnswer>,
+}
+
+/// What the service said about the password of an Item.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct LeakAnswer {
+    /// The hash of that password. Another one has no answer yet.
+    pub(super) password: String,
+    pub(super) at: u64,
+    pub(super) is_leaked: bool,
 }
 
 fn scope_of(state: &AccountState, vault_id: &str) -> AadContext {
@@ -59,7 +70,12 @@ fn change(
     };
     notes.items.retain(|item_id, _| is_here(item_id));
     notes.handled.retain(|item_id, _| is_here(item_id));
-    if notes.opened.is_none() && notes.items.is_empty() && notes.handled.is_empty() {
+    notes.leaks.retain(|item_id, _| is_here(item_id));
+    if notes.opened.is_none()
+        && notes.items.is_empty()
+        && notes.handled.is_empty()
+        && notes.leaks.is_empty()
+    {
         state.device_notes.remove(vault_id);
         return Some(());
     }
@@ -90,12 +106,14 @@ pub(super) fn follow_item(
     };
     let mut before = open(state, keys, &source);
     let (used, handled) = (before.items.remove(item_id), before.handled.remove(item_id));
-    if used.is_none() && handled.is_none() {
+    let leak = before.leaks.remove(item_id);
+    if used.is_none() && handled.is_none() && leak.is_none() {
         return;
     }
     change(state, keys, &source, |notes| {
         notes.items.remove(item_id);
         notes.handled.remove(item_id);
+        notes.leaks.remove(item_id);
     });
     change(state, keys, target_vault_id, |notes| {
         notes
@@ -103,6 +121,8 @@ pub(super) fn follow_item(
             .extend(used.map(|used| (item_id.to_owned(), used)));
         let handled = handled.map(|until| (item_id.to_owned(), until));
         notes.handled.extend(handled);
+        let leak = leak.map(|answer| (item_id.to_owned(), answer));
+        notes.leaks.extend(leak);
     });
 }
 
@@ -165,6 +185,28 @@ impl OpenedNotes {
     }
 }
 
+/// Vault, Item and the answer about its password.
+pub(super) type NewLeakAnswer = (String, String, LeakAnswer);
+
+pub(super) fn note_leaks(state: &mut AccountState, keys: &VaultKeyMaterial, new: &[NewLeakAnswer]) {
+    let mut by_vault: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+    for (vault_id, item_id, answer) in new {
+        let answers = by_vault.entry(vault_id).or_default();
+        answers.push((item_id.clone(), answer.clone()));
+    }
+    for (vault_id, answers) in by_vault {
+        if state.vault(vault_id).is_some() {
+            change(state, keys, vault_id, |notes| notes.leaks.extend(answers));
+        }
+    }
+}
+
+pub(super) fn forget_leaks(state: &mut AccountState, keys: &VaultKeyMaterial) {
+    for vault_id in state.device_notes.keys().cloned().collect::<Vec<_>>() {
+        change(state, keys, &vault_id, |notes| notes.leaks.clear());
+    }
+}
+
 /// Which passwords are ticked off, and for everybody who lost access until when.
 #[derive(Default)]
 pub(super) struct Handled<'a>(BTreeMap<&'a str, OffsetDateTime>);
@@ -176,6 +218,18 @@ impl Handled<'_> {
 }
 
 impl OpenedNotes {
+    /// What is known about this password. The answer about an earlier one says nothing.
+    pub(super) fn leak_answer(
+        &self,
+        vault_id: &str,
+        item_id: &str,
+        password: &str,
+    ) -> Option<&LeakAnswer> {
+        let (_, notes) = self.0.get(vault_id)?;
+        let answer = notes.leaks.get(item_id)?;
+        (answer.password == password).then_some(answer)
+    }
+
     pub(super) fn handled(&self) -> Handled<'_> {
         let notes = self.0.values().flat_map(|(_, notes)| &notes.handled);
         let handled = notes.filter_map(|(item_id, until)| {

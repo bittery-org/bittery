@@ -70,6 +70,8 @@ export interface RuntimeItemsView {
 	readonly unreadable: readonly UnreadableItem[];
 	/** Changes that the Server refused, until the person has decided about them. */
 	readonly unsaved: readonly UnsavedChange[];
+	/** Whether this Device looks for leaked passwords, and when the last answer came. */
+	readonly leakCheck: { isOn: boolean; checkedAt: string | null };
 	/** Who could see passwords that still count. The one who left last comes first. */
 	readonly formerMembers: readonly RuntimeFormerMember[];
 	/** The Account these Items belong to, as the Runtime itself names it. */
@@ -92,6 +94,7 @@ const NOTHING = {
 	unreadable: [],
 	unsaved: [],
 	formerMembers: [],
+	leakCheck: { isOn: false, checkedAt: null },
 	accountId: null,
 	vaults: NO_VAULTS,
 	nextVaultColor: null,
@@ -150,6 +153,10 @@ export function deriveRuntimeItemsView(
 			unreadable: items.value.unreadable ?? [],
 			unsaved: items.value.unsaved ?? [],
 			formerMembers: formerMembers(items.value.formerMembers ?? [], saved),
+			leakCheck: {
+				isOn: items.value.leakCheck?.isOn ?? false,
+				checkedAt: items.value.leakCheck?.checkedAt ?? null,
+			},
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
 			nextVaultColor: items.value.nextVaultColor,
@@ -168,6 +175,24 @@ export function deriveRuntimeItemsView(
 }
 
 /**
+ * What is known about the password of an Item: it is in a data leak, it is in none, or nobody has
+ * answered yet. `null` for an Item without a password, and for all of them while the check is off.
+ */
+export type PasswordLeak = "leaked" | "clear" | "unchecked" | null;
+
+function leaks({ leakCheck }: ItemsProjection) {
+	const leaked = new Set(leakCheck?.leaked);
+	const unchecked = new Set(leakCheck?.unchecked);
+	return (item: ItemsProjection["items"][number]): PasswordLeak => {
+		const { category, data } = item.data;
+		if (!leakCheck?.isOn || category !== "login" || !data.password) return null;
+		if (item.unsaved || item.deletedAt) return null;
+		if (leaked.has(item.itemId)) return "leaked";
+		return unchecked.has(item.itemId) ? "unchecked" : "clear";
+	};
+}
+
+/**
  * Maps a Runtime Items projection onto the existing list shape. Filter, sort, and render
  * stay in the host ItemList.
  *
@@ -178,6 +203,7 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 	const vaults = new Map(
 		projection.vaults.map((vault) => [vault.vaultId, vault]),
 	);
+	const leakOf = leaks(projection);
 	return projection.items.map((item) => ({
 		id: item.itemId,
 		accountId: item.accountId,
@@ -196,6 +222,7 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		/** When this person used it last on this Device, or `null`. */
 		lastUsedAt: projection.lastUsed.items[item.itemId] ?? null,
 		runtimeStatus: item.status,
+		leak: leakOf(item),
 		/** What an edit of this entry builds on. */
 		projection: item,
 		/** Set when this entry is a change that the Server refused. Its id names no Item then. */

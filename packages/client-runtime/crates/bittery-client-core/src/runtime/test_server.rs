@@ -168,6 +168,11 @@ pub(super) struct ServerState {
     pub(super) name: String,
     pub(super) kit_checked_at: Option<&'static str>,
     login_attempts: BTreeMap<String, Ephemeral>,
+    /// The service that knows leaked passwords: whole hashes, and how often each was found.
+    pub(super) leaks: Vec<(String, u64)>,
+    pub(super) asked_about_leaks: Vec<Received>,
+    /// Something else that comes back from there. `None` is no answer.
+    pub(super) leak_service: Option<Option<Value>>,
     /// Asks for this many instead of what the Account has.
     pub(super) kdf_iterations: Option<u32>,
     /// Tokens of the Sessions that somebody signed out of.
@@ -1284,6 +1289,9 @@ impl TestServer {
                 signed_out: Vec::new(),
                 sessions: Vec::new(),
                 issued_tokens: 0,
+                leaks: Vec::new(),
+                asked_about_leaks: Vec::new(),
+                leak_service: None,
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
@@ -1558,6 +1566,25 @@ impl TestServer {
 }
 
 impl ServerState {
+    fn known_leaks(&mut self, request: Received) -> Value {
+        let beginning = request.path.rsplit('/').next().unwrap().to_owned();
+        self.asked_about_leaks.push(request);
+        if let Some(answer) = &self.leak_service {
+            return answer.clone().unwrap_or_else(network_failure);
+        }
+        let known = self.leaks.iter();
+        let lines = known.filter_map(|(hash, count)| {
+            Some(format!("{}:{count}", hash.strip_prefix(&beginning)?))
+        });
+        let padding = format!("{}:0", "0".repeat(35));
+        let lines: Vec<_> = lines.chain([padding]).collect();
+        json!({
+            "type": "completed", "status": 200,
+            "headers": [{ "name": "content-type", "value": "text/plain" }],
+            "body": lines.join("\r\n").as_bytes(),
+        })
+    }
+
     /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
     pub(super) fn hand_out_key(&mut self, vault_id: &str, key: [u8; 32]) {
         let vault = self.vault_mut(vault_id);
@@ -1624,6 +1651,10 @@ impl SerializedHttpExecutor for TestServer {
         }
         self.calls.fetch_add(1, Ordering::SeqCst);
         let request: Value = serde_json::from_str(&request).unwrap();
+        let url = request["url"].as_str().unwrap_or_default();
+        if url.starts_with("https://api.pwnedpasswords.com/") {
+            return Ok(self.state().known_leaks(received(&request)).to_string());
+        }
         match request["type"].as_str() {
             Some("openStream") => {
                 let mut state = self.state();

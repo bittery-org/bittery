@@ -12,9 +12,11 @@ export function PasswordHint({ item }: { item: Item }) {
 	return (
 		<p className="relative flex min-h-11 items-center gap-2 border-t px-inset text-ink-soft text-small phone:px-4">
 			<IconTriangleAlert className="shrink-0 text-danger-ink" />
-			{group.problem === "reused"
-				? m.password_reused()
-				: m.password_guessable()}
+			{group.problem === "leaked"
+				? m.password_leaked()
+				: group.problem === "reused"
+					? m.password_reused()
+					: m.password_guessable()}
 			<Link
 				to="/security"
 				search={{ itemId: item.id }}
