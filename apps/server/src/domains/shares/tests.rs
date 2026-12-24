@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use super::*;
 use crate::config::Config;
-use crate::db::enums::{ShareLinkAccessMode, ShareLinkStatus};
+use crate::db::enums::ShareLinkAccessMode;
+use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
 use crate::error::AppErrorCode;
+use crate::jobs::sql::cleanup_share_links;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
@@ -63,24 +65,6 @@ fn sample_create_share_input() -> CreateShareLinkInput {
         encryption_iv: "item-iv".to_string(),
         encrypted_share_key: "encrypted-share-key".to_string(),
         share_key_iv: "share-key-iv".to_string(),
-    }
-}
-
-fn sample_share_link_row() -> DbShareLinkRow {
-    let now = time::OffsetDateTime::now_utc();
-    DbShareLinkRow {
-        id: "share_link_123".to_string(),
-        item_id: "item_123".to_string(),
-        created_by_id: "user_123".to_string(),
-        status: ShareLinkStatus::Active,
-        access_mode: ShareLinkAccessMode::Anyone,
-        is_one_time_use: false,
-        access_count: 0,
-        max_access_count: None,
-        expires_at: now + time::Duration::days(1),
-        created_at: now,
-        last_accessed_at: None,
-        vault_id: "vault_123".to_string(),
     }
 }
 
@@ -192,35 +176,6 @@ fn generate_secure_token_yields_distinct_32_character_tokens() {
         token,
         generate_secure_token(),
         "two tokens should never collide",
-    );
-}
-
-#[test]
-fn effective_share_link_status_reports_expired_and_exhausted_states() {
-    let now = time::OffsetDateTime::now_utc();
-
-    let mut expired_link = sample_share_link_row();
-    expired_link.expires_at = now - time::Duration::minutes(1);
-    assert_eq!(
-        effective_share_link_status(&expired_link, now),
-        ShareLinkStatus::Expired
-    );
-
-    let mut exhausted_link = sample_share_link_row();
-    exhausted_link.max_access_count = Some(1);
-    exhausted_link.access_count = 1;
-    assert_eq!(
-        effective_share_link_status(&exhausted_link, now),
-        ShareLinkStatus::Exhausted
-    );
-
-    let revoked_link = DbShareLinkRow {
-        status: ShareLinkStatus::Revoked,
-        ..sample_share_link_row()
-    };
-    assert_eq!(
-        effective_share_link_status(&revoked_link, now),
-        ShareLinkStatus::Revoked
     );
 }
 
@@ -804,6 +759,213 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 		.await;
 }
 
+/// Shares the Item of the fixture as its owner and answers the ID of the link.
+async fn share(
+    app: &ApiTestApp,
+    item_id: &str,
+    user_id: &str,
+    token: &str,
+    extra: Value,
+) -> String {
+    let session = app.issue_session(user_id).await;
+    let mut body = sample_create_share_params();
+    body["tokenHash"] = json!(hash_token(token));
+    for (name, value) in extra.as_object().unwrap() {
+        body[name] = value.clone();
+    }
+    let mut headers = authenticated_json_headers(&session.token);
+    headers.insert("idempotency-key", HeaderValue::from_str(token).unwrap());
+    let path = format!("/api/v1/items/{item_id}/share-links");
+    let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+    let id = answer.body["result"]["shareLinkId"].as_str();
+    id.unwrap_or_else(|| panic!("{}", answer.body)).to_string()
+}
+
+async fn public_info(app: &ApiTestApp, token: &str) -> ApiTestResponse {
+    let path = format!("/api/v1/public/share-links/{token}");
+    app.api_json(Method::GET, &path, None, unauthenticated_json_headers())
+        .await
+}
+
+async fn open(app: &ApiTestApp, token: &str) -> ApiTestResponse {
+    let path = format!("/api/v1/public/share-links/{token}/accesses");
+    app.api_json(Method::POST, &path, None, unauthenticated_json_headers())
+        .await
+}
+
+#[tokio::test]
+async fn a_link_names_its_sender_only_if_they_chose_that_and_only_while_it_is_open() {
+    with_api_test_app("share_sender_name", |app| async move {
+        let fixture = build_share_actor_fixture(&app.pool).await;
+        let (named, unnamed) = (share_token('a'), share_token('b'));
+        let extra = json!({ "showSenderName": true, "isOneTimeUse": true });
+        share(&app, &fixture.item_id, &fixture.user_id, &named, extra).await;
+        share(
+            &app,
+            &fixture.item_id,
+            &fixture.user_id,
+            &unnamed,
+            json!({}),
+        )
+        .await;
+        query("UPDATE \"user\" SET name = 'Karla' WHERE id = $1")
+            .bind(&fixture.user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        // Asking twice does not use up a link that works once.
+        for _ in 0..2 {
+            let answer = public_info(&app, &named).await;
+            assert_eq!(answer.body["valid"], json!(true));
+            assert_eq!(answer.body["senderName"], json!("Karla"));
+        }
+        let answer = public_info(&app, &unnamed).await;
+        assert_eq!(answer.body["valid"], json!(true));
+        assert!(answer.body.get("senderName").is_none());
+
+        assert_eq!(open(&app, &named).await.status, StatusCode::OK);
+        assert_eq!(
+            public_info(&app, &named).await.body,
+            json!({ "valid": false, "reason": "exhausted", "accessMode": "anyone" })
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_that_ended_leaves_only_the_reason_and_for_thirty_days() {
+    with_api_test_app("share_ends", |app| async move {
+        let fixture = build_share_actor_fixture(&app.pool).await;
+        let (item, user) = (&fixture.item_id, &fixture.user_id);
+        let session = app.issue_session(user).await;
+        let headers = authenticated_json_headers(&session.token);
+        let tokens = [share_token('a'), share_token('b'), share_token('c')];
+        let [revoked, used_up, expired] = &tokens;
+        let revoked_id = share(&app, item, user, revoked, json!({})).await;
+        let used_up_id = share(&app, item, user, used_up, json!({ "isOneTimeUse": true })).await;
+        let expired_id = share(&app, item, user, expired, json!({})).await;
+
+        delete(&app, user, &format!("/api/v1/share-links/{revoked_id}")).await;
+        let content = open(&app, used_up).await;
+        assert_eq!(
+            content.body["encryptedItemData"],
+            json!(FIXTURE_ENCRYPTED_ITEM_DATA)
+        );
+        query("UPDATE share_link SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(&expired_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        // Nobody gets the content of an expired link, also before the clean-up.
+        assert_eq!(open(&app, expired).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(public_info(&app, expired).await.body["reason"], "expired");
+        assert_eq!(cleanup_share_links(&app.pool).await.unwrap(), 1);
+        // Revoking what has ended does not change why.
+        delete(&app, user, &format!("/api/v1/share-links/{used_up_id}")).await;
+
+        let left: i64 = query_scalar("SELECT count(*) FROM share_link WHERE num_nonnulls(encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv) > 0")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+        for (token, reason) in tokens.iter().zip(["revoked", "exhausted", "expired"]) {
+            assert_eq!(public_info(&app, token).await.body["reason"], reason);
+            assert_eq!(open(&app, token).await.status, StatusCode::BAD_REQUEST);
+        }
+
+        for (days, status) in [(29, StatusCode::OK), (31, StatusCode::NOT_FOUND)] {
+            query("UPDATE share_link SET ended_at = now() - make_interval(days => $1)")
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            cleanup_share_links(&app.pool).await.unwrap();
+            for token in &tokens {
+                assert_eq!(public_info(&app, token).await.status, status);
+            }
+        }
+        let path = format!("/api/v1/share-links/{used_up_id}/access-logs");
+        let logs = app.api_json(Method::GET, &path, None, headers).await;
+        assert_eq!(logs.body["items"].as_array().unwrap().len(), 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_people_who_open_a_one_time_link_together_get_its_content_once() {
+    with_api_test_app("share_one_time_race", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let token = &fixture.one_time_token;
+
+        let (first, second) = tokio::join!(open(&app, token), open(&app, token));
+
+        let mut answers = [first.status, second.status];
+        answers.sort();
+        assert_eq!(answers, [StatusCode::OK, StatusCode::BAD_REQUEST]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn own_open_links_are_listed_over_all_vaults_in_pages() {
+    with_api_test_app("share_own_list", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let owner = &fixture.owner_user_id;
+        for name in ["second", "hidden", "lost"] {
+            seed_vault(&app.pool, name, name, "personal", owner, None).await;
+            seed_vault_key(&app.pool, name, name, owner, "key", "owner").await;
+            seed_item(&app.pool, name, name, "login", "data", "iv", owner).await;
+        }
+        let list = async |query: &str| {
+            let session = app.issue_session(owner).await;
+            let headers = authenticated_json_headers(&session.token);
+            let path = format!("/api/v1/share-links?{query}");
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            answer.assert_contract_status();
+            answer.body
+        };
+        let second = share(&app, "second", owner, &share_token('a'), json!({})).await;
+        share(&app, "hidden", owner, &share_token('b'), json!({})).await;
+        share(&app, "lost", owner, &share_token('c'), json!({})).await;
+        query("INSERT INTO user_travel_mode (user_id, enabled, hidden_vault_ids) VALUES ($1, true, ARRAY['hidden'])")
+            .bind(owner)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        query("DELETE FROM vault_key WHERE id = 'lost'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let first_page = list("limit=1").await;
+        assert_eq!(first_page["items"][0]["id"], json!(second));
+        assert_eq!(first_page["items"][0]["itemId"], json!("second"));
+        let mut listed = Vec::new();
+        let mut page = first_page;
+        loop {
+            for link in page["items"].as_array().unwrap() {
+                listed.push(link["id"].as_str().unwrap().to_string());
+            }
+            let Some(cursor) = page["nextCursor"].as_str().map(str::to_owned) else {
+                break;
+            };
+            page = list(&format!("limit=1&cursor={cursor}")).await;
+        }
+        listed.sort();
+        // Neither links of others, nor the revoked one, nor those of Vaults they do not see.
+        let mut expected = [
+            second,
+            fixture.owner_link_id.clone(),
+            fixture.email_link_id.clone(),
+            fixture.one_time_link_id.clone(),
+        ];
+        expected.sort();
+        assert_eq!(listed, expected);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn access_public_rejects_non_public_and_revoked_links() {
     with_api_test_app("share_access_public_rejections", |app| async move {
@@ -1368,6 +1530,7 @@ async fn create_share_needs_one_connection_only() {
                         .to_string(),
                     access_mode: ShareLinkAccessMode::Anyone,
                     is_one_time_use: false,
+                    shows_sender: false,
                     expires_at: time::OffsetDateTime::now_utc() + time::Duration::days(1),
                     allowed_emails: None,
                     encrypted_item_data: FIXTURE_ENCRYPTED_ITEM_DATA.to_string(),
@@ -2105,7 +2268,7 @@ async fn seed_share_link(
     expires_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, $8, $9, $10, $11, $12, $13, $14)",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, CASE WHEN active THEN $10 END, CASE WHEN active THEN $11 END, $12, $13, $14, CASE WHEN NOT active THEN now() END FROM (SELECT $5 = 'active' AS active) AS link",
 		)
 		.bind(id)
 		.bind(item_id)

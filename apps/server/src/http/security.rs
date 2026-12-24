@@ -50,6 +50,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("permanentlyDeleteItem", OperationSecurity::Bearer),
     ("restoreItem", OperationSecurity::Bearer),
     ("listItemShareLinks", OperationSecurity::Bearer),
+    ("listOwnShareLinks", OperationSecurity::Bearer),
     ("createShareLink", OperationSecurity::Bearer),
     ("getPublicShareInfo", OperationSecurity::Public),
     ("accessPublicShare", OperationSecurity::Public),

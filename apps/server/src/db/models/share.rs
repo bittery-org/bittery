@@ -49,17 +49,22 @@ pub struct DbShareAccessLogRow {
 #[derive(Clone, Debug, FromRow)]
 pub struct DbPublicShareLinkRow {
     pub id: String,
-    pub created_by_id: String,
     pub status: ShareLinkStatus,
     pub access_mode: ShareLinkAccessMode,
     pub is_one_time_use: bool,
+    pub access_count: i32,
+    pub max_access_count: Option<i32>,
+    pub expires_at: OffsetDateTime,
+    /// Only if the link shows who sends it.
+    pub sender_name: Option<String>,
+}
+
+#[derive(Clone, Debug, FromRow)]
+pub struct DbShareLinkContentRow {
     pub encrypted_item_data: String,
     pub encryption_iv: String,
     pub encrypted_share_key: String,
     pub share_key_iv: String,
-    pub access_count: i32,
-    pub max_access_count: Option<i32>,
-    pub expires_at: OffsetDateTime,
 }
 
 #[derive(Clone, Debug, FromRow)]
