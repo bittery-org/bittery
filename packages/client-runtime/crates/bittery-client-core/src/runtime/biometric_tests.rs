@@ -139,6 +139,17 @@ async fn the_password_is_asked_for_when_it_was_not_entered_for_long() {
 }
 
 #[tokio::test]
+async fn a_password_that_was_entered_in_the_future_does_not_count() {
+    let (device, sensor) = device().await;
+    device.set_clock_back(DAY / 24);
+
+    let failed = failure(device.request(unlock()).await);
+
+    assert_eq!(failed, Some(BiometricFailure::PasswordRequired));
+    assert_eq!(sensor.prompts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn whoever_takes_too_long_at_the_prompt_enters_the_password() {
     let (device, sensor) = device().await;
     let period = RuntimeRequest::SetMasterPasswordReentryPeriod {

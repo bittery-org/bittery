@@ -10,7 +10,22 @@ const DEFAULT_TIMEOUT_MS: i64 = 10 * 60 * 1_000;
 #[derive(Clone, PartialEq, Eq)]
 struct Activity {
     account_id: AccountId,
-    at_ms: u64,
+    at: Moment,
+}
+
+/// The clock goes on while the computer sleeps, and somebody may set it back. The timer does neither.
+/// So of the time that has passed since, whichever of them says more is right.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Moment {
+    clock_ms: u64,
+    timer_ms: u64,
+}
+
+impl Moment {
+    fn until(self, now: Self) -> u64 {
+        let by_clock = now.clock_ms.saturating_sub(self.clock_ms);
+        by_clock.max(now.timer_ms.saturating_sub(self.timer_ms))
+    }
 }
 
 #[derive(Default)]
@@ -55,16 +70,23 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         // Input after the time was over must not extend it, for example after the computer slept.
         self.evaluate_inactivity().await?;
-        let at_ms = self.clock.now_ms()?;
+        let at = self.moment()?;
         *self.inactivity.last() = Some(Activity {
             account_id: account_id.clone(),
-            at_ms,
+            at,
         });
         if self.is_unlocked(account_id) {
-            self.share_activity(at_ms).await?;
+            self.share_activity(at.clock_ms).await?;
         }
         self.inactivity.wake.notify_waiters();
         Ok(RuntimeResponse::ActivityRecorded)
+    }
+
+    fn moment(&self) -> Result<Moment, RuntimeError> {
+        Ok(Moment {
+            clock_ms: self.clock.now_ms()?,
+            timer_ms: self.device_timer.elapsed_ms(),
+        })
     }
 
     async fn local_security_settings(
@@ -99,7 +121,10 @@ impl Runtime {
     /// it at once.
     pub(super) fn note_unlock(&self, account_id: &AccountId) {
         // Without a clock nothing proves activity, so the Account locks.
-        let at_ms = self.now();
+        let at = Moment {
+            clock_ms: self.now(),
+            timer_ms: self.device_timer.elapsed_ms(),
+        };
         let mut last = self.inactivity.last();
         let is_selected = last.as_ref().is_none_or(|last| {
             last.account_id == *account_id || self.replica.snapshot(&last.account_id).is_none()
@@ -110,7 +135,7 @@ impl Runtime {
             let selected = last.as_ref().map(|last| last.account_id.clone());
             selected.unwrap_or_else(|| account_id.clone())
         };
-        *last = Some(Activity { account_id, at_ms });
+        *last = Some(Activity { account_id, at });
     }
 
     /// Not stored means that another tab may lock earlier, never later.
@@ -122,12 +147,13 @@ impl Runtime {
     /// does not count.
     pub(super) async fn evaluate_inactivity(&self) -> Result<Option<u64>, RuntimeError> {
         self.ensure_open()?;
-        let Some(last) = self.inactivity.last().clone() else {
-            return Ok(None);
-        };
         if self.unlocked_accounts().is_empty() {
             return Ok(None);
         }
+        self.take_over_shared_activity().await;
+        let Some(last) = self.inactivity.last().clone() else {
+            return Ok(None);
+        };
         let remaining = self.remaining_time(&last).await;
         if self.inactivity.last().as_ref() != Some(&last) {
             return Ok(Some(0));
@@ -155,17 +181,31 @@ impl Runtime {
             // Another tab may choose a time while this one waits for nothing.
             return Ok(self.shares_stored_data().then_some(READ_MS));
         };
-        let now_ms = self.clock.now_ms()?;
-        let shared = if self.shares_stored_data() {
-            // A time from the future was written by another clock setting and proves nothing.
-            let shared = self.platform_storage.load_last_activity().await;
-            shared.ok().flatten().filter(|shared| *shared <= now_ms)
-        } else {
-            None
+        Ok(Some(
+            timeout_ms.saturating_sub(last.at.until(self.moment()?)),
+        ))
+    }
+
+    /// Another tab only writes what its clock showed. From here on the timer of this one counts too.
+    /// What cannot be read is left out, so the time only ends earlier.
+    async fn take_over_shared_activity(&self) {
+        if !self.shares_stored_data() {
+            return;
+        }
+        let shared = self.platform_storage.load_last_activity().await;
+        let Ok(now) = self.moment() else {
+            return;
         };
-        let last_ms = last.at_ms.max(shared.unwrap_or(0));
-        let elapsed_ms = now_ms.saturating_sub(last_ms);
-        Ok(Some(timeout_ms.saturating_sub(elapsed_ms)))
+        // A time from the future was written by another clock setting and proves nothing.
+        let shared = shared.ok().flatten().filter(|it| *it <= now.clock_ms);
+        if let (Some(clock_ms), Some(last)) = (shared, &mut *self.inactivity.last()) {
+            if clock_ms > last.at.clock_ms {
+                last.at = Moment {
+                    clock_ms,
+                    timer_ms: now.timer_ms.saturating_sub(now.clock_ms - clock_ms),
+                };
+            }
+        }
     }
 
     pub(super) async fn run_inactivity(&self) {
@@ -178,7 +218,7 @@ impl Runtime {
             let remaining = self.evaluate_inactivity().await.ok().flatten();
             let time_is_over = async {
                 match remaining {
-                    Some(remaining) => self.until_the_clock_says(remaining.min(READ_MS)).await,
+                    Some(remaining) => self.until_it_has_passed(remaining.min(READ_MS)).await,
                     None => std::future::pending().await,
                 }
             };
@@ -189,11 +229,14 @@ impl Runtime {
         }
     }
 
-    async fn until_the_clock_says(&self, wait_ms: u64) {
-        let until_ms = self.now().saturating_add(wait_ms);
+    async fn until_it_has_passed(&self, wait_ms: u64) {
+        // A clock that does not work ends the wait as well.
+        let Ok(begin) = self.moment() else {
+            return;
+        };
         loop {
-            // A clock that stops working ends the wait as well.
-            let left_ms = until_ms.saturating_sub(self.clock.now_ms().unwrap_or(until_ms));
+            let passed_ms = self.moment().map_or(wait_ms, |now| begin.until(now));
+            let left_ms = wait_ms.saturating_sub(passed_ms);
             if left_ms == 0 {
                 return;
             }
