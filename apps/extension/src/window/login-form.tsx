@@ -22,9 +22,6 @@ import { fillIn, type PageBelow } from "./page";
 const look =
 	"flex-1 content-start [--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem]";
 
-/** Without it nothing is suggested. What stays on this computer needs none. */
-const HAS_ENCRYPTION = /^https:|^http:\/\/([^/]+\.)?localhost[:/]/;
-
 /** Begins with the page below the window. */
 export function NewLogin({
 	page,
@@ -53,9 +50,10 @@ export function NewLogin({
 		known: page ? ["url"] : [],
 	});
 	const isForPage =
-		page?.hasFields &&
-		form.draft.text.url === start.text.url &&
-		HAS_ENCRYPTION.test(page.address);
+		page !== null &&
+		page.kinds.includes("login") &&
+		page.hasEncryption &&
+		form.draft.text.url === start.text.url;
 	useEffect(() => {
 		const first = start.text.title === "" ? "title" : "username";
 		document.getElementById(first)?.focus();

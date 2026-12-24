@@ -1384,7 +1384,15 @@ impl TestServer {
     pub(super) fn add_item(&self, vault_id: &str, item_id: &str, content: &ItemDraft) {
         self.change(|state| {
             let key = state.vault(vault_id).unwrap().key;
+            let category = match content {
+                ItemDraft::Login(_) => "login",
+                ItemDraft::SecureNote(_) => "secure-note",
+                ItemDraft::CreditCard(_) => "credit-card",
+                ItemDraft::Identity(_) => "identity",
+                ItemDraft::Authenticator(_) => "totp",
+            };
             let body = json!({
+                "category": category,
                 "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "",
             });
             state.new_item(vault_id, item_id, &body);

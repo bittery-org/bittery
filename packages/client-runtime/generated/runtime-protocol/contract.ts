@@ -369,7 +369,10 @@ type: "itemShareLinks"
 type: "noted"
 } | {
 type: "filledIn"
-values: LoginValues
+/**
+ * Only what was asked for and what the Item has.
+ */
+values: FilledValue[]
 } | {
 found: ItemSearchResult
 type: "itemsFound"
@@ -517,6 +520,10 @@ export type TeardownPhase = ("platformStorage" | "replica")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+/**
+ * What a page has a field for. The first three are in a Login, then come cards and identities.
+ */
+export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
 /**
  * The two schemes that most cards belong to.
  */
@@ -1031,7 +1038,7 @@ address: string
 isForeign: boolean
 itemId: string
 type: "fillIn"
-wanted: LoginValue[]
+wanted: PageValue[]
 } | {
 accountId: string
 address: string
@@ -1239,10 +1246,6 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
-/**
- * What a page has a field for.
- */
-export type LoginValue = ("userName" | "password" | "oneTimeCode")
 export type PasskeyPlace = ({
 itemId: string
 type: "login"
@@ -1777,12 +1780,11 @@ maxAccessCount: (number | null)
 status: ShareLinkStatus
 }
 /**
- * Values that go into a page. Only what was asked for and what the Login has.
+ * One value that goes into a page.
  */
-export interface LoginValues {
-oneTimeCode?: (string | null)
-password?: (string | null)
-userName?: (string | null)
+export interface FilledValue {
+text: string
+value: PageValue
 }
 /**
  * The best hits come first everywhere, and among equals what was used last.

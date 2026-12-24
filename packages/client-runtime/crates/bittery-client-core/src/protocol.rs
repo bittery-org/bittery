@@ -29,7 +29,7 @@ pub use item_list::{
     ItemPlacesProjection, ItemSearchResult, ItemSection, ItemSorting, ItemStep, ListedItem,
     OpenItemProjection, OpenedItem, TagLook, VaultHit,
 };
-pub use logins::{LoginForPage, LoginValue, LoginValues, LoginsForPage, SimilarLogin};
+pub use logins::{FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -626,7 +626,7 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         item_id: String,
         address: String,
-        wanted: Vec<LoginValue>,
+        wanted: Vec<PageValue>,
         is_foreign: bool,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
@@ -2793,7 +2793,8 @@ pub enum RuntimeResponse {
     /// This Device remembers it.
     Noted,
     FilledIn {
-        values: LoginValues,
+        /// Only what was asked for and what the Item has.
+        values: Vec<FilledValue>,
     },
     ItemsFound {
         found: ItemSearchResult,

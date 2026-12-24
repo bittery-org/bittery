@@ -1,0 +1,186 @@
+import { expect, test } from "bun:test";
+import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type { FillWish } from "../../src/runtime/fill-messages";
+import { createListDesk } from "../../src/runtime/list-desk";
+import type { ListContent, ToListPage } from "../../src/runtime/list-messages";
+
+const bank = { origin: "https://leine-bank.example", tabId: 7 };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+/** One end of a Port. The test plays the other one. */
+function port<Received>() {
+	const received: Received[] = [];
+	const onMessage: ((message: unknown) => void)[] = [];
+	const onDisconnect: (() => void)[] = [];
+	const end = { isClosed: false };
+	return {
+		received,
+		end,
+		say: (message: unknown) => {
+			for (const listen of onMessage) listen(message);
+			return settle();
+		},
+		leave: () => {
+			for (const listen of onDisconnect) listen();
+		},
+		port: {
+			postMessage: (message: Received) => received.push(message),
+			disconnect: () => {
+				end.isClosed = true;
+			},
+			onMessage: { addListener: (it: never) => onMessage.push(it) },
+			onDisconnect: { addListener: (it: never) => onDisconnect.push(it) },
+		} as unknown as chrome.runtime.Port,
+	};
+}
+
+const store = <Value>(value: Value) => ({
+	subscribe: () => () => {},
+	getSnapshot: () => value,
+});
+const card = (itemId: string, last4: string) => ({
+	itemId,
+	vaultId: "home",
+	data: {
+		category: "credit-card",
+		data: { title: itemId, cardNumber: `424242424242${last4}`, cvv: "123" },
+	},
+});
+
+function setUp({
+	access = "unlocked",
+	logins = [LOGIN],
+	similar = undefined as unknown,
+} = {}) {
+	const allowed: FillWish[] = [];
+	const windows: number[] = [];
+	const asked: string[] = [];
+	const client = {
+		session: () =>
+			store({ state: access, accounts: [{ accountId: "a", access }] }),
+		items: () =>
+			store({
+				state: "ready",
+				value: {
+					vaults: [{ vaultId: "home", name: "Private", color: "teal" }],
+					items: [card("Family card", "5100"), card("Own card", "4242")],
+					lastUsed: { items: { "Own card": "2026-12-24T10:00:00Z" } },
+				},
+			}),
+		findLogins: async (origin: string) => {
+			asked.push(origin);
+			return { logins, similar };
+		},
+	} as unknown as RuntimeClient;
+	const desk = createListDesk(
+		client,
+		(wish) => allowed.push(wish),
+		async (tabId) => windows.push(tabId) > 0,
+	);
+	const open = async (kind: string, website = bank) => {
+		const page = port<ToListPage>();
+		desk.serveWebsite(page.port, website);
+		await page.say({ type: "open", kind, origin: "https://other.example" });
+		const [first] = page.received;
+		return { page, id: first?.type === "show" ? first.id : "" };
+	};
+	const frame = async (id: string, tabId = bank.tabId) => {
+		const end = port<ListContent>();
+		desk.serveFrame(end.port, tabId);
+		await end.say({ type: "hello", id });
+		return end;
+	};
+	return { allowed, windows, asked, open, frame };
+}
+
+const LOGIN = {
+	accountId: "a",
+	itemId: "bank",
+	vaultId: "home",
+	title: "Leine Bank",
+	userName: "mira",
+	losesEncryption: false,
+};
+
+test("a choice in the frame lets the page ask for this one login", async () => {
+	const { allowed, asked, open, frame } = setUp();
+	const { page, id } = await open("login");
+	// The page itself hears nothing about what is in the list.
+	expect(page.received).toEqual([{ type: "show", id }]);
+	expect(asked).toEqual([bank.origin]);
+	const list = await frame(id);
+	expect(list.received).toMatchObject([
+		{ type: "rows", rows: [{ title: "mira", note: "Private" }] },
+	]);
+	expect(allowed).toEqual([]);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toEqual([
+		{ ...bank, accountId: "a", itemId: "bank", isForeign: false },
+	]);
+	expect(page.received.slice(1)).toEqual([
+		{ type: "fill" },
+		{ type: "close", isFieldNext: false },
+	]);
+});
+
+test("a frame without the right id gets nothing", async () => {
+	const { open, frame } = setUp();
+	const { id } = await open("login");
+	for (const list of [
+		await frame(""),
+		await frame("something else"),
+		await frame(id, 8),
+	]) {
+		expect(list.end.isClosed).toBe(true);
+		expect(list.received).toEqual([]);
+	}
+	expect((await frame(id)).received).toHaveLength(1);
+	// It counts for one frame.
+	expect((await frame(id)).end.isClosed).toBe(true);
+});
+
+test("a list that is gone chooses nothing", async () => {
+	const { allowed, open, frame } = setUp();
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	page.leave();
+	expect(list.end.isClosed).toBe(true);
+	expect((await frame(id)).end.isClosed).toBe(true);
+	expect(allowed).toEqual([]);
+});
+
+test("cards show four digits, the last used one first, and nothing without encryption", async () => {
+	const { open, frame } = setUp();
+	const { id } = await open("card");
+	const [content] = (await frame(id)).received;
+	expect(content).toMatchObject({
+		rows: [
+			{ title: "Own card", note: "•••• 4242 · Private" },
+			{ title: "Family card", note: "•••• 5100 · Private" },
+		],
+	});
+	expect(JSON.stringify(content)).not.toContain("4242424242");
+	expect(JSON.stringify(content)).not.toContain("123");
+	const { page } = await open("card", {
+		...bank,
+		origin: "http://shop.example",
+	});
+	expect(page.received).toEqual([]);
+	expect(page.end.isClosed).toBe(true);
+});
+
+test("while it is locked, and for a similar address, the list only leads to the window", async () => {
+	const locked = setUp({ access: "locked" });
+	const list = await locked.frame((await locked.open("login")).id);
+	expect(list.received).toEqual([{ type: "locked" }]);
+	await list.say({ type: "choose", row: 0 });
+	expect(locked.allowed).toEqual([]);
+	await list.say({ type: "openWindow" });
+	expect(locked.windows).toEqual([7]);
+
+	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
+	const warning = await fake.frame((await fake.open("login")).id);
+	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
+	const nobody = setUp({ access: "signedOut" });
+	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
