@@ -2139,8 +2139,8 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
             join_app
                 .api_json(
                     Method::POST,
-                    &format!("/api/v1/public/team-invitations/{invitation_token}/accept"),
-                    None,
+                    "/api/v1/public/team-invitations/accept",
+                    Some(json!({ "token": invitation_token })),
                     authenticated_json_headers(&join_token),
                 )
                 .await

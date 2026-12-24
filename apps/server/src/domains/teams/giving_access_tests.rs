@@ -64,9 +64,13 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         let token = invitation.body["token"].as_str().unwrap();
 
         // Everybody with the link can read this page, so it names no Vault.
-        let path = format!("/api/v1/public/team-invitations/{token}");
         let page = app
-            .api_json(Method::GET, &path, None, authenticated_json_headers("none"))
+            .api_json(
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": token })),
+                authenticated_json_headers("none"),
+            )
             .await;
         assert_eq!(page.status, StatusCode::OK);
         assert!(!page.body.to_string().contains("managed"), "{}", page.body);

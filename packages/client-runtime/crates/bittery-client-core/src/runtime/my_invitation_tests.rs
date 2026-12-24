@@ -45,7 +45,7 @@ impl SerializedHttpExecutor for MyInvitationServer {
             (
                 "POST",
                 "/api/v1/users/me/team-invitations/invitation-1/accept"
-                | "/api/v1/public/team-invitations/link-token/accept",
+                | "/api/v1/public/team-invitations/accept",
             ) => {
                 self.pending.store(false, Ordering::SeqCst);
                 self.requests.lock().unwrap().push(request);
@@ -322,14 +322,17 @@ async fn an_invitation_that_is_not_listed_is_accepted_with_its_link() {
         let answer = runtime.request(request, RequestCancellation::new()).await;
 
         let sent = server.requests.lock().unwrap();
-        let posts = sent.iter().filter(|request| request["method"] == "POST");
+        let mut posts = sent.iter().filter(|request| request["method"] == "POST");
         if link_token.is_null() {
             assert_eq!(answer.unwrap_err().code, RuntimeErrorCode::AuthorityMissing);
             assert_eq!(posts.count(), 0);
         } else {
             let answer = serde_json::to_value(answer.unwrap()).unwrap();
             assert_eq!(answer["type"], "myTeamInvitationAccepted");
-            assert_eq!(posts.count(), 1);
+            let body: Vec<u8> =
+                serde_json::from_value(posts.next().unwrap()["body"].clone()).unwrap();
+            assert_eq!(body, br#"{"token":"link-token"}"#);
+            assert_eq!(posts.count(), 0);
         }
     }
 }

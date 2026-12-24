@@ -1,7 +1,7 @@
 //! Joining a Team with an Account that exists already, through the routes.
 use std::future::Future;
 
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool};
 
@@ -61,9 +61,25 @@ async fn invite(app: &ApiTestApp, inviter: &str, email: &str) -> ApiTestResponse
     send(app, inviter, Method::POST, path, Some(body)).await
 }
 
-fn by_link(invitation: &ApiTestResponse) -> String {
-    let token = invitation.body["token"].as_str().unwrap();
-    format!("/api/v1/public/team-invitations/{token}/accept")
+async fn accept_link(
+    app: &ApiTestApp,
+    user: &str,
+    invitation: &ApiTestResponse,
+) -> ApiTestResponse {
+    let path = "/api/v1/public/team-invitations/accept";
+    let body = json!({ "token": invitation.body["token"] });
+    send(app, user, Method::POST, path, Some(body)).await
+}
+
+/// What somebody without an Account does with the link.
+async fn with_link(app: &ApiTestApp, step: &str, invitation: &ApiTestResponse) -> ApiTestResponse {
+    let path = format!("/api/v1/public/team-invitations/{step}");
+    let body = json!({ "token": invitation.body["token"] });
+    let json = HeaderValue::from_static("application/json");
+    let headers = HeaderMap::from_iter([(CONTENT_TYPE, json)]);
+    let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+    answer.assert_contract_status();
+    answer
 }
 
 pub(in crate::domains::teams) fn by_id(invitation: &ApiTestResponse) -> String {
@@ -125,7 +141,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
         let invitation = invite(&app, "alice", "Bob@Example.com").await;
         assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
 
-        let joined = accept(&app, "bob", &by_link(&invitation)).await;
+        let joined = accept_link(&app, "bob", &invitation).await;
 
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         assert_eq!(joined.body, json!({ "teamId": "team", "teamName": "Team" }));
@@ -294,7 +310,7 @@ async fn an_invitation_accepted_twice_at_once_counts_once() {
 
         let (joined, repeated) = in_turn(
             &app.pool,
-            accept(&app, "bob", &by_link(&invitation)),
+            accept_link(&app, "bob", &invitation),
             accept(&app, "bob", &by_id(&invitation)),
         )
         .await;
@@ -393,7 +409,7 @@ async fn a_team_has_to_be_left_before_joining_another_one() {
         assert_eq!(fields(&invitation), fields(&unknown));
         assert_eq!(fields(&known), fields(&unknown));
 
-        let refused = accept(&app, "mia", &by_link(&invitation)).await;
+        let refused = accept_link(&app, "mia", &invitation).await;
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
         assert_eq!(refused.body["detail"], "You already belong to a team");
         assert_eq!(team_of(&app.pool, "mia").await.0, "other");
@@ -407,7 +423,7 @@ async fn a_team_has_to_be_left_before_joining_another_one() {
         )
         .await;
         assert_eq!(left.status, StatusCode::OK, "{}", left.body);
-        let joined = accept(&app, "mia", &by_link(&invitation)).await;
+        let joined = accept_link(&app, "mia", &invitation).await;
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         assert_eq!(team_of(&app.pool, "mia").await.0, "team");
 
@@ -447,7 +463,7 @@ async fn an_unconfirmed_address_joins_with_the_link_of_the_invitation() {
         assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.body);
         assert_eq!(team_of(&app.pool, "bob").await.0, "bobs");
 
-        let joined = accept(&app, "bob", &by_link(&invitation)).await;
+        let joined = accept_link(&app, "bob", &invitation).await;
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         assert_eq!(team_of(&app.pool, "bob").await.0, "team");
     })
@@ -534,6 +550,55 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
             .find(|member| member["userId"] == "bob")
             .unwrap();
         assert!(!bob["joinedAt"].as_str().unwrap().starts_with("2020"));
+    })
+    .await;
+}
+
+/// The link is the permission to say no, too. The Team sees it until somebody removes it or asks again.
+#[tokio::test]
+async fn somebody_without_an_account_declines_with_the_link() {
+    with_api_test_app("decline_with_link", |app| async move {
+        seed(&app.pool).await;
+        let listed = async || {
+            let path = "/api/v1/teams/team/invitations";
+            let list = send(&app, "alice", Method::GET, path, None).await;
+            let list = list.body["items"].as_array().unwrap().iter();
+            list.map(|each| each["status"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let invitation = invite(&app, "alice", "new@example.com").await;
+
+        // Someone from outside does not wait for the work of the whole Server, and repeating is no error.
+        let busy = begin_sync_event_transaction(&app.pool).await.unwrap();
+        for _ in 0..2 {
+            let declined = with_link(&app, "decline", &invitation).await;
+            assert_eq!(declined.status, StatusCode::OK, "{}", declined.body);
+        }
+        drop(busy);
+        let page = with_link(&app, "details", &invitation).await;
+        assert_eq!(page.body["status"], "declined");
+        let too_late = accept_link(&app, "bob", &invitation).await;
+        assert_eq!(too_late.status, StatusCode::NOT_FOUND);
+        assert_eq!(listed().await, ["declined"]);
+
+        let again = invite(&app, "alice", "new@example.com").await;
+        assert_eq!(listed().await, ["pending"]);
+        with_link(&app, "decline", &again).await;
+        let id = again.body["invitationId"].as_str().unwrap();
+        let path = format!("/api/v1/teams/team/invitations/{id}");
+        let removed = send(&app, "alice", Method::DELETE, &path, None).await;
+        assert_eq!(removed.status, StatusCode::OK);
+        assert!(listed().await.is_empty());
+
+        // Whoever has joined leaves the Team, and does not decline any more.
+        let joined = invite(&app, "alice", "bob@example.com").await;
+        assert_eq!(
+            accept_link(&app, "bob", &joined).await.status,
+            StatusCode::OK
+        );
+        let refused = with_link(&app, "decline", &joined).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        assert_eq!(team_of(&app.pool, "bob").await.0, "team");
     })
     .await;
 }

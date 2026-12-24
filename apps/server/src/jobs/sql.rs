@@ -143,15 +143,14 @@ pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(expired)
 }
 
-/// An Invitation that nobody sent again after it expired goes with its wrapped keys and wishes.
+/// An Invitation that was declined, or that nobody sent again after it expired, goes with its wishes.
 pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Error> {
-    let deleted = query(
-        "DELETE FROM team_invitation WHERE status IN ('pending', 'expired') AND expires_at < $1",
-    )
-    .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
-    .execute(pool)
-    .await?
-    .rows_affected();
+    let deleted =
+        query("DELETE FROM team_invitation WHERE status <> 'accepted' AND expires_at < $1")
+            .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
+            .execute(pool)
+            .await?
+            .rows_affected();
     if deleted > 0 {
         info!(
             deleted,
