@@ -66,6 +66,7 @@ fn closed_sets_keep_their_wire_strings() {
             "item_restored",
             "item_permanently_deleted",
             "item_moved",
+            "item_favorite_updated",
             "vault_created",
             "vault_updated",
             "vault_deleted",

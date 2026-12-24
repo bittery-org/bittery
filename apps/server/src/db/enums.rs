@@ -313,6 +313,8 @@ pub enum SyncEventType {
     ItemPermanentlyDeleted,
     #[serde(rename = "item_moved")]
     ItemMoved,
+    #[serde(rename = "item_favorite_updated")]
+    ItemFavoriteUpdated,
     #[serde(rename = "vault_created")]
     VaultCreated,
     #[serde(rename = "vault_updated")]
@@ -340,6 +342,7 @@ closed_enum!(SyncEventType, "sync_event_type", {
     ItemRestored => "item_restored",
     ItemPermanentlyDeleted => "item_permanently_deleted",
     ItemMoved => "item_moved",
+    ItemFavoriteUpdated => "item_favorite_updated",
     VaultCreated => "vault_created",
     VaultUpdated => "vault_updated",
     VaultDeleted => "vault_deleted",

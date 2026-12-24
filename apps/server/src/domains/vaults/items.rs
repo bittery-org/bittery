@@ -91,6 +91,7 @@ pub(crate) async fn list_vault_items_page(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
     )))
     .bind(&item_ids)
+    .bind(user_id)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded vault item page"))?;
@@ -121,6 +122,7 @@ pub(crate) async fn get_vault_item(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
     )))
     .bind(&input.item_id)
+    .bind(user_id)
     .fetch_optional(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load item"))?
@@ -291,17 +293,16 @@ async fn apply_import_items(
             .await
             .map_err(|error| database_error(error, "Failed to open the Import batch savepoint"))?;
         let inserted = query(
-            r#"INSERT INTO item (id, vault_id, category, favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by)
-            SELECT draft.id, $1, draft.category::item_category, draft.favorite, draft.encrypted_data, draft.encryption_iv, draft.encryption_algorithm, 1, 1, $2, $2
-            FROM UNNEST($3::text[], $4::text[], $5::bool[], $6::text[], $7::text[], $8::text[])
-                AS draft(id, category, favorite, encrypted_data, encryption_iv, encryption_algorithm)
+            r#"INSERT INTO item (id, vault_id, category, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by)
+            SELECT draft.id, $1, draft.category::item_category, draft.encrypted_data, draft.encryption_iv, draft.encryption_algorithm, 1, 1, $2, $2
+            FROM UNNEST($3::text[], $4::text[], $5::text[], $6::text[], $7::text[])
+                AS draft(id, category, encrypted_data, encryption_iv, encryption_algorithm)
             ON CONFLICT (id) DO NOTHING"#,
         )
         .bind(&input.vault_id)
         .bind(user_id)
         .bind(input.items.iter().map(|item| item.item_id.clone()).collect::<Vec<_>>())
         .bind(input.items.iter().map(|item| item.category.as_str().to_owned()).collect::<Vec<_>>())
-        .bind(input.items.iter().map(|item| item.favorite.unwrap_or(false)).collect::<Vec<_>>())
         .bind(input.items.iter().map(|item| item.encrypted_data.clone()).collect::<Vec<_>>())
         .bind(input.items.iter().map(|item| item.encryption_iv.clone()).collect::<Vec<_>>())
         .bind(input.items.iter().map(|item| item.encryption_algorithm.clone()).collect::<Vec<_>>())
@@ -309,6 +310,17 @@ async fn apply_import_items(
         .await
         .map_err(|error| database_error(error, "Failed to import Vault Items"))?;
         if inserted.rows_affected() == input.items.len() as u64 {
+            let starred = input
+                .items
+                .iter()
+                .filter(|item| item.favorite == Some(true));
+            let starred: Vec<_> = starred.map(|item| item.item_id.clone()).collect();
+            query("INSERT INTO item_favorite (user_id, item_id) SELECT $1, UNNEST($2::text[])")
+                .bind(user_id)
+                .bind(&starred)
+                .execute(&mut *batch)
+                .await
+                .map_err(|error| database_error(error, "Failed to star imported Items"))?;
             batch
                 .commit()
                 .await
@@ -400,7 +412,8 @@ pub(crate) async fn apply_update_item(
         )
         .await;
     }
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -548,14 +561,15 @@ async fn reject_item_operation(
     Ok(ItemEffect::Rejected(code))
 }
 
-/// Applies one favorite change inside the caller's Operation transaction, or proves why it cannot.
+/// Stars an Item for one User. Whoever may read it may do this. It changes nothing about the Item, so
+/// it has no version to expect, and only the devices of this User hear of it.
 pub(crate) async fn apply_set_item_favorite(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     input: FavoriteItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_favorite_rejected";
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -566,61 +580,42 @@ pub(crate) async fn apply_set_item_favorite(
         )
         .await;
     };
-    if let Some(code) = writable_vault_rejection(
-        &mut **transaction,
-        &existing_item.vault_id,
-        user_id,
-        OperationRejectionCode::VaultAccessDenied,
-        OperationRejectionCode::VaultReadOnly,
-    )
-    .await?
-    {
+    let access = find_vault_access(&mut **transaction, &item.vault_id, user_id).await?;
+    if access.is_none() {
         return reject_item_operation(
             transaction,
             REJECTED,
             &input.item_id,
             user_id,
-            Some(&existing_item.vault_id),
-            code,
+            Some(&item.vault_id),
+            OperationRejectionCode::VaultAccessDenied,
         )
         .await;
     }
-
-    let new_version = query_scalar::<_, i32>(
-        "UPDATE item SET favorite = $1, version = version + 1, updated_at = $2 WHERE id = $3 AND version = $4 RETURNING version",
-    )
-        .bind(input.favorite)
-        .bind(OffsetDateTime::now_utc())
-        .bind(&input.item_id)
-        .bind(input.expected_version)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to update favorite state"))?;
-    let Some(new_version) = new_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+    let change = if input.favorite {
+        "INSERT INTO item_favorite (user_id, item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM item_favorite WHERE user_id = $1 AND item_id = $2"
     };
+    query(change)
+        .bind(user_id)
+        .bind(&item.id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to change a Favorite"))?;
     insert_item_sync_event(
         transaction,
-        SyncEventType::ItemUpdated,
-        &input.item_id,
-        &existing_item.vault_id,
+        SyncEventType::ItemFavoriteUpdated,
+        &item.id,
+        &item.vault_id,
         user_id,
         input.client_id.as_deref(),
-        new_version,
+        item.version,
     )
     .await?;
-
     Ok(ItemEffect::Applied {
-        item_id: input.item_id,
-        version: new_version,
+        item_id: item.id,
+        version: item.version,
     })
 }
 
@@ -631,7 +626,8 @@ pub(crate) async fn apply_trash_item(
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_delete_rejected";
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -716,7 +712,8 @@ pub(crate) async fn apply_restore_item(
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_restore_rejected";
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
         return reject_item_operation(
             transaction,
             REJECTED,
@@ -958,7 +955,7 @@ async fn move_rejection(
     if !is_storable_move(input) {
         return Ok(Some((None, OperationRejectionCode::InvalidCiphertext)));
     }
-    let Some(item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
         return Ok(Some((None, OperationRejectionCode::ItemNotFound)));
     };
     if item.vault_id != input.source_vault_id {
@@ -1031,7 +1028,8 @@ pub(crate) async fn apply_permanently_delete_item(
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
     const REJECTED: &str = "item_permanent_delete_rejected";
-    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id).await? else {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
         return reject_item_operation(
             transaction,
             REJECTED,

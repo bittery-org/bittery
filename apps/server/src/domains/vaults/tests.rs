@@ -1388,13 +1388,12 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
                 .api_json(Method::PATCH, &format!("/api/v1/items/{}/favorite", fixture.active_item_id), Some(json!({ "favorite": true })), idempotent_item_headers(&owner_session.token, current_version + 1, "lifecycle-favorite-item"))
                 .await;
             toggle_response.assert_contract_status();
-            assert_applied(&toggle_response.body, "set_item_favorite", &fixture.active_item_id, current_version + 2);
-            let favorite: bool = query_scalar("SELECT favorite FROM item WHERE id = $1")
-                .bind(&fixture.active_item_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("favorite flag should load");
-            assert!(favorite);
+            assert_applied(&toggle_response.body, "set_item_favorite", &fixture.active_item_id, current_version + 1);
+            let mut starred = favorites(&app.pool, &fixture.owner_user_id).await;
+            starred.sort();
+            let mut expected = [fixture.active_item_id.clone(), imported_item_a.to_string()];
+            expected.sort();
+            assert_eq!(starred, expected);
 
             let delete_response = app
                 .api_json(Method::DELETE, &format!("/api/v1/items/{}", imported_item_a), None, idempotent_item_headers(&owner_session.token, 1, "lifecycle-trash-item"))
@@ -1523,8 +1522,8 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .await;
             stale_delete.assert_contract_status();
             assert_rejected(&stale_delete.body, "trash_item", "item_version_conflict");
-            let unchanged: (String, i32, bool, Option<OffsetDateTime>) = sqlx::query_as(
-                "SELECT encrypted_data, version, favorite, deleted_at FROM item WHERE id = $1",
+            let unchanged: (String, i32, Option<OffsetDateTime>) = sqlx::query_as(
+                "SELECT encrypted_data, version, deleted_at FROM item WHERE id = $1",
             )
             .bind(&fixture.active_item_id)
             .fetch_one(&app.pool)
@@ -1532,7 +1531,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
             .unwrap();
             assert_eq!(
                 unchanged,
-                ("active-encrypted-data".to_string(), 1, false, None)
+                ("active-encrypted-data".to_string(), 1, None)
             );
 
             let updated = app
@@ -1546,46 +1545,23 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
             updated.assert_contract_status();
             assert_applied(&updated.body, "update_item", &fixture.active_item_id, 2);
 
-            let favorite = app
-                .api_json(
-                    Method::PATCH,
-                    &format!("{item_uri}/favorite"),
-                    Some(json!({ "favorite": true })),
-                    idempotent_item_headers(&owner_session.token, 2, "strong-version-favorite"),
-                )
-                .await;
-            favorite.assert_contract_status();
-            assert_applied(
-                &favorite.body,
-                "set_item_favorite",
-                &fixture.active_item_id,
-                3,
-            );
-            let after_favorite: (i32, bool) =
-                sqlx::query_as("SELECT version, favorite FROM item WHERE id = $1")
-                    .bind(&fixture.active_item_id)
-                    .fetch_one(&app.pool)
-                    .await
-                    .unwrap();
-            assert_eq!(after_favorite, (3, true));
-
             let trashed = app
                 .api_json(
                     Method::DELETE,
                     &item_uri,
                     None,
-                    idempotent_item_headers(&owner_session.token, 3, "strong-version-trash"),
+                    idempotent_item_headers(&owner_session.token, 2, "strong-version-trash"),
                 )
                 .await;
             trashed.assert_contract_status();
-            assert_applied(&trashed.body, "trash_item", &fixture.active_item_id, 4);
+            assert_applied(&trashed.body, "trash_item", &fixture.active_item_id, 3);
             let after_trash: (i32, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT version, deleted_at FROM item WHERE id = $1")
                     .bind(&fixture.active_item_id)
                     .fetch_one(&app.pool)
                     .await
                     .unwrap();
-            assert_eq!(after_trash.0, 4);
+            assert_eq!(after_trash.0, 3);
             assert!(after_trash.1.is_some());
 
             let restored = app
@@ -1593,49 +1569,110 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                     Method::POST,
                     &format!("{item_uri}/restore"),
                     None,
-                    idempotent_item_headers(&owner_session.token, 4, "strong-version-restore"),
+                    idempotent_item_headers(&owner_session.token, 3, "strong-version-restore"),
                 )
                 .await;
             restored.assert_contract_status();
-            assert_applied(&restored.body, "restore_item", &fixture.active_item_id, 5);
+            assert_applied(&restored.body, "restore_item", &fixture.active_item_id, 4);
             let after_restore: (i32, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT version, deleted_at FROM item WHERE id = $1")
                     .bind(&fixture.active_item_id)
                     .fetch_one(&app.pool)
                     .await
                     .unwrap();
-            assert_eq!(after_restore, (5, None));
+            assert_eq!(after_restore, (4, None));
         },
     )
     .await;
 }
 
+async fn favorites(pool: &PgPool, user_id: &str) -> Vec<String> {
+    query_scalar("SELECT item_id FROM item_favorite WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .expect("favorites should load")
+}
+
 #[tokio::test]
-async fn favorite_service_advances_item_version() {
-    with_api_test_app("favorite_service_advances_item_version", |app| async move {
+async fn a_favorite_belongs_to_one_user_and_changes_nothing_about_the_item() {
+    with_api_test_app("favorite_of_one_user", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let response = app
+        let item_id = &fixture.active_item_id;
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        // Whoever may only read stars as well.
+        let reader = app.issue_session(&fixture.readonly_user_id).await;
+        let item = async || -> (i32, OffsetDateTime, String) {
+            sqlx::query_as("SELECT version, updated_at, last_modified_by FROM item WHERE id = $1")
+                .bind(item_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap()
+        };
+        let sees = async |token: &str| {
+            let read = async |path: String| {
+                let headers = authenticated_json_headers(token);
+                app.api_json(Method::GET, &path, None, headers).await
+            };
+            let one = read(format!("/api/v1/items/{item_id}/authority")).await;
+            let all = read("/api/v1/sync/bootstrap?phase=items".into()).await;
+            let listed = all.body["items"].as_array().unwrap().iter();
+            let listed = listed.clone().find(|item| item["id"] == json!(item_id));
+            assert_eq!(one.body["favorite"], listed.unwrap()["favorite"]);
+            one.body["favorite"] == json!(true)
+        };
+        let star = async |favorite: bool, key: &str| {
+            let response = app
+                .api_json(
+                    Method::PATCH,
+                    &format!("/api/v1/items/{item_id}/favorite"),
+                    Some(json!({ "favorite": favorite })),
+                    idempotency_headers(&reader.token, key),
+                )
+                .await;
+            response.assert_contract_status();
+            assert_applied(&response.body, "set_item_favorite", item_id, 1);
+        };
+        let before = item().await;
+        star(true, "star").await;
+        star(true, "star-again").await;
+        assert_eq!(item().await, before);
+        assert!(sees(&reader.token).await);
+        assert!(!sees(&owner.token).await);
+
+        let hears = async |token: &str| {
+            let changes = app
+                .api_json(
+                    Method::GET,
+                    "/api/v1/sync/changes",
+                    None,
+                    authenticated_json_headers(token),
+                )
+                .await;
+            changes.body.to_string().contains("item_favorite_updated")
+        };
+        assert!(hears(&reader.token).await);
+        assert!(!hears(&owner.token).await);
+
+        star(false, "unstar").await;
+        assert!(!sees(&reader.token).await);
+
+        star(true, "star-before-leaving").await;
+        let removed = app
             .api_json(
-                Method::PATCH,
-                &format!("/api/v1/items/{}/favorite", fixture.active_item_id),
-                Some(json!({ "favorite": true })),
-                idempotent_item_headers(&session.token, 1, "favorite-service-operation"),
+                Method::DELETE,
+                &format!(
+                    "/api/v1/vaults/{}/members/{}",
+                    fixture.main_vault_id, fixture.readonly_user_id
+                ),
+                None,
+                authenticated_json_headers(&owner.token),
             )
             .await;
-        assert_applied(
-            &response.body,
-            "set_item_favorite",
-            &fixture.active_item_id,
-            2,
-        );
-
-        let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-            .bind(&fixture.active_item_id)
-            .fetch_one(&app.pool)
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        assert!(favorites(&app.pool, &fixture.readonly_user_id)
             .await
-            .unwrap();
-        assert_eq!(version, 2);
+            .is_empty());
     })
     .await;
 }
@@ -1673,10 +1710,10 @@ async fn favorite_event_retains_the_request_client_id_and_encryption_context() {
             &response.body,
             "set_item_favorite",
             &fixture.active_item_id,
-            2,
+            1,
         );
         let event: (Option<String>, String) = sqlx::query_as(
-            "SELECT client_id, entity_id FROM sync_event WHERE event_type = 'item_updated'::sync_event_type ORDER BY created_at DESC LIMIT 1",
+            "SELECT client_id, entity_id FROM sync_event WHERE event_type = 'item_favorite_updated'::sync_event_type ORDER BY created_at DESC LIMIT 1",
         )
         .fetch_one(&app.pool)
         .await
@@ -1769,25 +1806,25 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
                 idempotent_item_headers(&owner_session.token, 1, "encryption-context-favorite"),
             )
             .await;
-        assert_applied(&favorite.body, "set_item_favorite", item_id, 2);
+        assert_applied(&favorite.body, "set_item_favorite", item_id, 1);
         let trashed = app
             .api_json(
                 Method::DELETE,
                 &item_uri,
                 None,
-                idempotent_item_headers(&member_session.token, 2, "encryption-context-trash"),
+                idempotent_item_headers(&member_session.token, 1, "encryption-context-trash"),
             )
             .await;
-        assert_applied(&trashed.body, "trash_item", item_id, 3);
+        assert_applied(&trashed.body, "trash_item", item_id, 2);
         let restored = app
             .api_json(
                 Method::POST,
                 &format!("{item_uri}/restore"),
                 None,
-                idempotent_item_headers(&member_session.token, 3, "encryption-context-restore"),
+                idempotent_item_headers(&member_session.token, 2, "encryption-context-restore"),
             )
             .await;
-        assert_applied(&restored.body, "restore_item", item_id, 4);
+        assert_applied(&restored.body, "restore_item", item_id, 3);
         let after_metadata: (i32, Option<i32>, Option<String>, Option<String>) =
             sqlx::query_as(
                 "SELECT version, encryption_version, encrypted_by_user_id, last_modified_by FROM item WHERE id = $1",
@@ -1796,7 +1833,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .fetch_one(&app.pool)
             .await
             .unwrap();
-        assert_eq!(after_metadata.0, 4);
+        assert_eq!(after_metadata.0, 3);
         assert_eq!(after_metadata.1, Some(1));
         assert_eq!(after_metadata.2, Some(fixture.owner_user_id));
         assert_eq!(after_metadata.3, Some(fixture.member_user_id.clone()));
@@ -1809,10 +1846,10 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
                     "encryptedData": "member-ciphertext",
                     "encryptionIv": "member-iv"
                 })),
-                idempotent_item_headers(&member_session.token, 4, "encryption-context-update"),
+                idempotent_item_headers(&member_session.token, 3, "encryption-context-update"),
             )
             .await;
-        assert_applied(&updated.body, "update_item", item_id, 5);
+        assert_applied(&updated.body, "update_item", item_id, 4);
         let after_content: (i32, Option<i32>, Option<String>) = sqlx::query_as(
             "SELECT version, encryption_version, encrypted_by_user_id FROM item WHERE id = $1",
         )
@@ -1822,7 +1859,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
         .unwrap();
         assert_eq!(
             after_content,
-            (5, Some(5), Some(fixture.member_user_id))
+            (4, Some(4), Some(fixture.member_user_id))
         );
     })
     .await;
@@ -2558,8 +2595,8 @@ async fn item_operation_cases(
             other_precondition: 2,
             item_id: "case_favorite_item".into(),
             expected_version: 1,
-            applied_version: 2,
-            event_type: "item_updated",
+            applied_version: 1,
+            event_type: "item_favorite_updated",
             applied_audit: None,
         },
         ItemOperationCase {
@@ -3902,18 +3939,21 @@ async fn item_operations_retain_nothing_for_malformed_or_unauthenticated_request
                 json!("INVALID_OPERATION_ID")
             );
 
-            let without_precondition = app
-                .api_json(
-                    case.method.clone(),
-                    &case.path,
-                    case.body.clone(),
-                    idempotency_headers(&session.token, &operation_id),
-                )
-                .await;
-            assert_eq!(
-                without_precondition.status,
-                StatusCode::PRECONDITION_REQUIRED
-            );
+            // Starring needs no version, so nothing is missing there.
+            if case.kind != "set_item_favorite" {
+                let without_precondition = app
+                    .api_json(
+                        case.method.clone(),
+                        &case.path,
+                        case.body.clone(),
+                        idempotency_headers(&session.token, &operation_id),
+                    )
+                    .await;
+                assert_eq!(
+                    without_precondition.status,
+                    StatusCode::PRECONDITION_REQUIRED
+                );
+            }
 
             let mut unauthenticated = unauthenticated_json_headers();
             unauthenticated.insert(
@@ -4139,7 +4179,11 @@ async fn item_operations_prove_their_closed_rejection_sets() {
                 )
                 .await;
             favorite.assert_contract_status();
-            assert_rejected(&favorite.body, "set_item_favorite", code);
+            if code == "vault_read_only" {
+                assert_applied(&favorite.body, "set_item_favorite", &fixture.active_item_id, 1);
+            } else {
+                assert_rejected(&favorite.body, "set_item_favorite", code);
+            }
 
             let trash = app
                 .api_json(
@@ -5200,7 +5244,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             }
         );
         let rows = query_as::<_, (String, String, bool, i32, i32)>(
-            "SELECT id, category::text, favorite, version, encryption_version FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id",
+            "SELECT id, category::text, EXISTS (SELECT 1 FROM item_favorite WHERE item_id = item.id), version, encryption_version FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id",
         )
         .bind(&vault_id)
         .fetch_all(&app.pool)
@@ -5683,7 +5727,7 @@ async fn import_executor_concurrent_duplicate_and_conflicting_batches_resolve_at
             }
             assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, "import-race-first-op").await,
                 ImportFootprint {items: 2, audit: 1, vault_updated: 1, outcome: 1, resolved: 1});
-            assert_eq!(query_as::<_, (String, String, bool, String)>("SELECT id, category::text, favorite, encrypted_data FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id")
+            assert_eq!(query_as::<_, (String, String, bool, String)>("SELECT id, category::text, EXISTS (SELECT 1 FROM item_favorite WHERE item_id = item.id), encrypted_data FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id")
                 .bind(&vault_id).fetch_all(&app.pool).await.unwrap(), vec![
                     ("import-race-first".into(), "secure-note".into(), false, "winner-sibling".into()),
                     ("import-race-shared".into(), "login".into(), true, "winner".into()),

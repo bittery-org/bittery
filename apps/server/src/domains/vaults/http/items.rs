@@ -185,7 +185,7 @@ pub(super) async fn update_item(
     .await
 }
 
-#[utoipa::path(patch, path = "/items/{itemId}/favorite", operation_id = "setItemFavorite", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = FavoriteBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(patch, path = "/items/{itemId}/favorite", operation_id = "setItemFavorite", tag = "items", description = "Stars an Item for the signed-in User. It changes neither the version nor the date of the Item, and only the devices of this User hear of it.", params(("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = FavoriteBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
 pub(super) async fn set_favorite(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -196,7 +196,6 @@ pub(super) async fn set_favorite(
         ITEM_BODY_LIMIT_BYTES,
     >,
 ) -> Result<Json<OperationOutcome>, ApiError> {
-    let expected_version = required_item_version(&headers)?;
     let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
@@ -206,7 +205,6 @@ pub(super) async fn set_favorite(
         ItemOperationEffect::SetFavorite(vault::FavoriteItemEffectInput {
             item_id,
             favorite: body.favorite,
-            expected_version,
             client_id,
         }),
     )

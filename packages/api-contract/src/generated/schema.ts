@@ -289,6 +289,7 @@ export interface paths {
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
+        /** @description Stars an Item for the signed-in User. It changes neither the version nor the date of the Item, and only the devices of this User hear of it. */
         readonly patch: operations["setItemFavorite"];
         readonly trace?: never;
     };
@@ -2512,7 +2513,7 @@ export interface components {
          * @description Sync event type — maps to PostgreSQL `sync_event_type` enum.
          * @enum {string}
          */
-        readonly SyncEventType: "item_created" | "item_updated" | "item_deleted" | "item_restored" | "item_permanently_deleted" | "item_moved" | "vault_created" | "vault_updated" | "vault_deleted" | "vault_access_revoked" | "vault_member_added" | "vault_member_removed" | "vault_key_rotated" | "travel_mode_updated" | "operation_resolved";
+        readonly SyncEventType: "item_created" | "item_updated" | "item_deleted" | "item_restored" | "item_permanently_deleted" | "item_moved" | "item_favorite_updated" | "vault_created" | "vault_updated" | "vault_deleted" | "vault_access_revoked" | "vault_member_added" | "vault_member_removed" | "vault_key_rotated" | "travel_mode_updated" | "operation_resolved";
         readonly TeamDetailsResponse: {
             readonly createdAt: string;
             readonly id: string;
@@ -4520,8 +4521,6 @@ export interface operations {
         readonly parameters: {
             readonly query?: never;
             readonly header: {
-                /** @description Strong item version ETag */
-                readonly "If-Match": string;
                 /** @description Required stable Operation ID */
                 readonly "Idempotency-Key": string;
             };
