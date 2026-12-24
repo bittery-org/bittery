@@ -1,6 +1,7 @@
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Question, toast } from "@bittery/ui";
+import { useLostWithSignOut } from "../account/unsent-changes";
 import { useAttempt } from "./use-attempt";
 
 /**
@@ -21,6 +22,7 @@ export function LeaveAccountQuestion({
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const leaving = useAttempt();
+	const lost = useLostWithSignOut();
 	return (
 		<Question
 			open={open}
@@ -43,6 +45,12 @@ export function LeaveAccountQuestion({
 					}
 				})
 			}
-		/>
+		>
+			{lost && (
+				<p className="text-pretty font-medium" data-testid="sign-out-loses">
+					{lost}
+				</p>
+			)}
+		</Question>
 	);
 }

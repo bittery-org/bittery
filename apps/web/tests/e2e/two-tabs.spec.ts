@@ -307,6 +307,9 @@ test("a device that was signed out while it was locked and offline keeps nothing
 			.toBe(0);
 		// The master password alone opens nothing here any more.
 		await expect(lost.getByTestId("signin-form")).toBeVisible();
+		await expect(
+			lost.getByRole("heading", { name: uiText("signed_out_title") }),
+		).toBeVisible();
 		await expect(itemRow(other, "On the lost device")).toBeVisible();
 	} finally {
 		await otherContext.close();

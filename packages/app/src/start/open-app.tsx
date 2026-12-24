@@ -2,6 +2,7 @@ import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { whyGivenUp } from "../account/given-up";
 import { LogOutQuestion } from "../account/log-out-question";
 import { AppFrame } from "../frame/app-frame";
 import { useForgottenImports } from "../import/import-memory";
@@ -9,6 +10,7 @@ import { UnsavedChangesNotice } from "../items/unsaved-changes-notice";
 import { SessionEndedNotice } from "../outside/session-ended-notice";
 import { StorageAvailabilityBoundary } from "../outside/storage-availability-boundary";
 import { type Platform, PlatformProvider } from "../platform";
+import { usePagesAhead } from "./pages-ahead";
 
 /** Everything around the pages of an unlocked Account, for Web and Desktop. */
 export function OpenApp({
@@ -21,19 +23,34 @@ export function OpenApp({
 	onRetryStorage?: () => void;
 	children: ReactNode;
 }) {
-	const { state } = useRuntimeSession();
+	const session = useRuntimeSession();
+	const isGivenUp = whyGivenUp(session) !== null;
 	useForgottenImports();
+	usePagesAhead();
 	// It can be locked while a page is open: by the clock, in the menu or in another tab. Somebody who
 	// logs out stays, because the question may still have to say what is left.
 	return (
 		<StorageAvailabilityBoundary retry={onRetryStorage}>
-			{state === "locked" ? (
+			{isGivenUp ? (
+				<LeaveGivenUpApp />
+			) : session.state === "locked" ? (
 				<LeaveLockedApp />
 			) : (
 				<Pages platform={platform}>{children}</Pages>
 			)}
 		</StorageAvailabilityBoundary>
 	);
+}
+
+/** What was open here may not be there any more after a new sign-in, so nothing leads back to it. */
+function LeaveGivenUpApp() {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	useEffect(() => {
+		queryClient.clear();
+		void navigate({ to: "/login", replace: true, ignoreBlocker: true });
+	}, [queryClient, navigate]);
+	return null;
 }
 
 function LeaveLockedApp() {

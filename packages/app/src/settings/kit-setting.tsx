@@ -8,6 +8,7 @@ import { IconFileText, IconLaptop, IconPasskey } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { Leaf } from "../kit/leaf";
 import { CheckKit } from "./check-kit";
+import { JourneyFirst, useIsTravelling } from "./journey-first";
 import { NewKit } from "./new-kit";
 import { NewSecretKey } from "./new-secret-key";
 import { isToday, monthOf } from "./setting-dates";
@@ -66,6 +67,7 @@ type Part = "overview" | "check" | "newKit" | "newSecretKey";
 /** Every way out of a part that is not finished forgets its keys, because they live in the part. */
 function KitCard() {
 	const { turnTo, newSheet, close } = useSettings();
+	const isTravelling = useIsTravelling();
 	// Whoever has just changed the password comes here with the new sheet.
 	const [sheet] = useState(() => newSheet.current ?? undefined);
 	useEffect(() => {
@@ -84,7 +86,11 @@ function KitCard() {
 		case "newKit":
 			return <NewKit sheet={sheet} onCancel={() => goTo("overview")} />;
 		case "newSecretKey":
-			return <NewSecretKey onCancel={() => goTo("overview")} />;
+			return isTravelling ? (
+				<JourneyFirst />
+			) : (
+				<NewSecretKey onCancel={() => goTo("overview")} />
+			);
 	}
 }
 

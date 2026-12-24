@@ -8,6 +8,7 @@ import {
 	usePasswordHint,
 } from "../outside/new-password-field";
 import { useAttempt } from "../outside/use-attempt";
+import { JourneyFirst, useIsTravelling } from "./journey-first";
 import { MasterPasswordField } from "./master-password-field";
 import { isToday, monthOf } from "./setting-dates";
 import {
@@ -23,6 +24,7 @@ import { useCredentials } from "./use-credentials";
 export function PasswordSetting() {
 	const { m } = useI18n();
 	const user = useRuntimeCurrentUser();
+	const isTravelling = useIsTravelling();
 	const changedAt =
 		user.status === "ready" ? user.data.passwordChangedAt : undefined;
 	return (
@@ -40,7 +42,7 @@ export function PasswordSetting() {
 				</SettingState>
 			}
 		>
-			<PasswordForm />
+			{isTravelling ? <JourneyFirst /> : <PasswordForm />}
 		</SettingRow>
 	);
 }
