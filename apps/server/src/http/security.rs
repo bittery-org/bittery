@@ -52,6 +52,8 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("listItemShareLinks", OperationSecurity::Bearer),
     ("listOwnShareLinks", OperationSecurity::Bearer),
     ("changeName", OperationSecurity::Bearer),
+    ("dismissWaitingVaultMember", OperationSecurity::Bearer),
+    ("hideFormerVaultMember", OperationSecurity::Bearer),
     ("setTeamInvitationVaults", OperationSecurity::Bearer),
     ("updateTeamMemberRole", OperationSecurity::Bearer),
     ("recordKitCheck", OperationSecurity::Bearer),

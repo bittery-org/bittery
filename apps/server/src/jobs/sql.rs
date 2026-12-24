@@ -12,6 +12,10 @@ const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 const RATE_LIMIT_STATE_RETENTION_DAYS: i64 = 2;
 /// How long the page behind a link can say why it ended.
 const ENDED_SHARE_LINK_DAYS: i64 = 30;
+/// How long an expired Invitation can be sent again as it was.
+const EXPIRED_INVITATION_DAYS: i64 = 30;
+/// How long the name of a deleted Account stays with the Vaults it could open.
+const DELETED_FORMER_MEMBER_DAYS: i64 = 365;
 const TOMBSTONE_RETENTION_DAYS: i64 = 90;
 const TOMBSTONE_BATCH_SIZE: i64 = 200;
 
@@ -45,6 +49,19 @@ pub async fn cleanup_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error>
     }
 
     Ok(total_deleted)
+}
+
+/// Deletes codes that nobody can use any more. Those of a share link that is still open stay, because
+/// their number limits how many one address gets.
+pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query("DELETE FROM verification_code code WHERE expires_at < now() AND NOT EXISTS (SELECT 1 FROM share_link link WHERE link.id = code.share_link_id AND link.status = 'active')")
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if deleted > 0 {
+        info!(deleted, "verification-code-cleanup completed");
+    }
+    Ok(deleted)
 }
 
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
@@ -124,6 +141,53 @@ pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
         info!(expired, "share-link-cleanup completed");
     }
     Ok(expired)
+}
+
+/// An Invitation that nobody sent again after it expired goes with its wrapped keys and wishes.
+pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query(
+        "DELETE FROM team_invitation WHERE status IN ('pending', 'expired') AND expires_at < $1",
+    )
+    .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if deleted > 0 {
+        info!(
+            deleted,
+            retention_days = EXPIRED_INVITATION_DAYS,
+            "expired-invitation-cleanup completed"
+        );
+    }
+    Ok(deleted)
+}
+
+/// Forgets the names of deleted Accounts, also on the devices of those who manage the Vaults.
+pub async fn cleanup_former_members(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let mut transaction = begin_sync_event_transaction(pool).await?;
+    let deleted = query(
+        r#"
+        WITH deleted AS (
+            DELETE FROM vault_former_member former
+            WHERE access_ended_at < $1
+              AND NOT EXISTS (SELECT 1 FROM "user" WHERE id = former.user_id)
+            RETURNING vault_id, user_id
+        )
+        INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version)
+        SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id,
+               'vault', vault_id, user_id, 1
+        FROM deleted
+        "#,
+    )
+    .bind(OffsetDateTime::now_utc() - Duration::days(DELETED_FORMER_MEMBER_DAYS))
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    transaction.commit().await?;
+    if deleted > 0 {
+        info!(deleted, "former-member-cleanup completed");
+    }
+    Ok(deleted)
 }
 
 pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {

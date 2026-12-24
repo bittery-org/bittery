@@ -51,7 +51,7 @@ impl ServerVault {
             "vaultType": if self.shared { "team" } else { "personal" },
             "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
-            "keyVersion": self.key_version, "keyRotationDue": false, "members": [],
+            "keyVersion": self.key_version, "keyRotationDue": false, "members": [], "formerMembers": [],
         })
     }
 }
@@ -700,7 +700,9 @@ impl ServerState {
         }
         let mut value = as_sent(item);
         if !with_files {
-            value.as_object_mut().unwrap().remove("attachments");
+            let fields = value.as_object_mut().unwrap();
+            fields.remove("attachments");
+            fields.remove("inVaultSince");
         }
         completed(200, &value)
     }
@@ -1221,6 +1223,7 @@ impl SerializedHttpExecutor for TestServer {
 /// An Item in the spelling of the Server.
 fn as_sent(item: &AuthorityItemRecord) -> Value {
     let mut sent = serde_json::to_value(item).unwrap();
+    sent["inVaultSince"] = sent["createdAt"].clone();
     let category = match item.category {
         AuthorityItemCategory::SecureNote => "secure-note",
         AuthorityItemCategory::CreditCard => "credit-card",

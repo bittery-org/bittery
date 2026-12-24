@@ -377,13 +377,18 @@ describe("create-Vault joined production path in actual Chromium", () => {
 												keyVersion: 1,
 												keyRotationDue: false,
 												members: [],
+												formerMembers: [],
 											},
 										]
 									: [],
 							items: structuredClone(
 								(state.importedItems ?? [])
 									.filter((item) => item.encryptedByUserId === userId)
-									.map((item) => ({ ...item, attachments: [] })),
+									.map((item) => ({
+										...item,
+										attachments: [],
+										inVaultSince: item.createdAt,
+									})),
 							),
 						});
 					}
@@ -1257,10 +1262,10 @@ async function withVaultArchive(
 						structuredClone({
 							vaults: authority.vaults
 								.filter((row) => !hiddenVaultIds.includes(String(row.id)))
-								.map((row) => ({ ...row, members: [] })),
-							items: authority.items.filter(
-								(row) => !hiddenVaultIds.includes(String(row.vaultId)),
-							),
+								.map((row) => ({ ...row, members: [], formerMembers: [] })),
+							items: authority.items
+								.filter((row) => !hiddenVaultIds.includes(String(row.vaultId)))
+								.map((row) => ({ ...row, inVaultSince: row.createdAt })),
 						}),
 					);
 				}

@@ -169,7 +169,7 @@ impl SetupServer {
                         "id": id, "name": "Personal", "vaultType": "personal", "icon": null,
                         "imageUrl": null, "role": "owner", "encryptedVaultKey": key,
                         "keyVersion": version,
-                        "keyRotationDue": false, "members": []
+                        "keyRotationDue": false, "members": [], "formerMembers": []
                     })
                 })
                 .collect();

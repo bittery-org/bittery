@@ -17,6 +17,9 @@ The released Extension loses its Desktop connection until 76. Do not release in 
 
 Background: `../desktop-extension/desktop-cutover.md`.
 
+Copying ([151](151-clipboard.md)): the shared pages say what is a secret and Desktop copies it with
+`copyToClipboard`. Then `apps/desktop/src/lib/clipboard.ts`, which treats every copy as a secret, goes.
+
 ## Done when
 
 In the real app: sign in, restart locked, unlock, create an Item offline, reconnect, exactly one

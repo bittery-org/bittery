@@ -5,6 +5,7 @@ use sqlx::{query, query_scalar, PgPool};
 
 use crate::{
     domains::teams::invitations::joining_tests::{accept, by_id, in_turn, seed, send},
+    jobs::sql::cleanup_expired_invitations,
     test_support::{
         assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
         seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
@@ -82,8 +83,8 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         assert_eq!(set("alice", "team", managed.clone()).await, StatusCode::OK);
         for (user, team, status) in [
             ("adam", "team", StatusCode::FORBIDDEN),
-            ("mia", "team", StatusCode::FORBIDDEN),
-            ("olga", "team", StatusCode::FORBIDDEN),
+            ("mia", "team", StatusCode::NOT_FOUND),
+            ("olga", "team", StatusCode::NOT_FOUND),
             ("olga", "other", StatusCode::NOT_FOUND),
         ] {
             assert_eq!(set(user, team, managed.clone()).await, status, "{user}");
@@ -238,6 +239,138 @@ async fn of_two_admins_who_demote_each_other_one_stays_admin() {
         assert_eq!(first.status, StatusCode::OK, "{}", first.body);
         assert_eq!(second.status, StatusCode::FORBIDDEN, "{}", second.body);
         assert_eq!(roles(&app.pool).await, "adam:admin alice:owner mia:member");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn only_who_manages_the_team_finds_its_invitations() {
+    with_api_test_app("invitation_of_another_team", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        seed_user(&app.pool, "olga", "olga", "olga@example.com").await;
+        seed_team(&app.pool, "other", "Other", "olga", "organization").await;
+        assign_user_to_team(&app.pool, "olga", "other", "owner").await;
+        let invitation = invite(&app, "alice", json!([])).await;
+        let id = invitation.body["invitationId"].as_str().unwrap();
+
+        for (user, team) in [("olga", "other"), ("olga", "team"), ("mia", "team")] {
+            for id in [id, "missing"] {
+                let path = format!("/api/v1/teams/{team}/invitations/{id}");
+                let withdrawn = send(&app, user, Method::DELETE, &path, None).await;
+                assert_eq!(withdrawn.status, StatusCode::NOT_FOUND, "{user} {path}");
+                let path = format!("{path}/resend");
+                let resent = send(&app, user, Method::POST, &path, None).await;
+                assert_eq!(resent.status, StatusCode::NOT_FOUND, "{user} {path}");
+            }
+        }
+        let path = format!("{INVITATIONS}/{id}");
+        let withdrawn = send(&app, "adam", Method::DELETE, &path, None).await;
+        assert_eq!(withdrawn.status, StatusCode::OK, "{}", withdrawn.body);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn whoever_manages_a_waiting_vault_lets_it_go() {
+    with_api_test_app("dismiss_waiting", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let invitation = invite(&app, "alice", json!([wish("managed", "member")])).await;
+        accept(&app, "bob", &by_id(&invitation)).await;
+        let dismiss = async |user: &str, vault: &str| {
+            let path = format!("/api/v1/vaults/{vault}/waiting-members/bob");
+            send(&app, user, Method::DELETE, &path, None).await.status
+        };
+        let waiting = async || {
+            let members = "/api/v1/teams/team/members";
+            seen(&app, "alice", members, ("userId", "bob"), "waitingVaults").await
+        };
+
+        for (user, vault) in [
+            ("adam", "managed"),
+            ("bob", "managed"),
+            ("alice", "adams"),
+            ("alice", "missing"),
+        ] {
+            assert_eq!(
+                dismiss(user, vault).await,
+                StatusCode::FORBIDDEN,
+                "{user} {vault}"
+            );
+        }
+        assert_eq!(waiting().await, json!([vault("managed", "member")]));
+
+        assert_eq!(dismiss("alice", "managed").await, StatusCode::OK);
+        assert_eq!(waiting().await, json!([]));
+    })
+    .await;
+}
+
+/// What the Server keeps of Invitations: wrapped keys and wishes.
+async fn kept(pool: &PgPool) -> (i64, i64) {
+    sqlx::query_as("SELECT (SELECT count(*) FROM team_invitation WHERE pending_vault_keys IS NOT NULL), (SELECT count(*) FROM team_invitation_vault)")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// An Invitation of Alice with the key of `managed` and a wish for `second`.
+async fn invite_with_key_and_wish(app: &ApiTestApp) -> ApiTestResponse {
+    seed_vault(&app.pool, "second", "second", "team", "alice", Some("team")).await;
+    seed_vault_key(&app.pool, "second", "second", "alice", "wrapped", "owner").await;
+    let body = json!({
+        "email": "bob@example.com",
+        "pendingVaultKeys": [{ "vaultId": "managed", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 }],
+        "requestedVaults": [wish("second", "read-only")]
+    });
+    let invitation = send(app, "alice", Method::POST, INVITATIONS, Some(body)).await;
+    assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
+    invitation
+}
+
+#[tokio::test]
+async fn an_answered_invitation_keeps_neither_keys_nor_wishes() {
+    for answer in ["accept", "decline"] {
+        with_api_test_app("answered_invitation", |app| async move {
+            seed_team_of_three(&app.pool).await;
+            let invitation = invite_with_key_and_wish(&app).await;
+            assert_eq!(kept(&app.pool).await, (1, 1));
+
+            let path = by_id(&invitation).replace("/accept", &format!("/{answer}"));
+            let answered = accept(&app, "bob", &path).await;
+
+            assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+            assert_eq!(kept(&app.pool).await, (0, 0), "{answer}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_expired_invitation_is_sent_again_as_it_was_for_thirty_days() {
+    with_api_test_app("expired_invitation", |app| async move {
+        seed_team_of_three(&app.pool).await;
+        let invitation = invite_with_key_and_wish(&app).await;
+        let id = invitation.body["invitationId"].as_str().unwrap();
+        let resend = format!("{INVITATIONS}/{id}/resend");
+        let expire = async |days: i32| {
+            query("UPDATE team_invitation SET expires_at = now() - make_interval(days => $1)")
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            cleanup_expired_invitations(&app.pool).await.unwrap()
+        };
+
+        assert_eq!(expire(29).await, 0);
+        assert_eq!(kept(&app.pool).await, (1, 1));
+        let resent = send(&app, "alice", Method::POST, &resend, None).await;
+        assert_eq!(resent.status, StatusCode::OK, "{}", resent.body);
+        assert_eq!(cleanup_expired_invitations(&app.pool).await.unwrap(), 0);
+
+        assert_eq!(expire(31).await, 1);
+        assert_eq!(kept(&app.pool).await, (0, 0));
+        let gone = send(&app, "alice", Method::POST, &resend, None).await;
+        assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.body);
     })
     .await;
 }

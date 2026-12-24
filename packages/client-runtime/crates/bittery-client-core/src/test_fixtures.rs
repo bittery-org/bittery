@@ -151,7 +151,16 @@ pub(crate) fn as_sent<'a>(
         let mut sent = serde_json::to_value(vault).unwrap();
         sent.as_object_mut().unwrap().remove("confirmedFrom");
         sent["members"] = serde_json::json!([]);
+        sent["formerMembers"] = serde_json::json!([]);
         sent
     };
     vaults.into_iter().map(sent).collect()
+}
+
+/// An Item as the Server lists it.
+#[cfg(test)]
+pub(crate) fn item_as_sent(item: &crate::replica::AuthorityItemRecord) -> serde_json::Value {
+    let mut sent = serde_json::to_value(item).unwrap();
+    sent["inVaultSince"] = sent["createdAt"].clone();
+    sent
 }

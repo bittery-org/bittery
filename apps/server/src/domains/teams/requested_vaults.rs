@@ -7,8 +7,8 @@ use sqlx::{query, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
 use super::{
-    invitations::begin_invitation_change,
-    service::{assert_manages_team, SuccessResponse},
+    invitations::{begin_invitation_change, load_managed_invitation, ManagedInvitationInput},
+    service::SuccessResponse,
 };
 use crate::{
     db::enums::VaultRole, domains::vaults::validate_vault_member_role, error::AppError,
@@ -27,8 +27,7 @@ pub struct RequestedVault {
 }
 
 pub struct SetInvitationVaultsInput {
-    pub team_id: String,
-    pub invitation_id: String,
+    pub invitation: ManagedInvitationInput,
     pub vaults: Vec<(String, VaultRole)>,
 }
 
@@ -40,26 +39,17 @@ pub(crate) async fn set_invitation_vaults(
     input: SetInvitationVaultsInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    assert_manages_team(&mut *transaction, user_id, &input.team_id).await?;
-    let open = query("SELECT 1 FROM team_invitation WHERE id = $1 AND team_id = $2 AND status IN ('pending', 'expired')")
-        .bind(&input.invitation_id)
-        .bind(&input.team_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to load invitation"))?;
-    if open.is_none() {
-        return Err(AppError::not_found("Invitation not found"));
-    }
+    let invitation = load_managed_invitation(&mut transaction, user_id, &input.invitation).await?;
     query("DELETE FROM team_invitation_vault WHERE invitation_id = $1 AND vault_id IN (SELECT vault_id FROM vault_key WHERE user_id = $2 AND role IN ('owner', 'admin'))")
-        .bind(&input.invitation_id)
+        .bind(&invitation.id)
         .bind(user_id)
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to change the vaults of an invitation"))?;
     request_vaults(
         &mut transaction,
-        &input.team_id,
-        &input.invitation_id,
+        &invitation.team_id,
+        &invitation.id,
         user_id,
         &input.vaults,
     )
