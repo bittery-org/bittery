@@ -11,6 +11,7 @@ import {
 	createItem,
 	itemRow,
 	openVault,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 

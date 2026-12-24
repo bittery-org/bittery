@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
+	openInvitedSignup,
 	signIn,
 	signUp,
 	signUpFromInvite,

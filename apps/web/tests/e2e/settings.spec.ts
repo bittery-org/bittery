@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
+	enterCredentials,
 	expect,
 	generateTestUser,
 	signIn,
@@ -127,14 +128,6 @@ async function expectAccountDeleted(page: Page): Promise<void> {
 /** The Secret Key hint the server keeps: the key's first two segments. */
 function secretKeyHint(secretKey: string): string {
 	return secretKey.split("-").slice(0, 2).join("-");
-}
-
-/** The toast Sonner marks with destructive text; `data-type` is always "default". */
-function errorToast(page: Page) {
-	return page
-		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-danger-ink") })
-		.first();
 }
 
 /**

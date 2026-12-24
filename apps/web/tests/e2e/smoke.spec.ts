@@ -6,8 +6,7 @@ import {
 	signUp,
 	test,
 } from "../fixtures/auth";
-import { uiText } from "../fixtures/messages";
-import { itemRow, openAllItems } from "../fixtures/vault";
+import { itemRow, openAllItems, unlock } from "../fixtures/vault";
 
 /**
  * Proves the harness end to end: a fresh database, the dev mail outbox, real
