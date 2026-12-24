@@ -1294,6 +1294,7 @@ impl Runtime {
             | RuntimeRequest::ReadAuditLog { .. }
             | RuntimeRequest::UpdateTeam { .. }
             | RuntimeRequest::UpdateVaultMemberRole { .. }
+            | RuntimeRequest::SendTestMail { .. }
             | RuntimeRequest::SetTeamImage { .. }
             | RuntimeRequest::RemoveTeamImage { .. }
             | RuntimeRequest::SetVaultImage { .. }

@@ -310,6 +310,10 @@ export type RuntimeAuditLog = Extract<
 	{ type: "auditLog" }
 >["log"];
 export type RuntimeAuditLogEvent = RuntimeAuditLog["events"][number];
+export type RuntimeTestMailOutcome = Extract<
+	RuntimeResponse,
+	{ type: "testMail" }
+>["outcome"];
 export type RuntimeTeamUpdated = Omit<
 	Extract<RuntimeResponse, { type: "teamUpdated" }>,
 	"type"
@@ -610,6 +614,11 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
+	/** Online-only. The Server mails the address of the admin who asks, and says how that went. */
+	sendTestMail(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTestMailOutcome>;
 	/** Online-only and never queued. */
 	setTeamImage(
 		input: SetTeamImageInput,
@@ -1108,6 +1117,9 @@ export function createRuntimeClient(
 			);
 			return { teamId };
 		},
+		sendTestMail: async (accountId, options) =>
+			(await call({ type: "sendTestMail", accountId }, "testMail", options))
+				.outcome,
 		async setTeamImage({ file, ...target }, callOptions) {
 			await call(
 				file
