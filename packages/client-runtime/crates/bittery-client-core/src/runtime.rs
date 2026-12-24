@@ -445,6 +445,10 @@ impl Runtime {
             request @ (Request::LocalSecuritySettings { .. }
             | Request::SetInactivityTimeout { .. }
             | Request::RecordActivity { .. }) => self.request_local_security(request).await,
+            Request::MakePassword { recipe } => match crate::new_password::make(recipe) {
+                Some(made) => Ok(RuntimeResponse::PasswordMade { made }),
+                None => Err(startup_invariant("no password is made like this")),
+            },
             Request::WriteEmergencyKit { kit } => match crate::emergency_kit::write(&kit) {
                 Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
                     text: text.as_str().into(),

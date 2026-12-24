@@ -480,6 +480,17 @@ export interface RuntimeCallOptions {
 	signal?: AbortSignal;
 }
 
+/** Characters or words. What is left out has the value that suits most people. */
+export type PasswordRecipe = Extract<
+	RuntimeRequest,
+	{ type: "makePassword" }
+>["recipe"];
+
+export type NewPassword = Extract<
+	RuntimeResponse,
+	{ type: "passwordMade" }
+>["made"];
+
 /** What stands on an Emergency Kit. A sheet for one new key has only that one. */
 export type EmergencyKit = Extract<
 	RuntimeRequest,
@@ -603,6 +614,8 @@ export interface RuntimeClient {
 	writeEmergencyKit(kit: EmergencyKit): Promise<string>;
 	/** What a camera or a file found, or `null` when that is no Emergency Kit. */
 	readEmergencyKit(text: string): Promise<EmergencyKit | null>;
+	/** Works without an Account. The strength follows from how the password was made. */
+	makePassword(recipe: PasswordRecipe): Promise<NewPassword>;
 	readDeviceSessions(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "readDeviceSessions" }>,
@@ -1327,6 +1340,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return isRight;
+		},
+		async makePassword(recipe) {
+			const { made } = await call(
+				{ type: "makePassword", recipe },
+				"passwordMade",
+				undefined,
+			);
+			return made;
 		},
 		async writeEmergencyKit(kit) {
 			const { text } = await call(

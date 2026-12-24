@@ -130,6 +130,9 @@ type: "nameChanged"
 isRight: boolean
 type: "emergencyKitChecked"
 } | {
+made: NewPassword
+type: "passwordMade"
+} | {
 text: string
 type: "emergencyKitWritten"
 } | {
@@ -368,6 +371,12 @@ export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replac
 export type InvitationAdminAction = ("cancel" | "resend")
 export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
+export type WordLanguage = ("en" | "de")
+/**
+ * How good a password is that Bittery made. It follows from the recipe and says nothing about a typed
+ * one.
+ */
+export type NewPasswordStrength = ("weak" | "fair" | "strong")
 export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditEventResult = ("success" | "failure")
@@ -598,6 +607,9 @@ type: "changeName"
 accountId: string
 lastCharacters: string
 type: "checkEmergencyKit"
+} | {
+recipe: PasswordRecipe
+type: "makePassword"
 } | {
 kit: EmergencyKit
 type: "writeEmergencyKit"
@@ -964,6 +976,19 @@ itemId: string
 name: string
 type: "uploadAttachment"
 })
+/**
+ * What a new password is made of. What is left out has the value that suits most people.
+ */
+export type PasswordRecipe = ({
+digits: boolean
+length: number
+symbols: boolean
+type: "characters"
+} | {
+count: number
+language: WordLanguage
+type: "words"
+})
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
@@ -1117,6 +1142,23 @@ passwordChangedAt: string
  */
 recoveryKeyCreatedAt?: (string | null)
 role: TeamPageRole
+}
+export interface NewPassword {
+password: string
+/**
+ * With everything that the request left out.
+ */
+recipe: ({
+digits: boolean
+length: number
+symbols: boolean
+type: "characters"
+} | {
+count: number
+language: WordLanguage
+type: "words"
+})
+strength: NewPasswordStrength
 }
 /**
  * What stands on an Emergency Kit. A sheet for one new key has only that one.
@@ -1332,6 +1374,7 @@ customFields?: CustomField[]
 cvv?: (string | null)
 expiryDate?: (string | null)
 notes?: (string | null)
+pin?: (string | null)
 tags?: string[]
 title: string
 totpAccountName?: (string | null)
@@ -1348,6 +1391,7 @@ dateOfBirth?: (string | null)
 driversLicense?: (string | null)
 email?: (string | null)
 firstName?: (string | null)
+identityCardNumber?: (string | null)
 lastName?: (string | null)
 middleName?: (string | null)
 notes?: (string | null)

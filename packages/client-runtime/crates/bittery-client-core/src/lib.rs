@@ -15,6 +15,9 @@ mod authentication_installation;
 // Ticket 21 slice B needs a wall clock the Runtime can wait on, not only read.
 mod device_timer;
 mod emergency_kit;
+mod new_password;
+mod random;
+mod words;
 #[cfg(feature = "binding-test-harness")]
 #[doc(hidden)]
 pub use device_timer::sleep_device_timer_for_test;
@@ -35,6 +38,9 @@ mod wire;
 mod test_fixtures;
 #[cfg(test)]
 mod tests;
+
+pub use new_password::{NewPassword, NewPasswordStrength, PasswordRecipe};
+pub use words::WordLanguage;
 
 pub mod server_contract {
     include!("generated/server.rs");
