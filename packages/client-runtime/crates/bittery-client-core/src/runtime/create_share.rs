@@ -39,8 +39,6 @@ struct CreateShareBody {
     allowed_emails: Option<Vec<String>>,
     encrypted_item_data: String,
     encryption_iv: String,
-    encrypted_share_key: String,
-    share_key_iv: String,
     show_sender_name: bool,
 }
 
@@ -79,8 +77,9 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
+        let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
         let flow =
-            ForegroundServerFlow::open_for_item(self, &account_id, &item_id, &cancellation, ERRORS)
+            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
                 .await?;
         let is_empty = !draft.include_one_time_secret
             && flow.expected.item(&item_id).is_some_and(is_only_a_secret);
@@ -168,7 +167,6 @@ fn seal_share<'a>(
     };
     let encrypted_item = seal(&payload)?;
     require_storable_item(&encrypted_item.ciphertext)?;
-    let encrypted_share_key = seal(&share_key_base64)?;
     let body = serde_json::to_vec(&CreateShareBody {
         token_hash: hex::encode(sha2::Sha256::digest(token.as_bytes())),
         access_mode: draft.access_mode,
@@ -180,8 +178,6 @@ fn seal_share<'a>(
         },
         encrypted_item_data: encrypted_item.ciphertext,
         encryption_iv: encrypted_item.iv,
-        encrypted_share_key: encrypted_share_key.ciphertext,
-        share_key_iv: encrypted_share_key.iv,
         show_sender_name: draft.show_sender_name,
     })
     .map_err(|_| invalid("the share link request is invalid"))?;

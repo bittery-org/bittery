@@ -96,7 +96,10 @@ function LinkLine({
 	return (
 		<Line
 			data-testid="share-link-line"
-			className={cn(!isActive && "text-ink-soft")}
+			className={cn(
+				"phone:[&>div]:flex-wrap phone:[&>div]:gap-y-0 phone:[&>div>div]:min-w-full",
+				!isActive && "text-ink-soft",
+			)}
 			title={whoMay(link)}
 			detail={[
 				validityOf(link),
@@ -107,7 +110,7 @@ function LinkLine({
 				.filter(Boolean)
 				.join(", ")}
 			end={
-				<>
+				<span className="flex shrink-0 phone:-ml-2 phone:w-full phone:pb-1.5">
 					<Button
 						variant="quiet"
 						aria-expanded={accesses !== null}
@@ -128,12 +131,12 @@ function LinkLine({
 							variant="quiet"
 							onClick={onRevoke}
 							data-testid="share-revoke-button"
-							className="-mr-3"
+							className="-mr-3 phone:mr-0 phone:px-2"
 						>
 							{m.share_revoke()}
 						</Button>
 					)}
-				</>
+				</span>
 			}
 		>
 			{accesses && (

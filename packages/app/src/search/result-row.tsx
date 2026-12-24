@@ -1,9 +1,18 @@
 import { useI18n } from "@bittery/i18n/react";
-import { cn, FoundText, Row, type RowCard, TagDot, Tile } from "@bittery/ui";
+import {
+	Avatar,
+	cn,
+	FoundText,
+	Row,
+	type RowCard,
+	TagDot,
+	Tile,
+} from "@bittery/ui";
 import { IconChevronRight, IconSearch } from "@bittery/ui/icons";
 import { ItemRow } from "../items/item-row";
 import { ItemTile } from "../items/item-tile";
 import { useItems } from "../items/items-provider";
+import { teamRoleName } from "../team/person-words";
 import { ShortForm } from "../vaults/short-form";
 import { VaultSign } from "../vaults/vault-look";
 import type { Entry } from "./sections";
@@ -88,6 +97,18 @@ export function ResultRow({
 					),
 					detail: m.tag(),
 				};
+			case "person":
+				return {
+					name: entry.person.name,
+					picture: <Avatar name={entry.person.name} />,
+					detail: entry.person.email,
+					end: (
+						<span className="flex items-center gap-2">
+							{teamRoleName[entry.person.role](m)}
+							<IconChevronRight className="size-3.5" />
+						</span>
+					),
+				};
 			case "command":
 				return {
 					name: entry.command.label,
@@ -139,7 +160,7 @@ export function ResultRow({
 				!isSelected && "[&_h3]:text-ink-soft",
 				// Somebody has typed the name of this Vault: one large row, and Enter goes there.
 				isMeant &&
-					"[--spacing-row:3.75rem] [&_[data-travels=picture]]:-m-1 [&_[data-travels=picture]]:[--spacing-tile:2.25rem] [&_h3]:font-semibold [&_h3]:text-ink [&_h3]:text-lead",
+					"[--spacing-row:3.75rem] [&_[data-travels=picture]]:-m-1 [&_[data-travels=picture]]:[--spacing-tile:2.25rem] [&_h3]:font-semibold [&_h3]:text-ink [&_h3]:text-lead phone:rounded-box phone:bg-key phone:shadow-key",
 			)}
 		/>
 	);

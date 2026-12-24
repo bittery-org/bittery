@@ -45,7 +45,7 @@ const AppSecurityRoute = AppSecurityRouteImport.update({
   id: '/security',
   path: '/security',
   getParentRoute: () => AppRoute,
-} as any).lazy(() => import('./routes/_app/security.lazy').then((d) => d.Route))
+} as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
   id: '/login',
   path: '/login',

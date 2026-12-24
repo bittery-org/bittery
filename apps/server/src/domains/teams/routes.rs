@@ -48,13 +48,6 @@ request_dto!(UpdateTeamRequest {
     #[schema(value_type = Option<String>)]
     name: PatchField<String>,
 });
-request_dto!(PendingVaultKeyRequest {
-    vault_id: String,
-    #[schema(max_length = 65536)]
-    encrypted_vault_key: String,
-    #[schema(minimum = 1)]
-    vault_key_version: i32,
-});
 request_dto!(RequestedVaultRequest {
     vault_id: String,
     role: VaultRole,
@@ -68,8 +61,6 @@ request_dto!(SendInvitationRequest {
     email: String,
     #[serde(default = "default_member_role")]
     role: TeamRole,
-    #[schema(max_items = 100)]
-    pending_vault_keys: Option<Vec<PendingVaultKeyRequest>>,
     /// Vaults that the person shall get. They wait after joining until a manager gives access.
     #[schema(max_items = 500)]
     requested_vaults: Option<Vec<RequestedVaultRequest>>,
@@ -104,6 +95,8 @@ response_dto!(TeamMemberResponse from team::TeamMemberResponse {
     email: String,
     role: TeamRole,
     joined_at: String,
+    /// Whoever gives this person a Vault wraps its key with this one.
+    public_key: String,
     /// Vaults that this person shall get, of those that the caller manages.
     waiting_vaults: Vec<RequestedVault>,
 });
@@ -140,11 +133,6 @@ response_dto!(InvitationListResponse from invitation_handlers::TeamInvitationLis
 response_dto!(SendInvitationResponse from team::SendInvitationResponse {
     invitation_id: String,
     token: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// Only for somebody who can join now, because the sender wraps Vault keys for them.
-    existing_user_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    existing_user_public_key: Option<String>,
 });
 response_dto!(ResendInvitationResponse from team::ResendInvitationResponse {
     invitation_id: String,
@@ -475,16 +463,6 @@ async fn send_invitation(
     ApiJson(body): ApiJson<SendInvitationRequest>,
 ) -> Result<Json<SendInvitationResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
-    let pending_vault_keys = body.pending_vault_keys.map(|entries| {
-        entries
-            .into_iter()
-            .map(|entry| team::PendingVaultKeyEntry {
-                vault_id: entry.vault_id,
-                encrypted_vault_key: entry.encrypted_vault_key,
-                vault_key_version: entry.vault_key_version,
-            })
-            .collect()
-    });
     Ok(Json(
         team::send_invitation(
             &state.db_pool,
@@ -493,7 +471,6 @@ async fn send_invitation(
                 team_id,
                 email: body.email,
                 role: body.role,
-                pending_vault_keys,
                 requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
             },
         )

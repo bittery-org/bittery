@@ -12,7 +12,7 @@ import { Button, Conversation, QuestionPoints, toast } from "@bittery/ui";
 import { IconMessage, IconPasskey } from "@bittery/ui/icons";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { firstNameOf, hostOf } from "./people";
-import { useRefusedKeys } from "./refused-keys";
+import { useRefusedKeys } from "./remembered-here";
 
 interface Talk {
 	/** Every talk begins from the start. */

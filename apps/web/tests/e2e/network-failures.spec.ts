@@ -26,7 +26,6 @@ import {
 	createVault,
 	gotoRoute,
 	itemRow,
-	openVaultMembers,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -34,8 +33,8 @@ import {
  * What a person reads when the API misbehaves: unreachable, slow, failing once,
  * answering 500 / 503 / 429, and never answering at all.
  *
- * A Vault opens from the data on this Device, so none of that takes its Items
- * away. What still needs the Server on that page is who could be added to it.
+ * Every Item opens from the data on this Device, so none of that takes it away. Only the
+ * Server knows whether a Team has invited this person, and the first page asks for that.
  *
  * ONE signup for the whole file, on a throwaway context, and one context every
  * test then shares. Nothing here changes a credential, and the route
@@ -98,7 +97,7 @@ async function pinnedErrorToast(): Promise<Locator> {
 }
 
 /** The label the query cache hangs on every error toast (`apps/web/src/router.tsx`). */
-const RETRY_ACTION_LABEL = uiText("server_read_retry");
+const RETRY_ACTION_LABEL = uiText("try_again");
 
 /** One text for a Server that cannot be reached and for one that has a problem. */
 const SERVER_PROBLEM = uiText("error_server_problem");
@@ -150,16 +149,21 @@ test.afterAll(async () => {
 	await context?.close();
 });
 
-/** The one request the Vault page needs the Server for: who could still be let into the Vault. */
-function membersEndpoint(): string {
-	return `/api/v1/vaults/${vaultId}/available-team-members`;
+/** What only the first page asks the Server for. */
+const INVITATIONS_ENDPOINT = "/api/v1/users/me/team-invitations";
+
+/** Goes on to the first page inside the app, so nothing is loaded again. */
+async function openFirstPage(): Promise<void> {
+	await page.locator('a[href="/vaults"]').first().click();
+	await page.waitForURL("**/vaults");
+	await expect(itemRow(page, seedTitle)).toBeVisible();
 }
 
-/** Open the members, whom this Device knows, with the ones that only the Server knows. */
-async function askForMembers(): Promise<void> {
-	const dialog = await openVaultMembers(page);
-	await expect(dialog.getByTestId("member-row")).toHaveCount(1);
-}
+const invitationsAnswer = (timeout?: number) =>
+	page.waitForResponse(
+		(response) => new URL(response.url()).pathname === INVITATIONS_ENDPOINT,
+		{ timeout },
+	);
 
 /** Prove the vault route works right now, which also clears any stale toast. */
 async function expectVaultRouteHealthy(): Promise<void> {
@@ -176,7 +180,7 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
-	await askForMembers();
+	await openFirstPage();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
 
@@ -186,12 +190,9 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	// The retry action invalidates every query, so the same page recovers without
 	// a reload once the API answers again.
 	await simulator.clearInterceptions();
-	const members = page.waitForResponse(
-		(response) =>
-			new URL(response.url()).pathname === membersEndpoint() && response.ok(),
-	);
+	const answer = invitationsAnswer(VAULT_READY_TIMEOUT_MS);
 	await retry.click();
-	await members;
+	expect((await answer).ok()).toBe(true);
 	await expectVaultRouteHealthy();
 });
 
@@ -200,12 +201,12 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 	const offline = page.getByTestId("server-read-offline");
 	await gotoRoute(page, "/admin", offline);
-	await expect(offline).toContainText(uiText("server_read_offline_title"));
+	await expect(offline).toContainText(uiText("server_needed"));
 
 	await simulator.clearInterceptions();
 	await offline.getByRole("button", { name: RETRY_ACTION_LABEL }).click();
 	await expect(
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
+		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });
 
@@ -224,15 +225,12 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 	page.on("request", remember);
 	page.on("response", count);
 	try {
-		const members = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === membersEndpoint(),
-			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
-		);
 		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 		// The Items were there before the Server had said anything.
 		expect(answers).toBe(0);
-		await askForMembers();
-		await members;
+		const answer = invitationsAnswer(ERROR_SURFACE_TIMEOUT_MS);
+		await openFirstPage();
+		await answer;
 	} finally {
 		page.off("request", remember);
 		page.off("response", count);
@@ -244,14 +242,11 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	test.setTimeout(SETUP_BUDGET_MS);
 
 	// `simulateIntermittentConnectivity` picks its victims with `Math.random`, so
-	// the drop is placed by hand. Who could be added is read by a component of
-	// the route rather than by its loader, which leaves the item list to be served
-	// from the local cache.
-	const droppedEndpoint = membersEndpoint();
+	// the drop is placed by hand.
 	let abortedRequests = 0;
 	await page.route(API_URL_PATTERN, async (route) => {
 		if (
-			new URL(route.request().url()).pathname === droppedEndpoint &&
+			new URL(route.request().url()).pathname === INVITATIONS_ENDPOINT &&
 			abortedRequests === 0
 		) {
 			abortedRequests += 1;
@@ -265,7 +260,8 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	// Items are read from the encrypted local cache, so the route keeps its
 	// contents even though the requests behind it were dropped.
 	await expect(itemRow(page, seedTitle)).toBeVisible();
-	await askForMembers();
+	expect(abortedRequests).toBe(0);
+	await openFirstPage();
 	// The drop is not swallowed either: the query cache reports it.
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
@@ -295,7 +291,7 @@ for (const failure of [
 			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
 		);
 		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
-		await askForMembers();
+		await openFirstPage();
 		const toast = await pinnedErrorToast();
 		expect((await response).status()).toBe(expectedStatus);
 
@@ -308,19 +304,19 @@ for (const failure of [
 		// A server error is not an expired session: only a code the client reads as
 		// UNAUTHORIZED clears the query cache and bounces to /login, and none of
 		// these three do. Staying put is what keeps a 503 from signing a user out.
-		await expect(page).toHaveURL(new RegExp(`/vaults/${vaultId}`));
+		await expect(page).toHaveURL(/\/vaults$/);
 	});
 }
 
 test("a request that never answers is not left hanging: it ends in the same error surface", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
 	await page.route(API_URL_PATTERN, async (route) => {
-		if (new URL(route.request().url()).pathname !== membersEndpoint())
+		if (new URL(route.request().url()).pathname !== INVITATIONS_ENDPOINT)
 			await route.continue();
 	});
 
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
-	await askForMembers();
+	await openFirstPage();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
 

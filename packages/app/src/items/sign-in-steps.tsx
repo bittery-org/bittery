@@ -8,6 +8,7 @@ import {
 	Shortcut,
 } from "@bittery/ui";
 import { IconPlus } from "@bittery/ui/icons";
+import { PasswordHint } from "../security/password-hint";
 import { CodeRing } from "./code-ring";
 import { CopyClock } from "./copy-clock";
 import { placeOf, useCopy, useNextStep } from "./copying";
@@ -66,6 +67,7 @@ export function SignInSteps({
 					</Button>
 				</div>
 			)}
+			<PasswordHint item={item} />
 		</div>
 	);
 }

@@ -11,7 +11,7 @@ export function nameOfDevice({
 	deviceName,
 	browserName: browser,
 	osName: system,
-}: Device): string {
+}: Pick<Device, "deviceName" | "browserName" | "osName">): string {
 	if (browser && system && deviceName === `${browser} on ${system}`)
 		return m.device_software({ browser, system });
 	return deviceName || m.device_unnamed();
@@ -42,8 +42,10 @@ function appName(platform: string): string {
 	}
 }
 
-export const lastUsed = (device: Device): string =>
-	ago(device.lastActiveAt) ?? m.time_just_now();
+export const lastUsed = ({
+	lastActiveAt,
+}: Pick<Device, "lastActiveAt">): string =>
+	ago(lastActiveAt) ?? m.time_just_now();
 
 const conjunction = (words: readonly string[]) =>
 	new Intl.ListFormat(getLocale(), { type: "conjunction" }).format(words);

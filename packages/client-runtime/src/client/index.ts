@@ -16,6 +16,7 @@ import type {
 	RuntimeResponse,
 	RuntimeStatusProjection,
 	TravelModeProjection,
+	VaultAccess,
 	VaultExport,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -65,6 +66,7 @@ export type {
 	ShareLinkSummary,
 	TotpAlgorithm,
 	TotpDigits,
+	VaultAccess,
 	VaultColor,
 	VaultExport,
 	VaultExportItem,
@@ -339,18 +341,16 @@ export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
 	{ type: "currentUser" }
 >["user"];
-export type RuntimeAvailableVaultMembers = Extract<
+/** For each person and Vault what became of it. `refused` is `null` when the person has the Vault now. */
+export type GivenAccess = Extract<
 	RuntimeResponse,
-	{ type: "availableVaultMembers" }
->["members"];
-export type RuntimeVaultMembers = Extract<
+	{ type: "accessGiven" }
+>["results"][number];
+/** Eight words for one key, in both languages of the app. */
+export type KeyWords = Extract<
 	RuntimeResponse,
-	{ type: "vaultMembers" }
->["members"];
-export type RuntimeVaultMemberAdd = Extract<
-	RuntimeResponse,
-	{ type: "vaultMemberAdded" | "vaultMemberAddUncertain" }
->;
+	{ type: "keyWordsRead" }
+>["words"];
 export type RuntimeMyTeamInvitations = Extract<
 	RuntimeResponse,
 	{ type: "myTeamInvitations" }
@@ -395,12 +395,7 @@ export type RuntimeMemberRemoval = Extract<
 >;
 export type RuntimeVaultKeyReplacement = Extract<
 	RuntimeResponse,
-	{
-		type:
-			| "vaultKeyReplaced"
-			| "vaultKeyNeedsVerification"
-			| "vaultKeyLeavesUnreadable";
-	}
+	{ type: "vaultKeyReplaced" | "vaultKeyLeavesUnreadable" }
 >;
 export type RuntimeItemShareLinks = Omit<
 	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
@@ -504,21 +499,23 @@ export type EmergencyKit = Extract<
 >["kit"];
 
 export interface RuntimeClient {
-	listAvailableVaultMembers(
+	/** Every person gets every Vault. The same request may be sent again after a failure. */
+	giveAccess(
+		input: Omit<Extract<RuntimeRequest, { type: "giveAccess" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<readonly GivenAccess[]>;
+	dismissWaitingVault(
 		input: Omit<
-			Extract<RuntimeRequest, { type: "listAvailableVaultMembers" }>,
+			Extract<RuntimeRequest, { type: "dismissWaitingVault" }>,
 			"type"
 		>,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeAvailableVaultMembers>;
-	listVaultMembers(
-		input: Omit<Extract<RuntimeRequest, { type: "listVaultMembers" }>, "type">,
+	): Promise<void>;
+	/** The words of a person of the Team, or without a User the own ones. They are only shown. */
+	readKeyWords(
+		input: Omit<Extract<RuntimeRequest, { type: "readKeyWords" }>, "type">,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeVaultMembers>;
-	addVaultMember(
-		input: Omit<Extract<RuntimeRequest, { type: "addVaultMember" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeVaultMemberAdd>;
+	): Promise<KeyWords>;
 	leaveTeam(
 		input: Omit<Extract<RuntimeRequest, { type: "leaveTeam" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -567,13 +564,14 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeInvitationCreation>;
-	provisionTeamInvitation(
+	/** Replaces the Vaults of an open Invitation. */
+	setTeamInvitationVaults(
 		input: Omit<
-			Extract<RuntimeRequest, { type: "provisionTeamInvitation" }>,
+			Extract<RuntimeRequest, { type: "setTeamInvitationVaults" }>,
 			"type"
 		>,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeInvitationProvision>;
+	): Promise<void>;
 	cancelTeamInvitation(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "cancelTeamInvitation" }>,
@@ -588,13 +586,6 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeInvitationResend>;
-	releaseInvitationContinuation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "releaseInvitationContinuation" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<void>;
 	readTeamPage(
 		input: Omit<Extract<RuntimeRequest, { type: "readTeamPage" }>, "type">,
 		options?: RuntimeCallOptions,
@@ -691,28 +682,14 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultMemberRoleUpdated>;
-	recipientKeyScope(
-		input: Omit<Extract<RuntimeRequest, { type: "recipientKeyScope" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<Extract<RuntimeResponse, { type: "recipientKeyScope" }>>;
-	ownKeyFingerprint(
-		input: Omit<Extract<RuntimeRequest, { type: "ownKeyFingerprint" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<Extract<RuntimeResponse, { type: "ownKeyFingerprint" }>>;
-	verifyRecipientKey(
+	/** Makes a Member an admin of the Team, or an admin a Member. */
+	updateTeamMemberRole(
 		input: Omit<
-			Extract<RuntimeRequest, { type: "verifyRecipientKey" }>,
+			Extract<RuntimeRequest, { type: "updateTeamMemberRole" }>,
 			"type"
 		>,
 		options?: RuntimeCallOptions,
-	): Promise<Extract<RuntimeResponse, { type: "recipientKeyVerified" }>>;
-	verifiedRecipientKey(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "verifiedRecipientKey" }>,
-			"type"
-		>,
-		options?: RuntimeCallOptions,
-	): Promise<Extract<RuntimeResponse, { type: "verifiedRecipientKey" }>>;
+	): Promise<void>;
 	signIn(
 		input: SignInInput,
 		options?: RuntimeCallOptions,
@@ -1006,6 +983,11 @@ async function base64(file: Blob): Promise<string> {
 
 let clients = 0;
 
+/** A page may hand over the Vaults of a list as they are, with their names. */
+function withoutNames(vaults: readonly VaultAccess[]): VaultAccess[] {
+	return vaults.map(({ vaultId, role }) => ({ vaultId, role }));
+}
+
 export function createRuntimeClient(
 	options: RuntimeClientOptions,
 ): RuntimeClient {
@@ -1062,28 +1044,29 @@ export function createRuntimeClient(
 	) => (await exchange(request, expected, callOptions)).response;
 
 	return {
-		listAvailableVaultMembers: async (input, options) =>
-			(
-				await call(
-					{ type: "listAvailableVaultMembers", ...input },
-					"availableVaultMembers",
-					options,
-				)
-			).members,
-		listVaultMembers: async (input, options) =>
-			(
-				await call(
-					{ type: "listVaultMembers", ...input },
-					"vaultMembers",
-					options,
-				)
-			).members,
-		addVaultMember: (input, options) =>
-			call(
-				{ type: "addVaultMember", ...input },
-				["vaultMemberAdded", "vaultMemberAddUncertain"] as const,
+		giveAccess: async ({ vaults, ...input }, options) => {
+			const { results } = await call(
+				{ type: "giveAccess", ...input, vaults: withoutNames(vaults) },
+				"accessGiven",
 				options,
-			),
+			);
+			return results;
+		},
+		dismissWaitingVault: async (input, options) => {
+			await call(
+				{ type: "dismissWaitingVault", ...input },
+				"waitingVaultDismissed",
+				options,
+			);
+		},
+		readKeyWords: async (input, options) => {
+			const { words } = await call(
+				{ type: "readKeyWords", ...input },
+				"keyWordsRead",
+				options,
+			);
+			return words;
+		},
 		leaveTeam: async (input, options) => {
 			await call({ type: "leaveTeam", ...input }, "teamLeft", options);
 		},
@@ -1094,11 +1077,7 @@ export function createRuntimeClient(
 		replaceVaultKey: (input, options) =>
 			call(
 				{ type: "replaceVaultKey", ...input },
-				[
-					"vaultKeyReplaced",
-					"vaultKeyNeedsVerification",
-					"vaultKeyLeavesUnreadable",
-				] as const,
+				["vaultKeyReplaced", "vaultKeyLeavesUnreadable"] as const,
 				options,
 			),
 		confirmVaultKey: async (input, options) => {
@@ -1132,22 +1111,27 @@ export function createRuntimeClient(
 				["myTeamInvitationDeclined", "myTeamInvitationUncertain"] as const,
 				options,
 			),
-		createTeamInvitation: (input, options) =>
+		createTeamInvitation: ({ vaults, ...input }, options) =>
 			call(
-				{ type: "createTeamInvitation", ...input },
+				{
+					type: "createTeamInvitation",
+					...input,
+					vaults: withoutNames(vaults),
+				},
 				["teamInvitationCreated", "teamInvitationUncertain"] as const,
 				options,
 			),
-		provisionTeamInvitation: (input, options) =>
-			call(
-				{ type: "provisionTeamInvitation", ...input },
-				[
-					"teamInvitationProvisioned",
-					"teamInvitationProvisioningNotRequired",
-					"teamInvitationUncertain",
-				] as const,
+		setTeamInvitationVaults: async ({ vaults, ...input }, options) => {
+			await call(
+				{
+					type: "setTeamInvitationVaults",
+					...input,
+					vaults: withoutNames(vaults),
+				},
+				"teamInvitationVaultsSet",
 				options,
-			),
+			);
+		},
 		cancelTeamInvitation: (input, options) =>
 			call(
 				{ type: "cancelTeamInvitation", ...input },
@@ -1160,13 +1144,6 @@ export function createRuntimeClient(
 				["teamInvitationResent", "teamInvitationAdminUncertain"] as const,
 				options,
 			),
-		releaseInvitationContinuation: async (input, options) => {
-			await call(
-				{ type: "releaseInvitationContinuation", ...input },
-				"invitationContinuationReleased",
-				options,
-			);
-		},
 		readTeamPage: async (input, options) =>
 			(await call({ type: "readTeamPage", ...input }, "teamPage", options))
 				.page,
@@ -1255,30 +1232,13 @@ export function createRuntimeClient(
 			);
 			return { vaultId, userId, role };
 		},
-		ownKeyFingerprint: (input, options) =>
-			call(
-				{ type: "ownKeyFingerprint", ...input },
-				"ownKeyFingerprint",
+		updateTeamMemberRole: async (input, options) => {
+			await call(
+				{ type: "updateTeamMemberRole", ...input },
+				"teamMemberRoleUpdated",
 				options,
-			),
-		recipientKeyScope: (input, options) =>
-			call(
-				{ type: "recipientKeyScope", ...input },
-				"recipientKeyScope",
-				options,
-			),
-		verifyRecipientKey: (input, options) =>
-			call(
-				{ type: "verifyRecipientKey", ...input },
-				"recipientKeyVerified",
-				options,
-			),
-		verifiedRecipientKey: (input, options) =>
-			call(
-				{ type: "verifiedRecipientKey", ...input },
-				"verifiedRecipientKey",
-				options,
-			),
+			);
+		},
 		exportVaults: async (input, callOptions) =>
 			(
 				await call(

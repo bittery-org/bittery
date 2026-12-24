@@ -1,6 +1,5 @@
 import { useI18n } from "@bittery/i18n/react";
 import { CardList } from "@bittery/ui";
-import type { ReactNode } from "react";
 import { useFrame } from "../frame/frame-context";
 import { useImport } from "../import/use-import";
 import { usePlatform } from "../platform";
@@ -16,20 +15,18 @@ import { settingParts } from "./settings-column";
 import { SettingsProvider, useSettings } from "./settings-context";
 import { ColorsLine, LanguageLine, LockLine } from "./this-device";
 import { TravelSetting } from "./travel-setting";
+import { WordsSetting } from "./words-setting";
 
 /** The person, what gives access, what is set in its line, the data, the end. */
-export function SettingsPage(props: {
-	/** The row about the own key, until Core says the eight words for it. */
-	ownKey?: ReactNode;
-}) {
+export function SettingsPage() {
 	return (
 		<SettingsProvider>
-			<Page {...props} />
+			<Page />
 		</SettingsProvider>
 	);
 }
 
-function Page({ ownKey }: { ownKey?: ReactNode }) {
+function Page() {
 	const { m } = useI18n();
 	const { openId, view, close } = useSettings();
 	const { focusSearch } = useFrame();
@@ -51,7 +48,7 @@ function Page({ ownKey }: { ownKey?: ReactNode }) {
 			<SettingGroup id={settingParts.access} heading={m.settings_access()}>
 				<PasswordSetting />
 				<KitSetting />
-				{ownKey}
+				<WordsSetting />
 				<DevicesSetting />
 			</SettingGroup>
 			<SettingGroup id={settingParts.device} heading={m.settings_this_device()}>

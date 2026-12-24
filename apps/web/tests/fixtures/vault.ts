@@ -333,6 +333,7 @@ export async function openSetting(
 		| "person"
 		| "password"
 		| "kit"
+		| "words"
 		| "devices"
 		| "import"
 		| "export"

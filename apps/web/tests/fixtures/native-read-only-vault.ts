@@ -9,12 +9,6 @@ import {
 } from "./auth";
 import { createVault } from "./vault";
 
-interface RecipientIdentity {
-	userId: string;
-	email: string;
-	fingerprint: string;
-}
-
 interface FixtureAccount {
 	accountId: string;
 	serverUrl: string;
@@ -38,12 +32,11 @@ export function nativeReadOnlyVault(
 	let context: BrowserContext | undefined;
 	let ownerPage: Page | undefined;
 	let account: FixtureAccount | undefined;
-	let identity: RecipientIdentity | undefined;
 	let signupStarted = false;
 	const save = (phase: string) =>
 		writeFile(
 			credentials,
-			JSON.stringify({ phase, owner, account, recipient: identity }),
+			JSON.stringify({ phase, owner, account, recipient: recipient.email }),
 			{ mode: 0o600 },
 		);
 	const signInOwner = async () => {
@@ -56,24 +49,6 @@ export function nativeReadOnlyVault(
 	};
 	return {
 		async prepare() {
-			identity = await page.evaluate(async (email) => {
-				const path = "/src/lib/runtime.ts";
-				const { runtimeClient } = (await import(
-					path
-				)) as typeof import("../../src/lib/runtime");
-				const session = runtimeClient.session().getSnapshot();
-				const account = session.accounts.find(
-					(entry) => entry.accountId === session.accountId,
-				);
-				if (account?.displayIdentity?.email !== email)
-					throw new Error("Read-only recipient identity is not current");
-				return {
-					...(await runtimeClient.ownKeyFingerprint({
-						accountId: account.accountId,
-					})),
-					email,
-				};
-			}, recipient.email);
 			await save("before-invitation");
 			const token = await page.evaluate(async (email) => {
 				const path = "/src/lib/runtime.ts";
@@ -89,6 +64,7 @@ export function nativeReadOnlyVault(
 					teamId: team.id,
 					email,
 					role: "admin",
+					vaults: [],
 				});
 				if (invitation.type !== "teamInvitationCreated")
 					throw new Error("The Invitation was not created");
@@ -122,39 +98,23 @@ export function nativeReadOnlyVault(
 				},
 			);
 			await runtimeOwner.evaluate(
-				async ({ accountId, vaultId, recipient }) => {
+				async ({ accountId, vaultId, email }) => {
 					const path = "/src/lib/runtime.ts";
 					const { runtimeClient } = (await import(
 						path
 					)) as typeof import("../../src/lib/runtime");
-					const members = await runtimeClient.listAvailableVaultMembers({
-						accountId,
-						vaultId,
-					});
-					const member = members.find(
-						({ userId }) => userId === recipient.userId,
-					);
+					const { members } = await runtimeClient.readTeamPage({ accountId });
+					const member = members.find((entry) => entry.email === email);
 					if (!member) throw new Error("The recipient is not in the Team");
-					const { scope } = await runtimeClient.recipientKeyScope({
+					const [given] = await runtimeClient.giveAccess({
 						accountId,
+						userIds: [member.userId],
+						vaults: [{ vaultId, role: "read-only" }],
 					});
-					await runtimeClient.verifyRecipientKey({
-						accountId,
-						scope,
-						recipientUserId: member.userId,
-						publicKey: member.publicKey,
-						expectedFingerprint: recipient.fingerprint,
-					});
-					const added = await runtimeClient.addVaultMember({
-						accountId,
-						vaultId,
-						userId: member.userId,
-						role: "read-only",
-					});
-					if (added.type !== "vaultMemberAdded")
+					if (given?.refused !== null)
 						throw new Error("The recipient did not get the Vault");
 				},
-				{ accountId: account.accountId, vaultId, recipient: identity },
+				{ accountId: account.accountId, vaultId, email: recipient.email },
 			);
 			await save("read-only-grant-confirmed");
 			return vaultId;

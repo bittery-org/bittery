@@ -18,7 +18,6 @@ import type {
 	AttachmentUploadInput,
 	AuthUser,
 	AuthVaultKey,
-	AvailableTeamMember,
 	BulkImportInput,
 	BulkImportResponse,
 	CreateAttachmentInput,
@@ -266,9 +265,6 @@ export interface ApiClient {
 			input: UpdateTeamInput,
 			options?: ApiWriteOptions,
 		): Promise<ApiResult<unknown>>;
-		availableMembersForVault(
-			vaultId: string,
-		): Promise<ApiResult<readonly AvailableTeamMember[]>>;
 		invitations: {
 			list(teamId: string): Promise<ApiResult<readonly TeamInvitation[]>>;
 			send(
@@ -928,10 +924,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					params: { path: { teamId } },
 					body: input,
 					headers: writeHeaders(write),
-				}),
-			availableMembersForVault: (vaultId) =>
-				drainPages("/api/v1/vaults/{vaultId}/available-team-members", {
-					params: { path: { vaultId } },
 				}),
 			invitations: {
 				list: (teamId) =>

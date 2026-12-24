@@ -471,7 +471,7 @@ export function BentoGrid() {
 						className="lg:col-span-2"
 						icon={Link2}
 						title="Share a secret, not a screenshot"
-						description="Expiring links, one-time views, verified recipients — with an access log you can revoke from."
+						description="Expiring links, one-time views, only for the addresses you choose — with an access log you can revoke from."
 					>
 						<ShareDemo />
 					</Tile>

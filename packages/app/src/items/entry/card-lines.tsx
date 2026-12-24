@@ -126,7 +126,7 @@ export function NoteLine() {
 			<Textarea
 				{...text}
 				onChange={(event) => onValueChange(event.target.value)}
-				className="min-h-44"
+				className="min-h-44 phone:min-h-49"
 			/>
 		</Field>
 	);

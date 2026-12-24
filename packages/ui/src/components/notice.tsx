@@ -15,6 +15,7 @@ export function Notice({
 	children,
 	action,
 	onHide,
+	isTall = false,
 	className,
 	...props
 }: Omit<ComponentProps<"div">, "title"> & {
@@ -23,10 +24,20 @@ export function Notice({
 	action?: ReactNode;
 	/** For what somebody may want out of sight. It stays where it belongs. */
 	onHide?: () => void;
+	/** It says more than two lines, so its sign and its button stand beside the first of them. */
+	isTall?: boolean;
 }) {
 	const { m } = useI18n();
 	return (
-		<div data-moves className={cn(noticeLook, className)} {...props}>
+		<div
+			data-moves
+			className={cn(
+				noticeLook,
+				isTall && "items-start [&>.lucide]:mt-0.5",
+				className,
+			)}
+			{...props}
+		>
 			{sign}
 			<div className="min-w-0 flex-1 phone:basis-[calc(100%-2.5rem)]">
 				<p className="font-medium">{title}</p>

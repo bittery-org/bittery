@@ -78,11 +78,7 @@ export function AccountMenu() {
 					{m.settings()}
 				</MenuItem>
 				{(role === "owner" || role === "admin") && (
-					<MenuItem
-						onClick={() =>
-							navigate({ to: "/admin", search: { tab: "people" } })
-						}
-					>
+					<MenuItem onClick={() => navigate({ to: "/admin" })}>
 						<IconHistory />
 						{m.nav_item_admin()}
 					</MenuItem>

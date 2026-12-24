@@ -24,7 +24,6 @@ mod share_link;
 mod success_command;
 mod team_admin;
 mod team_page;
-mod vault_members;
 pub(crate) use account_setup::{CredentialChangeRequest, DeletionAnswer, SubmissionAnswer};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use failure::Failure;

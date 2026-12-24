@@ -42,6 +42,18 @@ export function RowGroup({
 	);
 }
 
+/** What a paper has in common, in quiet words above it. */
+export const PaperHeading = ({ className, ...props }: ComponentProps<"h2">) => (
+	<h2
+		data-moves
+		className={cn(
+			"steps-back mt-5 mb-1.5 flex min-h-6 items-center text-pretty px-inset font-medium text-ink-quiet text-tiny leading-4.5",
+			className,
+		)}
+		{...props}
+	/>
+);
+
 /** The heading of a group that is only a word: a letter, a time, a tag. */
 export const GroupWord = ({ children }: { children: ReactNode }) => (
 	<span className="px-inset text-ink-soft text-small">{children}</span>

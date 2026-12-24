@@ -49,7 +49,7 @@ export function FilterTag({
 	return (
 		<button
 			type="button"
-			className={cn(chip, "gap-1.5 text-ink", className)}
+			className={cn(chip, "gap-1.5 text-ink phone:h-7 phone:px-2.5", className)}
 			{...props}
 		>
 			{color !== undefined && <TagDot color={color} />}

@@ -3,7 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button, Notice } from "@bittery/ui";
 import { IconPasskey } from "@bittery/ui/icons";
 import { firstNameOf, hostOf } from "./people";
-import { useRefusedKeys } from "./refused-keys";
+import { useRefusedKeys } from "./remembered-here";
 import { useVaultKeyTalk } from "./vault-key-talk";
 
 /** A Vault has a new key, and Bittery could not check who made it. Until somebody has asked, nothing is saved here. */

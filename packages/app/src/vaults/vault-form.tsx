@@ -4,15 +4,14 @@ import {
 	ColorChoice,
 	DialogFooter,
 	FieldGroup,
-	isPictureFile,
 	NameField,
 	PICTURE_ACCEPT,
 	SignChoice,
 	type SignColor,
-	toast,
 } from "@bittery/ui";
 import { IconImage, IconPencil } from "@bittery/ui/icons";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import { isPictureFine, type Picture, usePictureUrl } from "./picture";
 import { isShortFormFine, ShortFormLine } from "./short-form";
 import { iconFor, vaultIcons } from "./vault-icons";
 import { VaultSign } from "./vault-look";
@@ -23,8 +22,7 @@ export interface VaultDraft {
 	icon: string;
 	/** Empty if it has none. */
 	shortForm: string;
-	/** A file that somebody chose, what the Vault has already, or nothing. */
-	picture: File | string | null;
+	picture: Picture;
 }
 
 /** What a Vault is called and how it looks, for a new one and for one that is there. */
@@ -60,10 +58,7 @@ export function VaultForm({
 	const pictureUrl = usePictureUrl(draft.picture);
 
 	const choosePicture = (file: File | undefined) => {
-		if (!file) return;
-		if (!isPictureFile(file)) return toast.error(m.picture_wrong_kind());
-		if (file.size > MOST_BYTES) return toast.error(m.picture_too_large());
-		change({ picture: file });
+		if (file && isPictureFine(file)) change({ picture: file });
 	};
 	const save = async () => {
 		if (isSaving || isNameless) return;
@@ -167,8 +162,6 @@ export function VaultForm({
 	);
 }
 
-const MOST_BYTES = 2 * 1024 * 1024;
-
 const colorName: Record<
 	SignColor,
 	(m: ReturnType<typeof useI18n>["m"]) => string
@@ -237,17 +230,4 @@ function Look({
 			</div>
 		</FieldGroup>
 	);
-}
-
-/** A chosen file needs an address as long as it is shown. */
-function usePictureUrl(picture: VaultDraft["picture"]): string | null {
-	const [chosen, setChosen] = useState<{ file: File; url: string }>();
-	useEffect(() => {
-		if (!(picture instanceof File)) return;
-		const url = URL.createObjectURL(picture);
-		setChosen({ file: picture, url });
-		return () => URL.revokeObjectURL(url);
-	}, [picture]);
-	if (!(picture instanceof File)) return picture;
-	return chosen?.file === picture ? chosen.url : null;
 }
