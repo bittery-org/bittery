@@ -53,7 +53,7 @@ export interface ShareLinkData {
 	isOneTimeUse: boolean;
 	accessCount: number;
 	maxAccessCount?: number | null;
-	allowedEmails: readonly { email: string; verified: boolean }[];
+	allowedEmail?: string | null;
 	expiresAt: string;
 	createdAt: string;
 	lastAccessedAt?: string | null;
@@ -286,22 +286,16 @@ export function ShareLinksList({
 										</span>
 									</div>
 
-									{link.accessMode === "email-restricted" &&
-										link.allowedEmails.length > 0 && (
-											<div className="flex flex-wrap gap-1 pt-1">
-												{link.allowedEmails.map((e) => (
-													<Badge
-														key={e.email}
-														variant={e.verified ? "default" : "outline"}
-														className="text-xs"
-													>
-														{e.email}
-														{e.verified &&
-															m.sharing_links_list_allowed_email_verified_suffix()}
-													</Badge>
-												))}
-											</div>
-										)}
+									{link.allowedEmail && (
+										<Badge
+											variant={link.accessCount > 0 ? "default" : "outline"}
+											className="mt-1 text-xs"
+										>
+											{link.allowedEmail}
+											{link.accessCount > 0 &&
+												m.sharing_links_list_allowed_email_verified_suffix()}
+										</Badge>
+									)}
 								</div>
 
 								<div className="flex items-center gap-1">

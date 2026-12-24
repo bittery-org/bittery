@@ -118,6 +118,14 @@ for (const [name, outcome, text] of [
 		/needs a connection to the server/,
 	],
 	[
+		"without any answer",
+		{
+			type: "failed",
+			value: { code: "OUTCOME_UNKNOWN", message: "nobody knows" },
+		},
+		/a link you did not get, revoke it/,
+	],
+	[
 		"in a Vault that is only for reading",
 		{
 			type: "succeeded",

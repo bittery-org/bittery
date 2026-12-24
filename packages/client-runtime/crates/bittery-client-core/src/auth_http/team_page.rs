@@ -86,7 +86,6 @@ impl AuthHttpClient<'_> {
             url.query_pairs_mut().append_pair("cursor", cursor);
         }
         let answer = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Get,

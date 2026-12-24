@@ -553,7 +553,7 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 	const recipientEmail = recipientAddress();
 	const shareUrl = await createShareLink(page, {
 		accessMode: "email-restricted",
-		allowedEmails: [recipientEmail],
+		allowedEmail: recipientEmail,
 	});
 
 	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
@@ -707,17 +707,9 @@ test("an email-restricted link cannot be created without an address", async ({
 		.click();
 
 	await expect(page.getByTestId("share-create-button")).toBeDisabled();
-	const allowed = recipientAddress();
 	await dialog
 		.getByPlaceholder(uiText("sharing_item_dialog_placeholder_email"))
-		.fill(allowed);
-	await dialog
-		.getByRole("button", {
-			name: uiText("sharing_item_dialog_action_add_email"),
-			exact: true,
-		})
-		.click();
-	await expect(dialog.getByText(allowed, { exact: true })).toBeVisible();
+		.fill(recipientAddress());
 	await expect(page.getByTestId("share-create-button")).toBeEnabled();
 });
 

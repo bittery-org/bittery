@@ -21,7 +21,7 @@ export interface CreateShareLinkOptions {
 	expiresIn?: ShareExpiration;
 	oneTimeUse?: boolean;
 	/** Required by the form when `accessMode` is `email-restricted`. */
-	allowedEmails?: string[];
+	allowedEmail?: string;
 	/**
 	 * Press the copy button before closing. Leaving it false makes the dialog
 	 * raise its "close without copying" guard, which the caller then has to
@@ -97,17 +97,10 @@ export async function createShareLink(
 			ACCESS_MODE_LABELS[accessMode],
 		);
 	}
-	for (const email of options.allowedEmails ?? []) {
+	if (options.allowedEmail) {
 		await dialog
 			.getByPlaceholder(uiText("sharing_item_dialog_placeholder_email"))
-			.fill(email);
-		await dialog
-			.getByRole("button", {
-				name: uiText("sharing_item_dialog_action_add_email"),
-				exact: true,
-			})
-			.click();
-		await expect(dialog.getByText(email, { exact: true })).toBeVisible();
+			.fill(options.allowedEmail);
 	}
 
 	const expiresIn = options.expiresIn ?? "7days";

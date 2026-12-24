@@ -57,12 +57,37 @@ impl From<Failure> for RuntimeError {
 }
 
 impl AuthHttpClient<'_> {
+    /// Every request goes through here. When the Server refuses one because there were too many, it has
+    /// done nothing. So this is neither a lost connection nor an open question.
+    pub(super) async fn execute(
+        &self,
+        request: HttpDispatch,
+        cancellation: RequestCancellation,
+    ) -> Result<HttpResponse, RuntimeError> {
+        let answer = self.transport.execute(request, cancellation).await?;
+        if let HttpResponse::Completed {
+            status: 429,
+            headers,
+            body,
+        } = &answer
+        {
+            let problem = server_problem(headers, body);
+            if let Some(problem) = problem.filter(|it| it.code == ErrorCode::RateLimited) {
+                let mut error =
+                    RuntimeError::new(RuntimeErrorCode::RateLimited, "too many requests");
+                error.team_page_problem = Some(Box::new(problem));
+                return Err(error);
+            }
+        }
+        Ok(answer)
+    }
+
     pub(super) async fn ask<T: DeserializeOwned>(
         &self,
         request: HttpDispatch,
         cancellation: RequestCancellation,
     ) -> Result<T, Failure> {
-        match self.transport.execute(request, cancellation).await? {
+        match self.execute(request, cancellation).await? {
             HttpResponse::Completed {
                 status: 200,
                 headers,

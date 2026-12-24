@@ -21,7 +21,7 @@ const link = (id: string, vaultId: string, title: string) => ({
 		isOneTimeUse: false,
 		accessCount: 0,
 		maxAccessCount: null,
-		allowedEmails: [],
+		allowedEmail: null,
 		expiresAt: "2099-01-01T00:00:00Z",
 		createdAt: "2026-01-01T00:00:00Z",
 		lastAccessedAt: null,
