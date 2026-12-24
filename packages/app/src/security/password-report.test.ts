@@ -60,3 +60,26 @@ test("only a login with a password counts", () => {
 	expect(report(items)).toEqual({ total: 1, toDo: 0, groups: [] });
 	expect(alike(items[0] as Item, items)).toEqual([]);
 });
+
+test("a leaked password comes before everything else, and only there", () => {
+	const leaked = (title: string, password: string) =>
+		({ ...login(title, password), leak: "leaked" }) as Item;
+	expect(
+		report(
+			[
+				login("NAS", "a"),
+				login("OTTO", "a"),
+				leaked("Forum", "b"),
+				leaked("PayPal", "b"),
+			],
+			"b",
+		),
+	).toEqual({
+		total: 4,
+		toDo: 3,
+		groups: [
+			["leaked", ["PayPal", "Forum"]],
+			["reused", ["NAS", "OTTO"]],
+		],
+	});
+});

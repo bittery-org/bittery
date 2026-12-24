@@ -1,5 +1,6 @@
 import {
 	findRuntimeVault,
+	type RuntimeListItem,
 	unsavedChangeText,
 	unsavedReason,
 } from "@bittery/client-runtime/presentation";
@@ -21,6 +22,7 @@ import {
 	noticeLook,
 } from "@bittery/ui";
 import { UnsavedChangeActions } from "./unsaved-change-actions";
+import { VersionChoice } from "./version-question";
 
 /**
  * Says on every page that the Server refused changes, until the person has decided about them. What
@@ -75,7 +77,7 @@ export function UnsavedChangesDialog() {
 }
 
 function UnsavedChanges() {
-	const { accountId, unsaved, vaults } = useRuntimeItemsView();
+	const { accountId, items, unsaved, vaults } = useRuntimeItemsView();
 	if (accountId === null) return null;
 	return (
 		<ul className="divide-y rounded-in bg-well text-small shadow-well">
@@ -85,6 +87,9 @@ function UnsavedChanges() {
 					accountId={accountId}
 					change={change}
 					vaultName={findRuntimeVault(vaults, change.vaultId)?.name}
+					asked={items.find(
+						({ ownVersion }) => ownVersion?.operationId === change.operationId,
+					)}
 				/>
 			))}
 		</ul>
@@ -98,10 +103,13 @@ function UnsavedChangeRow({
 	accountId,
 	change,
 	vaultName,
+	asked,
 }: {
 	accountId: string;
 	change: UnsavedChange;
 	vaultName: string | undefined;
+	/** The Item for which the person has to say which version counts. */
+	asked: RuntimeListItem | undefined;
 }) {
 	const { m } = useI18n();
 	const count = change.items.length;
@@ -129,11 +137,15 @@ function UnsavedChangeRow({
 					{unsavedReason(change.rejectionCode, change.kind)}
 				</p>
 			</div>
-			<UnsavedChangeActions
-				accountId={accountId}
-				operationId={change.operationId}
-				hasContent={change.hasContent}
-			/>
+			{asked ? (
+				<VersionChoice item={asked} />
+			) : (
+				<UnsavedChangeActions
+					accountId={accountId}
+					operationId={change.operationId}
+					hasContent={change.hasContent}
+				/>
+			)}
 		</li>
 	);
 }

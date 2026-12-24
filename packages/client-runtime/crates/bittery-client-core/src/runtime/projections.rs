@@ -6,18 +6,21 @@ use crate::{
     replica::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
-    AccountStatus, ItemsProjection, ItemsUpdate, LastUsed, RuntimeStatusProjection,
-    VaultMemberProjection, VaultProjection, VaultProjectionRole, VaultProjectionType,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, LeakCheck,
+    RuntimeStatusProjection, VaultMemberProjection, VaultProjection, VaultProjectionRole,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 type VaultsOf = (AccountId, Arc<ShownVaults>);
+
+/// The number of the Items, and what is made from them.
+type SeenItems = (u64, Arc<LastUsed>, Arc<Vec<FormerMember>>, Arc<LeakCheck>);
 
 /// What an observer got last. The same is not sent to it again.
 #[derive(Default)]
 pub(super) struct SeenParts {
     vaults: Vec<VaultsOf>,
-    items: Option<(u64, Arc<LastUsed>)>,
+    items: Option<SeenItems>,
 }
 
 impl SeenParts {
@@ -41,7 +44,11 @@ pub(super) fn is_empty_update(projection: &RuntimeProjection) -> bool {
     let RuntimeProjection::ItemsUpdate(update) = projection else {
         return false;
     };
-    update.items.is_none() && update.vaults.is_none() && update.last_used.is_none()
+    update.items.is_none()
+        && update.vaults.is_none()
+        && update.last_used.is_none()
+        && update.former_members.is_none()
+        && update.leak_check.is_none()
 }
 
 impl Runtime {
@@ -118,13 +125,18 @@ impl Runtime {
         let is_behind = !Arc::ptr_eq(&vaults, &shown.vaults);
         let is_known = seen.items.is_some() && !is_behind;
         let has_new_vaults = seen.take_over(vec![(account_id.clone(), vaults.clone())]);
-        let before = seen
-            .items
-            .replace((shown.items_number, shown.last_used.clone()));
+        let before = seen.items.replace((
+            shown.items_number,
+            shown.last_used.clone(),
+            shown.former_members.clone(),
+            shown.leak_check.clone(),
+        ));
         if is_known {
             let before = before.expect("it was seen");
             let has_new_items = before.0 != shown.items_number;
             let has_new_times = !Arc::ptr_eq(&before.1, &shown.last_used);
+            let has_new_leaks = !Arc::ptr_eq(&before.3, &shown.leak_check);
+            let has_new_lists = !Arc::ptr_eq(&before.2, &shown.former_members);
             return Ok(RuntimeProjection::ItemsUpdate(ItemsUpdate {
                 account_id,
                 replica_revision,
@@ -134,6 +146,8 @@ impl Runtime {
                 next_vault_color: has_new_vaults.then(|| vaults.next_color(&state)),
                 vaults: has_new_vaults.then(|| vaults.list.clone()),
                 last_used: has_new_times.then(|| LastUsed::clone(&shown.last_used)),
+                former_members: has_new_lists.then(|| shown.former_members.to_vec()),
+                leak_check: has_new_leaks.then(|| LeakCheck::clone(&shown.leak_check)),
             }));
         }
         if is_behind {
@@ -141,6 +155,12 @@ impl Runtime {
         }
         let items = shown.items.iter().filter(|item| is_here(&item.vault_id));
         let items: Vec<_> = items.cloned().collect();
+        let is_shown = |item_id: &String| items.iter().any(|item| item.item_id == *item_id);
+        let mut leak_check = LeakCheck::clone(&shown.leak_check);
+        if is_behind {
+            leak_check.leaked.retain(is_shown);
+            leak_check.unchecked.retain(is_shown);
+        }
         let unreadable = shown.unreadable.iter();
         let unreadable = unreadable.filter(|item| is_here(&item.vault_id));
         let mut last_used = LastUsed::clone(&shown.last_used);
@@ -156,6 +176,13 @@ impl Runtime {
             next_vault_color: vaults.next_color(&state),
             vaults: vaults.list.clone(),
             last_used,
+            // They compare Items of several Vaults, so while one is going there are none.
+            former_members: if is_behind {
+                Vec::new()
+            } else {
+                shown.former_members.to_vec()
+            },
+            leak_check,
             items,
         }))
     }

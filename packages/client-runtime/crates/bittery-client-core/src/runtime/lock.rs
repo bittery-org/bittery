@@ -59,7 +59,7 @@ impl Runtime {
         let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
         // First, so that no other tab stays open when this one is interrupted.
-        self.raise_lock_number(account_id, held_number, |state| state.last_used.clear())
+        self.raise_lock_number(account_id, held_number, |state| state.device_notes.clear())
             .await?;
         self.forget_sign_in(account_id, &state.incarnation).await?;
         // A sign-in that was storing its result at that moment has called it locked.

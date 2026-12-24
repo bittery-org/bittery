@@ -2,6 +2,9 @@
 
 Status: ready-for-agent
 Blocked by: none
+Core: done, with a first version of the switch on the page. `useItems().leakCheck` has `isOn` and `checkedAt`, and every Item
+has `leak`: "leaked", "clear", "unchecked", or `null` while the check is off. `setLeakCheck` turns it on and off for this
+device. Turning it off forgets every answer.
 
 The maintainer wants this (2026-12-23), after the simpler Core and the new look. The security page then knows three
 problems: leaked, reused, weak. A leaked password is the most urgent one. "Old" goes: the prototype no longer shows it,

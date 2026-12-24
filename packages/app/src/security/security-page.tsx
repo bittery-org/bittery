@@ -24,6 +24,7 @@ import { type Item, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { AsideLead, AsideTitle } from "../pages/aside-page";
 import { ChangePassword } from "./change-password";
+import { LeakCheck } from "./leak-check";
 import type { PasswordGroup, PasswordReport } from "./password-report";
 import { usePasswordReport } from "./password-reports";
 import { protectionWord } from "./protection-word";
@@ -66,6 +67,7 @@ export function SecurityPage() {
 					<LostDevice />
 				</>
 			)}
+			<LeakCheck />
 		</>
 	);
 }
@@ -130,18 +132,20 @@ function Group({
 		vaultById.get(first.vaultId)?.name;
 	const count = items.length;
 	const heading =
-		problem === "weak"
-			? m.security_guessable()
-			: [
-					vault
-						? m.security_same_in({ count, vault })
-						: m.security_same({ count }),
-					isAlsoWeak
-						? m.security_same_weak()
-						: count === 2
-							? m.security_same_one_is_enough()
-							: ".",
-				].join("");
+		problem === "leaked"
+			? m.security_leaked()
+			: problem === "weak"
+				? m.security_guessable()
+				: [
+						vault
+							? m.security_same_in({ count, vault })
+							: m.security_same({ count }),
+						isAlsoWeak
+							? m.security_same_weak()
+							: count === 2
+								? m.security_same_one_is_enough()
+								: ".",
+					].join("");
 	return (
 		<section>
 			<PaperHeading>{heading}</PaperHeading>

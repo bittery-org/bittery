@@ -39,6 +39,7 @@ mock.module("@bittery/client-runtime/react", () => ({
 	}),
 	useRuntimeItemsView: () => ({
 		accountId: "account-1",
+		items: [],
 		unsaved,
 		vaults: [vault("Private", true), vault("Read only", false)],
 	}),
@@ -72,6 +73,7 @@ const edit: UnsavedChange = {
 	rejectionCode: "item_version_conflict",
 	hasContent: true,
 	items: [{ itemId: "item-1", title: "Bank" }],
+	isQuestion: false,
 };
 const deletion: UnsavedChange = {
 	...edit,
