@@ -106,4 +106,5 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 
-Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.
+Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
+Server that strangers cannot reach.
