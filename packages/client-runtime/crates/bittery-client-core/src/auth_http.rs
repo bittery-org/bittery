@@ -1693,7 +1693,9 @@ impl VaultKeyAccumulator {
     }
 }
 
-fn normalize_server_url(value: &str, confirmed: bool) -> Result<Url, RuntimeError> {
+/// The address of a Server as every request uses it. Plain HTTP to another computer needs the yes of the
+/// person, also for what a host asks before there is an Account.
+pub fn normalize_server_url(value: &str, confirmed: bool) -> Result<Url, RuntimeError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(authentication_failure("Server URL is invalid"));
