@@ -113,18 +113,21 @@ where
     }
 }
 
+/// Of a Vault or a Team. The clients say so before they send one, see `packages/app/src/vaults/picture.ts`.
+const PICTURE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+
 /// A picture as the raw request body. Its bytes decide the type, not the `Content-Type` header.
 #[derive(Debug)]
-pub(crate) struct ApiPicture<const MAX_BYTES: usize>(pub(crate) Picture);
+pub(crate) struct ApiPicture(pub(crate) Picture);
 
-impl<S, const MAX_BYTES: usize> FromRequest<S> for ApiPicture<MAX_BYTES>
+impl<S> FromRequest<S> for ApiPicture
 where
     S: Send + Sync,
 {
     type Rejection = ApiError;
 
     async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = read_body(request, MAX_BYTES).await?;
+        let bytes = read_body(request, PICTURE_LIMIT_BYTES).await?;
         Picture::from_bytes(bytes).map(Self).ok_or_else(|| {
             ApiError::unsupported_media_type("Expected a JPEG, PNG, WebP, GIF or AVIF picture.")
         })
