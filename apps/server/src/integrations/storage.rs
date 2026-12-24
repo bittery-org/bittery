@@ -156,6 +156,7 @@ async fn create_presigned_upload(
             content_length,
         },
         Duration::from_secs(expires_in_seconds.unwrap_or(300)),
+        OffsetDateTime::now_utc(),
     )?;
     Ok(PresignedUploadResult {
         key: key.to_owned(),
@@ -226,6 +227,7 @@ async fn create_presigned_download(
         key,
         PresignUploadBinding::default(),
         Duration::from_secs(expires_in_seconds.unwrap_or(300)),
+        OffsetDateTime::now_utc(),
     )
 }
 
@@ -311,9 +313,10 @@ fn presigned_url(
     key: &str,
     binding: PresignUploadBinding<'_>,
     expires_in: Duration,
+    now: OffsetDateTime,
 ) -> Result<String, StorageError> {
     let mut url = object_url(config, key)?;
-    let amz_date = amz_date(OffsetDateTime::now_utc());
+    let amz_date = amz_date(now);
     let date = amz_date[..8].to_owned();
     let scope = credential_scope(&date, &config.region);
 
@@ -631,7 +634,8 @@ mod tests {
     };
 
     use super::{
-        amz_date, object_storage_from_config, ObjectStorage, StorageError, UnavailableObjectStorage,
+        amz_date, object_storage_from_config, presigned_url, Duration, ObjectStorage,
+        S3StorageConfig, StorageError, UnavailableObjectStorage,
     };
     use crate::config::{S3Config, StorageConfig};
 
@@ -651,6 +655,7 @@ mod tests {
                 bucket: "bittery-test".to_string(),
                 access_key_id: "test-access-key".to_string(),
                 secret_access_key: "test-secret-key".to_string(),
+                is_bucket_in_host: false,
             }),
             cdn_url: None,
             attachment_upload_secret: ATTACHMENT_TEST_SECRET.to_string(),
@@ -709,21 +714,31 @@ mod tests {
         assert!(params.iter().any(|(key, _)| key == "X-Amz-Signature"));
     }
 
+    /// The example that AWS publishes for signed addresses. Its bucket is a subdomain, as on Railway.
     #[test]
-    fn a_bucket_can_be_a_part_of_the_host() {
-        let config = S3StorageConfig {
-            endpoint: "https://storage.example.invalid".into(),
-            region: "auto".into(),
-            bucket: "bittery-test".into(),
-            access_key_id: "key".into(),
-            secret_access_key: "secret".into(),
+    fn a_bucket_in_the_host_is_signed_as_s3_documents_it() {
+        let mut config = S3StorageConfig {
+            endpoint: "https://s3.amazonaws.com".into(),
+            region: "us-east-1".into(),
+            bucket: "examplebucket".into(),
+            access_key_id: "AKIAIOSFODNN7EXAMPLE".into(),
+            secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(),
             is_bucket_in_host: true,
         };
-        let day = Duration::from_secs(60);
-        let signed = presigned_url(&config, "GET", "vaults/a.png", Default::default(), day);
-        let url = Url::parse(&signed.unwrap()).unwrap();
-        assert_eq!(url.host_str(), Some("bittery-test.storage.example.invalid"));
-        assert_eq!(url.path(), "/vaults/a.png");
+        let signed = |config: &S3StorageConfig| {
+            let now = time::macros::datetime!(2013-05-24 0:00 UTC);
+            let day = Duration::from_secs(86_400);
+            presigned_url(config, "GET", "test.txt", Default::default(), day, now).unwrap()
+        };
+        let address = signed(&config);
+        assert!(address.starts_with("https://examplebucket.s3.amazonaws.com/test.txt?"));
+        let signature = "aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404";
+        assert!(address.contains(&format!("X-Amz-Signature={signature}")));
+
+        // Everybody else keeps the bucket in the path, such as R2 and the bundled storage.
+        config.is_bucket_in_host = false;
+        let in_the_path = signed(&config);
+        assert!(in_the_path.starts_with("https://s3.amazonaws.com/examplebucket/test.txt?"));
     }
 
     #[tokio::test]
@@ -797,6 +812,7 @@ mod tests {
                 bucket: "bittery-test".to_string(),
                 access_key_id: "test-access-key".to_string(),
                 secret_access_key: "test-secret-key".to_string(),
+                is_bucket_in_host: false,
             }),
             cdn_url: None,
             attachment_upload_secret: ATTACHMENT_TEST_SECRET.to_string(),
