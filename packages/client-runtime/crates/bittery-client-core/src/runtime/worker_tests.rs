@@ -1261,6 +1261,28 @@ async fn an_import_that_could_not_be_saved_goes_into_another_vault() {
     assert!(device.unsaved().is_empty());
 }
 
+/// Its Items are entries of their own in the list. A decision at one of them is about all.
+#[tokio::test]
+async fn an_item_of_a_refused_import_says_how_many_belong_to_it() {
+    let device = device().await;
+    let path = format!("/vaults/{HOME}/item-imports");
+    device.server.state().strange = Some((path, problem(400, "BAD_REQUEST")));
+    device.accept(import(HOME, &["One", "Two", "Three"])).await;
+    device.settle().await;
+    let in_home = format!("/vaults/{HOME}/items/");
+    device.server.state().strange = Some((in_home, problem(400, "BAD_REQUEST")));
+    device.accept(create(HOME, "Alone")).await;
+    device.settle().await;
+
+    let count = |wanted: &str| {
+        let entry = device.items().into_iter();
+        let mut entry = entry.filter(|item| title(&item.data) == wanted);
+        entry.next().unwrap().unsaved.unwrap().item_count
+    };
+    assert_eq!([count("One"), count("Two"), count("Three")], [3; 3]);
+    assert_eq!(count("Alone"), 1);
+}
+
 /// Saving it once more does not bring it back, whatever happens in between.
 #[tokio::test]
 async fn an_unsaved_change_is_saved_once() {

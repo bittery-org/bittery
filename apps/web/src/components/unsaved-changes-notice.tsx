@@ -50,25 +50,31 @@ export function UnsavedChangesNotice() {
 						? m.unsaved_notice()
 						: m.unsaved_notice_plural({ count })}
 			</p>
-			{isShown && (
-				<Dialog>
-					<DialogTrigger asChild>
-						<Button size="sm" variant="outline">
-							{m.unsaved_notice_action()}
-						</Button>
-					</DialogTrigger>
-					<DialogContent data-testid="unsaved-changes-dialog">
-						<DialogHeader>
-							<DialogTitle>{m.unsaved_dialog_title()}</DialogTitle>
-							<DialogDescription>
-								{m.unsaved_dialog_description()}
-							</DialogDescription>
-						</DialogHeader>
-						<UnsavedChanges />
-					</DialogContent>
-				</Dialog>
-			)}
+			{isShown && <UnsavedChangesDialog />}
 		</div>
+	);
+}
+
+/** Where the person decides about every change that was not saved. */
+export function UnsavedChangesDialog() {
+	const { m } = useI18n();
+	return (
+		<Dialog>
+			<DialogTrigger asChild>
+				<Button size="sm" variant="outline">
+					{m.unsaved_notice_action()}
+				</Button>
+			</DialogTrigger>
+			<DialogContent data-testid="unsaved-changes-dialog">
+				<DialogHeader>
+					<DialogTitle>{m.unsaved_dialog_title()}</DialogTitle>
+					<DialogDescription>
+						{m.unsaved_dialog_description()}
+					</DialogDescription>
+				</DialogHeader>
+				<UnsavedChanges />
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -101,7 +107,9 @@ function UnsavedChangeRow({
 	change: UnsavedChange;
 	vaultName: string | undefined;
 }) {
-	const isAboutVault = change.items.length === 0;
+	const { m } = useI18n();
+	const count = change.items.length;
+	const isAboutVault = count === 0;
 	const names = isAboutVault
 		? [vaultName]
 		: change.items.map(({ title }) => title);
@@ -110,6 +118,7 @@ function UnsavedChangeRow({
 	const label = [
 		known.slice(0, SHOWN_NAMES).join(", ") + (more > 0 ? ` +${more}` : ""),
 		unsavedChangeText(change.kind),
+		count > 1 && m.unsaved_import_count({ count }),
 	];
 	return (
 		<li

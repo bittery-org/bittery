@@ -29,6 +29,8 @@ struct ShownChange<'a> {
     item_id: String,
     operation: &'a Arc<OperationRecord>,
     overlay: std::borrow::Cow<'a, ItemOverlay>,
+    /// How many Items the operation is about.
+    item_count: usize,
 }
 
 /// The changes in the list, by the identity of their entry. Of the changes that wait, the last one of
@@ -56,14 +58,18 @@ fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
                 item_id: item_id.to_owned(),
                 operation,
                 overlay: std::borrow::Cow::Borrowed(overlay),
+                item_count: 1,
             };
             changes.insert(entry.to_owned(), change);
         } else if is_unsaved {
-            for (item_id, overlay) in imported_overlays(operation, &state.user_id) {
+            let imported = imported_overlays(operation, &state.user_id);
+            let item_count = imported.len();
+            for (item_id, overlay) in imported {
                 let change = ShownChange {
                     item_id: item_id.clone(),
                     operation,
                     overlay: std::borrow::Cow::Owned(overlay),
+                    item_count,
                 };
                 changes.insert(item_id, change);
             }
@@ -358,6 +364,7 @@ fn show_change<'a>(
         unsaved: operation.rejected.map(|code| UnsavedMark {
             operation_id: operation.given_id().to_owned(),
             rejection_code: spelled(code),
+            item_count: u32::try_from(change.item_count).unwrap_or(u32::MAX),
         }),
         edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
             item_id: change.item_id.clone(),

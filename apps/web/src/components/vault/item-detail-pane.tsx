@@ -2,11 +2,7 @@ import type {
 	RuntimeListItem,
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
-import {
-	errorText,
-	isCancelled,
-	unsavedReason,
-} from "@bittery/client-runtime/presentation";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import type {
 	ItemProjectionStatus,
 	UnsavedMark,
@@ -39,11 +35,10 @@ import {
 	IconShare as Share,
 	IconStar as Star,
 	IconTrash as Trash,
-	IconTriangleAlert as TriangleAlert,
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useState } from "react";
-import { UnsavedChangeActions } from "@/components/unsaved-change-actions";
+import { UnsavedItemBar } from "@/components/unsaved-item-bar";
 import { Favicon } from "@/components/vault/favicon";
 import { MoveItemDialog } from "@/components/vault/move-item-dialog";
 import { useCreateShare } from "@/hooks/use-create-share";
@@ -231,23 +226,10 @@ export function ItemDetailPane({
 						</div>
 					)}
 					{selectedItem.unsaved && (
-						<div
-							className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-destructive/8 px-3 py-1.5 text-xs"
-							data-testid="item-detail-status-unsaved"
-						>
-							<TriangleAlert className="size-3.5 shrink-0 text-destructive" />
-							<p className="min-w-0 flex-1 basis-56">
-								<span className="font-medium text-destructive">
-									{m.unsaved_status()}
-								</span>{" "}
-								{unsavedReason(selectedItem.unsaved.rejectionCode)}
-							</p>
-							<UnsavedChangeActions
-								accountId={selectedItem.accountId}
-								operationId={selectedItem.unsaved.operationId}
-								hasContent
-							/>
-						</div>
+						<UnsavedItemBar
+							accountId={selectedItem.accountId}
+							mark={selectedItem.unsaved}
+						/>
 					)}
 					<div className="flex h-11 min-w-0 shrink-0 items-center justify-between border-b px-2.5 xl:h-12">
 						<Button

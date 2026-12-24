@@ -2864,6 +2864,9 @@ pub struct ItemProjection {
 pub struct UnsavedMark {
     pub operation_id: String,
     pub rejection_code: String,
+    /// How many Items belong to this change. A decision about it is one about all of them.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub item_count: u32,
 }
 
 /// An Item of which nothing can be shown.

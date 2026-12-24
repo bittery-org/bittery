@@ -1560,6 +1560,10 @@ vaultId: string
  * Which change was not saved, and why.
  */
 export interface UnsavedMark {
+/**
+ * How many Items belong to this change. A decision about it is one about all of them.
+ */
+itemCount: number
 operationId: string
 rejectionCode: string
 }

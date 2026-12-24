@@ -1086,6 +1086,8 @@
 	"unsaved_kind_move": "Move to another vault",
 	"unsaved_kind_delete_item": "Delete permanently",
 	"unsaved_kind_import": "Import",
+	"unsaved_import_count": "{count} items",
+	"unsaved_import_part": "It belongs to an import of {count} items.",
 	"unsaved_reason_changed": "The item was changed somewhere else in the meantime.",
 	"unsaved_reason_trashed": "The item was moved to the trash in the meantime.",
 	"unsaved_reason_gone": "The item no longer exists.",

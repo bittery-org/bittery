@@ -1086,6 +1086,8 @@
 	"unsaved_kind_move": "In einen anderen Tresor verschieben",
 	"unsaved_kind_delete_item": "Endgültig löschen",
 	"unsaved_kind_import": "Import",
+	"unsaved_import_count": "{count} Einträge",
+	"unsaved_import_part": "Er gehört zu einem Import mit {count} Einträgen.",
 	"unsaved_reason_changed": "Der Eintrag wurde inzwischen an anderer Stelle geändert.",
 	"unsaved_reason_trashed": "Der Eintrag wurde inzwischen in den Papierkorb verschoben.",
 	"unsaved_reason_gone": "Den Eintrag gibt es nicht mehr.",
