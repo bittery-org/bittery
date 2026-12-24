@@ -3673,6 +3673,24 @@
           ]
         },
         {
+          "description": "Online-only. The Server takes the address of the admin who asks.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "sendTestMail"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "Online-only, like the four commands below. `image` is the picture file in base64; the\nServer decides whether it is one.",
           "type": "object",
           "properties": {
@@ -5885,6 +5903,24 @@
           ]
         },
         {
+          "description": "How the test mail went.",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "$ref": "#/$defs/TestMailOutcome"
+            },
+            "type": {
+              "type": "string",
+              "const": "testMail"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "outcome"
+          ]
+        },
+        {
           "description": "The Server confirmed a new picture or type. The Vault itself changes through Sync.",
           "type": "object",
           "properties": {
@@ -7604,6 +7640,18 @@
       "enum": [
         "complete",
         "incomplete"
+      ]
+    },
+    "TestMailOutcome": {
+      "type": "string",
+      "enum": [
+        "sent",
+        "notSetUp",
+        "unreachable",
+        "noTls",
+        "signInRefused",
+        "refused",
+        "other"
       ]
     },
     "TotpAlgorithm": {

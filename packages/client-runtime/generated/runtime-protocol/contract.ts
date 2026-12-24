@@ -162,6 +162,9 @@ type: "auditLog"
 teamId: string
 type: "teamUpdated"
 } | {
+outcome: TestMailOutcome
+type: "testMail"
+} | {
 type: "vaultChanged"
 vaultId: string
 } | {
@@ -363,6 +366,7 @@ export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "r
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditEventResult = ("success" | "failure")
 export type AuditEventSource = ("audit_log" | "share_access_log")
+export type TestMailOutcome = ("sent" | "notSetUp" | "unreachable" | "noTls" | "signInRefused" | "refused" | "other")
 export type TravelModeCommandResult = ({
 enforcement: TravelModeEnforcement
 policy: TravelModePolicy
@@ -602,6 +606,9 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "sendTestMail"
 } | {
 accountId: string
 image: string
