@@ -1,7 +1,6 @@
 /**
- * Builds the Extension on the Runtime for the browser tests: the released pages and the new host, without
- * the old background and its content scripts. It is never released. Ticket 76 replaces it with the
- * ordinary build.
+ * Builds the Extension as it is released, with two things for the browser tests: a window whose client
+ * they can reach, and a script that does on a website what a hostile one could do.
  */
 
 import path from "node:path";
@@ -10,16 +9,17 @@ import { crx, type ManifestV3Export } from "@crxjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import manifest from "../../manifest.config.js";
+import released from "../../manifest.config.js";
 
 const root = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"../..",
 );
+const manifest = released as { content_scripts: object[] };
 
 export const BUILT_EXTENSION = path.join(
 	root,
-	"node_modules/.cache/runtime-extension",
+	"node_modules/.cache/tested-extension",
 );
 
 export default defineConfig({
@@ -32,49 +32,21 @@ export default defineConfig({
 			transformIndexHtml: {
 				order: "pre",
 				handler: (html) =>
-					html.replace("/src/popup.tsx", "/tests/browser/window.ts"),
+					html.replace("/src/window/popup.ts", "/tests/browser/window.ts"),
 			},
 		},
 		crx({
 			manifest: {
 				...manifest,
-				minimum_chrome_version: "127",
-				permissions: ["offscreen", "clipboardWrite"],
-				background: {
-					service_worker: "src/runtime/service-worker.ts",
-					type: "module",
-				},
 				content_scripts: [
+					...manifest.content_scripts,
 					{
-						matches: ["<all_urls>"],
-						js: ["src/runtime/passkey-page.iife.ts"],
-						run_at: "document_start",
-						world: "MAIN",
-					},
-					{
-						matches: ["<all_urls>"],
-						js: ["src/runtime/passkey-content.iife.ts"],
-						run_at: "document_start",
-					},
-					{
-						matches: ["<all_urls>"],
-						js: ["src/runtime/fill-content.iife.ts"],
-						run_at: "document_idle",
-					},
-					{
-						matches: ["http://localhost/*"],
+						matches: ["http://localhost/*", "http://stranger.localhost/*"],
 						js: ["tests/browser/content.ts"],
 						all_frames: true,
 					},
 				],
-				web_accessible_resources: [
-					{
-						resources: ["list.html", "assets/*"],
-						matches: ["<all_urls>"],
-						use_dynamic_url: true,
-					},
-				],
-			} as ManifestV3Export,
+			} as unknown as ManifestV3Export,
 		}),
 	],
 	resolve: { alias: { "@": path.join(root, "src") } },
