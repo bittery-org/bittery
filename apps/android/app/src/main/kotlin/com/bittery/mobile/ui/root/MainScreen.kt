@@ -122,7 +122,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
 				entryProvider =
 					entryProvider {
-						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, copies, onOpen = { places.open(Place.Item(it)) }) } }
+						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, account.offline, copies, onOpen = { places.open(Place.Item(it)) }) } }
 						entry<Place.Item>(metadata = asDetail) { place ->
 							val model = viewModel { OpenItemViewModel(graph.core, accountId, place.itemId) }
 							OpenItemScreen(
@@ -138,7 +138,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 						}
 						entry<Place.Security> { frame {} }
 						entry<Place.Team> { frame {} }
-						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, ways?.vaults.orEmpty()) } }
+						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
 							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, colors, graph.settings::choose) }
@@ -178,7 +178,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 			},
 			onLeave = { isAccountOpen = false },
 		)
-	if (isSigningOut) SignOutQuestion(graph.core, accountId) { isSigningOut = false }
+	if (isSigningOut) SignOutQuestion(graph.core, account) { isSigningOut = false }
 }
 
 /** Says what went wrong, in the words of the app. */

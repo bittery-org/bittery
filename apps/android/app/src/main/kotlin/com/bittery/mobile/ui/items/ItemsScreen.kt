@@ -51,7 +51,10 @@ import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ItemSection
 import com.bittery.mobile.core.protocol.ItemSorting
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.OfflineStatus
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.ui.NothingHereYet
+import com.bittery.mobile.ui.OfflineLine
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Choice
@@ -88,7 +91,7 @@ val aboveDock: PaddingValues
 
 /** The list of one place, or what somebody searches in it. */
 @Composable
-fun ItemsScreen(model: ItemsViewModel, copies: RowCopies, onOpen: (itemId: String) -> Unit) {
+fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopies, onOpen: (itemId: String) -> Unit) {
 	val place by model.place.collectAsStateWithLifecycle()
 	val list by model.list.collectAsStateWithLifecycle()
 	val places by model.places.collectAsStateWithLifecycle()
@@ -97,9 +100,11 @@ fun ItemsScreen(model: ItemsViewModel, copies: RowCopies, onOpen: (itemId: Strin
 	LaunchedEffect(place) { rows.scrollToItem(0) }
 	BackHandler(place != ItemPlace.Everything) { model.goTo(ItemPlace.Everything) }
 	if (found != null) return SearchResults(checkNotNull(found), places, copies, onOpen, model::goTo)
-	Filters(place, places, model::goTo)
 	val shown = list
 	val ways = places
+	if (offline != null && offline.completeAt == null && ways?.itemCount == 0L) return NothingHereYet()
+	Filters(place, places, model::goTo)
+	OfflineLine(offline)
 	when {
 		shown == null || ways == null ->
 			LoadingRows(Modifier.padding(start = 16.dp, top = 46.dp, end = 16.dp).surface(Shapes.box, look.paper, look.shadowPaper))

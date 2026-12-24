@@ -3,6 +3,7 @@ package com.bittery.mobile.ui
 import com.bittery.mobile.ActiveAccount
 import com.bittery.mobile.core.FakeCore
 import com.bittery.mobile.core.protocol.AccountAccessState
+import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.ui.root.Root
@@ -82,6 +83,18 @@ class RootViewModelTest {
 		advanceUntilIdle()
 		assertTrue(model.root.value is Root.Unlock)
 		assertTrue(model.isLockedByHand)
+	}
+
+	@Test
+	fun `a Device that was signed out elsewhere asks for the sign-in once its Account is closed`() = runTest(dispatcher) {
+		val ending = FakeCore.lena.copy(access = AccountAccessState.Unlocked, waitingReason = AccountWaitingReason.DeviceSignedOut)
+		val core = FakeCore(ending)
+		val model = watch(core)
+		// Core knows the reason a moment earlier.
+		assertEquals(Root.Main(ending, listOf(ending)), model.root.value)
+		core.request(RuntimeRequest.SignOut("lena"))
+		val ended = ending.copy(access = AccountAccessState.SignedOut)
+		assertEquals(Root.SignIn(ended, listOf(ended)), model.root.value)
 	}
 
 	@Test

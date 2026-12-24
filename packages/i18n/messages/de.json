@@ -1972,10 +1972,11 @@
 	"mobile_open_settings": "Einstellungen öffnen",
 	"mobile_open_website": "{website} im Browser öffnen",
 	"mobile_fingerprint_not_set_up": "Richte zuerst in den Einstellungen von Android einen Fingerabdruck ein.",
-	"mobile_local_network_title": "Steht dein Server bei dir zu Hause?",
-	"mobile_local_network_text": "Eine App erreicht Geräte in deinem Netz nur, wenn du es erlaubst. Bittery nutzt das nur für deinen Server.",
+	"mobile_local_network_title": "Steht dein Server in deinem Netz?",
+	"mobile_local_network_text": "Einen Server zu Hause oder in der Firma erreicht eine App nur, wenn du es erlaubst. Bittery nutzt das nur für deinen Server.",
 	"mobile_local_network_allow": "Erlauben",
 	"mobile_local_network_refused": "Ohne diese Erlaubnis erreicht Bittery keinen Server in deinem Netz. Du kannst sie in den Einstellungen von Android geben.",
+	"mobile_local_network_closed": "Android lässt Bittery nicht in dein Netz. Erlaub es in den Einstellungen, wenn dein Server dort steht.",
 	"mobile_camera_refused_text": "Erlaub es in den Einstellungen deines iPhones. Oder öffne das Kit als PDF, oder tipp den Schlüssel ab.",
 	"mobile_biometric_not_set_up": "Richte {way} zuerst in den Einstellungen deines iPhones ein."
 }

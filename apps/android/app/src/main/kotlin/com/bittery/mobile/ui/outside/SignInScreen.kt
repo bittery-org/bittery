@@ -38,7 +38,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
-import com.bittery.mobile.core.protocol.AccountDisplayIdentity
+import com.bittery.mobile.core.protocol.AccountStatus
+import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.platform.AndroidLocalNetwork
 import com.bittery.mobile.platform.openAppSettings
 import com.bittery.mobile.ui.components.Button
@@ -63,22 +64,24 @@ import com.bittery.mobile.ui.theme.surface
 @Composable
 fun SignInScreen(
 	core: CoreClient,
-	known: AccountDisplayIdentity?,
+	/** An Account that is here and only needs its Secret Key again. */
+	known: AccountStatus?,
 	onSignedIn: (accountId: String) -> Unit,
 	/** Back to the Accounts that are here already. */
 	onLeave: (() -> Unit)? = null,
+	onOtherAccount: (() -> Unit)? = null,
 ) {
 	if (onLeave != null) BackHandler(onBack = onLeave)
 	val context = LocalContext.current.applicationContext
 	val model =
-		viewModel(rememberViewModelStoreOwner()) { SignInViewModel(core, known, AndroidLocalNetwork(context), onSignedIn) }
+		viewModel(rememberViewModelStoreOwner()) { SignInViewModel(core, known?.displayIdentity, AndroidLocalNetwork(context), onSignedIn) }
 	val now by model.signIn.collectAsStateWithLifecycle()
 	NavDisplay(
 		model.steps,
 		onBack = model::back,
 		entryProvider =
 			entryProvider {
-				entry(SignInStep.Server) { ServerStep(model, now, onLeave) }
+				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, onLeave, onOtherAccount) }
 				entry(SignInStep.Email) { EmailStep(model, now) }
 				entry(SignInStep.SecretKey) { SecretKeyStep(model, now) }
 				entry(SignInStep.Password) { PasswordStep(model, now) }
@@ -132,8 +135,21 @@ private fun MainButton(@StringRes text: Int, now: SignIn, @StringRes busy: Int, 
 
 /** The first question of an app that did not come from a Server: where is it? */
 @Composable
-private fun ServerStep(model: SignInViewModel, now: SignIn, onLeave: (() -> Unit)?) {
-	Step(SignInStep.Server, now, R.string.server_step_title, stringResource(R.string.server_step_text)) {
+private fun ServerStep(
+	model: SignInViewModel,
+	now: SignIn,
+	why: AccountWaitingReason?,
+	onLeave: (() -> Unit)?,
+	onOtherAccount: (() -> Unit)?,
+) {
+	// Another Device or the Team ended this one. The person did nothing here, so the page says what happened.
+	val (title, text) =
+		when (why) {
+			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
+			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
+			else -> R.string.server_step_title to R.string.server_step_text
+		}
+	Step(SignInStep.Server, now, title, stringResource(text)) {
 		Field(
 			model.address,
 			stringResource(R.string.server_step_address),
@@ -156,6 +172,7 @@ private fun ServerStep(model: SignInViewModel, now: SignIn, onLeave: (() -> Unit
 		QuietLinks {
 			if (now.isLocalNetworkRefused) QuietLink(stringResource(R.string.mobile_open_settings), context::openAppSettings)
 			if (onLeave != null) QuietLink(stringResource(R.string.ui_back), onLeave)
+			if (onOtherAccount != null) QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
 		}
 	}
 }
