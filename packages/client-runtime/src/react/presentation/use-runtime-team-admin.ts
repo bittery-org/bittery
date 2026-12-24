@@ -87,6 +87,18 @@ export function useRuntimeSetTeamImage(hostKeys: readonly QueryKey[] = []) {
 	});
 }
 
+/** Makes a Member an admin of the Team, or an admin a Member. Online-only. */
+export function useRuntimeUpdateTeamMemberRole(
+	hostKeys: readonly QueryKey[] = [],
+) {
+	return useRuntimeServerCommand<CommandInput<"updateTeamMemberRole">, void>({
+		send: (runtime, accountId, input, signal) =>
+			runtime.updateTeamMemberRole({ accountId, ...input }, { signal }),
+		invalidates: () => [...teamAdminServerReadKeys(), ...hostKeys],
+		pendingKey: ({ userId }) => userId,
+	});
+}
+
 /** Changes one Vault member's role. Online-only; their access changes through Sync. */
 export function useRuntimeUpdateVaultMemberRole(
 	hostKeys: readonly QueryKey[] = [],

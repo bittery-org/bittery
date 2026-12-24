@@ -45,13 +45,13 @@ describe("Runtime client requests", () => {
 			vaultId: "vault-1",
 			acceptedUnreadable: 0,
 		});
-		const unverified = {
-			type: "vaultKeyNeedsVerification" as const,
+		const unreadable = {
+			type: "vaultKeyLeavesUnreadable" as const,
 			vaultId: "vault-1",
-			members: [{ userId: "carol", publicKey: "PEM" }],
+			count: 2,
 		};
-		transport.answer({ type: "succeeded", value: unverified });
-		expect(await replacing).toEqual(unverified);
+		transport.answer({ type: "succeeded", value: unreadable });
+		expect(await replacing).toEqual(unreadable);
 
 		const confirming = client.confirmVaultKey({
 			accountId,
@@ -132,11 +132,18 @@ describe("Runtime client requests", () => {
 	test("Invitation facade forwards only closed Account-scoped commands and preserves uncertainty", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
+		const waiting = {
+			vaultId: "vault-1",
+			name: "Hosting",
+			role: "read-only" as const,
+		};
 		const creating = client.createTeamInvitation({
 			accountId: "account-1",
 			teamId: "team-1",
 			email: "invitee@example.test",
 			role: "member",
+			// As a list names it. The request has no use for the name.
+			vaults: [waiting],
 		});
 		await transport.settled();
 		expect(transport.pendingRequests()[0]?.request).toEqual({
@@ -145,20 +152,13 @@ describe("Runtime client requests", () => {
 			teamId: "team-1",
 			email: "invitee@example.test",
 			role: "member",
+			vaults: [{ vaultId: "vault-1", role: "read-only" }],
 		});
 		transport.answer({
 			type: "succeeded",
-			value: {
-				type: "teamInvitationUncertain",
-				phase: "firstSend",
-				originalInvitationId: null,
-			},
+			value: { type: "teamInvitationUncertain" },
 		});
-		expect(await creating).toEqual({
-			type: "teamInvitationUncertain",
-			phase: "firstSend",
-			originalInvitationId: null,
-		});
+		expect(await creating).toEqual({ type: "teamInvitationUncertain" });
 		expect(transport.pendingRequests()).toHaveLength(0);
 		expect(
 			decodeOutcome(
@@ -168,8 +168,6 @@ describe("Runtime client requests", () => {
 						type: "teamInvitationCreated",
 						invitationId: "invitation-1",
 						token: "one-time-token",
-						candidate: null,
-						continuationId: null,
 					},
 				}),
 			),

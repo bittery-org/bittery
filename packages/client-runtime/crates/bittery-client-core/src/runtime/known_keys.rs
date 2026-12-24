@@ -1,103 +1,109 @@
-//! All hosts use the same mandatory recipient-key policy; no Server read creates verification.
-use super::changes::AccountScope;
+//! Which key of another person this Device uses, and the eight words that show it.
+//!
+//! The Server is trusted for the first key of a User (ADR 0017). Nobody has to compare anything. Whoever
+//! wants to compares the words, which are only shown.
+use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::team_admin::require_identifier;
 use super::*;
-use bittery_crypto_core::{
-    decrypt,
-    rsa::{rsa_public_key_fingerprint, rsa_public_key_from_private},
-    EncryptedData,
+use crate::{
+    account_keys::open_private_key,
+    known_keys::number,
+    platform_storage::AccountMetadataDocument,
+    words::{eight_words, WordLanguage},
+    KeyWords,
+};
+use bittery_crypto_core::rsa::{rsa_public_key_fingerprint, rsa_public_key_from_private};
+
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    authentication_required,
+    unreachable: RuntimeErrorCode::ConnectionRequired,
 };
 
+/// A key for each User, or why this Device does not use what the Server said.
+pub(super) type KeysToUse = HashMap<String, Result<String, RuntimeError>>;
+
 impl Runtime {
-    pub(super) async fn request_recipient_key(
+    /// The one place that decides about the key of another person, for everything that is shared.
+    pub(super) async fn keys_to_use(
         &self,
-        session: &Session,
-        request: RuntimeRequest,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let AccountScope {
-            account_id,
-            incarnation,
-            lock_epoch,
-        } = &session.scope;
-        let current_scope =
-            serde_json::to_string(&(account_id.as_str(), incarnation.as_str(), lock_epoch))
-                .expect("scope serialization is infallible");
-        match &request {
-            RuntimeRequest::VerifyRecipientKey { scope, .. }
-            | RuntimeRequest::VerifiedRecipientKey { scope, .. }
-                if scope != &current_scope =>
-            {
-                return Err(super::session::ended_meanwhile());
-            }
-            _ => {}
+        metadata: &AccountMetadataDocument,
+        offered: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<KeysToUse, RuntimeError> {
+        let _storage = self.storage_of(&metadata.account_id).await?;
+        let known = self.platform_storage.load_known_keys(metadata).await?;
+        let mut now_known = known.clone();
+        let offered = offered.into_iter().map(|(user_id, public_key)| {
+            let accepted = now_known.accept(&user_id, &public_key);
+            (user_id, accepted.map(|()| public_key))
+        });
+        let keys = offered.collect();
+        if now_known != known {
+            self.platform_storage.store_known_keys(&now_known).await?;
         }
-        let metadata = self
+        Ok(keys)
+    }
+
+    /// Without a User these are the own words, made from the private key. For somebody else they stand
+    /// for the key that this Device uses. If it knows none yet, it remembers what it shows.
+    pub(super) async fn read_key_words(
+        &self,
+        account_id: AccountId,
+        user_id: Option<String>,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let other = user_id.filter(|user_id| *user_id != flow.expected.user_id);
+        let fingerprint = match other {
+            Some(user_id) => self.fingerprint_of(&flow, &user_id).await?,
+            None => {
+                let keys = &flow.session.keys;
+                let private =
+                    open_private_key(&keys.encrypted_private_key, &keys.master_unlock_key)?;
+                let public = rsa_public_key_from_private(&private);
+                rsa_public_key_fingerprint(&public.map_err(|_| no_key())?).map_err(|_| no_key())?
+            }
+        };
+        let number = number(&fingerprint).ok_or_else(no_key)?;
+        let words = KeyWords {
+            en: eight_words(number, WordLanguage::En),
+            de: eight_words(number, WordLanguage::De),
+        };
+        Ok(RuntimeResponse::KeyWordsRead { words })
+    }
+
+    async fn fingerprint_of(
+        &self,
+        flow: &ForegroundServerFlow<'_>,
+        user_id: &str,
+    ) -> Result<String, RuntimeError> {
+        require_identifier(user_id)?;
+        let known = self
             .platform_storage
-            .load_account_metadata(account_id, incarnation)
-            .await?
-            .ok_or_else(recipient_unavailable)?;
-        Ok(match request {
-            RuntimeRequest::RecipientKeyScope { .. } => RuntimeResponse::RecipientKeyScope {
-                scope: current_scope,
-            },
-            RuntimeRequest::OwnKeyFingerprint { .. } => {
-                let keys = &session.keys;
-                let envelope: EncryptedData = serde_json::from_str(&keys.encrypted_private_key)
-                    .map_err(|_| recipient_unavailable())?;
-                let private = Zeroizing::new(
-                    decrypt(&envelope, &*keys.master_unlock_key)
-                        .map_err(|_| recipient_unavailable())?,
-                );
-                let public =
-                    rsa_public_key_from_private(&private).map_err(|_| recipient_unavailable())?;
-                RuntimeResponse::OwnKeyFingerprint {
-                    user_id: metadata.user_id,
-                    fingerprint: rsa_public_key_fingerprint(&public)
-                        .map_err(|_| recipient_unavailable())?,
-                }
-            }
-            RuntimeRequest::VerifyRecipientKey {
-                recipient_user_id,
-                public_key,
-                expected_fingerprint,
-                ..
-            } => {
-                if expected_fingerprint.len() > 256 {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::RecipientFingerprintMismatch,
-                        "Recipient fingerprint is invalid",
-                    ));
-                }
-                let mut verified = self
-                    .platform_storage
-                    .load_verified_recipient_keys(&metadata)
-                    .await?;
-                verified.verify(&recipient_user_id, &public_key, &expected_fingerprint)?;
-                self.platform_storage
-                    .store_verified_recipient_keys(&verified)
-                    .await?;
-                RuntimeResponse::RecipientKeyVerified
-            }
-            RuntimeRequest::VerifiedRecipientKey {
-                recipient_user_id,
-                public_key,
-                ..
-            } => {
-                let verified = self
-                    .platform_storage
-                    .load_verified_recipient_keys(&metadata)
-                    .await?;
-                RuntimeResponse::VerifiedRecipientKey {
-                    public_key: verified.approved_key(&recipient_user_id, public_key)?,
-                }
-            }
-            _ => unreachable!("only recipient requests enter this module"),
-        })
+            .load_known_keys(&flow.metadata)
+            .await?;
+        if let Some(fingerprint) = known.fingerprint_of(user_id) {
+            return Ok(fingerprint.to_owned());
+        }
+        let people = flow.team_members().await?;
+        let person = people.into_iter().find(|person| person.user_id == user_id);
+        let person = person.ok_or_else(no_key)?;
+        let offered = [(person.user_id, person.public_key)];
+        let keys = self.keys_to_use(&flow.metadata, offered).await?;
+        let key = keys.into_values().next().ok_or_else(no_key)??;
+        rsa_public_key_fingerprint(&key).map_err(|_| no_key())
     }
 }
 
-fn recipient_unavailable() -> RuntimeError {
+fn no_key() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthorityMissing,
+        "there is no key of this User",
+    )
+}
+
+fn authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
-        "Recipient verification requires the unlocked Account",
+        "keys of people require an unlocked Account and Session",
     )
 }

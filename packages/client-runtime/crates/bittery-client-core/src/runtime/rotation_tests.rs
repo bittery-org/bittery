@@ -4,7 +4,7 @@ use super::operation_fixtures::*;
 use super::*;
 use crate::{
     http_transport::SerializedHttpExecutor,
-    replica::AuthorityVaultRecord,
+    replica::{AuthorityVaultRecord, AuthorityVaultRole, VaultMember},
     test_fixtures::{
         other_rsa_identity, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
     },
@@ -12,8 +12,8 @@ use crate::{
 use async_trait::async_trait;
 use bittery_crypto_core::{
     decrypt_rsa_wrapped_key, decrypt_vault_key_with_muk, decrypt_with_aad, encrypt,
-    encrypt_vault_key_for_member, encrypt_with_aad, rsa::rsa_public_key_fingerprint, AadContext,
-    EncryptedData, RsaKeyPair, VaultKeyWrapContext,
+    encrypt_vault_key_for_member, encrypt_with_aad, AadContext, EncryptedData, RsaKeyPair,
+    VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 
@@ -296,6 +296,15 @@ fn item_record(id: &str, sealed: &EncryptedData) -> Record {
     }
 }
 
+fn member(user_id: &str) -> VaultMember {
+    VaultMember {
+        user_id: user_id.into(),
+        name: user_id.into(),
+        email: format!("{user_id}@example.test"),
+        role: AuthorityVaultRole::Admin,
+    }
+}
+
 async fn setup(behaviour: Behaviour) -> Setup {
     let seed = seeded_with_share_item(true).await;
     let snapshot = seed
@@ -307,6 +316,7 @@ async fn setup(behaviour: Behaviour) -> Setup {
         .unwrap();
     let mut vault = snapshot.vaults.values().next().unwrap().as_ref().clone();
     vault.key_rotation_due = true;
+    vault.members = [USER, "member-3"].map(member).into();
     let item = snapshot.items.values().next().unwrap();
     let sealed = EncryptedData {
         ciphertext: item.encrypted_data.clone(),
@@ -362,6 +372,10 @@ async fn setup(behaviour: Behaviour) -> Setup {
         .unwrap()
         .unwrap();
     runtime.unlock_account(&seed.account_id).await.unwrap();
+    let vault = Arc::new(server.state.lock().unwrap().vault.clone());
+    runtime.edit_account(&seed.account_id, |state| {
+        state.vaults.insert(vault.id.clone(), Arc::clone(&vault));
+    });
     Setup {
         runtime,
         account_id: seed.account_id,
@@ -398,29 +412,6 @@ impl Setup {
         .await
     }
 
-    /// The person compared the fingerprint with the other one, outside of Bittery.
-    async fn verify(&self, user_id: &str, identity: &RsaKeyPair) {
-        let account_id = self.account_id.clone();
-        let scope = self
-            .request(RuntimeRequest::RecipientKeyScope {
-                account_id: account_id.clone(),
-            })
-            .await
-            .unwrap();
-        let RuntimeResponse::RecipientKeyScope { scope } = scope else {
-            panic!("expected a scope")
-        };
-        self.request(RuntimeRequest::VerifyRecipientKey {
-            account_id,
-            scope,
-            recipient_user_id: user_id.into(),
-            public_key: identity.public_key.clone(),
-            expected_fingerprint: rsa_public_key_fingerprint(&identity.public_key).unwrap(),
-        })
-        .await
-        .unwrap();
-    }
-
     fn vault(&self) -> AuthorityVaultRecord {
         let snapshot = self.runtime.replica.snapshot(&self.account_id).unwrap();
         crate::test_fixtures::rows(&snapshot.vaults).remove(0)
@@ -455,7 +446,6 @@ const FILE: [&str; 3] = [
 #[tokio::test]
 async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
 
     let answer = setup.replace().await.unwrap();
 
@@ -496,31 +486,36 @@ async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
     setup.runtime.close().await;
 }
 
+/// The first key of a Member counts here too, and nobody gets the new Vault key under another one.
 #[tokio::test]
-async fn an_unverified_or_changed_member_key_is_returned_before_anything_is_wrapped() {
+async fn a_second_key_for_a_member_is_refused_before_anything_is_wrapped() {
     let setup = setup(Behaviour::default()).await;
-    // The second round verified another key for the same person.
-    for verified in [None, Some(rsa_identity())] {
-        if let Some(identity) = verified {
-            setup.verify("member-3", identity).await;
-        }
+    setup.replace().await.unwrap();
+    assert_eq!(setup.server_version(), 2);
+    let written = setup.server.calls("PUT");
+    setup.server.state.lock().unwrap().members =
+        vec![("member-3", rsa_identity().public_key.clone())];
 
-        let answer = setup.replace().await.unwrap();
+    let refused = setup.replace().await.unwrap_err();
 
-        let RuntimeResponse::VaultKeyNeedsVerification { members, .. } = answer else {
-            panic!("expected members to verify, got {answer:?}")
-        };
-        assert_eq!(members.len(), 1);
-        assert_eq!(members[0].user_id, "member-3");
-        assert_eq!(members[0].public_key, other_rsa_identity().public_key);
-    }
+    assert_eq!(refused.code, RuntimeErrorCode::RecipientKeyChanged);
+    assert_eq!(setup.server.calls("PUT"), written);
+    assert_eq!(setup.server_version(), 2);
+    setup.runtime.close().await;
+}
+
+/// The Server names somebody who is not among the people whom this Device shows in the Vault.
+#[tokio::test]
+async fn whoever_was_never_shown_in_the_vault_gets_no_new_key() {
+    let setup = setup(Behaviour::default()).await;
+    let stranger = ("member-4", rsa_identity().public_key.clone());
+    setup.server.state.lock().unwrap().members.push(stranger);
+
+    let refused = setup.replace().await.unwrap_err();
+
+    assert_eq!(refused.code, RuntimeErrorCode::VersionEvidenceUnavailable);
     assert_eq!(setup.server.calls("PUT"), 0);
     assert_eq!(setup.server_version(), 1);
-    setup.verify("member-3", other_rsa_identity()).await;
-    assert!(matches!(
-        setup.replace().await.unwrap(),
-        RuntimeResponse::VaultKeyReplaced { .. }
-    ));
     setup.runtime.close().await;
 }
 
@@ -532,7 +527,6 @@ async fn a_stale_plan_starts_over_at_most_three_times() {
             ..Behaviour::default()
         })
         .await;
-        setup.verify("member-3", other_rsa_identity()).await;
 
         let answer = setup.replace().await;
 
@@ -557,7 +551,6 @@ async fn a_lost_finalize_reply_is_asked_for_again() {
         ..Behaviour::default()
     })
     .await;
-    setup.verify("member-3", other_rsa_identity()).await;
 
     setup.replace().await.unwrap();
 
@@ -569,20 +562,12 @@ async fn a_lost_finalize_reply_is_asked_for_again() {
 
 #[tokio::test]
 async fn a_removal_replaces_the_keys_of_managed_vaults_and_never_fails_because_of_them() {
-    // Nothing in the way; keys that nobody verified; plans that cannot be reached.
-    for (verified, unreachable, due) in [
-        (true, false, false),
-        (false, false, true),
-        (true, true, true),
-    ] {
+    for due in [false, true] {
         let setup = setup(Behaviour {
-            plans_unreachable: unreachable,
+            plans_unreachable: due,
             ..Behaviour::default()
         })
         .await;
-        if verified {
-            setup.verify("member-3", other_rsa_identity()).await;
-        }
 
         let answer = setup.remove_from_team().await.unwrap();
 
@@ -624,7 +609,6 @@ async fn removing_somebody_who_is_already_gone_succeeds() {
 #[tokio::test]
 async fn a_removal_from_a_vault_replaces_its_key() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
 
     let answer = setup
         .request(RuntimeRequest::RemoveVaultMember {
@@ -683,7 +667,6 @@ async fn leaving_names_only_the_team_and_is_sent_once() {
 #[tokio::test]
 async fn work_that_waits_does_not_hold_up_a_new_key() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     let accepted = setup
         .request(RuntimeRequest::CreateItem {
             account_id: setup.account_id.clone(),
@@ -718,7 +701,6 @@ async fn work_that_waits_does_not_hold_up_a_new_key() {
 #[tokio::test]
 async fn content_that_does_not_open_is_named_before_anything_is_replaced() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     {
         let mut state = setup.server.state.lock().unwrap();
         state.items[1].input["encryptedData"] = json!("ZGFtYWdlZA==");
@@ -748,7 +730,6 @@ async fn content_that_does_not_open_is_named_before_anything_is_replaced() {
 #[tokio::test]
 async fn a_key_that_opens_nothing_is_never_replaced() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     {
         let mut state = setup.server.state.lock().unwrap();
         for item in &mut state.items {
@@ -770,7 +751,6 @@ async fn a_plan_that_leaves_this_user_out_is_refused() {
         ..Behaviour::default()
     })
     .await;
-    setup.verify("member-3", other_rsa_identity()).await;
 
     assert!(setup.replace().await.is_err());
 
@@ -787,7 +767,6 @@ async fn locking_ends_a_rotation_before_it_is_applied() {
         })
         .await,
     );
-    setup.verify("member-3", other_rsa_identity()).await;
     let rotating = setup.clone();
     let rotation = tokio::spawn(async move { rotating.replace().await });
     setup.server.entered.acquire().await.unwrap().forget();
@@ -817,7 +796,6 @@ async fn locking_ends_a_rotation_before_it_is_applied() {
 #[tokio::test]
 async fn an_outdated_wrapped_key_replaces_nothing() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     {
         let mut state = setup.server.state.lock().unwrap();
         state.vault.key_version = 2;
@@ -836,7 +814,6 @@ async fn an_outdated_wrapped_key_replaces_nothing() {
 #[tokio::test]
 async fn a_removal_leaves_the_vault_due_when_something_did_not_open() {
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     setup.server.state.lock().unwrap().items[1].input["encryptedData"] = json!("ZGFtYWdlZA==");
 
     let answer = setup.remove_from_team().await.unwrap();
@@ -856,8 +833,6 @@ async fn the_removed_person_never_gets_the_new_key() {
         ..Behaviour::default()
     })
     .await;
-    setup.verify("member-2", other_rsa_identity()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
 
     let answer = setup.remove_from_team().await.unwrap();
 
@@ -875,7 +850,6 @@ async fn the_removed_person_never_gets_the_new_key() {
 async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
     const FASTER: [u8; 32] = [88; 32];
     let setup = setup(Behaviour::default()).await;
-    setup.verify("member-3", other_rsa_identity()).await;
     {
         let mut state = setup.server.state.lock().unwrap();
         state.vault.key_version = 2;

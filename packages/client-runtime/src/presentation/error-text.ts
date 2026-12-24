@@ -10,9 +10,7 @@ import { RuntimeRequestError, transportErrorCode } from "../client/transport";
  * texts name what is wrong now and what to do next, and only `NOT_APPLIED` says that nothing was done.
  */
 const TEXTS: Record<RuntimeErrorCode, () => string> = {
-	RECIPIENT_KEY_UNVERIFIED: m.error_recipient_key_unverified,
 	RECIPIENT_KEY_CHANGED: m.error_recipient_key_changed,
-	RECIPIENT_FINGERPRINT_MISMATCH: m.recipient_key_mismatch,
 	RUNTIME_CLOSED: m.error_stopped,
 	CANCELLED: m.error_interrupted,
 	ACCOUNT_MISSING: m.error_account_unavailable,
@@ -52,6 +50,11 @@ export function errorText(error: unknown, refused?: string): string {
 	return code === "AUTHENTICATION_UNAVAILABLE" && refused !== undefined
 		? refused
 		: TEXTS[code]();
+}
+
+/** Why one of several things did not work, for an answer that names a code for each. */
+export function refusalText(code: RuntimeErrorCode): string {
+	return TEXTS[code]();
 }
 
 /** The person closed a question, or left. They know that and need no message. */

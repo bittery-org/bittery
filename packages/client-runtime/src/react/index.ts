@@ -34,6 +34,13 @@ export {
 	useRuntimeDeviceSessionCommands,
 	useRuntimeDeviceSessions,
 } from "./presentation/use-runtime-device-sessions";
+export {
+	useRuntimeDismissWaitingVault,
+	useRuntimeGiveAccess,
+	useRuntimeKeyWords,
+	useRuntimeWaitingPeople,
+	WAITING_PEOPLE_RESOURCE,
+} from "./presentation/use-runtime-give-access";
 export { useRuntimeItemsView } from "./presentation/use-runtime-items-view";
 export { useRuntimeMutation } from "./presentation/use-runtime-mutation";
 export {
@@ -58,6 +65,7 @@ export {
 	useRuntimeTeamAdmin,
 	useRuntimeTeamMemberAccess,
 	useRuntimeUpdateTeam,
+	useRuntimeUpdateTeamMemberRole,
 	useRuntimeUpdateVaultMemberRole,
 } from "./presentation/use-runtime-team-admin";
 export { useRuntimeStore } from "./use-runtime-store";

@@ -79,8 +79,9 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
+        let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
         let flow =
-            ForegroundServerFlow::open_for_item(self, &account_id, &item_id, &cancellation, ERRORS)
+            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
                 .await?;
         let is_empty = !draft.include_one_time_secret
             && flow.expected.item(&item_id).is_some_and(is_only_a_secret);

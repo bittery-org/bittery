@@ -171,6 +171,17 @@ impl ResourceRef {
 }
 
 impl OperationRecord {
+    /// Whether it changes what this Item says or where it is. A star does neither.
+    pub(crate) fn changes_item(&self, item_id: &str) -> bool {
+        self.target.item_id() == Some(item_id) && self.overlay.is_some()
+    }
+
+    /// Whether it creates, changes or fills one of these Vaults itself.
+    pub(crate) fn changes_a_vault(&self, vaults: &[crate::VaultAccess]) -> bool {
+        let mut vaults = vaults.iter();
+        self.target.item_id().is_none() && vaults.any(|vault| vault.vault_id == self.vault_id())
+    }
+
     pub(crate) fn vault_id(&self) -> &str {
         self.target.vault_id()
     }

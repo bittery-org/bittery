@@ -14,7 +14,6 @@ use super::*;
 use crate::{
     auth_http::RotationRoute,
     platform_storage::AccountMetadataDocument,
-    protocol::UnverifiedVaultMember,
     replica::{AuthorityVaultRecord, AuthorityVaultRole},
     server_contract::{
         PreparationPage, PreparationRecord, RemoveTeamMemberResponse, RotationPlan, RotationResult,
@@ -39,7 +38,6 @@ const PAGE_RECORDS: usize = 100;
 
 enum Replacement {
     Replaced,
-    Unverified(Vec<UnverifiedVaultMember>),
     /// This many entries do not open, which is more than the person has agreed to.
     Unreadable(u32),
     /// The Vault changed while its content was sealed again.
@@ -186,9 +184,6 @@ impl Runtime {
                     Replacement::Replaced => {
                         flow.refresh_authority().await;
                         RuntimeResponse::VaultKeyReplaced { vault_id }
-                    }
-                    Replacement::Unverified(members) => {
-                        RuntimeResponse::VaultKeyNeedsVerification { vault_id, members }
                     }
                     Replacement::Unreadable(count) => {
                         RuntimeResponse::VaultKeyLeavesUnreadable { vault_id, count }
@@ -348,11 +343,17 @@ impl Runtime {
         };
 
         let outputs = match self
-            .wrap_for_members(flow, &plan.id, &user_id, &keys, metadata, removed_user_id)
+            .wrap_for_members(
+                flow,
+                (&vault.id, &plan.id),
+                &user_id,
+                &keys,
+                metadata,
+                removed_user_id,
+            )
             .await?
         {
-            Some(Ok(outputs)) => outputs,
-            Some(Err(unverified)) => return Ok(Replacement::Unverified(unverified)),
+            Some(outputs) => outputs,
             None => return Ok(Replacement::Stale),
         };
         for page in outputs.chunks(PAGE_RECORDS) {
@@ -409,25 +410,17 @@ impl Runtime {
         Ok(Replacement::Replaced)
     }
 
-    /// Wraps the new key for every Member, or names those whose key has to be verified first.
-    /// `None` means that the plan is stale.
-    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
+    /// Wraps the new key for every Member. `None` means that the plan is stale.
     async fn wrap_for_members(
         &self,
         flow: &mut ForegroundServerFlow<'_>,
-        plan_id: &str,
+        (vault_id, plan_id): (&str, &str),
         user_id: &str,
         keys: &VaultKeys,
         metadata: &AccountMetadataDocument,
         removed_user_id: Option<&str>,
-    ) -> Result<Option<Result<Vec<StagedOutput>, Vec<UnverifiedVaultMember>>>, RuntimeError> {
-        let verified = self
-            .platform_storage
-            .load_verified_recipient_keys(metadata)
-            .await?;
-        let mut outputs = Vec::new();
-        let mut unverified = Vec::new();
-        let mut own_key = false;
+    ) -> Result<Option<Vec<StagedOutput>>, RuntimeError> {
+        let mut members = Vec::new();
         let mut cursor = None;
         loop {
             let Some(page) = read_page(flow, plan_id, "member", cursor.as_deref()).await? else {
@@ -441,47 +434,40 @@ impl Runtime {
                 if Some(member.user_id.as_str()) == removed_user_id {
                     return Err(invalid_answer("The rotation plan names the removed Member"));
                 }
-                let wrapped = if member.user_id == user_id {
-                    own_key = true;
-                    keys.own.clone()
-                } else {
-                    match verified.approved_key(&member.user_id, member.public_key.clone()) {
-                        Ok(approved) => encrypt_vault_key_for_member(&*keys.new, &approved)
-                            .map_err(|_| sealing_failed())?,
-                        Err(error)
-                            if matches!(
-                                error.code,
-                                RuntimeErrorCode::RecipientKeyUnverified
-                                    | RuntimeErrorCode::RecipientKeyChanged
-                            ) =>
-                        {
-                            unverified.push(UnverifiedVaultMember {
-                                user_id: member.user_id,
-                                public_key: member.public_key,
-                            });
-                            continue;
-                        }
-                        Err(error) => return Err(error),
-                    }
-                };
-                outputs.push(output(
-                    record.id,
-                    serde_json::json!({ "encryptedVaultKey": wrapped }),
-                ));
+                members.push((member.user_id, member.public_key));
             }
             cursor = page.next_cursor;
             if cursor.is_none() {
                 break;
             }
         }
-        if !own_key {
+        let all = members.len();
+        members.retain(|(member, _)| member != user_id);
+        if members.len() == all {
             return Err(invalid_answer("The rotation plan leaves this User out"));
         }
-        Ok(Some(if unverified.is_empty() {
-            Ok(outputs)
-        } else {
-            Err(unverified)
-        }))
+        // Nobody gets the key whom the person could not see in the Vault. The refresh shows them.
+        let state = self.require_snapshot(&metadata.account_id)?;
+        let shown = state
+            .vault(vault_id)
+            .map_or(&[][..], |vault| &vault.members);
+        let is_shown = |user_id: &str| shown.iter().any(|member| member.user_id == user_id);
+        if !members.iter().all(|(member, _)| is_shown(member)) {
+            flow.refresh_authority().await;
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::VersionEvidenceUnavailable,
+                "this Device did not know every Member of the Vault yet",
+            ));
+        }
+        let wrapped = |user_id: String, key: String| {
+            output(user_id, serde_json::json!({ "encryptedVaultKey": key }))
+        };
+        let mut outputs = vec![wrapped(user_id.to_owned(), keys.own.clone())];
+        for (member, public_key) in self.keys_to_use(metadata, members).await? {
+            let key = encrypt_vault_key_for_member(&*keys.new, &public_key?);
+            outputs.push(wrapped(member, key.map_err(|_| sealing_failed())?));
+        }
+        Ok(Some(outputs))
     }
 }
 

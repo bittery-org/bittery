@@ -1142,10 +1142,9 @@ pub(super) fn upload(item_id: &str, content: &[u8]) -> RuntimeRequest {
 }
 
 /// A page that only the Server can fill.
-pub(super) fn members_page(vault_id: &str) -> RuntimeRequest {
-    RuntimeRequest::ListVaultMembers {
+pub(super) fn members_page() -> RuntimeRequest {
+    RuntimeRequest::ListWaitingPeople {
         account_id: account(),
-        vault_id: vault_id.into(),
     }
 }
 

@@ -226,7 +226,7 @@ async fn entering_the_password_again_closes_nothing() {
     device.enter_password(PASSWORD).await.unwrap();
     let opened = Arc::downgrade(&device.runtime.opened(&account()).unwrap());
     device.server.state().end_sessions();
-    device.request(members_page(HOME)).await.unwrap_err();
+    device.request(members_page()).await.unwrap_err();
     assert!(device.status().waiting_reason.is_some());
 
     device.enter_password(PASSWORD).await.unwrap();
@@ -235,7 +235,7 @@ async fn entering_the_password_again_closes_nothing() {
     assert!(opened.upgrade().is_some());
     assert_eq!(device.status().waiting_reason, None);
     assert_eq!(device.titles().len(), 1);
-    device.request(members_page(HOME)).await.unwrap();
+    device.request(members_page()).await.unwrap();
 }
 
 #[tokio::test]
