@@ -9,6 +9,7 @@ import type {
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
+	DesktopAppAccount,
 	FilledValue,
 	ItemsProjection,
 	LocalDataAccount,
@@ -23,7 +24,9 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	SealedUnlockKey,
 	TravelModeProjection,
+	UnlockKeyRequest,
 	VaultAccess,
 	VaultExport,
 	WhatToSave,
@@ -49,10 +52,12 @@ export type {
 	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,
+	DesktopAppAccount,
 	DuplicateSourceGuard,
 	EditableItemDraft,
 	EditableLoginItemData,
 	FilledValue,
+	FromDesktopApp,
 	IdentityItemData,
 	ImportItemDraft,
 	ItemAuthor,
@@ -77,11 +82,14 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
+	SealedUnlockKey,
 	SecureNoteItemData,
 	ShareAccessLog,
 	ShareLinkSummary,
+	ToDesktopApp,
 	TotpAlgorithm,
 	TotpDigits,
+	UnlockKeyRequest,
 	VaultAccess,
 	VaultColor,
 	VaultExport,
@@ -853,6 +861,26 @@ export interface RuntimeClient {
 		input: { accountIds: string[]; promptMessage: string },
 		options?: RuntimeCallOptions,
 	): Promise<readonly RuntimeBiometricUnlock[]>;
+	/**
+	 * In the browser extension: what the desktop app says about its Accounts, or `null` when it is out of
+	 * reach. The answers go to the app. `asker` is the id of the extension.
+	 */
+	followDesktopApp(
+		asker: string,
+		accounts: DesktopAppAccount[] | null,
+		options?: RuntimeCallOptions,
+	): Promise<readonly UnlockKeyRequest[]>;
+	/** The same for one Account after a click. */
+	requestUnlockKey(
+		asker: string,
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly UnlockKeyRequest[]>;
+	/** Opens an Account with what the desktop app has answered. */
+	unlockWithKey(
+		answer: SealedUnlockKey,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Needs an open Account to switch on. Answers how it is afterwards. */
 	setBiometricEnabled(
 		accountId: string,
@@ -1579,6 +1607,29 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return accounts;
+		},
+		async followDesktopApp(asker, accounts, callOptions) {
+			const { requests } = await call(
+				{ type: "followDesktopApp", asker, accounts },
+				"unlockKeysRequested",
+				callOptions,
+			);
+			return requests;
+		},
+		async requestUnlockKey(asker, accountId, callOptions) {
+			const { requests } = await call(
+				{ type: "requestUnlockKey", asker, accountId },
+				"unlockKeysRequested",
+				callOptions,
+			);
+			return requests;
+		},
+		async unlockWithKey(answer, callOptions) {
+			await call(
+				{ type: "unlockWithKey", answer },
+				"accessChanged",
+				callOptions,
+			);
 		},
 		async setBiometricEnabled(accountId, enabled, callOptions) {
 			const answer = await call(

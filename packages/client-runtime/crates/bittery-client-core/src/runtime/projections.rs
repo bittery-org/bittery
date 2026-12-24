@@ -270,6 +270,7 @@ impl Runtime {
                 unsent_changes: u32::try_from(state.waiting().filter(|work| !work.applied).count())
                     .unwrap_or(u32::MAX),
                 offline: account.and_then(|account| account.contact.offline(&state)),
+                in_desktop_app: account.and_then(|account| account.desktop_app.access),
             }
         };
         states.map(status).collect()

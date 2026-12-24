@@ -1,6 +1,18 @@
 /* eslint-disable */
 /* This file is generated. Do not edit. */
 
+/**
+ * What the desktop app sends to the browser extension.
+ */
+export type FromDesktopApp = ({
+accounts: DesktopAppAccount[]
+colors: AppColors
+type: "state"
+} | {
+answer: SealedUnlockKey
+type: "unlockKey"
+})
+export type AppColors = ("light" | "dark" | "system")
 export type ObservationRequest = ({
 accountId: string
 type: "travelMode"
@@ -256,8 +268,8 @@ type: "biometricEnabled"
 accounts: BiometricAccountUnlock[]
 type: "biometricUnlock"
 } | {
-request: UnlockKeyRequest
-type: "unlockKeyRequested"
+requests: UnlockKeyRequest[]
+type: "unlockKeysRequested"
 } | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
@@ -964,11 +976,14 @@ accountIds: string[]
 promptMessage: string
 type: "biometricUnlockAccounts"
 } | {
+accounts: (DesktopAppAccount[] | null)
+asker: string
+type: "followDesktopApp"
+} | {
 accountId: string
 asker: string
 type: "requestUnlockKey"
 } | {
-accountId: string
 answer: SealedUnlockKey
 type: "unlockWithKey"
 } | {
@@ -1349,12 +1364,44 @@ lastName: string
 line: "personName"
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
+/**
+ * What the browser extension sends to the desktop app.
+ */
+export type ToDesktopApp = ({
+type: "askToUnlock"
+} | {
+request: UnlockKeyRequest
+type: "requestUnlockKey"
+} | {
+type: "lock"
+} | {
+type: "noteUse"
+})
 
 export interface RuntimeProtocolContract {
+from_desktop_app: FromDesktopApp
 observation: ObservationRequest
 outcome: RuntimeOutcome
 projection: RuntimeProjection
 request: RuntimeRequest
+to_desktop_app: ToDesktopApp
+}
+/**
+ * An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its
+ * own `AccountId`, so the Server and the user say which one it is.
+ */
+export interface DesktopAppAccount {
+isOpen: boolean
+serverUrl: string
+userId: string
+}
+/**
+ * The answer. It opens once, for the one that asked and only for a short time.
+ */
+export interface SealedUnlockKey {
+publicKey: string
+requestId: string
+sealed: string
 }
 /**
  * What became of one person and one Vault.
@@ -2561,6 +2608,11 @@ access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
 /**
+ * Set in the browser extension while the desktop app has this Account and can be reached. Then the
+ * app decides whether it is open, and nobody types a master password here.
+ */
+inDesktopApp?: (AccountAccessState | null)
+/**
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */
 lostChanges?: number
@@ -2619,14 +2671,6 @@ result: AuditResultFilter
  */
 search: (string | null)
 to: (string | null)
-}
-/**
- * The answer. It opens once, for the one that asked and only for a short time.
- */
-export interface SealedUnlockKey {
-publicKey: string
-requestId: string
-sealed: string
 }
 /**
  * Ordinary callers can edit the Login fields shown in the UI, never its credential array.

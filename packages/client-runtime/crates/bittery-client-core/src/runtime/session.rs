@@ -8,6 +8,7 @@
 //! Session, so nothing that was opened reaches it once a Lock has begun.
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
+use super::desktop_app::OpenedBy;
 use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
@@ -190,6 +191,7 @@ pub(super) struct AccountAccess {
     pub(super) has_other_password: bool,
     pub(super) contact: super::freshness::Contact,
     pub(super) asked_unlock: Option<super::unlock_handover::AskedUnlock>,
+    pub(super) desktop_app: super::desktop_app::InDesktopApp,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -206,6 +208,7 @@ impl Default for AccountAccess {
             has_other_password: false,
             contact: Default::default(),
             asked_unlock: None,
+            desktop_app: Default::default(),
             is_leaving: false,
         }
     }
@@ -281,6 +284,7 @@ impl Access {
         let account = self.account(account_id);
         account.session = None;
         account.asked_unlock = None;
+        account.desktop_app.has_opened = false;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
         let ended = account.until_lock.end();
         self.show_items_again(account_id);
@@ -451,9 +455,20 @@ impl Runtime {
         Ok(guard)
     }
 
-    /// The one place that opens an Account. `alive` is from before the unlock began.
+    /// Opens an Account. `alive` is from before the unlock began.
     pub(super) fn open_session(
         &self,
+        alive: Alive,
+        state: &Arc<AccountState>,
+        keys: VaultKeyMaterial,
+    ) -> Result<(), RuntimeError> {
+        self.open_session_by(OpenedBy::ThisDevice, alive, state, keys)
+    }
+
+    /// The one place that opens an Account.
+    pub(super) fn open_session_by(
+        &self,
+        opened_by: OpenedBy,
         alive: Alive,
         state: &Arc<AccountState>,
         keys: VaultKeyMaterial,
@@ -468,6 +483,7 @@ impl Runtime {
             return Err(ended_meanwhile());
         }
         let account = access.account(account_id);
+        account.desktop_app.allow(opened_by)?;
         account.waiting_reason = None;
         account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
@@ -483,6 +499,8 @@ impl Runtime {
             }
             access.show_items_again(account_id);
         }
+        let desktop_app = &mut access.account(account_id).desktop_app;
+        desktop_app.note_opened(opened_by, is_open);
         access.touch();
         self.publish_in(&mut access);
         drop(access);

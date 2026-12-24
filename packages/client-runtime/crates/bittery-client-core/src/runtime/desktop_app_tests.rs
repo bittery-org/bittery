@@ -1,0 +1,236 @@
+//! The browser extension follows the desktop app. Both are a whole Runtime here.
+use super::test_runtime::*;
+use super::test_server::*;
+use super::*;
+use crate::{DesktopAppAccount, UnlockKeyRequest};
+
+const EXTENSION: &str = "extension-1";
+const MINUTES: u64 = 60_000;
+/// What somebody chose at first.
+const TIMEOUT: u64 = 10 * MINUTES;
+
+struct Both {
+    app: TestRuntime,
+    extension: TestRuntime,
+}
+
+/// Both are open, each by its own password, and do not know each other yet.
+async fn both() -> Both {
+    let server = TestServer::new();
+    server.add_vault("vault-1", Holds::AsOwner);
+    Both {
+        app: TestRuntime::start(&server).await,
+        extension: TestRuntime::start(&server).await,
+    }
+}
+
+impl Both {
+    async fn follow(&self, said: Option<Vec<DesktopAppAccount>>) -> Vec<UnlockKeyRequest> {
+        let request = RuntimeRequest::FollowDesktopApp {
+            asker: EXTENSION.into(),
+            accounts: said,
+        };
+        let answer = self.extension.request(request).await.unwrap();
+        self.extension.settle().await;
+        match answer {
+            RuntimeResponse::UnlockKeysRequested { requests } => requests,
+            other => panic!("expected requests, got {other:?}"),
+        }
+    }
+
+    /// The app sends its state, and the host passes on what follows. Answers how many were asked for.
+    async fn hear(&self) -> usize {
+        let said = self.app.runtime.accounts_for_extension();
+        let requests = self.follow(Some(said)).await;
+        for request in &requests {
+            let _ = self.pass_on(request).await;
+        }
+        requests.len()
+    }
+
+    async fn pass_on(&self, request: &UnlockKeyRequest) -> Result<RuntimeResponse, RuntimeError> {
+        let answer = self.app.runtime.seal_unlock_key(EXTENSION, request).await?;
+        let request = RuntimeRequest::UnlockWithKey { answer };
+        self.extension.request(request).await
+    }
+
+    async fn click(&self) {
+        let request = RuntimeRequest::RequestUnlockKey {
+            account_id: account(),
+            asker: EXTENSION.into(),
+        };
+        let answer = self.extension.request(request).await.unwrap();
+        let RuntimeResponse::UnlockKeysRequested { requests } = answer else {
+            panic!("expected a request")
+        };
+        self.pass_on(&requests[0]).await.unwrap();
+    }
+
+    fn is_open(&self) -> bool {
+        self.extension.status().access == AccountAccessState::Unlocked
+    }
+}
+
+/// The browser has just started, and the extension knows its Account.
+async fn after_the_start() -> Both {
+    let both = both().await;
+    let extension = both.extension.crash_and_restart().await;
+    let both = Both { extension, ..both };
+    assert!(!both.is_open());
+    both
+}
+
+#[tokio::test]
+async fn whoever_has_unlocked_the_app_has_unlocked_the_extension() {
+    let both = after_the_start().await;
+    both.hear().await;
+    assert!(both.is_open());
+
+    both.app.lock().await;
+    both.hear().await;
+    assert!(!both.is_open());
+    let status = both.extension.status();
+    assert_eq!(status.in_desktop_app, Some(AccountAccessState::Locked));
+
+    both.app.unlock().await;
+    both.hear().await;
+    assert!(both.is_open());
+
+    // The app starts anew.
+    both.follow(None).await;
+    assert!(!both.is_open());
+    both.hear().await;
+    assert!(both.is_open());
+}
+
+#[tokio::test]
+async fn what_was_locked_here_by_hand_stays_locked_until_the_app_was_locked_too() {
+    let both = after_the_start().await;
+    both.hear().await;
+    both.extension.lock().await;
+
+    // The app does not react, and its connection comes and goes.
+    assert_eq!(both.hear().await, 0);
+    both.follow(None).await;
+    assert_eq!(both.hear().await, 0);
+    assert!(!both.is_open());
+
+    both.app.lock().await;
+    both.hear().await;
+    both.app.unlock().await;
+    both.hear().await;
+    assert!(both.is_open());
+
+    both.extension.lock().await;
+    both.click().await;
+    assert!(both.is_open());
+}
+
+#[tokio::test]
+async fn a_lock_by_hand_also_wins_over_a_request_that_is_on_its_way() {
+    let both = after_the_start().await;
+    let said = both.app.runtime.accounts_for_extension();
+    let requests = both.follow(Some(said)).await;
+    both.extension.lock().await;
+    both.pass_on(&requests[0]).await.unwrap_err();
+    assert!(!both.is_open());
+}
+
+#[tokio::test]
+async fn the_app_is_asked_once_for_as_long_as_it_is_open() {
+    let both = after_the_start().await;
+    let said = both.app.runtime.accounts_for_extension();
+    // Nobody answers.
+    assert_eq!(both.follow(Some(said.clone())).await.len(), 1);
+    for _ in 0..3 {
+        assert!(both.follow(Some(said.clone())).await.is_empty());
+    }
+    both.follow(None).await;
+    assert_eq!(both.follow(Some(said)).await.len(), 1);
+}
+
+#[tokio::test]
+async fn nothing_opens_it_while_the_app_is_locked() {
+    let both = both().await;
+    both.app.lock().await;
+    both.hear().await;
+    let refused = both.extension.request(quick_unlock(PASSWORD)).await;
+    assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    assert!(!both.is_open());
+
+    both.follow(None).await;
+    both.extension.unlock().await;
+    assert!(both.is_open());
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_after_the_end_of_the_connection_opens_nothing() {
+    let both = after_the_start().await;
+    let said = both.app.runtime.accounts_for_extension();
+    let requests = both.follow(Some(said)).await;
+    both.follow(None).await;
+    both.pass_on(&requests[0]).await.unwrap_err();
+    assert!(!both.is_open());
+}
+
+#[tokio::test]
+async fn the_end_of_the_connection_leaves_open_what_the_password_has_opened_here() {
+    let both = both().await;
+    assert_eq!(both.hear().await, 0);
+    both.follow(None).await;
+    assert!(both.is_open());
+    assert_eq!(both.extension.status().in_desktop_app, None);
+}
+
+#[tokio::test]
+async fn an_account_that_the_app_does_not_have_is_left_alone() {
+    let both = both().await;
+    let elsewhere = DesktopAppAccount {
+        server_url: "https://other.example.test".into(),
+        is_open: false,
+        ..both.app.runtime.accounts_for_extension().remove(0)
+    };
+    both.follow(Some(vec![elsewhere])).await;
+    assert!(both.is_open());
+    assert_eq!(both.extension.status().in_desktop_app, None);
+
+    let request = RuntimeRequest::SignOut {
+        account_id: account(),
+    };
+    both.app.request(request).await.unwrap();
+    assert!(both.app.runtime.accounts_for_extension().is_empty());
+}
+
+#[tokio::test]
+async fn only_the_clock_of_the_app_counts_while_it_has_the_account_open() {
+    let both = both().await;
+    both.hear().await;
+    both.extension.advance(3 * TIMEOUT).await;
+    assert!(both.is_open());
+
+    // From here on nobody else looks at the time.
+    both.follow(None).await;
+    assert!(!both.is_open());
+}
+
+#[tokio::test]
+async fn use_in_the_browser_keeps_the_app_open() {
+    let both = both().await;
+    for _ in 0..4 {
+        both.app.advance(TIMEOUT / 2).await;
+        both.app.runtime.note_use_in_extension().await.unwrap();
+    }
+    assert_eq!(both.app.status().access, AccountAccessState::Unlocked);
+
+    // It comes too late once the time is over, also when the computer slept.
+    both.app.sleep(TIMEOUT);
+    both.app.runtime.note_use_in_extension().await.unwrap();
+    assert_eq!(both.app.status().access, AccountAccessState::Locked);
+}
+
+#[tokio::test]
+async fn the_lock_of_the_extension_locks_the_app() {
+    let both = both().await;
+    both.app.runtime.lock_everything().await.unwrap();
+    assert_eq!(both.app.status().access, AccountAccessState::Locked);
+}

@@ -13,6 +13,7 @@ mod create_share;
 mod create_vault;
 mod credential_change;
 mod current_user;
+mod desktop_app;
 mod device_notes;
 mod device_sessions;
 mod export;
@@ -88,6 +89,8 @@ mod create_tests;
 mod create_vault_tests;
 #[cfg(test)]
 mod current_user_tests;
+#[cfg(test)]
+mod desktop_app_tests;
 #[cfg(test)]
 mod device_notes_tests;
 #[cfg(test)]
@@ -481,13 +484,15 @@ impl Runtime {
             | Request::SetMasterPasswordReentryPeriod { .. }) => {
                 self.request_biometric(request, cancelled()).await
             }
+            Request::FollowDesktopApp { asker, accounts } => {
+                self.follow_desktop_app(&asker, accounts).await
+            }
             Request::RequestUnlockKey { account_id, asker } => {
-                self.request_unlock_key(&account_id, asker)
+                self.request_unlock_key(&account_id, &asker)
             }
-            Request::UnlockWithKey { account_id, answer } => {
-                self.unlock_with_key(account_id, answer, cancellation).await
-            }
+            Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
             Request::Lock { account_id } => {
+                self.note_locked_by_hand(&account_id);
                 let access = self.lock(&account_id).await;
                 access.map(|access| RuntimeResponse::AccessChanged { account_id, access })
             }

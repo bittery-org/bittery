@@ -21,6 +21,11 @@ async fn both() -> Both {
     let app = TestRuntime::start(&server).await;
     let extension = TestRuntime::start(&server).await;
     extension.lock().await;
+    let request = RuntimeRequest::FollowDesktopApp {
+        asker: EXTENSION.into(),
+        accounts: Some(app.runtime.accounts_for_extension()),
+    };
+    extension.request(request).await.unwrap();
     Both { app, extension }
 }
 
@@ -31,10 +36,7 @@ fn lock() -> RuntimeRequest {
 }
 
 fn unlock_with(answer: SealedUnlockKey) -> RuntimeRequest {
-    RuntimeRequest::UnlockWithKey {
-        account_id: account(),
-        answer,
-    }
+    RuntimeRequest::UnlockWithKey { answer }
 }
 
 impl Both {
@@ -44,7 +46,7 @@ impl Both {
             asker: EXTENSION.into(),
         };
         match self.extension.request(request).await.unwrap() {
-            RuntimeResponse::UnlockKeyRequested { request } => request,
+            RuntimeResponse::UnlockKeysRequested { mut requests } => requests.remove(0),
             other => panic!("expected a request, got {other:?}"),
         }
     }

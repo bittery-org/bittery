@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, fmt};
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 mod current_user;
+mod desktop_app;
 mod device_sessions;
 mod give_access;
 mod invitations;
@@ -23,6 +24,7 @@ mod team_admin;
 mod team_page;
 mod unlock_handover;
 pub use current_user::{CurrentUserData, EmergencyKit};
+pub use desktop_app::{AppColors, DesktopAppAccount, FromDesktopApp, ToDesktopApp};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
@@ -472,8 +474,15 @@ pub enum RuntimeRequest {
         account_ids: Vec<AccountId>,
         prompt_message: String,
     },
-    /// Asks the desktop app for the key of an Account. `asker` is what the app verifies this program as.
-    /// The answer goes into `UnlockWithKey` within 30 seconds.
+    /// In the browser extension: what the desktop app says about its Accounts, always all of it. `None`
+    /// means that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open
+    /// there and may open here by itself. `asker` is what the app verifies this program as.
+    FollowDesktopApp {
+        asker: String,
+        accounts: Option<Vec<DesktopAppAccount>>,
+    },
+    /// The same for one Account after a click of the person. What the app answers goes into
+    /// `UnlockWithKey` within 30 seconds.
     RequestUnlockKey {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -481,11 +490,7 @@ pub enum RuntimeRequest {
     },
     /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
     /// `AuthenticationRequired` that this Device needs the password.
-    UnlockWithKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        answer: SealedUnlockKey,
-    },
+    UnlockWithKey { answer: SealedUnlockKey },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -1118,6 +1123,9 @@ impl fmt::Debug for RuntimeRequest {
             Self::BiometricUnlock { .. } | Self::BiometricUnlockAccounts { .. } => {
                 formatter.write_str("BiometricUnlock([redacted scope])")
             }
+            Self::FollowDesktopApp { .. } => {
+                formatter.write_str("FollowDesktopApp([redacted scope])")
+            }
             Self::RequestUnlockKey { .. } => {
                 formatter.write_str("RequestUnlockKey([redacted scope])")
             }
@@ -1473,11 +1481,12 @@ impl RuntimeRequest {
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
+            | Self::FollowDesktopApp { .. }
+            | Self::UnlockWithKey { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
             | Self::BiometricUnlock { account_id, .. }
-            | Self::RequestUnlockKey { account_id, .. }
-            | Self::UnlockWithKey { account_id, .. } => Some(account_id),
+            | Self::RequestUnlockKey { account_id, .. } => Some(account_id),
             Self::QuickUnlock { account_id, .. } | Self::DeviceSetup { account_id } => {
                 Some(account_id)
             }
@@ -2692,8 +2701,9 @@ pub enum RuntimeResponse {
     BiometricUnlock {
         accounts: Vec<BiometricAccountUnlock>,
     },
-    UnlockKeyRequested {
-        request: UnlockKeyRequest,
+    /// The host passes these on to the desktop app.
+    UnlockKeysRequested {
+        requests: Vec<UnlockKeyRequest>,
     },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
@@ -3738,6 +3748,10 @@ pub struct AccountStatus {
     /// Set while the Server does not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline: Option<OfflineStatus>,
+    /// Set in the browser extension while the desktop app has this Account and can be reached. Then the
+    /// app decides whether it is open, and nobody types a master password here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_desktop_app: Option<AccountAccessState>,
 }
 
 /// The person sees what was complete at some time. A change after that may be missing.
@@ -3951,6 +3965,9 @@ struct RuntimeProtocolContract {
     outcome: RuntimeOutcome,
     observation: ObservationRequest,
     projection: RuntimeProjection,
+    // Between the desktop app and the browser extension. The generator loses the name of a type under a doc comment.
+    to_desktop_app: ToDesktopApp,
+    from_desktop_app: FromDesktopApp,
 }
 
 #[cfg(feature = "generators")]

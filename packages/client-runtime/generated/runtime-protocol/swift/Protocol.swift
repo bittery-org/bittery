@@ -28,6 +28,7 @@ struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
 	var access: AccountAccessState
 	var accountId: String
 	var displayIdentity: AccountDisplayIdentity? = nil
+	var inDesktopApp: AccountAccessState? = nil
 	var lostChanges: Int = 0
 	var offline: OfflineStatus? = nil
 	var replicaRevision: String
@@ -42,6 +43,7 @@ extension AccountStatus {
 		access = try fields.decode(AccountAccessState.self, forKey: .access)
 		accountId = try fields.decode(String.self, forKey: .accountId)
 		displayIdentity = try fields.decodeIfPresent(AccountDisplayIdentity.self, forKey: .displayIdentity)
+		inDesktopApp = try fields.decodeIfPresent(AccountAccessState.self, forKey: .inDesktopApp)
 		lostChanges = try fields.decodeIfPresent(Int.self, forKey: .lostChanges) ?? 0
 		offline = try fields.decodeIfPresent(OfflineStatus.self, forKey: .offline)
 		replicaRevision = try fields.decode(String.self, forKey: .replicaRevision)
@@ -51,7 +53,7 @@ extension AccountStatus {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, displayIdentity, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
+		case access, accountId, displayIdentity, inDesktopApp, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
 	}
 }
 

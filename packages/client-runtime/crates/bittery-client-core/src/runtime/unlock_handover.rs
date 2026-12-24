@@ -1,6 +1,7 @@
 //! The desktop app opens an Account in the browser extension (ADR 0004). Core there seals for Core here,
 //! and the hosts between them only pass on what they cannot read.
 use super::changes::AccountScope;
+use super::desktop_app::OpenedBy;
 use super::inactivity::Moment;
 use super::local_access::sign_in_required;
 use super::session::ended_meanwhile;
@@ -36,12 +37,25 @@ impl UnlockKeyRequest {
 }
 
 impl Runtime {
-    /// `asker` is what the desktop app sees of this program.
+    /// After a click of the person.
     pub(super) fn request_unlock_key(
         &self,
         account_id: &AccountId,
-        asker: String,
+        asker: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let request = self.ask_for_unlock_key(account_id, asker, true)?;
+        Ok(RuntimeResponse::UnlockKeysRequested {
+            requests: vec![request],
+        })
+    }
+
+    /// `asker` is what the desktop app sees of this program.
+    pub(super) fn ask_for_unlock_key(
+        &self,
+        account_id: &AccountId,
+        asker: &str,
+        is_by_hand: bool,
+    ) -> Result<UnlockKeyRequest, RuntimeError> {
         let alive = self.until_lock(account_id)?;
         let state = self.require_snapshot(account_id)?;
         let at = self.moment()?;
@@ -55,18 +69,19 @@ impl Runtime {
             user_id: state.user_id.clone(),
             public_key: key.public_key(),
         };
-        if alive.is_over() {
+        // Somebody may have locked it since the app said that it is open there.
+        if alive.is_over() || (account.desktop_app.is_locked_by_hand && !is_by_hand) {
             return Err(ended_meanwhile());
         }
         account.asked_unlock = Some(AskedUnlock {
-            asker,
+            asker: asker.into(),
             request: request.clone(),
             key,
             at,
             scope: AccountScope::from(&state),
             alive,
         });
-        Ok(RuntimeResponse::UnlockKeyRequested { request })
+        Ok(request)
     }
 
     /// Seals the key of an open Account. Only the native part of a host calls this. It is no request of
@@ -132,16 +147,15 @@ impl Runtime {
     /// Opens the Account with its own Session, like Biometric unlock. Every request has one try.
     pub(super) async fn unlock_with_key(
         &self,
-        account_id: AccountId,
         answer: SealedUnlockKey,
         cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let asked = {
             let mut access = self.access();
-            let account = access.accounts.get_mut(&account_id);
-            let asked = account.map(|account| &mut account.asked_unlock);
-            asked.and_then(|asked| {
+            let mut accounts = access.accounts.values_mut();
+            accounts.find_map(|account| {
+                let asked = &mut account.asked_unlock;
                 asked.take_if(|asked| asked.request.request_id == answer.request_id)
             })
         };
@@ -157,6 +171,7 @@ impl Runtime {
             scope,
             ..
         } = asked;
+        let account_id = scope.account_id.clone();
         if !self.is_unlocked(&account_id) {
             let storage = &self.platform_storage;
             let quick_unlock = storage.load_quick_unlock(&account_id, &scope.incarnation);
@@ -176,7 +191,7 @@ impl Runtime {
             let session = self.session_for_unlock(&scope).await?;
             let keys = VaultKeyMaterial::new(key, session.encrypted_private_key.clone());
             let state = self.require_snapshot(&account_id)?;
-            self.open_session(alive.clone(), &state, keys)?;
+            self.open_session_by(OpenedBy::DesktopApp, alive.clone(), &state, keys)?;
             self.share_unlock().await;
         }
         if alive.is_over() {

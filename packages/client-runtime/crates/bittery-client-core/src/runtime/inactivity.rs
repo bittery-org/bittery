@@ -147,7 +147,7 @@ impl Runtime {
     /// does not count.
     pub(super) async fn evaluate_inactivity(&self) -> Result<Option<u64>, RuntimeError> {
         self.ensure_open()?;
-        if self.unlocked_accounts().is_empty() {
+        if self.unlocked_by_own_clock().is_empty() {
             return Ok(None);
         }
         self.take_over_shared_activity().await;
@@ -163,9 +163,30 @@ impl Runtime {
             Ok(remaining) => return Ok(remaining),
         }
         // A setting or a clock that cannot be read must never count as "never".
-        let unlocked = self.unlocked_accounts();
+        let unlocked = self.unlocked_by_own_clock();
         self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await?;
         remaining.map(|_| None)
+    }
+
+    fn unlocked_by_own_clock(&self) -> Vec<AccountId> {
+        let mut unlocked = self.unlocked_accounts();
+        unlocked.retain(|account_id| !self.counts_in_desktop_app(account_id));
+        unlocked
+    }
+
+    /// The browser extension was used, so somebody is here. The Account that is open in the window stays
+    /// the one whose time counts.
+    pub async fn note_use_in_extension(&self) -> Result<(), RuntimeError> {
+        self.evaluate_inactivity().await?;
+        let at = self.moment()?;
+        if self.unlocked_accounts().is_empty() {
+            return Ok(());
+        }
+        if let Some(last) = &mut *self.inactivity.last() {
+            last.at = at;
+        }
+        self.inactivity.wake.notify_waiters();
+        Ok(())
     }
 
     async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {

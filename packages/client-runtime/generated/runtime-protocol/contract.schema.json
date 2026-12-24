@@ -3,6 +3,9 @@
   "title": "RuntimeProtocolContract",
   "type": "object",
   "properties": {
+    "from_desktop_app": {
+      "$ref": "#/$defs/FromDesktopApp"
+    },
     "observation": {
       "$ref": "#/$defs/ObservationRequest"
     },
@@ -14,13 +17,18 @@
     },
     "request": {
       "$ref": "#/$defs/RuntimeRequest"
+    },
+    "to_desktop_app": {
+      "$ref": "#/$defs/ToDesktopApp"
     }
   },
   "required": [
     "request",
     "outcome",
     "observation",
-    "projection"
+    "projection",
+    "to_desktop_app",
+    "from_desktop_app"
   ],
   "$defs": {
     "AccountAccessState": {
@@ -138,6 +146,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/AccountDisplayIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inDesktopApp": {
+          "description": "Set in the browser extension while the desktop app has this Account and can be reached. Then the\napp decides whether it is open, and nobody types a master password here.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountAccessState"
             },
             {
               "type": "null"
@@ -274,6 +293,14 @@
         "state",
         "zip",
         "country"
+      ]
+    },
+    "AppColors": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "system"
       ]
     },
     "AttachmentProjection": {
@@ -1136,6 +1163,27 @@
         "url"
       ]
     },
+    "DesktopAppAccount": {
+      "description": "An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its\nown `AccountId`, so the Server and the user say which one it is.",
+      "type": "object",
+      "properties": {
+        "isOpen": {
+          "type": "boolean"
+        },
+        "serverUrl": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "serverUrl",
+        "userId",
+        "isOpen"
+      ]
+    },
     "DeviceSession": {
       "description": "One signed-in Session of this User, as the Server lists it. Never carries a credential.",
       "type": "object",
@@ -1625,6 +1673,53 @@
         "vaults",
         "passwords",
         "handled"
+      ]
+    },
+    "FromDesktopApp": {
+      "description": "What the desktop app sends to the browser extension.",
+      "oneOf": [
+        {
+          "description": "Always all of it, so that nothing can get lost.",
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DesktopAppAccount"
+              }
+            },
+            "colors": {
+              "$ref": "#/$defs/AppColors"
+            },
+            "type": {
+              "type": "string",
+              "const": "state"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accounts",
+            "colors"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/SealedUnlockKey"
+            },
+            "type": {
+              "type": "string",
+              "const": "unlockKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        }
       ]
     },
     "GivenAccess": {
@@ -6207,7 +6302,35 @@
           ]
         },
         {
-          "description": "Asks the desktop app for the key of an Account. `asker` is what the app verifies this program as.\nThe answer goes into `UnlockWithKey` within 30 seconds.",
+          "description": "In the browser extension: what the desktop app says about its Accounts, always all of it. `None`\nmeans that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open\nthere and may open here by itself. `asker` is what the app verifies this program as.",
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/DesktopAppAccount"
+              }
+            },
+            "asker": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "followDesktopApp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "asker",
+            "accounts"
+          ]
+        },
+        {
+          "description": "The same for one Account after a click of the person. What the app answers goes into\n`UnlockWithKey` within 30 seconds.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6232,9 +6355,6 @@
           "description": "Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and\n`AuthenticationRequired` that this Device needs the password.",
           "type": "object",
           "properties": {
-            "accountId": {
-              "type": "string"
-            },
             "answer": {
               "$ref": "#/$defs/SealedUnlockKey"
             },
@@ -6246,7 +6366,6 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId",
             "answer"
           ]
         },
@@ -8708,20 +8827,24 @@
           ]
         },
         {
+          "description": "The host passes these on to the desktop app.",
           "type": "object",
           "properties": {
-            "request": {
-              "$ref": "#/$defs/UnlockKeyRequest"
+            "requests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UnlockKeyRequest"
+              }
             },
             "type": {
               "type": "string",
-              "const": "unlockKeyRequested"
+              "const": "unlockKeysRequested"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "request"
+            "requests"
           ]
         },
         {
@@ -10649,6 +10772,70 @@
         "signInRefused",
         "refused",
         "other"
+      ]
+    },
+    "ToDesktopApp": {
+      "description": "What the browser extension sends to the desktop app.",
+      "oneOf": [
+        {
+          "description": "The person clicked and wants to unlock the app.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "askToUnlock"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/UnlockKeyRequest"
+            },
+            "type": {
+              "type": "string",
+              "const": "requestUnlockKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "request"
+          ]
+        },
+        {
+          "description": "The person has locked the extension.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lock"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Somebody uses the extension, so the app does not lock itself.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "noteUse"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
       ]
     },
     "TotpAlgorithm": {
