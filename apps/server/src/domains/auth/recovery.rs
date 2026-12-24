@@ -117,7 +117,7 @@ pub(crate) async fn verify_recovery_code(
         )
         .await?;
 
-    if outcome == LockoutVerificationCodeOutcome::LockoutTriggered {
+    if let LockoutVerificationCodeOutcome::LockoutTriggered { again_in } = outcome {
         // Threshold reached: invalidate any pending recovery code and record an audit
         // event so the lockout is observable.
         if let Some(user_id) = load_user_id_by_email(pool, &normalized_email).await? {
@@ -135,11 +135,11 @@ pub(crate) async fn verify_recovery_code(
                 tracing::error!(error = %error, "Failed to record recovery lockout audit event");
             }
         }
-        return Err(rate_limited_error());
+        return Err(rate_limited_error(again_in));
     }
 
-    if outcome == LockoutVerificationCodeOutcome::Locked {
-        return Err(rate_limited_error());
+    if let LockoutVerificationCodeOutcome::Locked { again_in } = outcome {
+        return Err(rate_limited_error(again_in));
     }
 
     let recovery_token = match outcome {
@@ -157,8 +157,8 @@ pub(crate) async fn verify_recovery_code(
                 .transpose()?
         }
         LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => None,
-        LockoutVerificationCodeOutcome::Locked
-        | LockoutVerificationCodeOutcome::LockoutTriggered => {
+        LockoutVerificationCodeOutcome::Locked { .. }
+        | LockoutVerificationCodeOutcome::LockoutTriggered { .. } => {
             unreachable!("recovery lockout outcomes are handled above")
         }
     };

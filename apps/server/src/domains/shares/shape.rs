@@ -1,18 +1,8 @@
 //! Canonical field lists for the share-link surface.
 
-/// One address on a share link's allow list, and whether it has passed the email challenge.
-macro_rules! allowed_email_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            email: String,
-            verified: bool,
-        } }
-    };
-}
-
 /// One share link as whoever made it, or manages its Vault, sees it.
 macro_rules! share_link_list_entry_shape {
-    ($emit:ident $args:tt, email = $email:ty) => {
+    ($emit:ident $args:tt) => {
         $crate::shapes::$emit! { $args {
             id: String,
             item_id: String,
@@ -22,8 +12,9 @@ macro_rules! share_link_list_entry_shape {
             access_count: i32,
             #[serde(skip_serializing_if = "Option::is_none")]
             max_access_count: Option<i32>,
-            @schema(max_items = 100)
-            allowed_emails: Vec<$email> = each,
+            /// Whom an email-restricted link is for.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            allowed_email: Option<String>,
             expires_at: String,
             created_at: String,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,7 +92,6 @@ macro_rules! email_verification_shape {
 }
 
 pub(crate) use {
-    allowed_email_shape, email_verification_shape, public_share_access_shape,
-    public_share_info_shape, share_access_log_shape, share_link_list_entry_shape,
-    share_link_list_shape,
+    email_verification_shape, public_share_access_shape, public_share_info_shape,
+    share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
 };

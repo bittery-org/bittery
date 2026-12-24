@@ -710,9 +710,9 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<boolean>;
 	/**
-	 * Replaces the master password and the Secret Key. After `CONNECTION_REQUIRED` and
-	 * `RETRYABLE_TRANSPORT` nothing was sent and the call can be repeated; any other error ends
-	 * the recovery. `OUTCOME_UNKNOWN` is the only one after which the credentials may be new.
+	 * Replaces the master password and the Secret Key. After `CONNECTION_REQUIRED`,
+	 * `RETRYABLE_TRANSPORT` and `RATE_LIMITED` nothing was changed and the call can be repeated; any
+	 * other error ends the recovery. `OUTCOME_UNKNOWN` is the only one after which the credentials may be new.
 	 */
 	recoverAccount(
 		input: RecoverAccountInput,

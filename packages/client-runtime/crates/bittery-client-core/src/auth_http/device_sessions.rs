@@ -75,9 +75,7 @@ impl AuthHttpClient<'_> {
         let limit = DEVICE_SESSION_RESPONSE_BYTES;
         let request = HttpDispatch::new(HttpMethod::Delete, url.into(), headers, Vec::new(), limit);
         // Whoever signs out in one tab makes the others load again.
-        let ended = self
-            .transport
-            .execute(request.outliving_the_page(), cancellation);
+        let ended = self.execute(request.outliving_the_page(), cancellation);
         ended.await.map(|_| ())
     }
 }

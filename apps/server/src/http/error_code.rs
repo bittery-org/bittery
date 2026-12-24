@@ -29,7 +29,7 @@ pub enum ErrorCode {
     Unauthorized,
     /// 409 — the request conflicts with the current state of the resource.
     Conflict,
-    /// 429 — the caller exceeded a rate limit. Accompanied by `Retry-After`.
+    /// 429 — the caller exceeded a rate limit. `Retry-After` says when it works again, if that is known.
     RateLimited,
     /// 413 — the request body exceeded a protocol limit.
     PayloadTooLarge,

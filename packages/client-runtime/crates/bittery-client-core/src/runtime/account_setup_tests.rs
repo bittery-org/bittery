@@ -93,6 +93,8 @@ struct SetupState {
     next_key: Option<(String, String, u64)>,
     requests: Vec<(String, Value)>,
     offline: bool,
+    /// The next request with this end comes too soon.
+    too_often: Option<&'static str>,
     /// Sign-ins are answered, and what follows them is not.
     no_refresh: bool,
     /// The tokens that still open a Session.
@@ -466,6 +468,7 @@ fn problem(status: u16, detail: &str) -> Value {
         "instance": "/", "code": match status {
             401 => "UNAUTHORIZED",
             403 => "RECENT_SIGN_IN_REQUIRED",
+            429 => "RATE_LIMITED",
             409 => "VAULT_KEY_SUPERSEDED",
             _ => "BAD_REQUEST",
         },
@@ -511,6 +514,10 @@ impl SerializedHttpExecutor for SetupServer {
             return lost();
         }
         let deliver = |state: &mut SetupState| {
+            if state.too_often.is_some_and(|end| path.ends_with(end)) {
+                state.too_often = None;
+                return (429, problem(429, "Too many requests"));
+            }
             if deletion {
                 return Self::delete(state, token.as_deref().unwrap(), request_id, &body);
             }
@@ -935,6 +942,14 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     assert!(server
         .sent("auth/recovery-sessions/reset-password")
         .is_empty());
+    // The same after too many requests, wherever the Server says so.
+    for request in ["recovery-sessions/data", "/reset-password"] {
+        server.state.lock().unwrap().too_often = Some(request);
+        assert_eq!(
+            device.recover(&kit.recovery_key).await.unwrap_err().code,
+            RuntimeErrorCode::RateLimited
+        );
+    }
 
     let RuntimeResponse::AccountRecovered {
         account_id: Some(_),
@@ -950,7 +965,7 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     };
     assert_ne!(new_kit.secret_key, kit.secret_key);
     open_as_the_person(&server.user(), NEW_PASSWORD, &new_kit);
-    let sent = &server.sent("auth/recovery-sessions/reset-password")[0];
+    let sent = &server.sent("auth/recovery-sessions/reset-password")[1];
     assert_eq!(sent["encryptedVaultKeys"].as_array().unwrap().len(), 2);
     assert_eq!(server.user().vault_keys[2].1, shared_key);
 
