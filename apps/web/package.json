@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"check-types": "tsc --noEmit",
-		"test": "node scripts/run-tests.mjs && node --test tests/fixtures/*.test.mjs",
+		"test": "node ../../packages/config/run-tests.mjs src scripts && node --test tests/fixtures/*.test.mjs",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:headed": "playwright test --headed",
@@ -18,12 +18,12 @@
 	},
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
+		"@bittery/app": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
 		"@bittery/crypto-wasm": "workspace:*",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
 		"@bittery/ui": "workspace:*",
-		"@dnd-kit/core": "catalog:",
 		"@tailwindcss/vite": "catalog:",
 		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
