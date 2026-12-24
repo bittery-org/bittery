@@ -1,8 +1,11 @@
 package com.bittery.mobile.ui.outside
 
+import android.Manifest
+import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +39,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountDisplayIdentity
+import com.bittery.mobile.platform.AndroidLocalNetwork
+import com.bittery.mobile.platform.openAppSettings
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
@@ -64,7 +69,9 @@ fun SignInScreen(
 	onLeave: (() -> Unit)? = null,
 ) {
 	if (onLeave != null) BackHandler(onBack = onLeave)
-	val model = viewModel(rememberViewModelStoreOwner()) { SignInViewModel(core, known, onSignedIn) }
+	val context = LocalContext.current.applicationContext
+	val model =
+		viewModel(rememberViewModelStoreOwner()) { SignInViewModel(core, known, AndroidLocalNetwork(context), onSignedIn) }
 	val now by model.signIn.collectAsStateWithLifecycle()
 	NavDisplay(
 		model.steps,
@@ -76,6 +83,21 @@ fun SignInScreen(
 				entry(SignInStep.SecretKey) { SecretKeyStep(model, now) }
 				entry(SignInStep.Password) { PasswordStep(model, now) }
 			},
+	)
+}
+
+/** Android asks without saying why, so Bittery says it first. */
+@SuppressLint("InlinedApi")
+@Composable
+private fun LocalNetworkQuestion(onAnswer: (isAllowed: Boolean) -> Unit) {
+	val ask = rememberLauncherForActivityResult(RequestPermission(), onAnswer)
+	Question(
+		stringResource(R.string.mobile_local_network_title),
+		stringResource(R.string.mobile_local_network_allow),
+		onConfirm = { ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) },
+		onLeave = { onAnswer(false) },
+		cancel = stringResource(R.string.cancel),
+		text = stringResource(R.string.mobile_local_network_text),
 	)
 }
 
@@ -129,7 +151,12 @@ private fun ServerStep(model: SignInViewModel, now: SignIn, onLeave: (() -> Unit
 			isEnabled = !now.needsConsent || now.allowsPlainHttp,
 			onClick = model::next,
 		)
-		if (onLeave != null) QuietLinks { QuietLink(stringResource(R.string.ui_back), onLeave) }
+		if (now.asksForLocalNetwork) LocalNetworkQuestion(model::answerLocalNetwork)
+		val context = LocalContext.current
+		QuietLinks {
+			if (now.isLocalNetworkRefused) QuietLink(stringResource(R.string.mobile_open_settings), context::openAppSettings)
+			if (onLeave != null) QuietLink(stringResource(R.string.ui_back), onLeave)
+		}
 	}
 }
 

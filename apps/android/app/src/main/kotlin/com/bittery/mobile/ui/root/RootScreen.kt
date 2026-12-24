@@ -99,7 +99,7 @@ fun RootScreen(graph: AppGraph) {
 private fun Locked(graph: AppGraph, model: RootViewModel, shown: Root.Unlock) {
 	var isChoosing by remember { mutableStateOf(false) }
 	var isLeaving by remember { mutableStateOf(false) }
-	UnlockScreen(graph.core, shown.account, asksAtOnce = !model.isLockedByHand, onOtherAccount = { isChoosing = true })
+	UnlockScreen(graph.core, shown.account, asksAtOnce = !model.isLockedByHand, onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) }, onOtherAccount = { isChoosing = true })
 	if (isChoosing)
 		OtherAccountSheet(
 			shown.account,

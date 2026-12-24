@@ -46,6 +46,8 @@ class UnlockViewModel(
 	private val prompt: String,
 	/** Whoever has locked by hand wants it locked. Everybody else is asked at once. */
 	asksAtOnce: Boolean,
+	/** The same password may open the other Accounts of this phone too. */
+	private val onOpen: (masterPassword: String) -> Unit = {},
 	/** Goes on while the phone sleeps. */
 	private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
@@ -105,7 +107,7 @@ class UnlockViewModel(
 		viewModelScope.launch {
 			when (val outcome = core.request(request)) {
 				// The gate opens as soon as Core says so, and this page goes with it.
-				is RuntimeOutcome.Succeeded -> Unit
+				is RuntimeOutcome.Succeeded -> onOpen(request.masterPassword)
 				is RuntimeOutcome.Failed -> onFailure(outcome.value)
 			}
 		}

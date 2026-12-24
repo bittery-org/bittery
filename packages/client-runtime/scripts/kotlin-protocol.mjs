@@ -18,6 +18,7 @@ export const androidSurface = {
 		"noteVaultOpened",
 		"permanentlyDeleteItem",
 		"quickUnlock",
+		"quickUnlockAccounts",
 		"readEmergencyKit",
 		"readItemValue",
 		"readSecretKeyHint",
@@ -37,6 +38,7 @@ export const androidSurface = {
 	RuntimeResponse: [
 		"accepted",
 		"accessChanged",
+		"accountsUnlocked",
 		"activityRecorded",
 		"biometricAvailability",
 		"biometricEnabled",

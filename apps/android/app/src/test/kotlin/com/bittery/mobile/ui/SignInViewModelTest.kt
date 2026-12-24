@@ -12,6 +12,8 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
+import com.bittery.mobile.platform.hostOf
+import com.bittery.mobile.platform.isInLocalNetwork
 import com.bittery.mobile.ui.outside.SignInStep
 import com.bittery.mobile.ui.outside.SignInViewModel
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +43,10 @@ class SignInViewModelTest {
 				when (request) {
 					is RuntimeRequest.FindServer ->
 						RuntimeResponse.ServerSearched(
-							if ("nas" in request.address && !request.insecureTransportConfirmed) ServerSearch.NotEncrypted
-							else ServerSearch.Found("https://bittery.brandt.example"),
+							when {
+								"nas" in request.address && !request.insecureTransportConfirmed -> ServerSearch.NotEncrypted
+								else -> ServerSearch.Found("https://bittery.brandt.example")
+							},
 						)
 					is RuntimeRequest.ReadSecretKeyHint -> RuntimeResponse.SecretKeyHintRead("A3-ABCDEF")
 					// The text of these kits is only the address on them.
@@ -62,8 +66,9 @@ class SignInViewModelTest {
 		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
 	}
 
+	private var isLocalNetworkAllowed = false
 	private var signedIn: String? = null
-	private val model by lazy { SignInViewModel(Brandts(), null) { signedIn = it } }
+	private val model by lazy { SignInViewModel(Brandts(), null, { "home" in it && !isLocalNetworkAllowed }) { signedIn = it } }
 
 	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -102,6 +107,28 @@ class SignInViewModelTest {
 		model.allowPlainHttp(true)
 		model.next()
 		assertEquals(SignInStep.Email, model.steps.last())
+	}
+
+	@Test
+	fun `a Server at home is only reached once Android allows it`() {
+		model.address.setTextAndPlaceCursorAtEnd("home.brandt.example")
+		model.next()
+		assertTrue(model.signIn.value.asksForLocalNetwork)
+		model.answerLocalNetwork(false)
+		assertEquals(R.string.mobile_local_network_refused, model.signIn.value.problem)
+		assertTrue(model.signIn.value.isLocalNetworkRefused)
+		model.next()
+		isLocalNetworkAllowed = true
+		model.answerLocalNetwork(true)
+		assertFalse(model.signIn.value.isLocalNetworkRefused)
+		assertEquals(SignInStep.Email, model.steps.last())
+	}
+
+	@Test
+	fun `an address at home is told from one in the internet`() = runTest {
+		for (home in listOf("192.168.178.20:3000", "https://nas.fritz.box/bittery", "http://[fd00::20]:8443", "10.0.0.4", "bittery.local"))
+			assertTrue(home, isInLocalNetwork(hostOf(home)))
+		for (away in listOf("https://203.0.113.7/a", "localhost:3000", "[2001:db8::1]")) assertFalse(away, isInLocalNetwork(hostOf(away)))
 	}
 
 	@Test
