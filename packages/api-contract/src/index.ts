@@ -43,7 +43,6 @@ export type {
 	AuditEventsRequest,
 	AuthUser,
 	AuthVaultKey,
-	AvailableTeamMember,
 	BulkImportInput,
 	BulkImportResponse,
 	CreateAttachmentInput,

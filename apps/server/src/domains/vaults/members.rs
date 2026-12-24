@@ -10,7 +10,7 @@ use super::{
     },
     former_members::forget_former_member,
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
-    VaultAvailableMemberResponse, VaultIdInput, VaultMemberResponse,
+    VaultIdInput, VaultMemberResponse,
 };
 use crate::{
     db::enums::{SyncEventType, VaultRole, VaultType},
@@ -22,14 +22,6 @@ use crate::{
     error::AppError,
     shared::transaction::database_error,
 };
-
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultAvailableMemberRow {
-    user_id: String,
-    name: String,
-    email: String,
-    public_key: String,
-}
 
 #[derive(Debug, sqlx::FromRow)]
 struct DbVaultMemberRow {
@@ -59,44 +51,6 @@ pub(crate) async fn list_vault_members(
             name: member.name,
             email: member.email,
             role: member.role,
-        })
-        .collect())
-}
-
-pub(crate) async fn available_team_members(
-    pool: &PgPool,
-    user_id: &str,
-    input: VaultIdInput,
-) -> Result<Vec<VaultAvailableMemberResponse>, AppError> {
-    let mut connection = pool
-        .acquire()
-        .await
-        .map_err(|error| database_error(error, "Failed to load team members"))?;
-    let actor = load_managed_team_vault_actor(&mut connection, &input.vault_id, user_id).await?;
-    drop(connection);
-    let team_members = query_as::<_, DbVaultAvailableMemberRow>(
-			"SELECT id AS user_id, name, email, public_key FROM \"user\" WHERE team_id = $1 ORDER BY created_at ASC",
-		)
-		.bind(actor.team_id.as_deref())
-		.fetch_all(pool)
-		.await
-		.map_err(|error| database_error(error, "Failed to load team members"))?;
-    let existing_member_ids =
-        query_scalar::<_, String>("SELECT user_id FROM vault_key WHERE vault_id = $1")
-            .bind(&input.vault_id)
-            .fetch_all(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to load vault members"))?;
-    let existing_member_ids: std::collections::HashSet<String> =
-        existing_member_ids.into_iter().collect();
-    Ok(team_members
-        .into_iter()
-        .filter(|member| !existing_member_ids.contains(&member.user_id))
-        .map(|member| VaultAvailableMemberResponse {
-            user_id: member.user_id,
-            name: member.name,
-            email: member.email,
-            public_key: member.public_key,
         })
         .collect())
 }

@@ -124,22 +124,6 @@ async fn somebody_who_joins_the_vault_again_is_taken_off() {
         let added = send(&app, "alice", Method::PUT, BOB, Some(key), &[]).await;
         assert_eq!(added.0, StatusCode::OK, "{}", added.1);
         assert!(former(&app, "alice").await.is_empty());
-
-        // The same with the key of an Invitation.
-        let team = "/api/v1/teams/team/members/bob";
-        send(&app, "alice", Method::DELETE, team, None, &[]).await;
-        assert_eq!(former(&app, "alice").await.len(), 1);
-        let invitation = json!({
-            "email": "bob@example.com",
-            "pendingVaultKeys": [{ "vaultId": "shared_vault", "encryptedVaultKey": "new", "vaultKeyVersion": 1 }]
-        });
-        let path = "/api/v1/teams/team/invitations";
-        let (_, invitation) = send(&app, "alice", Method::POST, path, Some(invitation), &[]).await;
-        let id = invitation["invitationId"].as_str().unwrap();
-        let path = format!("/api/v1/users/me/team-invitations/{id}/accept");
-        let joined = send(&app, "bob", Method::POST, &path, None, &[]).await;
-        assert_eq!(joined.0, StatusCode::OK, "{}", joined.1);
-        assert!(former(&app, "alice").await.is_empty());
     })
     .await;
 }

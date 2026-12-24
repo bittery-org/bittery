@@ -2,7 +2,7 @@ use sqlx::{types::Json, FromRow};
 use time::OffsetDateTime;
 
 use crate::{
-    db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole},
+    db::enums::{InvitationStatus, TeamRole, TeamType},
     domains::teams::RequestedVault,
 };
 
@@ -40,7 +40,6 @@ pub struct DbTeamInvitationAcceptRow {
     pub role: TeamRole,
     pub invited_by_id: String,
     pub expires_at: OffsetDateTime,
-    pub pending_vault_keys: Option<String>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -49,12 +48,6 @@ pub struct DbTeamUserRow {
     pub email: String,
     pub team_id: Option<String>,
     pub role: TeamRole,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbVaultRoleRow {
-    pub vault_id: String,
-    pub role: VaultRole,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -73,15 +66,6 @@ pub struct DbTeamInvitationListRow {
 pub struct DbManageTeamInvitationRow {
     pub id: String,
     pub team_id: String,
-    pub pending_vault_keys: Option<String>,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbExistingInviteeRow {
-    pub id: String,
-    pub team_id: Option<String>,
-    pub team_type: Option<TeamType>,
-    pub public_key: Option<String>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -129,5 +113,6 @@ pub struct DbTeamMemberRow {
     pub email: String,
     pub role: TeamRole,
     pub joined_at: OffsetDateTime,
+    pub public_key: String,
     pub waiting_vaults: Json<Vec<RequestedVault>>,
 }

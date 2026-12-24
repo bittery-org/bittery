@@ -119,6 +119,9 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
             assert_eq!(waiting, vaults, "{user}");
         }
 
+        // The same list has the key that Alice wraps the Vault key for.
+        let public_key = seen(&app, "alice", members, bob, "publicKey").await;
+        assert_eq!(public_key, "public-key");
         let key = json!({ "role": "member", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 });
         let path = "/api/v1/vaults/managed/members/bob";
         let added = send(&app, "alice", Method::PUT, path, Some(key)).await;
@@ -305,41 +308,27 @@ async fn whoever_manages_a_waiting_vault_lets_it_go() {
     .await;
 }
 
-/// What the Server keeps of Invitations: wrapped keys and wishes.
-async fn kept(pool: &PgPool) -> (i64, i64) {
-    sqlx::query_as("SELECT (SELECT count(*) FROM team_invitation WHERE pending_vault_keys IS NOT NULL), (SELECT count(*) FROM team_invitation_vault)")
+/// How many wishes the Server keeps for Invitations.
+async fn kept(pool: &PgPool) -> i64 {
+    query_scalar("SELECT count(*) FROM team_invitation_vault")
         .fetch_one(pool)
         .await
         .unwrap()
 }
 
-/// An Invitation of Alice with the key of `managed` and a wish for `second`.
-async fn invite_with_key_and_wish(app: &ApiTestApp) -> ApiTestResponse {
-    seed_vault(&app.pool, "second", "second", "team", "alice", Some("team")).await;
-    seed_vault_key(&app.pool, "second", "second", "alice", "wrapped", "owner").await;
-    let body = json!({
-        "email": "bob@example.com",
-        "pendingVaultKeys": [{ "vaultId": "managed", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 }],
-        "requestedVaults": [wish("second", "read-only")]
-    });
-    let invitation = send(app, "alice", Method::POST, INVITATIONS, Some(body)).await;
-    assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
-    invitation
-}
-
 #[tokio::test]
-async fn an_answered_invitation_keeps_neither_keys_nor_wishes() {
+async fn an_answered_invitation_keeps_no_wishes() {
     for answer in ["accept", "decline"] {
         with_api_test_app("answered_invitation", |app| async move {
             seed_team_of_three(&app.pool).await;
-            let invitation = invite_with_key_and_wish(&app).await;
-            assert_eq!(kept(&app.pool).await, (1, 1));
+            let invitation = invite(&app, "alice", json!([wish("managed", "read-only")])).await;
+            assert_eq!(kept(&app.pool).await, 1);
 
             let path = by_id(&invitation).replace("/accept", &format!("/{answer}"));
             let answered = accept(&app, "bob", &path).await;
 
             assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
-            assert_eq!(kept(&app.pool).await, (0, 0), "{answer}");
+            assert_eq!(kept(&app.pool).await, 0, "{answer}");
         })
         .await;
     }
@@ -349,7 +338,7 @@ async fn an_answered_invitation_keeps_neither_keys_nor_wishes() {
 async fn an_expired_invitation_is_sent_again_as_it_was_for_thirty_days() {
     with_api_test_app("expired_invitation", |app| async move {
         seed_team_of_three(&app.pool).await;
-        let invitation = invite_with_key_and_wish(&app).await;
+        let invitation = invite(&app, "alice", json!([wish("managed", "read-only")])).await;
         let id = invitation.body["invitationId"].as_str().unwrap();
         let resend = format!("{INVITATIONS}/{id}/resend");
         let expire = async |days: i32| {
@@ -362,13 +351,13 @@ async fn an_expired_invitation_is_sent_again_as_it_was_for_thirty_days() {
         };
 
         assert_eq!(expire(29).await, 0);
-        assert_eq!(kept(&app.pool).await, (1, 1));
+        assert_eq!(kept(&app.pool).await, 1);
         let resent = send(&app, "alice", Method::POST, &resend, None).await;
         assert_eq!(resent.status, StatusCode::OK, "{}", resent.body);
         assert_eq!(cleanup_expired_invitations(&app.pool).await.unwrap(), 0);
 
         assert_eq!(expire(31).await, 1);
-        assert_eq!(kept(&app.pool).await, (0, 0));
+        assert_eq!(kept(&app.pool).await, 0);
         let gone = send(&app, "alice", Method::POST, &resend, None).await;
         assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.body);
     })

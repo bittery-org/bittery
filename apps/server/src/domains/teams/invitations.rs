@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use bittery_crypto_core::normalize_email;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -8,16 +6,11 @@ use time::OffsetDateTime;
 
 use crate::{
     config::format_timestamp,
-    db::enums::{InvitationStatus, SyncEntityType, SyncEventType, TeamRole, TeamType, VaultRole},
+    db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole},
     db::events::{
         begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
-        insert_sync_event,
     },
     db::models::*,
-    domains::vaults::{
-        forget_former_member,
-        key::{is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key},
-    },
     error::AppError,
     shared::{generate_secure_token, transaction::database_error},
 };
@@ -56,7 +49,6 @@ pub struct SendInvitationInput {
     pub email: String,
     #[serde(default = "default_invitation_role")]
     pub role: TeamRole,
-    pub pending_vault_keys: Option<Vec<PendingVaultKeyEntry>>,
     #[serde(default)]
     pub requested_vaults: Vec<(String, VaultRole)>,
 }
@@ -91,8 +83,6 @@ pub struct PendingTeamInvitationResponse {
 pub struct SendInvitationResponse {
     pub invitation_id: String,
     pub token: String,
-    pub existing_user_id: Option<String>,
-    pub existing_user_public_key: Option<String>,
 }
 
 /// Resending rotates the invite token, so the caller receives a brand new raw
@@ -110,15 +100,6 @@ pub struct ResendInvitationResponse {
 pub struct AcceptInvitationResponse {
     pub team_id: String,
     pub team_name: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct PendingVaultKeyEntry {
-    pub vault_id: String,
-    pub encrypted_vault_key: String,
-    pub vault_key_version: i32,
 }
 
 pub(crate) async fn get_invitation_by_token(
@@ -215,22 +196,17 @@ pub(crate) async fn send_invitation(
     }
 
     let email = normalize_email(&input.email);
-    let invitee = query_as::<_, DbExistingInviteeRow>(
-        "SELECT u.id, u.team_id, t.type::text AS team_type, u.public_key FROM \"user\" u LEFT JOIN team t ON t.id = u.team_id WHERE u.email = $1",
+    let is_member = query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM \"user\" WHERE email = $1 AND team_id = $2)",
     )
     .bind(&email)
-    .fetch_optional(&mut *transaction)
+    .bind(&input.team_id)
+    .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to load existing user"))?;
-    if invitee
-        .as_ref()
-        .is_some_and(|value| value.team_id.as_deref() == Some(&input.team_id))
-    {
+    .map_err(|error| database_error(error, "Failed to check team membership"))?;
+    if is_member {
         return Err(AppError::bad_request("This user is already in this team"));
     }
-    // The sender wraps Vault keys for somebody who can join now. An Account in another Team gets the
-    // answer of an unknown address and can accept once it has left that Team.
-    let existing_user = invitee.filter(|value| value.team_type != Some(TeamType::Organization));
 
     let has_pending_invitation = query_scalar::<_, bool>(
 		"SELECT EXISTS(SELECT 1 FROM team_invitation WHERE team_id = $1 AND email = $2 AND status = 'pending')",
@@ -246,33 +222,12 @@ pub(crate) async fn send_invitation(
         ));
     }
 
-    let pending_vault_keys = normalize_pending_vault_keys(input.pending_vault_keys)?;
-    assert_invitation_pending_vault_keys_are_authorized(
-        &mut transaction,
-        &input.team_id,
-        user_id,
-        &pending_vault_keys,
-    )
-    .await?;
-    for entry in &pending_vault_keys {
-        require_current_vault_key(&mut transaction, &entry.vault_id, entry.vault_key_version)
-            .await?;
-    }
-
     let invitation_id = generate_resource_id("team_invitation");
     let token = generate_secure_token();
     let expires_at = OffsetDateTime::now_utc() + time::Duration::days(7);
-    let serialized_pending_vault_keys = if pending_vault_keys.is_empty() {
-        None
-    } else {
-        Some(serde_json::to_string(&pending_vault_keys).map_err(|e| {
-            tracing::error!(error = %e, "Failed to serialize pendingVaultKeys");
-            AppError::internal("Failed to serialize pendingVaultKeys")
-        })?)
-    };
 
     query(
-		"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, pending_vault_keys, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7, $8)",
+		"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7)",
 	)
 	.bind(&invitation_id)
 	.bind(&input.team_id)
@@ -280,7 +235,6 @@ pub(crate) async fn send_invitation(
 	.bind(input.role)
 	.bind(user_id)
 	.bind(hash_token(&token))
-	.bind(serialized_pending_vault_keys)
 	.bind(expires_at)
 	.execute(&mut *transaction)
 	.await
@@ -301,8 +255,6 @@ pub(crate) async fn send_invitation(
     Ok(SendInvitationResponse {
         invitation_id,
         token,
-        existing_user_id: existing_user.as_ref().map(|value| value.id.clone()),
-        existing_user_public_key: existing_user.and_then(|value| value.public_key),
     })
 }
 
@@ -326,7 +278,7 @@ pub(crate) async fn load_pending_invitation_by_token(
     token: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(hash_token(token))
 	.fetch_optional(connection)
@@ -345,7 +297,7 @@ async fn load_pending_invitation_by_id(
     invitation_id: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at, ti.pending_vault_keys FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' AND EXISTS(SELECT 1 FROM \"user\" WHERE id = $2 AND email_verified) FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' AND EXISTS(SELECT 1 FROM \"user\" WHERE id = $2 AND email_verified) FOR UPDATE OF ti",
 	)
 	.bind(invitation_id)
 	.bind(user_id)
@@ -440,14 +392,6 @@ pub(crate) async fn join_team(
     user_id: &str,
     invitation: &DbTeamInvitationAcceptRow,
 ) -> Result<(), AppError> {
-    let pending_keys = parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?;
-    assert_invitation_pending_vault_keys_are_authorized(
-        transaction,
-        &invitation.team_id,
-        &invitation.invited_by_id,
-        &pending_keys,
-    )
-    .await?;
     let now = OffsetDateTime::now_utc();
     query(
         "UPDATE \"user\" SET team_id = $1, role = $2::team_role, team_joined_at = $3 WHERE id = $4",
@@ -459,10 +403,9 @@ pub(crate) async fn join_team(
     .execute(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to update team membership"))?;
-    grant_invited_vaults(transaction, user_id, invitation, &pending_keys).await?;
     keep_requested_vaults_waiting(transaction, &invitation.team_id, &invitation.id, user_id)
         .await?;
-    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1, pending_vault_keys = NULL WHERE id = $2")
+    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
         .bind(now)
         .bind(&invitation.id)
         .execute(&mut **transaction)
@@ -478,73 +421,6 @@ pub(crate) async fn join_team(
         Some(json!({ "invitedBy": invitation.invited_by_id, "role": invitation.role })),
     )
     .await
-}
-
-/// Gives somebody who joins the Vaults of their Invitation. A key that was replaced since then opens
-/// nothing, so they join without that Vault, and its managers can see that.
-async fn grant_invited_vaults(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    invitation: &DbTeamInvitationAcceptRow,
-    pending_keys: &[PendingVaultKeyEntry],
-) -> Result<(), AppError> {
-    for pending_key in pending_keys {
-        validate_encrypted_vault_key(&pending_key.encrypted_vault_key)?;
-        let has_access = query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM vault_key WHERE vault_id = $1 AND user_id = $2)",
-        )
-        .bind(&pending_key.vault_id)
-        .bind(user_id)
-        .fetch_one(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to load existing vault access"))?;
-        if has_access {
-            continue;
-        }
-        if !is_current_vault_key(
-            transaction,
-            &pending_key.vault_id,
-            pending_key.vault_key_version,
-        )
-        .await?
-        {
-            query("INSERT INTO vault_access_waiting (vault_id, user_id, role) VALUES ($1, $2, $3::vault_role) ON CONFLICT DO NOTHING")
-                .bind(&pending_key.vault_id)
-                .bind(user_id)
-                .bind(invitation.role.vault_role())
-                .execute(&mut **transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to record a waiting Vault"))?;
-            continue;
-        }
-        query("INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ($1, $2, $3, $4, $5::vault_role)")
-            .bind(generate_resource_id("vault_key"))
-            .bind(&pending_key.vault_id)
-            .bind(user_id)
-            .bind(&pending_key.encrypted_vault_key)
-            .bind(invitation.role.vault_role())
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to provision vault access"))?;
-        forget_former_member(transaction, user_id, &pending_key.vault_id).await?;
-        // Tells the User's other devices and the Members of the Vault.
-        insert_sync_event(
-            transaction,
-            SyncEventType::VaultMemberAdded,
-            user_id,
-            SyncEntityType::VaultMember,
-            &pending_key.vault_id,
-            &invitation.invited_by_id,
-            1,
-            None,
-            Some(
-                &json!({ "addedUserId": user_id, "role": invitation.role.vault_role() })
-                    .to_string(),
-            ),
-        )
-        .await?;
-    }
-    Ok(())
 }
 
 pub(crate) async fn decline_invitation(
@@ -584,7 +460,7 @@ async fn decline_loaded_invitation(
         return Err(AppError::forbidden("This invitation is not for you"));
     }
 
-    query("WITH wishes AS (DELETE FROM team_invitation_vault WHERE invitation_id = $1) UPDATE team_invitation SET status = 'declined', pending_vault_keys = NULL WHERE id = $1")
+    query("WITH wishes AS (DELETE FROM team_invitation_vault WHERE invitation_id = $1) UPDATE team_invitation SET status = 'declined' WHERE id = $1")
         .bind(&invitation.id)
         .execute(&mut *transaction)
         .await
@@ -605,7 +481,7 @@ pub(super) async fn load_managed_invitation(
     input: &ManagedInvitationInput,
 ) -> Result<DbManageTeamInvitationRow, AppError> {
     query_as::<_, DbManageTeamInvitationRow>(
-        "SELECT ti.id, ti.team_id, ti.pending_vault_keys FROM team_invitation ti INNER JOIN \"user\" actor ON actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin') WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status IN ('pending', 'expired') AND actor.id = $3",
+        "SELECT ti.id, ti.team_id FROM team_invitation ti INNER JOIN \"user\" actor ON actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin') WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status IN ('pending', 'expired') AND actor.id = $3",
     )
     .bind(&input.invitation_id)
     .bind(&input.team_id)
@@ -644,8 +520,7 @@ pub(crate) async fn cancel_invitation(
 /// can redeem. The token is regenerated, the digest replaced, and the new raw
 /// token returned once so the caller can hand out a working link.
 ///
-/// Whoever resends an invitation becomes its sender: it is withdrawn when they are removed, and they
-/// have to manage the vaults it gives access to.
+/// Whoever resends an invitation becomes its sender: it is withdrawn when they are removed.
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     user_id: &str,
@@ -653,14 +528,6 @@ pub(crate) async fn resend_invitation(
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
-    assert_invitation_pending_vault_keys_are_authorized(
-        &mut transaction,
-        &invitation.team_id,
-        user_id,
-        &parse_pending_vault_keys(invitation.pending_vault_keys.as_deref())?,
-    )
-    .await?;
-
     let token = generate_secure_token();
     query(
         "UPDATE team_invitation SET token_hash = $1, expires_at = $2, status = 'pending', invited_by_id = $3 WHERE id = $4",
@@ -754,109 +621,6 @@ pub(super) fn validate_token(token: &str) -> Result<(), AppError> {
         })
     {
         return Err(AppError::bad_request("Invalid token"));
-    }
-
-    Ok(())
-}
-
-pub(crate) fn normalize_pending_vault_keys(
-    pending_vault_keys: Option<Vec<PendingVaultKeyEntry>>,
-) -> Result<Vec<PendingVaultKeyEntry>, AppError> {
-    let Some(entries) = pending_vault_keys else {
-        return Ok(Vec::new());
-    };
-    if entries.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut normalized = Vec::with_capacity(entries.len());
-    let mut seen_vault_ids = HashSet::with_capacity(entries.len());
-    for (index, entry) in entries.into_iter().enumerate() {
-        let vault_id = entry.vault_id.trim().to_string();
-        let encrypted_vault_key = entry.encrypted_vault_key.trim().to_string();
-        if vault_id.is_empty() || validate_encrypted_vault_key(&encrypted_vault_key).is_err() {
-            return Err(AppError::bad_request(format!(
-                "Invalid pendingVaultKeys entry at index {index}",
-            )));
-        }
-
-        if !seen_vault_ids.insert(vault_id.clone()) {
-            return Err(AppError::bad_request(
-                "Duplicate vault IDs are not allowed in pendingVaultKeys",
-            ));
-        }
-
-        normalized.push(PendingVaultKeyEntry {
-            vault_id,
-            encrypted_vault_key,
-            vault_key_version: entry.vault_key_version,
-        });
-    }
-
-    Ok(normalized)
-}
-
-pub(crate) fn parse_pending_vault_keys(
-    raw_pending_vault_keys: Option<&str>,
-) -> Result<Vec<PendingVaultKeyEntry>, AppError> {
-    let Some(raw_value) = raw_pending_vault_keys else {
-        return Ok(Vec::new());
-    };
-    if raw_value.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let parsed = serde_json::from_str::<Vec<PendingVaultKeyEntry>>(raw_value)
-        .map_err(|_| AppError::bad_request("Invalid pendingVaultKeys payload"))?;
-    normalize_pending_vault_keys(Some(parsed))
-}
-
-async fn assert_invitation_pending_vault_keys_are_authorized(
-    connection: &mut PgConnection,
-    team_id: &str,
-    inviter_id: &str,
-    pending_vault_keys: &[PendingVaultKeyEntry],
-) -> Result<(), AppError> {
-    if pending_vault_keys.is_empty() {
-        return Ok(());
-    }
-
-    let vault_ids: Vec<String> = pending_vault_keys
-        .iter()
-        .map(|entry| entry.vault_id.clone())
-        .collect();
-    let team_vault_count = query_scalar::<_, i64>(
-        "SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND id = ANY($2)",
-    )
-    .bind(team_id)
-    .bind(&vault_ids)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(|error| database_error(error, "Failed to validate pendingVaultKeys vaults"))?;
-    if team_vault_count != vault_ids.len() as i64 {
-        return Err(AppError::bad_request(
-            "pendingVaultKeys contains vaults outside the invited team",
-        ));
-    }
-
-    let authorized_vault_roles = query_as::<_, DbVaultRoleRow>(
-		"SELECT vault_id, role::text AS role FROM vault_key WHERE user_id = $1 AND vault_id = ANY($2)",
-	)
-	.bind(inviter_id)
-	.bind(&vault_ids)
-	.fetch_all(connection)
-	.await
-	.map_err(|error| database_error(error, "Failed to validate inviter vault access"))?;
-
-    let authorized_vault_ids: HashSet<String> = authorized_vault_roles
-        .into_iter()
-        .filter(|record| record.role.can_manage())
-        .map(|record| record.vault_id)
-        .collect();
-    if authorized_vault_ids.len() != vault_ids.len() {
-        return Err(AppError::forbidden(
-            "You do not have permission to grant access for one or more vaults",
-        ));
     }
 
     Ok(())

@@ -380,8 +380,6 @@ mod request_context;
 pub(crate) mod shape;
 pub(crate) mod verification_code;
 
-#[cfg(test)]
-use crate::domains::teams::parse_pending_vault_keys;
 pub(crate) use account_deletion::{delete_server_account, AccountDeletionOutcome};
 #[cfg(test)]
 use bittery_crypto_core::srp6a::{HashAlgorithm, PrimeGroup};
