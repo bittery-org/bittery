@@ -511,7 +511,7 @@ mod tests {
             let runtime = Runtime::with_serialized_executors(
                 Arc::new(SqliteReplica::open(directory.path().join("replica.sqlite")).unwrap()),
                 gate.clone(),
-                Arc::new(super::super::http::NativeHttpExecutor::new().unwrap()),
+                Arc::new(bittery_client_native::NativeHttpExecutor::new().unwrap()),
             );
             runtime.open().await.unwrap();
             let connection = RuntimeConnection::new(runtime.clone(), None);

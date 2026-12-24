@@ -9,7 +9,7 @@ mod runtime_host;
 mod save_file;
 mod tauri_api;
 
-use runtime_host::NativeRuntime;
+use bittery_client_native::NativeRuntime;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;

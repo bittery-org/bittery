@@ -1,11 +1,12 @@
 //! The bridge between the page and the Runtime. Only the page of the app itself gets through.
 
-use super::{connection::RuntimeConnection, native::NativeRuntime};
+use super::{connection::RuntimeConnection, native};
 use crate::tauri_api::{
     RuntimeBridgeAttachment, RuntimeBridgeCallArgs, RuntimeBridgeCancelArgs,
     RuntimeBridgeConnectionArgs, RuntimeBridgeMessage, RuntimeBridgeMessageKind,
 };
 use bittery_client_core::{ObservationSink, RuntimeError, RuntimeErrorCode, RuntimeProjection};
+use bittery_client_native::NativeRuntime;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -48,7 +49,7 @@ impl RendererBridge {
                 caller.into(),
                 Attached {
                     descriptor: descriptor.clone(),
-                    connection: Arc::new(self.owner.connection()),
+                    connection: Arc::new(native::connection(&self.owner)),
                 },
             );
         if let Some(previous) = previous {
@@ -375,7 +376,7 @@ mod tests {
         use tauri::Listener;
         let directory = tempfile::tempdir().unwrap();
         let owner = Arc::new(
-            NativeRuntime::open(
+            native::open(
                 directory.path(),
                 "bridge-test",
                 AuthClientConfig::new(
@@ -554,7 +555,7 @@ mod tests {
     async fn attachment_ids_are_caller_scoped_and_navigation_retires_only_the_caller() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Arc::new(
-            NativeRuntime::open(
+            native::open(
                 directory.path(),
                 "bridge-test",
                 AuthClientConfig::new("bridge-test".into(), ClientPlatform::Desktop, "test".into())

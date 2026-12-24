@@ -1,173 +1,22 @@
-//! The shared Core with its native parts, and its life from the start of the app to its end.
+//! The Runtime of this process with the keychain of the system, and what the page may do with it.
 
-use super::{
-    connection::RuntimeConnection,
-    device_lease::{DeviceLeaseMode, NativeDeviceLease},
-    http::NativeHttpExecutor,
-    local_databases::NativeLocalDatabases,
-    object_storage::NativeObjectStorage,
-    storage::{NativePlatformStorage, OpenedStorage},
-};
+use super::connection::RuntimeConnection;
 use crate::keychain::KeychainVault;
-use bittery_client_core::{
-    AuthClientConfig, BiometricPort, Runtime, RuntimeError, RuntimeErrorCode,
-};
+use bittery_client_core::{AuthClientConfig, RuntimeError};
+use bittery_client_native::NativeRuntime;
 use std::{path::Path, sync::Arc};
-use tokio::{sync::watch, task::JoinHandle};
 
-type RuntimeRunner = JoinHandle<Result<(), RuntimeError>>;
-
-/// Owns the process Runtime and drives its futures. Renderer attachments own only their callers.
-/// The application must await `shutdown` before retiring this owner.
-pub(crate) struct NativeRuntime {
-    core: Arc<Runtime>,
-    runners: std::sync::Mutex<Option<Vec<RuntimeRunner>>>,
-    shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
-    startup_error: Option<RuntimeError>,
-    databases: Arc<NativeLocalDatabases>,
+pub(super) async fn open(
+    directory: impl AsRef<Path>,
+    keychain_service: &str,
+    config: AuthClientConfig,
+) -> Result<NativeRuntime, RuntimeError> {
+    let secrets = Arc::new(KeychainVault::new(keychain_service));
+    NativeRuntime::open(directory, secrets, config).await
 }
 
-impl NativeRuntime {
-    pub(super) async fn open(
-        directory: impl AsRef<Path>,
-        keychain_service: &str,
-        config: AuthClientConfig,
-    ) -> Result<Self, RuntimeError> {
-        let directory = directory.as_ref().to_path_buf();
-        let keychain = KeychainVault::new(keychain_service);
-        let storage_directory = directory.clone();
-        let (platform, device_lease) = tokio::task::spawn_blocking(move || {
-            let directory = storage_directory;
-            std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
-            let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
-                .ok_or_else(storage_unavailable)?;
-            Ok::<_, RuntimeError>((
-                NativePlatformStorage::open(directory.join("platform.sqlite"), keychain),
-                device_lease,
-            ))
-        })
-        .await
-        .map_err(|_| storage_unavailable())??;
-        let mut startup_error = platform.as_ref().err().cloned();
-        let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
-        let platform = Arc::new(OpenedStorage(platform));
-        let http = Arc::new(NativeHttpExecutor::new()?);
-        let core = Runtime::with_configured_serialized_executors(
-            databases.replica.clone(),
-            platform,
-            http,
-            config,
-        );
-        core.install_local_databases(databases.clone());
-        core.install_object_storage(Arc::new(NativeObjectStorage::new()?));
-        if startup_error.is_none() {
-            startup_error = core.open().await.err();
-        }
-        let mut runners = Vec::new();
-        if startup_error.is_none() {
-            let background = core.clone();
-            runners.push(tokio::spawn(async move {
-                background.run_background_work().await;
-                Ok(())
-            }));
-        }
-        Ok(Self {
-            core,
-            runners: std::sync::Mutex::new(Some(runners)),
-            shutdown_result: watch::channel(None).0,
-            startup_error,
-            databases,
-        })
-    }
-
-    pub(super) fn use_biometrics(&self, port: Arc<dyn BiometricPort>) {
-        self.core.install_biometric_port(port);
-    }
-
-    pub(super) fn connection(&self) -> RuntimeConnection {
-        RuntimeConnection::new(self.core.clone(), self.startup_error.clone())
-    }
-
-    pub(crate) async fn shutdown(&self) -> Result<(), RuntimeError> {
-        let mut completion = self.shutdown_result.subscribe();
-        self.start_shutdown();
-        loop {
-            if let Some(result) = completion.borrow_and_update().clone() {
-                return result;
-            }
-            completion
-                .changed()
-                .await
-                .map_err(|_| storage_unavailable())?;
-        }
-    }
-
-    fn start_shutdown(&self) {
-        let Some(runners) = self
-            .runners
-            .lock()
-            .expect("Native runner ownership poisoned")
-            .take()
-        else {
-            return;
-        };
-        let core = self.core.clone();
-        let databases = self.databases.clone();
-        let completion = self.shutdown_result.clone();
-        // A single owned job outlives a dropped shutdown waiter and the original Tokio executor.
-        // Keep all capability guards until Core retires its work; never abort accepted work here.
-        std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let executor = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|_| storage_unavailable())?;
-                executor.block_on(async {
-                    core.close().await;
-                    let mut failure = None;
-                    for runner in runners {
-                        match runner.await {
-                            Ok(Ok(())) => {}
-                            Ok(Err(error)) => {
-                                failure.get_or_insert(error);
-                            }
-                            Err(_) => {
-                                failure.get_or_insert(RuntimeError {
-                                    code: RuntimeErrorCode::InvariantViolation,
-                                    message: "Native Runtime scheduling task failed".into(),
-                                    team_page_problem: None,
-                                });
-                            }
-                        }
-                    }
-                    databases.release()?;
-                    failure.map_or(Ok(()), Err)
-                })
-            }))
-            .unwrap_or_else(|_| {
-                Err(RuntimeError {
-                    code: RuntimeErrorCode::InvariantViolation,
-                    message: "Native Runtime shutdown failed".into(),
-                    team_page_problem: None,
-                })
-            });
-            completion.send_replace(Some(result));
-        });
-    }
-}
-
-impl Drop for NativeRuntime {
-    fn drop(&mut self) {
-        self.start_shutdown();
-    }
-}
-
-fn storage_unavailable() -> RuntimeError {
-    RuntimeError {
-        code: RuntimeErrorCode::StorageUnavailable,
-        message: "Native Runtime storage is unavailable".into(),
-        team_page_problem: None,
-    }
+pub(super) fn connection(runtime: &NativeRuntime) -> RuntimeConnection {
+    RuntimeConnection::new(runtime.core().clone(), runtime.startup_error().cloned())
 }
 
 #[cfg(test)]
@@ -193,9 +42,11 @@ mod tests {
     use bittery_client_core::{
         AccountAccessState, AccountId, ClientPlatform, ItemProjectionStatus, ObservationRequest,
         ObservationSink, PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse,
-        RequestCancellation, RequestFile, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-        SecretString, SerializedPlatformStorageExecutor, TeardownStatus,
+        RequestCancellation, RequestFile, Runtime, RuntimeErrorCode, RuntimeProjection,
+        RuntimeRequest, RuntimeResponse, SecretString, SerializedPlatformStorageExecutor,
+        TeardownStatus,
     };
+    use bittery_client_native::{DeviceLeaseMode, NativeDeviceLease, NativePlatformStorage};
     use std::sync::Mutex;
     use zeroize::Zeroizing;
 
@@ -274,7 +125,7 @@ mod tests {
         stage: &str,
     ) -> Result<Option<bittery_client_core::ItemsProjection>, String> {
         match observed_snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -299,7 +150,7 @@ mod tests {
             }
         }
         let RuntimeProjection::TravelMode(travel) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::TravelMode {
                 account_id: account_id.clone(),
             },
@@ -317,7 +168,7 @@ mod tests {
         // Verification may finish between the two public observations. Recheck once
         // strictly; an earlier refused sample alone cannot prove current unavailability.
         match snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -368,7 +219,7 @@ mod tests {
         expected: AccountAccessState,
     ) -> Result<(), String> {
         let RuntimeProjection::RuntimeStatus(status) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::RuntimeStatus { account_id: None },
         )?
         else {
@@ -411,7 +262,7 @@ mod tests {
                     items.items.iter().filter(|item| item.data.title() == title).map(|item| item.status).collect::<Vec<_>>(),
                     items.vaults.len(), items.items.len());
                 if let Ok(RuntimeProjection::Operations(operations)) = snapshot(
-                    &native.core,
+                    native.core(),
                     ObservationRequest::Operations {
                         account_id: account_id.clone(),
                     },
@@ -466,7 +317,7 @@ mod tests {
     pub(super) async fn cleanup_acceptance_account(native: &NativeRuntime) -> Result<(), String> {
         // This catalog belongs only to the fresh directory. Never wipe the shared OS keychain.
         let RuntimeProjection::RuntimeStatus(status) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::RuntimeStatus { account_id: None },
         )?
         else {
@@ -474,7 +325,7 @@ mod tests {
         };
         for account in status.accounts {
             let response = acceptance_request(
-                &native.core,
+                native.core(),
                 RuntimeRequest::RemoveAccount {
                     account_id: account.account_id,
                 },
@@ -491,7 +342,7 @@ mod tests {
             }
         }
         let RuntimeProjection::RuntimeStatus(status) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::RuntimeStatus { account_id: None },
         )?
         else {
@@ -509,7 +360,7 @@ mod tests {
         title: &str,
     ) -> Result<(), String> {
         let RuntimeProjection::Items(items) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -524,7 +375,7 @@ mod tests {
             .ok_or("Provisioned Item missing before Attachment upload")?;
         let expected = vec![0x59; ATTACHMENT_BYTES];
         let response = acceptance_file_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::UploadAttachment {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
@@ -540,7 +391,7 @@ mod tests {
             return Err("Native Attachment upload did not complete".into());
         };
         acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::RenameAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
@@ -551,7 +402,7 @@ mod tests {
         .map_err(|error| format!("Native Attachment rename: {error}"))?;
         let opened = Opened::default();
         let response = acceptance_file_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
@@ -566,7 +417,7 @@ mod tests {
             return Err("Native Attachment download differs from selected file".into());
         }
         acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::DeleteAttachment {
                 account_id: account_id.clone(),
                 attachment_id,
@@ -610,7 +461,7 @@ mod tests {
         directory: &Path,
     ) -> Result<(), String> {
         let RuntimeProjection::Items(items) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -625,7 +476,7 @@ mod tests {
             .ok_or("Move source Item missing")?;
         let bytes = vec![0x31; ATTACHMENT_BYTES + 12];
         let RuntimeResponse::AttachmentUploaded { attachment_id, .. } = acceptance_file_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::UploadAttachment {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
@@ -641,7 +492,7 @@ mod tests {
         };
         acceptance_network(credentials, "offline").await?;
         let response = acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::MoveItem {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
@@ -653,7 +504,7 @@ mod tests {
             return Err("Offline Move did not produce durable acceptance".into());
         };
         let RuntimeProjection::Items(pending) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -680,7 +531,7 @@ mod tests {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
             let RuntimeProjection::Operations(operations) = snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::Operations {
                     account_id: account_id.clone(),
                 },
@@ -735,7 +586,7 @@ mod tests {
                 continue;
             };
             let RuntimeProjection::Operations(operations) = snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::Operations {
                     account_id: account_id.clone(),
                 },
@@ -762,7 +613,7 @@ mod tests {
         }
         let opened = Opened::default();
         let response = acceptance_file_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
@@ -778,7 +629,7 @@ mod tests {
             return Err("Moved Attachment did not decrypt to original selected bytes".into());
         }
         acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::DeleteAttachment {
                 account_id: account_id.clone(),
                 attachment_id,
@@ -796,7 +647,7 @@ mod tests {
         credentials: &AcceptanceCredentials,
     ) -> Result<(), String> {
         let RuntimeProjection::Items(items) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -819,7 +670,7 @@ mod tests {
             .clone();
         acceptance_network(credentials, "offline").await?;
         let response = acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::UpdateVault {
                 account_id: account_id.clone(),
                 vault_id: vault_id.clone(),
@@ -834,7 +685,7 @@ mod tests {
             return Err("Native Vault rename was not durably accepted offline".into());
         };
         let RuntimeProjection::Items(items) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Items {
                 account_id: account_id.clone(),
             },
@@ -854,7 +705,7 @@ mod tests {
             loop {
                 check_access(native, account_id, AccountAccessState::Unlocked)?;
                 let operations = snapshot(
-                    &native.core,
+                    native.core(),
                     ObservationRequest::Operations {
                         account_id: account_id.clone(),
                     },
@@ -892,7 +743,7 @@ mod tests {
         secret_key: &SecretString,
     ) -> Result<AccountId, String> {
         let response = acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::SignIn {
                 server_url: server_url.to_owned(),
                 email: email.as_ref().to_owned(),
@@ -989,7 +840,7 @@ mod tests {
         .await?;
         acceptance_network(credentials, "offline").await?;
         acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::Lock {
                 account_id: account_id.clone(),
             },
@@ -1033,7 +884,7 @@ mod tests {
         )
         .await?;
         acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::QuickUnlock {
                 account_id: account_id.clone(),
                 master_password: credentials.password.as_ref().to_owned(),
@@ -1131,17 +982,17 @@ mod tests {
             .map(std::path::PathBuf::from)
             .ok_or("Child acceptance phase requires its isolated Runtime directory")?;
         let credentials = acceptance_credentials()?;
-        let native = NativeRuntime::open(&directory, KEYCHAIN_SERVICE, config())
+        let native = open(&directory, KEYCHAIN_SERVICE, config())
             .await
             .map_err(|error| format!("Runtime open failed: {:?}", error.code))?;
         if let Ok(RuntimeProjection::RuntimeStatus(status)) = snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::RuntimeStatus { account_id: None },
         ) {
             eprintln!(
                 "Native acceptance phase {:?} opened: startup={:?}, access={:?}",
                 phase,
-                native.startup_error.as_ref().map(|error| error.code),
+                native.startup_error().map(|error| error.code),
                 status
                     .accounts
                     .iter()
@@ -1209,12 +1060,12 @@ mod tests {
         };
         if flow.is_err() {
             if let Ok(RuntimeProjection::RuntimeStatus(status)) = snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::RuntimeStatus { account_id: None },
             ) {
                 eprintln!(
                     "Native failed-phase diagnostics: startup={:?}, access={:?}",
-                    native.startup_error.as_ref().map(|error| error.code),
+                    native.startup_error().map(|error| error.code),
                     status
                         .accounts
                         .iter()
@@ -1247,7 +1098,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let platform = NativePlatformStorage::open(
             directory.path().join("platform.sqlite"),
-            KeychainVault::new(KEYCHAIN_SERVICE),
+            Arc::new(KeychainVault::new(KEYCHAIN_SERVICE)),
         )?;
         let key = format!(
             "bittery:runtime:acceptance:{}:secret",
@@ -1325,10 +1176,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("replica.sqlite");
         std::fs::write(&path, b"not a database").unwrap();
-        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .expect("a failed open still answers the renderer");
-        let connection = native.connection();
+        let connection = connection(&native);
         assert_eq!(
             connection
                 .observe(
@@ -1368,20 +1219,20 @@ mod tests {
         ));
         native.shutdown().await.unwrap();
 
-        let reopened = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
+        let reopened = open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
-        assert!(reopened.startup_error.is_none());
+        assert!(reopened.startup_error().is_none());
         reopened.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn dropped_native_owner_retires_core_while_renderer_connection_survives() {
         let directory = tempfile::tempdir().unwrap();
-        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
-        let connection = native.connection();
+        let connection = connection(&native);
         drop(native);
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             loop {
@@ -1410,72 +1261,15 @@ mod tests {
         .expect("Native owner Drop must drain Core and release maintenance exclusion");
     }
 
-    #[test]
-    fn dropped_owner_drains_after_its_original_executor_has_stopped() {
-        let directory = tempfile::tempdir().unwrap();
-        let executor = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let native = executor
-            .block_on(NativeRuntime::open(
-                directory.path(),
-                KEYCHAIN_SERVICE,
-                config(),
-            ))
-            .unwrap();
-        let connection = native.connection();
-        let mut completion = native.shutdown_result.subscribe();
-        drop(executor);
-        drop(native);
-        let waiter = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        waiter.block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                loop {
-                    if let Some(result) = completion.borrow_and_update().clone() {
-                        // The stopped original executor cancelled its scheduling tasks; cleanup
-                        // must finish and report that failure, rather than wait forever or lie.
-                        assert_eq!(
-                            result.unwrap_err().code,
-                            RuntimeErrorCode::InvariantViolation
-                        );
-                        break;
-                    }
-                    completion.changed().await.unwrap();
-                }
-            })
-            .await
-            .unwrap();
-        });
-        let error = connection
-            .observe(
-                "retired".into(),
-                &serde_json::to_string(&ObservationRequest::RuntimeStatus { account_id: None })
-                    .unwrap(),
-                Arc::new(Projections::default()),
-            )
-            .unwrap_err();
-        assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
-        assert!(
-            NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Exclusive)
-                .unwrap()
-                .is_some()
-        );
-    }
-
     #[tokio::test]
     async fn maintenance_excludes_normal_open_before_any_sqlite_creation() {
-        use super::super::device_lease::{DeviceLeaseMode, NativeDeviceLease};
         let directory = tempfile::tempdir().unwrap();
         let maintenance =
             NativeDeviceLease::try_acquire(directory.path(), DeviceLeaseMode::Exclusive)
                 .unwrap()
                 .unwrap();
         assert!(matches!(
-            NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config()).await,
+            open(directory.path(), KEYCHAIN_SERVICE, config()).await,
             Err(RuntimeError {
                 code: RuntimeErrorCode::StorageUnavailable,
                 ..
@@ -1483,7 +1277,7 @@ mod tests {
         ));
         assert!(!directory.path().join("replica.sqlite").exists());
         drop(maintenance);
-        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
         assert!(
@@ -1503,13 +1297,11 @@ mod tests {
     async fn real_sqlite_owner_survives_renderer_detach_and_reopens_after_shutdown() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("runtime");
-        let native = NativeRuntime::open(&path, KEYCHAIN_SERVICE, config())
-            .await
-            .unwrap();
-        let first = native.connection();
+        let native = open(&path, KEYCHAIN_SERVICE, config()).await.unwrap();
+        let first = connection(&native);
         first.close();
 
-        let second = native.connection();
+        let second = connection(&native);
         let projections = Arc::new(Projections::default());
         second
             .observe(
@@ -1529,8 +1321,7 @@ mod tests {
         drop(second);
         native.shutdown().await.unwrap();
         native.shutdown().await.unwrap();
-        let error = native
-            .connection()
+        let error = connection(&native)
             .observe(
                 "after-shutdown".into(),
                 r#"{"type":"runtimeStatus","accountId":null}"#,
@@ -1540,12 +1331,9 @@ mod tests {
         assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
         drop(native);
 
-        let reopened = NativeRuntime::open(&path, KEYCHAIN_SERVICE, config())
-            .await
-            .unwrap();
+        let reopened = open(&path, KEYCHAIN_SERVICE, config()).await.unwrap();
         let projections = Arc::new(Projections::default());
-        reopened
-            .connection()
+        connection(&reopened)
             .observe(
                 "reopened".into(),
                 r#"{"type":"runtimeStatus","accountId":null}"#,
