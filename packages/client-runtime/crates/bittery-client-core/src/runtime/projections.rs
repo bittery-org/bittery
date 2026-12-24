@@ -1,6 +1,6 @@
 //! What a host sees of the Accounts. Everything here runs under the mutex of `session.rs`.
 use super::session::Access;
-use super::shown_items::ShownItems;
+use super::shown_items::{ShownItems, ShownVaults};
 use super::*;
 use crate::{
     replica::{
@@ -11,7 +11,7 @@ use crate::{
     WritableVaultProjection,
 };
 
-type VaultsOf = (AccountId, Arc<Vec<VaultProjection>>);
+type VaultsOf = (AccountId, Arc<ShownVaults>);
 
 /// The Vaults that an observer got last. The same ones are not sent to it again.
 #[derive(Default)]
@@ -117,7 +117,11 @@ impl Runtime {
                 items,
                 unreadable,
                 unsaved,
-                vaults: vaults.to_vec(),
+                next_vault_color: vaults
+                    .next_color
+                    .clone()
+                    .unwrap_or(state.least_used_color()),
+                vaults: vaults.list.clone(),
             })
         } else {
             RuntimeProjection::ItemsUpdate(ItemsUpdate {
@@ -164,23 +168,30 @@ impl Runtime {
 }
 
 /// What is shown may be one change behind, and nothing of a Vault that is gone meanwhile may be.
-fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<Vec<VaultProjection>> {
+fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<ShownVaults> {
     let is_here = |vault: &&VaultProjection| state.vaults.contains_key(&vault.vault_id);
-    if shown.vaults.iter().all(|vault| is_here(&vault)) {
-        return Arc::clone(&shown.vaults);
+    let vaults = &shown.vaults;
+    if vaults.list.iter().all(|vault| is_here(&vault)) {
+        return Arc::clone(vaults);
     }
-    Arc::new(shown.vaults.iter().filter(is_here).cloned().collect())
+    Arc::new(ShownVaults {
+        list: vaults.list.iter().filter(is_here).cloned().collect(),
+        next_color: vaults.next_color.clone(),
+    })
 }
 
 fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection> {
     let of_an_account = |(account_id, vaults): &VaultsOf| {
         let writable = vaults
+            .list
             .iter()
             .filter(|vault| vault.role != VaultProjectionRole::ReadOnly);
         let writable = writable.map(|vault| WritableVaultProjection {
             account_id: account_id.clone(),
             vault_id: vault.vault_id.clone(),
             name: vault.name.clone(),
+            short_form: vault.short_form.clone(),
+            color: vault.color.clone(),
             vault_type: vault.vault_type,
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
@@ -254,6 +265,8 @@ pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
         .map(|vault| VaultProjection {
             vault_id: vault.id.clone(),
             name: vault.name.clone(),
+            short_form: vault.short_form.clone(),
+            color: vault.shown_color(),
             vault_type: match vault.vault_type {
                 AuthorityVaultType::Personal => VaultProjectionType::Personal,
                 AuthorityVaultType::Team => VaultProjectionType::Team,

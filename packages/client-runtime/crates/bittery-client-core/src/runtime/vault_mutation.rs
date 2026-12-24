@@ -1,11 +1,22 @@
 //! Renaming and deleting a Vault. Both are stored first and sent like every other change.
-use super::create_vault::{vault_operation, VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS};
+use super::create_vault::{
+    is_short_form, vault_operation, VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS,
+};
 use super::*;
 use crate::{
     http_transport::HttpMethod,
     replica::{AuthorityVaultRole, OperationKind},
-    VaultIconPatch,
+    server_contract::VaultColor,
+    VaultTextPatch,
 };
+
+/// What a person changed about a Vault.
+pub(super) struct VaultChange {
+    pub(super) name: Option<String>,
+    pub(super) icon: VaultTextPatch,
+    pub(super) short_form: VaultTextPatch,
+    pub(super) color: Option<VaultColor>,
+}
 
 impl Runtime {
     pub(super) async fn accept_vault_deletion(
@@ -40,11 +51,10 @@ impl Runtime {
         &self,
         account_id: AccountId,
         vault_id: String,
-        name: Option<String>,
-        icon: VaultIconPatch,
+        change: VaultChange,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let body = update_body(name.as_deref().map(str::trim), &icon)?;
+        let body = update_body(&change)?;
         let work = self
             .accept_work(&account_id, &cancellation, |state, _, now| {
                 require_vault_manager(state, &vault_id, false)?;
@@ -83,23 +93,30 @@ fn require_vault_manager(
     }
 }
 
-fn update_body(name: Option<&str>, icon: &VaultIconPatch) -> Result<Vec<u8>, RuntimeError> {
+fn update_body(change: &VaultChange) -> Result<Vec<u8>, RuntimeError> {
     let mut fields = serde_json::Map::new();
-    if let Some(name) = name {
+    if let Some(name) = change.name.as_deref().map(str::trim) {
         if !(2..=VAULT_NAME_MAX_CHARS).contains(&name.chars().count()) {
             return Err(outside_the_bounds());
         }
         fields.insert("name".into(), name.into());
     }
-    match icon {
-        VaultIconPatch::Unchanged => {}
-        VaultIconPatch::Clear => {
-            fields.insert("icon".into(), serde_json::Value::Null);
-        }
-        VaultIconPatch::Set { value } if value.chars().count() <= VAULT_ICON_MAX_CHARS => {
-            fields.insert("icon".into(), value.clone().into());
-        }
-        VaultIconPatch::Set { .. } => return Err(outside_the_bounds()),
+    let is_icon = |icon: &str| icon.chars().count() <= VAULT_ICON_MAX_CHARS;
+    let texts: [(_, _, &dyn Fn(&str) -> bool); 2] = [
+        ("icon", &change.icon, &is_icon),
+        ("shortForm", &change.short_form, &is_short_form),
+    ];
+    for (field, patch, is_valid) in texts {
+        let value = match patch {
+            VaultTextPatch::Unchanged => continue,
+            VaultTextPatch::Clear => serde_json::Value::Null,
+            VaultTextPatch::Set { value } if is_valid(value.trim()) => value.trim().into(),
+            VaultTextPatch::Set { .. } => return Err(outside_the_bounds()),
+        };
+        fields.insert(field.into(), value);
+    }
+    if let Some(color) = &change.color {
+        fields.insert("color".into(), serde_json::json!(color));
     }
     Ok(serde_json::Value::Object(fields).to_string().into_bytes())
 }

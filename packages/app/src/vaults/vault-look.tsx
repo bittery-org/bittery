@@ -1,25 +1,12 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import {
-	type Choice,
-	ColorSign,
-	cn,
-	SIGN_COLORS,
-	type SignColor,
-} from "@bittery/ui";
+import { type Choice, ColorSign, cn, type SignColor } from "@bittery/ui";
 import { IconFolder } from "@bittery/ui/icons";
 import { vaultIcons } from "./vault-icons";
 
 interface VaultFace {
-	name: string;
+	color: SignColor;
 	icon?: string | null;
 	imageUrl?: string | null;
-}
-
-/** Nobody chooses a colour yet, so the name does. The same name has the same colour on every Device. */
-function colorOf(name: string): SignColor {
-	let hash = 0;
-	for (const letter of name) hash = (hash * 31 + letter.charCodeAt(0)) >>> 0;
-	return SIGN_COLORS[hash % SIGN_COLORS.length] ?? "gray";
 }
 
 /** The face of a Vault, alone in a line or on a tile. */
@@ -36,7 +23,7 @@ export function VaultSign({
 		vaultIcons.find(({ value }) => value === vault.icon)?.Icon ?? IconFolder;
 	return (
 		<ColorSign
-			color={colorOf(vault.name)}
+			color={vault.color}
 			sign={<Icon />}
 			picture={vault.imageUrl}
 			look={look}

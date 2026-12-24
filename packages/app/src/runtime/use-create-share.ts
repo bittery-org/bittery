@@ -42,6 +42,9 @@ export function useCreateShare() {
 							expiresIn: input.expiresIn,
 							isOneTimeUse: input.isOneTimeUse,
 							allowedEmails: input.allowedEmails,
+							// This dialog does not ask for either of them.
+							showSenderName: false,
+							includeOneTimeSecret: false,
 						},
 					},
 					{ signal },
@@ -64,6 +67,8 @@ export function useCreateShare() {
 					return { problem: m.error_read_only() };
 				case "itemMissing":
 					return { problem: m.error_gone() };
+				case "nothingToShare":
+					return { problem: m.sharing_item_dialog_problem_only_code() };
 			}
 		},
 	});

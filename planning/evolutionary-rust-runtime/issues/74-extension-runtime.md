@@ -3,7 +3,7 @@
 Status: ready-for-agent
 Blocked by: 124
 
-Chrome 116+. One offscreen document runs the Runtime Worker with IndexedDB. The service worker only
+Chrome 127+. One offscreen document runs the Runtime Worker with IndexedDB. The service worker only
 passes messages; it holds no keys and no policy. Losing the offscreen document means locked.
 
 Background: `../desktop-extension/extension-composition.md`.

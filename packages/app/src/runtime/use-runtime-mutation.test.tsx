@@ -77,6 +77,7 @@ for (const kind of ["update", "create"] as const)
 				value: {
 					accountId: "account",
 					replicaRevision: "1",
+					nextVaultColor: "teal",
 					vaults: [],
 					items: [
 						{

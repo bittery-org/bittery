@@ -311,6 +311,9 @@ itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
+links: OwnShareLink[]
+type: "ownShareLinks"
+} | {
 accountId: string
 linkId: string
 logs: ShareAccessLog[]
@@ -389,6 +392,7 @@ export type PasskeyStatus = ("active" | "suspect")
 export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-error" | "other")
 export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
 export type TotpDigits = (6 | 7 | 8)
+export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray")
 /**
  * One Account's membership in one Vault.
  *
@@ -417,7 +421,7 @@ type: "blocked"
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("platformStorage" | "replica")
-export type ShareRefusal = ("itemMissing" | "readOnly")
+export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type TeardownScope = ({
@@ -792,14 +796,34 @@ type: "deleteVault"
 vaultId: string
 } | {
 accountId: string
-icon: VaultIconPatch
+/**
+ * Absent when it stays as it is.
+ */
+color?: (VaultColor | null)
+icon: VaultTextPatch
 name: (string | null)
+/**
+ * Two to five characters without spaces, for example the initials of a customer.
+ */
+shortForm?: ({
+type: "unchanged"
+} | {
+type: "clear"
+} | {
+type: "set"
+value: string
+})
 type: "updateVault"
 vaultId: string
 } | {
 accountId: string
+/**
+ * Without a choice it gets the one that is used least.
+ */
+color?: (VaultColor | null)
 icon: string
 name: string
+shortForm?: (string | null)
 type: "createVault"
 vaultType: CreateVaultType
 } | {
@@ -868,6 +892,9 @@ itemId: string
 type: "listItemShareLinks"
 } | {
 accountId: string
+type: "listOwnShareLinks"
+} | {
+accountId: string
 itemId: string
 linkId: string
 type: "listShareAccessLogs"
@@ -924,7 +951,7 @@ type: "secretKey"
 type: "recoveryKey"
 })
 export type ActivityKind = ("interaction" | "focus" | "blur")
-export type VaultIconPatch = ({
+export type VaultTextPatch = ({
 type: "unchanged"
 } | {
 type: "clear"
@@ -1312,6 +1339,7 @@ totpSecret: string
  * One Vault as an Items reader needs it: enough to label it and to know what may be written.
  */
 export interface VaultProjection {
+color: VaultColor
 icon?: (string | null)
 imageUrl?: (string | null)
 /**
@@ -1332,6 +1360,10 @@ name: string
  * translation table between the two.
  */
 role: ("owner" | "admin" | "member" | "read-only")
+/**
+ * The short form of a customer, for example. Two Vaults may have the same one.
+ */
+shortForm?: (string | null)
 /**
  * Set while the Vault has a new key that Core could not check. The Vault can be read, and
  * nothing is saved or shared in it until `ConfirmVaultKey` names this key.
@@ -1420,6 +1452,22 @@ export interface ShareAllowedEmail {
 email: string
 verified: boolean
 }
+/**
+ * An open link that this person made, with what only this Device can say about its Item.
+ */
+export interface OwnShareLink {
+/**
+ * Absent while the Item is not here yet.
+ */
+item?: (SharedItemName | null)
+itemId: string
+link: ShareLinkSummary
+}
+export interface SharedItemName {
+title: string
+vaultId: string
+vaultName: string
+}
 export interface ShareAccessLog {
 accessedAt: string
 accessedByEmail: (string | null)
@@ -1462,17 +1510,23 @@ vaults: WritableVaultProjection[]
  */
 export interface WritableVaultProjection {
 accountId: string
+color: VaultColor
 icon?: (string | null)
 imageUrl?: (string | null)
 members: VaultMemberProjection[]
 name: string
 role: VaultProjectionRole
+shortForm?: (string | null)
 vaultId: string
 vaultType: VaultProjectionType
 }
 export interface ItemsProjection {
 accountId: string
 items: ItemProjection[]
+/**
+ * The colour that a new Vault gets when nobody chooses one: the one that is used least.
+ */
+nextVaultColor: ("teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray")
 replicaRevision: string
 /**
  * Items that no key of this Device opens, although everything here is up to date.
@@ -1725,5 +1779,14 @@ export interface CreateShareDraft {
 accessMode: ShareAccessMode
 allowedEmails?: string[]
 expiresIn: ShareExpiration
+/**
+ * Whoever opens the link can then make one-time codes for good. An Authenticator has nothing
+ * else to share.
+ */
+includeOneTimeSecret: boolean
 isOneTimeUse: boolean
+/**
+ * Everybody with the link then sees the name of the Account before opening it.
+ */
+showSenderName: boolean
 }

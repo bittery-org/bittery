@@ -13,7 +13,7 @@ use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
     protocol::{CreatedShareLink, ShareRefusal},
-    replica::{AuthorityItemCategory, AuthorityVaultRole},
+    replica::{AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRole},
     server_contract::{
         CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
     },
@@ -41,6 +41,7 @@ struct CreateShareBody {
     encryption_iv: String,
     encrypted_share_key: String,
     share_key_iv: String,
+    show_sender_name: bool,
 }
 
 /// One request. A repeat after a renewed Session has the same Operation ID and bytes, so the
@@ -79,6 +80,12 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
         let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let is_empty = !draft.include_one_time_secret
+            && flow.expected.item(&item_id).is_some_and(is_only_a_secret);
+        if is_empty {
+            let reason = ShareRefusal::NothingToShare;
+            return Ok(RuntimeResponse::ShareLinkRefused { reason });
+        }
         let (command, link_key) = seal_share(&flow.expected, &flow.session.keys, &item_id, draft)?;
         let answer = flow
             .send(&command)
@@ -109,6 +116,10 @@ impl Runtime {
     }
 }
 
+fn is_only_a_secret(item: &AuthorityItemRecord) -> bool {
+    item.category == AuthorityItemCategory::Totp
+}
+
 /// The request, and the end of the link: the token and the share key.
 fn seal_share<'a>(
     state: &AccountState,
@@ -137,8 +148,11 @@ fn seal_share<'a>(
         ))
         .map_err(|_| invalid("the Item is invalid"))?,
     );
-    let payload =
-        ZeroizingJsonValue::new(build_shared_payload(payload.as_value(), &item.category)?);
+    let mut content = build_shared_payload(payload.as_value(), &item.category)?;
+    if !draft.include_one_time_secret {
+        remove_one_time_secret(&mut content);
+    }
+    let payload = ZeroizingJsonValue::new(content);
     let payload = Zeroizing::new(
         serde_json::to_string(payload.as_value()).map_err(|_| invalid("the Item is invalid"))?,
     );
@@ -166,6 +180,7 @@ fn seal_share<'a>(
         encryption_iv: encrypted_item.iv,
         encrypted_share_key: encrypted_share_key.ciphertext,
         share_key_iv: encrypted_share_key.iv,
+        show_sender_name: draft.show_sender_name,
     })
     .map_err(|_| invalid("the share link request is invalid"))?;
     Ok((
@@ -250,6 +265,14 @@ fn generate_share_token() -> String {
         }
     }
     token
+}
+
+/// Not even the name it has in an app for codes stays.
+fn remove_one_time_secret(content: &mut serde_json::Value) {
+    let content = content.as_object_mut().into_iter();
+    for content in content {
+        content.retain(|field, _| !field.starts_with("totp"));
+    }
 }
 
 fn build_shared_payload(

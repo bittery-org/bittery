@@ -21,6 +21,7 @@ function itemsProjection(accountId: string, title: string) {
 		value: {
 			accountId,
 			replicaRevision: "1",
+			nextVaultColor: "teal" as const,
 			vaults: [],
 			items: [
 				{
@@ -245,6 +246,7 @@ describe("writable Vault authority from React", () => {
 							vaultType: "personal",
 							role: "owner",
 							members: [],
+							color: "teal" as const,
 						},
 						{
 							accountId: "account-2",
@@ -253,6 +255,7 @@ describe("writable Vault authority from React", () => {
 							vaultType: "team",
 							role: "admin",
 							members: [],
+							color: "teal" as const,
 						},
 					],
 				},

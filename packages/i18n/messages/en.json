@@ -1286,6 +1286,7 @@
 	"sharing_item_dialog_description": "Create a share link for \"{itemTitle}\" to send to others.",
 	"sharing_item_dialog_toast_create_success": "Share link created successfully!",
 	"sharing_item_dialog_problem_offline": "Creating a share link needs a connection to the server. Try again once you are back online. If the share history lists a link you did not get, revoke it.",
+	"sharing_item_dialog_problem_only_code": "This entry has nothing but a one-time code, and that is only shared if you choose it.",
 	"sharing_item_dialog_toast_invalid_email": "Please enter a valid email address",
 	"sharing_item_dialog_toast_email_already_added": "Email already added",
 	"sharing_item_dialog_generated_title": "Link created!",

@@ -408,6 +408,8 @@ async fn create_vault(device: &TestRuntime) -> String {
         name: "Family".into(),
         vault_type: CreateVaultType::Shared,
         icon: "home".into(),
+        short_form: None,
+        color: None,
     };
     let answer = device.request(request).await.unwrap();
     let RuntimeResponse::VaultCreationAccepted { vault_id, .. } = answer else {

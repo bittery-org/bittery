@@ -11,6 +11,7 @@ import {
 	isPictureFile,
 	Label,
 	PICTURE_ACCEPT,
+	type SignColor,
 	toast,
 } from "@bittery/ui";
 import { IconImagePlus, IconX } from "@bittery/ui/icons";
@@ -24,6 +25,7 @@ export interface EditVaultData {
 	name: string;
 	icon?: string | null;
 	imageUrl?: string | null;
+	color?: SignColor;
 }
 
 export interface UpdateVaultData {
@@ -188,41 +190,37 @@ function EditVaultDialogForm({
 			>
 				{/* Avatar Preview - Centered */}
 				<div className="flex flex-col items-center gap-3 pt-2">
-					<form.Subscribe selector={(state) => state.values.name}>
-						{(name) => (
-							// biome-ignore lint/a11y/noStaticElementInteractions: TODO
-							// biome-ignore lint/a11y/useKeyWithClickEvents: TODO
-							<div
-								className={cn(
-									"relative",
-									"cursor-pointer",
-									"rounded-xl",
-									"p-1",
-									"transition-all",
-									isDragging
-										? "ring-2 ring-primary ring-offset-2"
-										: "hover:ring-2 hover:ring-muted hover:ring-offset-2",
-								)}
-								onDrop={handleDrop}
-								onDragOver={handleDragOver}
-								onDragLeave={handleDragLeave}
-								onClick={() => fileInputRef.current?.click()}
-							>
-								<VaultSign
-									vault={{
-										name: name || m.vaults_edit_dialog_avatar_fallback(),
-										icon,
-										imageUrl: imagePreview,
-									}}
-									look="tile"
-									className="size-18"
-								/>
-								<div className="absolute -right-1 -bottom-1 rounded-full bg-primary p-1.5 text-primary-foreground shadow-sm">
-									<IconImagePlus className="size-3.5" />
-								</div>
-							</div>
+					{/* biome-ignore lint/a11y/noStaticElementInteractions: TODO */}
+					{/* biome-ignore lint/a11y/useKeyWithClickEvents: TODO */}
+					<div
+						className={cn(
+							"relative",
+							"cursor-pointer",
+							"rounded-xl",
+							"p-1",
+							"transition-all",
+							isDragging
+								? "ring-2 ring-primary ring-offset-2"
+								: "hover:ring-2 hover:ring-muted hover:ring-offset-2",
 						)}
-					</form.Subscribe>
+						onDrop={handleDrop}
+						onDragOver={handleDragOver}
+						onDragLeave={handleDragLeave}
+						onClick={() => fileInputRef.current?.click()}
+					>
+						<VaultSign
+							vault={{
+								color: vault.color ?? "teal",
+								icon,
+								imageUrl: imagePreview,
+							}}
+							look="tile"
+							className="size-18"
+						/>
+						<div className="absolute -right-1 -bottom-1 rounded-full bg-primary p-1.5 text-primary-foreground shadow-sm">
+							<IconImagePlus className="size-3.5" />
+						</div>
+					</div>
 					<input
 						ref={fileInputRef}
 						type="file"

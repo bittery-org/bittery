@@ -112,6 +112,7 @@ async function fixture(withAttachment = false) {
 	const projection: ItemsProjection = {
 		accountId,
 		replicaRevision: "2",
+		nextVaultColor: "teal" as const,
 		vaults: [
 			{
 				vaultId: "vault",
@@ -120,6 +121,7 @@ async function fixture(withAttachment = false) {
 				role: "member",
 				keyRotationDue: false,
 				members: [],
+				color: "teal" as const,
 				icon: "key",
 			},
 		],

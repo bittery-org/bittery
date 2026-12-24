@@ -64,6 +64,7 @@ export type {
 	ShareLinkSummary,
 	TotpAlgorithm,
 	TotpDigits,
+	VaultColor,
 	VaultExport,
 	VaultExportItem,
 	VaultMemberProjection,
@@ -200,7 +201,7 @@ export type CreateVaultInput = Omit<
 	Extract<RuntimeRequest, { type: "createVault" }>,
 	"type"
 >;
-/** A rename or a new icon, accepted on this Device and sent when the Server can be reached. */
+/** A new name, icon, short form or colour, accepted on this Device and sent when the Server can be reached. */
 export type UpdateVaultInput = Omit<
 	Extract<RuntimeRequest, { type: "updateVault" }>,
 	"type"
@@ -399,6 +400,11 @@ export type RuntimeItemShareLinks = Omit<
 	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
 	"type"
 >;
+/** The open links of this person over all Vaults, with the names of the Items they open. */
+export type RuntimeOwnShareLinks = Extract<
+	RuntimeResponse,
+	{ type: "ownShareLinks" }
+>["links"];
 export type ListShareAccessLogsInput = Omit<
 	Extract<RuntimeRequest, { type: "listShareAccessLogs" }>,
 	"type"
@@ -857,6 +863,10 @@ export interface RuntimeClient {
 		input: ListItemShareLinksInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeItemShareLinks>;
+	listOwnShareLinks(
+		input: { accountId: string },
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeOwnShareLinks>;
 	listShareAccessLogs(
 		input: ListShareAccessLogsInput,
 		options?: RuntimeCallOptions,
@@ -1510,6 +1520,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return result;
+		},
+		async listOwnShareLinks(input, callOptions) {
+			const { links } = await call(
+				{ type: "listOwnShareLinks", ...input },
+				"ownShareLinks",
+				callOptions,
+			);
+			return links;
 		},
 		async listShareAccessLogs(input, callOptions) {
 			const { type: _, ...result } = await call(

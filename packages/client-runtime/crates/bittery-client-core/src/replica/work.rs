@@ -220,6 +220,8 @@ impl OperationRecord {
             },
             icon: text("icon"),
             image_url: None,
+            short_form: text("shortForm"),
+            color: serde_json::from_value(body["color"].clone()).ok(),
             encrypted_vault_key: text("encryptedVaultKey")?,
             role: AuthorityVaultRole::Owner,
             key_version: 1,

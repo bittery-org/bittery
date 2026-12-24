@@ -678,6 +678,8 @@ async fn new_credentials_lock_the_other_tabs_of_a_browser() {
                 name: "Too late".into(),
                 vault_type: crate::CreateVaultType::Personal,
                 icon: "lock".into(),
+                short_form: None,
+                color: None,
             })
             .await;
         assert!(created.is_err(), "its key would be the old one");
@@ -785,6 +787,8 @@ async fn a_tab_that_looks_around_during_its_own_change_stays_open() {
             name: "Afterwards".into(),
             vault_type: crate::CreateVaultType::Personal,
             icon: "lock".into(),
+            short_form: None,
+            color: None,
         })
         .await;
     assert!(created.is_ok(), "{created:?}");

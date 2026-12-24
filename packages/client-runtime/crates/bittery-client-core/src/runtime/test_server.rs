@@ -74,6 +74,8 @@ pub(super) struct ServerVault {
     pub(super) id: String,
     pub(super) name: String,
     pub(super) icon: Option<String>,
+    pub(super) short_form: Value,
+    pub(super) color: Value,
     pub(super) shared: bool,
     pub(super) role: &'static str,
     pub(super) holds: Holds,
@@ -109,6 +111,7 @@ impl ServerVault {
         let members: Vec<_> = members.map(ServerMember::json).collect();
         json!({
             "id": self.id, "name": self.name, "icon": self.icon, "imageUrl": null,
+            "shortForm": self.short_form, "color": self.color,
             "vaultType": if self.shared { "team" } else { "personal" },
             "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
@@ -347,7 +350,7 @@ pub(super) fn portal(status: u16) -> Value {
     })
 }
 
-fn completed(status: u16, body: &Value) -> Value {
+pub(super) fn completed(status: u16, body: &Value) -> Value {
     let content_type = if status < 400 {
         "application/json"
     } else {
@@ -669,6 +672,14 @@ impl ServerState {
                     if let Some(name) = body["name"].as_str() {
                         vault.name = name.into();
                     }
+                    for (field, stored) in [
+                        ("shortForm", &mut vault.short_form),
+                        ("color", &mut vault.color),
+                    ] {
+                        if let Some(value) = body.get(field) {
+                            *stored = value.clone();
+                        }
+                    }
                     "vault_updated"
                 }),
             ),
@@ -708,6 +719,8 @@ impl ServerState {
             id: vault_id.into(),
             name: text(body, "name"),
             icon: body["icon"].as_str().map(str::to_owned),
+            short_form: body["shortForm"].clone(),
+            color: body["color"].clone(),
             shared: body["vaultType"] == "team",
             role: "owner",
             holds: Holds::AsOwner,
@@ -1272,6 +1285,8 @@ impl TestServer {
                 id: vault_id.into(),
                 name: format!("Vault {vault_id}"),
                 icon: None,
+                short_form: Value::Null,
+                color: Value::Null,
                 shared: holds == Holds::AsMember,
                 role: match holds {
                     Holds::AsOwner => "owner",

@@ -4,6 +4,9 @@ Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
 Server: done. Core sends `showSenderName` with `createShareLink` (without it the name stays hidden), reads `senderName`
 in `getPublicShareInfo`, and asks `listOwnShareLinks` (`GET /share-links`, in pages) for the open links of the person.
+Core: done. `createShare` takes `showSenderName` and `includeOneTimeSecret`, both off without a choice.
+`useRuntimeOwnShareLinks` lists the links with the names of their Items. The page of a stranger starts no Runtime and
+reads `senderName` and `reason` from `getPublicShareInfo` itself.
 
 Maintainer decisions, 2026-12-23, from the page that a stranger sees in the prototype:
 

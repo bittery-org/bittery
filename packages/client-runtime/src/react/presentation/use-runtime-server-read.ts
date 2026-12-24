@@ -16,12 +16,15 @@ import { useRuntimeSession } from "../hooks";
  * are read (so "Load more" extends a list instead of blanking it) - but only an answer of the
  * same Account, never another Account's, even for a moment. `rereadOnOpen` asks the Server every
  * time a screen shows the read, however fresh the host's cache considers the last answer.
+ * `isDecrypted` says that the answer holds what only an open Vault may show, so the cache drops it
+ * as soon as no screen shows it.
  */
 export interface ServerReadOptions {
 	variables?: unknown;
 	enabled?: boolean;
 	keepPreviousOfAccount?: boolean;
 	rereadOnOpen?: boolean;
+	isDecrypted?: boolean;
 }
 
 /** Whether a newer attempt of the read is in flight, e.g. behind a kept previous answer. */
@@ -57,6 +60,7 @@ export function useRuntimeServerRead<T>(
 		networkMode: "always",
 		enabled: definition !== null && (options.enabled ?? true),
 		refetchOnMount: options.rereadOnOpen ? "always" : true,
+		...(options.isDecrypted && { gcTime: 0 }),
 		// The Account id is the key's third segment: a kept answer never crosses Accounts.
 		placeholderData: options.keepPreviousOfAccount
 			? (previous, previousQuery) =>
