@@ -512,7 +512,6 @@ export class AccountVaultReplica {
 				return {
 					...base,
 					favorite: command.favorite ?? false,
-					updatedAt: timestamp,
 				};
 		}
 	}
@@ -972,7 +971,12 @@ export class AccountVaultReplica {
 		}
 
 		const base = this.authoritativeItems.get(acknowledgement.entityId);
-		if (base && base.version >= version) {
+		// Only a star arrives without a new version.
+		const isNewer =
+			command.type === "toggle_favorite"
+				? base?.version === version
+				: (base?.version ?? 0) < version;
+		if (base && !isNewer) {
 			await this.rebuildItemProjection(acknowledgement.entityId);
 			return;
 		}

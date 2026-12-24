@@ -33,6 +33,7 @@ export function getQueryKeysForEvent(
 		case "item_permanently_deleted":
 		case "item_restored":
 		case "item_moved":
+		case "item_favorite_updated":
 			// Item data is local-first and updated through VaultRepository.
 			break;
 

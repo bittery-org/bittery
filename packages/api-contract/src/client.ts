@@ -207,10 +207,11 @@ export interface ApiClient {
 			input: UpdateItemInput,
 			options: ItemOperationWriteOptions,
 		): Promise<ApiResult<ItemOperationOutcome>>;
+		/** Changes nothing about the Item, so there is no version to name. */
 		setFavorite(
 			itemId: string,
 			input: FavoriteInput,
-			options: ItemOperationWriteOptions,
+			options: CreateItemWriteOptions,
 		): Promise<ApiResult<ItemOperationOutcome>>;
 		move(
 			itemId: string,
@@ -840,7 +841,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 			setFavorite: (itemId, input, write) =>
 				itemOperationCall(
 					call("PATCH", "/api/v1/items/{itemId}/favorite", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
+						params: {
+							path: { itemId },
+							header: { "Idempotency-Key": write.idempotencyKey },
+						},
 						body: input,
 						headers: writeHeaders(write),
 					}),
