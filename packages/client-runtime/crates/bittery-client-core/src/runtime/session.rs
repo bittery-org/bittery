@@ -392,6 +392,42 @@ impl Runtime {
         self.access().is_leaving(Some(account_id))
     }
 
+    /// Held while the list of Accounts changes, and before any `sign_in_of` or `storage_of`. No other
+    /// tab touches the list meanwhile. Nobody waits for the network with it.
+    pub(super) async fn catalog(&self) -> InEveryTab<tokio::sync::MutexGuard<'_, ()>> {
+        let here = self.catalog.lock().await;
+        InEveryTab {
+            _others: self.only_here("catalog").await,
+            _here: here,
+        }
+    }
+
+    /// Like `storage_of`, for what opens an Account. All tabs of a browser share that, so the others
+    /// wait too.
+    pub(super) async fn sign_in_of(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<InEveryTab<tokio::sync::OwnedMutexGuard<()>>, RuntimeError> {
+        let here = self.storage_of(account_id).await?;
+        Ok(self.in_every_tab(account_id, here).await)
+    }
+
+    pub(super) async fn in_every_tab(
+        &self,
+        account_id: &AccountId,
+        here: tokio::sync::OwnedMutexGuard<()>,
+    ) -> InEveryTab<tokio::sync::OwnedMutexGuard<()>> {
+        let at = format!("sign-in:{}", account_id.as_str());
+        InEveryTab {
+            _others: self.only_here(&at).await,
+            _here: here,
+        }
+    }
+
+    async fn only_here(&self, at: &str) -> Option<Turn> {
+        self.local_databases()?.turn(at).await
+    }
+
     /// Held while what is stored about an Account changes. Nobody waits for the network with it.
     pub(super) async fn storage_of(
         &self,
@@ -645,6 +681,13 @@ impl Drop for ObservationHandle {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// Something that neither this Runtime nor another tab does at the same time. The others go first,
+/// because this Runtime would only wait for them again.
+pub(super) struct InEveryTab<Here> {
+    _others: Option<Turn>,
+    _here: Here,
 }
 
 /// One lock for each key. It is never held while a request runs, unless its user says so.

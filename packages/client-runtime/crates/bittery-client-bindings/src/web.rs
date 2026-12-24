@@ -76,7 +76,7 @@ extern "C" {
     #[wasm_bindgen(method, catch)]
     async fn recreate(this: &JsLocalDatabases) -> Result<(), JsValue>;
     #[wasm_bindgen(method, catch)]
-    async fn turn(this: &JsLocalDatabases, account_id: String) -> Result<JsValue, JsValue>;
+    async fn turn(this: &JsLocalDatabases, at: String) -> Result<JsValue, JsValue>;
 }
 
 /// The function that ends the turn of this tab.
@@ -101,14 +101,14 @@ impl core::LocalDatabases for LocalDatabases {
     async fn recreate(&self) -> Result<(), core::RuntimeError> {
         self.0.recreate().await.map_err(local_data_unavailable)
     }
-    async fn turn(&self, account_id: &core::AccountId) -> Option<core::Turn> {
+    async fn turn(&self, at: &str) -> Option<core::Turn> {
         // Whoever waits may give up, and the browser grants the lock all the same. A turn that
         // cannot be handed over is dropped, which ends it.
         let (turn, granted) = tokio::sync::oneshot::channel();
         let databases = self.0.clone();
-        let account_id = account_id.as_str().to_owned();
+        let at = at.to_owned();
         spawn_local(async move {
-            if let Ok(Ok(end)) = databases.turn(account_id).await.map(JsCast::dyn_into) {
+            if let Ok(Ok(end)) = databases.turn(at).await.map(JsCast::dyn_into) {
                 let _ = turn.send(JsTurn(end));
             }
         });

@@ -272,7 +272,9 @@ impl Runtime {
             }
             if matches!(answer, SubmissionAnswer::Accepted) {
                 // Whatever happens next, only these open the Account.
-                self.store_credentials(installed, &next, &sealed).await?;
+                if !self.store_credentials(installed, &next, &sealed).await? {
+                    return Ok(false);
+                }
             }
             let submitted = SubmittedCredentials {
                 user_id: &state.user_id,
@@ -305,8 +307,8 @@ impl Runtime {
         };
         self.access().setup = None;
         // If opening fails, a Quick unlock with the new credentials still works.
-        self.store_credentials(installed, &next, &sealed).await?;
-        let Some(verified) = verified else {
+        let is_stored = self.store_credentials(installed, &next, &sealed).await?;
+        let Some(verified) = verified.filter(|_| is_stored) else {
             return Ok(false);
         };
         let scope = AccountScope::from(state);
@@ -341,7 +343,10 @@ impl Runtime {
             &*self.clock,
         )?;
         let account_id = &installed.state.account_id;
-        let _storage = self.storage_of(account_id).await?;
+        let _sign_in = self.sign_in_of(account_id).await?;
+        if !self.is_still_signed_in(installed).await? {
+            return Err(ended_meanwhile());
+        }
         self.platform_storage
             .store_current_session(&prepared.current_session)
             .await?;
@@ -349,12 +354,21 @@ impl Runtime {
         Ok(Some(proof))
     }
 
+    /// Another tab may have signed out, removed the Account or signed in again since the person began.
+    async fn is_still_signed_in(&self, installed: &Installed) -> Result<bool, RuntimeError> {
+        let (account_id, incarnation) = (&installed.state.account_id, &installed.state.incarnation);
+        let storage = &self.platform_storage;
+        let quick_unlock = storage.load_quick_unlock(account_id, incarnation).await?;
+        Ok(quick_unlock.is_some())
+    }
+
+    /// Answers whether it did. What nobody is signed in to any more does not come back.
     async fn store_credentials(
         &self,
         installed: &Installed,
         next: &Credentials,
         sealed: &AccountCredentials,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let (account_id, incarnation) = (&installed.state.account_id, &installed.state.incarnation);
         let mut metadata = installed.metadata.clone();
         metadata.email = next.email.clone();
@@ -362,7 +376,10 @@ impl Runtime {
         metadata.pinned_kdf_profile = next.kdf_profile.clone();
         let mut quick_unlock = installed.quick_unlock.clone();
         quick_unlock.secret_key = next.secret_key.clone();
-        let _storage = self.storage_of(account_id).await?;
+        let _sign_in = self.sign_in_of(account_id).await?;
+        if !self.is_still_signed_in(installed).await? {
+            return Ok(false);
+        }
         let storage = &self.platform_storage;
         storage.store_account_metadata(&metadata).await?;
         storage.store_quick_unlock(&quick_unlock).await?;
@@ -374,7 +391,7 @@ impl Runtime {
         }
         self.access().account(account_id).identity = Some(account_presentation(&metadata));
         self.publish_change();
-        Ok(())
+        Ok(true)
     }
 
     /// The master unlock key stays, and with it every other key and Session. No sign-in tells which

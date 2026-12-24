@@ -55,7 +55,7 @@ impl Runtime {
             return Ok(signed_out);
         };
         ended.gone().await;
-        let _storage = self.storage_of(account_id).await?;
+        let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
         // First, so that no other tab stays open when this one is interrupted.
         self.raise_lock_number(account_id, held_number).await?;

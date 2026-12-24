@@ -28,7 +28,11 @@ the Session belong to one tab. `runtime/other_tabs.rs` compares what a Runtime h
 stored, and the lock epoch in the stored head tells a tab about a lock it missed. A new master unlock
 key advances it too, so that no tab goes on with the replaced one. Messages between tabs, in
 `src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an Account
-(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once.
+(`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once. The same lock keeps
+the other tabs out while the list of Accounts (`Runtime::catalog`) or what opens an Account
+(`sign_in_of`) changes, because the platform storage has no transactions. Nobody waits for the network
+with it, and after five seconds the turn of a tab that sleeps is taken over. What an answer of the Server
+brings is stored only when the Account is still signed in here.
 
 Everything that was opened lives in one `Session` per Account (`runtime/session.rs`): the keys, the Items
 that are shown, and the lifetime of whatever still works with them. A Lock takes it away in one step, and

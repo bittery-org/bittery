@@ -116,6 +116,116 @@ async fn a_tab_that_finds_no_unlock_material_closes() {
     assert!(!second.has_session().await);
 }
 
+/// Holds one tab at every place where its request waits, lets another one do something meanwhile, and
+/// looks at what both left. Answers how many places there were.
+async fn at_every_step(
+    begin: impl AsyncFn() -> (TestRuntime, RuntimeRequest),
+    meanwhile: impl AsyncFn(&TestRuntime),
+    check: impl AsyncFn(TestRuntime, Result<RuntimeResponse, RuntimeError>, &str),
+) -> usize {
+    for step in 0.. {
+        let (tab, request) = begin().await;
+        let steps = Arc::clone(&tab.server.steps);
+        steps.hold_one_after(step);
+        let mut running = tab.begin(request, None);
+        let answer = tokio::select! {
+            biased;
+            answer = &mut running => Some(answer.unwrap()),
+            () = steps.reached() => None,
+        };
+        if let Some(answer) = answer {
+            steps.go_on();
+            answer.expect("alone it works");
+            return step;
+        }
+        let going_on = async {
+            for _ in 0..500 {
+                tokio::task::yield_now().await;
+            }
+            steps.go_on();
+            running.await.unwrap()
+        };
+        let ((), answer) = tokio::join!(meanwhile(&tab), going_on);
+        tab.settle().await;
+        check(tab, answer, &format!("step {step}")).await;
+    }
+    unreachable!("a request ends after some steps")
+}
+
+/// Another tab signs out while this one is busy with the request.
+async fn assert_a_sign_out_wins(request: RuntimeRequest, is_open: bool) {
+    let steps = at_every_step(
+        async || {
+            let (tab, _) = two_tabs().await;
+            if !is_open {
+                tab.lock().await;
+            }
+            (tab, request.clone())
+        },
+        async |tab| {
+            let (other, opened) = tab.start_another_tab().await;
+            opened.unwrap();
+            let account_id = account();
+            let sign_out = RuntimeRequest::SignOut { account_id };
+            other.request(sign_out).await.unwrap();
+        },
+        async |tab, _, step| {
+            tab.recheck().await;
+            assert!(tab.runtime.opened(&account()).is_none(), "{step}");
+            assert!(!tab.has_unlock_material().await, "{step}");
+        },
+    );
+    assert!(steps.await > 12);
+}
+
+#[tokio::test]
+async fn a_sign_out_wins_against_an_unlock_in_another_tab() {
+    assert_a_sign_out_wins(quick_unlock(PASSWORD), false).await;
+}
+
+#[tokio::test]
+async fn a_sign_out_wins_against_new_credentials_in_another_tab() {
+    let change = RuntimeRequest::ChangeCredentials {
+        account_id: account(),
+        current_master_password: PASSWORD.into(),
+        change: crate::CredentialChange::MasterPassword {
+            new_master_password: "another password".into(),
+        },
+    };
+    assert_a_sign_out_wins(change, true).await;
+}
+
+/// Another tab starts while this one signs in.
+async fn assert_a_start_breaks_nothing(begin: impl AsyncFn() -> TestRuntime) {
+    let steps = at_every_step(
+        async || (begin().await, full_sign_in(PASSWORD)),
+        async |tab| {
+            let (_, opened) = tab.start_another_tab().await;
+            opened.unwrap();
+        },
+        async |tab, answer, step| {
+            answer.unwrap_or_else(|error| panic!("{step}: {error:?}"));
+            let (next, opened) = tab.start_another_tab().await;
+            opened.unwrap_or_else(|error| panic!("{step}: {error:?}"));
+            let accounts = next.runtime.replica.snapshots();
+            assert_eq!(accounts.len(), 1, "{step}");
+            let state = next.runtime.account_access_state(&accounts[0].account_id);
+            assert_eq!(state, Some(AccountAccessState::Locked), "{step}");
+        },
+    );
+    assert!(steps.await > 12);
+}
+
+#[tokio::test]
+async fn a_tab_that_starts_during_the_first_sign_in_breaks_nothing() {
+    assert_a_start_breaks_nothing(async || TestRuntime::empty(&TestServer::new()).await).await;
+}
+
+#[tokio::test]
+async fn a_tab_that_starts_while_somebody_signs_in_again_breaks_nothing() {
+    assert_a_start_breaks_nothing(async || two_tabs().await.0).await;
+}
+
 /// The change finds the lock number first. The look that follows still has to find the sign-out.
 #[tokio::test]
 async fn a_tab_that_finds_a_sign_out_with_a_change_starts_again() {
@@ -162,7 +272,7 @@ async fn both_tabs_edit_and_every_change_is_sent_once() {
 #[tokio::test]
 async fn a_save_never_waits_for_the_turn_of_another_tab() {
     let (first, _second) = two_tabs().await;
-    let other_tab = Arc::clone(&first.disk.turn).lock_owned().await;
+    let other_tab = first.disk.turn_at_the_server().await;
 
     first.accept(create(VAULT, "One")).await;
     first.accept(create(VAULT, "Two")).await;
@@ -218,7 +328,7 @@ async fn activity_in_one_tab_keeps_every_tab_open_until_nobody_uses_any() {
 #[tokio::test]
 async fn activity_counts_while_a_tab_works_or_waits_for_its_turn() {
     let (first, second) = two_tabs().await;
-    let turn = Arc::clone(&first.disk.turn).lock_owned().await;
+    let turn = first.disk.turn_at_the_server().await;
     second.accept(create(VAULT, "One")).await;
     second.settle().await;
 

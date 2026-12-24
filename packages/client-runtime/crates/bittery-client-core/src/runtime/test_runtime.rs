@@ -112,9 +112,8 @@ pub(super) struct TestDisk {
     calls: AtomicU64,
     /// How often somebody read all rows of the Account.
     full_reads: AtomicU64,
-    /// Whoever holds it is the one tab that may talk to the Server.
-    pub(super) turn: Arc<tokio::sync::Mutex<()>>,
-    other_turn: Arc<tokio::sync::Mutex<()>>,
+    /// What only one tab at a time does.
+    turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Every write fails.
     pub(super) is_full: std::sync::atomic::AtomicBool,
     /// Like a browser without Web Locks, or a tab that waited too long.
@@ -132,16 +131,11 @@ impl LocalDatabases for TestDisk {
     async fn recreate(&self) -> Result<(), RuntimeError> {
         Ok(())
     }
-    async fn turn(&self, account_id: &AccountId) -> Option<Turn> {
+    async fn turn(&self, at: &str) -> Option<Turn> {
         if self.has_no_turns.load(Ordering::SeqCst) {
             return None;
         }
-        let turn = if *account_id == account() {
-            &self.turn
-        } else {
-            &self.other_turn
-        };
-        Some(Box::new(Arc::clone(turn).lock_owned().await))
+        Some(Box::new(self.take_turn(at).await))
     }
 }
 
@@ -169,6 +163,21 @@ impl SerializedPlatformStorageExecutor for TabStorage {
 }
 
 impl TestDisk {
+    /// Whoever holds it is the only tab that does this.
+    async fn take_turn(&self, at: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let turn = {
+            let mut turns = self.turns.lock().unwrap();
+            Arc::clone(turns.entry(at.to_owned()).or_default())
+        };
+        turn.lock_owned().await
+    }
+
+    /// Whoever holds it is the one tab that may talk to the Server.
+    pub(super) async fn turn_at_the_server(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.take_turn(&format!("server:{}", account().as_str()))
+            .await
+    }
+
     /// A write after the power went out never answers, because nobody is there to hear it.
     async fn write(&self) -> Result<(), RuntimeError> {
         let is_full = match &mut *self.room.lock().unwrap() {
@@ -494,8 +503,7 @@ async fn installed_disk(
         room: Mutex::new(None),
         calls: AtomicU64::new(0),
         full_reads: AtomicU64::new(0),
-        turn: Arc::default(),
-        other_turn: Arc::default(),
+        turns: Mutex::default(),
         is_full: Default::default(),
         has_no_turns: Default::default(),
     });
@@ -705,6 +713,15 @@ impl TestRuntime {
         );
         let opened = device.runtime.open().await;
         (device, opened)
+    }
+
+    /// Somebody opens another tab of the same browser.
+    pub(super) async fn start_another_tab(&self) -> (Self, Result<(), RuntimeError>) {
+        let clock = self.clock.clone();
+        let (server, disk) = (self.server.clone(), self.disk.clone());
+        let tab = Self::start_up(server, disk, MemoryPlatform::new(), clock);
+        let opened = tab.runtime.open().await;
+        (tab, opened)
     }
 
     /// The same Account in another tab of the same browser.

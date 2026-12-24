@@ -225,20 +225,31 @@ struct StepState {
     is_reached: bool,
     /// Whatever happens on the Device goes on.
     only_network: bool,
+    /// Whoever comes after the first one goes on.
+    only_one: bool,
 }
 
 impl Steps {
     pub(super) fn stop_at_the_network(&self) {
         *self.state.lock().unwrap() = StepState {
             left: Some(0),
-            is_reached: false,
             only_network: true,
+            ..StepState::default()
         };
     }
 
     pub(super) fn stop_after(&self, steps: usize) {
         *self.state.lock().unwrap() = StepState {
             left: Some(steps),
+            ..StepState::default()
+        };
+    }
+
+    /// Stops only the first one that comes there.
+    pub(super) fn hold_one_after(&self, steps: usize) {
+        *self.state.lock().unwrap() = StepState {
+            left: Some(steps),
+            only_one: true,
             ..StepState::default()
         };
     }
@@ -255,7 +266,8 @@ impl Steps {
     pub(super) async fn pass(&self, step: Step) {
         {
             let mut state = self.state.lock().unwrap();
-            if state.only_network && step == Step::Local {
+            let is_later = state.only_one && state.is_reached;
+            if is_later || (state.only_network && step == Step::Local) {
                 return;
             }
             match &mut state.left {
@@ -268,8 +280,9 @@ impl Steps {
             }
             state.is_reached = true;
         }
+        let only_one = self.state.lock().unwrap().only_one;
         self.changed.notify_waiters();
-        if step == Step::Network {
+        if step == Step::Network && !only_one {
             return std::future::pending().await;
         }
         self.until(|state| state.left.is_none()).await;
@@ -451,6 +464,17 @@ impl ServerState {
                 .unwrap();
                 vault.wrapped_key = encrypt_vault_key_with_muk(&key, &new, &scope).unwrap();
             }
+        }
+        self.end_sessions();
+    }
+
+    /// A Device sends new credentials with everything that is sealed under them.
+    fn take_credentials(&mut self, body: &Value) {
+        self.credentials.srp_salt = text(body, "srpSalt");
+        self.credentials.srp_verifier = text(body, "srpVerifier");
+        self.credentials.encrypted_private_key = text(body, "encryptedPrivateKey");
+        for key in body["encryptedVaultKeys"].as_array().unwrap() {
+            self.vault_mut(&text(key, "vaultId")).wrapped_key = text(key, "encryptedVaultKey");
         }
         self.end_sessions();
     }
@@ -1069,7 +1093,10 @@ impl ServerState {
             return answer;
         }
         let path = request.path.as_str();
-        if let Some(operation_id) = path.strip_prefix("/api/v1/operations/") {
+        if path == "/api/v1/users/me/password-changes" {
+            self.take_credentials(&request.json());
+            completed(200, &json!({ "success": true }))
+        } else if let Some(operation_id) = path.strip_prefix("/api/v1/operations/") {
             match self.decisions.get(operation_id) {
                 Some(decision) => completed(200, &decision.outcome),
                 None => problem(404, "NOT_FOUND"),

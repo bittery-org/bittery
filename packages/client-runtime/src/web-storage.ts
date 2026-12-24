@@ -2,7 +2,7 @@ import { openReplicaDatabase, REPLICA_DATABASE } from "./indexeddb-executor";
 import { IndexedDbStorageError } from "./indexeddb-lifecycle";
 
 const LOCK = "bittery:runtime-storage";
-const TURN_LOCK = "bittery:runtime-server:";
+const TURN_LOCK = "bittery:runtime:";
 /** A tab that sleeps keeps its turn, and one whose request hangs too. Neither is worth more. */
 const TURN_WAIT_MS = 5_000;
 
@@ -29,14 +29,14 @@ export class WebStorage {
 		await deleteDatabase(REPLICA_DATABASE);
 	}
 
-	async turn(accountId: string): Promise<(() => void) | undefined> {
+	async turn(at: string): Promise<(() => void) | undefined> {
 		const locks = globalThis.navigator?.locks;
 		if (locks === undefined) return undefined;
 		const take = (options: LockOptions) =>
 			new Promise<(() => void) | undefined>((resolve) => {
 				locks
 					.request(
-						TURN_LOCK + accountId,
+						TURN_LOCK + at,
 						options,
 						() => new Promise<void>(resolve),
 					)
