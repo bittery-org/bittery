@@ -6,12 +6,13 @@ import type { RuntimeClient } from "@bittery/client-runtime/client";
 import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import {
 	RuntimeProvider,
+	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import { Spinner, setHostClipboard, Toaster } from "@bittery/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import {
@@ -73,7 +74,21 @@ function Pages() {
 	const session = useRuntimeSession();
 	const identity = deriveActiveAccountDisplayIdentity(session);
 	const serverUrl = identity?.serverUrl ?? "";
+	const runtime = useRuntimeClient();
+	const [isAdding, setIsAdding] = useState(false);
 	const platform = useMemo(() => platformOf(serverUrl), [serverUrl]);
+	const add = () => setIsAdding(true);
+	const other = session.accounts.find(
+		({ accountId, access }) =>
+			accountId !== session.accountId && access !== "signedOut",
+	);
+	if (isAdding)
+		return (
+			<Start
+				onDone={() => setIsAdding(false)}
+				onCancel={() => setIsAdding(false)}
+			/>
+		);
 	switch (session.state) {
 		case "loading":
 			return (
@@ -88,17 +103,27 @@ function Pages() {
 				</p>
 			);
 		case "locked":
-			return <Locked />;
+			return <Locked key={session.accountId} onAddAccount={add} />;
 		case "unlocked":
 			return (
 				<PlatformProvider platform={platform}>
 					<ItemsProvider>
-						<Inside name={identity?.name || identity?.email || ""} />
+						<Inside
+							key={session.accountId}
+							name={identity?.name || identity?.email || ""}
+							onAddAccount={add}
+						/>
 					</ItemsProvider>
 				</PlatformProvider>
 			);
 		default:
-			return <Start />;
+			return (
+				<Start
+					key={session.accountId}
+					account={identity}
+					onCancel={other && (() => runtime.selectAccount(other.accountId))}
+				/>
+			);
 	}
 }
 

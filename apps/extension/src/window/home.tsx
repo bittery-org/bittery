@@ -2,31 +2,39 @@ import {
 	type Item,
 	ItemSearch,
 	kindName,
+	labelOf,
 	latestFirst,
 	readShortForm,
+	useCopyKeys,
 	useItems,
+	usePlatform,
 	VaultSign,
 } from "@bittery/app/for-extension";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import { errorText } from "@bittery/client-runtime/presentation";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import {
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import {
 	Avatar,
 	Button,
 	FoundText,
 	fits,
 	IconButton,
+	MenuItem,
 	SearchField,
 	Spinner,
 	toast,
 } from "@bittery/ui";
 import {
+	IconArrowUpRight,
 	IconChevronDown,
 	IconChevronLeft,
 	IconChevronRight,
 	IconLock,
 	IconPlus,
 	IconRefresh,
+	IconSettings,
 } from "@bittery/ui/icons";
 import {
 	type KeyboardEvent,
@@ -37,9 +45,11 @@ import {
 	useState,
 } from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { AccountMenu } from "./account-menu";
+import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
-import { fillIn, hostOf, type PageBelow } from "./page";
+import { fillIn, hostOf, openWebsite, type PageBelow } from "./page";
 import { SimilarPage } from "./warnings";
 
 const MOST_RECENT = 6;
@@ -62,6 +72,8 @@ export function Home({
 	onNew,
 	onEdit,
 	onMakePassword,
+	onSettings,
+	onAddAccount,
 }: {
 	name: string;
 	page: PageBelow | null;
@@ -69,10 +81,13 @@ export function Home({
 	onNew: (vaultId?: string) => void;
 	onEdit: (item: Item) => void;
 	onMakePassword: () => void;
+	onSettings: () => void;
+	onAddAccount: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
-	const { listedItems, state, accountId, vaultById } = useItems();
+	const { listedItems, state, vaultById } = useItems();
+	const { serverUrl } = usePlatform();
 	const [query, setQuery] = useState("");
 	const [vaultId, setVaultId] = useState<string>();
 	const [openId, setOpenId] = useState<string | null>();
@@ -98,6 +113,7 @@ export function Home({
 	);
 	// A single Login for this page is the answer, so it lies open until somebody closes it.
 	const shownId = openId === undefined && !isSearching ? start.onlyId : openId;
+	useCopyKeys(shownId ?? rows[chosen] ?? null);
 
 	const search = (next: string) => {
 		setQuery(next);
@@ -148,13 +164,11 @@ export function Home({
 			enter(query === "" ? undefined : vaultId);
 		}
 	};
-	const lock = async () => {
-		if (accountId === null) return;
-		try {
-			await runtime.lock(accountId);
-		} catch (error) {
-			toast.error(errorText(error));
-		}
+	/** Every open Account of this browser, as in the other apps. */
+	const lock = () => {
+		for (const { accountId, access } of runtime.session().getSnapshot()
+			.accounts)
+			if (access === "unlocked") void attempt(() => runtime.lock(accountId));
 	};
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
 
@@ -171,7 +185,19 @@ export function Home({
 					aria-label={m.search_ask()}
 					className="h-10"
 				/>
-				<Avatar name={name} className="size-9" />
+				<AccountMenu
+					trigger={<Avatar name={name} className="size-9" />}
+					onAdd={onAddAccount}
+				>
+					<MenuItem onClick={onSettings}>
+						<IconSettings />
+						{m.settings()}
+					</MenuItem>
+					<MenuItem onClick={() => openWebsite(serverUrl)}>
+						<IconArrowUpRight />
+						{m.window_open_in_bittery()}
+					</MenuItem>
+				</AccountMenu>
 			</header>
 			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
 				{vault && (
@@ -235,7 +261,7 @@ export function Home({
 					<IconRefresh />
 					{m.window_generator()}
 				</Button>
-				<IconButton label={m.window_lock()} onClick={() => void lock()}>
+				<IconButton label={m.window_lock()} onClick={lock}>
 					<IconLock />
 				</IconButton>
 			</footer>
@@ -295,6 +321,8 @@ function useStart(
 	createLogin: () => void,
 ) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const { accounts, accountId } = useRuntimeSession();
 	const { listedItems, items } = useItems();
 	const byId = new Map(listedItems.map((item) => [item.id, item]));
 	const logins = page?.found.logins ?? [];
@@ -306,6 +334,12 @@ function useStart(
 		.sort((a, b) => latestFirst(a.lastUsedAt, b.lastUsedAt))
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
+	/** Core looks into every open Account, and the window shows one. */
+	const elsewhere = accounts.filter(
+		(it) =>
+			it.accountId !== accountId &&
+			logins.some((login) => login.accountId === it.accountId),
+	);
 	const place = (key: string, children: ReactNode): Part => ({
 		kind: "place",
 		key,
@@ -369,6 +403,23 @@ function useStart(
 						{m.window_new_login()}
 					</Button>
 				</Nothing>,
+			),
+		);
+	if (elsewhere.length > 0)
+		parts.push(
+			place(
+				"elsewhere",
+				<div className="mt-1 flex flex-wrap justify-center">
+					{elsewhere.map((account) => (
+						<Button
+							key={account.accountId}
+							variant="quiet"
+							onClick={() => runtime.selectAccount(account.accountId)}
+						>
+							{m.window_elsewhere({ account: labelOf(account, accounts) })}
+						</Button>
+					))}
+				</div>,
 			),
 		);
 	if (recent.length > 0)

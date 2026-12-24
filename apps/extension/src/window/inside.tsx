@@ -15,9 +15,16 @@ import { Generator } from "./generator";
 import { Home } from "./home";
 import { EditLogin, NewLogin } from "./login-form";
 import { usePageBelow } from "./page";
+import { Settings } from "./settings";
 
 /** Everything that an unlocked Account shows. A form stands in place of the list, which waits meanwhile. */
-export function Inside({ name }: { name: string }) {
+export function Inside({
+	name,
+	onAddAccount,
+}: {
+	name: string;
+	onAddAccount: () => void;
+}) {
 	const { m } = useI18n();
 	const { accountId, listedItems, vaultById } = useItems();
 	const page = usePageBelow(listedItems);
@@ -27,6 +34,7 @@ export function Inside({ name }: { name: string }) {
 	const restoreItem = useRestoreItem();
 	const [newIn, setNewIn] = useState<{ vaultId?: string } | null>(null);
 	const [makesPassword, setMakesPassword] = useState(false);
+	const [setsUp, setSetsUp] = useState(false);
 
 	const save = async (
 		item: Item,
@@ -60,13 +68,17 @@ export function Inside({ name }: { name: string }) {
 	const { item } = editor;
 	return (
 		<>
-			<Activity mode={item || newIn || makesPassword ? "hidden" : "visible"}>
+			<Activity
+				mode={item || newIn || makesPassword || setsUp ? "hidden" : "visible"}
+			>
 				<Home
 					name={name}
 					page={page}
 					onNew={(vaultId) => setNewIn({ vaultId })}
 					onEdit={editor.open}
 					onMakePassword={() => setMakesPassword(true)}
+					onSettings={() => setSetsUp(true)}
+					onAddAccount={onAddAccount}
 				/>
 			</Activity>
 			{item && (
@@ -86,6 +98,7 @@ export function Inside({ name }: { name: string }) {
 					onBack={() => setNewIn(null)}
 				/>
 			)}
+			{setsUp && <Settings onBack={() => setSetsUp(false)} />}
 			{makesPassword && <Generator onBack={() => setMakesPassword(false)} />}
 		</>
 	);
