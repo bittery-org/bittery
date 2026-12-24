@@ -34,9 +34,14 @@ final class SignInModel {
 	private let core: any CoreClient
 	private let onSignedIn: (String) -> Void
 
+	/// Why nothing of the Account is here any more, if somebody ended it from elsewhere.
+	let ended: AccountWaitingReason?
+
 	/// `known` is an Account that is here and only needs its Secret Key again.
-	init(core: any CoreClient, known: AccountDisplayIdentity?, onSignedIn: @escaping (String) -> Void) {
-		(self.core, self.onSignedIn) = (core, onSignedIn)
+	init(
+		core: any CoreClient, known: AccountDisplayIdentity?, ended: AccountWaitingReason? = nil, onSignedIn: @escaping (String) -> Void
+	) {
+		(self.core, self.ended, self.onSignedIn) = (core, ended, onSignedIn)
 		address = known.map { $0.serverUrl.replacing(/^https:\/\//, with: "") } ?? ""
 		email = known?.email ?? ""
 	}

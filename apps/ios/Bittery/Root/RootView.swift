@@ -26,7 +26,7 @@ struct RootView: View {
 					.transition(.opacity)
 			case .signIn(let account):
 				SignInView(
-					core: core, known: account?.displayIdentity, onSignedIn: model.show,
+					core: core, known: account?.displayIdentity, ended: account?.waitingReason, onSignedIn: model.show,
 					onLeave: model.others.first.map { other in { model.show(other.accountId) } }
 				)
 				.transition(.opacity)

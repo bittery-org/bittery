@@ -13,6 +13,7 @@ struct MainView: View {
 	@State private var search: SearchModel
 	@State private var copier: Copier
 	@State private var pictures: Pictures
+	@State private var unsaved: UnsavedModel
 	@State private var isLeaving = false
 	@State private var isWriting = false
 	@Namespace private var rows
@@ -26,6 +27,7 @@ struct MainView: View {
 		_lately = State(initialValue: ItemsModel(core: core, accountId: id, place: .everything, sorting: .byUse))
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
+		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
 
@@ -41,7 +43,7 @@ struct MainView: View {
 		.searchOpensWriting()
 		.sensoryFeedback(.selection, trigger: places.main)
 		.onChange(of: places.main) { _, main in if main != .search { search.end() } }
-		.question(isPresented: $isLeaving, from: "person", in: rows) { LogOutQuestion(core: core, accountId: account.accountId) }
+		.question(isPresented: $isLeaving, from: "person", in: rows) { LogOutQuestion(core: core, account: account) }
 		.sheet(isPresented: $isWriting) {
 			if let newVaultId {
 				EntryForm(
@@ -93,6 +95,11 @@ struct MainView: View {
 		}
 	}
 
+	private var notice: UnsavedNotice? {
+		guard let ways = items.places, !ways.unsaved.isEmpty else { return nil }
+		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved) { places.open(.item($0)) }
+	}
+
 	/// The Vault that somebody looks at, or the first one that takes something new.
 	private var newVaultId: String? {
 		let writable = (items.places?.vaults ?? []).filter(\.canWrite)
@@ -121,7 +128,7 @@ struct MainView: View {
 
 	@ViewBuilder private func first(_ main: MainPlace) -> some View {
 		switch main {
-		case .items: ItemsPage(model: items, places: places, rows: rows)
+		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice)
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
 		case .security, .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
 		}

@@ -29,7 +29,7 @@ struct UnlockView: View {
 		} content: {
 			form
 		}
-		.question(isPresented: $isLeaving) { LogOutQuestion(core: core, accountId: account.accountId) }
+		.question(isPresented: $isLeaving) { LogOutQuestion(core: core, account: account) }
 		// Once for each visit. The prompt itself makes the app inactive, so that must not count as one.
 		.task(id: root.visits) {
 			guard UIApplication.shared.applicationState != .background else { return }
@@ -94,6 +94,7 @@ struct UnlockView: View {
 
 	private var rest: LocalizedStringResource {
 		if account.waitingReason == .reauthenticationRequired { return .unlockSessionEnded }
+		if let state = account.offline?.onLockPage { return state }
 		if model.isPasswordDue { return .unlockPasswordDue(way: Biometrics.name) }
 		return model.isWithBiometrics ? .unlockBiometricText(way: Biometrics.name) : .unlockLocked
 	}

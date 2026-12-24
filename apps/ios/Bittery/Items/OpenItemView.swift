@@ -16,6 +16,7 @@ struct OpenItemView: View {
 	@State private var isMoving = false
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
+	@State private var unsaved: UnsavedModel
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
 
@@ -25,6 +26,7 @@ struct OpenItemView: View {
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.accountId, self.messages) = (onTag, onOpen, onGone, core, accountId, messages)
+		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
 
@@ -33,6 +35,8 @@ struct OpenItemView: View {
 			if let item = model.item {
 				VStack(alignment: .leading, spacing: 0) {
 					ItemHead(item: item.listed, vault: vaults.first { $0.vaultId == item.listed.vaultId })
+					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
+					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
 					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
 					ItemValues(item: item, model: model, isShown: isShown).padding(.top, 12)
 					foot(item.content)
