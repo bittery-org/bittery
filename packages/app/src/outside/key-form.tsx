@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button, cn, KeyField, Question } from "@bittery/ui";
 import { IconCamera, IconFileUp } from "@bittery/ui/icons";
 import { type DragEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
 	hasOnlyKeySigns,
 	isComplete,
@@ -53,8 +54,8 @@ export function KeyForm({
 		asked: isSecretKey ? "secretKey" : "recoveryKey",
 		email,
 		onKey: (key) => {
-			change(key);
-			// The button is only there for the focus once the key is complete.
+			// The button takes the focus only once the key is complete, and after the camera has given it back.
+			flushSync(() => change(key));
 			requestAnimationFrame(() => next.current?.focus());
 		},
 		onProblem: setReadProblem,
