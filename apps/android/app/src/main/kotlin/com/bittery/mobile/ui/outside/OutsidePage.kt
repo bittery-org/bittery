@@ -51,6 +51,8 @@ fun OutsidePage(
 	serverUrl: String? = null,
 	/** Lies below everything, like the list that sleeps. */
 	behind: @Composable () -> Unit = {},
+	/** The sheet of paper that a key stands on, above the question. */
+	sheet: (@Composable () -> Unit)? = null,
 	content: @Composable ColumnScope.() -> Unit,
 ) {
 	BoxWithConstraints(Modifier.fillMaxSize().outsideGround(look)) {
@@ -66,8 +68,9 @@ fun OutsidePage(
 		) {
 			Column(horizontalAlignment = Alignment.CenterHorizontally) {
 				Box(Modifier.height(60.dp), Alignment.Center) { Wordmark() }
+				sheet?.invoke()
 				Column(
-					Modifier.widthIn(max = 472.dp).fillMaxWidth().padding(start = 36.dp, top = 24.dp, end = 36.dp, bottom = 24.dp),
+					Modifier.widthIn(max = 472.dp).fillMaxWidth().padding(start = 36.dp, top = if (sheet == null) 24.dp else 20.dp, end = 36.dp, bottom = 24.dp),
 					content = content,
 				)
 			}

@@ -60,7 +60,12 @@ class NativeCoreClient(
 					// Rust stopped in the middle of it. What it says about that is not for a person.
 					return@withContext failed(RuntimeErrorCode.InvariantViolation)
 				}
-			val outcome = Json.decodeFromString<RuntimeOutcome>(answer)
+			val outcome =
+				try {
+					read<RuntimeOutcome>(answer)
+				} catch (unknown: CoreFailure) {
+					return@withContext failed(unknown.code)
+				}
 			if ((outcome as? RuntimeOutcome.Succeeded)?.value is RuntimeResponse.LocalDataReset) leave(core)
 			outcome
 		}
@@ -95,11 +100,29 @@ class NativeCoreClient(
 			}
 			// Every frame that the app asks for is complete, so only the newest one matters.
 			.conflate()
-			.map { frame -> frame?.let { Json.decodeFromString<RuntimeProjection>(it) } }
+			.map { frame -> frame?.let { read<RuntimeProjection>(it) } }
 			.flowOn(worker)
+
+	override suspend fun picture(url: String): ByteArray? =
+		try {
+			core().picture(url)
+		} catch (_: CoreException) {
+			null
+		}
 
 	suspend fun shutdown() = turn.withLock { core }?.let { leave(it) } ?: Unit
 }
+
+/**
+ * What Core has written is never part of a failure. It may be a password, and the message of a crash is
+ * stored by Android and shown to others.
+ */
+internal inline fun <reified T> read(json: String): T =
+	try {
+		Json.decodeFromString<T>(json)
+	} catch (_: IllegalArgumentException) {
+		throw CoreFailure(RuntimeErrorCode.InvariantViolation)
+	}
 
 private fun failed(code: RuntimeErrorCode) = RuntimeOutcome.Failed(RuntimeError(code, ""))
 

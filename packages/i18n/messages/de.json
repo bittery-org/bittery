@@ -1965,5 +1965,13 @@
 	"mobile_storage_title": "Deine gespeicherten Daten lassen sich nicht öffnen",
 	"mobile_storage_text": "Versuch es zuerst noch einmal. Wenn das nicht hilft, setze die lokalen Daten zurück. Bittery lädt dann alles neu von deinem Server.",
 	"mobile_storage_reset_text": "Bittery löscht die auf diesem Gerät gespeicherten Tresore und Einträge und lädt sie nach dem Entsperren neu. Dein Secret Key und das schnelle Entsperren bleiben.",
-	"mobile_storage_reset_failed": "Das Zurücksetzen ist nicht abgeschlossen. Versuche es erneut."
+	"mobile_storage_reset_failed": "Das Zurücksetzen ist nicht abgeschlossen. Versuche es erneut.",
+	"mobile_biometric_use_password": "Passwort benutzen",
+	"mobile_server_silent": "Dort antwortet niemand. Prüf die Adresse und deine Verbindung.",
+	"mobile_scan_refused_text": "Erlaub es in den Einstellungen von Android. Oder öffne das Kit als PDF, oder tipp den Schlüssel ab.",
+	"mobile_open_settings": "Einstellungen öffnen",
+	"mobile_open_website": "{website} im Browser öffnen",
+	"mobile_fingerprint_not_set_up": "Richte zuerst in den Einstellungen von Android einen Fingerabdruck ein.",
+	"mobile_camera_refused_text": "Erlaub es in den Einstellungen deines iPhones. Oder öffne das Kit als PDF, oder tipp den Schlüssel ab.",
+	"mobile_biometric_not_set_up": "Richte {way} zuerst in den Einstellungen deines iPhones ein."
 }

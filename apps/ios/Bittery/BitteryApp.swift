@@ -4,15 +4,16 @@ import SwiftUI
 struct BitteryApp: App {
 	@UIApplicationDelegateAdaptor private var delegate: AppDelegate
 	private let core: any CoreClient
-	private let cover = Cover()
+	private let life: Life
 
 	init() {
 		core = Self.core()
+		life = Life(core: core)
 	}
 
 	var body: some Scene {
 		WindowGroup {
-			RootView(core: core, activeAccount: StoredActiveAccount(), cover: cover)
+			RootView(core: core, activeAccount: StoredActiveAccount(), life: life)
 				.bitteryLook()
 		}
 	}

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
@@ -56,11 +57,17 @@ private const val SHOWN_IN_SECONDS = 90
 
 /** Somebody Bittery knows. The list sleeps below. */
 @Composable
-fun UnlockScreen(core: CoreClient, account: AccountStatus) {
-	val model = viewModel(key = account.accountId) { UnlockViewModel(core, account.accountId) }
+fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOtherAccount: () -> Unit) {
+	val prompt = stringResource(R.string.biometric_prompt_unlock_bittery)
+	// It ends with this page, and what somebody typed ends with it.
+	val model =
+		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce) }
+	val biometrics by model.biometrics.collectAsStateWithLifecycle()
 	val unlock by model.unlock.collectAsStateWithLifecycle()
 	val name = account.displayIdentity?.let { it.name.ifEmpty { it.email } }.orEmpty()
 	val isPaused = unlock is Unlock.Paused
+	// Whoever has begun to write wants to send what they wrote.
+	val isWithFinger = biometrics == Biometrics.Ready && unlock !is Unlock.Refused && model.masterPassword.text.isEmpty()
 	val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 	// Large text needs the place where the list sleeps.
 	val hasRoom = LocalDensity.current.fontScale <= 1.3f
@@ -76,20 +83,20 @@ fun UnlockScreen(core: CoreClient, account: AccountStatus) {
 		) {
 			Avatar(name, Modifier.padding(bottom = 20.dp), 72.dp, Type.title)
 			Text(greeting(name), Modifier.semantics { heading() }, textAlign = TextAlign.Center, style = Type.hero)
-			Said(unlock, account)
+			Said(unlock, account, biometrics, isWithFinger)
 			PasswordField(model, isPaused)
 			Button(
-				stringResource(R.string.unlock_action),
-				model::unlock,
+				stringResource(if (isWithFinger) R.string.biometric_fingerprint else R.string.unlock_action),
+				if (isWithFinger) model::unlockWithBiometrics else model::unlock,
 				Modifier.padding(top = 12.dp),
 				ButtonKind.Main,
 				ButtonSize.Wide,
+				if (isWithFinger) R.drawable.lucide_fingerprint_pattern else null,
 				isEnabled = !isPaused,
 				busy = if (unlock is Unlock.Working) stringResource(R.string.unlock_busy) else null,
 			)
 			QuietLinks(Modifier.padding(top = 2.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-				QuietLink(stringResource(R.string.master_password_forgot), onClick = {})
-				QuietLink(stringResource(R.string.unlock_other_account), onClick = {})
+				QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
 			}
 		}
 	}
@@ -97,7 +104,8 @@ fun UnlockScreen(core: CoreClient, account: AccountStatus) {
 
 /** One line under the name: that it is locked, or what went wrong. */
 @Composable
-private fun Said(unlock: Unlock, account: AccountStatus) {
+private fun Said(unlock: Unlock, account: AccountStatus, biometrics: Biometrics, isWithFinger: Boolean) {
+	val way = stringResource(R.string.biometric_fingerprint)
 	val refused = unlock as? Unlock.Refused
 	val text =
 		when (unlock) {
@@ -105,10 +113,12 @@ private fun Said(unlock: Unlock, account: AccountStatus) {
 			is Unlock.Paused -> stringResource(R.string.unlock_pause)
 			Unlock.Rested -> stringResource(R.string.unlock_pause_over)
 			else ->
-				stringResource(
-					if (account.waitingReason == AccountWaitingReason.ReauthenticationRequired) R.string.unlock_session_ended
-					else R.string.unlock_locked,
-				)
+				when {
+					account.waitingReason == AccountWaitingReason.ReauthenticationRequired -> stringResource(R.string.unlock_session_ended)
+					biometrics == Biometrics.PasswordDue -> stringResource(R.string.unlock_password_due, way)
+					isWithFinger -> stringResource(R.string.unlock_biometric_text, way)
+					else -> stringResource(R.string.unlock_locked)
+				}
 		}
 	val color = if (refused != null || unlock is Unlock.Paused) look.dangerInk else look.inkQuiet
 	val style = Type.row.copy(lineBreak = LineBreak.Heading, textAlign = TextAlign.Center)

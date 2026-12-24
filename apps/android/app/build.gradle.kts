@@ -8,18 +8,25 @@ plugins {
 
 val repository = rootDir.resolve("../..")
 
+/** One of them is enough for the phone or emulator at hand: -Pabis=arm64-v8a */
+val phoneAbis = providers.gradleProperty("abis").getOrElse("arm64-v8a,x86_64").split(",")
+
 android {
 	namespace = "com.bittery.mobile"
 	compileSdk {
 		version = release(37) { minorApiLevel = 2 }
 	}
+	ndkVersion = "28.2.13676358"
 	defaultConfig {
 		applicationId = "com.bittery.mobile"
 		minSdk = 30
 		targetSdk = 37
 		versionCode = 1
 		versionName = "0.5.2"
+		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 	}
+	// JNA brings its library for more kinds of phones than Core is built for.
+	defaultConfig.ndk.abiFilters += phoneAbis
 	buildTypes {
 		debug {
 			// Beside the real app, so its data stays apart.
@@ -28,7 +35,7 @@ android {
 		release {
 			isMinifyEnabled = true
 			isShrinkResources = true
-			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
 		}
 	}
 	androidResources {
@@ -44,6 +51,8 @@ android {
 		disable += listOf("UnusedResources", "Typos", "TypographyEllipsis", "TypographyDashes", "TypographyQuotes")
 		// A new version is a decision, not a broken build.
 		disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+		// x86_64 is there, but Lint does not look into `phoneAbis`.
+		disable += "ChromeOsAbiSupport"
 	}
 	sourceSets["main"].kotlin.directories +=
 		repository.resolve("packages/client-runtime/generated/runtime-protocol/kotlin").path
@@ -157,6 +166,49 @@ val hostCore = tasks.register<HostCore>("hostCore") {
 	library = layout.buildDirectory.dir("host-core")
 }
 
+/** The native crate for phones, and in x86 for the emulators of a CI. */
+abstract class PhoneCore : DefaultTask() {
+	@get:InputFiles
+	@get:PathSensitive(PathSensitivity.RELATIVE)
+	abstract val crates: ConfigurableFileCollection
+
+	@get:Input
+	abstract val abis: ListProperty<String>
+
+	@get:Internal
+	abstract val runtime: DirectoryProperty
+
+	@get:Internal
+	abstract val ndk: DirectoryProperty
+
+	@get:OutputDirectory
+	abstract val libraries: DirectoryProperty
+
+	@get:Inject
+	abstract val exec: ExecOperations
+
+	@TaskAction
+	fun build() {
+		exec.exec {
+			workingDir(runtime.get())
+			environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+			commandLine(
+				listOf("cargo", "ndk", "--platform", "30", "--output-dir", libraries.get().asFile.path) +
+					abis.get().flatMap { listOf("--target", it) } +
+					listOf("rustc", "--package", "bittery-client-native", "--features", "mobile") +
+					listOf("--lib", "--crate-type", "cdylib", "--profile", "mobile"),
+			)
+		}
+	}
+}
+
+val phoneCore = tasks.register<PhoneCore>("phoneCore") {
+	runtime = repository.resolve("packages/client-runtime")
+	crates.from(hostCore.map { it.crates }, repository.resolve(".cargo/config.toml"))
+	abis.set(phoneAbis)
+	ndk = androidComponents.sdkComponents.ndkDirectory
+}
+
 tasks.withType<Test>().configureEach {
 	val library = hostCore.flatMap { it.library }
 	inputs.dir(library)
@@ -167,6 +219,7 @@ tasks.withType<Test>().configureEach {
 
 androidComponents.onVariants { variant ->
 	variant.sources.kotlin?.addGeneratedSourceDirectory(hostCore, HostCore::kotlin)
+	variant.sources.jniLibs?.addGeneratedSourceDirectory(phoneCore, PhoneCore::libraries)
 	variant.sources.res?.addGeneratedSourceDirectory(sharedResources, SharedResources::res)
 	variant.sources.kotlin?.addGeneratedSourceDirectory(sharedResources, SharedResources::kotlin)
 }
@@ -182,8 +235,15 @@ dependencies {
 	implementation(libs.navigation3.ui)
 	implementation(libs.serialization.json)
 	implementation(libs.coroutines.android)
+	implementation(libs.camera.camera2)
+	implementation(libs.camera.compose)
+	implementation(libs.camera.lifecycle)
+	implementation(libs.zxing)
+	implementation(libs.rustls.verifier)
 	implementation(variantOf(libs.jna) { artifactType("aar") })
 	testImplementation(libs.junit)
 	testImplementation(libs.jna)
 	testImplementation(libs.coroutines.test)
+	androidTestImplementation(libs.android.test.runner)
+	androidTestImplementation(libs.android.test.junit)
 }
