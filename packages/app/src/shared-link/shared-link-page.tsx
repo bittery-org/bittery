@@ -41,10 +41,10 @@ export function SharedLinkPage({
 			<section
 				ref={sheet}
 				className={cn(
-					"mb-10 self-start overflow-clip rounded-box shadow-leaf low:mt-2",
+					"mb-10 self-start overflow-clip rounded-box shadow-leaf",
 					isWide
 						? "mt-[clamp(0.5rem,5dvh,3.5rem)] w-[min(34rem,100%-2rem)] phone:mt-0 phone:w-[calc(100%-3.5rem)]"
-						: "mt-[clamp(0.5rem,9dvh,6rem)] w-[min(26rem,100%-2rem)] phone:mt-1 phone:w-[calc(100%-4rem)]",
+						: "mt-[clamp(0.5rem,9dvh,6rem)] low:mt-2 w-[min(26rem,100%-2rem)] phone:mt-1 phone:w-[calc(100%-4rem)]",
 				)}
 			>
 				<div className="light bg-linear-to-b from-sheet to-paper text-ink">
