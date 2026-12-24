@@ -3,6 +3,8 @@ use std::{fmt, path::PathBuf, time::Duration};
 use lettre::message::Mailbox;
 use time::OffsetDateTime;
 
+use crate::domains::door::DoorKey;
+
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
 const DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS: u64 = 5;
 const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
@@ -77,6 +79,7 @@ pub struct ServerConfig {
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
     pub web_app_url: String,
+    pub(crate) door: DoorKey,
     pub request_timeout: Duration,
 }
 
@@ -295,6 +298,7 @@ impl Config {
                         "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
                     )
                 })?,
+                door: door_key(&mut lookup)?,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
                     "REQUEST_TIMEOUT_SECONDS",
@@ -362,11 +366,23 @@ impl Config {
                     "JWT_SECRET" => Some("bittery-test-jwt-secret".to_string()),
                     "BITTERY_ENABLE_DEV_AUTH_STUBS" => Some("true".to_string()),
                     "WEB_APP_URL" => Some("https://bittery.test".to_string()),
+                    "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_string()),
                     _ => None,
                 })
         })
         .expect("fixed test configuration should be valid")
     }
+}
+
+/// Says what is missing and how to make one, and never what was there.
+fn door_key(lookup: &mut impl FnMut(&str) -> Option<String>) -> Result<DoorKey, ConfigError> {
+    optional(lookup, "BITTERY_DOOR_KEY")
+        .and_then(|value| DoorKey::parse(&value))
+        .ok_or_else(|| {
+            ConfigError::new(
+                "BITTERY_DOOR_KEY is required. It is the secret part of the address, 20 characters of 23456789abcdefghjkmnpqrstuvwxyz. Make one with: LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz </dev/urandom | head -c 20",
+            )
+        })
 }
 
 fn smtp_config(
@@ -538,7 +554,28 @@ mod tests {
             ("DATABASE_URL", "postgres://localhost/bittery"),
             ("JWT_SECRET", "test-jwt-secret"),
             ("WEB_APP_URL", "https://bittery.test"),
+            ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
+    }
+
+    #[test]
+    fn no_server_starts_without_the_secret_part_of_its_address() {
+        for wrong in [
+            None,
+            Some(""),
+            Some("k7qm-x2pd-9rtw-h4vz"),
+            Some("k7qm-x2pd-9rtw-h4vz-c3n!"),
+        ] {
+            let mut values = required_values();
+            values.retain(|(name, _)| *name != "BITTERY_DOOR_KEY");
+            values.extend(wrong.map(|wrong| ("BITTERY_DOOR_KEY", wrong)));
+            let error = parse(&values)
+                .err()
+                .expect("a secret is required")
+                .to_string();
+            assert!(error.contains("BITTERY_DOOR_KEY") && error.contains("/dev/urandom"));
+            assert!(!error.contains("k7qm"));
+        }
     }
 
     #[tokio::test]

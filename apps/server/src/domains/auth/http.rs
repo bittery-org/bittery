@@ -983,7 +983,7 @@ mod tests {
     use serde_json::{json, Value};
     use tower::ServiceExt;
 
-    use crate::{create_app, AppState, EdgeHttpConfig};
+    use crate::{test_support::create_test_router, AppState};
 
     #[test]
     fn all_used_auth_operations_are_registered() {
@@ -1062,7 +1062,7 @@ mod tests {
 
     #[tokio::test]
     async fn email_check_rejects_unknown_fields_as_problem_json() {
-        let response = create_app(AppState::database_free_test(), EdgeHttpConfig::default())
+        let response = create_test_router(AppState::database_free_test())
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -1086,7 +1086,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_routes_reject_missing_sessions() {
-        let response = create_app(AppState::database_free_test(), EdgeHttpConfig::default())
+        let response = create_test_router(AppState::database_free_test())
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/users/me")

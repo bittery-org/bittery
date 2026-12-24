@@ -14,6 +14,7 @@ use crate::{
 };
 
 use crate::domains::auth::email::TestMailOutcome;
+use crate::domains::door::whole_address;
 use crate::domains::teams::{
     self as team,
     admin::{
@@ -130,13 +131,10 @@ response_dto!(InvitationListResponse from invitation_handlers::TeamInvitationLis
     /// Of the Vaults that the Invitation asks for, those that the caller manages.
     requested_vaults: Vec<RequestedVault>,
 });
-response_dto!(SendInvitationResponse from team::SendInvitationResponse {
+response_dto!(InvitationLinkResponse {
     invitation_id: String,
-    token: String,
-});
-response_dto!(ResendInvitationResponse from team::ResendInvitationResponse {
-    invitation_id: String,
-    token: String,
+    /// The whole address of this Server with the token of the Invitation. Nobody can read it again.
+    link: String,
 });
 response_dto!(TestMailResponse {
     outcome: TestMailOutcome,
@@ -454,29 +452,34 @@ async fn list_invitations(
     )?))
 }
 
-#[utoipa::path(post, path = "/teams/{teamId}/invitations", operation_id = "sendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), request_body = SendInvitationRequest, responses((status = 200, body = SendInvitationResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+#[utoipa::path(post, path = "/teams/{teamId}/invitations", operation_id = "sendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), request_body = SendInvitationRequest, responses((status = 200, body = InvitationLinkResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
 async fn send_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     headers: HeaderMap,
     Path(team_id): Path<String>,
     ApiJson(body): ApiJson<SendInvitationRequest>,
-) -> Result<Json<SendInvitationResponse>, ApiError> {
+) -> Result<Json<InvitationLinkResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
-    Ok(Json(
-        team::send_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::SendInvitationInput {
-                team_id,
-                email: body.email,
-                role: body.role,
-                requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
-            },
-        )
-        .await?
-        .into(),
-    ))
+    let invitation = team::send_invitation(
+        &state.db_pool,
+        &request.session.user_id,
+        team::SendInvitationInput {
+            team_id,
+            email: body.email,
+            role: body.role,
+            requested_vaults: requested_vaults(body.requested_vaults.unwrap_or_default()),
+        },
+    )
+    .await?;
+    Ok(Json(invitation_link(&state, invitation)))
+}
+
+fn invitation_link(state: &AppState, invitation: team::MadeInvitation) -> InvitationLinkResponse {
+    InvitationLinkResponse {
+        invitation_id: invitation.id,
+        link: format!("{}/{}", whole_address(state), invitation.token),
+    }
 }
 
 fn requested_vaults(vaults: Vec<RequestedVaultRequest>) -> Vec<(String, VaultRole)> {
@@ -595,26 +598,24 @@ async fn cancel_invitation(
     ))
 }
 
-#[utoipa::path(post, path = "/teams/{teamId}/invitations/{invitationId}/resend", operation_id = "resendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), responses((status = 200, body = ResendInvitationResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+#[utoipa::path(post, path = "/teams/{teamId}/invitations/{invitationId}/resend", operation_id = "resendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), responses((status = 200, body = InvitationLinkResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
 async fn resend_invitation(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     headers: HeaderMap,
     Path((team_id, invitation_id)): Path<(String, String)>,
-) -> Result<Json<ResendInvitationResponse>, ApiError> {
+) -> Result<Json<InvitationLinkResponse>, ApiError> {
     one_time_secret::reject_one_time_secret(&headers)?;
-    Ok(Json(
-        team::resend_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::ManagedInvitationInput {
-                team_id,
-                invitation_id,
-            },
-        )
-        .await?
-        .into(),
-    ))
+    let invitation = team::resend_invitation(
+        &state.db_pool,
+        &request.session.user_id,
+        team::ManagedInvitationInput {
+            team_id,
+            invitation_id,
+        },
+    )
+    .await?;
+    Ok(Json(invitation_link(&state, invitation)))
 }
 
 #[utoipa::path(get, path = "/teams/{teamId}/members", operation_id = "listTeamMembers", tag = "team-members", params(("teamId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<TeamMemberResponse>), TeamErrorResponses))]

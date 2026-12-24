@@ -15,8 +15,8 @@ use tower_http::timeout::Timeout;
 
 use crate::{
     api_response_headers, catch_panic_layer, create_api_router, create_public_http_router,
-    domains::sync::SSE_EVENTS_PATH, edge_http_middleware, http_trace_layer,
-    request_context_middleware, AppState, EdgeHttpConfig,
+    domains::{door::door_middleware, sync::SSE_EVENTS_PATH},
+    edge_http_middleware, http_trace_layer, request_context_middleware, AppState, EdgeHttpConfig,
 };
 
 pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
@@ -27,7 +27,7 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
             state.clone(),
             request_context_middleware,
         ))
-        .with_state(state);
+        .with_state(state.clone());
 
     let routes = Router::new()
         .route("/", get(|| async { "OK" }))
@@ -36,7 +36,9 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
             get(|| async { Json(json!({ "status": "ok" })) }),
         )
         .merge(public_http_routes)
-        .merge(api_routes);
+        .merge(api_routes)
+        // Around every route above and around paths that do not exist.
+        .layer(middleware::from_fn_with_state(state, door_middleware));
 
     apply_http_layers(routes, edge_config)
 }
@@ -91,10 +93,10 @@ mod tests {
 
     use super::{apply_http_layers, create_app};
     use crate::{
-        domains::sync::SSE_EVENTS_PATH,
+        domains::{door::DOOR_HEADER, sync::SSE_EVENTS_PATH},
         error::AppError,
         shared::rate_limit::{RateLimitOutcome, RateLimiter},
-        test_support::{acquire_env_lock_async, create_test_router, EnvVarGuard},
+        test_support::{acquire_env_lock_async, create_test_router, EnvVarGuard, TEST_DOOR_KEY},
         AppState, EdgeHttpConfig,
     };
 
@@ -191,6 +193,7 @@ mod tests {
         let api_v1 = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/api/v1")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
                 .body(Body::empty())
                 .expect("API v1 request should build")
         })
@@ -200,6 +203,7 @@ mod tests {
         let legacy_sync = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/sync/health")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
                 .body(Body::empty())
                 .expect("sync request should build")
         })
@@ -209,6 +213,7 @@ mod tests {
         let public = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/cdn/teams/team/avatar.png")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
                 .body(Body::empty())
                 .expect("public request should build")
         })
@@ -219,6 +224,7 @@ mod tests {
             Request::builder()
                 .method("POST")
                 .uri("/rpc")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
                 .header(header::CONTENT_TYPE, "text/plain")
                 .body(Body::from("{}"))
                 .expect("legacy route request should build")
@@ -344,6 +350,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/auth/login-attempts")
+                    .header(DOOR_HEADER, TEST_DOOR_KEY)
                     .header(header::CONTENT_TYPE, "application/json")
                     .header(header::ORIGIN, "https://app.example.com")
                     .body(Body::from(

@@ -11,7 +11,7 @@ use utoipa::{openapi::RefOr, OpenApi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    domains::{auth, operations, shares, sync, teams, vaults},
+    domains::{auth, door, operations, shares, sync, teams, vaults},
     AppState,
 };
 
@@ -73,6 +73,7 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
         OpenApiRouter::new().routes(routes!(get_meta)).nest(
             "/v1",
             auth::http::router()
+                .merge(door::http::router())
                 .merge(vaults::http::router())
                 .merge(operations::http::router())
                 .merge(vaults::http::rotation::router())
@@ -191,8 +192,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 83);
-        assert_eq!(operation_count, 101);
+        assert_eq!(paths.len(), 85);
+        assert_eq!(operation_count, 104);
     }
 
     #[test]
@@ -338,6 +339,7 @@ mod tests {
                 crate::domains::teams::audit::routes::router().into_openapi(),
             ),
             ("auth", crate::domains::auth::http::router().into_openapi()),
+            ("door", crate::domains::door::http::router().into_openapi()),
             (
                 "share",
                 crate::domains::shares::http::router().into_openapi(),
@@ -444,8 +446,8 @@ mod tests {
             .filter(|operation| operation["security"] == json!([{ "bearerAuth": [] }]))
             .count();
 
-        assert_eq!(public, 16);
-        assert_eq!(bearer, 85);
+        assert_eq!(public, 17);
+        assert_eq!(bearer, 87);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

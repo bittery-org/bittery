@@ -1270,6 +1270,162 @@
         ]
       }
     },
+    "/api/v1/door": {
+      "get": {
+        "tags": [
+          "door"
+        ],
+        "operationId": "getServerAddress",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAddressResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "door"
+        ],
+        "description": "Gives a browser the cookie that opens this Server. The request has the secret part of the address in `Bittery-Door`, or it is refused like every other one.",
+        "operationId": "openDoor",
+        "responses": {
+          "204": {
+            "description": "The cookie is set"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/door/share-links": {
+      "put": {
+        "tags": [
+          "door"
+        ],
+        "description": "Only for the administrators of this Server.",
+        "operationId": "setShareLinksOpen",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareLinksOpenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/items/{itemId}": {
       "get": {
         "tags": [
@@ -5727,7 +5883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SendInvitationResponse"
+                  "$ref": "#/components/schemas/InvitationLinkResponse"
                 }
               }
             }
@@ -6011,7 +6167,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResendInvitationResponse"
+                  "$ref": "#/components/schemas/InvitationLinkResponse"
                 }
               }
             }
@@ -14492,6 +14648,7 @@
           "UNAUTHORIZED",
           "DEVICE_SIGNED_OUT",
           "REMOVED_FROM_TEAM",
+          "SERVER_CLOSED",
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
@@ -14708,6 +14865,22 @@
           },
           "teamName": {
             "type": "string"
+          }
+        }
+      },
+      "InvitationLinkResponse": {
+        "type": "object",
+        "required": [
+          "invitationId",
+          "link"
+        ],
+        "properties": {
+          "invitationId": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string",
+            "description": "The whole address of this Server with the token of the Invitation. Nobody can read it again."
           }
         }
       },
@@ -16128,21 +16301,6 @@
         },
         "additionalProperties": false
       },
-      "ResendInvitationResponse": {
-        "type": "object",
-        "required": [
-          "invitationId",
-          "token"
-        ],
-        "properties": {
-          "invitationId": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          }
-        }
-      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": [
@@ -16318,18 +16476,20 @@
         },
         "additionalProperties": false
       },
-      "SendInvitationResponse": {
+      "ServerAddressResponse": {
         "type": "object",
         "required": [
-          "invitationId",
-          "token"
+          "address",
+          "shareLinksOpen"
         ],
         "properties": {
-          "invitationId": {
-            "type": "string"
+          "address": {
+            "type": "string",
+            "description": "With its secret part. Only for people of this Server."
           },
-          "token": {
-            "type": "string"
+          "shareLinksOpen": {
+            "type": "boolean",
+            "description": "Whether share links open without the secret part."
           }
         }
       },
@@ -16561,6 +16721,18 @@
           "exhausted",
           "revoked"
         ]
+      },
+      "ShareLinksOpenRequest": {
+        "type": "object",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "ShareToken": {
         "type": "string",

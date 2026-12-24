@@ -1,6 +1,6 @@
-use sqlx::PgPool;
+use sqlx::{query_scalar, PgPool};
 
-use crate::error::AppError;
+use crate::{error::AppError, shared::transaction::database_error};
 
 use super::audit::load_actor;
 
@@ -37,4 +37,23 @@ pub(crate) async fn authorize_team_admin(
     }
 
     Ok(TeamAdmin { team_id })
+}
+
+/// Gate for what concerns the whole Server. Whoever left the Team owns a personal one, and that does
+/// not make them run the Server.
+pub(crate) async fn authorize_server_admin(pool: &PgPool, user_id: &str) -> Result<(), AppError> {
+    let team_id = authorize_team_admin(pool, user_id).await?.team_id;
+    let runs_the_server: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM team WHERE id = $1 AND type = 'organization')")
+            .bind(&team_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to load the Team of an admin"))?;
+    if runs_the_server {
+        Ok(())
+    } else {
+        Err(AppError::forbidden(
+            "Only an admin of this server can do this",
+        ))
+    }
 }
