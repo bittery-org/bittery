@@ -66,7 +66,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"VaultDetailsResponseDto",
 	"VaultMetadataUpdateBody",
 	"VaultAttachmentResponse",
-	"VaultAvailableMemberResponse",
 	"VaultMemberResponse",
 	"SessionResponse",
 	"RenameSessionRequest",

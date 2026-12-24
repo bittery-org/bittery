@@ -826,7 +826,9 @@ mod tests {
                 account_id: account_id.clone(),
                 vault_id: vault_id.clone(),
                 name: Some("Native Runtime renamed Vault".into()),
-                icon: bittery_client_core::VaultIconPatch::Unchanged,
+                icon: bittery_client_core::VaultTextPatch::Unchanged,
+                short_form: bittery_client_core::VaultTextPatch::Unchanged,
+                color: None,
             },
         )
         .await?;

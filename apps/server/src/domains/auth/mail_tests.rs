@@ -146,7 +146,7 @@ async fn seed(pool: &PgPool) {
         .unwrap();
     seed_vault(pool, "vault", "Vault", "personal", "alice", None).await;
     seed_item(pool, "item", "vault", "login", "data", "iv", "alice").await;
-    query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at) VALUES ('link', 'item', 'alice', $1, 'email-restricted', 'data', 'iv', 'key', 'iv', $2)")
+    query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ('link', 'item', 'alice', $1, 'email-restricted', 'data', 'iv', $2)")
         .bind(hash_token(SHARE_TOKEN))
         .bind(OffsetDateTime::now_utc() + Duration::days(1))
         .execute(pool)

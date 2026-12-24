@@ -26,8 +26,3 @@ export { useServerSendsMail } from "./runtime/use-server-sends-mail";
 export { SecurityPage } from "./security/security-page";
 export { SettingsPage } from "./settings/settings-page";
 export { TeamPage } from "./team/team-page";
-export {
-	RecipientKeyVerificationProvider,
-	useRecipientKeyVerification,
-} from "./vaults/recipient-key-verification-provider";
-export { VAULT_MEMBER_KEYS } from "./vaults/use-vault-members";

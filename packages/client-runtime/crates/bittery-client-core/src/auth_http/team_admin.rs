@@ -4,7 +4,9 @@
 //! sent again after one renewal.
 use super::success_command::{SuccessCommand, SuccessCommandWording, MERGE_PATCH};
 use super::*;
-use crate::server_contract::{TestMailResponse, VaultRole};
+use crate::server_contract::{
+    AddVaultMemberBody, RequestedVaultRequest, TeamRole, TestMailResponse, VaultRole,
+};
 
 const TEAM_ADMIN_MUTATION_RESPONSE_BYTES: u32 = 64 * 1024;
 
@@ -38,6 +40,25 @@ pub(crate) enum TeamAdminMutationRoute<'a> {
         vault_id: &'a str,
         user_id: &'a str,
         role: &'a VaultRole,
+    },
+    UpdateTeamMemberRole {
+        team_id: &'a str,
+        user_id: &'a str,
+        role: &'a TeamRole,
+    },
+    AddVaultMember {
+        vault_id: &'a str,
+        user_id: &'a str,
+        body: &'a AddVaultMemberBody,
+    },
+    DismissWaitingVault {
+        vault_id: &'a str,
+        user_id: &'a str,
+    },
+    SetInvitationVaults {
+        team_id: &'a str,
+        invitation_id: &'a str,
+        vaults: &'a [RequestedVaultRequest],
     },
     SetTeamImage {
         team_id: &'a str,
@@ -117,6 +138,52 @@ impl AuthHttpClient<'_> {
                 Some((
                     MERGE_PATCH,
                     json_body(&serde_json::json!({ "role": role }))?,
+                )),
+            ),
+            TeamAdminMutationRoute::UpdateTeamMemberRole {
+                team_id,
+                user_id,
+                role,
+            } => (
+                HttpMethod::Patch,
+                self.endpoint(&["api", "v1", "teams", team_id, "members", user_id])?,
+                Some((
+                    MERGE_PATCH,
+                    json_body(&serde_json::json!({ "role": role }))?,
+                )),
+            ),
+            TeamAdminMutationRoute::AddVaultMember {
+                vault_id,
+                user_id,
+                body,
+            } => (
+                HttpMethod::Put,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "members", user_id])?,
+                Some(("application/json", json_body(&serde_json::json!(body))?)),
+            ),
+            TeamAdminMutationRoute::DismissWaitingVault { vault_id, user_id } => (
+                HttpMethod::Delete,
+                self.endpoint(&["api", "v1", "vaults", vault_id, "waiting-members", user_id])?,
+                None,
+            ),
+            TeamAdminMutationRoute::SetInvitationVaults {
+                team_id,
+                invitation_id,
+                vaults,
+            } => (
+                HttpMethod::Put,
+                self.endpoint(&[
+                    "api",
+                    "v1",
+                    "teams",
+                    team_id,
+                    "invitations",
+                    invitation_id,
+                    "vaults",
+                ])?,
+                Some((
+                    "application/json",
+                    json_body(&serde_json::json!({ "vaults": vaults }))?,
                 )),
             ),
             TeamAdminMutationRoute::SetTeamImage { team_id, image } => (

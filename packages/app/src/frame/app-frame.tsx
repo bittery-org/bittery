@@ -17,8 +17,9 @@ import { PasswordReportProvider } from "../security/password-reports";
 import { WaitingPasswordsProvider } from "../security/waiting-passwords";
 import { SettingsColumn } from "../settings/settings-column";
 import { InviteDialog } from "../team/invite-dialog";
+import { useArrivedVaults } from "../vaults/arrived-vaults";
+import { GiveAccessProvider } from "../vaults/give-access";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
-import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
 import { VaultKeyTalkProvider } from "../vaults/vault-key-talk";
 import { FrameContext } from "./frame-context";
 import { Dock, Header } from "./header";
@@ -43,7 +44,7 @@ export function AppFrame(props: AppFrameProps) {
 		// Another Account starts with nothing of the one before.
 		<ItemsProvider key={accountId}>
 			<LeavingProvider>
-				<RecipientKeyVerificationProvider>
+				<GiveAccessProvider>
 					<VaultKeyTalkProvider>
 						<ItemActionsProvider>
 							<PasswordReportProvider>
@@ -53,7 +54,7 @@ export function AppFrame(props: AppFrameProps) {
 							</PasswordReportProvider>
 						</ItemActionsProvider>
 					</VaultKeyTalkProvider>
-				</RecipientKeyVerificationProvider>
+				</GiveAccessProvider>
 			</LeavingProvider>
 		</ItemsProvider>
 	);
@@ -72,6 +73,7 @@ function Frame({ notices, children }: AppFrameProps) {
 	const keys = useRef<ResultKeys | null>(null);
 	const leave = useLeave();
 	const { view } = useItemActions();
+	useArrivedVaults();
 	useScrolledMark();
 	useKeyboardHeight();
 	// In a form ⌘C copies what is marked, as everywhere else.

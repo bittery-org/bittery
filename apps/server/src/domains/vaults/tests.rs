@@ -675,11 +675,6 @@ async fn vault_handlers_require_authentication() {
             (Method::DELETE, "/api/v1/items/item_test/permanent", None),
             (Method::GET, "/api/v1/vaults/vault_test/members", None),
             (
-                Method::GET,
-                "/api/v1/vaults/vault_test/available-team-members",
-                None,
-            ),
-            (
                 Method::PATCH,
                 "/api/v1/vaults/vault_test/members/user_test",
                 Some(json!({})),
@@ -4841,30 +4836,6 @@ async fn vault_member_handlers_manage_members() {
             .iter()
             .any(|member| member["userId"] == json!(fixture.readonly_user_id)));
 
-        let available_members_response = app
-            .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/vaults/{}/available-team-members",
-                    fixture.main_vault_id
-                ),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        available_members_response.assert_contract_status();
-        let available_members = available_members_response
-            .body
-            .get("items")
-            .and_then(Value::as_array)
-            .expect("available members should be returned");
-        assert!(available_members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.addable_user_id)));
-        assert!(!available_members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.member_user_id)));
-
         let update_role_response = app
             .api_json(
                 Method::PATCH,
@@ -4930,28 +4901,8 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
             let fixture = build_vault_router_fixture(&app.pool).await;
             let owner_session = app.issue_session(&fixture.owner_user_id).await;
             let admin_session = app.issue_session(&fixture.admin_user_id).await;
-            let member_session = app.issue_session(&fixture.member_user_id).await;
             let owner_headers = authenticated_json_headers(&owner_session.token);
             let admin_headers = authenticated_json_headers(&admin_session.token);
-            let member_headers = authenticated_json_headers(&member_session.token);
-
-            let blocked_available_response = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/available-team-members",
-                        fixture.main_vault_id
-                    ),
-                    None,
-                    member_headers.clone(),
-                )
-                .await;
-            blocked_available_response.assert_contract_status();
-            assert_handler_error(
-                &blocked_available_response.body,
-                "FORBIDDEN",
-                "Only vault owner or admin can manage members",
-            );
 
             let self_role_response = app
                 .api_json(

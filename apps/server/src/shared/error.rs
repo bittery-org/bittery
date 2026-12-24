@@ -17,6 +17,7 @@ pub enum AppErrorCode {
     #[serde(rename = "CONFLICT")]
     RetryableConflict,
     VaultKeySuperseded,
+    AlreadyVaultMember,
     RecentSignInRequired,
     #[serde(rename = "TOO_MANY_REQUESTS")]
     TooManyRequests,
@@ -85,6 +86,14 @@ impl AppError {
         Self {
             code: AppErrorCode::VaultKeySuperseded,
             message: "The key of this vault was replaced. Refresh and try again.".to_owned(),
+        }
+    }
+
+    /// The person has the Vault already. Their role stays as it is.
+    pub(crate) fn already_vault_member() -> Self {
+        Self {
+            code: AppErrorCode::AlreadyVaultMember,
+            message: "User is already a member of this vault".to_owned(),
         }
     }
 

@@ -10,7 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useItems } from "../items/items-provider";
 import { firstNameOf, peopleWord } from "../vaults/people";
-import { VAULT_MEMBER_KEYS } from "../vaults/use-vault-members";
+import { useStrangers } from "../vaults/remembered-here";
 import { sharedVaults } from "./person-words";
 import { TEAM_KEYS, type TeamPerson } from "./use-team";
 import { WhatLeavingMeans } from "./what-leaving-means";
@@ -29,10 +29,8 @@ export function RemoveQuestion({
 }) {
 	const { m } = useI18n();
 	const { sortedVaults } = useItems();
-	const removal = useRuntimeRemoveTeamMember([
-		...VAULT_MEMBER_KEYS,
-		...TEAM_KEYS,
-	]);
+	const removal = useRuntimeRemoveTeamMember(TEAM_KEYS);
+	const { rememberKnown } = useStrangers();
 	// The words stay while the question goes away.
 	const [asked, setAsked] = useState(person);
 	if (person && person !== asked) setAsked(person);
@@ -43,14 +41,18 @@ export function RemoveQuestion({
 	const remove = async () => {
 		if (!person) return;
 		try {
-			const { vaultIdsDue, vaultsDueForOthers } = await removal.mutateAsync({
-				teamId,
-				userId: person.userId,
-			});
+			const { vaultIdsDue, vaultsDueForOthers, membersChanged } =
+				await removal.mutateAsync({
+					teamId,
+					userId: person.userId,
+				});
 			onRemoved();
+			if (membersChanged)
+				rememberKnown(vaults.filter(({ id }) => vaultIdsDue.includes(id)));
 			toast(m.person_removed({ name }), {
-				description:
-					vaultIdsDue.length + vaultsDueForOthers > 0
+				description: membersChanged
+					? m.person_removed_strangers()
+					: vaultIdsDue.length + vaultsDueForOthers > 0
 						? m.person_removed_keys_due()
 						: undefined,
 			});

@@ -46,8 +46,6 @@ struct CreateShareLinkRequest {
     allowed_emails: Option<Vec<EmailAddress>>,
     encrypted_item_data: String,
     encryption_iv: String,
-    encrypted_share_key: String,
-    share_key_iv: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -254,8 +252,6 @@ async fn create_share_link(
         allowed_emails: allowed_emails.clone(),
         encrypted_item_data: body.encrypted_item_data.clone(),
         encryption_iv: body.encryption_iv.clone(),
-        encrypted_share_key: body.encrypted_share_key.clone(),
-        share_key_iv: body.share_key_iv.clone(),
     };
     share::validate_create_share_input(&validation)?;
     // Nobody could open such a link, because the code never arrives.
@@ -303,8 +299,6 @@ async fn create_share_link(
             allowed_emails,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
-            encrypted_share_key: body.encrypted_share_key,
-            share_key_iv: body.share_key_iv,
             client_id,
             base_share_url: share::base_share_url(&state.config.server),
         },
@@ -536,8 +530,6 @@ mod tests {
             "expiresIn": "1day",
             "encryptedItemData": "ciphertext",
             "encryptionIv": "iv",
-            "encryptedShareKey": "key",
-            "shareKeyIv": "key-iv",
             "unexpected": true,
         }))
         .is_err());

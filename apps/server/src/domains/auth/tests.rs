@@ -13,8 +13,7 @@ use std::future::Future;
 use super::account_deletion::account_deletion_credential_proof_for_test;
 use super::{
     deterministic_fake_hint, header_value, normalize_email, parse_bearer_token,
-    parse_pending_vault_keys, validate_hex_string, validate_login_attempt_id, validate_resource_id,
-    validate_token,
+    validate_hex_string, validate_login_attempt_id, validate_resource_id, validate_token,
 };
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
@@ -415,11 +414,13 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                 )
                 .await;
             signup.assert_contract_status();
-            assert!(signup.body["vaultKeys"]["items"]
-                .as_array()
-                .expect("vault keys should be an array")
-                .iter()
-                .any(|entry| entry["vaultId"] == json!(fixture.team_vault_id)));
+            let keys = signup.body["vaultKeys"]["items"].as_array().unwrap();
+            assert_eq!(keys.len(), 1, "only the own Vault: {}", signup.body);
+            let waiting: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_waiting")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(waiting, [fixture.team_vault_id]);
         },
     )
     .await;
@@ -450,61 +451,11 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
             unauthenticated_json_headers(),
         );
 
-        let answer = crate::test_support::overtaken_by(
-            &app.pool,
-            "UPDATE vault_key SET role = 'read-only'",
-            signup,
-        )
-        .await;
+        let answer =
+            crate::test_support::overtaken_by(&app.pool, "DELETE FROM team_invitation", signup)
+                .await;
 
-        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.body);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn an_invited_signup_leaves_out_a_vault_whose_key_was_replaced() {
-    with_api_test_app("auth_invited_signup_skips", |app| async move {
-        let fixture = build_auth_invitation_fixture(&app.pool, "skips").await;
-        let crypto = build_auth_crypto_fixture("invitation-skips", "invite-skips-pass");
-        let signup = app.api_json(
-            Method::POST,
-            "/api/v1/auth/signups",
-            Some(json!({
-                "invitationToken": fixture.invitation_token,
-                "email": fixture.invited_email,
-                "name": "Invited User",
-                "secretKeyHint": crypto.secret_key_hint,
-                "srpSalt": crypto.srp_salt,
-                "srpVerifier": crypto.srp_verifier,
-                "publicKey": crypto.public_key,
-                "encryptedPrivateKey": crypto.encrypted_private_key,
-                "encryptedMasterKey": crypto.encrypted_master_key,
-                "recoveryKeyHint": crypto.recovery_key_hint,
-                "encryptedVaultKey": crypto.encrypted_vault_key,
-                "kdfParams": floor_kdf_params_json(),
-            })),
-            unauthenticated_json_headers(),
-        );
-
-        let answer = crate::test_support::overtaken_by(
-            &app.pool,
-            "UPDATE vault SET key_version = key_version + 1",
-            signup,
-        )
-        .await;
-
-        assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
-        assert!(!answer.body["vaultKeys"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["vaultId"] == json!(fixture.team_vault_id)));
-        let skipped: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_waiting")
-            .fetch_all(&app.pool)
-            .await
-            .unwrap();
-        assert_eq!(skipped, [fixture.team_vault_id]);
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{}", answer.body);
     })
     .await;
 }
@@ -2161,7 +2112,6 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
             "member",
             "usr_delete_snapshot_owner",
             invitation_token,
-            Some("[]"),
         )
         .await;
         let owner_session = app.issue_session("usr_delete_snapshot_owner").await;
@@ -2489,61 +2439,14 @@ fn validation_helpers_reject_invalid_ids_hex_attempt_ids_and_tokens() {
 }
 
 #[test]
-fn pending_vault_key_parser_accepts_valid_payloads() {
-    assert!(parse_pending_vault_keys(None)
-        .expect("missing payload should succeed")
-        .is_empty());
-    assert!(parse_pending_vault_keys(Some("  "))
-        .expect("blank payload should succeed")
-        .is_empty());
-
-    let parsed = parse_pending_vault_keys(Some(
-			r#"[{"vaultId":"vault-1","encryptedVaultKey":"key-1","vaultKeyVersion":1},{"vaultId":"vault-2","encryptedVaultKey":"key-2","vaultKeyVersion":1}]"#,
-		))
-		.expect("valid payload should parse");
-
-    assert_eq!(parsed.len(), 2);
-    assert_eq!(parsed[0].vault_id, "vault-1");
-    assert_eq!(parsed[1].encrypted_vault_key, "key-2");
-}
-
-#[test]
-fn pending_vault_key_parser_rejects_invalid_entries_and_duplicates() {
-    assert_eq!(
-        parse_pending_vault_keys(Some(
-            r#"[{"vaultId":"vault-1","encryptedVaultKey":"   ","vaultKeyVersion":1}]"#
-        ))
-        .expect_err("blank encrypted keys should fail")
-        .message,
-        "Invalid pendingVaultKeys entry at index 0",
-    );
-
-    assert_eq!(
-			parse_pending_vault_keys(Some(
-				r#"[{"vaultId":"vault-1","encryptedVaultKey":"key-1","vaultKeyVersion":1},{"vaultId":" vault-1 ","encryptedVaultKey":"key-2","vaultKeyVersion":1}]"#,
-			))
-				.expect_err("duplicate vault ids should fail")
-				.message,
-			"Duplicate vault IDs are not allowed in pendingVaultKeys",
-		);
-}
-
-#[test]
 fn every_auth_vault_key_input_rejects_oversized_values() {
     let oversized = "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1);
     let entries = vec![super::EncryptedVaultKeyInput {
         vault_id: "vault_auth_limit".to_string(),
-        encrypted_vault_key: oversized.clone(),
+        encrypted_vault_key: oversized,
         vault_key_version: 1,
     }];
     assert!(super::validate_encrypted_vault_keys(&entries).is_err());
-    let pending = serde_json::to_string(&vec![json!({
-        "vaultId": "vault_auth_limit",
-        "encryptedVaultKey": oversized,
-        "vaultKeyVersion": 1,
-    })])
-    .expect("pending keys should serialize");
-    assert!(parse_pending_vault_keys(Some(&pending)).is_err());
 }
 
 #[tokio::test]
@@ -2771,10 +2674,9 @@ async fn seed_team_invitation(
     role: &str,
     invited_by_id: &str,
     token: &str,
-    pending_vault_keys: Option<&str>,
 ) {
     query(
-			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, pending_vault_keys, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7, $8)",
+			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7)",
 		)
 		.bind(invitation_id)
 		.bind(team_id)
@@ -2782,7 +2684,6 @@ async fn seed_team_invitation(
 		.bind(role)
 		.bind(invited_by_id)
 		.bind(hash_token(token))
-		.bind(pending_vault_keys)
 		.bind(now_utc() + Duration::days(1))
 		.execute(pool)
 		.await
@@ -2850,12 +2751,6 @@ async fn build_auth_invitation_fixture(pool: &PgPool, label: &str) -> AuthInvita
     let team_vault_id = format!("auth_invite_vault_{label}");
     let invitation_token = build_valid_token(&format!("invite_{label}"));
     let invited_email = format!("invited-{label}@example.com");
-    let pending_vault_keys = json!([{
-        "vaultId": team_vault_id,
-        "encryptedVaultKey": format!("pending-vault-key-{label}"),
-        "vaultKeyVersion": 1
-    }])
-    .to_string();
 
     seed_user(
         pool,
@@ -2899,9 +2794,15 @@ async fn build_auth_invitation_fixture(pool: &PgPool, label: &str) -> AuthInvita
         "member",
         &inviter_user_id,
         &invitation_token,
-        Some(&pending_vault_keys),
     )
     .await;
+    query("INSERT INTO team_invitation_vault (invitation_id, vault_id, role, requested_by_id) VALUES ($1, $2, 'member', $3)")
+        .bind(format!("auth_invitation_{label}"))
+        .bind(&team_vault_id)
+        .bind(&inviter_user_id)
+        .execute(pool)
+        .await
+        .expect("the invitation should ask for a vault");
 
     AuthInvitationFixture {
         team_vault_id,

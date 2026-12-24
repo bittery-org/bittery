@@ -8,7 +8,6 @@
 //! Session, so nothing that was opened reaches it once a Lock has begun.
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
-use super::invitations::InvitationContinuation;
 use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
@@ -129,7 +128,6 @@ pub(super) struct Session {
     shown: Mutex<ShownItems>,
     /// Files on their way and exports. They end as soon as one Vault disappears.
     transfers: Mutex<Lifetime>,
-    invitations: Mutex<HashMap<String, InvitationContinuation>>,
     /// The last field, so that the keys are gone before the end of the lifetime is known.
     pub(super) alive: Alive,
 }
@@ -141,17 +139,12 @@ impl Session {
             keys,
             shown: Mutex::default(),
             transfers: Mutex::default(),
-            invitations: Mutex::default(),
             alive,
         }
     }
 
     pub(super) fn shown(&self) -> MutexGuard<'_, ShownItems> {
         self.shown.lock().expect("shown Items lock poisoned")
-    }
-
-    pub(super) fn invitations(&self) -> MutexGuard<'_, HashMap<String, InvitationContinuation>> {
-        self.invitations.lock().expect("invitation lock poisoned")
     }
 
     pub(super) fn transfers(&self) -> Alive {

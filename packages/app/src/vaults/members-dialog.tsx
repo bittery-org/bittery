@@ -10,11 +10,15 @@ import {
 	Line,
 	Lines,
 	ManyChooser,
+	Notice,
 } from "@bittery/ui";
 import { IconUserPlus } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useTeam } from "../team/use-team";
+import { useGiveAccess } from "./give-access";
 import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
-import { useAddMembers, useMissingMembers } from "./use-vault-members";
+import { peopleWord } from "./people";
+import { useStrangers } from "./remembered-here";
 import { VaultSign } from "./vault-look";
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
@@ -59,16 +63,49 @@ function Members({ vault, onShare }: MembersProps) {
 	const { m } = useI18n();
 	const canManage =
 		vault.type === "team" && (vault.role === "owner" || vault.role === "admin");
-	const team = useMissingMembers(vault, canManage).data ?? [];
-	const missing = team.filter(
+	const team = useTeam(canManage);
+	const others = (team.data?.members ?? []).filter(
 		({ userId }) => !vault.members.some((member) => member.userId === userId),
 	);
-	const { add, isAdding } = useAddMembers();
+	const waiting = others.flatMap((person) => {
+		const wish = person.waitingVaults.find(
+			({ vaultId }) => vaultId === vault.id,
+		);
+		return wish ? [{ person, wish }] : [];
+	});
+	const missing = others.filter(
+		(person) => !waiting.some((each) => each.person === person),
+	);
+	const { give, isGiving } = useGiveAccess();
+	const add = (people: typeof missing) =>
+		give({
+			people,
+			vaults: [{ vaultId: vault.id, name: vault.name, role: "member" }],
+		});
+	const { strangersIn, acceptStrangers } = useStrangers();
+	const strangers = strangersIn(vault);
 	const hasMany = missing.length > MANY;
 	const [leaving, setLeaving] = useState<VaultMember | null>(null);
 	const [isAsking, setIsAsking] = useState(false);
 	return (
 		<>
+			{strangers.length > 0 && (
+				<Notice
+					role="alert"
+					sign={<IconUserPlus />}
+					title={m.members_strangers({
+						people: peopleWord(strangers.map(({ name }) => name)),
+					})}
+					className="mt-1"
+					action={
+						<Button onClick={() => acceptStrangers(vault.id)}>
+							{m.members_strangers_right()}
+						</Button>
+					}
+				>
+					{m.members_strangers_text()}
+				</Notice>
+			)}
 			{hasMany && (
 				<div className="pt-1 pb-2">
 					<ManyChooser
@@ -80,7 +117,9 @@ function Members({ vault, onShare }: MembersProps) {
 							sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
 						}))}
 						values={[]}
-						onApply={(userIds) => void add(vault, userIds)}
+						onApply={(userIds) =>
+							void add(missing.filter(({ userId }) => userIds.includes(userId)))
+						}
 						applyLabel={m.members_add()}
 						trigger={
 							<Button>
@@ -105,6 +144,13 @@ function Members({ vault, onShare }: MembersProps) {
 									{member.name}{" "}
 									<span className="text-ink-quiet">{m.members_me()}</span>
 								</>
+							) : strangers.includes(member) ? (
+								<>
+									{member.name}{" "}
+									<span className="font-medium text-symbol text-small">
+										{m.members_stranger()}
+									</span>
+								</>
 							) : (
 								member.name
 							)
@@ -122,6 +168,32 @@ function Members({ vault, onShare }: MembersProps) {
 						}
 					/>
 				))}
+				{canManage &&
+					waiting.map(({ person, wish }) => (
+						<Line
+							key={person.userId}
+							data-testid="waiting-member"
+							data-member-email={person.email}
+							picture={<Avatar name={person.name} />}
+							title={person.name}
+							detail={person.email}
+							end={
+								<>
+									<span className="text-ink-quiet text-small">
+										{m.person_vault_waits()}
+									</span>
+									<Button
+										onClick={() =>
+											void give({ people: [person], vaults: [wish] })
+										}
+										busy={isGiving(person.userId) && m.access_giving()}
+									>
+										{m.access_give()}
+									</Button>
+								</>
+							}
+						/>
+					))}
 			</Lines>
 			{/* Not in the row, because that goes before the Server has answered. */}
 			{leaving && (
@@ -148,8 +220,8 @@ function Members({ vault, onShare }: MembersProps) {
 								detail={person.email}
 								end={
 									<Button
-										onClick={() => void add(vault, [person.userId])}
-										busy={isAdding(person.userId) && m.members_adding()}
+										onClick={() => void add([person])}
+										busy={isGiving(person.userId) && m.members_adding()}
 									>
 										{m.members_add()}
 									</Button>
@@ -158,6 +230,11 @@ function Members({ vault, onShare }: MembersProps) {
 						))}
 					</Lines>
 				</>
+			)}
+			{canManage && team.isError && (
+				<p role="status" className="mt-3 text-pretty text-ink-quiet text-small">
+					{m.members_missing_unknown()}
+				</p>
 			)}
 			{onShare && (
 				<div className="mt-1 border-t pt-4">

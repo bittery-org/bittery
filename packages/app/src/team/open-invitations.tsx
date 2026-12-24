@@ -1,4 +1,5 @@
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
+import type { NamedVaultAccess } from "@bittery/client-runtime/protocol";
 import {
 	useRuntimeClient,
 	useRuntimeMutation,
@@ -7,6 +8,7 @@ import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
+	Button,
 	CopyButton,
 	copyText,
 	IconButton,
@@ -21,8 +23,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useItems } from "../items/items-provider";
 import { usePlatform } from "../platform";
-import { InvitationLinkDialog } from "./invite-dialog";
+import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
+import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
 import { type OpenInvitation, TEAM_KEYS } from "./use-team";
+import { useVaultsToGive } from "./wished-vaults";
 
 /** Whoever has not answered yet. Their link is only shown when it is made, so there can be a new one. */
 export function OpenInvitations({
@@ -35,6 +39,8 @@ export function OpenInvitations({
 	const { m } = useI18n();
 	const commands = useInvitationCommands(teamId);
 	const [doomed, setDoomed] = useState<OpenInvitation | null>(null);
+	const [changed, setChanged] = useState<OpenInvitation | null>(null);
+	const canGiveVaults = useVaultsToGive().length > 0;
 	const [asked, setAsked] = useState(doomed);
 	if (doomed && doomed !== asked) setAsked(doomed);
 	return (
@@ -48,6 +54,9 @@ export function OpenInvitations({
 								key={invitation.id}
 								invitation={invitation}
 								isBusy={commands.isBusy}
+								onVaults={
+									canGiveVaults ? () => setChanged(invitation) : undefined
+								}
 								onNewLink={() => void commands.makeNewLink(invitation)}
 								onWithdraw={() => setDoomed(invitation)}
 							/>
@@ -71,6 +80,16 @@ export function OpenInvitations({
 					void commands.withdraw(doomed).finally(() => setDoomed(null))
 				}
 			/>
+			<InvitationVaultsDialog
+				invitation={changed}
+				isSaving={commands.isSavingVaults}
+				onSave={(invitation, vaults) =>
+					void commands
+						.setVaults({ invitation, vaults })
+						.finally(() => setChanged(null))
+				}
+				onClose={() => setChanged(null)}
+			/>
 			<InvitationLinkDialog
 				link={commands.linkToShow}
 				onClose={commands.hideLink}
@@ -80,13 +99,15 @@ export function OpenInvitations({
 }
 
 function InvitationRow({
-	invitation: { id, email, role, expiresAt },
+	invitation: { id, email, role, expiresAt, vaults },
 	isBusy,
+	onVaults,
 	onNewLink,
 	onWithdraw,
 }: {
 	invitation: OpenInvitation;
 	isBusy: boolean;
+	onVaults?: () => void;
 	onNewLink: () => void;
 	onWithdraw: () => void;
 }) {
@@ -113,6 +134,20 @@ function InvitationRow({
 			].join(", ")}
 			actions={
 				<span className="pointer-events-auto flex items-center gap-1">
+					{onVaults && (
+						<Button
+							variant="quiet"
+							onClick={onVaults}
+							data-testid="invitation-vaults"
+							aria-label={m.invitation_vaults_for({ email })}
+						>
+							{vaults.length === 0
+								? m.person_give_vaults()
+								: vaults.length === 1
+									? m.person_one_vault()
+									: m.person_vaults({ count: vaults.length })}
+						</Button>
+					)}
 					<CopyButton
 						place={linkPlace(id)}
 						variant="quiet"
@@ -147,10 +182,7 @@ function useInvitationCommands(teamId: string) {
 	const { accountId } = useItems();
 	const { invitationUrl } = usePlatform();
 	/** A new link that the browser did not want to copy so long after the click. */
-	const [linkToShow, setLinkToShow] = useState<{
-		token: string;
-		email: string;
-	} | null>(null);
+	const [linkToShow, setLinkToShow] = useState<SentInvitation | null>(null);
 	const address = ({ id }: OpenInvitation) => ({
 		accountId: accountId ?? "",
 		teamId,
@@ -166,6 +198,20 @@ function useInvitationCommands(teamId: string) {
 		mutationFn: (invitation: OpenInvitation, signal) =>
 			runtime.cancelTeamInvitation(address(invitation), { signal }),
 	});
+	const wishes = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (
+			{
+				invitation,
+				vaults,
+			}: { invitation: OpenInvitation; vaults: NamedVaultAccess[] },
+			signal,
+		) =>
+			runtime.setTeamInvitationVaults(
+				{ ...address(invitation), vaults },
+				{ signal },
+			),
+	});
 	const attempt = async (work: () => Promise<void>) => {
 		try {
 			await work();
@@ -179,6 +225,19 @@ function useInvitationCommands(teamId: string) {
 	return {
 		isBusy: renewal.isPending,
 		isWithdrawing: withdrawal.isPending,
+		isSavingVaults: wishes.isPending,
+		setVaults: (change: Parameters<typeof wishes.mutateAsync>[0]) =>
+			attempt(async () => {
+				await wishes.mutateAsync(change);
+				const count = change.vaults.length;
+				toast(
+					count === 0
+						? m.invitation_vaults_none()
+						: count === 1
+							? m.invitation_vaults_one()
+							: m.invitation_vaults_kept({ count }),
+				);
+			}),
 		linkToShow,
 		hideLink: () => setLinkToShow(null),
 		makeNewLink: (invitation: OpenInvitation) =>
@@ -194,7 +253,7 @@ function useInvitationCommands(teamId: string) {
 					});
 					toast(m.invitation_new_link_copied());
 				} catch {
-					setLinkToShow({ token: answer.token, email: invitation.email });
+					setLinkToShow({ ...invitation, token: answer.token });
 				}
 			}),
 		withdraw: (invitation: OpenInvitation) =>

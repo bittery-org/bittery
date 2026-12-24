@@ -170,7 +170,7 @@ export function VaultHead({
 				<UnconfirmedKeyNotice vault={vault} keyId={vault.unconfirmedKeyId} />
 			)}
 			{vault.needsNewKey && (
-				<VaultKeyNotice vaultId={vault.id} members={vault.members} />
+				<VaultKeyNotice vault={vault} onLook={showMembers} />
 			)}
 			{isClosed && (
 				<Problem

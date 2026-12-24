@@ -16,12 +16,7 @@ import {
 	PAGE_NAMED_PICTURE,
 	PNG_PICTURE,
 } from "../fixtures/pictures";
-import {
-	confirmRecipientFingerprint,
-	inviteMember,
-	openTeamPage,
-	readOwnFingerprint,
-} from "../fixtures/team";
+import { inviteMember, openTeamPage } from "../fixtures/team";
 import {
 	closeVaultMembers,
 	createItem,
@@ -299,11 +294,9 @@ test("a shared vault with a second member cannot be made private", async ({
 	const inviteUrl = await inviteMember(page, invitee.email);
 
 	const inviteeContext = await browser.newContext();
-	let fingerprint: string;
 	try {
 		const inviteePage = await inviteeContext.newPage();
 		invitee = await signUpFromInvite(inviteePage, inviteUrl, invitee);
-		fingerprint = await readOwnFingerprint(inviteePage);
 	} finally {
 		await inviteeContext.close();
 	}
@@ -317,7 +310,6 @@ test("a shared vault with a second member cannot be made private", async ({
 		)
 		.getByRole("button", { name: uiText("members_add"), exact: true })
 		.click();
-	await confirmRecipientFingerprint(page, fingerprint);
 	const firstName = invitee.name.split(" ")[0] ?? "";
 	await expect(
 		toastWithText(

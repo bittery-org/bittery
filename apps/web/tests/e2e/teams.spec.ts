@@ -13,7 +13,6 @@ import {
 import { uiText } from "../fixtures/messages";
 import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
-	confirmRecipientFingerprint,
 	invitationRow,
 	inviteMember,
 	leaveTeam,
@@ -22,7 +21,6 @@ import {
 	openPerson,
 	openTeamPage,
 	personRow,
-	readOwnFingerprint,
 	withdrawInvitation,
 } from "../fixtures/team";
 import {
@@ -78,28 +76,6 @@ function inviteeAddress(): string {
 }
 
 let owner: TestUser;
-const fingerprints = new Map<string, string>();
-
-async function verifyRecipientPrompt(page: Page, email: string) {
-	const dialog = page.getByRole("dialog", {
-		name: uiText("recipient_key_verify_title"),
-		exact: true,
-	});
-	await expect(dialog).toBeVisible();
-	const fingerprint = fingerprints.get(email);
-	if (!fingerprint)
-		throw new Error(`No independently obtained fingerprint for ${email}`);
-	await dialog
-		.getByLabel(uiText("recipient_key_fingerprint_label"))
-		.fill(`BVK1-${"0".repeat(64)}`);
-	await dialog
-		.getByRole("button", { name: uiText("recipient_key_verify_action") })
-		.click();
-	await expect(dialog.getByRole("alert")).toHaveText(
-		uiText("recipient_key_mismatch"),
-	);
-	await confirmRecipientFingerprint(page, fingerprint);
-}
 
 test.beforeAll(async ({ browser }) => {
 	test.setTimeout(300000);
@@ -107,7 +83,6 @@ test.beforeAll(async ({ browser }) => {
 	try {
 		const ownerPage = await context.newPage();
 		owner = await signUp(ownerPage, generateTestUser());
-		fingerprints.set(owner.email, await readOwnFingerprint(ownerPage));
 	} finally {
 		await context.close();
 	}
@@ -211,16 +186,9 @@ async function addVaultMember(
 	await missing
 		.getByRole("button", { name: uiText("members_add"), exact: true })
 		.click();
-	const added = memberRow(page, email);
-	const verification = page.getByRole("dialog", {
-		name: uiText("recipient_key_verify_title"),
-		exact: true,
-	});
-	await expect(verification.or(added)).toBeVisible({
+	await expect(memberRow(page, email)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	if (await verification.isVisible()) await verifyRecipientPrompt(page, email);
-	await expect(added).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(membersDialog.getByTestId("member-row")).toHaveCount(
 		membersAfter,
 		{
@@ -236,16 +204,12 @@ async function expectKeyDue(page: Page, due: boolean): Promise<void> {
 	});
 }
 
-/** Replace the key of the Vault on the page, verifying these members on the way. */
-async function replaceVaultKey(
-	page: Page,
-	unverified: string[] = [],
-): Promise<void> {
+/** Replace the key of the Vault on the page. */
+async function replaceVaultKey(page: Page): Promise<void> {
 	await page
 		.getByTestId("vault-key-notice")
 		.getByRole("button", { name: uiText("vault_key_notice_action_replace") })
 		.click();
-	for (const email of unverified) await verifyRecipientPrompt(page, email);
 	await expect(
 		toastWithText(page, uiText("vault_key_notice_toast_replaced")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -276,7 +240,6 @@ async function joinTeamThroughInvite(
 	const context = await browser.newContext();
 	const memberPage = await context.newPage();
 	invitee = await signUpFromInvite(memberPage, inviteUrl, invitee);
-	fingerprints.set(invitee.email, await readOwnFingerprint(memberPage));
 	return { invitee, memberPage, close: () => context.close() };
 }
 
@@ -496,7 +459,7 @@ test("removing a Vault member ends access and replaces the key", async ({
 			joined.memberPage.locator(`a[href="/vaults/${vaultId}"]`),
 		).toHaveCount(0);
 		await openTeamPage(joined.memberPage);
-		await expect(memberRow(joined.memberPage, owner.email)).toBeVisible({
+		await expect(personRow(joined.memberPage, owner.email)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 	} finally {
@@ -530,7 +493,7 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 	try {
 		// The invitation is accepted during signup, so the member is in the Team already.
 		await openTeamPage(joined.memberPage);
-		await expect(memberRow(joined.memberPage, owner.email)).toBeVisible({
+		await expect(personRow(joined.memberPage, owner.email)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
@@ -680,8 +643,7 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 	page,
 	browser,
 }) => {
-	// Pays for two more signups: one member leaves, and one stays in the Vault and has
-	// to be verified again on a device that never did.
+	// Pays for two more signups: one member leaves, and one stays in the Vault.
 	test.setTimeout(SECOND_ACCOUNT_BUDGET_MS * 2);
 	await signIn(page, owner);
 	const vaultId = await createSharedVault(page);
@@ -711,7 +673,6 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await expect(member.getByRole("heading", { name: itemTitle })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		// Leaving needs no keys of anybody else, so nothing has to be verified first.
 		await leaveTeam(member, leaving.invitee.email, owner.organizationName);
 		await reloadRoute(
 			member,
@@ -741,7 +702,7 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 		await signIn(other, owner);
 		await openVault(other, vaultId);
 		await expectKeyDue(other, true);
-		await replaceVaultKey(other, [staying.invitee.email]);
+		await replaceVaultKey(other);
 
 		// One Item is too little to check the new key with, so the member is asked. Then the work is
 		// sealed again under the new key before the owner can read it.

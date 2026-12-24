@@ -1,3 +1,4 @@
+import type { NamedVaultAccess } from "@bittery/client-runtime/protocol";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -15,8 +16,17 @@ import { useState } from "react";
 import { isEmail } from "../outside/email";
 import { usePlatform } from "../platform";
 import { LinkToCopy } from "../sharing/link-to-copy";
-import { type Invited, type InvitedRole, useInvite } from "./use-invite";
+import { peopleWord } from "../vaults/people";
+import { type InvitedRole, useInvite } from "./use-invite";
 import { useTeam } from "./use-team";
+import { useVaultsToGive, WishedVaults } from "./wished-vaults";
+
+export interface SentInvitation {
+	token: string;
+	email: string;
+	/** What the person gets as soon as they are here. */
+	vaults: readonly NamedVaultAccess[];
+}
 
 /** Invites one person into the Team. Bittery makes the link, and the person who invites sends it. */
 export function InviteDialog({
@@ -30,7 +40,7 @@ export function InviteDialog({
 	return (
 		<Dialog open={isOpen} onOpenChange={onChange}>
 			<DialogContent
-				className="[--form-label:6.25rem]"
+				className="w-[min(36rem,100%-2rem)] [--form-label:6.25rem]"
 				initialFocus={() => document.getElementById("invite-email")}
 				data-testid="invite-dialog"
 			>
@@ -48,7 +58,7 @@ export function InvitationLinkDialog({
 	link,
 	onClose,
 }: {
-	link: { token: string; email: string } | null;
+	link: SentInvitation | null;
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
@@ -58,16 +68,14 @@ export function InvitationLinkDialog({
 				<DialogHeader>
 					<DialogTitle>{m.invite_link()}</DialogTitle>
 				</DialogHeader>
-				{link && (
-					<InvitationLink {...link} isWithoutVaults={false} onDone={onClose} />
-				)}
+				{link && <InvitationLink {...link} onDone={onClose} />}
 			</DialogContent>
 		</Dialog>
 	);
 }
 
 function Invite({ onDone }: { onDone: () => void }) {
-	const [sent, setSent] = useState<(Invited & { email: string }) | null>(null);
+	const [sent, setSent] = useState<SentInvitation | null>(null);
 	return sent ? (
 		<InvitationLink {...sent} onDone={onDone} />
 	) : (
@@ -80,13 +88,15 @@ function InviteForm({
 	onSent,
 }: {
 	onDone: () => void;
-	onSent: (sent: Invited & { email: string }) => void;
+	onSent: (sent: SentInvitation) => void;
 }) {
 	const { m } = useI18n();
 	const team = useTeam().data?.team;
 	const { invite, isSending } = useInvite();
 	const [email, setEmail] = useState("");
 	const [role, setRole] = useState<InvitedRole>("member");
+	const canGiveVaults = useVaultsToGive().length > 0;
+	const [vaults, setVaults] = useState<NamedVaultAccess[]>([]);
 	const [problem, setProblem] = useState<string>();
 	const send = async () => {
 		// An Account keeps its address in lower case, and an Invitation has to match it.
@@ -97,8 +107,13 @@ function InviteForm({
 			return;
 		}
 		if (!team || isSending) return;
-		const invited = await invite({ teamId: team.id, email: address, role });
-		if (invited) onSent({ ...invited, email: address });
+		const token = await invite({
+			teamId: team.id,
+			email: address,
+			role,
+			vaults,
+		});
+		if (token) onSent({ token, email: address, vaults });
 	};
 	return (
 		<form
@@ -135,6 +150,7 @@ function InviteForm({
 					]}
 				/>
 			</FieldGroup>
+			{canGiveVaults && <WishedVaults wishes={vaults} onChange={setVaults} />}
 			<DialogFooter className="mt-1 phone:mt-auto">
 				<Button onClick={onDone} className="phone:hidden">
 					{m.cancel()}
@@ -155,16 +171,20 @@ function InviteForm({
 function InvitationLink({
 	token,
 	email,
-	isWithoutVaults,
+	vaults,
 	onDone,
-}: Invited & { email: string; onDone: () => void }) {
+}: SentInvitation & { onDone: () => void }) {
 	const { m } = useI18n();
 	const { invitationUrl } = usePlatform();
 	return (
 		<div className="grid gap-2 phone:flex phone:flex-1 phone:flex-col phone:gap-2.5">
 			<p className="mb-1 text-pretty text-ink-soft">
 				{m.invite_send_link({ email })}{" "}
-				{isWithoutVaults ? m.invite_without_vaults() : m.invite_vaults_later()}
+				{vaults.length === 0
+					? m.invite_vaults_later()
+					: m.invite_then_give({
+							vaults: peopleWord(vaults.map(({ name }) => name)),
+						})}
 			</p>
 			<LinkToCopy
 				url={invitationUrl(token)}

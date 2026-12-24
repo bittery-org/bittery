@@ -268,6 +268,13 @@ impl From<AppError> for ApiError {
                 error.message,
                 false,
             ),
+            AppErrorCode::AlreadyVaultMember => (
+                StatusCode::CONFLICT,
+                ErrorCode::AlreadyVaultMember,
+                "Already a vault member",
+                error.message,
+                false,
+            ),
             AppErrorCode::RecentSignInRequired => (
                 StatusCode::FORBIDDEN,
                 ErrorCode::RecentSignInRequired,

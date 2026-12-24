@@ -79,16 +79,18 @@ fn online_requests() -> Vec<RuntimeRequest> {
     let (team_id, user_id) = ("team-1".to_owned(), "user-2".to_owned());
     let current = crate::SecretString::from(PASSWORD);
     vec![
-        members_page(HOME),
-        Request::ListAvailableVaultMembers {
+        members_page(),
+        Request::GiveAccess {
             account_id: account_id(),
-            vault_id: vault_id.clone(),
+            user_ids: vec![user_id.clone()],
+            vaults: vec![crate::VaultAccess {
+                vault_id: vault_id.clone(),
+                role: VaultRole::Member,
+            }],
         },
-        Request::AddVaultMember {
+        Request::ReadKeyWords {
             account_id: account_id(),
-            vault_id: vault_id.clone(),
-            user_id: user_id.clone(),
-            role: VaultRole::Member,
+            user_id: Some(user_id.clone()),
         },
         Request::RemoveVaultMember {
             account_id: account_id(),
@@ -114,6 +116,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
             team_id,
             email: "somebody@example.test".into(),
             role: TeamRole::Member,
+            vaults: Vec::new(),
         },
         Request::ReadTeamPage {
             account_id: account_id(),
@@ -397,7 +400,7 @@ async fn closing_waits_for_nothing_but_this_device() {
     let device = device().await;
     let opened = opened(&device);
     device.server.steps.stop_at_the_network();
-    let hanging = device.begin(members_page(HOME), None);
+    let hanging = device.begin(members_page(), None);
     device.server.steps.reached().await;
 
     soon("closing", device.runtime.close()).await;
@@ -664,7 +667,7 @@ async fn a_removal_is_never_reported_as_done_while_data_is_left() {
             let device = device().await;
             let opened = opened(&device);
             device.server.steps.stop_at_the_network();
-            let hanging = device.begin(members_page(HOME), None);
+            let hanging = device.begin(members_page(), None);
             device.server.steps.reached().await;
             let remove = || soon("the removal", device.request(removal.clone()));
 

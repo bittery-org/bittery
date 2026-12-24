@@ -121,7 +121,7 @@ pub async fn open_share_link<'e>(
 ) -> Result<Option<DbShareLinkContentRow>, AppError> {
     query_as::<_, DbShareLinkContentRow>(
         r#"WITH link AS (
-            SELECT id, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv,
+            SELECT id, encrypted_item_data, encryption_iv,
                    coalesce(access_count + 1 >= max_access_count, false) AS ends
             FROM share_link WHERE id = $1 AND status = 'active' AND expires_at > $2
             FOR UPDATE
@@ -130,11 +130,9 @@ pub async fn open_share_link<'e>(
             status = CASE WHEN link.ends THEN 'exhausted' ELSE status END,
             ended_at = CASE WHEN link.ends THEN $2 END,
             encrypted_item_data = CASE WHEN NOT link.ends THEN link.encrypted_item_data END,
-            encryption_iv = CASE WHEN NOT link.ends THEN link.encryption_iv END,
-            encrypted_share_key = CASE WHEN NOT link.ends THEN link.encrypted_share_key END,
-            share_key_iv = CASE WHEN NOT link.ends THEN link.share_key_iv END
+            encryption_iv = CASE WHEN NOT link.ends THEN link.encryption_iv END
         FROM link WHERE share_link.id = link.id
-        RETURNING link.encrypted_item_data, link.encryption_iv, link.encrypted_share_key, link.share_key_iv"#,
+        RETURNING link.encrypted_item_data, link.encryption_iv"#,
     )
     .bind(share_link_id)
     .bind(now)

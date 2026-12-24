@@ -28,6 +28,8 @@ import { ItemList } from "../items/item-list";
 import { type Item, useItems } from "../items/items-provider";
 import { useNoteVaultOpened } from "../items/note-use";
 import { InvitationNotices } from "../team/invitation-notices";
+import { NewcomersToday } from "../team/newcomers";
+import { useTeam } from "../team/use-team";
 import { firstNameOf, peopleWord } from "../vaults/people";
 import { VaultHead } from "../vaults/vault-head";
 
@@ -39,7 +41,12 @@ export function AllItemsPage() {
 		<ItemPage
 			title={m.all_items()}
 			nothing={<Welcome />}
-			notices={<InvitationNotices />}
+			notices={
+				<>
+					<InvitationNotices />
+					<NewcomersToday />
+				</>
+			}
 		>
 			{listedItems.length + unreadable.length > 0 && (
 				<ItemList items={listedItems} unreadable={unreadable} where="list" />
@@ -290,6 +297,13 @@ function Welcome() {
 	const me = useRuntimeAccountIdentity();
 	const { vaults } = useItems();
 	const { create } = useItemActions();
+	const team = useTeam().data;
+	// Somebody else has to give them their first Vault. Nobody tells this Device whether one is on its way.
+	const isGuest =
+		team !== undefined &&
+		team.team?.userRole !== "owner" &&
+		team.members.length > 1 &&
+		vaults.every(({ role }) => role === "owner");
 	return (
 		<EmptyPlace
 			isWelcome
@@ -315,7 +329,7 @@ function Welcome() {
 				</>
 			}
 		>
-			{m.welcome_text()}
+			{isGuest ? m.welcome_guest_text() : m.welcome_text()}
 		</EmptyPlace>
 	);
 }

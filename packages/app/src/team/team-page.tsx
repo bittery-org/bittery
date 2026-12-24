@@ -19,6 +19,7 @@ import { useItems } from "../items/items-provider";
 import { AsideTitle } from "../pages/aside-page";
 import { ServerProblem } from "../pages/server-problem";
 import { LeaveQuestion, RemoveQuestion } from "./leaving-the-team";
+import { NewcomerNotice } from "./newcomers";
 import { OpenInvitations } from "./open-invitations";
 import { PersonCard } from "./person-card";
 import { sharedVaults, teamRoleName } from "./person-words";
@@ -85,6 +86,11 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 			<AsideTitle title={m.nav_item_team()}>
 				{!isAlone && inviteButton("normal")}
 			</AsideTitle>
+			{people
+				.filter(({ waitingVaults }) => waitingVaults.length > 0)
+				.map((person) => (
+					<NewcomerNotice key={person.userId} person={person} />
+				))}
 			<Paper aria-label={m.nav_item_team()}>
 				{people.map((person) => (
 					<PersonRow
@@ -99,6 +105,7 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 										content: (
 											<PersonCard
 												person={person}
+												teamId={team?.id ?? ""}
 												isMe={person.userId === user.id}
 												canManage={canManage}
 												onRemove={
@@ -175,9 +182,9 @@ function PersonRow({
 }) {
 	const { m } = useI18n();
 	const { sortedVaults } = useItems();
-	const { name, email, role, skippedVaults } = person;
+	const { name, email, role, waitingVaults } = person;
 	const count = sharedVaults(sortedVaults, person.userId).length;
-	const waiting = skippedVaults.length;
+	const waiting = waitingVaults.length;
 	const vaultWord =
 		count > 1
 			? m.person_vaults({ count })
@@ -212,7 +219,7 @@ function PersonRow({
 			}
 			detail={email}
 			actions={
-				<span className="pointer-events-none flex items-center gap-2 text-ink-quiet text-small phone:col-start-3 phone:row-start-1 phone:mt-2.5 phone:gap-1 phone:self-start">
+				<span className="pointer-events-none flex min-w-33 items-center justify-end gap-2 text-ink-quiet text-small phone:col-start-3 phone:min-w-0 phone:row-start-1 phone:mt-2.5 phone:gap-1 phone:self-start">
 					{vaultWord}
 					<IconChevronDown className="size-3.5" />
 				</span>

@@ -366,12 +366,11 @@ async fn send_json(
     answer
 }
 
-async fn invite(pool: &PgPool, id: &str, inviter: &str, status: &str, keys: Option<&str>) {
-    query("INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, status, pending_vault_keys, expires_at) VALUES ($1, 'team', $1 || '@example.com', 'admin', $2, $1, $3::invitation_status, $4, now() + interval '7 days')")
+async fn invite(pool: &PgPool, id: &str, inviter: &str, status: &str) {
+    query("INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, status, expires_at) VALUES ($1, 'team', $1 || '@example.com', 'admin', $2, $1, $3::invitation_status, now() + interval '7 days')")
         .bind(id)
         .bind(inviter)
         .bind(status)
-        .bind(keys)
         .execute(pool)
         .await
         .unwrap();
@@ -384,7 +383,7 @@ async fn an_owner_gives_access_and_takes_it_away() {
         seed(&app.pool).await;
         seed_user(&app.pool, "dave", "dave", "dave@example.com").await;
         assign_user_to_team(&app.pool, "dave", "team", "member").await;
-        invite(&app.pool, "open", "alice", "pending", None).await;
+        invite(&app.pool, "open", "alice", "pending").await;
         let members = "/api/v1/vaults/managed/members";
         let role = |role: &str| json!({ "role": role });
         for (method, path, body) in [
@@ -407,11 +406,6 @@ async fn an_owner_gives_access_and_takes_it_away() {
                 Method::PUT,
                 format!("{members}/dave"),
                 Some(json!({ "role": "member", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 })),
-            ),
-            (
-                Method::GET,
-                "/api/v1/vaults/managed/available-team-members".into(),
-                None,
             ),
             (
                 Method::DELETE,
@@ -495,7 +489,7 @@ async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
             ("used", "accepted", StatusCode::NOT_FOUND),
             ("refused", "declined", StatusCode::NOT_FOUND),
         ] {
-            invite(&app.pool, id, "alice", status, None).await;
+            invite(&app.pool, id, "alice", status).await;
             let path = format!("/api/v1/teams/team/invitations/{id}/resend");
             let answer = send(&app, "adam", Method::POST, &path).await;
             assert_eq!(answer.status, expected, "{status}: {}", answer.body);
@@ -513,32 +507,6 @@ async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
             left,
             [entry("refused", "declined"), entry("used", "accepted")]
         );
-    })
-    .await;
-}
-
-/// The Vaults of an Invitation are given by its sender.
-#[tokio::test]
-async fn an_invitation_to_a_vault_is_resent_only_by_its_managers() {
-    with_api_test_app("departure_resend_vaults", |app| async move {
-        seed(&app.pool).await;
-        let keys = |vault: &str| {
-            format!(r#"[{{"vaultId":"{vault}","encryptedVaultKey":"key","vaultKeyVersion":1}}]"#)
-        };
-        invite(
-            &app.pool,
-            "both",
-            "alice",
-            "pending",
-            Some(&keys("managed")),
-        )
-        .await;
-        invite(&app.pool, "bobs", "bob", "pending", Some(&keys("shared"))).await;
-        for (id, expected) in [("both", StatusCode::OK), ("bobs", StatusCode::FORBIDDEN)] {
-            let path = format!("/api/v1/teams/team/invitations/{id}/resend");
-            let answer = send(&app, "adam", Method::POST, &path).await;
-            assert_eq!(answer.status, expected, "{id}: {}", answer.body);
-        }
     })
     .await;
 }

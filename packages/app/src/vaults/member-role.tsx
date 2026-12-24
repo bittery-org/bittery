@@ -8,36 +8,15 @@ import {
 	useRuntimeUpdateVaultMemberRole,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import {
-	Button,
-	Menu,
-	MenuChoice,
-	MenuContent,
-	MenuItem,
-	MenuSeparator,
-	MenuTrigger,
-	Question,
-	toast,
-} from "@bittery/ui";
-import { IconChevronDown } from "@bittery/ui/icons";
+import { Question, toast } from "@bittery/ui";
 import type { ReactNode } from "react";
+import { TEAM_KEYS } from "../team/use-team";
 import { WhatLeavingMeans } from "../team/what-leaving-means";
 import { firstNameOf } from "./people";
-import { VAULT_MEMBER_KEYS } from "./use-vault-members";
+import { useStrangers } from "./remembered-here";
+import { RoleMenu, vaultRoleName } from "./role-menu";
 
 export type VaultMember = RuntimeVaultOption["members"][number];
-
-export const vaultRoleName = {
-	owner: (m) => m.vaults_common_role_owner(),
-	admin: (m) => m.vaults_common_role_admin(),
-	member: (m) => m.vaults_common_role_member(),
-	"read-only": (m) => m.vaults_common_role_read_only(),
-} satisfies Record<
-	VaultMember["role"],
-	(m: ReturnType<typeof useI18n>["m"]) => string
->;
-
-const ROLES = ["admin", "member", "read-only"] as const;
 
 /** What somebody may do in the Vault. Nobody changes the owner, and admins do not change each other. */
 export function MemberRole({
@@ -50,7 +29,7 @@ export function MemberRole({
 	onRemove: () => void;
 }): ReactNode {
 	const { m } = useI18n();
-	const updateRole = useRuntimeUpdateVaultMemberRole(VAULT_MEMBER_KEYS);
+	const updateRole = useRuntimeUpdateVaultMemberRole(TEAM_KEYS);
 	const role = vaultRoleName[member.role](m);
 	const canChange =
 		!member.isYou &&
@@ -59,43 +38,20 @@ export function MemberRole({
 			(vault.role === "admin" && member.role !== "admin"));
 	if (!canChange)
 		return <span className="text-ink-quiet text-small">{role}</span>;
-	const name = firstNameOf(member.name);
 	return (
-		<Menu>
-			<MenuTrigger
-				render={
-					<Button
-						variant="quiet"
-						className="-mr-3"
-						busy={updateRole.isPending && m.members_role_changing()}
-						aria-label={m.members_role_of({ name, role })}
-						data-testid="member-role"
-					/>
-				}
-			>
-				{role}
-				<IconChevronDown className="size-3.5" />
-			</MenuTrigger>
-			<MenuContent>
-				<MenuChoice
-					value={member.role}
-					onChange={(next) =>
-						updateRole.mutate(
-							{ vaultId: vault.id, userId: member.userId, role: next },
-							{ onError: (error) => toast.error(errorText(error)) },
-						)
-					}
-					options={ROLES.map((value) => ({
-						value,
-						label: vaultRoleName[value](m),
-					}))}
-				/>
-				<MenuSeparator />
-				<MenuItem isDangerous onClick={onRemove} data-testid="member-remove">
-					{m.members_remove_from({ vault: vault.name })}
-				</MenuItem>
-			</MenuContent>
-		</Menu>
+		<RoleMenu
+			role={member.role}
+			label={m.members_role_of({ name: firstNameOf(member.name), role })}
+			busy={updateRole.isPending && m.members_role_changing()}
+			onChange={(next) =>
+				updateRole.mutate(
+					{ vaultId: vault.id, userId: member.userId, role: next },
+					{ onError: (error) => toast.error(errorText(error)) },
+				)
+			}
+			removeLabel={m.members_remove_from({ vault: vault.name })}
+			onRemove={onRemove}
+		/>
 	);
 }
 
@@ -112,17 +68,21 @@ export function RemoveFromVault({
 }) {
 	const { m } = useI18n();
 	const name = firstNameOf(member.name);
-	const removal = useRuntimeRemoveVaultMember(VAULT_MEMBER_KEYS);
+	const removal = useRuntimeRemoveVaultMember(TEAM_KEYS);
+	const { rememberKnown } = useStrangers();
 	const remove = async () => {
 		try {
-			const { vaultIdsDue, vaultsDueForOthers } = await removal.mutateAsync({
-				vaultId: vault.id,
-				userId: member.userId,
-			});
+			const { vaultIdsDue, vaultsDueForOthers, membersChanged } =
+				await removal.mutateAsync({
+					vaultId: vault.id,
+					userId: member.userId,
+				});
 			onChange(false);
+			if (membersChanged) rememberKnown([vault]);
 			toast(m.members_removed({ name, vault: vault.name }), {
-				description:
-					vaultIdsDue.length + vaultsDueForOthers > 0
+				description: membersChanged
+					? m.members_strangers_first()
+					: vaultIdsDue.length + vaultsDueForOthers > 0
 						? m.members_key_due()
 						: undefined,
 			});

@@ -166,7 +166,6 @@ export type AttachmentUploadInput = Schema<"AttachmentUploadBody">;
 export type AttachmentUpload = Schema<"AttachmentUploadResponse">;
 export type AttachmentDownload = Schema<"AttachmentDownloadResponse">;
 
-export type AvailableTeamMember = Schema<"VaultAvailableMemberResponse">;
 export type VaultMember = Schema<"VaultMemberResponse">;
 export type AddVaultMemberInput = Schema<"AddVaultMemberBody">;
 export type UpdateVaultMemberRoleInput = Schema<"UpdateVaultMemberRoleBody">;
