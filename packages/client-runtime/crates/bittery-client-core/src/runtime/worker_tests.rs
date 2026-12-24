@@ -63,6 +63,19 @@ fn stall(device: &TestRuntime, path: &str) {
     device.server.state().stalled = Some(path.into());
 }
 
+/// What another tab stores while this one is busy.
+async fn store_in_another_tab(device: &TestRuntime, mut change: impl FnMut(&mut AccountState)) {
+    let rows = crate::replica::SerializedReplicaPersistence::new(device.disk.clone());
+    let other = Replica::new(Arc::new(rows));
+    other
+        .update(&account(), |state| {
+            change(state);
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 async fn go_on(device: &TestRuntime) {
     device.server.change(|state| state.stalled = None);
     device.settle().await;
@@ -566,6 +579,64 @@ async fn a_change_is_not_skipped_because_another_tab_stored_an_older_one() {
     for tab in [&first, &second] {
         assert_eq!(tab.titles()[0].0, "Version 3");
     }
+}
+
+/// This tab asks for the Item after its own change. Before the answer is here, somebody deletes the
+/// Item, and another tab has stored that already.
+#[tokio::test]
+async fn an_item_that_was_deleted_for_good_does_not_come_back_with_an_older_answer() {
+    let device = device().await;
+    device.server.state().on_the_way = Some("/items/mail/authority".into());
+    device.accept(favorite("mail")).await;
+    device.settle().await;
+    let deleted = device.server.change(|state| {
+        state.on_the_way = None;
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+        state.last_event()
+    });
+    store_in_another_tab(&device, |state| {
+        state.items.remove("mail");
+        let id = deleted.clone();
+        state.cursor = crate::replica::SyncCursor::CapturedValue { id };
+    })
+    .await;
+
+    device.server.let_arrive();
+    device.settle().await;
+    device.wait_a_while().await;
+
+    assert!(!device.has_pending_work());
+    assert!(device.item("mail").is_none());
+}
+
+/// The same with an answer about a file.
+#[tokio::test]
+async fn an_answer_about_a_file_does_not_bring_its_item_back() {
+    let server = server();
+    server.add_file("mail");
+    let device = TestRuntime::start(&server).await;
+    device.server.state().on_the_way = Some("/items/mail/attachments".into());
+    let rename = RuntimeRequest::RenameAttachment {
+        account_id: account(),
+        attachment_id: "file".into(),
+        name: "renamed.txt".into(),
+    };
+    let rename = in_background(&device, rename);
+    device.settle().await;
+    device.server.change(|state| {
+        state.on_the_way = None;
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+    });
+    device.settle().await;
+    assert!(device.item("mail").is_none());
+
+    device.server.let_arrive();
+    let _ = rename.await.unwrap();
+    device.wait_a_while().await;
+
+    assert!(device.item("mail").is_none());
 }
 
 #[tokio::test]

@@ -100,56 +100,72 @@ impl Runtime {
             Outcome::Rejected(_) => operation.kind != OperationKind::CreateItem && !is_superseded,
         };
         let item_id = operation.target.item_id().filter(|_| changes_an_item);
-        let fetched = match item_id {
-            Some(item_id) => self.fetch_item(link, item_id).await?,
-            None => FetchedItem::Gone,
-        };
-        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
-        self.change_account(&link.scope, |state| {
-            if state.operation(operation_id).is_none() {
+        loop {
+            let before = self.require_snapshot(account_id)?;
+            let fetched = match item_id {
+                Some(item_id) => self.fetch_item(link, item_id).await?,
+                None => FetchedItem::Gone,
+            };
+            let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+            let is_stored = self
+                .change_account(&link.scope, |state| {
+                    if state.operation(operation_id).is_none() {
+                        return Ok(true);
+                    }
+                    if let Some(item_id) = item_id {
+                        // Another tab may know something newer by now, such as that the Item is gone for good.
+                        // Its Cursor is past that, so nobody would correct an older answer again.
+                        if state.cursor != before.cursor
+                            || state.item(item_id) != before.item(item_id)
+                        {
+                            return Ok(false);
+                        }
+                        take_item(state, material.as_ref(), item_id, &fetched);
+                    }
+                    match outcome {
+                        Outcome::Applied => {
+                            // Everything about a new Vault was made here, so it is ready at once.
+                            let created = operation.created_vault();
+                            if let Some(vault) = created.filter(|_| !state.is_hidden(operation)) {
+                                let row = state.vaults.entry(vault.id.clone());
+                                row.or_insert_with(|| Arc::new(vault));
+                            }
+                            state.end_applied(operation_id);
+                            state.needs_refresh |= is_new_vault;
+                        }
+                        Outcome::Rejected(_) if is_superseded => {
+                            state.change_waiting(operation_id, |operation| {
+                                operation.superseded = true
+                            });
+                            self.seal_waiting_work_again(state, material.as_ref());
+                            state.needs_refresh |= state
+                                .operation(operation_id)
+                                .is_some_and(|operation| operation.rejected.is_none());
+                        }
+                        Outcome::Rejected(code) => {
+                            let is_a_conflict = matches!(
+                                code,
+                                RejectionCode::ItemVersionConflict
+                                    | RejectionCode::AttachmentStateConflict
+                            );
+                            if !(is_a_conflict
+                                && self.repeat_changed_move(state, operation, material.as_ref()))
+                            {
+                                state.refuse(operation_id, code);
+                            }
+                            state.needs_refresh |= matches!(
+                                operation.kind,
+                                OperationKind::UpdateVault | OperationKind::DeleteVault
+                            );
+                        }
+                    }
+                    Ok(true)
+                })
+                .await?;
+            if is_stored {
                 return Ok(());
             }
-            if let Some(item_id) = item_id {
-                take_item(state, material.as_ref(), item_id, &fetched);
-            }
-            match outcome {
-                Outcome::Applied => {
-                    // Everything about a new Vault was made here, so it is ready at once.
-                    let created = operation.created_vault();
-                    if let Some(vault) = created.filter(|_| !state.is_hidden(operation)) {
-                        let row = state.vaults.entry(vault.id.clone());
-                        row.or_insert_with(|| Arc::new(vault));
-                    }
-                    state.end_applied(operation_id);
-                    state.needs_refresh |= is_new_vault;
-                }
-                Outcome::Rejected(_) if is_superseded => {
-                    state.change_waiting(operation_id, |operation| operation.superseded = true);
-                    self.seal_waiting_work_again(state, material.as_ref());
-                    state.needs_refresh |= state
-                        .operation(operation_id)
-                        .is_some_and(|operation| operation.rejected.is_none());
-                }
-                Outcome::Rejected(code) => {
-                    let is_a_conflict = matches!(
-                        code,
-                        RejectionCode::ItemVersionConflict | RejectionCode::AttachmentStateConflict
-                    );
-                    if !(is_a_conflict
-                        && self.repeat_changed_move(state, operation, material.as_ref()))
-                    {
-                        state.refuse(operation_id, code);
-                    }
-                    state.needs_refresh |= matches!(
-                        operation.kind,
-                        OperationKind::UpdateVault | OperationKind::DeleteVault
-                    );
-                }
-            }
-            Ok(())
-        })
-        .await?;
-        Ok(())
+        }
     }
 
     /// Seals refused work again after an unlock, when its refresh is long over.
