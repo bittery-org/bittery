@@ -1,7 +1,7 @@
 # 158 — Lock the Account of somebody who left
 
 Status: ready-for-agent
-Blocked by: 143, 147
+Blocked by: 147
 
 Whoever is removed from a Team loses its Vaults and every Session, and keeps an Account on the Server with their own
 Vaults. They can sign in again. For a company that is one door too many.
