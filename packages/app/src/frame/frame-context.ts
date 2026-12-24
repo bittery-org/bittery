@@ -4,6 +4,8 @@ import { createContext, useContext } from "react";
 export interface Frame {
 	focusSearch: () => void;
 	newVault: () => void;
+	/** Opens the dialog for a new person in the Team. */
+	invite: () => void;
 }
 
 export const FrameContext = createContext<Frame | null>(null);

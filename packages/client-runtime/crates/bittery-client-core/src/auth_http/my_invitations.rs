@@ -58,7 +58,6 @@ impl AuthHttpClient<'_> {
             ]),
         }?;
         let answer = match self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,
@@ -78,6 +77,7 @@ impl AuthHttpClient<'_> {
                     "Invitation request was cancelled",
                 ));
             }
+            Err(error) if error.code == RuntimeErrorCode::RateLimited => return Err(error),
             Err(_) => return Ok(MyInvitationMutationAnswer::Uncertain),
         };
         match answer {

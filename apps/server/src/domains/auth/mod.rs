@@ -382,8 +382,6 @@ mod request_context;
 pub(crate) mod shape;
 pub(crate) mod verification_code;
 
-#[cfg(test)]
-use crate::domains::teams::parse_pending_vault_keys;
 pub(crate) use account_deletion::{delete_server_account, AccountDeletionOutcome};
 #[cfg(test)]
 use bittery_crypto_core::srp6a::{HashAlgorithm, PrimeGroup};
@@ -426,14 +424,11 @@ pub(crate) async fn enforce_window_limit(
     key: &str,
     limit: WindowLimit,
 ) -> Result<(), AppError> {
-    if limiter
-        .check_and_increment(scope, key, limit.max, limit.window)
-        .await?
-        .is_limited()
-    {
-        return Err(rate_limited_error());
+    let outcome = limiter.check_and_increment(scope, key, limit.max, limit.window);
+    match outcome.await?.again_in() {
+        Some(again_in) => Err(rate_limited_error(again_in)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn hash_normalized_email(normalized_email: &str) -> String {

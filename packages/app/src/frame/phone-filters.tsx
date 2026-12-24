@@ -15,18 +15,30 @@ export function PhoneFilters() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
 	const { newVault } = useFrame();
-	const { sortedVaults, recentVaultIds, tags, tagColor, vaultById } =
-		useItems();
+	const {
+		items,
+		sortedVaults,
+		recentVaultIds,
+		state,
+		tags,
+		tagColor,
+		vaultById,
+	} = useItems();
 	const { vaultId, tagName } = useParams({ strict: false }) as {
 		vaultId?: string;
 		tagName?: string;
 	};
 	const tag = tagName && decodeURIComponent(tagName);
 	const vault = vaultId ? vaultById.get(vaultId) : undefined;
+	const hasNothing =
+		state === "ready" && items.length === 0 && sortedVaults.length < 2;
 	return (
 		<nav
 			aria-label={m.vaults()}
-			className="steps-back mt-1.5 flex h-8 items-center gap-1 columns:hidden phone:-mx-4 phone:mt-0 phone:h-9 phone:overflow-x-auto phone:px-4 phone:[scrollbar-width:none]"
+			className={cn(
+				"steps-back mt-1.5 flex h-8 items-center gap-1 columns:hidden phone:-mx-4 phone:mt-0 phone:h-9 phone:overflow-x-auto phone:px-4 phone:[scrollbar-width:none]",
+				hasNothing && "invisible",
+			)}
 		>
 			<Link
 				to="/vaults"

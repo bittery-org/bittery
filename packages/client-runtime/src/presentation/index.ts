@@ -14,7 +14,7 @@ export {
 	currentUserQuery,
 	readCurrentUser,
 } from "./current-user";
-export { errorText, isCancelled } from "./error-text";
+export { errorText, isCancelled, refusalText } from "./error-text";
 export * from "./items";
 export {
 	deriveServerReadState,

@@ -9,6 +9,8 @@ export interface Platform {
 	version?: string;
 	/** Asks the Server something that needs no Account. */
 	publicApi: () => ApiClient;
+	/** Where somebody answers an Invitation. */
+	invitationUrl: (token: string) => string;
 	/** Shows or saves a file that somebody has just decrypted. */
 	openFile: (bytes: Uint8Array<ArrayBuffer>, name: string) => Promise<void>;
 	/** Leads to the sign-in for one more Account, if this app keeps several. */

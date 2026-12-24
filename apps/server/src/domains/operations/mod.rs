@@ -386,11 +386,9 @@ pub(crate) struct CreateShareOperationInput {
     pub(crate) is_one_time_use: bool,
     pub(crate) shows_sender: bool,
     pub(crate) expires_at: time::OffsetDateTime,
-    pub(crate) allowed_emails: Option<Vec<String>>,
+    pub(crate) allowed_email: Option<String>,
     pub(crate) encrypted_item_data: String,
     pub(crate) encryption_iv: String,
-    pub(crate) encrypted_share_key: String,
-    pub(crate) share_key_iv: String,
     pub(crate) client_id: Option<String>,
     pub(crate) base_share_url: String,
 }
@@ -760,7 +758,7 @@ async fn apply_create_share(
     }
     let share_link_id = generate_resource_id("share_link");
     query(
-        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at, shows_sender) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12, $13)",
+        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, max_access_count, expires_at, shows_sender, allowed_email) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(&share_link_id)
     .bind(&access.item_id)
@@ -770,25 +768,13 @@ async fn apply_create_share(
     .bind(input.is_one_time_use)
     .bind(&input.encrypted_item_data)
     .bind(&input.encryption_iv)
-    .bind(&input.encrypted_share_key)
-    .bind(&input.share_key_iv)
     .bind(if input.is_one_time_use { Some(1_i32) } else { None })
     .bind(input.expires_at)
     .bind(input.shows_sender)
+    .bind(&input.allowed_email)
     .execute(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to insert Share link"))?;
-    if input.access_mode == crate::db::enums::ShareLinkAccessMode::EmailRestricted {
-        for email in input.allowed_emails.as_ref().into_iter().flatten() {
-            query("INSERT INTO share_link_allowed_email (id, share_link_id, email) VALUES ($1, $2, $3)")
-                .bind(generate_resource_id("share_email"))
-                .bind(&share_link_id)
-                .bind(email.to_ascii_lowercase())
-                .execute(&mut **transaction)
-                .await
-                .map_err(|error| database_error(error, "Failed to insert Share allowed email"))?;
-        }
-    }
     insert_audit_event(
         &mut **transaction,
         &generate_resource_id("audit"),

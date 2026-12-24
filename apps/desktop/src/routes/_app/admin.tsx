@@ -1,10 +1,16 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import {
+	AdminPage,
+	requireTeamManager,
+	ServerProblemRoute,
+} from "@bittery/app";
+import { createFileRoute } from "@tanstack/react-router";
 
-/** Until its new page is in `packages/app`. */
 export const Route = createFileRoute("/_app/admin")({
-	validateSearch: ({ tab }: { tab?: unknown }): { tab?: string } =>
-		typeof tab === "string" ? { tab } : {},
-	beforeLoad: () => {
-		throw redirect({ to: "/vaults" });
-	},
+	/** Which event is open. */
+	validateSearch: ({ event }: { event?: unknown }): { event?: string } =>
+		typeof event === "string" ? { event } : {},
+	beforeLoad: ({ context }) =>
+		requireTeamManager(context.runtimeClient, context.queryClient),
+	component: AdminPage,
+	errorComponent: ServerProblemRoute,
 });

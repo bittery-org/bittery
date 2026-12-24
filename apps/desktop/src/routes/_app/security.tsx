@@ -1,8 +1,6 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { SecurityPage } from "@bittery/app";
+import { createFileRoute } from "@tanstack/react-router";
 
-/** Until its new page is in `packages/app`. */
 export const Route = createFileRoute("/_app/security")({
-	beforeLoad: () => {
-		throw redirect({ to: "/vaults" });
-	},
+	component: SecurityPage,
 });

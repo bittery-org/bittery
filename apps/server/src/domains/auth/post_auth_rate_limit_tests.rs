@@ -71,7 +71,13 @@ async fn assert_first_allowed_then_limited(
     let limited = app.api_json(method, path, payload, limited_headers).await;
     assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.body["code"], json!("RATE_LIMITED"));
-    assert_eq!(limited.headers["retry-after"], "60");
+    let again_in: u32 = limited.headers["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The windows are a quarter of an hour and an hour, and they have just begun.
+    assert!((800..=3600).contains(&again_in), "{again_in}");
 }
 
 #[tokio::test]

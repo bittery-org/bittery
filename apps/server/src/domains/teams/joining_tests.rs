@@ -55,9 +55,9 @@ pub(in crate::domains::teams) async fn send(
     answer
 }
 
-async fn invite(app: &ApiTestApp, inviter: &str, email: &str, vaults: Value) -> ApiTestResponse {
+async fn invite(app: &ApiTestApp, inviter: &str, email: &str) -> ApiTestResponse {
     let path = "/api/v1/teams/team/invitations";
-    let body = json!({ "email": email, "pendingVaultKeys": vaults });
+    let body = json!({ "email": email });
     send(app, inviter, Method::POST, path, Some(body)).await
 }
 
@@ -122,10 +122,8 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             .unwrap();
         let before = send(&app, "bob", Method::GET, boot, None).await;
         assert_eq!(before.body["syncCursor"]["id"], "sync_before");
-        let keys = json!([{ "vaultId": "managed", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 }]);
-        let invitation = invite(&app, "alice", "Bob@Example.com", keys).await;
+        let invitation = invite(&app, "alice", "Bob@Example.com").await;
         assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
-        assert_eq!(invitation.body["existingUserPublicKey"], "public-key");
 
         let joined = accept(&app, "bob", &by_link(&invitation)).await;
 
@@ -139,7 +137,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             vaults(&app.pool).await,
             [
                 vault("lonely", "personal", None, "bob:owner"),
-                vault("managed", "team", Some("team"), "alice:owner bob:member"),
+                vault("managed", "team", Some("team"), "alice:owner"),
                 vault("own", "personal", None, "bob:owner"),
             ]
         );
@@ -163,7 +161,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             .map(|item| item["id"].as_str().unwrap())
             .collect();
         items.sort_unstable();
-        assert_eq!(items, ["item-lonely", "item-managed", "item-own"]);
+        assert_eq!(items, ["item-lonely", "item-own"]);
         let changes = send(
             &app,
             "bob",
@@ -184,10 +182,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             })
             .collect();
         changes.sort_unstable();
-        assert_eq!(
-            changes,
-            [("vault_member_added", "managed"), ("vault_updated", "lonely")]
-        );
+        assert_eq!(changes, [("vault_updated", "lonely")]);
         let logged: Vec<(String, String)> =
             query_as("SELECT user_id, entity_id FROM audit_log WHERE action = 'team_member_joined'")
                 .fetch_all(&app.pool)
@@ -203,7 +198,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
 async fn work_that_waited_for_an_own_vault_is_accepted_after_joining() {
     with_api_test_app("join_pending_work", |app| async move {
         seed(&app.pool).await;
-        let invitation = invite(&app, "alice", "bob@example.com", json!([])).await;
+        let invitation = invite(&app, "alice", "bob@example.com").await;
         let joined = accept(&app, "bob", &by_id(&invitation)).await;
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         let session = app.issue_session("bob").await;
@@ -260,7 +255,7 @@ async fn two_invitations_accepted_at_once_lead_into_one_team() {
         seed_user(&app.pool, "olga", "olga", "olga@example.com").await;
         seed_team(&app.pool, "other", "Other", "olga", "organization").await;
         assign_user_to_team(&app.pool, "olga", "other", "owner").await;
-        let first = invite(&app, "alice", "bob@example.com", json!([])).await;
+        let first = invite(&app, "alice", "bob@example.com").await;
         let second = send(
             &app,
             "olga",
@@ -295,7 +290,7 @@ async fn two_invitations_accepted_at_once_lead_into_one_team() {
 async fn an_invitation_accepted_twice_at_once_counts_once() {
     with_api_test_app("join_twice", |app| async move {
         seed(&app.pool).await;
-        let invitation = invite(&app, "alice", "bob@example.com", json!([])).await;
+        let invitation = invite(&app, "alice", "bob@example.com").await;
 
         let (joined, repeated) = in_turn(
             &app.pool,
@@ -317,7 +312,7 @@ async fn accepting_and_the_removal_of_the_inviter_follow_each_other() {
         with_api_test_app("join_inviter_removed", |app| async move {
             seed(&app.pool).await;
             let before = vaults(&app.pool).await;
-            let invitation = invite(&app, "adam", "bob@example.com", json!([])).await;
+            let invitation = invite(&app, "adam", "bob@example.com").await;
             let path = by_id(&invitation);
             let accept = accept(&app, "bob", &path);
             let removal = send(
@@ -355,7 +350,7 @@ async fn an_invitation_is_either_withdrawn_or_accepted() {
     for withdrawn_first in [true, false] {
         with_api_test_app("join_withdrawn", |app| async move {
             seed(&app.pool).await;
-            let invitation = invite(&app, "alice", "bob@example.com", json!([])).await;
+            let invitation = invite(&app, "alice", "bob@example.com").await;
             let id = invitation.body["invitationId"].as_str().unwrap();
             let withdraw = format!("/api/v1/teams/team/invitations/{id}");
             let withdraw = send(&app, "alice", Method::DELETE, &withdraw, None);
@@ -387,14 +382,16 @@ async fn a_team_has_to_be_left_before_joining_another_one() {
         assign_user_to_team(&app.pool, "olga", "other", "owner").await;
         assign_user_to_team(&app.pool, "mia", "other", "member").await;
 
-        // Alice sees the same answer for Mia, who is in another Team, and for an unknown address.
-        let invitation = invite(&app, "alice", "mia@example.com", json!([])).await;
-        let unknown = invite(&app, "alice", "nobody@example.com", json!([])).await;
+        // Nobody learns from an Invitation whether an address has an Account, or is in another Team.
+        let invitation = invite(&app, "alice", "mia@example.com").await;
+        let unknown = invite(&app, "alice", "nobody@example.com").await;
         let fields = |answer: &ApiTestResponse| {
             let body = answer.body.as_object().unwrap();
             (answer.status, body.keys().cloned().collect::<Vec<_>>())
         };
+        let known = invite(&app, "alice", "bob@example.com").await;
         assert_eq!(fields(&invitation), fields(&unknown));
+        assert_eq!(fields(&known), fields(&unknown));
 
         let refused = accept(&app, "mia", &by_link(&invitation)).await;
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
@@ -414,7 +411,7 @@ async fn a_team_has_to_be_left_before_joining_another_one() {
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         assert_eq!(team_of(&app.pool, "mia").await.0, "team");
 
-        let again = invite(&app, "alice", "mia@example.com", json!([])).await;
+        let again = invite(&app, "alice", "mia@example.com").await;
         assert_eq!(again.status, StatusCode::BAD_REQUEST, "{}", again.body);
     })
     .await;
@@ -427,7 +424,7 @@ async fn an_unconfirmed_address_joins_with_the_link_of_the_invitation() {
         |state| with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")]);
     with_api_test_app_state("join_unproven_address", without_mail, |app| async move {
         seed(&app.pool).await;
-        let invitation = invite(&app, "alice", "new@example.com", json!([])).await;
+        let invitation = invite(&app, "alice", "new@example.com").await;
         let changed = send(
             &app,
             "bob",
@@ -467,7 +464,7 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
                 .execute(&app.pool)
                 .await
                 .unwrap();
-            query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at) VALUES ($1, 'item-own', 'bob', $2, 'active', 'anyone', 'data', 'iv', 'key', 'iv', now() + interval '1 day')")
+            query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ($1, 'item-own', 'bob', $2, 'active', 'anyone', 'data', 'iv', now() + interval '1 day')")
                 .bind(moment)
                 .bind(hash_token(moment))
                 .execute(&app.pool)
@@ -482,7 +479,7 @@ async fn a_team_sees_what_a_member_does_from_joining_on() {
                 .unwrap();
         };
         act("alone").await;
-        let invitation = invite(&app, "alice", "bob@example.com", json!([])).await;
+        let invitation = invite(&app, "alice", "bob@example.com").await;
         let joined = accept(&app, "bob", &by_id(&invitation)).await;
         assert_eq!(joined.status, StatusCode::OK, "{}", joined.body);
         act("together").await;

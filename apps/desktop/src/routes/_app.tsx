@@ -34,6 +34,7 @@ function AppLayout() {
 					clientPlatform: "desktop",
 					fetch: askServer(true),
 				}),
+			invitationUrl: (token) => `${serverUrl}/invite/${token}`,
 			openFile: async (bytes, name) => void (await saveFile(bytes, name)),
 			onAddAccount: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),

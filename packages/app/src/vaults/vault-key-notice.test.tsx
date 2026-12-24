@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { withVerifiedRecipientKeys } from "../runtime/recipient-key-verification";
 
 globalThis.Event = window.Event;
 globalThis.CustomEvent = window.CustomEvent;
@@ -18,12 +17,7 @@ const replaceVaultKey = mock(
 						);
 		}),
 );
-const session = { state: "unlocked", accountId: "account-1" };
-const client = {
-	replaceVaultKey,
-	recipientKeyScope: async () => ({ scope: "scope" }),
-	session: () => ({ getSnapshot: () => session, subscribe: () => () => {} }),
-};
+const client = { replaceVaultKey };
 const success = mock((_message: string) => {});
 const failed = mock((_message: string) => {});
 const ui = await import("@bittery/ui");
@@ -39,15 +33,6 @@ mock.module("@bittery/i18n/react", () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
 }));
-mock.module("./recipient-key-verification-provider", () => ({
-	useRecipientKeyVerification: () => ({
-		run: (
-			task: Parameters<typeof withVerifiedRecipientKeys>[2],
-			signal?: AbortSignal,
-		) =>
-			withVerifiedRecipientKeys(client as never, async () => {}, task, signal),
-	}),
-}));
 
 const { VaultKeyNotice } = await import("./vault-key-notice");
 
@@ -56,8 +41,23 @@ afterEach(() => {
 	for (const spy of [replaceVaultKey, success, failed]) spy.mockClear();
 });
 
+const look = mock(() => {});
+const member = (userId: string, name: string) => ({
+	userId,
+	name,
+	email: `${userId}@brandt.example`,
+	role: "member" as const,
+	isYou: false,
+});
+const vault = {
+	accountId: "account-1",
+	id: "vault-1",
+	needsNewKey: true,
+	members: [member("jonas", "Jonas Brandt")],
+};
+
 async function replace() {
-	const view = render(<VaultKeyNotice vaultId="vault-1" members={[]} />);
+	const view = render(<VaultKeyNotice vault={vault} onLook={look} />);
 	fireEvent.click(
 		view.getByRole("button", { name: "vault_key_notice_action_replace" }),
 	);
@@ -124,7 +124,7 @@ describe("The notice that a Vault needs a new key", () => {
 		expect(failed).not.toHaveBeenCalled();
 	});
 
-	test("a cancelled verification needs no message", async () => {
+	test("an interrupted replacement needs no message", async () => {
 		const view = await replace();
 		settle(new RuntimeRequestError("CANCELLED", "cancelled"));
 		await waitFor(() =>
@@ -134,5 +134,25 @@ describe("The notice that a Vault needs a new key", () => {
 		);
 		expect(failed).not.toHaveBeenCalled();
 		expect(success).not.toHaveBeenCalled();
+	});
+
+	test("somebody who came in meanwhile is shown before they get the new key", async () => {
+		const view = await replace();
+		settle(new RuntimeRequestError("VAULT_MEMBERS_CHANGED", "refused"));
+		await waitFor(() => expect(look).toHaveBeenCalledTimes(1));
+
+		view.rerender(
+			<VaultKeyNotice
+				vault={{
+					...vault,
+					members: [...vault.members, member("fremd", "Mila Brandt")],
+				}}
+				onLook={look}
+			/>,
+		);
+		expect(view.queryByText("vault_key_notice_action_replace")).toBeNull();
+		fireEvent.click(view.getByText("members_look"));
+		expect(look).toHaveBeenCalledTimes(2);
+		expect(replaceVaultKey).toHaveBeenCalledTimes(1);
 	});
 });

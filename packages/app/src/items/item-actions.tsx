@@ -8,6 +8,7 @@ import {
 	errorText,
 	isCancelled,
 	type RuntimeVaultOption,
+	unsavedReason,
 } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
@@ -31,6 +32,7 @@ import {
 	useMoveItem,
 	useRestoreItem,
 	useToggleFavorite,
+	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
 import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
@@ -54,6 +56,8 @@ interface ItemActions {
 	closeView: () => void;
 	/** Answers when everything is saved, and throws if the form has to stay. */
 	saveEdit: (change: ItemChange, files: FileProgress) => Promise<void>;
+	/** Core keeps the old one with the Item. Says whether it worked. */
+	changePassword: (item: Item, password: string) => Promise<boolean>;
 	move: (item: Item, target: RuntimeVaultOption) => Promise<void>;
 	duplicate: (item: Item) => void;
 	toggleFavorite: (item: Item) => void;
@@ -89,6 +93,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const deleteItem = useDeleteItem();
 	const restoreItem = useRestoreItem();
 	const moveItem = useMoveItem();
+	const updateItem = useUpdateItem();
 	const toggleFavorite = useToggleFavorite();
 	const duplicateItem = useRuntimeMutation({
 		accountId: () => accountId,
@@ -176,6 +181,22 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 					{ ...item, title: change.data?.title ?? item.title },
 					target,
 				);
+		},
+		changePassword: async (item, password) => {
+			let isSaved = false;
+			await attempt(async () => {
+				await askAboutKeys(item.vaultId);
+				const edit = await updateItem.mutateAsync({
+					item: item.projection,
+					data: { password },
+				});
+				if (edit.type === "accepted") isSaved = true;
+				else
+					toast.error(m.unsaved_status(), {
+						description: unsavedReason(edit.rejectionCode),
+					});
+			});
+			return isSaved;
 		},
 		move,
 		duplicate: (item) =>

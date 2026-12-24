@@ -16,6 +16,7 @@ export type SettingId =
 	| "person"
 	| "password"
 	| "kit"
+	| "words"
 	| "devices"
 	| "import"
 	| "export"

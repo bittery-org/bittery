@@ -253,8 +253,7 @@ impl AccountState {
     /// The last change of an Item that the Server has not answered yet. A star is none.
     pub(crate) fn waiting_change_of(&self, item_id: &str) -> Option<&Arc<OperationRecord>> {
         self.waiting()
-            .filter(|operation| operation.target.item_id() == Some(item_id))
-            .filter(|operation| operation.overlay.is_some())
+            .filter(|operation| operation.changes_item(item_id))
             .max_by_key(|operation| operation.position)
     }
 

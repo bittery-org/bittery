@@ -370,7 +370,7 @@ function ChooserLayer({
 					className={cn(
 						floatingPlace,
 						// The keyboard of a phone covers the lower half.
-						"phone:h-[74dvh] phone:has-[input:not([readonly]):focus]:h-[calc(100dvh-1rem)]",
+						"phone:h-[calc(74dvh-0.5rem)] phone:has-[input:not([readonly]):focus]:h-[calc(100dvh-1rem)]",
 					)}
 				>
 					<Combobox.Popup
@@ -560,6 +560,33 @@ export function ChosenField({
 
 const SHOWN_CHIPS = 6;
 
+/** One of several things in a field. A click takes it out again. */
+export function RemovableMark({
+	removeLabel,
+	onRemove,
+	children,
+}: {
+	removeLabel: string;
+	onRemove: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			aria-label={removeLabel}
+			onClick={onRemove}
+			className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
+		>
+			{typeof children === "string" ? (
+				<span className="truncate">{children}</span>
+			) : (
+				children
+			)}
+			<IconX className="size-3 text-ink-quiet" />
+		</button>
+	);
+}
+
 /** Several chosen things in a form. Each can be taken back, and the last button adds more. */
 export function ChosenManyField({
 	choices,
@@ -577,17 +604,14 @@ export function ChosenManyField({
 	return (
 		<div className="flex min-h-9 w-full flex-wrap items-center gap-1 rounded-in bg-well p-1.5 shadow-well phone:min-h-11">
 			{shown.map((choice) => (
-				<button
+				<RemovableMark
 					key={choice.value}
-					type="button"
-					aria-label={removeLabel(choice)}
-					onClick={() => onRemove(choice.value)}
-					className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
+					removeLabel={removeLabel(choice)}
+					onRemove={() => onRemove(choice.value)}
 				>
 					{choice.sign}
 					<span className="truncate">{choice.label}</span>
-					<IconX className="size-3 text-ink-quiet" />
-				</button>
+				</RemovableMark>
 			))}
 			{addButton(choices.length - shown.length)}
 		</div>

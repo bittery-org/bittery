@@ -467,16 +467,16 @@ fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestRespo
         .unwrap_or_else(|| {
             panic!("{method} {path_template} does not declare response status {status}")
         });
-    if matches!(
-        response.status,
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-    ) {
-        let retry_after = response
-            .headers
-            .get("retry-after")
-            .unwrap_or_else(|| {
-                panic!("{method} {path_template} status {status} requires Retry-After")
-            })
+    let retry_after = response.headers.get("retry-after");
+    // Some limits last until somebody does something, so nobody knows a time.
+    if response.status == StatusCode::SERVICE_UNAVAILABLE {
+        assert!(
+            retry_after.is_some(),
+            "{method} {path_template} status {status} requires Retry-After"
+        );
+    }
+    if let Some(retry_after) = retry_after {
+        let retry_after = retry_after
             .to_str()
             .expect("Retry-After should contain visible ASCII")
             .parse::<u32>()

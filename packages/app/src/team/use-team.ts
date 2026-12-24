@@ -1,0 +1,67 @@
+import type { TeamPageData } from "@bittery/client-runtime/protocol";
+import {
+	useRuntimeAccountIdentity,
+	useRuntimeClient,
+} from "@bittery/client-runtime/react";
+import { apiQueryKeys } from "@bittery/shared/api-query";
+import { useQuery } from "@tanstack/react-query";
+import { useItems } from "../items/items-provider";
+
+/** Everything that says who is in the Team. A command for the Team makes all of it stale. */
+export const TEAM_KEYS = [apiQueryKeys.teams.all];
+
+/**
+ * The Team as the Server knows it. Without a connection there is none. It names the Vaults that somebody
+ * waits for, so it is asked again when this Device shows other ones, and nothing of it stays behind.
+ */
+export function useTeam(isAsked = true) {
+	const runtime = useRuntimeClient();
+	const { accountId, sortedVaults } = useItems();
+	const vaultIds = sortedVaults.map(({ id }) => id);
+	const isShown = ({ vaultId }: { vaultId: string }) =>
+		vaultIds.includes(vaultId);
+	return useQuery({
+		queryKey: [...apiQueryKeys.teams.current, "runtime", accountId, vaultIds],
+		queryFn: ({ signal }) => {
+			if (!accountId) throw new Error("No unlocked Account");
+			return runtime.readTeamPage({ accountId }, { signal });
+		},
+		enabled: isAsked && accountId !== null,
+		placeholderData: (before, query) =>
+			query?.queryKey.includes(accountId) ? before : undefined,
+		// The answer of a moment ago may name a Vault that Travel mode hides now.
+		select: (page): TeamPageData => ({
+			...page,
+			members: page.members.map((member) => ({
+				...member,
+				waitingVaults: member.waitingVaults.filter(isShown),
+			})),
+			invitations: page.invitations.map((invitation) => ({
+				...invitation,
+				vaults: invitation.vaults.filter(isShown),
+			})),
+		}),
+		gcTime: 0,
+		// Others join, leave and answer Invitations, and nothing tells this page about it.
+		refetchOnWindowFocus: "always",
+		// Who shows the Team says so in its place. A Vault can be made without it.
+		meta: { showsOwnError: true },
+	});
+}
+
+export type TeamPerson = TeamPageData["members"][number];
+export type OpenInvitation = TeamPageData["invitations"][number];
+
+const NOBODY: readonly TeamPerson[] = [];
+
+/** Everybody else in the Team. */
+export function useTeamPeople(): readonly TeamPerson[] {
+	const me = useRuntimeAccountIdentity();
+	return (
+		useTeam().data?.members.filter(({ email }) => email !== me?.email) ?? NOBODY
+	);
+}
+
+/** Owners and admins invite people and remove them. */
+export const canManageTeam = (team: TeamPageData["team"] | undefined) =>
+	team?.userRole === "owner" || team?.userRole === "admin";

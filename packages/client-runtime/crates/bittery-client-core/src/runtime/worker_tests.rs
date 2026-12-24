@@ -93,8 +93,8 @@ async fn a_save_a_page_and_a_lock_never_wait_for_a_request_that_hangs() {
     assert_eq!(device.server.writes().len(), 1, "the first change hangs");
 
     device.accept(create(HOME, "Two")).await;
-    let page = device.request(members_page(HOME)).await.unwrap();
-    assert!(matches!(page, RuntimeResponse::VaultMembers { .. }));
+    let page = device.request(members_page()).await.unwrap();
+    assert!(matches!(page, RuntimeResponse::TeamPage { .. }));
     assert_eq!(device.items().len(), 4);
     device.lock().await;
     assert_eq!(device.status().access, AccountAccessState::Locked);
@@ -108,7 +108,7 @@ async fn a_save_a_page_and_a_lock_never_wait_for_a_request_that_hangs() {
 async fn a_lock_ends_a_page_that_hangs() {
     let device = device().await;
     stall(&device, "/members");
-    let page = in_background(&device, members_page(HOME));
+    let page = in_background(&device, members_page());
     device.settle().await;
 
     device.lock().await;
@@ -122,7 +122,7 @@ async fn a_request_that_never_answers_ends_after_half_a_minute() {
     let device = device().await;
     stall(&device, "/");
     let work = device.accept(create(HOME, "Offline")).await;
-    let page = in_background(&device, members_page(HOME));
+    let page = in_background(&device, members_page());
     device.settle().await;
     device.advance(29_000).await;
     assert!(!page.is_finished());
@@ -524,7 +524,7 @@ async fn a_session_is_renewed_long_before_it_ends() {
         }
         if hour % 24 == 0 {
             device.accept(create(HOME, "Daily")).await;
-            device.request(members_page(HOME)).await.unwrap();
+            device.request(members_page()).await.unwrap();
         }
     }
     device.deliver().await;
@@ -561,7 +561,7 @@ async fn a_lost_reply_to_a_renewal_costs_nobody_the_session() {
     }
 
     assert_eq!(device.server.state().renewals, 2);
-    device.request(members_page(HOME)).await.unwrap();
+    device.request(members_page()).await.unwrap();
     device.wait_a_while().await;
     assert!(!waits_for_sign_in(&device));
     assert_eq!(device.server.state().refused_sessions, 0);
@@ -573,7 +573,7 @@ async fn a_request_that_meets_a_renewal_goes_on_with_the_new_session() {
     let device = device().await;
     until_the_renewal(&device).await;
     stall(&device, "/members");
-    let page = in_background(&device, members_page(HOME));
+    let page = in_background(&device, members_page());
     device.settle().await;
     device.advance(1_000).await;
     assert_eq!(device.server.state().renewals, 1);

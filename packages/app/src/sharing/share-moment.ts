@@ -30,7 +30,10 @@ export function momentOf(date: Date, now = new Date()): string {
 }
 
 /** How long a link still opens something, or why it does not any more. */
-export function validityOf(link: ShareLinkSummary, now = Date.now()): string {
+export function validityOf(
+	link: Pick<ShareLinkSummary, "status" | "expiresAt">,
+	now = Date.now(),
+): string {
 	switch (link.status) {
 		case "expired":
 			return m.share_link_expired();
@@ -66,6 +69,4 @@ export function openedWord(times: number): string {
 export const whoMay = (link: ShareLinkSummary): string =>
 	link.accessMode === "anyone"
 		? m.share_anyone()
-		: m.share_only({
-				people: link.allowedEmails.map(({ email }) => email).join(", "),
-			});
+		: m.share_only({ people: link.allowedEmail ?? "" });

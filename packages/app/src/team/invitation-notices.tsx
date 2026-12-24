@@ -26,6 +26,8 @@ export function InvitationNotices() {
 			return runtime.listMyTeamInvitations({ accountId }, { signal });
 		},
 		enabled: accountId !== null,
+		// Nothing tells this Device that somebody has invited this person.
+		refetchOnMount: "always",
 	});
 	return invitations.map((invitation) => (
 		<Notice

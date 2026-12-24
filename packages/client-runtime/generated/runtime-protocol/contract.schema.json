@@ -630,30 +630,6 @@
         "totpSecret"
       ]
     },
-    "AvailableVaultMember": {
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "publicKey": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "userId",
-        "name",
-        "email",
-        "publicKey"
-      ]
-    },
     "BiometricAccountAvailability": {
       "type": "object",
       "properties": {
@@ -761,11 +737,12 @@
         "accessMode": {
           "$ref": "#/$defs/ShareAccessMode"
         },
-        "allowedEmails": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "allowedEmail": {
+          "description": "Whom an email-restricted link is for. Everybody else gets a link of their own.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "expiresIn": {
           "$ref": "#/$defs/ShareExpiration"
@@ -1039,30 +1016,6 @@
         "role",
         "hasRecoveryKey",
         "passwordChangedAt"
-      ]
-    },
-    "CurrentVaultMember": {
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "role": {
-          "$ref": "#/$defs/VaultRole"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "userId",
-        "name",
-        "email",
-        "role"
       ]
     },
     "CustomField": {
@@ -1511,7 +1464,37 @@
         "OPERATION_ID_REUSED",
         "OPERATION_OUTCOME_NOT_FOUND",
         "VAULT_KEY_SUPERSEDED",
+        "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED"
+      ]
+    },
+    "GivenAccess": {
+      "description": "What became of one person and one Vault.",
+      "type": "object",
+      "properties": {
+        "refused": {
+          "description": "`null` when the person has the Vault now.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuntimeErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "userId": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "userId",
+        "vaultId",
+        "refused"
       ]
     },
     "IdentityItemData": {
@@ -1681,26 +1664,6 @@
         "resend"
       ]
     },
-    "InvitationCandidate": {
-      "type": "object",
-      "properties": {
-        "fingerprint": {
-          "type": "string"
-        },
-        "publicKey": {
-          "type": "string"
-        },
-        "recipientUserId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "recipientUserId",
-        "publicKey",
-        "fingerprint"
-      ]
-    },
     "InvitationStatus": {
       "type": "string",
       "enum": [
@@ -1708,14 +1671,6 @@
         "accepted",
         "declined",
         "expired"
-      ]
-    },
-    "InvitationUncertainPhase": {
-      "type": "string",
-      "enum": [
-        "firstSend",
-        "cancelOriginal",
-        "replacementSend"
       ]
     },
     "ItemAuthor": {
@@ -2136,6 +2091,29 @@
         "replicaRevision"
       ]
     },
+    "KeyWords": {
+      "description": "Eight words for the key of somebody. The words of both languages stand for the same key, because the\ntwo people may use the app in different ones.",
+      "type": "object",
+      "properties": {
+        "de": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "en": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "en",
+        "de"
+      ]
+    },
     "LastUsed": {
       "description": "When this person used something on this Device, in the spelling of the other dates. Nobody else\nlearns it, and another Device has its own.",
       "type": "object",
@@ -2351,6 +2329,27 @@
         "role",
         "invitedBy",
         "expiresAt"
+      ]
+    },
+    "NamedVaultAccess": {
+      "description": "The same with the name of the Vault. A list has only those that this User manages.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/VaultRole"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaultId",
+        "name",
+        "role"
       ]
     },
     "NewPassword": {
@@ -3120,9 +3119,6 @@
         {
           "type": "string",
           "enum": [
-            "RECIPIENT_KEY_UNVERIFIED",
-            "RECIPIENT_KEY_CHANGED",
-            "RECIPIENT_FINGERPRINT_MISMATCH",
             "RUNTIME_CLOSED",
             "CANCELLED",
             "ACCOUNT_MISSING",
@@ -3142,6 +3138,11 @@
             "SINK_FAILURE",
             "INVARIANT_VIOLATION"
           ]
+        },
+        {
+          "description": "The Server names another key for a person than this Device saw first. Nothing is shared with it.",
+          "type": "string",
+          "const": "RECIPIENT_KEY_CHANGED"
         },
         {
           "description": "These are not the credentials of an Account. The Server does not say which part is wrong, or\nwhether the email has an Account.",
@@ -3164,6 +3165,11 @@
           "const": "OUTCOME_UNKNOWN"
         },
         {
+          "description": "The Server refused this because there were too many requests, and it did nothing. The problem says\nafter how many seconds it works again, if the Server knows.",
+          "type": "string",
+          "const": "RATE_LIMITED"
+        },
+        {
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
           "type": "string",
           "const": "CONNECTION_REQUIRED"
@@ -3172,6 +3178,11 @@
           "description": "The Server holds a newer key of the Vault. It changed nothing.",
           "type": "string",
           "const": "VAULT_KEY_SUPERSEDED"
+        },
+        {
+          "description": "Somebody is in the Vault who was not in the list when the person started. Its key stays.",
+          "type": "string",
+          "const": "VAULT_MEMBERS_CHANGED"
         },
         {
           "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
@@ -3320,6 +3331,7 @@
     "RuntimeRequest": {
       "oneOf": [
         {
+          "description": "Every person gets every Vault with the role that stands there. A personal Vault becomes a shared\none first. The answer says for each pair whether it worked, and the same request may be repeated.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -3327,20 +3339,31 @@
             },
             "type": {
               "type": "string",
-              "const": "listAvailableVaultMembers"
+              "const": "giveAccess"
             },
-            "vaultId": {
-              "type": "string"
+            "userIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "vaults": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/VaultAccess"
+              }
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "vaultId"
+            "userIds",
+            "vaults"
           ]
         },
         {
+          "description": "This person does not get the Vault they wait for.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -3348,31 +3371,7 @@
             },
             "type": {
               "type": "string",
-              "const": "listVaultMembers"
-            },
-            "vaultId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "vaultId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "role": {
-              "$ref": "#/$defs/VaultRole"
-            },
-            "type": {
-              "type": "string",
-              "const": "addVaultMember"
+              "const": "dismissWaitingVault"
             },
             "userId": {
               "type": "string"
@@ -3386,6 +3385,61 @@
             "type",
             "accountId",
             "vaultId",
+            "userId"
+          ]
+        },
+        {
+          "description": "Eight words for the key that this Device uses for a person of the Team, or without `user_id` for\nthe own one. They are only shown.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readKeyWords"
+            },
+            "userId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "userId"
+          ]
+        },
+        {
+          "description": "Makes a Member an admin of the Team, or an admin a Member.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/$defs/TeamRole"
+            },
+            "teamId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "updateTeamMemberRole"
+            },
+            "userId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "teamId",
             "userId",
             "role"
           ]
@@ -3593,6 +3647,7 @@
           ]
         },
         {
+          "description": "The Vaults wait after the person has joined, until somebody who manages them gives access.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -3610,6 +3665,12 @@
             "type": {
               "type": "string",
               "const": "createTeamInvitation"
+            },
+            "vaults": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/VaultAccess"
+              }
             }
           },
           "additionalProperties": false,
@@ -3618,49 +3679,41 @@
             "accountId",
             "teamId",
             "email",
-            "role"
+            "role",
+            "vaults"
           ]
         },
         {
+          "description": "Replaces the Vaults of an open Invitation.",
           "type": "object",
           "properties": {
             "accountId": {
               "type": "string"
             },
-            "continuationId": {
+            "invitationId": {
+              "type": "string"
+            },
+            "teamId": {
               "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "provisionTeamInvitation"
+              "const": "setTeamInvitationVaults"
+            },
+            "vaults": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/VaultAccess"
+              }
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
             "accountId",
-            "continuationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "continuationId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "releaseInvitationContinuation"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "continuationId"
+            "teamId",
+            "invitationId",
+            "vaults"
           ]
         },
         {
@@ -4157,102 +4210,6 @@
             "accountId",
             "vaultId",
             "vaultType"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "recipientKeyScope"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "ownKeyFingerprint"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "expectedFingerprint": {
-              "type": "string"
-            },
-            "publicKey": {
-              "type": "string"
-            },
-            "recipientUserId": {
-              "type": "string"
-            },
-            "scope": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "verifyRecipientKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "recipientUserId",
-            "publicKey",
-            "expectedFingerprint",
-            "scope"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "publicKey": {
-              "type": "string"
-            },
-            "recipientUserId": {
-              "type": "string"
-            },
-            "scope": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "verifiedRecipientKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "recipientUserId",
-            "publicKey",
-            "scope"
           ]
         },
         {
@@ -5736,41 +5693,21 @@
         {
           "type": "object",
           "properties": {
-            "members": {
+            "results": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/AvailableVaultMember"
+                "$ref": "#/$defs/GivenAccess"
               }
             },
             "type": {
               "type": "string",
-              "const": "availableVaultMembers"
+              "const": "accessGiven"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "members"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "members": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/CurrentVaultMember"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "vaultMembers"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "members"
+            "results"
           ]
         },
         {
@@ -5778,7 +5715,7 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "vaultMemberAdded"
+              "const": "waitingVaultDismissed"
             },
             "userId": {
               "type": "string"
@@ -5797,33 +5734,43 @@
         {
           "type": "object",
           "properties": {
-            "currentRole": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/VaultRole"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+            "type": {
+              "type": "string",
+              "const": "keyWordsRead"
+            },
+            "words": {
+              "$ref": "#/$defs/KeyWords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "words"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "role": {
+              "$ref": "#/$defs/TeamRole"
+            },
+            "teamId": {
+              "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "vaultMemberAddUncertain"
+              "const": "teamMemberRoleUpdated"
             },
             "userId": {
-              "type": "string"
-            },
-            "vaultId": {
               "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "vaultId",
+            "teamId",
             "userId",
-            "currentRole"
+            "role"
           ]
         },
         {
@@ -5847,6 +5794,10 @@
           "description": "The Member has lost access. The named Vaults, which this Account manages, still need a new\nkey. The other affected Vaults wait for their own owners and admins.",
           "type": "object",
           "properties": {
+            "membersChanged": {
+              "description": "One of these Vaults kept its key because somebody is in it who was not in the list when the\nperson started. They look at the list first and then replace the key.",
+              "type": "boolean"
+            },
             "type": {
               "type": "string",
               "const": "memberRemoved"
@@ -5867,7 +5818,8 @@
           "required": [
             "type",
             "vaultIdsDue",
-            "vaultsDueForOthers"
+            "vaultsDueForOthers",
+            "membersChanged"
           ]
         },
         {
@@ -5906,31 +5858,6 @@
             "type",
             "accountId",
             "vaultId"
-          ]
-        },
-        {
-          "description": "Nothing was replaced. These Members have to be verified first.",
-          "type": "object",
-          "properties": {
-            "members": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/UnverifiedVaultMember"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "vaultKeyNeedsVerification"
-            },
-            "vaultId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "vaultId",
-            "members"
           ]
         },
         {
@@ -6072,22 +5999,6 @@
         {
           "type": "object",
           "properties": {
-            "candidate": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/InvitationCandidate"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "continuationId": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "invitationId": {
               "type": "string"
             },
@@ -6097,29 +6008,6 @@
             "type": {
               "type": "string",
               "const": "teamInvitationCreated"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "invitationId",
-            "token",
-            "candidate",
-            "continuationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "invitationId": {
-              "type": "string"
-            },
-            "token": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "teamInvitationProvisioned"
             }
           },
           "additionalProperties": false,
@@ -6137,7 +6025,7 @@
             },
             "type": {
               "type": "string",
-              "const": "teamInvitationProvisioningNotRequired"
+              "const": "teamInvitationVaultsSet"
             }
           },
           "additionalProperties": false,
@@ -6147,35 +6035,12 @@
           ]
         },
         {
+          "description": "The answer was lost. The list of Invitations says whether there is a new one.",
           "type": "object",
           "properties": {
-            "originalInvitationId": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "phase": {
-              "$ref": "#/$defs/InvitationUncertainPhase"
-            },
             "type": {
               "type": "string",
               "const": "teamInvitationUncertain"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "phase",
-            "originalInvitationId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "invitationContinuationReleased"
             }
           },
           "additionalProperties": false,
@@ -6610,74 +6475,6 @@
             "vaultId",
             "userId",
             "role"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "scope": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "recipientKeyScope"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "scope"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "fingerprint": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "ownKeyFingerprint"
-            },
-            "userId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "userId",
-            "fingerprint"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "recipientKeyVerified"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "publicKey": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "verifiedRecipientKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "publicKey"
           ]
         },
         {
@@ -7766,22 +7563,6 @@
         "email-restricted"
       ]
     },
-    "ShareAllowedEmail": {
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "verified": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "email",
-        "verified"
-      ]
-    },
     "ShareExpiration": {
       "type": "string",
       "enum": [
@@ -7812,11 +7593,12 @@
         "accessMode": {
           "$ref": "#/$defs/ShareAccessMode"
         },
-        "allowedEmails": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ShareAllowedEmail"
-          }
+        "allowedEmail": {
+          "description": "Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "createdAt": {
           "type": "string"
@@ -7856,7 +7638,7 @@
         "isOneTimeUse",
         "accessCount",
         "maxAccessCount",
-        "allowedEmails",
+        "allowedEmail",
         "expiresAt",
         "createdAt",
         "lastAccessedAt"
@@ -8202,6 +7984,13 @@
         },
         "status": {
           "$ref": "#/$defs/InvitationStatus"
+        },
+        "vaults": {
+          "description": "What the person shall get, of the Vaults that the reader manages.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NamedVaultAccess"
+          }
         }
       },
       "additionalProperties": false,
@@ -8212,7 +8001,8 @@
         "status",
         "invitedBy",
         "createdAt",
-        "expiresAt"
+        "expiresAt",
+        "vaults"
       ]
     },
     "TeamPageMember": {
@@ -8230,15 +8020,15 @@
         "role": {
           "$ref": "#/$defs/TeamPageRole"
         },
-        "skippedVaults": {
-          "description": "Vaults this person joined without, because the key had changed since the Invitation. Only\nthe ones the reader manages.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "userId": {
           "type": "string"
+        },
+        "waitingVaults": {
+          "description": "What this person waits for, of the Vaults that the reader manages.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NamedVaultAccess"
+          }
         }
       },
       "additionalProperties": false,
@@ -8248,7 +8038,7 @@
         "email",
         "role",
         "joinedAt",
-        "skippedVaults"
+        "waitingVaults"
       ]
     },
     "TeamPageProblem": {
@@ -8659,21 +8449,21 @@
         "itemCount"
       ]
     },
-    "UnverifiedVaultMember": {
-      "description": "A Member of the Vault whose key this Account has not verified, or whose key has changed since.\nThe new Vault key is wrapped for nobody before every one of them is verified.",
+    "VaultAccess": {
+      "description": "A Vault that somebody gets, and their role in it.",
       "type": "object",
       "properties": {
-        "publicKey": {
-          "type": "string"
+        "role": {
+          "$ref": "#/$defs/VaultRole"
         },
-        "userId": {
+        "vaultId": {
           "type": "string"
         }
       },
       "additionalProperties": false,
       "required": [
-        "userId",
-        "publicKey"
+        "vaultId",
+        "role"
       ]
     },
     "VaultColor": {

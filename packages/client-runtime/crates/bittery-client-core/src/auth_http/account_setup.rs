@@ -56,7 +56,7 @@ impl AuthHttpClient<'_> {
                 },
             )?
             .with_header("Idempotency-Key", request_id);
-        let answer = self.transport.execute(dispatch, cancellation).await;
+        let answer = self.execute(dispatch, cancellation).await;
         Ok(match answer {
             Ok(HttpResponse::Completed {
                 status: 200,
@@ -80,6 +80,9 @@ impl AuthHttpClient<'_> {
                     Some(ErrorCode::AccountDeletionBlocked) => DeletionAnswer::Blocked,
                     _ => DeletionAnswer::Refused(error),
                 }
+            }
+            Err(error) if error.code == RuntimeErrorCode::RateLimited => {
+                DeletionAnswer::Refused(error)
             }
             _ => DeletionAnswer::Unanswered,
         })
@@ -210,7 +213,7 @@ impl AuthHttpClient<'_> {
         dispatch: HttpDispatch,
         cancellation: RequestCancellation,
     ) -> SubmissionAnswer {
-        match self.transport.execute(dispatch, cancellation).await {
+        match self.execute(dispatch, cancellation).await {
             Ok(HttpResponse::Completed {
                 status: 200..=299,
                 body,
@@ -225,6 +228,9 @@ impl AuthHttpClient<'_> {
                 headers,
                 body,
             }) if status != 408 => SubmissionAnswer::Refused(refusal(status, &headers, &body)),
+            Err(error) if error.code == RuntimeErrorCode::RateLimited => {
+                SubmissionAnswer::Refused(error)
+            }
             _ => SubmissionAnswer::Unanswered,
         }
     }
@@ -237,7 +243,7 @@ impl AuthHttpClient<'_> {
         cancellation: RequestCancellation,
     ) -> Result<Response, RuntimeError> {
         let dispatch = self.account_dispatch(HttpMethod::Post, path, token, request)?;
-        match self.transport.execute(dispatch, cancellation).await? {
+        match self.execute(dispatch, cancellation).await? {
             HttpResponse::Completed {
                 status: 200,
                 headers,

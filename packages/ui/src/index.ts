@@ -25,6 +25,7 @@ export * from "./components/lines";
 export * from "./components/loading-rows";
 export * from "./components/long-paper";
 export * from "./components/look-choice";
+export * from "./components/marks-input";
 export * from "./components/menu";
 export * from "./components/message";
 export * from "./components/notice";

@@ -13,7 +13,7 @@ const link = {
 	isOneTimeUse: false,
 	accessCount: 0,
 	maxAccessCount: null,
-	allowedEmails: [],
+	allowedEmail: null,
 	expiresAt: "2099-01-01",
 	createdAt: "2026-01-01",
 	lastAccessedAt: null,

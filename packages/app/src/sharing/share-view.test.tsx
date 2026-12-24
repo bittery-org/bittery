@@ -7,7 +7,7 @@ import {
 	render,
 	screen,
 } from "@testing-library/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Item } from "../items/items-provider";
 
 const createShare = mock(async (_input: object): Promise<object> => ({}));
@@ -18,7 +18,15 @@ let card: { view: string | undefined; openId: string } = {
 };
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ createShare }),
-	useAccountPresentationState: () => useState(null),
+	useAccountPresentationState: () => {
+		const [value, setValue] = useState<unknown>(null);
+		const current = useRef(value);
+		const set = (next: unknown) => {
+			current.current = next;
+			setValue(next);
+		};
+		return [value, set, () => current.current];
+	},
 	useRuntimeMutation: ({
 		mutationFn,
 	}: {
@@ -132,26 +140,94 @@ test("a failure stays readable until the next attempt", async () => {
 	expect(shownLink()).toBe("https://share.test/a#b");
 });
 
-test("only one person needs an address, and gets no link without one", async () => {
+const askForPeople = (text: string) => {
+	fireEvent.click(screen.getByRole("radio", { name: "share_certain_people" }));
+	const field = screen.getByTestId("share-email");
+	fireEvent.change(field, { target: { value: text } });
+	return field;
+};
+/** For whom a link was asked for, one after the other. */
+const askedFor = () =>
+	createShare.mock.calls.map(
+		([input]) =>
+			(input as { draft: { allowedEmail?: string } }).draft.allowedEmail,
+	);
+const linkFor = (email: string) => link(`https://share.test/${email}#key`);
+const madeLinks = () => screen.queryAllByTestId("created-link");
+
+test("a certain person needs an address, and gets no link without one", async () => {
 	createShare.mockImplementationOnce(async () =>
 		link("https://share.test/a#b"),
 	);
 	render(page());
-	fireEvent.click(screen.getByRole("radio", { name: "share_one_person" }));
+	const field = askForPeople("lisa@example");
 	submit();
 	expect(screen.getByRole("alert").textContent).toBe("form_problem_email");
 	expect(createShare).not.toHaveBeenCalled();
-	fireEvent.change(screen.getByTestId("share-email"), {
-		target: { value: " Lisa@Example.org " },
-	});
+	fireEvent.change(field, { target: { value: "Lisa@Example.org" } });
 	submit();
 	await act(async () => {});
+	expect(shownLink()).toBe("https://share.test/a#b");
 	expect(createShare.mock.calls[0]?.[0]).toMatchObject({
 		draft: {
 			accessMode: "email-restricted",
-			allowedEmails: ["lisa@example.org"],
+			allowedEmail: "lisa@example.org",
 		},
 	});
+});
+
+test("several people get one link each, and leaving names whoever's link is not copied", async () => {
+	Object.assign(navigator, { clipboard: { writeText: async () => {} } });
+	createShare.mockImplementation(async (input) =>
+		linkFor(
+			(input as { draft: { allowedEmail?: string } }).draft.allowedEmail ?? "",
+		),
+	);
+	render(page());
+	const field = askForPeople("lisa@example.org,");
+	fireEvent.change(field, { target: { value: "tom@example.org" } });
+	fireEvent.keyDown(field, { key: "Enter" });
+	expect(createShare).not.toHaveBeenCalled();
+	submit();
+	await act(async () => {});
+	expect(askedFor()).toEqual(["lisa@example.org", "tom@example.org"]);
+	expect(madeLinks()).toHaveLength(2);
+	expect(shownLink()).toBeUndefined();
+
+	const [lisa] = screen.getAllByTestId("share-copy-button");
+	await act(async () => fireEvent.click(lisa as HTMLElement));
+	expect(asked).toHaveBeenLastCalledWith("share_leave_many_title");
+	await act(async () =>
+		fireEvent.click(screen.getByTestId("share-copy-all-button")),
+	);
+	expect(asked).toHaveBeenLastCalledWith(null);
+});
+
+test("a link that failed is made again, and none of the others", async () => {
+	let isBroken = true;
+	createShare.mockImplementation(async (input) => {
+		const { allowedEmail: email = "" } = (
+			input as { draft: { allowedEmail?: string } }
+		).draft;
+		if (email.startsWith("tom") && isBroken) throw new Error("no answer");
+		return linkFor(email);
+	});
+	render(page());
+	askForPeople("lisa@example.org tom@example.org mila@example.org,");
+	submit();
+	await act(async () => {});
+	expect(screen.getAllByTestId("share-copy-button")).toHaveLength(2);
+	isBroken = false;
+	await act(async () =>
+		fireEvent.click(screen.getByRole("button", { name: "share_again" })),
+	);
+	expect(screen.getAllByTestId("share-copy-button")).toHaveLength(3);
+	expect(askedFor()).toEqual([
+		"lisa@example.org",
+		"tom@example.org",
+		"mila@example.org",
+		"tom@example.org",
+	]);
 });
 
 test("whoever shares right after a change that was refused reads that nothing was shared", async () => {

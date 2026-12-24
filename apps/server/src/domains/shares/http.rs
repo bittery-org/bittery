@@ -11,9 +11,8 @@ use crate::{
     db::enums::ShareLinkAccessMode,
     domains::{shares as share, vaults::http::ITEM_BODY_LIMIT_BYTES},
     shapes::{
-        allowed_email_shape, email_verification_shape, public_share_access_shape,
-        public_share_info_shape, share_access_log_shape, share_link_list_entry_shape,
-        share_link_list_shape,
+        email_verification_shape, public_share_access_shape, public_share_info_shape,
+        share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
     },
     AppState,
 };
@@ -42,12 +41,10 @@ struct CreateShareLinkRequest {
     #[serde(default)]
     show_sender_name: bool,
     expires_in: ShareExpiration,
-    #[schema(max_items = 100)]
-    allowed_emails: Option<Vec<EmailAddress>>,
+    /// Whom an email-restricted link is for. Everybody else gets a link of their own.
+    allowed_email: Option<EmailAddress>,
     encrypted_item_data: String,
     encryption_iv: String,
-    encrypted_share_key: String,
-    share_key_iv: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -99,23 +96,14 @@ struct EmailAddress(String);
 #[schema(value_type = String, pattern = r"^[A-Za-z0-9_-]{32}$")]
 pub(crate) struct ShareToken(String);
 
-allowed_email_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct AllowedEmailResponse
-});
-allowed_email_shape!(shape_from {
-    share::ShareAllowedEmailSummary => AllowedEmailResponse
-});
-
 share_link_list_entry_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
     struct ShareLinkListEntryResponse
-}, email = AllowedEmailResponse);
+});
 share_link_list_entry_shape!(shape_from {
     share::ShareLinkListEntry => ShareLinkListEntryResponse
-}, email = AllowedEmailResponse);
+});
 
 share_link_list_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
@@ -240,22 +228,16 @@ async fn create_share_link(
             "tokenHash must be a 64-character hexadecimal SHA-256 digest.",
         ));
     }
-    if let Some(emails) = &body.allowed_emails {
-        for email in emails {
-            validate_email_length(&email.0)?;
-        }
+    if let Some(email) = &body.allowed_email {
+        validate_email_length(&email.0)?;
     }
-    let allowed_emails = body
-        .allowed_emails
-        .map(|emails| emails.into_iter().map(|email| email.0).collect());
+    let allowed_email = body.allowed_email.map(|email| email.0.to_ascii_lowercase());
     let validation = share::CreateShareLinkInput {
         access_mode: body.access_mode,
         expires_in: body.expires_in.as_wire_value().to_string(),
-        allowed_emails: allowed_emails.clone(),
+        allowed_email: allowed_email.clone(),
         encrypted_item_data: body.encrypted_item_data.clone(),
         encryption_iv: body.encryption_iv.clone(),
-        encrypted_share_key: body.encrypted_share_key.clone(),
-        share_key_iv: body.share_key_iv.clone(),
     };
     share::validate_create_share_input(&validation)?;
     // Nobody could open such a link, because the code never arrives.
@@ -270,22 +252,18 @@ async fn create_share_link(
     )
     .await?
     .is_some();
-    if !already_decided
-        && state
-            .rate_limiter
-            .check_and_increment(
-                crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY,
-                &request.session.user_id,
-                state.config.rate_limit.share_link_daily,
-                crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit)
-                    .window,
-            )
-            .await?
-            .is_limited()
-    {
-        return Err(
-            crate::error::AppError::too_many_requests("Daily share link limit reached").into(),
+    if !already_decided {
+        let limit = crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit);
+        let outcome = state.rate_limiter.check_and_increment(
+            crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY,
+            &request.session.user_id,
+            limit.max,
+            limit.window,
         );
+        if let Some(again_in) = outcome.await?.again_in() {
+            let message = "Daily share link limit reached";
+            return Err(crate::error::AppError::too_many_requests(message, Some(again_in)).into());
+        }
     }
     let client_id = request.effective_client_id();
     let resolution = crate::domains::operations::execute_create_share_operation(
@@ -300,11 +278,9 @@ async fn create_share_link(
             is_one_time_use: body.is_one_time_use,
             shows_sender: body.show_sender_name,
             expires_at,
-            allowed_emails,
+            allowed_email,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
-            encrypted_share_key: body.encrypted_share_key,
-            share_key_iv: body.share_key_iv,
             client_id,
             base_share_url: share::base_share_url(&state.config.server),
         },
@@ -530,22 +506,15 @@ mod tests {
     }
 
     #[test]
-    fn create_request_rejects_unknown_fields_and_caps_allowed_emails_in_schema() {
+    fn create_request_rejects_unknown_fields() {
         assert!(serde_json::from_value::<CreateShareLinkRequest>(json!({
             "accessMode": "anyone",
             "expiresIn": "1day",
             "encryptedItemData": "ciphertext",
             "encryptionIv": "iv",
-            "encryptedShareKey": "key",
-            "shareKeyIv": "key-iv",
             "unexpected": true,
         }))
         .is_err());
-
-        let document = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let schema = &document["components"]["schemas"]["CreateShareLinkRequest"]["properties"]
-            ["allowedEmails"];
-        assert_eq!(schema["maxItems"], 100);
     }
 
     #[test]

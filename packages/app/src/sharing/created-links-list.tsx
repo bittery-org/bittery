@@ -1,0 +1,133 @@
+import { useI18n } from "@bittery/i18n/react";
+import {
+	Button,
+	CopyButton,
+	copyText,
+	Line,
+	Lines,
+	Spinner,
+	toast,
+} from "@bittery/ui";
+import { IconCheck, IconCircleAlert, IconMail } from "@bittery/ui/icons";
+import type { Item } from "../items/items-provider";
+import { type CreatedLink, useCreatedLinks } from "./created-link";
+
+/** One link for each person. They stand here once, and each of them goes to somebody else. */
+export function CreatedLinksList({
+	item,
+	links,
+}: {
+	item: Item;
+	links: readonly CreatedLink[];
+}) {
+	const { m } = useI18n();
+	const { markCopied, retry } = useCreatedLinks();
+	const made = links.flatMap(({ email, made }) =>
+		made && email ? [{ email, url: made.url }] : [],
+	);
+	const copy = async (
+		some: typeof made,
+		text: string,
+		place: string,
+		name: string,
+	) => {
+		try {
+			await copyText(text, {
+				place,
+				isSecret: true,
+				announcement: m.item_copied_secret({ label: name }),
+			});
+			markCopied(some.map(({ email }) => email));
+		} catch {
+			toast.error(m.copy_failed());
+		}
+	};
+	return (
+		<div className="-mx-inset mb-1 rounded-in bg-well shadow-well phone:mx-0">
+			<div className="flex items-center justify-between gap-4 py-2.5 pr-3 pl-inset phone:flex-col phone:items-stretch phone:px-4 phone:pt-3.5">
+				<p className="text-pretty text-ink-quiet text-small">
+					{m.share_links_only_now()}
+				</p>
+				<CopyButton
+					place={`${item.id}:links`}
+					variant="main"
+					size="big"
+					data-first-focus=""
+					data-testid="share-copy-all-button"
+					disabled={links.some(({ made, problem }) => !made && !problem)}
+					onClick={() =>
+						void copy(
+							made,
+							made.map(({ email, url }) => `${email} ${url}`).join("\n"),
+							`${item.id}:links`,
+							m.item_share_history(),
+						)
+					}
+					className="shrink-0 phone:h-12 phone:text-row"
+				>
+					{m.share_copy_all()}
+				</CopyButton>
+			</div>
+			<Lines
+				aria-label={m.item_share_history()}
+				className="max-h-[min(22rem,45dvh)] overflow-y-auto border-t px-inset phone:max-h-none phone:px-4 phone:pr-3 phone:[&>li>div]:min-h-13"
+			>
+				{links.map(({ email, made, problem, isCopied }) =>
+					email === null ? null : (
+						<Line
+							key={email}
+							data-testid="created-link"
+							data-copied={isCopied || undefined}
+							picture={
+								problem ? (
+									<IconCircleAlert className="text-danger-ink!" />
+								) : isCopied ? (
+									<IconCheck className="text-good!" />
+								) : (
+									<IconMail />
+								)
+							}
+							title={<span title={email}>{email}</span>}
+							detail={
+								problem && <span className="text-danger-ink">{problem}</span>
+							}
+							end={
+								made ? (
+									<CopyButton
+										place={`${item.id}:link:${email}`}
+										aria-label={m.share_copy_for({ email })}
+										// The address needs the room on the phone.
+										className="phone:size-11 phone:px-0 phone:[&>span:nth-child(2)]:hidden"
+										data-testid="share-copy-button"
+										onClick={() =>
+											void copy(
+												[{ email, url: made.url }],
+												made.url,
+												`${item.id}:link:${email}`,
+												m.share_link(),
+											)
+										}
+									>
+										{m.share_copy()}
+									</CopyButton>
+								) : problem ? (
+									<Button onClick={() => void retry(item, email)}>
+										{m.share_again()}
+									</Button>
+								) : (
+									<span
+										role="status"
+										className="grid size-7 place-items-center"
+									>
+										<Spinner />
+										<span className="sr-only">{m.share_creating()}</span>
+									</span>
+								)
+							}
+						/>
+					),
+				)}
+			</Lines>
+		</div>
+	);
+}

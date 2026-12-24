@@ -27,7 +27,7 @@ export function createQueryClient(): QueryClient {
 				}
 				toast.error(errorText(error), {
 					action: {
-						label: m.server_read_retry(),
+						label: m.try_again(),
 						onClick: () => {
 							queryClient.invalidateQueries();
 						},

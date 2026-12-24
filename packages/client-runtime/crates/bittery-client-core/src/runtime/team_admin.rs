@@ -10,7 +10,7 @@ use super::audit_log::{audit_log_request, read_audit_log};
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
-use super::team_page::{team_details, team_member, TeamPageListKind};
+use super::team_page::{team_details, team_members, TeamPageListKind};
 use super::*;
 use crate::{
     auth_http::{TeamAdminMutationRoute, TeamPageHttpRoute},
@@ -100,6 +100,49 @@ impl Runtime {
                     user_id,
                     role,
                 })
+            }
+            RuntimeRequest::UpdateTeamMemberRole {
+                team_id,
+                user_id,
+                role,
+                ..
+            } => {
+                require_identifier(&team_id)?;
+                require_identifier(&user_id)?;
+                if matches!(role, server_contract::TeamRole::Owner) {
+                    return Err(invalid_input("A Team keeps its owner"));
+                }
+                // The Server refuses it too; Core never sends a change to the caller's own role.
+                if user_id == flow.expected.user_id {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AccessDenied,
+                        "A Team member cannot change their own role",
+                    ));
+                }
+                flow.send(&TeamAdminMutationRoute::UpdateTeamMemberRole {
+                    team_id: &team_id,
+                    user_id: &user_id,
+                    role: &role,
+                })
+                .await?;
+                Ok(RuntimeResponse::TeamMemberRoleUpdated {
+                    team_id,
+                    user_id,
+                    role,
+                })
+            }
+            RuntimeRequest::DismissWaitingVault {
+                vault_id, user_id, ..
+            } => {
+                require_identifier(&vault_id)?;
+                require_identifier(&user_id)?;
+                let (vault, user) = (&vault_id, &user_id);
+                flow.send(&TeamAdminMutationRoute::DismissWaitingVault {
+                    vault_id: vault,
+                    user_id: user,
+                })
+                .await?;
+                Ok(RuntimeResponse::WaitingVaultDismissed { vault_id, user_id })
             }
             RuntimeRequest::SendTestMail { .. } => {
                 let answer = flow.send(&SendTestMail).await?;
@@ -213,7 +256,7 @@ async fn read_team_admin(
         flow.pages(&team.id, TeamPageListKind::Members).await?;
     Ok(TeamAdminData {
         team: Some(team_details(details)),
-        members: members.into_iter().map(team_member).collect(),
+        members: team_members(&flow.expected, members),
     })
 }
 

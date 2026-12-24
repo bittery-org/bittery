@@ -130,7 +130,6 @@ impl AuthHttpClient<'_> {
             None => Vec::new(),
         };
         let answer = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     command.method,

@@ -1,11 +1,13 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { fits, plain } from "@bittery/ui";
+import { useLocation } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { latestFirst } from "../items/arrange";
 import { kindName } from "../items/item-kind";
 import { type Item, useItems } from "../items/items-provider";
 import { useArrival } from "../items/sorting";
+import { type TeamPerson, useTeam } from "../team/use-team";
 import { type Command, findCommands, useCommands } from "./commands";
 import { type ItemHit, ItemSearch, readShortForm } from "./find-items";
 
@@ -15,6 +17,7 @@ const MOST_VAULTS = 6;
 const MOST_RECENT_ITEMS = 3;
 const MOST_TAGS = 3;
 const MOST_DELETED = 3;
+const MOST_PEOPLE = 5;
 
 /** One row among the hits. */
 export type Entry =
@@ -29,6 +32,7 @@ export type Entry =
 	  }
 	| { kind: "tag"; id: string; tag: string }
 	| { kind: "command"; id: string; command: Command }
+	| { kind: "person"; id: string; person: TeamPerson }
 	| { kind: "deleted"; id: string; item: Item }
 	| { kind: "elsewhere"; id: string; count: number };
 
@@ -45,6 +49,9 @@ export function useSections(query: string, vaultId: string | undefined) {
 	const { items, listedItems, trashedItems, sortedVaults, tags, vaultById } =
 		useItems();
 	const commands = useCommands();
+	const people = useTeam().data?.members ?? [];
+	const isOnTeam =
+		useLocation({ select: ({ pathname }) => pathname }) === "/team";
 	const [wideFor, setWideFor] = useState<string | null>(null);
 	const { usedAt } = useArrival(listedItems, "search");
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `usedAt` answers the same for the same Items
@@ -121,6 +128,23 @@ export function useSections(query: string, vaultId: string | undefined) {
 			),
 		],
 	};
+	const folk: Section = {
+		title: m.search_people(),
+		entries:
+			small.length > 1
+				? people
+						.filter(
+							({ name, email }) =>
+								fits(name, query) || plain(email).startsWith(small),
+						)
+						.slice(0, MOST_PEOPLE)
+						.map((person) => ({
+							kind: "person",
+							id: `person:${person.userId}`,
+							person,
+						}))
+				: [],
+	};
 	// The short form alone means the Vault. With another word it means something in it.
 	const isPlaceMeant =
 		named.size > 0 && (rest === "" || isInNamed)
@@ -187,8 +211,10 @@ export function useSections(query: string, vaultId: string | undefined) {
 			entries: here.slice(0, MOST_HITS).map(item("foundInVault")),
 			more: here.length - MOST_HITS,
 		},
+		...(isOnTeam ? [folk] : []),
 		...(isPlaceMeant ? [places] : []),
 		awaySection,
+		...(isOnTeam ? [] : [folk]),
 		...(isPlaceMeant ? [] : [places]),
 		{
 			title: query ? m.search_also() : m.search_commands(),

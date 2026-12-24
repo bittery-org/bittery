@@ -24,7 +24,6 @@ mod share_link;
 mod success_command;
 mod team_admin;
 mod team_page;
-mod vault_members;
 pub(crate) use account_setup::{CredentialChangeRequest, DeletionAnswer, SubmissionAnswer};
 pub(crate) use device_sessions::DeviceSessionMutation;
 pub(crate) use failure::Failure;
@@ -396,7 +395,11 @@ impl<'transport> AuthHttpClient<'transport> {
                 )
                 .await
                 .map_err(|error| {
-                    if error.code == RuntimeErrorCode::Cancelled {
+                    let is_certain = matches!(
+                        error.code,
+                        RuntimeErrorCode::Cancelled | RuntimeErrorCode::RateLimited
+                    );
+                    if is_certain {
                         error
                     } else {
                         uncertain()
@@ -586,7 +589,6 @@ impl<'transport> AuthHttpClient<'transport> {
         validate_identifier(attachment_id, "Attachment")?;
         let url = self.endpoint(&["api", "v1", "attachments", attachment_id, "download-urls"])?;
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,
@@ -657,7 +659,6 @@ impl<'transport> AuthHttpClient<'transport> {
             },
         );
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,
@@ -749,7 +750,6 @@ impl<'transport> AuthHttpClient<'transport> {
             },
         );
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Post,
@@ -846,7 +846,6 @@ impl<'transport> AuthHttpClient<'transport> {
             },
         );
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Patch,
@@ -906,7 +905,6 @@ impl<'transport> AuthHttpClient<'transport> {
         validate_bearer(token)?;
         validate_identifier(attachment_id, "Attachment")?;
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     HttpMethod::Delete,
@@ -1133,7 +1131,6 @@ impl<'transport> AuthHttpClient<'transport> {
             value: "application/json".into(),
         });
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(
                     method,
@@ -1260,7 +1257,6 @@ impl<'transport> AuthHttpClient<'transport> {
         cancellation: RequestCancellation,
     ) -> Result<RawHttpResponse, RuntimeError> {
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(method, url.into(), headers, body, max_response_bytes),
                 cancellation,
@@ -1382,7 +1378,6 @@ impl<'transport> AuthHttpClient<'transport> {
         cancellation: RequestCancellation,
     ) -> Result<Option<Response>, RuntimeError> {
         let response = self
-            .transport
             .execute(
                 HttpDispatch::new(method, url.into(), headers, body, max_response_bytes),
                 cancellation,

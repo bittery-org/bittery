@@ -53,7 +53,9 @@ export async function createShareLink(
 ): Promise<string> {
 	const form = await openShareForm(page);
 	if (options.accessMode === "email-restricted") {
-		await form.getByRole("radio", { name: uiText("share_one_person") }).click();
+		await form
+			.getByRole("radio", { name: uiText("share_certain_people") })
+			.click();
 		await form.getByTestId("share-email").fill(options.allowedEmail ?? "");
 	}
 	if (options.expiresIn)

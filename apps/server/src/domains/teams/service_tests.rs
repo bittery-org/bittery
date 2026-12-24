@@ -1,7 +1,4 @@
-use super::{
-    ensure_team_admin, generate_secure_token, normalize_pending_vault_keys,
-    parse_pending_vault_keys, validate_token, PendingVaultKeyEntry,
-};
+use super::{ensure_team_admin, generate_secure_token, validate_token};
 use crate::db::enums::TeamRole;
 use crate::db::events::hash_token;
 use crate::error::AppErrorCode;
@@ -81,7 +78,6 @@ struct TeamRouterFixture {
     invitee_user_id: String,
     accept_user_id: String,
     decline_user_id: String,
-    accessible_vault_id: String,
 }
 
 async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
@@ -193,7 +189,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         invitee_user_id,
         accept_user_id,
         decline_user_id,
-        accessible_vault_id,
     }
 }
 
@@ -206,11 +201,10 @@ async fn seed_team_invitation(
     role: &str,
     invited_by_id: &str,
     token: &str,
-    pending_vault_keys: Option<&str>,
     expires_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, pending_vault_keys, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7, $8)",
+			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7)",
 		)
 		.bind(invitation_id)
 		.bind(team_id)
@@ -218,7 +212,6 @@ async fn seed_team_invitation(
 		.bind(role)
 		.bind(invited_by_id)
 		.bind(hash_token(token))
-		.bind(pending_vault_keys)
 		.bind(expires_at)
 		.execute(pool)
 		.await
@@ -230,82 +223,6 @@ fn validate_token_rejects_invalid_input() {
     let error = validate_token("not-a-valid-token").unwrap_err();
     assert_eq!(error.code, AppErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid token");
-}
-
-#[test]
-fn parse_pending_vault_keys_rejects_invalid_payload() {
-    let error = parse_pending_vault_keys(Some("{not-json}")).unwrap_err();
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(error.message, "Invalid pendingVaultKeys payload");
-}
-
-#[test]
-fn parse_pending_vault_keys_accepts_missing_or_blank_values() {
-    assert!(parse_pending_vault_keys(None).unwrap().is_empty());
-    assert!(parse_pending_vault_keys(Some("   ")).unwrap().is_empty());
-}
-
-#[test]
-fn normalize_pending_vault_keys_rejects_duplicate_vault_ids() {
-    let error = normalize_pending_vault_keys(Some(vec![
-        PendingVaultKeyEntry {
-            vault_id: "vault_1".to_string(),
-            encrypted_vault_key: "encrypted-a".to_string(),
-            vault_key_version: 1,
-        },
-        PendingVaultKeyEntry {
-            vault_id: "vault_1".to_string(),
-            encrypted_vault_key: "encrypted-b".to_string(),
-            vault_key_version: 1,
-        },
-    ]))
-    .unwrap_err();
-
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(
-        error.message,
-        "Duplicate vault IDs are not allowed in pendingVaultKeys",
-    );
-}
-
-#[test]
-fn normalize_pending_vault_keys_trims_valid_entries() {
-    let entries = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-        vault_id: " vault_1 ".to_string(),
-        encrypted_vault_key: " wrapped-key ".to_string(),
-        vault_key_version: 1,
-    }]))
-    .unwrap();
-
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].vault_id, "vault_1");
-    assert_eq!(entries[0].encrypted_vault_key, "wrapped-key");
-}
-
-#[test]
-fn normalize_pending_vault_keys_rejects_blank_entries() {
-    let error = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-        vault_id: " ".to_string(),
-        encrypted_vault_key: "wrapped-key".to_string(),
-        vault_key_version: 1,
-    }]))
-    .unwrap_err();
-
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(error.message, "Invalid pendingVaultKeys entry at index 0");
-}
-
-#[test]
-fn team_invitation_rejects_oversized_vault_keys() {
-    let oversized = "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1);
-    assert!(
-        normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-            vault_id: "vault_pending_limit".to_string(),
-            encrypted_vault_key: oversized.clone(),
-            vault_key_version: 1,
-        }]))
-        .is_err()
-    );
 }
 
 #[test]
@@ -423,27 +340,11 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                Some(json!({
-
-                    "email": "team-invitee@example.com",
-                    "pendingVaultKeys": [{
-                        "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "invitee-wrapped-key",
-                        "vaultKeyVersion": 1
-                    }]
-                })),
+                Some(json!({ "email": "team-invitee@example.com" })),
                 owner_headers.clone(),
             )
             .await;
         send_response.assert_contract_status();
-        assert_eq!(
-            send_response.body["existingUserPublicKey"],
-            json!("public-key")
-        );
-        assert_eq!(
-            send_response.body["existingUserId"],
-            json!(fixture.invitee_user_id)
-        );
         let invitation_id = send_response.body["invitationId"]
             .as_str()
             .expect("invitation id should exist")
@@ -531,7 +432,6 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             "member",
             &fixture.owner_user_id,
             "ZXCVBNMASDFGHJKLQWERTYUIOP123456",
-            None,
             OffsetDateTime::now_utc() - Duration::days(1),
         )
         .await;
@@ -1056,7 +956,6 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
             "member",
             &fixture.owner_user_id,
             original_token,
-            None,
             OffsetDateTime::now_utc() - Duration::days(1),
         )
         .await;
@@ -1240,146 +1139,31 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
     .await;
 }
 
-/// The inviter may lose the Vault, or withdraw the Invitation, right before it is accepted.
+/// The Invitation may be withdrawn right before it is accepted.
 #[tokio::test]
 async fn accepting_an_invitation_checks_it_when_its_turn_comes() {
-    for (change, expected) in [
-        ("DELETE FROM team_invitation", StatusCode::NOT_FOUND),
-        (
-            "UPDATE vault_key SET role = 'read-only'",
-            StatusCode::FORBIDDEN,
-        ),
-    ] {
-        with_api_test_app("team_accept_order", |app| async move {
-            let fixture = build_team_router_fixture(&app.pool).await;
-            let owner = &fixture.owner_user_id;
-            seed_vault(&app.pool, "invite-vault", "Vault", "team", owner, Some(&fixture.team_id)).await;
-            seed_vault_key(&app.pool, "invite-key", "invite-vault", owner, "wrapped", "owner").await;
-            let owner_session = app.issue_session(owner).await;
-            let invitation = app
-                .api_json(
-                    Method::POST,
-                    &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                    Some(json!({
-                        "email": "team-accept@example.com",
-                        "pendingVaultKeys": [{ "vaultId": "invite-vault", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 }]
-                    })),
-                    authenticated_json_headers(&owner_session.token),
-                )
-                .await;
-            let session = app.issue_session(&fixture.accept_user_id).await;
-            let path = format!(
-                "/api/v1/users/me/team-invitations/{}/accept",
-                invitation.body["invitationId"].as_str().unwrap()
-            );
-            let accept = app.api_json(
-                Method::POST,
-                &path,
-                None,
-                authenticated_json_headers(&session.token),
-            );
-
-            let answer = overtaken_by(&app.pool, change, accept).await;
-
-            assert_eq!(answer.status, expected, "{}", answer.body);
-            let keys: i64 = query_scalar("SELECT COUNT(*) FROM vault_key WHERE user_id = $1")
-                .bind(&fixture.accept_user_id)
-                .fetch_one(&app.pool)
-                .await
-                .unwrap();
-            assert_eq!(keys, 0);
-        })
-        .await;
-    }
-}
-
-/// A key that was replaced after the Invitation was sent opens nothing. The person joins without that
-/// Vault, and whoever manages it can see that until they add the person.
-#[tokio::test]
-async fn an_accepted_invitation_leaves_out_a_vault_whose_key_was_replaced() {
-    with_api_test_app("team_accept_skips_vault", |app| async move {
+    with_api_test_app("team_accept_order", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
-        let (owner, joining) = (&fixture.owner_user_id, &fixture.accept_user_id);
-        for vault in ["replaced-vault", "current-vault"] {
-            seed_vault(&app.pool, vault, vault, "team", owner, Some(&fixture.team_id)).await;
-            seed_vault_key(&app.pool, &format!("key-{vault}"), vault, owner, "wrapped", "owner").await;
-        }
-        let owner_session = app.issue_session(owner).await;
-        let owner_headers = || authenticated_json_headers(&owner_session.token);
+        let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let invitation = app
             .api_json(
                 Method::POST,
                 &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                Some(json!({
-                    "email": "team-accept@example.com",
-                    "pendingVaultKeys": [
-                        { "vaultId": "replaced-vault", "encryptedVaultKey": "old", "vaultKeyVersion": 1 },
-                        { "vaultId": "current-vault", "encryptedVaultKey": "current", "vaultKeyVersion": 1 }
-                    ]
-                })),
-                owner_headers(),
+                Some(json!({ "email": "team-accept@example.com" })),
+                authenticated_json_headers(&owner_session.token),
             )
             .await;
-        let session = app.issue_session(joining).await;
+        let session = app.issue_session(&fixture.accept_user_id).await;
         let path = format!(
             "/api/v1/users/me/team-invitations/{}/accept",
             invitation.body["invitationId"].as_str().unwrap()
         );
-        let accept = app.api_json(
-            Method::POST,
-            &path,
-            None,
-            authenticated_json_headers(&session.token),
-        );
+        let headers = authenticated_json_headers(&session.token);
+        let accept = app.api_json(Method::POST, &path, None, headers);
 
-        let answer = overtaken_by(
-            &app.pool,
-            "UPDATE vault SET key_version = 2 WHERE id = 'replaced-vault'",
-            accept,
-        )
-        .await;
+        let answer = overtaken_by(&app.pool, "DELETE FROM team_invitation", accept).await;
 
-        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-        let joined: Vec<String> = query_scalar("SELECT vault_id FROM vault_key WHERE user_id = $1")
-            .bind(joining)
-            .fetch_all(&app.pool)
-            .await
-            .unwrap();
-        assert_eq!(joined, ["current-vault"]);
-
-        let members = format!("/api/v1/teams/{}/members", fixture.team_id);
-        let waiting = |headers| {
-            let (app, members) = (&app, &members);
-            async move {
-                let page = app.api_json(Method::GET, members, None, headers).await;
-                page.assert_contract_status();
-                page.body["items"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|member| member["userId"] == json!(joining))
-                    .unwrap()["waitingVaults"]
-                    .clone()
-            }
-        };
-        assert_eq!(
-            waiting(owner_headers()).await,
-            json!([{ "vaultId": "replaced-vault", "name": "replaced-vault", "role": "member" }])
-        );
-        // The name of a Vault is only for people who manage it.
-        let own = authenticated_json_headers(&session.token);
-        assert_eq!(waiting(own).await, json!([]));
-
-        let added = app
-            .api_json(
-                Method::PUT,
-                &format!("/api/v1/vaults/replaced-vault/members/{joining}"),
-                Some(json!({ "role": "member", "encryptedVaultKey": "new", "vaultKeyVersion": 2 })),
-                owner_headers(),
-            )
-            .await;
-        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
-        assert_eq!(waiting(owner_headers()).await, json!([]));
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{}", answer.body);
     })
     .await;
 }
@@ -1395,15 +1179,7 @@ async fn team_invitation_accept_and_decline_paths() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                Some(json!({
-
-                    "email": "team-accept@example.com",
-                    "pendingVaultKeys": [{
-                        "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "accepted-user-key",
-                        "vaultKeyVersion": 1
-                    }]
-                })),
+                Some(json!({ "email": "team-accept@example.com" })),
                 owner_headers.clone(),
             )
             .await;
@@ -1465,14 +1241,6 @@ async fn team_invitation_accept_and_decline_paths() {
                 .fetch_one(&app.pool)
                 .await
                 .expect("accepted user role should load");
-        let accepted_vault_role = query_scalar::<_, String>(
-            "SELECT role::text FROM vault_key WHERE vault_id = $1 AND user_id = $2",
-        )
-        .bind(&fixture.accessible_vault_id)
-        .bind(&fixture.accept_user_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("accepted vault key should load");
         let accepted_status =
             query_scalar::<_, String>("SELECT status::text FROM team_invitation WHERE id = $1")
                 .bind(&accept_invitation_id)
@@ -1481,7 +1249,6 @@ async fn team_invitation_accept_and_decline_paths() {
                 .expect("accepted invitation status should load");
         assert_eq!(accepted_team_id, Some(fixture.team_id.clone()));
         assert_eq!(accepted_role, "member");
-        assert_eq!(accepted_vault_role, "member");
         assert_eq!(accepted_status, "accepted");
 
         let decline_invitation = app

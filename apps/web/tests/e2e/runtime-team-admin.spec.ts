@@ -9,7 +9,7 @@ import {
 	test,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { openTeamPage, openTeamTab } from "../fixtures/team";
+import { openTeamPage } from "../fixtures/team";
 import { toastWithText, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 
 /**
@@ -72,21 +72,19 @@ test("a Team rename succeeds through the Runtime and the Team page shows it", as
 	await signIn(page, owner);
 	const traffic = recordTeamTraffic(page);
 	await openTeamPage(page);
-	await expect(page.getByRole("heading", { name: teamName })).toBeVisible();
-
-	await openTeamTab(page, "team_page_tab_settings");
-	await page
-		.getByRole("button", { name: uiText("team_settings_button_edit") })
-		.click();
+	const row = page.getByTestId("team-row");
+	await expect(row).toContainText(teamName);
+	await row.getByRole("button").first().click();
 	const renamed = `Renamed Org ${nanoid(6)}`;
-	await page.locator("#teamName").fill(`  ${renamed}  `);
+	await page.locator("#team-name").fill(`  ${renamed}  `);
 	await page
-		.getByRole("button", { name: uiText("team_settings_button_save") })
+		.getByTestId("team-card")
+		.getByRole("button", { name: uiText("save") })
 		.click();
-	await expect(
-		toastWithText(page, uiText("team_settings_toast_name_updated")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByRole("heading", { name: renamed })).toBeVisible({
+	await expect(toastWithText(page, uiText("team_saved"))).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(row).toContainText(renamed, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 

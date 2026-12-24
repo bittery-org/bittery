@@ -234,7 +234,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
                 access_mode: crate::ShareAccessMode::Anyone,
                 expires_in: crate::ShareExpiration::SevenDays,
                 is_one_time_use: false,
-                allowed_emails: vec![],
+                allowed_email: None,
                 show_sender_name: false,
                 include_one_time_secret: false,
             },

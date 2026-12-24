@@ -24,7 +24,9 @@ export interface Step {
 	keys?: string;
 }
 
-const SERVER = /^(ftp|sftp|ssh|db)\./;
+/** An address that no browser opens. */
+export const isServerAddress = (host: string) =>
+	/^(ftp|sftp|ssh|db)\./.test(host);
 
 const step = (
 	name: StepName,
@@ -42,7 +44,7 @@ export function stepsOf(item: Item): Step[] {
 			case "login": {
 				const host = item.url ? getDomainFromUrl(item.url) : null;
 				return [
-					...step("address", host && SERVER.test(host) ? host : undefined),
+					...step("address", host && isServerAddress(host) ? host : undefined),
 					...step("username", item.username),
 					...step("password", item.password, true),
 					...code,

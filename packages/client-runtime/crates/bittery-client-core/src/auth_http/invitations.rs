@@ -79,7 +79,6 @@ impl AuthHttpClient<'_> {
             });
         }
         let answer = match self
-            .transport
             .execute(
                 HttpDispatch::new(method, url.into(), headers, body, INVITATION_RESPONSE_BYTES),
                 cancellation.clone(),
@@ -93,6 +92,7 @@ impl AuthHttpClient<'_> {
                     "Invitation request was cancelled",
                 ));
             }
+            Err(error) if error.code == RuntimeErrorCode::RateLimited => return Err(error),
             // The host may fail after sending the mutation but before its reply
             // reaches Core. There is no safe token-producing replay at this seam.
             Err(_) => return Ok(InvitationMutationAnswer::Uncertain),

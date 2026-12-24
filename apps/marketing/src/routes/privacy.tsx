@@ -29,10 +29,11 @@ This Privacy Policy covers this website and the messages you send us.`,
 
 Whoever runs your server is responsible for the data on it. Ask them about how it is stored, how long it is kept and how to delete it.
 
-The server cannot read your vaults:
+What the server stores of your vaults cannot be read there:
 
 • All vault data (passwords, secure notes, credit cards, identities, TOTP secrets) is encrypted on your device using AES-256-GCM before it is sent to the server.
 • Your Master Password and Secret Key never leave your device in plaintext. Authentication uses the SRP-6a protocol, which verifies your identity without ever seeing your password.
+• When you share a vault, the server tells your app the key of the other person. Somebody who controls the server at that moment could misuse this to read that vault. The documentation explains how two people can check it.
 • Nobody can reset your Master Password for you.`,
 	},
 	{

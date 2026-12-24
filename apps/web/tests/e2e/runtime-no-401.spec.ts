@@ -7,8 +7,6 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { uiText } from "../fixtures/messages";
-import { openTeamTab } from "../fixtures/team";
 import {
 	gotoRoute,
 	openSetting,
@@ -112,28 +110,9 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 
-	// Admin: People, then the audit log.
-	await openRoute(
-		page,
-		"/admin",
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
-	);
-	const activity = page.getByRole("tab", {
-		name: uiText("admin_console_tab_activity"),
-	});
-	await activity.click();
-	await expect(activity).toHaveAttribute("aria-selected", "true");
-
-	// Team: members and settings.
-	await openRoute(
-		page,
-		"/team",
-		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
-	);
-	await openTeamTab(page, "team_page_tab_settings");
-	await expect(
-		page.getByRole("button", { name: uiText("team_settings_button_edit") }),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	// Administration reads the events, the Team its people.
+	await openRoute(page, "/admin", page.getByTestId("event-row").first());
+	await openRoute(page, "/team", page.getByTestId("person-row").first());
 
 	// Let every API request the screens started answer before judging, so a late 401
 	// cannot race past the assertion. The Sync event stream is excluded: it never ends.

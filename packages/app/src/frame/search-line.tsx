@@ -6,6 +6,7 @@ import {
 	Shortcut,
 	useEscape,
 } from "@bittery/ui";
+import { useLocation } from "@tanstack/react-router";
 import {
 	type KeyboardEvent,
 	type RefObject,
@@ -41,6 +42,8 @@ export function SearchLine({
 }) {
 	const { m } = useI18n();
 	const isSearching = query !== null;
+	const isOnTeam =
+		useLocation({ select: ({ pathname }) => pathname }) === "/team";
 	// Whoever has just unlocked looks for something. On the phone the keyboard would hide the list.
 	useFieldTravel(
 		"search",
@@ -94,7 +97,11 @@ export function SearchLine({
 				aria-controls="results"
 				aria-label={m.search()}
 				placeholder={
-					vaultName ? m.search_in_vault({ vault: vaultName }) : m.search_ask()
+					vaultName
+						? m.search_in_vault({ vault: vaultName })
+						: isOnTeam
+							? m.search_ask_team()
+							: m.search_ask()
 				}
 				value={query ?? ""}
 				onChange={(next) => onChange(next === "" ? null : next)}

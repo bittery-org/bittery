@@ -14,11 +14,10 @@ import {
 import { IconPlus } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { useItems } from "../items/items-provider";
-import { useTeamPeople } from "../team/use-team-people";
+import { useTeamPeople } from "../team/use-team";
+import { useGiveAccess } from "./give-access";
 import { firstNameOf, peopleWord } from "./people";
 import { useMakeVault } from "./use-make-vault";
-import { useAddMembers } from "./use-vault-members";
 import { VaultForm } from "./vault-form";
 
 const look = "w-[min(32rem,100%-2rem)] [--form-label:6.25rem]";
@@ -52,9 +51,8 @@ export function NewVaultDialog({
 function NewVault({ onDone }: { onDone: () => void }) {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const { accountId } = useItems();
 	const makeVault = useMakeVault();
-	const { add } = useAddMembers();
+	const { give } = useGiveAccess();
 	const people = useTeamPeople();
 	const { nextVaultColor } = useRuntimeItemsView();
 	const [chosen, setChosen] = useState<string[]>([]);
@@ -77,9 +75,12 @@ function NewVault({ onDone }: { onDone: () => void }) {
 						picture: picture instanceof File ? picture : undefined,
 						isShared: chosen.length > 0,
 					},
-					(id) => {
-						if (accountId && chosen.length > 0)
-							void add({ accountId, id, name: look.name }, chosen);
+					(vaultId) => {
+						if (chosen.length > 0)
+							void give({
+								people: people.filter(({ userId }) => chosen.includes(userId)),
+								vaults: [{ vaultId, name: look.name, role: "member" }],
+							});
 					},
 				);
 				if (!vaultId) return;

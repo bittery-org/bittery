@@ -1,8 +1,9 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { TeamPage } from "@bittery/app";
+import { createFileRoute } from "@tanstack/react-router";
 
-/** Until its new page is in `packages/app`. */
 export const Route = createFileRoute("/_app/team")({
-	beforeLoad: () => {
-		throw redirect({ to: "/vaults" });
-	},
+	/** Whose card is open. */
+	validateSearch: ({ person }: { person?: unknown }): { person?: string } =>
+		typeof person === "string" ? { person } : {},
+	component: TeamPage,
 });

@@ -21,11 +21,13 @@ import { connectDesktopRuntime } from "./lib/runtime-transport";
 import { makeTopDragWindow } from "./lib/window";
 import { routeTree } from "./routeTree.gen";
 
+const queryClient = createQueryClient();
+
 const createDesktopRouter = (runtimeClient: RuntimeClient) =>
 	createRouter({
 		...routerOptions,
 		routeTree,
-		context: { runtimeClient },
+		context: { queryClient, runtimeClient },
 	});
 
 declare module "@tanstack/react-router" {
@@ -58,10 +60,7 @@ async function start() {
 				enableSystem
 				disableTransitionOnChange
 			>
-				<AppProviders
-					queryClient={createQueryClient()}
-					runtimeClient={runtimeClient}
-				>
+				<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
 					<RouterProvider router={createDesktopRouter(runtimeClient)} />
 				</AppProviders>
 				<Toaster />

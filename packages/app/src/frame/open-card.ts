@@ -5,6 +5,8 @@ import { useCallback } from "react";
 export interface OpenCardSearch {
 	itemId?: string;
 	setting?: string;
+	person?: string;
+	event?: string;
 }
 
 declare module "@tanstack/react-router" {

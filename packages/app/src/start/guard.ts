@@ -1,5 +1,9 @@
 import type { RuntimeClient } from "@bittery/client-runtime/client";
-import { settledRuntimeSession } from "@bittery/client-runtime/presentation";
+import {
+	currentUserQuery,
+	settledRuntimeSession,
+} from "@bittery/client-runtime/presentation";
+import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 
 type Client = Pick<RuntimeClient, "session">;
@@ -25,4 +29,20 @@ export async function requireUnlocked(
 		search:
 			location.href === "/vaults" ? undefined : { redirect: location.href },
 	});
+}
+
+/**
+ * Guards the administration. Only the Server knows the role, so without an answer nobody gets in and
+ * nobody is sent away: the error reaches the page, and trying again asks again.
+ */
+export async function requireTeamManager(
+	client: RuntimeClient,
+	queryClient: QueryClient,
+): Promise<void> {
+	const { accountId } = client.session().getSnapshot();
+	if (accountId === null) throw redirect({ to: "/vaults" });
+	const { role } = await queryClient.fetchQuery(
+		currentUserQuery(client, accountId),
+	);
+	if (role !== "owner" && role !== "admin") throw redirect({ to: "/team" });
 }
