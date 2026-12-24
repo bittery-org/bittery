@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# What this writes may hold secrets, so it is for its owner alone.
+umask 077
 
 # Looks after this installation of Bittery. It stands beside docker-compose.yml and .env.
 
@@ -74,16 +76,20 @@ refresh() {
 }
 
 update() {
-  local new="${1#v}" old
+  local new="${1#v}" old settings caddyfile
   [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Name the release, for example: ./bittery update 0.6.0"
   old="$(setting BITTERY_RELEASE)"
   refresh docker-compose.yml "$old" "$new"
+  caddyfile="$(cksum < Caddyfile)"
   refresh Caddyfile "$old" "$new"
-  sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env > .env.new
-  cat .env.new > .env
-  rm .env.new
+  settings="$(sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env)"
+  printf '%s\n' "$settings" > .env
   docker compose pull
   docker compose up -d
+  # Caddy reads its file only when it starts, and a changed one alone does not start it again.
+  if [[ "$caddyfile" != "$(cksum < Caddyfile)" ]]; then
+    docker compose restart caddy
+  fi
   check 30
   echo "  ✓ Bittery ${new} is running"
   refresh bittery "$old" "$new"

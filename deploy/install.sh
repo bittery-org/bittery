@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The files here hold secrets, so they are for their owner alone.
+umask 077
 
 # Bittery Self-Hosted Installer
 # Usage:

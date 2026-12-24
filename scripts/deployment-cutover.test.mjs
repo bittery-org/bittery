@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -85,6 +86,7 @@ const CURL = `#!/bin/sh
 for each in "$@"; do case "$each" in *registration-status) echo "$KNOCKED"; exit 0;; esac; done
 while [ "$1" != -o ]; do from="$1"; shift; done
 cat "${repositoryRoot}/deploy/docker/$(basename "$from")" > "$2"
+case "$from" in *"/v$CHANGED_IN/"*/Caddyfile) echo "# new" >> "$2";; esac
 `;
 const CLOSED = '{"code":"SERVER_CLOSED"}';
 
@@ -108,6 +110,8 @@ function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 				PATH: `${directory}:${process.env.PATH}`,
 				KNOCKED: knocked,
 				DOCKER_LOG: join(directory, "docker.log"),
+				// The release whose Caddyfile is another one.
+				CHANGED_IN: "0.8.0",
 			},
 			timeout: 20_000,
 			encoding: "utf8",
@@ -164,7 +168,8 @@ test("the installer makes the secret part of the address and shows the whole one
 			assert.ok(stdout.includes(address));
 			assert.equal(bittery("address").stdout.trim(), address);
 			assert.match(stdout, /Without the secret part: closed/);
-			assert.equal(statSync(join(target, ".env")).mode & 0o777, 0o600);
+			for (const name of [".env", "Caddyfile", "docker-compose.yml", "bittery"])
+				assert.equal(statSync(join(target, name)).mode & 0o077, 0, name);
 		});
 	assert.equal(seen.size, 2);
 });
@@ -214,12 +219,35 @@ test("an update changes both images and keeps the address and what somebody chan
 	});
 });
 
+test("an update starts Caddy again only when its file is another one", () => {
+	install(withoutQuestions, ({ target, read, bittery, docker }) => {
+		assert.equal(bittery("update", "0.7.0").status, 0);
+		assert.doesNotMatch(docker(), /compose restart/);
+		assert.equal(bittery("update", "0.8.0").status, 0);
+		assert.match(read("Caddyfile"), /# new\n$/);
+		assert.match(docker(), /compose up -d\ncompose restart caddy\n$/);
+		const left = readdirSync(target).sort();
+		assert.deepEqual(left, [
+			".env",
+			"Caddyfile",
+			"bittery",
+			"docker-compose.yml",
+		]);
+	});
+});
+
 test("Compose and Caddy give the Server its secret and write it into no log", () => {
 	assert.match(
 		read("deploy/docker/docker-compose.yml"),
 		/BITTERY_DOOR_KEY=\$\{BITTERY_DOOR_KEY:\?/,
 	);
-	const caddyfile = read("deploy/docker/Caddyfile");
-	assert.match(caddyfile, /request>headers>Bittery-Door delete/);
-	assert.match(caddyfile, /header_up -Cookie/);
+	for (const place of ["docker", "railway"]) {
+		const [, log] =
+			/^\tlog default \{\n([\s\S]*?)^\t\}/m.exec(
+				read(`deploy/${place}/Caddyfile`),
+			) ?? [];
+		assert.match(log ?? "", /request>headers>Bittery-Door delete/, place);
+		assert.match(log ?? "", /request>uri query \{\s+replace k REDACTED/, place);
+	}
+	assert.match(read("deploy/docker/Caddyfile"), /header_up -Cookie/);
 });

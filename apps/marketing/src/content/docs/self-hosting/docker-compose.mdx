@@ -56,6 +56,7 @@ chmod +x bittery
 Generate secrets and configure your domain:
 
 ```bash
+umask 077
 cat > .env << EOF
 DOMAIN=bittery.example.com
 BITTERY_RELEASE=0.5.0
