@@ -64,54 +64,31 @@ pub(crate) use {request_dto, response_dto};
 pub struct ApiMetadata {
     pub server_release: String,
     pub api: ApiVersionMetadata,
+    /// What a client has to know without the secret part of the address: `insecure-http` allows plain
+    /// HTTP, and with `mail` the code for a share link can arrive.
     #[schema(max_items = 32)]
     pub capabilities: Vec<String>,
-    pub limits: ApiLimits,
-    pub registration: RegistrationMetadata,
 }
 
 impl ApiMetadata {
-    pub fn current(
-        registration: RegistrationMetadata,
-        insecure_http_enabled: bool,
-        sends_mail: bool,
-    ) -> Self {
-        let mut capabilities = vec![
-            "attachments".to_string(),
-            "sync-sse".to_string(),
-            "travel-mode".to_string(),
+    pub fn current(allows_insecure_http: bool, sends_mail: bool) -> Self {
+        let capabilities = [
+            ("insecure-http", allows_insecure_http),
+            ("mail", sends_mail),
         ];
-        if insecure_http_enabled {
-            capabilities.push("insecure-http".to_string());
-        }
-        if sends_mail {
-            capabilities.push("mail".to_string());
-        }
         Self {
             server_release: env!("CARGO_PKG_VERSION").to_string(),
             api: ApiVersionMetadata {
                 supported_majors: vec![API_MAJOR],
                 preferred_major: API_MAJOR,
             },
-            capabilities,
-            limits: ApiLimits {
-                item_ciphertext_bytes: DecimalString::from(ITEM_CIPHERTEXT_BYTES),
-                encrypted_vault_key_bytes: DecimalString::from(
-                    super::limits::ENCRYPTED_VAULT_KEY_BYTES as u64,
-                ),
-                bulk_import_bytes: DecimalString::from(BULK_IMPORT_BYTES),
-                bulk_import_items: BULK_IMPORT_ITEMS,
-            },
-            registration,
+            capabilities: capabilities
+                .into_iter()
+                .filter(|(_, is_there)| *is_there)
+                .map(|(name, _)| name.to_string())
+                .collect(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RegistrationMetadata {
-    /// True until the first person has signed up.
-    pub allow_public_signup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -120,15 +97,6 @@ pub struct ApiVersionMetadata {
     #[schema(max_items = 1, min_items = 1)]
     pub supported_majors: Vec<u16>,
     pub preferred_major: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ApiLimits {
-    pub item_ciphertext_bytes: DecimalString,
-    pub encrypted_vault_key_bytes: DecimalString,
-    pub bulk_import_bytes: DecimalString,
-    pub bulk_import_items: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, IntoParams, ToSchema)]
@@ -298,28 +266,23 @@ mod tests {
 
     use super::{
         ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails,
-        ProblemFieldError, RegistrationMetadata,
+        ProblemFieldError,
     };
 
-    fn registration_metadata() -> RegistrationMetadata {
-        RegistrationMetadata {
-            allow_public_signup: true,
-        }
-    }
-
     #[test]
-    fn insecure_http_capability_requires_operator_enablement() {
-        let disabled = ApiMetadata::current(registration_metadata(), false, false);
-        let enabled = ApiMetadata::current(registration_metadata(), true, false);
-
-        assert!(!disabled
-            .capabilities
-            .iter()
-            .any(|capability| capability == "insecure-http"));
-        assert!(enabled
-            .capabilities
-            .iter()
-            .any(|capability| capability == "insecure-http"));
+    fn a_stranger_hears_the_version_and_what_a_client_needs_before_the_secret() {
+        for (http, mail, capabilities) in [
+            (false, false, json!([])),
+            (true, true, json!(["insecure-http", "mail"])),
+        ] {
+            let said = serde_json::to_value(ApiMetadata::current(http, mail)).unwrap();
+            let expected = json!({
+                "serverRelease": env!("CARGO_PKG_VERSION"),
+                "api": { "supportedMajors": [1], "preferredMajor": 1 },
+                "capabilities": capabilities,
+            });
+            assert_eq!(said, expected);
+        }
     }
 
     #[derive(Debug, Deserialize)]

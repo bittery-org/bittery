@@ -42,7 +42,7 @@ These protections assume an authentic, uncompromised client. They do not protect
 
 ### Who Reaches the Server
 
-The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, its version, whether it allows plain HTTP, and the four requests of a share link, and administrators can close those as well. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
+The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, its version, whether it allows plain HTTP and sends email, and the four requests of a share link, and administrators can close those as well. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
 
 - **It is a first door.** It replaces neither the sign-in nor any key. Whoever knows it can reach the sign-in.
 - **Browsers** exchange it once for a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). No script can read the cookie itself, but the page of Bittery can ask the server for the secret, because it shows the address on the Emergency Kit and in the settings. Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.

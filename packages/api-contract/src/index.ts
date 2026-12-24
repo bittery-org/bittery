@@ -1,5 +1,4 @@
 export {
-	type ApiLimits,
 	type ApiMeta,
 	ApiMetaValidationError,
 	type ApiVersionMetadata,

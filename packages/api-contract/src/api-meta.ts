@@ -1,10 +1,3 @@
-export interface ApiLimits {
-	itemCiphertextBytes: string;
-	encryptedVaultKeyBytes: string;
-	bulkImportBytes: string;
-	bulkImportItems: number;
-}
-
 export interface ApiVersionMetadata {
 	supportedMajors: readonly number[];
 	preferredMajor: number;
@@ -14,14 +7,12 @@ export interface ApiMeta {
 	serverRelease: string;
 	api: ApiVersionMetadata;
 	capabilities: readonly string[];
-	limits: ApiLimits;
 }
 
 export interface ApiVersionNegotiation {
 	major: number;
 	serverRelease: string;
 	capabilities: ReadonlySet<string>;
-	limits: ApiLimits;
 }
 
 export class ApiMetaValidationError extends Error {
@@ -72,16 +63,6 @@ function positiveSafeInteger(value: unknown, path: string): number {
 	return value as number;
 }
 
-function positiveDecimalString(value: unknown, path: string): string {
-	if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) {
-		throw new ApiMetaValidationError(
-			`${path} must be a positive canonical decimal string.`,
-		);
-	}
-
-	return value;
-}
-
 function uniquePositiveSafeIntegers(value: unknown, path: string): number[] {
 	if (!Array.isArray(value) || value.length === 0) {
 		throw new ApiMetaValidationError(`${path} must be a non-empty array.`);
@@ -116,7 +97,6 @@ function uniqueNonEmptyStrings(value: unknown, path: string): string[] {
 export function parseApiMeta(value: unknown): ApiMeta {
 	const meta = object(value, "");
 	const api = object(meta.api, "/api");
-	const limits = object(meta.limits, "/limits");
 	const supportedMajors = uniquePositiveSafeIntegers(
 		api.supportedMajors,
 		"/api/supportedMajors",
@@ -139,24 +119,6 @@ export function parseApiMeta(value: unknown): ApiMeta {
 			preferredMajor,
 		},
 		capabilities: uniqueNonEmptyStrings(meta.capabilities, "/capabilities"),
-		limits: {
-			itemCiphertextBytes: positiveDecimalString(
-				limits.itemCiphertextBytes,
-				"/limits/itemCiphertextBytes",
-			),
-			encryptedVaultKeyBytes: positiveDecimalString(
-				limits.encryptedVaultKeyBytes,
-				"/limits/encryptedVaultKeyBytes",
-			),
-			bulkImportBytes: positiveDecimalString(
-				limits.bulkImportBytes,
-				"/limits/bulkImportBytes",
-			),
-			bulkImportItems: positiveSafeInteger(
-				limits.bulkImportItems,
-				"/limits/bulkImportItems",
-			),
-		},
 	};
 }
 
@@ -184,6 +146,5 @@ export function negotiateApiVersion(
 		major,
 		serverRelease: meta.serverRelease,
 		capabilities: new Set(meta.capabilities),
-		limits: meta.limits,
 	};
 }

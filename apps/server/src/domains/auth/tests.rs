@@ -91,18 +91,10 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
             let crypto = build_auth_crypto_fixture("public-signup", "signup-password-123");
 
             let registration = app
-                .api_json(Method::GET, "/api/meta", None, unauthenticated_json_headers())
+                .api_json(Method::GET, "/api/v1/auth/registration-status", None, unauthenticated_json_headers())
                 .await;
             registration.assert_contract_status();
-            assert_eq!(
-                registration.body["registration"]["allowPublicSignup"],
-                json!(true)
-            );
-            assert_eq!(registration.body["serverRelease"], env!("CARGO_PKG_VERSION"));
-            assert_eq!(
-                registration.body["api"],
-                json!({ "supportedMajors": [1], "preferredMajor": 1 })
-            );
+            assert_eq!(registration.body["allowPublicSignup"], json!(true));
 
             let unknown_email = app
                 .api_json(Method::POST, "/api/v1/auth/email-checks", Some(json!({ "email": email })), unauthenticated_json_headers())
@@ -263,15 +255,12 @@ async fn a_second_signup_without_an_invitation_is_refused() {
         let registration = app
             .api_json(
                 Method::GET,
-                "/api/meta",
+                "/api/v1/auth/registration-status",
                 None,
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_eq!(
-            registration.body["registration"],
-            json!({ "allowPublicSignup": false })
-        );
+        assert_eq!(registration.body["allowPublicSignup"], json!(false));
 
         let second = build_auth_crypto_fixture("second-person", "second-password");
         let refused = post_signup(&app, signup_params(&second, "second@example.com")).await;

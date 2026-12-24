@@ -1423,18 +1423,13 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
-        readonly ApiLimits: {
-            readonly bulkImportBytes: components["schemas"]["DecimalString"];
-            /** Format: int32 */
-            readonly bulkImportItems: number;
-            readonly encryptedVaultKeyBytes: components["schemas"]["DecimalString"];
-            readonly itemCiphertextBytes: components["schemas"]["DecimalString"];
-        };
         readonly ApiMetadata: {
             readonly api: components["schemas"]["ApiVersionMetadata"];
+            /**
+             * @description What a client has to know without the secret part of the address: `insecure-http` allows plain
+             *     HTTP, and with `mail` the code for a share link can arrive.
+             */
             readonly capabilities: readonly string[];
-            readonly limits: components["schemas"]["ApiLimits"];
-            readonly registration: components["schemas"]["RegistrationMetadata"];
             readonly serverRelease: string;
         };
         readonly ApiVersionMetadata: {
@@ -2353,10 +2348,6 @@ export interface components {
             readonly sessionId: string;
             readonly token: string;
         };
-        readonly RegistrationMetadata: {
-            /** @description True until the first person has signed up. */
-            readonly allowPublicSignup: boolean;
-        };
         readonly RegistrationStatusResponse: {
             /** @description True until the first person has signed up. */
             readonly allowPublicSignup: boolean;
@@ -2839,15 +2830,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ApiMetadata"];
-                };
-            };
-            /** @description Metadata lookup failed */
-            readonly 500: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

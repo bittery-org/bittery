@@ -22,14 +22,6 @@ use bittery_crypto_core::{encrypt_with_aad, AadContext};
 /// The two crates cannot share a constant, so both sides pin the literal instead:
 /// `the_import_limits_are_those_of_the_server` guards it here and
 /// `import_request_bounds_match_the_runtime_batch_derivation` guards it there.
-///
-/// `GET /api/meta` does publish this number, as `bulkImportBytes` alongside `bulkImportItems`,
-/// and under ADR 0011 that document is the contract a self-hosted operator consumes. The Runtime
-/// deliberately does not read it here: acceptance has to work offline, before any Server has been
-/// reached, and the accepted request ceiling is a `const` so the arithmetic can fail
-/// the build rather than a request. A self-hosted Server on a different release could publish a
-/// smaller bound; consuming `/api/meta` to tighten the budget at run time is a separate decision,
-/// not something this constant quietly assumes away.
 pub(super) const SERVER_IMPORT_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 /// The existing offline Import body bound leaves one MiB below the Server's 16 MiB limit.

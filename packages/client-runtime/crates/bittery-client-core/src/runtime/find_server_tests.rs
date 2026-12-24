@@ -31,13 +31,6 @@ fn metadata() -> Value {
         "serverRelease": "1.0.0",
         "api": {"preferredMajor": 1, "supportedMajors": [1]},
         "capabilities": [],
-        "limits": {
-            "bulkImportBytes": "1",
-            "bulkImportItems": 1,
-            "encryptedVaultKeyBytes": "1",
-            "itemCiphertextBytes": "1",
-        },
-        "registration": {"allowPublicSignup": false},
     })
 }
 

@@ -13,13 +13,7 @@ function metadata() {
 			supportedMajors: [1, 2],
 			preferredMajor: 2,
 		},
-		capabilities: ["attachments", "sync-sse"],
-		limits: {
-			itemCiphertextBytes: "1048576",
-			encryptedVaultKeyBytes: "65536",
-			bulkImportBytes: "16777216",
-			bulkImportItems: 200,
-		},
+		capabilities: ["insecure-http"],
 	};
 }
 
@@ -46,20 +40,8 @@ describe("API metadata", () => {
 		expect(() => parseApiMeta(duplicateMajor)).toThrow(ApiMetaValidationError);
 
 		const duplicateCapability = metadata();
-		duplicateCapability.capabilities = ["sync-sse", "sync-sse"];
+		duplicateCapability.capabilities = ["insecure-http", "insecure-http"];
 		expect(() => parseApiMeta(duplicateCapability)).toThrow(
-			ApiMetaValidationError,
-		);
-	});
-
-	test("rejects numeric and noncanonical decimal byte limits", () => {
-		const numericLimit = metadata();
-		numericLimit.limits.itemCiphertextBytes = 1_048_576 as never;
-		expect(() => parseApiMeta(numericLimit)).toThrow(ApiMetaValidationError);
-
-		const noncanonicalLimit = metadata();
-		noncanonicalLimit.limits.bulkImportBytes = "016777216";
-		expect(() => parseApiMeta(noncanonicalLimit)).toThrow(
 			ApiMetaValidationError,
 		);
 	});
@@ -68,7 +50,7 @@ describe("API metadata", () => {
 		const negotiation = negotiateApiVersion(parseApiMeta(metadata()), [1, 2]);
 
 		expect(negotiation.major).toBe(2);
-		expect(negotiation.capabilities.has("sync-sse")).toBe(true);
+		expect(negotiation.capabilities.has("insecure-http")).toBe(true);
 	});
 
 	test("selects the newest mutually supported major when necessary", () => {
