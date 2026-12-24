@@ -59,7 +59,10 @@ fun RootScreen(graph: AppGraph) {
 		if (here is Root.SignIn && !here.isOneMore) forget()
 		if (accountId != null && opened != null && opened != accountId) forget()
 		if (accountId != null) opened = accountId
-		if (here !is Root.Main) graph.pictures.forget()
+		if (here !is Root.Main) {
+			graph.pictures.forget()
+			graph.messages.forget()
+		}
 	}
 	CompositionLocalProvider(LocalPictures provides graph.pictures) {
 		AnimatedContent(

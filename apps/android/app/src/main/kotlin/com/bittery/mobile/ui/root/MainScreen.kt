@@ -64,8 +64,10 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
+import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.platform.OpenedFiles
 import com.bittery.mobile.platform.SaveWhere
 import com.bittery.mobile.platform.save
@@ -75,9 +77,13 @@ import com.bittery.mobile.ui.components.MessageLine
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemActions
+import com.bittery.mobile.ui.items.ItemDeeds
 import com.bittery.mobile.ui.items.ItemsScreen
 import com.bittery.mobile.ui.items.ItemsViewModel
 import com.bittery.mobile.ui.items.LocalServerUrl
+import com.bittery.mobile.ui.items.MoreActions
+import com.bittery.mobile.ui.items.MoveChooser
+import com.bittery.mobile.ui.items.OpenItem
 import com.bittery.mobile.ui.items.OpenItemScreen
 import com.bittery.mobile.ui.items.OpenItemViewModel
 import com.bittery.mobile.ui.items.PlaceFrame
@@ -96,6 +102,13 @@ import com.bittery.mobile.ui.settings.SettingsScreen
 import com.bittery.mobile.ui.settings.SettingsViewModel
 import com.bittery.mobile.ui.settings.SignOutQuestion
 import com.bittery.mobile.ui.settings.shownName
+import com.bittery.mobile.ui.sharing.LinksScreen
+import com.bittery.mobile.ui.sharing.LinksViewModel
+import com.bittery.mobile.ui.sharing.OwnLinksScreen
+import com.bittery.mobile.ui.sharing.OwnLinksViewModel
+import com.bittery.mobile.ui.sharing.ShareActions
+import com.bittery.mobile.ui.sharing.ShareScreen
+import com.bittery.mobile.ui.sharing.ShareViewModel
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -134,6 +147,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 			newTitle = title
 			places.open(Place.NewItem((items.place.value as? ItemPlace.Vault)?.vaultId))
 		}
+		var moving by remember { mutableStateOf<ListedItem?>(null) }
 		val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= WIDE.dp
 		Box(Modifier.fillMaxSize().appGround(look)) {
 			NavDisplay(
@@ -154,6 +168,42 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 									places.goTo(MainPlace.Items)
 								},
 								onEdit = { places.open(Place.EditItem(place.itemId)) },
+								onShare = { places.open(Place.ShareItem(place.itemId)) },
+								more = moreActions(graph.deeds, accountId, model, places) { moving = it },
+								onBack = { places.removeLastOrNull() },
+							)
+						}
+						entry<Place.ShareItem> { place ->
+							val model = viewModel { ShareViewModel(graph.core, accountId, place.itemId, account.displayIdentity?.serverUrl.orEmpty()) }
+							val shared by model.item.collectAsStateWithLifecycle()
+							val vaults = ways?.vaults.orEmpty()
+							val hasTeam =
+								vaults.find { it.vaultId == shared?.listed?.vaultId }?.isWritable == true &&
+									vaults.any { it.isWritable && it.vaultType == VaultProjectionType.Team && it.vaultId != shared?.listed?.vaultId }
+							val copied by graph.copying.copied.collectAsStateWithLifecycle()
+							ShareScreen(
+								model,
+								account.offline,
+								ShareActions(
+									copied,
+									onCopy = { copyPlace, text -> graph.copying.copyLink(copyPlace, text) },
+									onShowLinks = { places.open(Place.ItemLinks(place.itemId)) },
+									onShowAllLinks = {
+										places.goTo(MainPlace.Items)
+										places.open(Place.Links)
+									},
+									onShareWithTeam = if (hasTeam) ({ moving = shared?.listed }) else null,
+									onBack = { places.removeLastOrNull() },
+								),
+							)
+						}
+						entry<Place.ItemLinks> { place ->
+							LinksScreen(
+								viewModel { LinksViewModel(graph.core, accountId, place.itemId) },
+								onNew = {
+									places.removeLastOrNull()
+									places.open(Place.ShareItem(place.itemId))
+								},
 								onBack = { places.removeLastOrNull() },
 							)
 						}
@@ -161,13 +211,18 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
 						entry<Place.Security> { frame {} }
 						entry<Place.Team> { frame {} }
-						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) } }
+						entry<Place.Links> { frame { OwnLinksScreen(viewModel { OwnLinksViewModel(graph.core, accountId) }) } }
+						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
 							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, colors, graph.settings::choose) }
 						}
 					},
 			)
+			val movable = moving
+			val vaults = ways
+			if (movable != null && vaults != null)
+				MoveChooser(graph.core, graph.deeds, account, shown.all, movable, vaults) { moving = null }
 			val isBesideItem = isWide && (places.last() is Place.Item || places.last() == Place.Items)
 			val isDockShown = (isBesideItem || places.last() !is Place.Item) && !places.last().isForm && !WindowInsets.isImeVisible
 			Column(
@@ -190,6 +245,8 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				override fun add() = root.addAccount(true)
 
 				override fun openSettings() = places.open(Place.Settings)
+
+				override fun openLinks() = places.open(Place.Links)
 
 				override fun openTrash() = places.open(Place.Trash)
 
@@ -239,6 +296,27 @@ private fun Form(
 		}
 	}
 }
+
+private fun moreActions(deeds: ItemDeeds, accountId: String, model: OpenItemViewModel, places: NavBackStack<NavKey>, onMove: (ListedItem) -> Unit) =
+	object : MoreActions {
+		private val item get() = (model.item.value as? OpenItem.Shown)?.item
+
+		override fun move() = item?.listed?.let(onMove) ?: Unit
+
+		override fun duplicate() {
+			val from = item ?: return
+			deeds.duplicate(accountId, from.listed, from.content.duplicateSourceGuard ?: return) { places.open(Place.Item(it)) }
+		}
+
+		override fun showLinks() {
+			places.open(Place.ItemLinks(item?.listed?.itemId ?: return))
+		}
+
+		override fun trash() {
+			deeds.trash(accountId, item?.listed ?: return)
+			places.removeLastOrNull()
+		}
+	}
 
 /** Says what went wrong, in the words of the app. */
 @Composable

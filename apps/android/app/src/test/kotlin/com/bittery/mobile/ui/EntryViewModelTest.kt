@@ -98,6 +98,7 @@ class EntryViewModelTest {
 			val answer =
 				when (request) {
 					is RuntimeRequest.SuggestItemValues -> RuntimeResponse.ItemValuesSuggested(suggest(request.written))
+					is RuntimeRequest.CountTwins -> RuntimeResponse.TwinsCounted(0)
 					is RuntimeRequest.ReadTotpLink ->
 						RuntimeResponse.TotpLinkRead(TotpSetup("lena", TotpAlgorithm.Sha256, 6, "Stripe", 30, KEY).takeIf { request.link.startsWith("otpauth://") })
 					is RuntimeRequest.ItemTotpKey -> RuntimeResponse.ItemTotpKey(KEY)

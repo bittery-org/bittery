@@ -92,6 +92,8 @@ fun OpenItemScreen(
 	tagColor: (String) -> Int,
 	actions: ItemActions,
 	onEdit: () -> Unit,
+	onShare: () -> Unit,
+	more: MoreActions,
 	onBack: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
@@ -110,8 +112,10 @@ fun OpenItemScreen(
 			Box(Modifier.weight(1f))
 			if (item != null && item.content.unsaved == null && item.listed.deletedAt == null) {
 				Star(item, actions)
-				if (vaults.find { it.vaultId == item.listed.vaultId }?.isWritable == true && item.content.editGuard != null)
-					SignButton(R.drawable.lucide_pencil, stringResource(R.string.item_edit), onEdit, tint = look.ink)
+				SignButton(R.drawable.lucide_share_2, stringResource(R.string.item_share), onShare, tint = look.ink)
+				val canWrite = vaults.find { it.vaultId == item.listed.vaultId }?.isWritable == true && item.content.editGuard != null
+				if (canWrite) SignButton(R.drawable.lucide_pencil, stringResource(R.string.item_edit), onEdit, tint = look.ink)
+				MoreButton(item.listed, canWrite, more)
 			}
 		}
 		if (open is OpenItem.Gone) QuietPlace(R.drawable.lucide_key_round, text = stringResource(R.string.mobile_error_gone))

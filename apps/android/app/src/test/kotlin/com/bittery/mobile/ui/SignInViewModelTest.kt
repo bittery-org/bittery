@@ -45,7 +45,7 @@ class SignInViewModelTest {
 						RuntimeResponse.ServerSearched(
 							when {
 								"nas" in request.address && !request.insecureTransportConfirmed -> ServerSearch.NotEncrypted
-								else -> ServerSearch.Found("https://bittery.brandt.example")
+								else -> ServerSearch.Found(sendsMail = false, serverUrl = "https://bittery.brandt.example")
 							},
 						)
 					is RuntimeRequest.ReadSecretKeyHint -> RuntimeResponse.SecretKeyHintRead("A3-ABCDEF")
