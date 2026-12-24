@@ -32,7 +32,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Sharing | The Server is trusted for the keys of other people. Comparing eight words is possible and never demanded. A person gives access, never the app by itself (ADR 0017). |
 | Inviting | An owner or admin may learn from an Invitation that an address already has an Account; giving Vaults with it needs that person's public key. |
 | Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
-| Passkeys | The counter is always 0. WebAuthn allows it, and several devices and people use one passkey. |
+| Passkeys | The counter is always 0. WebAuthn allows it, and several devices and people use one passkey. A website hears "user verified" only when somebody typed the master password for it. The Extension asks in its own window at the icon, which no website can cover. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Mail | Optional, through any SMTP server. Without it the clients do not offer recovery by code or links for certain addresses. |
 | Without a connection | The master password opens a Device that has the Account already ([146](issues/146-open-without-a-connection.md)). |
@@ -52,7 +52,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md),
+5. Extension: it can host the Runtime, and Core has the passkeys. Next is [76](issues/76-extension-cutover.md),
    then 152 to 156 below
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
@@ -91,7 +91,7 @@ change the same files. Every lane changes the Core protocol and the WASM files, 
 3. Access to the device: 147, 146, 149. 147 comes first, because it goes on where step 11 ends.
 4. On its own: 139
 
-**The Extension** follows 74 and 76: 153, then 152, 154 and 155 side by side, then 156. 76 then moves only what the
+**The Extension** follows 76: 153, then 152, 154 and 155 side by side, then 156. 76 then moves only what the
 Extension can do today; filling in over several steps, the suggested Vault and Basic Auth are in these tickets.
 
 **Before the pages of 136**
@@ -101,7 +101,7 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 | Items, Vaults, share links | 138, 139, 142, 143, 145, 148, 150 |
 | Before the app | 146 and 149 |
 | Around it | 137, 143, 144, 146, 147, 149 |
-| Extension | 74 to 76, 152 to 156 |
+| Extension | 76, 152 to 156 |
 
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 

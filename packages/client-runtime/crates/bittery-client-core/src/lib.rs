@@ -32,6 +32,7 @@ mod sqlite_schema;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use sqlite_schema::validate as validate_native_sqlite_schema;
+mod websites;
 mod wire;
 
 #[cfg(any(test, feature = "binding-test-harness"))]

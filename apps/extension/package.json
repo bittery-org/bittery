@@ -12,10 +12,12 @@
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:headed": "playwright test --headed",
-		"test:e2e:debug": "playwright test --debug"
+		"test:e2e:debug": "playwright test --debug",
+		"test:browser": "playwright test --config playwright.runtime.config.ts"
 	},
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
+		"@bittery/client-runtime": "workspace:*",
 		"@bittery/core": "workspace:*",
 		"@bittery/crypto-port": "workspace:*",
 		"@bittery/crypto-wasm": "workspace:*",

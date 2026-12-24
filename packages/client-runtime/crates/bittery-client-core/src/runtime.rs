@@ -34,6 +34,7 @@ mod my_invitations;
 mod open;
 mod other_tabs;
 mod outcome;
+mod passkeys;
 mod private_item_commands;
 mod projections;
 mod renewal;
@@ -97,6 +98,8 @@ pub(crate) mod operation_fixtures;
 mod other_tabs_tests;
 #[cfg(test)]
 mod own_share_links_tests;
+#[cfg(test)]
+mod passkeys_tests;
 #[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
@@ -584,6 +587,16 @@ impl Runtime {
                 account_id,
                 vault_id,
             } => self.note_vault_opened(account_id, &vault_id).await,
+            Request::FindPasskeys {
+                origin,
+                rp_id,
+                allowed,
+            } => return self.find_passkeys(&origin, rp_id.as_deref(), &allowed),
+            Request::FindPasskeyPlaces {
+                origin,
+                rp_id,
+                user_name,
+            } => return self.find_passkey_places(&origin, rp_id.as_deref(), &user_name),
             request => match create::ItemChange::of(request) {
                 Ok(change) => self.accept_item_change(change, cancelled()).await,
                 Err(request) => return self.while_unlocked(*request, file, cancellation).await,
@@ -615,6 +628,7 @@ impl Runtime {
                 | RuntimeRequest::ItemTotp { .. }
                 | RuntimeRequest::ItemTotpKey { .. }
                 | RuntimeRequest::MoveItemToAccount { .. }
+                | RuntimeRequest::UsePasskey { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
                 | RuntimeRequest::GiveAccess { .. }
@@ -646,6 +660,17 @@ impl Runtime {
         let cancelled = || cancellation.clone();
         match request {
             Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
+            Request::UsePasskey {
+                account_id,
+                passkey,
+            } => self.use_passkey(session, account_id, passkey).await,
+            Request::CreatePasskey {
+                account_id,
+                passkey,
+            } => {
+                self.create_passkey(session, account_id, passkey, cancelled())
+                    .await
+            }
             Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
             Request::ItemTotp { item_id, .. } => self.item_totp(session, &item_id),
             Request::ItemTotpKey { item_id, .. } => self.item_totp_key(session, &item_id),

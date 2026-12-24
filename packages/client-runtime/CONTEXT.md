@@ -163,6 +163,25 @@ nothing about the key keeps it, and an empty one takes it away (`runtime/item_to
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.
 
+`runtime/passkeys.rs` finds, creates and uses passkeys. A host says where a request comes from, which it takes from
+the browser or the system, and shows the choice. Core decides which relying party that origin speaks for,
+writes the client data itself and signs. The private key is opened there and stays there. The counter is
+always 0. A website hears "user verified" only when the master password came along with the request, and
+Core checks it on the Device. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
+with each release (`scripts/update-public-suffix-list.mjs`).
+
+The Extension has one Runtime for the whole browser, in an offscreen document (`apps/extension/src/runtime`).
+It is the host of the Web without tabs: `offscreen.ts` owns the Worker, `service-worker.ts` only opens the
+document, and whoever asks connects to the document itself. So no answer passes the service worker, and
+its restart interrupts nobody. `callers.ts` is the one place that decides who may ask what. It believes
+only what the browser says about a sender. When the document is gone, everything is locked. The browser
+tests build it with a manifest of their own until the Extension moves over.
+
+A website may ask for one thing, a passkey. `passkey-page.iife.ts` stands before `navigator.credentials`,
+`passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
+decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
+or with nothing to choose the browser asks as always.
+
 `runtime/last_used.rs` remembers when this person used an Item or a Vault here. Each Vault has one row of
 its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
 locked, and new credentials start again without them. Nothing of it is ever sent.

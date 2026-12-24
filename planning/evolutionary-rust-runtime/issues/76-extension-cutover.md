@@ -1,7 +1,7 @@
 # 76 — The Extension runs on the Runtime
 
 Status: ready-for-agent
-Blocked by: 74, 75
+Blocked by: none
 
 Move autofill, capture, TOTP, popup, content scripts and the Desktop connection to the Runtime in one
 switch and delete the old background. Connected to Desktop, the Extension follows its lock state and
@@ -31,6 +31,10 @@ Maintainer decisions, 2026-12-23:
 - After somebody typed a login into the browser's own window for Basic Auth, Bittery offers to save it. Found on
   2026-12-24: Chrome does not show that login to an extension. [155](155-extension-basic-auth.md) asks in Bittery's own
   window first; the maintainer agreed.
+
+Passkeys are ready in `apps/extension/src/runtime`: `passkey-page.iife.ts` and `passkey-content.iife.ts` replace the two old
+scripts at `document_start`, only for the page itself, and the window shows `PasskeyQuestionPage` before anything else when
+`openQuestion` has one. `tests/browser` shows how they fit together, and its manifest goes away here.
 
 The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it
 only gets in the way; Auto-lock and the visible list of [152](152-extension-fills-in.md) do its work.

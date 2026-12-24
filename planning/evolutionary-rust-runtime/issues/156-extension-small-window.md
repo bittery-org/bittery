@@ -17,10 +17,7 @@ What the Extension needs around filling in. Most of the window is the page itsel
 - **QR code of a page:** Bittery takes a picture of the visible page after a click, reads the code on the device and
   shows which login it goes to before it saves. It accepts only codes for one-time codes. The first code is filled in at
   once.
-- **Passkeys** ([75](75-extension-passkeys.md)): using and making one is a card with the login it belongs to. "Another
-  device" hands the same request to the browser. A request that a page makes without a click never opens the card.
-  A new passkey always reports the counter 0. WebAuthn allows that, and Bitwarden does it too: several devices and people
-  use one passkey, and a counter that falls behind looks like a copy to the website. The maintainer agreed.
+- **Passkeys:** done, except for the look. The question opens in the window at the icon and not as a card on the page.
 - **First start:** with the desktop app one click and Touch ID, and the Accounts come with the address of their Server.
   Without it: address, email and master password, Secret Key.
 - **Made earlier:** the last three passwords of the generator, from the notes of [154](154-extension-saves.md).

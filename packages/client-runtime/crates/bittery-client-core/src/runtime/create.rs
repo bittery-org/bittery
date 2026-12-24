@@ -158,6 +158,9 @@ pub(super) enum ExistingItemIntent {
         credential_id: String,
         public_key_fingerprint: String,
     },
+    AddPasskey {
+        passkey: Zeroizing<crate::Passkey>,
+    },
     PrivateUpdate {
         draft: Box<ItemDraft>,
     },
@@ -182,6 +185,18 @@ impl ItemChange {
             account_id,
             item_id,
             intent: ExistingItemIntent::Trash,
+        }
+    }
+
+    pub(super) fn add_passkey(
+        account_id: AccountId,
+        item_id: String,
+        passkey: Zeroizing<crate::Passkey>,
+    ) -> Self {
+        Self {
+            account_id,
+            item_id,
+            intent: ExistingItemIntent::AddPasskey { passkey },
         }
     }
 
@@ -441,26 +456,28 @@ impl Runtime {
             ));
         }
         let source_vault = writable_vault(state, &item.vault_id)?;
+        let open_login = || {
+            let content = open_current(state, master_unlock_key, source_vault, item, content_key)?;
+            match super::item_content::decode_item_plaintext(&content, &item.category)? {
+                ItemDraft::Login(login) => Ok(login),
+                _ => Err(invalid("only a Login Item can hold a credential")),
+            }
+        };
         let intent = match intent {
+            ExistingItemIntent::AddPasskey { passkey } => {
+                let mut login = open_login()?;
+                login.passkeys.push(crate::Passkey::clone(&passkey));
+                ExistingItemIntent::PrivateUpdate {
+                    draft: Box::new(ItemDraft::Login(login)),
+                }
+            }
             ExistingItemIntent::RemovePasskey {
                 rp_id,
                 credential_id,
                 public_key_fingerprint,
                 ..
             } => {
-                if item.category != AuthorityItemCategory::Login {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "only a Login Item can hold a credential",
-                    ));
-                }
-                let content =
-                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
-                let ItemDraft::Login(mut login) =
-                    super::item_content::decode_item_plaintext(&content, &item.category)?
-                else {
-                    unreachable!("the authoritative Login category determines its draft")
-                };
+                let mut login = open_login()?;
                 let mut matches =
                     login
                         .passkeys
@@ -751,8 +768,8 @@ impl Runtime {
                     item.vault_id.clone(),
                 )
             }
-            ExistingItemIntent::RemovePasskey { .. } => {
-                unreachable!("credential removal was normalized to a private Update")
+            ExistingItemIntent::AddPasskey { .. } | ExistingItemIntent::RemovePasskey { .. } => {
+                unreachable!("a change of the credentials was normalized to a private Update")
             }
         };
         headers.push(if_match);
