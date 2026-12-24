@@ -222,6 +222,13 @@ pub(crate) async fn send_invitation(
         ));
     }
 
+    // The new one takes the place of one that was declined or that somebody opened too late.
+    query("DELETE FROM team_invitation WHERE team_id = $1 AND email = $2 AND status IN ('expired', 'declined')")
+        .bind(&input.team_id)
+        .bind(&email)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to replace invitation"))?;
     let invitation_id = generate_resource_id("team_invitation");
     let token = generate_secure_token();
     let expires_at = OffsetDateTime::now_utc() + time::Duration::days(7);
@@ -423,15 +430,26 @@ pub(crate) async fn join_team(
     .await
 }
 
+/// The link is the permission to say no, as it is to read the Invitation. So somebody without an Account
+/// can do it, and saying it again changes nothing. Strangers never wait in the Sync order for this.
 pub(crate) async fn decline_invitation(
     pool: &PgPool,
-    user_id: &str,
     input: TokenInput,
 ) -> Result<SuccessResponse, AppError> {
     validate_token(&input.token)?;
-    let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
-    decline_loaded_invitation(transaction, user_id, invitation).await
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|error| database_error(error, "Failed to start invitation change"))?;
+    let invitation_id = query_scalar::<_, String>(
+        "UPDATE team_invitation SET status = 'declined' WHERE token_hash = $1 AND status IN ('pending', 'expired', 'declined') RETURNING id",
+    )
+    .bind(hash_token(&input.token))
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to decline invitation"))?
+    .ok_or_else(|| AppError::not_found("Invitation not found or already used"))?;
+    forget_requested_vaults(transaction, &invitation_id).await
 }
 
 /// Declines an invitation the signed-in user already sees in their pending list.
@@ -444,14 +462,6 @@ pub(crate) async fn decline_invitation_by_id(
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation =
         load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
-    decline_loaded_invitation(transaction, user_id, invitation).await
-}
-
-async fn decline_loaded_invitation(
-    mut transaction: Transaction<'_, Postgres>,
-    user_id: &str,
-    invitation: DbTeamInvitationAcceptRow,
-) -> Result<SuccessResponse, AppError> {
     let current_user = load_team_membership_actor(&mut *transaction, user_id)
         .await?
         .ok_or_else(|| AppError::not_found("User not found"))?;
@@ -460,8 +470,21 @@ async fn decline_loaded_invitation(
         return Err(AppError::forbidden("This invitation is not for you"));
     }
 
-    query("WITH wishes AS (DELETE FROM team_invitation_vault WHERE invitation_id = $1) UPDATE team_invitation SET status = 'declined' WHERE id = $1")
+    query("UPDATE team_invitation SET status = 'declined' WHERE id = $1")
         .bind(&invitation.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to decline invitation"))?;
+    forget_requested_vaults(transaction, &invitation.id).await
+}
+
+/// Whoever declined gets nothing, so nothing has to be remembered for them.
+async fn forget_requested_vaults(
+    mut transaction: Transaction<'_, Postgres>,
+    invitation_id: &str,
+) -> Result<SuccessResponse, AppError> {
+    query("DELETE FROM team_invitation_vault WHERE invitation_id = $1")
+        .bind(invitation_id)
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to decline invitation"))?;
@@ -492,18 +515,24 @@ pub(super) async fn load_managed_invitation(
     .ok_or_else(|| AppError::not_found("Invitation not found"))
 }
 
+/// Takes back an open Invitation, or removes one that was declined from the list.
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
     input: ManagedInvitationInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
-    query("DELETE FROM team_invitation WHERE id = $1")
-        .bind(&invitation.id)
+    let deleted = query("DELETE FROM team_invitation ti USING \"user\" actor WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status <> 'accepted' AND actor.id = $3 AND actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin')")
+        .bind(&input.invitation_id)
+        .bind(&input.team_id)
+        .bind(user_id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to cancel invitation"))?;
+        .map_err(|error| database_error(error, "Failed to cancel invitation"))?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::not_found("Invitation not found"));
+    }
     transaction
         .commit()
         .await
@@ -566,6 +595,7 @@ pub(crate) mod invitation_handlers {
         pub requested_vaults: Vec<RequestedVault>,
     }
 
+    /// The open ones, and those that were declined, until somebody removes them.
     pub(crate) async fn list_team_invitations(
         pool: &PgPool,
         user_id: &str,
@@ -586,7 +616,7 @@ pub(crate) mod invitation_handlers {
         ensure_team_admin(actor.role)?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
-			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status = 'pending' ORDER BY ti.created_at DESC",
+			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status <> 'accepted' ORDER BY ti.created_at DESC",
 		)
 		.bind(&input.team_id)
 		.bind(user_id)

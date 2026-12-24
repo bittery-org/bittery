@@ -71,7 +71,7 @@ export function AdminPage() {
 	const kindName: Record<Kind, string> = {
 		all: m.admin_all_events(),
 		failure: m.admin_failed_only(),
-		auth: m.admin_only_access(),
+		auth: m.admin_only_sign_ins(),
 		team: m.admin_only_team(),
 		vault: m.admin_only_vaults(),
 		item: m.admin_only_items(),
@@ -160,11 +160,6 @@ export function AdminPage() {
 						</div>
 					)}
 				</>
-			)}
-			{kind === "failure" && log.status === "ready" && (
-				<p className="text-pretty px-inset py-5 text-ink-quiet text-small">
-					{m.admin_no_sign_ins()}
-				</p>
 			)}
 		</>
 	);

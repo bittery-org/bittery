@@ -142,7 +142,7 @@ impl SerializedHttpExecutor for TeamPageServer {
                 } else {
                     "team-1"
                 };
-                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":owner, "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
+                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":owner, "waitingVaultCount":3, "invitedBy":"Lena", "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
             }
             "/api/v1/sessions/current/refresh" => {
                 json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
@@ -238,7 +238,10 @@ async fn member_reads_a_valid_team_without_requesting_owner_only_invitations() {
     else {
         panic!("Team page result");
     };
-    assert_eq!(page.team.unwrap().user_role, TeamPageRole::Member);
+    let team = page.team.unwrap();
+    assert_eq!(team.user_role, TeamPageRole::Member);
+    assert_eq!(team.waiting_vault_count, 3);
+    assert_eq!(team.invited_by.as_deref(), Some("Lena"));
     assert!(page.invitations.is_empty());
     assert!(!server
         .paths()

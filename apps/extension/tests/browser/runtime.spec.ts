@@ -32,6 +32,7 @@ test.beforeAll(async () => {
 		args: [
 			`--disable-extensions-except=${BUILT_EXTENSION}`,
 			`--load-extension=${BUILT_EXTENSION}`,
+			"--host-resolver-rules=MAP *.example localhost",
 		],
 	});
 	const [worker = await browser.waitForEvent("serviceworker")] =
@@ -375,6 +376,72 @@ test("a lost Runtime leaves no website waiting, and the passkey is still there",
 			expect(await answer()).toEqual(SIGNED_IN);
 		},
 	);
+});
+
+test("the window shows what belongs to the page below it", async () => {
+	await withWindow(async ({ page, helper, text }) => {
+		await helper.evaluate(
+			async (accountId) => {
+				const items = window.client.items(accountId);
+				const vaultId = await new Promise<string>((resolve) => {
+					const look = () => {
+						const vault = items.getSnapshot().value?.vaults[0];
+						if (vault) resolve(vault.vaultId);
+					};
+					items.subscribe(look);
+					look();
+				});
+				for (const [title, url, username] of [
+					["Leine Bank", "https://leine-bank.example", "4471 0082"],
+					["Wolkenkiste", "https://wolkenkiste.example", "lena"],
+				] as const)
+					await window.client.createItem({
+						accountId,
+						vaultId,
+						draft: {
+							category: "login",
+							data: {
+								title,
+								url,
+								username,
+								password: "never-shown",
+								customFields: [],
+								tags: [],
+							},
+						},
+					});
+			},
+			await accountId(helper),
+		);
+		const port = new URL(website.url).port;
+		const openOver = async (host: string) => {
+			await page.goto(`http://${host}:${port}/`);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const close = () =>
+			helper.evaluate(() =>
+				chrome.extension.getViews({ type: "popup" })[0]?.close(),
+			);
+
+		await openOver("leine-bank.example");
+		await expect.poll(text).toContain("4471 0082");
+		expect(await text()).not.toContain("never-shown");
+		// It was saved with https, and this page has no encryption.
+		expect(await text()).toContain("not encrypted");
+		await close();
+		await expect.poll(text).toBe("");
+
+		await openOver("leine-bank-service.example");
+		await expect.poll(text).toContain("this may be a fake");
+		expect(await text()).toContain("leine-bank-service.example");
+		await close();
+		await expect.poll(text).toBe("");
+
+		await openOver("zugvogel.example");
+		await expect.poll(text).toContain("Nothing for this page");
+		await close();
+	});
 });
 
 test("without its document everything is locked", async () => {

@@ -36,6 +36,10 @@ Passkeys are ready in `apps/extension/src/runtime`: `passkey-page.iife.ts` and `
 scripts at `document_start`, only for the page itself, and the window shows `PasskeyQuestionPage` before anything else when
 `openQuestion` has one. `tests/browser` shows how they fit together, and its manifest goes away here.
 
+The new small window is in `apps/extension/src/window`: first start, locked, the Logins for the page below, search and an
+open entry. Still missing there: filling in, a new entry and editing, the generator, several Accounts, and the settings. If
+somebody chooses "never" for Auto-lock, a sentence says that the browser can still lock.
+
 The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it
 only gets in the way; Auto-lock and the visible list of [152](152-extension-fills-in.md) do its work.
 

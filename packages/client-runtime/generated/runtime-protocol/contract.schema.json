@@ -2210,6 +2210,65 @@
         "unsentChanges"
       ]
     },
+    "LoginForPage": {
+      "description": "A Login in the list for a page. It carries no secret.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "address": {
+          "description": "The saved address that was compared with the page.",
+          "type": "string"
+        },
+        "canAddAddress": {
+          "description": "Whether the person may add an address to it.",
+          "type": "boolean"
+        },
+        "isExact": {
+          "type": "boolean"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "losesEncryption": {
+          "description": "It was saved with https and the page has no encryption. Nothing may be chosen beforehand.",
+          "type": "boolean"
+        },
+        "otherPeople": {
+          "description": "How many other people see the Login, and so every address that is added to it.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "title": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        },
+        "vaultName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "itemId",
+        "title",
+        "userName",
+        "vaultId",
+        "vaultName",
+        "address",
+        "isExact",
+        "losesEncryption",
+        "canAddAddress",
+        "otherPeople"
+      ]
+    },
     "LoginItemData": {
       "type": "object",
       "properties": {
@@ -2326,6 +2385,33 @@
       "additionalProperties": false,
       "required": [
         "title"
+      ]
+    },
+    "LoginsForPage": {
+      "description": "The logins for a page. When none fits, `similar` says whether its address looks like a saved one.",
+      "type": "object",
+      "properties": {
+        "logins": {
+          "description": "Only those for exactly this address, or if there is none, those of the same domain. The one that\nwas used last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoginForPage"
+          }
+        },
+        "similar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimilarLogin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "logins"
       ]
     },
     "MyInvitationAction": {
@@ -5465,6 +5551,54 @@
           ]
         },
         {
+          "description": "The Logins that belong to the page at `address`, in every open Account. The host takes it from\nthe browser or the system. What a page may get still needs a choice of the person.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "findLogins"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address"
+          ]
+        },
+        {
+          "description": "Says whether the website of this page belongs to a Login. It counts for everybody who sees the\nLogin, and the other answer takes it back.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "belongs": {
+              "type": "boolean"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLoginAddress"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "address",
+            "belongs"
+          ]
+        },
+        {
           "description": "The passkeys that a website may be signed in with, in every open Account. The host takes\n`origin` from the browser or the system. Without `allowed` every one of them fits.",
           "type": "object",
           "properties": {
@@ -7673,6 +7807,23 @@
         {
           "type": "object",
           "properties": {
+            "logins": {
+              "$ref": "#/$defs/LoginsForPage"
+            },
+            "type": {
+              "type": "string",
+              "const": "loginsFound"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "logins"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "choices": {
               "type": "array",
               "items": {
@@ -8159,6 +8310,23 @@
         "vaultName"
       ]
     },
+    "SimilarLogin": {
+      "type": "object",
+      "properties": {
+        "isSuspicious": {
+          "description": "Perhaps the page is a fake. Otherwise it only has the same name under another ending.",
+          "type": "boolean"
+        },
+        "login": {
+          "$ref": "#/$defs/LoginForPage"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "login",
+        "isSuspicious"
+      ]
+    },
     "TeamAdminData": {
       "type": "object",
       "properties": {
@@ -8280,6 +8448,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "allowedEmail": {
+          "description": "Whom the link is for, or `None` for everybody who has it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "expiresAt": {
           "type": "string"
         },
@@ -8299,7 +8474,8 @@
         "status",
         "isExpired",
         "accessCount",
-        "expiresAt"
+        "expiresAt",
+        "allowedEmail"
       ]
     },
     "TeamMemberShareLinkStatus": {
@@ -8392,6 +8568,13 @@
             "null"
           ]
         },
+        "invitedBy": {
+          "description": "Who invited the reader, as long as that person is in the Team.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "memberCount": {
           "type": "string"
         },
@@ -8409,6 +8592,11 @@
         },
         "userRole": {
           "$ref": "#/$defs/TeamPageRole"
+        },
+        "waitingVaultCount": {
+          "description": "How many Vaults the reader still waits for. Somebody who manages them has to give them.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
@@ -8421,7 +8609,9 @@
         "userRole",
         "memberCount",
         "createdAt",
-        "updatedAt"
+        "updatedAt",
+        "waitingVaultCount",
+        "invitedBy"
       ]
     },
     "TeamPageFieldError": {

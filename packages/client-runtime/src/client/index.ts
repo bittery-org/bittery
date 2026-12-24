@@ -11,6 +11,7 @@ import type {
 	CreateShareDraft,
 	ItemsProjection,
 	LocalDataAccount,
+	LoginsForPage,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -57,7 +58,9 @@ export type {
 	ItemEditGuard,
 	ItemProjection,
 	LocalDataAccount,
+	LoginForPage,
 	LoginItemData,
+	LoginsForPage,
 	OperationProjection,
 	OperationsProjection,
 	Passkey,
@@ -915,6 +918,16 @@ export interface RuntimeClient {
 	 * Looking at it does not count. Only this Device remembers it, and nobody has to wait for it.
 	 */
 	noteItemUsed(accountId: string, itemId: string): Promise<void>;
+	/** The Logins that belong to the page at this address, in every open Account. */
+	findLogins(
+		address: string,
+		options?: RuntimeCallOptions,
+	): Promise<LoginsForPage>;
+	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
+	setLoginAddress(
+		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAccepted>;
 	/** The passkeys that fit to a website, in every open Account. */
 	findPasskeys(
 		input: Omit<Extract<RuntimeRequest, { type: "findPasskeys" }>, "type">,
@@ -1697,6 +1710,16 @@ export function createRuntimeClient(
 				undefined,
 			);
 		},
+		async findLogins(address, callOptions) {
+			const { logins } = await call(
+				{ type: "findLogins", address },
+				"loginsFound",
+				callOptions,
+			);
+			return logins;
+		},
+		setLoginAddress: (input, callOptions) =>
+			call({ type: "setLoginAddress", ...input }, "accepted", callOptions),
 		async findPasskeys(input, callOptions) {
 			const { choices } = await call(
 				{ type: "findPasskeys", ...input },

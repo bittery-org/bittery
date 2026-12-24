@@ -25,7 +25,7 @@ use crate::test_support::{
 use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
 
-const TEST_SRP_ITERATIONS: u32 = 1_000;
+pub(super) const TEST_SRP_ITERATIONS: u32 = 1_000;
 /// The server policy floor. Client-submitted KDF params (signup + credential
 /// mutations) must meet this, so test payloads submit it even though the SRP
 /// verifier itself is derived cheaply at [`TEST_SRP_ITERATIONS`]. The two are
@@ -52,9 +52,9 @@ fn kdf_params_json(iterations: u32) -> serde_json::Value {
 }
 
 #[derive(Clone)]
-struct AuthCryptoFixture {
-    auth_password: String,
-    srp_salt: String,
+pub(super) struct AuthCryptoFixture {
+    pub(super) auth_password: String,
+    pub(super) srp_salt: String,
     srp_verifier: String,
     secret_key_hint: String,
     public_key: String,
@@ -76,8 +76,8 @@ struct AuthInvitationFixture {
     invited_email: String,
 }
 
-struct LoginEphemeralFixture {
-    public_key: String,
+pub(super) struct LoginEphemeralFixture {
+    pub(super) public_key: String,
     secret: String,
 }
 
@@ -2160,8 +2160,8 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
             join_app
                 .api_json(
                     Method::POST,
-                    &format!("/api/v1/public/team-invitations/{invitation_token}/accept"),
-                    None,
+                    "/api/v1/public/team-invitations/accept",
+                    Some(json!({ "token": invitation_token })),
                     authenticated_json_headers(&join_token),
                 )
                 .await
@@ -2583,7 +2583,7 @@ fn auth_email_normalization_uses_nfkc() {
     );
 }
 
-fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> AuthCryptoFixture {
+pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> AuthCryptoFixture {
     let client = SrpClient::new(super::HashAlgorithm::Sha256, super::PrimeGroup::G4096);
     let srp_salt = client.generate_salt();
     let private_key = client
@@ -2606,7 +2606,7 @@ fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> AuthCryptoFixt
     }
 }
 
-fn build_login_ephemeral_fixture() -> LoginEphemeralFixture {
+pub(super) fn build_login_ephemeral_fixture() -> LoginEphemeralFixture {
     let client = SrpClient::new(super::HashAlgorithm::Sha256, super::PrimeGroup::G4096);
     let ephemeral = client.generate_ephemeral();
     LoginEphemeralFixture {
@@ -2615,7 +2615,7 @@ fn build_login_ephemeral_fixture() -> LoginEphemeralFixture {
     }
 }
 
-fn derive_login_proof(
+pub(super) fn derive_login_proof(
     ephemeral: &LoginEphemeralFixture,
     salt: &str,
     server_public_key: &str,
@@ -2674,7 +2674,7 @@ fn build_valid_token(label: &str) -> String {
     token
 }
 
-async fn latest_recovery_code(pool: &PgPool, email: &str) -> String {
+pub(super) async fn latest_recovery_code(pool: &PgPool, email: &str) -> String {
     let verification_id = query_scalar::<_, String>(
         "SELECT id FROM verification_code WHERE purpose = 'recovery' AND email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
     )
@@ -2847,7 +2847,7 @@ fn rate_limit_config<'a>(vars: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)>
     all
 }
 
-async fn with_rate_limit_test_app<T, F, Fut>(
+pub(super) async fn with_rate_limit_test_app<T, F, Fut>(
     test_name: &str,
     vars: &[(&str, &str)],
     test_fn: F,
@@ -2882,7 +2882,7 @@ where
     .await
 }
 
-fn headers_with_ip(ip: &str) -> HeaderMap {
+pub(super) fn headers_with_ip(ip: &str) -> HeaderMap {
     let mut headers = unauthenticated_json_headers();
     headers.insert(
         "x-forwarded-for",
@@ -2966,15 +2966,6 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             .expect("lock row should load");
             assert!(locked_until.is_some_and(|until| until > now_utc()));
 
-            // An audit event was recorded.
-            let audit_count = query_scalar::<_, i64>(
-                "SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND action = 'recovery_verification_locked'",
-            )
-            .bind(&fixture.user_id)
-            .fetch_one(&app.pool)
-            .await
-            .expect("audit count should load");
-            assert_eq!(audit_count, 1);
         },
     )
     .await;
@@ -3386,7 +3377,7 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
 
 /// Insert a login-capable user directly, with a real (hex) SRP verifier/salt so
 /// `startLogin` can build an ephemeral, and an explicit stored KDF work factor.
-async fn insert_kdf_login_user(
+pub(super) async fn insert_kdf_login_user(
     pool: &PgPool,
     user_id: &str,
     email: &str,

@@ -380,6 +380,7 @@ mod recovery;
 mod registration;
 mod request_context;
 pub(crate) mod shape;
+mod sign_in_log;
 pub(crate) mod verification_code;
 
 pub(crate) use account_deletion::{delete_server_account, AccountDeletionOutcome};

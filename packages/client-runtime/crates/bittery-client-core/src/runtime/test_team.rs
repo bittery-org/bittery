@@ -96,7 +96,7 @@ impl ServerState {
                     200,
                     &json!({
                         "id": "team-1", "name": "Team", "teamType": "organization", "ownerId": USER,
-                        "ownerName": "User One", "userRole": "owner", "memberCount": "2",
+                        "waitingVaultCount": 0, "ownerName": "User One", "userRole": "owner", "memberCount": "2",
                         "createdAt": CREATED_AT, "updatedAt": CREATED_AT
                     }),
                 ),

@@ -167,7 +167,11 @@ names no version and raises none, so the edits before and after it do not notice
 the browser or the system, and shows the choice. Core decides which relying party that origin speaks for,
 writes the client data itself and signs. The private key is opened there and stays there. The counter is
 always 0. A website hears "user verified" only when the master password came along with the request, and
-Core checks it on the Device. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
+Core checks it on the Device.
+
+`runtime/logins.rs` answers which Logins belong to a page. The rules are pure functions in `websites.rs`, with
+one table of examples. A page gets the Logins for exactly its address, or if there is none those of the same
+domain. Only if nothing fits, Core says whether the address looks like a saved one. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
 with each release (`scripts/update-public-suffix-list.mjs`).
 
 The Extension has one Runtime for the whole browser, in an offscreen document (`apps/extension/src/runtime`).

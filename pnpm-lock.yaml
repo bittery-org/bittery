@@ -365,6 +365,9 @@ importers:
       '@bittery/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
+      '@bittery/app':
+        specifier: workspace:*
+        version: link:../../packages/app
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime

@@ -1,7 +1,9 @@
 # 153 — Which login belongs to which address
 
 Status: ready-for-agent
-Blocked by: 124, 145 for the rules; 76 for the Extension
+Blocked by: 76 for the Extension
+Core: done. `findLogins` answers for a page, and `setLoginAddress` adds its website to a Login or takes it back. The table of
+examples is in `websites.rs`. What a page may be filled in with comes with 76.
 
 A login goes only to the website it was saved for. This rule exists once, in Core, for the Extension and later for the
 autofill of the native apps.

@@ -35,6 +35,7 @@ struct AuditEventRow {
     ip_address: Option<String>,
     user_agent: Option<String>,
     metadata: Option<String>,
+    failed: bool,
     created_at: OffsetDateTime,
 }
 
@@ -85,13 +86,17 @@ async fn load_audit_events(
     pool: &PgPool,
     filter: &AuditEventFilter<'_>,
     action_group: &str,
-    auth_actions: &[&str],
+    result_filter: &str,
 ) -> Result<Vec<AuditEventRow>, AppError> {
     query_as::<_, AuditEventRow>(
-		"SELECT id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at
-		 FROM audit_log
+		"SELECT *
+		 FROM (
+		   SELECT id, user_id, action, entity_type, entity_id, ip_address, user_agent, metadata, created_at,
+		     action LIKE '%\\_rejected' OR action LIKE '%\\_failed' OR action = 'recovery_verification_locked' AS failed
+		   FROM audit_log
+		 ) AS event
 		 WHERE user_id = ANY($1)
-		   AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = audit_log.user_id)
+		   AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = event.user_id)
 		   AND ($2::text IS NULL OR user_id = $2)
 		   AND ($3::timestamp IS NULL OR created_at >= $3)
 		   AND ($4::timestamp IS NULL OR created_at <= $4)
@@ -112,8 +117,9 @@ async fn load_audit_events(
 		     OR ($6::text = 'share' AND action ILIKE 'share_%')
 		     OR ($6::text = 'auth' AND action = ANY($7))
 		   )
+		   AND ($8::text = 'all' OR failed = ($8::text = 'failure'))
 		 ORDER BY created_at DESC, id DESC
-		 LIMIT $8",
+		 LIMIT $9",
 	)
 	.bind(filter.member_ids)
 	.bind(filter.actor_user_id)
@@ -121,7 +127,8 @@ async fn load_audit_events(
 	.bind(filter.to)
 	.bind(filter.search_pattern)
 	.bind(action_group)
-	.bind(auth_actions)
+	.bind(AUTH_ACTIONS)
+	.bind(result_filter)
 	.bind(filter.scan_limit)
 	.fetch_all(pool)
 	.await
@@ -173,6 +180,11 @@ pub(crate) const MAX_LIMIT: u32 = 100;
 const MAX_SCAN_ROWS: i64 = 512;
 
 const AUTH_ACTIONS: &[&str] = &[
+    "sign_in",
+    "sign_in_failed",
+    "recovery_code_accepted",
+    "recovery_code_failed",
+    "recovery_verification_locked",
     "password_reset_via_recovery",
     "logout_all",
     "email_changed",
@@ -333,24 +345,18 @@ pub(crate) async fn get_team_events(
         search_pattern: normalized.search_pattern.as_deref(),
         scan_limit: MAX_SCAN_ROWS,
     };
-    let include_audit = normalized.action_group != AuditActionGroupFilter::Share
-        && normalized.result != AuditResultFilter::Failure;
     let include_share = matches!(
         normalized.action_group,
         AuditActionGroupFilter::All | AuditActionGroupFilter::Share
     );
 
-    let audit_rows = if include_audit {
-        load_audit_events(
-            pool,
-            &filter,
-            normalized.action_group.as_str(),
-            AUTH_ACTIONS,
-        )
-        .await?
-    } else {
-        Vec::new()
-    };
+    let audit_rows = load_audit_events(
+        pool,
+        &filter,
+        normalized.action_group.as_str(),
+        normalized.result.as_str(),
+    )
+    .await?;
 
     let share_rows = if include_share {
         load_share_access_events(pool, &filter, normalized.result.as_str()).await?
@@ -471,7 +477,11 @@ fn to_audit_event(row: AuditEventRow, member_map: &HashMap<String, TeamMemberRow
             r#type: row.entity_type,
             id: row.entity_id,
         },
-        result: TeamEventResult::Success,
+        result: if row.failed {
+            TeamEventResult::Failure
+        } else {
+            TeamEventResult::Success
+        },
         network: TeamEventNetwork {
             masked_ip: mask_ip(row.ip_address.as_deref()),
             masked_user_agent: mask_user_agent(row.user_agent.as_deref()),

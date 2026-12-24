@@ -8,6 +8,6 @@ export const webPlatform: Omit<Platform, "onLogOut"> = {
 	serverUrl: getServerUrl(),
 	version: import.meta.env.VITE_APP_VERSION,
 	publicApi: shareLinkApi,
-	invitationUrl: (token) => `${location.origin}/invite/${token}`,
+	invitationUrl: (token) => `${location.origin}/invite#${token}`,
 	openFile,
 };

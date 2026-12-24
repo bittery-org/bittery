@@ -2,6 +2,12 @@
 
 Status: ready-for-agent
 Blocked by: 143
+Done, with the page. The actions are `sign_in`, `sign_in_failed`, `recovery_code_accepted`, `recovery_code_failed`,
+`recovery_verification_locked` and `password_reset_via_recovery`, all in the group `auth`. `metadataJson` of a failed one
+has `tries`. Tries from one address with less than an hour between them are one line. Quick unlock is a sign-in for the
+Server, so a device that is still signed in writes nothing when it unlocks; a wrong password there does count. Of an
+event older than a year only `account_deleted` stays, because the ID of a deleted User may not be used again. The other
+events have no address and no browser yet: the Server never wrote them down.
 
 Whoever runs a Team looks into the activity first for one thing: did somebody try to get in? Today the Server writes down
 no sign-in at all, and calls a refused change a success.

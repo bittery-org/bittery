@@ -61,7 +61,7 @@ impl SerializedHttpExecutor for InvitationServer {
             }),
             ("GET", "/api/v1/teams/team-1") => json!({
                 "id": "team-1", "name": "Runtime Team", "teamType": "organization",
-                "ownerId": USER, "ownerName": "Owner",
+                "ownerId": USER, "waitingVaultCount": 0, "ownerName": "Owner",
                 "userRole": if is_member { "member" } else { "owner" },
                 "memberCount": "1", "createdAt": "2026-01-01T00:00:00Z",
                 "updatedAt": "2026-01-01T00:00:00Z"
@@ -69,11 +69,18 @@ impl SerializedHttpExecutor for InvitationServer {
             ("GET", INVITATIONS) => json!({
                 "items": [{"id": "open", "email": "new@example.test", "role": "member",
                     "status": "pending", "invitedBy": USER, "requestedVaults": [],
+                    "createdAt": "2026-01-01T00:00:00Z", "expiresAt": "2099-01-01T00:00:00Z"},
+                    {"id": "declined", "email": "no@example.test", "role": "member",
+                    "status": "declined", "invitedBy": USER, "requestedVaults": [],
                     "createdAt": "2026-01-01T00:00:00Z", "expiresAt": "2099-01-01T00:00:00Z"}],
                 "hasMore": false, "nextCursor": null
             }),
             ("POST", INVITATIONS) => json!({"invitationId": "open", "token": "first-token"}),
-            ("DELETE", "/api/v1/teams/team-1/invitations/open") => json!({"success": true}),
+            (
+                "DELETE",
+                "/api/v1/teams/team-1/invitations/open"
+                | "/api/v1/teams/team-1/invitations/declined",
+            ) => json!({"success": true}),
             ("POST", "/api/v1/teams/team-1/invitations/open/resend") => {
                 json!({"invitationId": "open", "token": "second-token"})
             }
@@ -182,7 +189,13 @@ async fn an_invitation_is_repeated_or_withdrawn_in_the_current_team() {
     assert_eq!(resent["token"], "second-token");
     let cancelled = setup.request(setup.cancel("team-1")).await.unwrap();
     assert_eq!(cancelled["type"], "teamInvitationCancelled");
-    assert_eq!(setup.changes().len(), 2);
+    let declined = RuntimeRequest::CancelTeamInvitation {
+        account_id: setup.account_id.clone(),
+        team_id: "team-1".into(),
+        invitation_id: "declined".into(),
+    };
+    setup.request(declined).await.unwrap();
+    assert_eq!(setup.changes().len(), 3);
     setup.runtime.close().await;
 }
 

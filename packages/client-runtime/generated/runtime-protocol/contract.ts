@@ -317,6 +317,9 @@ type: "itemShareLinks"
 } | {
 type: "useNoted"
 } | {
+logins: LoginsForPage
+type: "loginsFound"
+} | {
 choices: PasskeyChoice[]
 type: "passkeyChoices"
 } | {
@@ -883,6 +886,15 @@ publicKeyFingerprint: string
 rpId: string
 type: "removePasskey"
 } | {
+address: string
+type: "findLogins"
+} | {
+accountId: string
+address: string
+belongs: boolean
+itemId: string
+type: "setLoginAddress"
+} | {
 allowed: string[]
 origin: string
 rpId: (string | null)
@@ -1147,12 +1159,20 @@ export interface TeamPageDetails {
 createdAt: string
 id: string
 imageUrl: (string | null)
+/**
+ * Who invited the reader, as long as that person is in the Team.
+ */
+invitedBy: (string | null)
 memberCount: string
 name: string
 ownerId: string
 ownerName: string
 updatedAt: string
 userRole: TeamPageRole
+/**
+ * How many Vaults the reader still waits for. Somebody who manages them has to give them.
+ */
+waitingVaultCount: number
 }
 export interface TeamPageUser {
 email: string
@@ -1246,6 +1266,10 @@ osName: (string | null)
 }
 export interface TeamMemberShareLink {
 accessCount: number
+/**
+ * Whom the link is for, or `None` for everybody who has it.
+ */
+allowedEmail: (string | null)
 expiresAt: string
 id: string
 isExpired: boolean
@@ -1590,6 +1614,52 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
+}
+/**
+ * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
+ */
+export interface LoginsForPage {
+/**
+ * Only those for exactly this address, or if there is none, those of the same domain. The one that
+ * was used last comes first.
+ */
+logins: LoginForPage[]
+similar?: (SimilarLogin | null)
+}
+/**
+ * A Login in the list for a page. It carries no secret.
+ */
+export interface LoginForPage {
+accountId: string
+/**
+ * The saved address that was compared with the page.
+ */
+address: string
+/**
+ * Whether the person may add an address to it.
+ */
+canAddAddress: boolean
+isExact: boolean
+itemId: string
+/**
+ * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
+ */
+losesEncryption: boolean
+/**
+ * How many other people see the Login, and so every address that is added to it.
+ */
+otherPeople: number
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface SimilarLogin {
+/**
+ * Perhaps the page is a fake. Otherwise it only has the same name under another ending.
+ */
+isSuspicious: boolean
+login: LoginForPage
 }
 /**
  * A Login that a person can choose, with a passkey of it or as the place for a new one.

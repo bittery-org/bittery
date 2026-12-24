@@ -13,6 +13,7 @@ mod current_user;
 mod device_sessions;
 mod give_access;
 mod invitations;
+mod logins;
 mod my_invitations;
 mod passkeys;
 mod team_admin;
@@ -21,6 +22,7 @@ pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
+pub use logins::{LoginForPage, LoginsForPage, SimilarLogin};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -586,6 +588,18 @@ pub enum RuntimeRequest {
         credential_id: String,
         public_key_fingerprint: String,
     },
+    /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
+    /// the browser or the system. What a page may get still needs a choice of the person.
+    FindLogins { address: String },
+    /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
+    /// Login, and the other answer takes it back.
+    SetLoginAddress {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        address: String,
+        belongs: bool,
+    },
     /// The passkeys that a website may be signed in with, in every open Account. The host takes
     /// `origin` from the browser or the system. Without `allowed` every one of them fits.
     FindPasskeys {
@@ -1111,6 +1125,9 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
+            Self::FindLogins { .. } | Self::SetLoginAddress { .. } => {
+                formatter.write_str("LoginAddress([redacted])")
+            }
             Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::UsePasskey { .. }
@@ -1312,6 +1329,7 @@ impl RuntimeRequest {
             | Self::ResetLocalData
             | Self::RecheckDevice
             | Self::NetworkReturned
+            | Self::FindLogins { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
@@ -1334,6 +1352,7 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::RemovePasskey { account_id, .. }
+            | Self::SetLoginAddress { account_id, .. }
             | Self::UsePasskey { account_id, .. }
             | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
@@ -2676,6 +2695,9 @@ pub enum RuntimeResponse {
         base_share_url: String,
     },
     UseNoted,
+    LoginsFound {
+        logins: LoginsForPage,
+    },
     PasskeyChoices {
         choices: Vec<PasskeyChoice>,
     },

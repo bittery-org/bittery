@@ -171,6 +171,8 @@ pub(crate) struct CreatedSession {
     pub(crate) token: String,
     pub(crate) session_id: String,
     pub(crate) expires_at: OffsetDateTime,
+    /// The device was signed in already, so somebody has only unlocked it.
+    pub(crate) is_unlock: bool,
 }
 
 impl SessionService {
@@ -438,18 +440,17 @@ impl PostgresSessionStore {
         require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
 
         // Another tab of the same browser keeps its Session. The name belongs to the browser.
-        let mut device_name = None;
+        let mut before = None;
         if client_id.is_some() {
-            device_name = query_scalar::<_, Option<String>>(
-                "SELECT device_name FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 ORDER BY last_active_at DESC, id DESC LIMIT 1",
+            before = query_as::<_, (Option<String>, bool)>(
+                "SELECT device_name, expires_at > now() FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 ORDER BY last_active_at DESC, id DESC LIMIT 1",
             )
             .bind(user_id)
             .bind(&platform)
             .bind(client_id.as_deref())
             .fetch_optional(transaction.as_mut())
             .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?
-            .flatten();
+            .map_err(|error| database_error(error, "Session store is unavailable"))?;
             query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 AND client_tab IS NOT DISTINCT FROM $4")
                 .bind(user_id)
                 .bind(&platform)
@@ -460,6 +461,7 @@ impl PostgresSessionStore {
                 .map_err(|error| database_error(error, "Session store is unavailable"))?;
         }
 
+        let (device_name, is_unlock) = before.unwrap_or_default();
         let device_info = request
             .user_agent
             .as_deref()
@@ -526,6 +528,7 @@ impl PostgresSessionStore {
             token,
             session_id,
             expires_at,
+            is_unlock,
         })
     }
 
@@ -1010,7 +1013,7 @@ fn issue_memory_session(
     let token = format!("session-token-{next_id}-{:#x}", random::<u64>());
     let session_id = hash_token(&token);
     let mut sessions = inner.sessions_by_token.write();
-    let device_name = sessions
+    let before = sessions
         .values()
         .filter(|existing| {
             client_id.is_some()
@@ -1019,7 +1022,9 @@ fn issue_memory_session(
                 && existing.client_id == client_id
         })
         .max_by_key(|existing| existing.last_active_at)
-        .and_then(|existing| existing.device_name.clone());
+        .cloned();
+    let is_unlock = before.is_some();
+    let device_name = before.and_then(|existing| existing.device_name);
     let record = SessionRecord {
         token: token.clone(),
         session_id: session_id.clone(),
@@ -1053,6 +1058,7 @@ fn issue_memory_session(
         token,
         session_id,
         expires_at: record.expires_at,
+        is_unlock,
     }
 }
 
