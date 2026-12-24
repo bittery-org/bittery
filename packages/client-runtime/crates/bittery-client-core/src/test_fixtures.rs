@@ -150,6 +150,7 @@ pub(crate) fn as_sent<'a>(
     let sent = |vault| {
         let mut sent = serde_json::to_value(vault).unwrap();
         sent.as_object_mut().unwrap().remove("confirmedFrom");
+        sent["members"] = serde_json::json!([]);
         sent
     };
     vaults.into_iter().map(sent).collect()

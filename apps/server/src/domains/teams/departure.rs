@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::service::{
     create_personal_team_for_user, ensure_team_admin, load_team_membership_actor,
+    withdraw_invitations,
 };
 use crate::{
     db::{
@@ -84,17 +85,12 @@ pub(crate) async fn remove_team_member(
     )
     .await?;
     take_own_vaults_along(&mut transaction, &team_id, &user_id, client_id.as_deref()).await?;
-    query("DELETE FROM team_invitation WHERE team_id = $1 AND invited_by_id = $2 AND status = 'pending'")
-        .bind(&team_id)
+    withdraw_invitations(&mut transaction, &team_id, &user_id).await?;
+    query("DELETE FROM vault_access_waiting WHERE user_id = $1")
         .bind(&user_id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to withdraw Invitations"))?;
-    query("DELETE FROM vault_access_skipped WHERE user_id = $1")
-        .bind(&user_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to settle skipped Vaults"))?;
+        .map_err(|error| database_error(error, "Failed to settle waiting Vaults"))?;
     end_sessions(
         &mut transaction,
         &user_id,

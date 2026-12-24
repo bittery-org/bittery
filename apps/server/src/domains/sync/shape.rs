@@ -2,19 +2,23 @@
 
 /// The vault a bootstrapped item belongs to, as bootstrap inlines it.
 macro_rules! bootstrap_vault_summary_shape {
-    ($emit:ident $args:tt) => {
+    ($emit:ident $args:tt, member = $member:ty) => {
         $crate::shapes::$emit! { $args {
             id: String,
             name: String,
             vault_type: $crate::db::enums::VaultType,
             icon: Option<String>,
             image_url: Option<String>,
+            short_form: Option<String>,
+            color: Option<$crate::db::enums::VaultColor>,
             encrypted_vault_key: String,
             role: $crate::db::enums::VaultRole,
             @schema(minimum = 1)
             key_version: i32,
             // Somebody lost access since the last new key.
             key_rotation_due: bool,
+            // Everybody who is in the Vault, the reader too.
+            members: Vec<$member> = each,
         } }
     };
 }

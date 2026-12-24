@@ -1,7 +1,10 @@
-use sqlx::FromRow;
+use sqlx::{types::Json, FromRow};
 use time::OffsetDateTime;
 
-use crate::db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole};
+use crate::{
+    db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole},
+    domains::teams::RequestedVault,
+};
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DbTeamInvitationDetailsRow {
@@ -63,6 +66,7 @@ pub struct DbTeamInvitationListRow {
     pub invited_by_name: String,
     pub created_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
+    pub requested_vaults: Json<Vec<RequestedVault>>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -125,5 +129,5 @@ pub struct DbTeamMemberRow {
     pub email: String,
     pub role: TeamRole,
     pub joined_at: OffsetDateTime,
-    pub skipped_vaults: Vec<String>,
+    pub waiting_vaults: Json<Vec<RequestedVault>>,
 }

@@ -10,7 +10,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     app::NotifySyncExt,
-    db::enums::{ItemCategory, VaultRole, VaultType},
+    db::enums::{ItemCategory, VaultColor, VaultRole, VaultType},
     domains::{
         operations::{ItemOperationEffect, ItemOperationInput, OperationOutcome},
         vaults as vault,
@@ -70,6 +70,9 @@ struct CreateVaultBody {
     encrypted_vault_key: String,
     #[schema(min_length = 1, max_length = 128)]
     icon: String,
+    #[schema(min_length = 2, max_length = 5)]
+    short_form: Option<String>,
+    color: Option<VaultColor>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -81,6 +84,12 @@ struct UpdateVaultBody {
     #[serde(default)]
     #[schema(value_type = Option<String>, nullable = true)]
     icon: PatchField<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>, nullable = true, min_length = 2, max_length = 5)]
+    short_form: PatchField<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<VaultColor>, nullable = true)]
+    color: PatchField<VaultColor>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -96,6 +105,12 @@ struct VaultMetadataUpdateBody {
     #[serde(default)]
     #[schema(value_type = Option<String>, nullable = true)]
     icon: PatchField<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>, nullable = true, min_length = 2, max_length = 5)]
+    short_form: PatchField<String>,
+    #[serde(default)]
+    #[schema(value_type = Option<VaultColor>, nullable = true)]
+    color: PatchField<VaultColor>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -312,7 +327,7 @@ impl From<vault::VaultItemDetailsResponse> for VaultItemDetailsResponse {
 vault_member_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
-    struct VaultMemberResponse
+    pub(crate) struct VaultMemberResponse
 });
 vault_member_shape!(shape_from { vault::VaultMemberResponse => VaultMemberResponse });
 
@@ -393,7 +408,7 @@ fn optional_patch_value(
     }
 }
 
-fn nullable_patch_value(field: PatchField<String>) -> Option<Option<String>> {
+fn nullable_patch_value<T>(field: PatchField<T>) -> Option<Option<T>> {
     match field {
         PatchField::Missing => None,
         PatchField::Null => Some(None),

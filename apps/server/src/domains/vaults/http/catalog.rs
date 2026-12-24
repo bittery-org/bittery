@@ -84,6 +84,8 @@ pub(super) async fn create_vault(
                 vault_type: body.vault_type,
                 encrypted_vault_key: body.encrypted_vault_key,
                 icon: Some(body.icon),
+                short_form: body.short_form,
+                color: body.color,
                 client_id: auth.effective_client_id(),
             },
         },
@@ -101,6 +103,8 @@ pub(super) async fn update_vault(
 ) -> Result<Json<UpdateVaultResponse>, ApiError> {
     let name = optional_patch_value(body.name, "/name")?;
     let icon = nullable_patch_value(body.icon);
+    let short_form = nullable_patch_value(body.short_form);
+    let color = nullable_patch_value(body.color);
     let pool = &state.db_pool;
     let result = vault::update_vault(
         pool,
@@ -111,6 +115,8 @@ pub(super) async fn update_vault(
             vault_id,
             name,
             icon,
+            short_form,
+            color,
             client_id: auth.effective_client_id(),
         },
     )
@@ -141,6 +147,8 @@ pub(super) async fn update_vault_metadata(
                 vault_id,
                 name: optional_patch_value(body.name, "/name")?,
                 icon: nullable_patch_value(body.icon),
+                short_form: nullable_patch_value(body.short_form),
+                color: nullable_patch_value(body.color),
                 client_id: auth.effective_client_id(),
             },
         },

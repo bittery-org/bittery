@@ -43,6 +43,10 @@ fn closed_sets_keep_their_wire_strings() {
     assert_wire_labels!(VaultRole, ["owner", "admin", "member", "read-only"]);
     assert_wire_labels!(TeamRole, ["owner", "admin", "member"]);
     assert_wire_labels!(VaultType, ["personal", "team"]);
+    assert_wire_labels!(
+        VaultColor,
+        ["teal", "blue", "green", "ochre", "orange", "red", "pink", "gray"]
+    );
     assert_wire_labels!(TeamType, ["personal", "organization"]);
     assert_wire_labels!(
         InvitationStatus,

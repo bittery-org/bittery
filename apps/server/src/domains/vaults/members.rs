@@ -181,12 +181,12 @@ pub(crate) async fn add_vault_member(
 		.execute(&mut *transaction)
 		.await
 		.map_err(|error| database_error(error, "Failed to add vault member"))?;
-    query("DELETE FROM vault_access_skipped WHERE vault_id = $1 AND user_id = $2")
+    query("DELETE FROM vault_access_waiting WHERE vault_id = $1 AND user_id = $2")
         .bind(&input.vault_id)
         .bind(&input.user_id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to settle a skipped Vault"))?;
+        .map_err(|error| database_error(error, "Failed to settle a waiting Vault"))?;
     insert_vault_member_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,
@@ -333,7 +333,7 @@ async fn load_managed_team_vault_actor(
 }
 
 /// A vault has exactly one owner — created with the vault — so `owner` is not grantable.
-fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, AppError> {
+pub(crate) fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, AppError> {
     match role {
         VaultRole::Admin | VaultRole::Member | VaultRole::ReadOnly => Ok(role),
         VaultRole::Owner => Err(AppError::bad_request("Invalid member role")),

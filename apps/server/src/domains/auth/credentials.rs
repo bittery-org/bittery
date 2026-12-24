@@ -455,6 +455,7 @@ async fn update_user_email_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update email"))?;
+    announce_changed_member(&mut transaction, &session.user_id, None).await?;
     let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::enums::{ItemCategory, OperationRejectionCode, VaultRole, VaultType},
+    db::enums::{ItemCategory, OperationRejectionCode, VaultColor, VaultRole, VaultType},
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
         create_attachment_shape, item_shape, success_shape, update_vault_shape,
@@ -13,6 +13,8 @@ use crate::{
 pub(crate) const VAULT_NAME_MIN_CHARS: usize = 2;
 pub(crate) const VAULT_NAME_MAX_CHARS: usize = 200;
 pub(crate) const VAULT_ICON_MAX_CHARS: usize = 128;
+pub(crate) const VAULT_SHORT_FORM_MIN_CHARS: usize = 2;
+pub(crate) const VAULT_SHORT_FORM_MAX_CHARS: usize = 5;
 
 mod access;
 mod attachments;
@@ -48,7 +50,7 @@ pub(crate) use items::{
 };
 pub(crate) use members::{
     add_vault_member, announce_changed_member, available_team_members, list_vault_members,
-    remove_vault_member, update_vault_member_role,
+    remove_vault_member, update_vault_member_role, validate_vault_member_role,
 };
 pub(crate) use pagination::ByteBoundedPage;
 
@@ -279,6 +281,8 @@ pub struct CreateVaultInput {
     pub vault_type: VaultType,
     pub encrypted_vault_key: String,
     pub icon: Option<String>,
+    pub short_form: Option<String>,
+    pub color: Option<VaultColor>,
     pub client_id: Option<String>,
 }
 
@@ -307,6 +311,8 @@ pub struct UpdateVaultInput {
     pub vault_id: String,
     pub name: Option<String>,
     pub icon: Option<Option<String>>,
+    pub short_form: Option<Option<String>>,
+    pub color: Option<Option<VaultColor>>,
     pub client_id: Option<String>,
 }
 
@@ -345,7 +351,7 @@ item_shape! {
 }
 
 vault_member_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct VaultMemberResponse
 });
