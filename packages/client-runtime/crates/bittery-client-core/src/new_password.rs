@@ -64,8 +64,7 @@ fn yes() -> bool {
     true
 }
 
-/// How good a password is that Bittery made. It follows from the recipe and says nothing about a typed
-/// one.
+/// How good a password is. For one that Bittery made it follows from the recipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]

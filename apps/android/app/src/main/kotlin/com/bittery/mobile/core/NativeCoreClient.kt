@@ -45,7 +45,12 @@ class NativeCoreClient(
 			}
 		}
 
-	override suspend fun request(request: RuntimeRequest): RuntimeOutcome =
+	override suspend fun request(request: RuntimeRequest): RuntimeOutcome = ask { it.request(Json.encodeToString(request)) }
+
+	override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome =
+		ask { it.requestWithFile(Json.encodeToString(request), file) }
+
+	private suspend fun ask(question: suspend (BitteryCore) -> String): RuntimeOutcome =
 		withContext(worker) {
 			val core =
 				try {
@@ -55,7 +60,7 @@ class NativeCoreClient(
 				}
 			val answer =
 				try {
-					core.request(Json.encodeToString(request))
+					question(core)
 				} catch (_: InternalException) {
 					// Rust stopped in the middle of it. What it says about that is not for a person.
 					return@withContext failed(RuntimeErrorCode.InvariantViolation)

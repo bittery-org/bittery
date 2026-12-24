@@ -4,6 +4,7 @@ import android.content.Context
 import com.bittery.mobile.core.BiometricGate
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.openCore
+import com.bittery.mobile.platform.OpenedFiles
 import com.bittery.mobile.platform.Pictures
 import com.bittery.mobile.platform.Presence
 import com.bittery.mobile.platform.SecretClipboard
@@ -22,6 +23,7 @@ class AppGraph(context: Context) {
 	val settings = AppSettings(context)
 	val presence = Presence(context, core, settings, scope)
 	val pictures = Pictures(core, scope)
+	val openedFiles = OpenedFiles(context, core, scope)
 	val messages = Messages()
 	val otherAccounts = OtherAccounts(core, scope) { names -> messages.say(Message(context.getString(R.string.accounts_still_locked, names))) }
 	val copying = Copying(core, SecretClipboard(context, scope), scope)

@@ -240,6 +240,13 @@ pub enum RuntimeRequest {
     },
     /// Makes a password. Needs no Account.
     MakePassword { recipe: crate::PasswordRecipe },
+    /// How good a password is that somebody typed. Needs no Account.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    RatePassword {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        password: crate::SecretString,
+    },
     /// The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.
     WriteEmergencyKit { kit: EmergencyKit },
     ReadEmergencyKit {
@@ -993,6 +1000,8 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("MakePassword")
                 .field("recipe", recipe)
                 .finish(),
+            #[cfg(feature = "mobile")]
+            Self::RatePassword { .. } => formatter.write_str("RatePassword([redacted])"),
             Self::ChangeName { .. } => formatter.write_str("ChangeName([redacted])"),
             Self::CheckEmergencyKit { .. } => formatter.write_str("CheckEmergencyKit([redacted])"),
             Self::WriteEmergencyKit { .. } => formatter.write_str("WriteEmergencyKit([redacted])"),
@@ -1430,6 +1439,8 @@ impl RuntimeRequest {
             | Self::PrepareAccountKey { account_id, .. }
             | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
+            #[cfg(feature = "mobile")]
+            Self::RatePassword { .. } => None,
             Self::SignIn { .. }
             | Self::FindServer { .. }
             | Self::ReadSecretKeyHint { .. }
@@ -2552,6 +2563,11 @@ pub enum RuntimeResponse {
     },
     PasswordMade {
         made: crate::NewPassword,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    PasswordRated {
+        strength: crate::NewPasswordStrength,
     },
     ItemTotp {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]

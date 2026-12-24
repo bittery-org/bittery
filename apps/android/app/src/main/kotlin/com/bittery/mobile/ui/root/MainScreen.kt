@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.root
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -57,8 +61,14 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemPlace
+import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
+import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.platform.OpenedFiles
+import com.bittery.mobile.platform.SaveWhere
+import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.MessageLine
@@ -75,6 +85,10 @@ import com.bittery.mobile.ui.items.RowCopies
 import com.bittery.mobile.ui.items.TrashScreen
 import com.bittery.mobile.ui.items.TrashViewModel
 import com.bittery.mobile.ui.items.address
+import com.bittery.mobile.ui.items.entry.EntryScreen
+import com.bittery.mobile.ui.items.entry.EntryViewModel
+import com.bittery.mobile.ui.items.entry.Saved
+import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.items.placeOf
 import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
@@ -114,6 +128,12 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
 			PlaceFrame(items.query, account.shownName, onPerson = { isAccountOpen = true }, content)
 		}
+		// What somebody was looking for is no part of the saved state.
+		var newTitle by remember { mutableStateOf("") }
+		fun make(title: String) {
+			newTitle = title
+			places.open(Place.NewItem((items.place.value as? ItemPlace.Vault)?.vaultId))
+		}
 		val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= WIDE.dp
 		Box(Modifier.fillMaxSize().appGround(look)) {
 			NavDisplay(
@@ -122,23 +142,26 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
 				entryProvider =
 					entryProvider {
-						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, copies, onOpen = { places.open(Place.Item(it)) }) } }
+						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, account.offline, copies, onOpen = { places.open(Place.Item(it)) }, onNew = ::make) } }
 						entry<Place.Item>(metadata = asDetail) { place ->
 							val model = viewModel { OpenItemViewModel(graph.core, accountId, place.itemId) }
 							OpenItemScreen(
 								model,
 								ways?.vaults.orEmpty(),
 								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
-								itemActions(graph.copying, accountId, model) { tag ->
+								itemActions(graph.copying, graph.openedFiles, accountId, model) { tag ->
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
+								onEdit = { places.open(Place.EditItem(place.itemId)) },
 								onBack = { places.removeLastOrNull() },
 							)
 						}
+						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, places, newTitle, onNew = items.query::clearText) }
+						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
 						entry<Place.Security> { frame {} }
 						entry<Place.Team> { frame {} }
-						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, ways?.vaults.orEmpty()) } }
+						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
 							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, colors, graph.settings::choose) }
@@ -146,14 +169,14 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 					},
 			)
 			val isBesideItem = isWide && (places.last() is Place.Item || places.last() == Place.Items)
-			val isDockShown = (isBesideItem || places.last() !is Place.Item) && !WindowInsets.isImeVisible
+			val isDockShown = (isBesideItem || places.last() !is Place.Item) && !places.last().isForm && !WindowInsets.isImeVisible
 			Column(
 				if (isBesideItem) Modifier.fillMaxWidth(LIST_SHARE).align(Alignment.BottomStart)
 				else Modifier.widthIn(max = 480.dp).align(Alignment.BottomCenter),
 			) {
 				MessageLine(messages, if (isDockShown) Modifier else Modifier.safeDrawingPadding().padding(bottom = 12.dp))
 				// Whoever writes needs the room.
-				if (isDockShown) Dock(places)
+				if (isDockShown) Dock(places, onNew = { make("") })
 			}
 		}
 	}
@@ -178,7 +201,43 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 			},
 			onLeave = { isAccountOpen = false },
 		)
-	if (isSigningOut) SignOutQuestion(graph.core, accountId) { isSigningOut = false }
+	if (isSigningOut) SignOutQuestion(graph.core, account) { isSigningOut = false }
+}
+
+/** The form of an Item. When it is saved, the Item itself is there again. */
+@Composable
+private fun Form(
+	graph: AppGraph,
+	account: AccountStatus,
+	itemId: String?,
+	vaultId: String?,
+	ways: ItemPlacesProjection?,
+	places: NavBackStack<NavKey>,
+	title: String = "",
+	onNew: () -> Unit = {},
+) {
+	if (ways == null) return
+	val messages = LocalMessages.current
+	val words = LocalResources.current
+	val model = viewModel {
+		val writable = ways.vaults.filter(VaultProjection::isWritable)
+		val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
+		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
+	}
+	EntryScreen(model, ways, onBack = { places.removeLastOrNull() }) { saved ->
+		if (saved !is Saved.Problem) places.removeLastOrNull()
+		when (saved) {
+			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))
+			is Saved.NotSaved -> messages.say(Message(words.getString(R.string.unsaved_status), isProblem = true))
+			is Saved.Done -> {
+				if (itemId == null) {
+					onNew()
+					places.open(Place.Item(saved.itemId))
+				}
+				messages.say(Message(if (itemId == null) words.getString(R.string.item_saved, saved.title) else words.getString(R.string.item_changes_saved)))
+			}
+		}
+	}
 }
 
 /** Says what went wrong, in the words of the app. */
@@ -205,12 +264,23 @@ private fun rowCopies(copying: Copying, accountId: String): RowCopies {
 }
 
 @Composable
-private fun itemActions(copying: Copying, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
+private fun itemActions(copying: Copying, openedFiles: OpenedFiles, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
 	val rows = rowCopies(copying, accountId)
 	val scope = rememberCoroutineScope()
 	val haptics = LocalHapticFeedback.current
 	val browser = LocalUriHandler.current
 	val say = sayProblem()
+	val messages = LocalMessages.current
+	val words = LocalResources.current
+	val files = LocalContext.current.contentResolver
+	val busyFile by model.busyFile.collectAsStateWithLifecycle()
+	// The app may have to begin anew while somebody chooses the place.
+	var wantedFile by rememberSaveable { mutableStateOf<String?>(null) }
+	val saveFile = rememberLauncherForActivityResult(SaveWhere) { place ->
+		val file = wantedFile
+		if (place != null && file != null)
+			scope.launch { files.save(place) { model.download(file, it) }?.let(say) ?: messages.say(Message(words.getString(R.string.mobile_file_saved))) }
+	}
 	return ItemActions(
 		rows.copied,
 		rows.next,
@@ -226,11 +296,22 @@ private fun itemActions(copying: Copying, accountId: String, model: OpenItemView
 			item.address?.let(browser::openUri)
 		},
 		onTag = onTag,
+		busyFile = busyFile,
+		onOpenFile = { file ->
+			scope.launch {
+				val noApp = { messages.say(Message(words.getString(R.string.mobile_no_app_for_file), isProblem = true)) }
+				model.whileBusy(file.attachmentId) { openedFiles.open(file, noApp) }?.let(say)
+			}
+		},
+		onSaveFile = {
+			wantedFile = it.attachmentId
+			saveFile.launch(it)
+		},
 	)
 }
 
 @Composable
-private fun Dock(places: NavBackStack<NavKey>, modifier: Modifier = Modifier) {
+private fun Dock(places: NavBackStack<NavKey>, onNew: () -> Unit, modifier: Modifier = Modifier) {
 	val page = look.page
 	Row(
 		modifier
@@ -256,7 +337,7 @@ private fun Dock(places: NavBackStack<NavKey>, modifier: Modifier = Modifier) {
 			Modifier.size(60.dp)
 				.surface(Shapes.round, look.lift, look.shadowFloat)
 				.clip(Shapes.round)
-				.clickable(role = Role.Button) {}
+				.clickable(role = Role.Button, onClick = onNew)
 				.semantics { contentDescription = label },
 			Alignment.Center,
 		) {

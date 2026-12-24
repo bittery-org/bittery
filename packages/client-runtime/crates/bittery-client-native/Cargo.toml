@@ -7,7 +7,7 @@ description = "What the Client Runtime needs from a native system: HTTP, SQLite 
 
 [features]
 # The bindings for the apps in Kotlin and Swift. Desktop links the crate without them.
-mobile = ["dep:uniffi"]
+mobile = ["dep:uniffi", "bittery-client-core/mobile"]
 bindgen = ["mobile", "uniffi/cli"]
 
 [[bin]]
