@@ -32,3 +32,8 @@ zeroize.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["net"] }
+
+# In the versions that reqwest brings along.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+rustls-platform-verifier = "0.7"
