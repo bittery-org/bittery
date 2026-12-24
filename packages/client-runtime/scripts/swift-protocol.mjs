@@ -10,7 +10,9 @@ export const iosSurface = {
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlockAccounts",
+		"chooseVersion",
 		"createItem",
+		"dismissUnsavedChange",
 		"duplicateItem",
 		"findServer",
 		"inspectLocalData",
@@ -34,6 +36,7 @@ export const iosSurface = {
 		"removeAccount",
 		"resetLocalData",
 		"restoreItem",
+		"saveUnsavedChange",
 		"searchItems",
 		"setBiometricEnabled",
 		"setInactivityTimeout",
@@ -54,6 +57,7 @@ export const iosSurface = {
 		"biometricUnlock",
 		"deviceRechecked",
 		"emergencyKitRead",
+		"importBatchAccepted",
 		"itemDraftRefused",
 		"itemEditNotSaved",
 		"itemTotp",
@@ -72,6 +76,8 @@ export const iosSurface = {
 		"signedIn",
 		"teardown",
 		"totpLinkRead",
+		"unsavedChangeDismissed",
+		"versionChosen",
 	],
 };
 
