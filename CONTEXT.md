@@ -253,19 +253,19 @@ _Avoid_: border mode, panic mode, incognito
 A vault travel mode is currently suppressing. Its keys and cached items are erased from the device, not merely filtered out of the UI.
 _Avoid_: masked vault, disabled vault
 
-### Sentinel
+### Security
 
-**Sentinel**:
-The feature that reviews the vault's security posture and reports what to fix. It reads what is already decrypted on the device; nothing is sent anywhere to be checked.
-_Avoid_: watchtower, security audit, password health check
+**Security**:
+The page that says which passwords somebody should change, and leads through changing each of them. It reads what is already decrypted on the device; nothing is sent anywhere to be checked.
+_Avoid_: Sentinel, watchtower, security audit, score
 
-**Sentinel score**:
-The single graded rating Sentinel puts on a vault, from fortified down to critical.
-_Avoid_: security rating, health score
+**Password to change**:
+A password that is easy to guess, or that several Items share. Of those that share one, all but one have to change.
+_Avoid_: issue, finding, alert, vulnerability
 
-**Issue**:
-One flagged weakness Sentinel found in an item's password: weak, reused, or aging.
-_Avoid_: finding, alert, vulnerability
+**Waiting password**:
+A new password that somebody has copied for a website but not saved yet. The page keeps it until they do, or until the app locks.
+_Avoid_: draft, pending password
 
 ### Sync
 

@@ -4,7 +4,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Line, Lines } from "@bittery/ui";
 import { deviceOf } from "./device-of";
 
-/** Exactly when it happened, from where, and with what. */
+/** Exactly when it happened, and from where and with what as far as the Server knows. */
 export function DeedCard({ events }: { events: readonly AuditLogEvent[] }) {
 	const { m } = useI18n();
 	return (
@@ -20,20 +20,22 @@ export function DeedCard({ events }: { events: readonly AuditLogEvent[] }) {
 							timeStyle: "medium",
 						})}
 						detail={
-							<span className="flex flex-wrap gap-x-4">
-								<span>
-									{m.admin_where_from()}{" "}
-									<span className="text-ink-soft">
-										{network.fullIp ?? m.admin_unknown()}
-									</span>
+							(network.fullIp || device) && (
+								<span className="flex flex-wrap gap-x-4">
+									{network.fullIp && (
+										<span>
+											{m.admin_where_from()}{" "}
+											<span className="text-ink-soft">{network.fullIp}</span>
+										</span>
+									)}
+									{device && (
+										<span>
+											{m.admin_with()}{" "}
+											<span className="text-ink-soft">{device}</span>
+										</span>
+									)}
 								</span>
-								<span>
-									{m.admin_with()}{" "}
-									<span className="text-ink-soft">
-										{device ?? m.admin_unknown()}
-									</span>
-								</span>
-							</span>
+							)
 						}
 					/>
 				);

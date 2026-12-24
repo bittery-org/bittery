@@ -61,9 +61,11 @@ export function SecurityPage() {
 						: m.security_all_good_text({ count: report.total })}
 				</QuietPlace>
 			) : (
-				<ToDo report={report} />
+				<>
+					<ToDo report={report} />
+					<LostDevice />
+				</>
 			)}
-			<LostDevice />
 		</>
 	);
 }
@@ -161,6 +163,7 @@ function PasswordRow({
 	const { names, vaultById } = useItems();
 	const vault = vaultById.get(item.vaultId)?.name;
 	const waits = useWaitingPasswords().of(item) !== undefined;
+	const isTwinHere = names.hasTwinInVault(item);
 	return (
 		<Row
 			id={item.id}
@@ -169,7 +172,7 @@ function PasswordRow({
 			title={
 				<>
 					{item.title}
-					{!card && vault && names.hasTwin(item) && (
+					{!card && vault && names.hasTwin(item) && !isTwinHere && (
 						<span className="font-normal text-ink-quiet">
 							{" "}
 							{m.trash_in({ vault })}
@@ -183,7 +186,9 @@ function PasswordRow({
 				waits ? (
 					<span className="text-ink">{m.change_waits()}</span>
 				) : (
-					protectionWord(item)
+					[isTwinHere && names.detail(item), protectionWord(item)]
+						.filter(Boolean)
+						.join(", ")
 				)
 			}
 			actions={

@@ -63,4 +63,4 @@ export function AsideRows({
 }
 
 export const asideColumns =
-	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_auto] pr-1.5";
+	"grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_minmax(8.75rem,auto)] pr-1.5";

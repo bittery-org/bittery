@@ -46,7 +46,7 @@ export function OutsidePage({
 							"pt-2 phone:-mx-9 phone:grid phone:justify-items-center phone:pt-3",
 							showsAllOfBeside
 								? "phone:pb-8"
-								: "phone:mb-5 phone:h-46 phone:content-start phone:overflow-hidden phone:[mask-image:linear-gradient(#000_72%,transparent)]",
+								: "phone:mb-5 phone:h-46 phone:has-[[data-asked=recoveryKey]]:h-52 phone:content-start phone:overflow-hidden phone:[mask-image:linear-gradient(#000_72%,transparent)]",
 						)}
 					>
 						{beside}

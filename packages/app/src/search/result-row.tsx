@@ -148,6 +148,8 @@ export function ResultRow({
 			}
 			titleText={name}
 			detail={detail}
+			// The same room at the end of each, whatever stands there.
+			columns="grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,1.12fr)_minmax(4rem,auto)]"
 			actions={
 				<span className="pointer-events-none col-start-4 justify-self-end text-ink-quiet text-small phone:col-start-3">
 					{end}

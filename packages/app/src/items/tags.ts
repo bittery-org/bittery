@@ -10,19 +10,10 @@ export function rankTags(
 		.map(([tag]) => tag);
 }
 
-/**
- * The most used tags get the first colours, and a new one gets the next. A tag keeps its colour until
- * the app is unlocked again: nothing says it to another Device yet.
- */
-export class TagColors {
-	private readonly colors = new Map<string, number>();
-
-	add(ranked: readonly string[]) {
-		for (const tag of ranked)
-			if (!this.colors.has(tag)) this.colors.set(tag, this.colors.size);
-	}
-
-	of(tag: string): number {
-		return this.colors.get(tag) ?? 0;
-	}
+/** A tag has the colour of its name, so it is the same on every Device and with every Vault. */
+export function tagColor(tag: string): number {
+	let sum = 0;
+	for (const sign of tag.trim().toLowerCase())
+		sum = (sum * 131 + (sign.codePointAt(0) ?? 0)) >>> 0;
+	return sum;
 }

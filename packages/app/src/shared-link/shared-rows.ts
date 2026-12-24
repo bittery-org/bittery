@@ -1,6 +1,7 @@
 import type { useI18n } from "@bittery/i18n/react";
 import { formatExpiryDate } from "@bittery/shared/credit-card";
 import type { SharedItemPayload } from "@bittery/shared/types";
+import { birthdayWord } from "../items/birthday";
 import { phoneLabel } from "../items/phone-label";
 import { fullName } from "../items/steps";
 
@@ -13,6 +14,8 @@ export interface Row {
 	kind?: "secret" | "link" | "text";
 	/** What is copied, if it is not what stands there. */
 	copies?: string;
+	/** What somebody has to know before they use it. */
+	hint?: string;
 	/** All there is, so nobody needs to read what it is called. */
 	isAlone?: boolean;
 }
@@ -72,7 +75,7 @@ const ROWS: {
 		value,
 		kind: "secret",
 	}),
-	cardholderName: (value, m) => ({ label: m.item_value_holder(), value }),
+	cardholderName: (value, m) => ({ label: m.form_holder(), value }),
 	billingAddress: (value, m) => ({
 		label: m.item_value_billing_address(),
 		value,
@@ -95,7 +98,10 @@ const ROWS: {
 				.join("\n"),
 			kind: "text",
 		})),
-	dateOfBirth: (value, m) => ({ label: m.item_value_birthday(), value }),
+	dateOfBirth: (value, m) => ({
+		label: m.item_value_birthday(),
+		value: birthdayWord(value),
+	}),
 	phoneNumbers: (numbers) =>
 		numbers.map(({ label, number }) => ({
 			label: phoneLabel(label),
@@ -132,6 +138,7 @@ const ROWS: {
 		label: m.share_page_code_key(),
 		value,
 		kind: "secret",
+		hint: m.share_code_key_why(),
 	}),
 	totpAlgorithm: (value, m) =>
 		value === DEFAULT_CODE.algorithm

@@ -19,6 +19,9 @@ interface Deed {
 	what: string;
 }
 
+/** The Server counts these itself, and a number of a number says nothing. */
+const HAS_NUMBER = new Set(["sign_in_failed", "recovery_code_failed"]);
+
 /** The newest first, under the day or the month in which it happened. */
 export function Events({
 	events,
@@ -44,7 +47,8 @@ export function Events({
 					: m.admin_somebody());
 			const what = eventWord(event, known);
 			const last = deeds.at(-1);
-			if (last && last.who === who && last.what === what)
+			const isAgain = last?.who === who && last.what === what;
+			if (last && isAgain && !HAS_NUMBER.has(event.action))
 				last.events.push(event);
 			else deeds.push({ events: [event], who, what });
 		}

@@ -4,12 +4,16 @@ import { useEffect, useRef } from "react";
 import { useItems } from "../items/items-provider";
 import { peopleWord } from "./people";
 
-/** Says when somebody has given this person a Vault, on whatever page they are. */
+/** Vaults that somebody gives together arrive one after the other within a few seconds. */
+const TOGETHER_MS = 10_000;
+
+/** Says when somebody has given this person Vaults, on whatever page they are. */
 export function useArrivedVaults() {
 	const { m } = useI18n();
 	const { state, vaults } = useItems();
 	/** Every Vault since the app was opened, so that one that was only hidden for a while is not new. */
 	const known = useRef<Set<string> | null>(null);
+	const arrived = useRef<{ names: string[]; at: number }>({ names: [], at: 0 });
 	useEffect(() => {
 		if (state !== "ready") return;
 		const before = known.current;
@@ -18,8 +22,14 @@ export function useArrivedVaults() {
 		const names = vaults
 			.filter(({ id, role }) => role !== "owner" && !before.has(id))
 			.map(({ name }) => name);
-		const words = { vaults: peopleWord(names) };
-		if (names.length === 1) toast(m.vault_arrived(words));
-		else if (names.length > 1) toast(m.vaults_arrived(words));
+		if (names.length === 0) return;
+		const now = Date.now();
+		const { names: earlier, at } = arrived.current;
+		const all = now - at < TOGETHER_MS ? [...earlier, ...names] : names;
+		arrived.current = { names: all, at: now };
+		const words = { vaults: peopleWord(all) };
+		toast(all.length === 1 ? m.vault_arrived(words) : m.vaults_arrived(words), {
+			id: "vaults-arrived",
+		});
 	}, [state, vaults, m]);
 }

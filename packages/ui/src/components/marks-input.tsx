@@ -3,6 +3,7 @@ import {
 	type ClipboardEvent,
 	type KeyboardEvent,
 	type Ref,
+	useEffect,
 	useRef,
 } from "react";
 import { cn } from "../lib/utils";
@@ -37,6 +38,9 @@ export function MarksInput({
 	ref?: Ref<HTMLInputElement>;
 }) {
 	const field = useRef<HTMLDivElement>(null);
+	const latest = useRef({ text, onTake });
+	latest.current = { text, onTake };
+	const afterPress = useAfterPress();
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.key === "Enter" && text.trim() !== "") {
 			// With nothing written, Enter sends the form.
@@ -88,10 +92,46 @@ export function MarksInput({
 				}}
 				onKeyDown={onKeyDown}
 				onPaste={onPaste}
-				onBlur={() => text.trim() !== "" && onTake(text, "end")}
+				onBlur={() =>
+					afterPress(() => {
+						const { text, onTake } = latest.current;
+						if (text.trim() !== "") onTake(text, "end");
+					})
+				}
 				className="h-7 min-w-32 flex-1 bg-transparent px-1.5 text-ink outline-none placeholder:text-ink-quiet phone:h-9 phone:px-2.5"
 				{...props}
 			/>
 		</div>
 	);
+}
+
+/**
+ * Whoever clicks on something below leaves this field first. A new mark would move it away between the
+ * press and the release, and the click would hit nothing. So what moves the page waits for the click.
+ */
+function useAfterPress() {
+	const isPressed = useRef(false);
+	const waiting = useRef<(() => void) | null>(null);
+	useEffect(() => {
+		const press = () => {
+			isPressed.current = true;
+		};
+		const release = () => {
+			isPressed.current = false;
+			const work = waiting.current;
+			waiting.current = null;
+			// The click itself only follows on this event.
+			if (work) setTimeout(work);
+		};
+		document.addEventListener("mousedown", press, true);
+		document.addEventListener("mouseup", release, true);
+		return () => {
+			document.removeEventListener("mousedown", press, true);
+			document.removeEventListener("mouseup", release, true);
+		};
+	}, []);
+	return (work: () => void) => {
+		if (isPressed.current) waiting.current = work;
+		else work();
+	};
 }

@@ -95,8 +95,10 @@ test("Security says which passwords to change, and leads from a bad one to a goo
 	await gotoRoute(page, "/security", twoToDo);
 	const same = page.getByRole("list", {
 		name:
-			uiText("security_same", { count: 2 }) +
-			uiText("security_same_one_is_enough"),
+			uiText("security_same_in", {
+				count: 2,
+				vault: `Security vault ${suffix}`,
+			}) + uiText("security_same_one_is_enough"),
 	});
 	await expect(same.getByTestId("password-row")).toHaveCount(2);
 	await expect(same).toContainText(titles.reusedFirst);

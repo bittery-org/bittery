@@ -9,6 +9,7 @@ import { useI18n } from "@bittery/i18n/react";
 import type { ItemCategory } from "@bittery/shared/types";
 import {
 	Button,
+	cn,
 	Dialog,
 	DialogContent,
 	DialogFooter,
@@ -162,6 +163,10 @@ function NewItem({
 			<EntryForm
 				form={form}
 				testId="new-item-form"
+				// "Personalausweis" is the longest word beside a field.
+				className={cn(
+					draft.category === "identity" && "[--form-label:7.75rem]",
+				)}
 				onCancel={onCancel}
 				onSave={async (finished) => {
 					const change = form.changeOf(finished);
