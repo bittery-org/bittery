@@ -38,9 +38,7 @@ struct ShareRouterFixture {
     one_time_link_id: String,
     one_time_token: String,
     revoked_token: String,
-    allowed_email_id: String,
     allowed_email: String,
-    request_email: String,
     verification_code: String,
 }
 
@@ -58,7 +56,7 @@ fn sample_create_share_input() -> CreateShareLinkInput {
     CreateShareLinkInput {
         access_mode: ShareLinkAccessMode::Anyone,
         expires_in: "1day".to_string(),
-        allowed_emails: None,
+        allowed_email: None,
         encrypted_item_data: "encrypted-item-data".to_string(),
         encryption_iv: "item-iv".to_string(),
     }
@@ -83,13 +81,6 @@ struct ShareLinkStateRow {
 }
 
 #[derive(FromRow)]
-struct ShareAllowedEmailStateRow {
-    email: String,
-    verified: bool,
-    verified_at: Option<time::OffsetDateTime>,
-}
-
-#[derive(FromRow)]
 struct ShareVerificationStateRow {
     attempts: i32,
     used_at: Option<time::OffsetDateTime>,
@@ -99,19 +90,19 @@ struct ShareVerificationStateRow {
 fn validate_create_share_input_accepts_anyone_and_rejects_invalid_email_restrictions() {
     assert!(validate_create_share_input(&sample_create_share_input()).is_ok());
 
-    let mut missing_allowed_emails = sample_create_share_input();
-    missing_allowed_emails.access_mode = ShareLinkAccessMode::EmailRestricted;
-    let error = validate_create_share_input(&missing_allowed_emails)
-        .expect_err("email-restricted shares should require allowed emails");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(
-        error.message,
-        "At least one email address is required for email-restricted sharing"
-    );
+    let mut without_address = sample_create_share_input();
+    without_address.access_mode = ShareLinkAccessMode::EmailRestricted;
+    let mut open_with_address = sample_create_share_input();
+    open_with_address.allowed_email = Some("bob@example.com".to_string());
+    for input in [without_address, open_with_address] {
+        let error = validate_create_share_input(&input)
+            .expect_err("a link has an address exactly if it is email-restricted");
+        assert_eq!(error.code, AppErrorCode::BadRequest);
+    }
 
     let mut invalid_email_input = sample_create_share_input();
     invalid_email_input.access_mode = ShareLinkAccessMode::EmailRestricted;
-    invalid_email_input.allowed_emails = Some(vec!["not-an-email".to_string()]);
+    invalid_email_input.allowed_email = Some("not-an-email".to_string());
     let error = validate_create_share_input(&invalid_email_input)
         .expect_err("invalid email addresses should be rejected");
     assert_eq!(error.code, AppErrorCode::BadRequest);
@@ -241,7 +232,7 @@ async fn protected_share_handlers_require_authentication() {
                     "accessMode": "anyone",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
+                    "allowedEmail": null,
                     "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
                     "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
@@ -345,7 +336,7 @@ async fn create_share_via_api_rejects_read_only_users() {
                     "accessMode": "anyone",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
+                    "allowedEmail": null,
                     "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
                     "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
@@ -997,7 +988,8 @@ async fn access_public_rejects_non_public_and_revoked_links() {
 }
 
 #[tokio::test]
-async fn request_email_verification_persists_codes_for_allowed_emails_and_rejects_invalid_access() {
+async fn request_email_verification_persists_codes_for_the_allowed_email_and_rejects_invalid_access(
+) {
     with_api_test_app("share_request_email_verification_paths", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
 
@@ -1010,7 +1002,7 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
                 ),
                 Some(json!({
 
-                    "email": fixture.request_email.clone()
+                    "email": fixture.allowed_email.clone()
                 })),
                 unauthenticated_json_headers(),
             )
@@ -1026,11 +1018,14 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
 				"SELECT COUNT(*)::bigint FROM verification_code WHERE share_link_id = $1 AND email = $2",
 			)
 			.bind(&fixture.email_link_id)
-			.bind(&fixture.request_email)
+			.bind(&fixture.allowed_email)
 			.fetch_one(&app.pool)
 			.await
 			.expect("verification count should load");
-        assert_eq!(verification_count, 1);
+        assert_eq!(
+            verification_count, 2,
+            "the one of the fixture and the new one"
+        );
 
         let forbidden_response = app
             .api_json(
@@ -1062,7 +1057,7 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
                 ),
                 Some(json!({
 
-                    "email": fixture.request_email
+                    "email": fixture.allowed_email
                 })),
                 unauthenticated_json_headers(),
             )
@@ -1095,7 +1090,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
                     ),
                     Some(json!({
 
-                        "email": fixture.request_email.clone()
+                        "email": fixture.allowed_email.clone()
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -1107,7 +1102,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
                 "SELECT id FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
             )
             .bind(&fixture.email_link_id)
-            .bind(&fixture.request_email)
+            .bind(&fixture.allowed_email)
             .fetch_one(&app.pool)
             .await
             .expect("share email verification row should exist in this test database");
@@ -1123,7 +1118,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
                     ),
                     Some(json!({
 
-                        "email": fixture.request_email.clone(),
+                        "email": fixture.allowed_email.clone(),
                         "code": code
                     })),
                     unauthenticated_json_headers(),
@@ -1163,7 +1158,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
         let requested = app
             .api_json(Method::POST, &format!("/api/v1/public/share-links/{}/email-verifications", fixture.email_link_token.clone()), Some(json!({
 
-                    "email": fixture.request_email.clone()
+                    "email": fixture.allowed_email.clone()
                 })), unauthenticated_json_headers())
             .await;
         assert_eq!(requested.body["success"], json!(true));
@@ -1171,7 +1166,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 			"SELECT code_hash FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
 		)
 		.bind(&fixture.email_link_id)
-		.bind(&fixture.request_email)
+		.bind(&fixture.allowed_email)
 		.fetch_one(&app.pool)
 		.await
 		.expect("generated verification row should load");
@@ -1228,7 +1223,7 @@ fn sample_create_share_params() -> Value {
         "accessMode": "anyone",
         "isOneTimeUse": false,
         "expiresIn": "1day",
-        "allowedEmails": null,
+        "allowedEmail": null,
         "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
         "encryptionIv": FIXTURE_ENCRYPTION_IV
     })
@@ -1418,7 +1413,7 @@ async fn create_share_retains_a_hash_only_operation_outcome_for_exact_replay() {
             "accessMode": "anyone",
             "isOneTimeUse": false,
             "expiresIn": "1day",
-            "allowedEmails": null,
+            "allowedEmail": null,
             "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
             "encryptionIv": FIXTURE_ENCRYPTION_IV
         });
@@ -1514,7 +1509,7 @@ async fn create_share_needs_one_connection_only() {
                     is_one_time_use: false,
                     shows_sender: false,
                     expires_at: time::OffsetDateTime::now_utc() + time::Duration::days(1),
-                    allowed_emails: None,
+                    allowed_email: None,
                     encrypted_item_data: FIXTURE_ENCRYPTED_ITEM_DATA.to_string(),
                     encryption_iv: FIXTURE_ENCRYPTION_IV.to_string(),
                     client_id: Some("share-single-connection-client".to_string()),
@@ -1547,7 +1542,7 @@ async fn create_share_needs_one_connection_only() {
 }
 
 #[tokio::test]
-async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
+async fn verify_email_and_access_returns_payload_and_counts_the_access() {
     with_api_test_app("share_verify_email_success", |app| async move {
 			let fixture = build_share_router_fixture(&app.pool).await;
 
@@ -1565,22 +1560,11 @@ async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
 				json!(FIXTURE_ENCRYPTED_ITEM_DATA),
 			);
 
-			let allowed_email_state = query_as::<_, ShareAllowedEmailStateRow>(
-				"SELECT email, verified, verified_at FROM share_link_allowed_email WHERE id = $1 LIMIT 1",
-			)
-			.bind(&fixture.allowed_email_id)
-			.fetch_one(&app.pool)
-			.await
-			.expect("allowed email state should load");
-			assert_eq!(allowed_email_state.email, fixture.allowed_email);
-			assert!(allowed_email_state.verified);
-			assert!(allowed_email_state.verified_at.is_some());
-
 			let verification_state = query_as::<_, ShareVerificationStateRow>(
 				"SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 			)
 			.bind(&fixture.email_link_id)
-			.bind(&allowed_email_state.email)
+			.bind(&fixture.allowed_email)
 			.fetch_one(&app.pool)
 			.await
 			.expect("verification state should load");
@@ -1702,7 +1686,7 @@ async fn share_email_verification_lockout_burns_pending_code() {
 }
 
 #[tokio::test]
-async fn create_share_via_api_persists_link_and_allowed_emails() {
+async fn create_share_via_api_persists_link_and_allowed_email() {
     with_api_test_app("share_create_happy_path", |app| async move {
 			let fixture = build_share_actor_fixture(&app.pool).await;
 			let session = app.issue_session(&fixture.user_id).await;
@@ -1722,7 +1706,7 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 						"accessMode": "email-restricted",
 						"isOneTimeUse": true,
 						"expiresIn": "1day",
-						"allowedEmails": ["bob@example.com", "alice@example.com"],
+						"allowedEmail": "Bob@example.com",
 						"encryptedItemData": "encrypted-item-data",
 						"encryptionIv": "item-iv"
 					})), share_operation_headers(&session.token, "share-email-operation"))
@@ -1749,15 +1733,15 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 			assert!(stored_link.is_one_time_use);
 			assert_eq!(stored_link.max_access_count, Some(1));
 
-			let allowed_emails = query_scalar::<_, String>(
-				"SELECT email FROM share_link_allowed_email WHERE share_link_id = $1 ORDER BY email ASC",
+			let allowed_email = query_scalar::<_, Option<String>>(
+				"SELECT allowed_email FROM share_link WHERE id = $1",
 			)
 			.bind(link_id)
-			.fetch_all(&app.pool)
+			.fetch_one(&app.pool)
 			.await
-			.expect("allowed emails should be stored");
+			.expect("the allowed email should be stored");
 
-			assert_eq!(allowed_emails, vec!["alice@example.com", "bob@example.com"]);
+			assert_eq!(allowed_email.as_deref(), Some("bob@example.com"));
 		})
 		.await;
 }
@@ -1824,7 +1808,7 @@ async fn create_share_via_api_rejects_invalid_access_mode() {
                     "accessMode": "invalid-mode",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
+                    "allowedEmail": null,
                     "encryptedItemData": "encrypted-item-data",
                     "encryptionIv": "item-iv"
                 })),
@@ -2118,40 +2102,8 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
     )
     .await;
 
-    let allowed_email_id = "share_allowed_email_primary".to_string();
     let allowed_email = "allowed@example.com".to_string();
-    let removable_email_id = "share_allowed_email_removable".to_string();
-    let removable_email = "remove@example.com".to_string();
-    let request_email = "request@example.com".to_string();
     let verification_code = "123456".to_string();
-
-    seed_share_allowed_email(
-        pool,
-        &allowed_email_id,
-        &email_link_id,
-        &allowed_email,
-        false,
-        None,
-    )
-    .await;
-    seed_share_allowed_email(
-        pool,
-        &removable_email_id,
-        &email_link_id,
-        &removable_email,
-        false,
-        None,
-    )
-    .await;
-    seed_share_allowed_email(
-        pool,
-        "share_allowed_email_request",
-        &email_link_id,
-        &request_email,
-        false,
-        None,
-    )
-    .await;
 
     seed_share_access_log(
         pool,
@@ -2187,20 +2139,6 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
         None,
     )
     .await;
-    seed_share_email_verification(
-        pool,
-        "share_verification_removable",
-        &email_link_id,
-        &removable_email,
-        "654321",
-        0,
-        5,
-        now + time::Duration::minutes(15),
-        now - time::Duration::minutes(3),
-        None,
-    )
-    .await;
-
     ShareRouterFixture {
         owner_user_id,
         admin_user_id,
@@ -2216,9 +2154,7 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
         one_time_link_id,
         one_time_token,
         revoked_token,
-        allowed_email_id,
         allowed_email,
-        request_email,
         verification_code,
     }
 }
@@ -2240,7 +2176,7 @@ async fn seed_share_link(
     expires_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, access_count, max_access_count, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, $10, $11, $12, CASE WHEN NOT active THEN now() END FROM (SELECT $5 = 'active' AS active) AS link",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, access_count, max_access_count, expires_at, ended_at, allowed_email) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, $10, $11, $12, CASE WHEN NOT active THEN now() END, CASE WHEN $6 = 'email-restricted' THEN 'allowed@example.com' END FROM (SELECT $5 = 'active' AS active) AS link",
 		)
 		.bind(id)
 		.bind(item_id)
@@ -2257,27 +2193,6 @@ async fn seed_share_link(
 		.execute(pool)
 		.await
 		.expect("share link should seed");
-}
-
-async fn seed_share_allowed_email(
-    pool: &PgPool,
-    id: &str,
-    share_link_id: &str,
-    email: &str,
-    verified: bool,
-    verified_at: Option<time::OffsetDateTime>,
-) {
-    query(
-			"INSERT INTO share_link_allowed_email (id, share_link_id, email, verified, verified_at) VALUES ($1, $2, $3, $4, $5)",
-		)
-		.bind(id)
-		.bind(share_link_id)
-		.bind(email)
-		.bind(verified)
-		.bind(verified_at)
-		.execute(pool)
-		.await
-		.expect("share allowed email should seed");
 }
 
 async fn seed_share_access_log(
@@ -2347,7 +2262,7 @@ async fn create_share_via_api_is_daily_rate_limited() {
                 "accessMode": "anyone",
                 "isOneTimeUse": false,
                 "expiresIn": "1day",
-                "allowedEmails": null,
+                "allowedEmail": null,
                 "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
                 "encryptionIv": FIXTURE_ENCRYPTION_IV
             });

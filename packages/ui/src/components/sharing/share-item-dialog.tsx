@@ -7,7 +7,6 @@ import {
 	IconLoaderCircle,
 	IconShare,
 	IconTriangleAlert,
-	IconX,
 } from "@bittery/ui/icons";
 import { useState } from "react";
 import {
@@ -20,7 +19,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "../alert-dialog";
-import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { copyWithToast } from "../clipboard";
@@ -52,6 +50,8 @@ export const SHARE_EXPIRATION_OPTIONS = [
 	"30days",
 ] as const;
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export type ShareExpirationOption = (typeof SHARE_EXPIRATION_OPTIONS)[number];
 export type ShareAccessMode = "anyone" | "email-restricted";
 
@@ -60,7 +60,7 @@ export interface CreateShareRequest {
 	accessMode: ShareAccessMode;
 	expiresIn: ShareExpirationOption;
 	isOneTimeUse: boolean;
-	allowedEmails?: string[];
+	allowedEmail?: string;
 }
 
 export interface ShareItemDialogProps {
@@ -116,8 +116,7 @@ export function ShareItemDialog({
 	const [accessMode, setAccessMode] = useState<ShareAccessMode>("anyone");
 	const [expiresIn, setExpiresIn] = useState<ShareExpirationOption>("7days");
 	const [isOneTimeUse, setIsOneTimeUse] = useState(false);
-	const [allowedEmails, setAllowedEmails] = useState<string[]>([]);
-	const [emailInput, setEmailInput] = useState("");
+	const [email, setEmail] = useState("");
 
 	const [isCreating, setIsCreating] = useState(false);
 
@@ -138,8 +137,8 @@ export function ShareItemDialog({
 				accessMode,
 				expiresIn,
 				isOneTimeUse,
-				allowedEmails:
-					accessMode === "email-restricted" ? allowedEmails : undefined,
+				allowedEmail:
+					accessMode === "email-restricted" ? email.trim() : undefined,
 			});
 			if ("problem" in answer) {
 				setProblem(answer.problem);
@@ -152,29 +151,6 @@ export function ShareItemDialog({
 		} finally {
 			setIsCreating(false);
 		}
-	};
-
-	const handleAddEmail = () => {
-		const email = emailInput.trim().toLowerCase();
-		if (!email) return;
-
-		const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-		if (!emailRegex.test(email)) {
-			toast.error(m.sharing_item_dialog_toast_invalid_email());
-			return;
-		}
-
-		if (allowedEmails.includes(email)) {
-			toast.error(m.sharing_item_dialog_toast_email_already_added());
-			return;
-		}
-
-		setAllowedEmails([...allowedEmails, email]);
-		setEmailInput("");
-	};
-
-	const handleRemoveEmail = (email: string) => {
-		setAllowedEmails(allowedEmails.filter((e) => e !== email));
 	};
 
 	const handleCopyLink = async () => {
@@ -209,8 +185,7 @@ export function ShareItemDialog({
 			setAccessMode("anyone");
 			setExpiresIn("7days");
 			setIsOneTimeUse(false);
-			setAllowedEmails([]);
-			setEmailInput("");
+			setEmail("");
 		}, 200);
 	};
 
@@ -333,45 +308,16 @@ export function ShareItemDialog({
 
 							{accessMode === "email-restricted" && (
 								<div className="space-y-2">
-									<Label>
-										{m.sharing_item_dialog_field_allowed_emails()}
+									<Label htmlFor="share-email">
+										{m.sharing_item_dialog_field_allowed_email()}
 									</Label>
-									<div className="flex gap-2">
-										<Input
-											type="email"
-											placeholder={m.sharing_item_dialog_placeholder_email()}
-											value={emailInput}
-											onChange={(e) => setEmailInput(e.target.value)}
-											onKeyDown={(e) => e.key === "Enter" && handleAddEmail()}
-										/>
-										<Button
-											type="button"
-											onClick={handleAddEmail}
-											variant="secondary"
-										>
-											{m.sharing_item_dialog_action_add_email()}
-										</Button>
-									</div>
-									{allowedEmails.length > 0 && (
-										<div className="flex flex-wrap gap-2 pt-2">
-											{allowedEmails.map((email) => (
-												<Badge
-													key={email}
-													variant="secondary"
-													className="flex items-center gap-1"
-												>
-													{email}
-													<button
-														type="button"
-														onClick={() => handleRemoveEmail(email)}
-														className="hover:text-destructive"
-													>
-														<IconX className="h-3 w-3" />
-													</button>
-												</Badge>
-											))}
-										</div>
-									)}
+									<Input
+										id="share-email"
+										type="email"
+										placeholder={m.sharing_item_dialog_placeholder_email()}
+										value={email}
+										onChange={(e) => setEmail(e.target.value)}
+									/>
 								</div>
 							)}
 
@@ -429,7 +375,7 @@ export function ShareItemDialog({
 									disabled={
 										isCreating ||
 										(accessMode === "email-restricted" &&
-											allowedEmails.length === 0)
+											!EMAIL.test(email.trim()))
 									}
 								>
 									{isCreating ? (

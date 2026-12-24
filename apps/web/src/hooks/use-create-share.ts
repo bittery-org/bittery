@@ -1,4 +1,4 @@
-import { isConnectionRequired } from "@bittery/client-runtime/presentation";
+import { transportErrorCode } from "@bittery/client-runtime/client";
 import type {
 	ShareAccessMode,
 	ShareExpiration,
@@ -16,7 +16,7 @@ export interface CreateShareInput {
 	accessMode: ShareAccessMode;
 	expiresIn: ShareExpiration;
 	isOneTimeUse: boolean;
-	allowedEmails?: string[];
+	allowedEmail?: string;
 }
 
 const accountOf = (input: CreateShareInput) =>
@@ -41,7 +41,7 @@ export function useCreateShare() {
 							accessMode: input.accessMode,
 							expiresIn: input.expiresIn,
 							isOneTimeUse: input.isOneTimeUse,
-							allowedEmails: input.allowedEmails,
+							allowedEmail: input.allowedEmail,
 							// This dialog does not ask for either of them.
 							showSenderName: false,
 							includeOneTimeSecret: false,
@@ -51,7 +51,8 @@ export function useCreateShare() {
 				)
 				.catch((error: unknown) => {
 					// The Server may have made a link that nobody has now.
-					if (isConnectionRequired(error))
+					const code = transportErrorCode(error);
+					if (code === "CONNECTION_REQUIRED" || code === "OUTCOME_UNKNOWN")
 						return { problem: m.sharing_item_dialog_problem_offline() };
 					throw error;
 				});

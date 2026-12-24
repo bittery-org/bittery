@@ -134,7 +134,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
                 access_mode: ShareAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: true,
-                allowed_emails: Vec::new(),
+                allowed_email: None,
                 show_sender_name: false,
                 include_one_time_secret: false,
             },

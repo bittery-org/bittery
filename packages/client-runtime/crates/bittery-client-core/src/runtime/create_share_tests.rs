@@ -20,7 +20,7 @@ async fn create(harness: &Harness) -> Result<RuntimeResponse, RuntimeError> {
         access_mode: ShareAccessMode::EmailRestricted,
         expires_in: ShareExpiration::SevenDays,
         is_one_time_use: true,
-        allowed_emails: vec!["reader@example.test".into()],
+        allowed_email: Some("reader@example.test".into()),
         show_sender_name: false,
         include_one_time_secret: false,
     };
@@ -104,7 +104,7 @@ async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
                 access_mode: ShareAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: false,
-                allowed_emails: Vec::new(),
+                allowed_email: None,
                 show_sender_name: true,
                 include_one_time_secret,
             };
@@ -190,7 +190,7 @@ async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item(
         assert!(item.get(local).is_none(), "{local} left the Device");
     }
     assert_eq!(body["accessMode"], "email-restricted");
-    assert_eq!(body["allowedEmails"][0], "reader@example.test");
+    assert_eq!(body["allowedEmail"], "reader@example.test");
     assert_eq!(body["isOneTimeUse"], true);
 
     // The Server and this Device keep neither the token nor the key.
@@ -259,19 +259,19 @@ async fn a_refusal_says_why() {
 #[tokio::test]
 async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
     let harness = seeded_with_share_item(false).await;
-    for (access_mode, allowed_emails) in [
-        (ShareAccessMode::Anyone, vec!["reader@example.test".into()]),
-        (ShareAccessMode::EmailRestricted, Vec::new()),
+    for (access_mode, allowed_email) in [
+        (ShareAccessMode::Anyone, Some("reader@example.test")),
+        (ShareAccessMode::EmailRestricted, None),
         (
             ShareAccessMode::EmailRestricted,
-            vec!["reader@extra@example.test".into()],
+            Some("reader@extra@example.test"),
         ),
     ] {
         let draft = CreateShareDraft {
             access_mode,
             expires_in: ShareExpiration::OneDay,
             is_one_time_use: false,
-            allowed_emails,
+            allowed_email: allowed_email.map(str::to_owned),
             show_sender_name: false,
             include_one_time_secret: false,
         };

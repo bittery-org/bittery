@@ -11,9 +11,8 @@ use crate::{
     db::enums::ShareLinkAccessMode,
     domains::{shares as share, vaults::http::ITEM_BODY_LIMIT_BYTES},
     shapes::{
-        allowed_email_shape, email_verification_shape, public_share_access_shape,
-        public_share_info_shape, share_access_log_shape, share_link_list_entry_shape,
-        share_link_list_shape,
+        email_verification_shape, public_share_access_shape, public_share_info_shape,
+        share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
     },
     AppState,
 };
@@ -42,8 +41,8 @@ struct CreateShareLinkRequest {
     #[serde(default)]
     show_sender_name: bool,
     expires_in: ShareExpiration,
-    #[schema(max_items = 100)]
-    allowed_emails: Option<Vec<EmailAddress>>,
+    /// Whom an email-restricted link is for. Everybody else gets a link of their own.
+    allowed_email: Option<EmailAddress>,
     encrypted_item_data: String,
     encryption_iv: String,
 }
@@ -97,23 +96,14 @@ struct EmailAddress(String);
 #[schema(value_type = String, pattern = r"^[A-Za-z0-9_-]{32}$")]
 pub(crate) struct ShareToken(String);
 
-allowed_email_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct AllowedEmailResponse
-});
-allowed_email_shape!(shape_from {
-    share::ShareAllowedEmailSummary => AllowedEmailResponse
-});
-
 share_link_list_entry_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
     struct ShareLinkListEntryResponse
-}, email = AllowedEmailResponse);
+});
 share_link_list_entry_shape!(shape_from {
     share::ShareLinkListEntry => ShareLinkListEntryResponse
-}, email = AllowedEmailResponse);
+});
 
 share_link_list_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
@@ -238,18 +228,14 @@ async fn create_share_link(
             "tokenHash must be a 64-character hexadecimal SHA-256 digest.",
         ));
     }
-    if let Some(emails) = &body.allowed_emails {
-        for email in emails {
-            validate_email_length(&email.0)?;
-        }
+    if let Some(email) = &body.allowed_email {
+        validate_email_length(&email.0)?;
     }
-    let allowed_emails = body
-        .allowed_emails
-        .map(|emails| emails.into_iter().map(|email| email.0).collect());
+    let allowed_email = body.allowed_email.map(|email| email.0.to_ascii_lowercase());
     let validation = share::CreateShareLinkInput {
         access_mode: body.access_mode,
         expires_in: body.expires_in.as_wire_value().to_string(),
-        allowed_emails: allowed_emails.clone(),
+        allowed_email: allowed_email.clone(),
         encrypted_item_data: body.encrypted_item_data.clone(),
         encryption_iv: body.encryption_iv.clone(),
     };
@@ -292,7 +278,7 @@ async fn create_share_link(
             is_one_time_use: body.is_one_time_use,
             shows_sender: body.show_sender_name,
             expires_at,
-            allowed_emails,
+            allowed_email,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
             client_id,
@@ -520,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn create_request_rejects_unknown_fields_and_caps_allowed_emails_in_schema() {
+    fn create_request_rejects_unknown_fields() {
         assert!(serde_json::from_value::<CreateShareLinkRequest>(json!({
             "accessMode": "anyone",
             "expiresIn": "1day",
@@ -529,11 +515,6 @@ mod tests {
             "unexpected": true,
         }))
         .is_err());
-
-        let document = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let schema = &document["components"]["schemas"]["CreateShareLinkRequest"]["properties"]
-            ["allowedEmails"];
-        assert_eq!(schema["maxItems"], 100);
     }
 
     #[test]

@@ -208,7 +208,7 @@ The one-off key the shared item's snapshot is encrypted under. Distinct from the
 _Avoid_: link key, share secret
 
 **Access mode**:
-Who a share link lets in: anyone holding the link, or only listed email addresses, which must be verified by emailed code.
+Who a share link lets in: anyone holding the link, or only one email address, which must be verified by emailed code. Several people get a link each.
 _Avoid_: visibility, audience, permission
 
 **One-time use**:

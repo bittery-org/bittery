@@ -1287,8 +1287,9 @@ pub struct CreateShareDraft {
     pub expires_in: ShareExpiration,
     #[serde(default)]
     pub is_one_time_use: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub allowed_emails: Vec<String>,
+    /// Whom an email-restricted link is for. Everybody else gets a link of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_email: Option<String>,
     /// Everybody with the link then sees the name of the Account before opening it.
     #[serde(default)]
     pub show_sender_name: bool,
@@ -1298,13 +1299,6 @@ pub struct CreateShareDraft {
     pub include_one_time_secret: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ShareAllowedEmail {
-    pub email: String,
-    pub verified: bool,
-}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1320,7 +1314,8 @@ pub struct ShareLinkSummary {
         schemars(schema_with = "optional_plain_i32_schema")
     )]
     pub max_access_count: Option<i32>,
-    pub allowed_emails: Vec<ShareAllowedEmail>,
+    /// Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
+    pub allowed_email: Option<String>,
     pub expires_at: String,
     pub created_at: String,
     pub last_accessed_at: Option<String>,

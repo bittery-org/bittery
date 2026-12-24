@@ -262,7 +262,7 @@ async fn seed_share_link(pool: &sqlx::PgPool) {
     )
     .await;
     query(
-        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ($1, $2, $3, $4, 'email-restricted', $5, $6, $7)",
+        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at, allowed_email) VALUES ($1, $2, $3, $4, 'email-restricted', $5, $6, $7, 'reader@example.com')",
     )
     .bind(SHARE_LINK_ID)
     .bind("verification_code_item")

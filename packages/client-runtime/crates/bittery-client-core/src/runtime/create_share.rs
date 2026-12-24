@@ -39,7 +39,7 @@ struct CreateShareBody {
     access_mode: crate::ShareAccessMode,
     expires_in: crate::ShareExpiration,
     is_one_time_use: bool,
-    allowed_emails: Option<Vec<String>>,
+    allowed_email: Option<String>,
     encrypted_item_data: String,
     encryption_iv: String,
     show_sender_name: bool,
@@ -195,10 +195,7 @@ fn seal_share<'a>(
         access_mode: draft.access_mode,
         expires_in: draft.expires_in,
         is_one_time_use: draft.is_one_time_use,
-        allowed_emails: match draft.access_mode {
-            ShareAccessMode::Anyone => None,
-            ShareAccessMode::EmailRestricted => Some(draft.allowed_emails),
-        },
+        allowed_email: draft.allowed_email,
         encrypted_item_data: encrypted_item.ciphertext,
         encryption_iv: encrypted_item.iv,
         show_sender_name: draft.show_sender_name,
@@ -238,25 +235,24 @@ pub fn open_shared_item(
     Some(item)
 }
 
+fn is_email(address: &str) -> bool {
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    address.len() <= 320
+        && !address.chars().any(char::is_whitespace)
+        && !local.is_empty()
+        && !domain.contains('@')
+        && domain
+            .split_once('.')
+            .is_some_and(|(left, right)| !left.is_empty() && !right.is_empty())
+}
+
 fn validate_share_draft(draft: &CreateShareDraft) -> Result<(), RuntimeError> {
-    let valid = match draft.access_mode {
-        ShareAccessMode::Anyone => draft.allowed_emails.is_empty(),
-        ShareAccessMode::EmailRestricted => {
-            !draft.allowed_emails.is_empty()
-                && draft.allowed_emails.len() <= 100
-                && draft.allowed_emails.iter().all(|email| {
-                    email.len() <= 320
-                        && !email.chars().any(char::is_whitespace)
-                        && email.split_once('@').is_some_and(|(local, domain)| {
-                            !local.is_empty()
-                                && !local.contains('@')
-                                && !domain.contains('@')
-                                && domain.split_once('.').is_some_and(|(left, right)| {
-                                    !left.is_empty() && !right.is_empty()
-                                })
-                        })
-                })
-        }
+    let valid = match (draft.access_mode, &draft.allowed_email) {
+        (ShareAccessMode::Anyone, None) => true,
+        (ShareAccessMode::EmailRestricted, Some(email)) => is_email(email),
+        _ => false,
     };
     if valid {
         Ok(())

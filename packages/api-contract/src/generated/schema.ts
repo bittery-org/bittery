@@ -1369,10 +1369,6 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
-        readonly AllowedEmailResponse: {
-            readonly email: string;
-            readonly verified: boolean;
-        };
         readonly ApiLimits: {
             readonly bulkImportBytes: components["schemas"]["DecimalString"];
             /** Format: int32 */
@@ -1585,7 +1581,7 @@ export interface components {
         };
         readonly CreateShareLinkRequest: {
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-            readonly allowedEmails?: readonly components["schemas"]["EmailAddress"][] | null;
+            readonly allowedEmail?: components["schemas"]["EmailAddress"] | null;
             readonly encryptedItemData: string;
             readonly encryptionIv: string;
             readonly expiresIn: components["schemas"]["ShareExpiration"];
@@ -1709,7 +1705,8 @@ export interface components {
                 /** Format: int32 */
                 readonly accessCount: number;
                 readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-                readonly allowedEmails: readonly components["schemas"]["AllowedEmailResponse"][];
+                /** @description Whom an email-restricted link is for. */
+                readonly allowedEmail?: string | null;
                 readonly createdAt: string;
                 readonly expiresAt: string;
                 readonly id: string;
@@ -2383,7 +2380,8 @@ export interface components {
             /** Format: int32 */
             readonly accessCount: number;
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
-            readonly allowedEmails: readonly components["schemas"]["AllowedEmailResponse"][];
+            /** @description Whom an email-restricted link is for. */
+            readonly allowedEmail?: string | null;
             readonly createdAt: string;
             readonly expiresAt: string;
             readonly id: string;
