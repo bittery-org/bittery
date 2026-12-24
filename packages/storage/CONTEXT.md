@@ -14,7 +14,7 @@ AccountStore      ItemCache          deep modules; ALL policy lives here
    |                  |
 PlatformPort      RecordPort         seams; dumb, total, zero optional members
    |                  |
-  tauri chrome                       pure mapping, no policy
+  chrome                             pure mapping, no policy
 ```
 
 A `PlatformPort` / `RecordPort` primitive takes a `string` and returns `string | null`. No
@@ -64,7 +64,6 @@ is the security-review answer, and it must stay honest:
 
 | platform | `secretBacking` |
 | --- | --- |
-| desktop | OS keychain (macOS Keychain / Windows Credential Manager / libsecret) via Tauri `keychain_*` commands |
 | extension | `chrome.storage.local` — **no** at-rest separation from the plain tier; the browser profile is the trust boundary |
 
 The extension honours `secret` by mapping it onto its only store and saying so

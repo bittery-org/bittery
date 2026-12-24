@@ -19,9 +19,6 @@
 		},
 		"./adapters/chrome": {
 			"default": "./src/adapters/chrome.ts"
-		},
-		"./adapters/tauri": {
-			"default": "./src/adapters/tauri.ts"
 		}
 	},
 	"scripts": {
@@ -30,25 +27,8 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"@tauri-apps/api": "catalog:",
 		"@types/chrome": "catalog:",
 		"typescript": "catalog:"
-	},
-	"peerDependencies": {
-		"@tauri-apps/api": "^2.0.0",
-		"@tauri-apps/plugin-store": "^2.0.0",
-		"@choochmeque/tauri-plugin-biometry-api": "^0.2.0"
-	},
-	"peerDependenciesMeta": {
-		"@tauri-apps/api": {
-			"optional": true
-		},
-		"@tauri-apps/plugin-store": {
-			"optional": true
-		},
-		"@choochmeque/tauri-plugin-biometry-api": {
-			"optional": true
-		}
 	},
 	"dependencies": {
 		"@bittery/crypto-port": "workspace:*",
