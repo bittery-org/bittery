@@ -49,7 +49,6 @@ export * from "./components/slider";
 export * from "./components/spinner";
 export * from "./components/step-marks";
 export * from "./components/switch";
-export * from "./components/tabs";
 export * from "./components/tag";
 export * from "./components/tile";
 export * from "./components/tooltip";
