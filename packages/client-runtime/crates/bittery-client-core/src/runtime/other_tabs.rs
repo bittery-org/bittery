@@ -32,19 +32,17 @@ impl Runtime {
                     self.take_over(stored).await?.gone().await;
                     self.was_signed_out(&held).await?
                 }
-                // Somebody signed in again or removed the Account. The keys go now.
-                None => {
-                    let ended = {
-                        let mut access = self.access();
-                        let ended = access.close(account_id, None);
-                        self.publish_in(&mut access);
-                        ended
-                    };
-                    ended.gone().await;
-                    true
-                }
+                // Somebody signed in again or removed the Account.
+                None => true,
             };
             if was_signed_out {
+                let ended = {
+                    let mut access = self.access();
+                    let ended = access.close(account_id, None);
+                    self.publish_in(&mut access);
+                    ended
+                };
+                ended.gone().await;
                 // Every tab has a Session of its own, so the other one could not end this one.
                 self.forget_sign_in(account_id, &held.incarnation).await?;
                 restart_required = true;
@@ -57,12 +55,12 @@ impl Runtime {
 
     async fn was_signed_out(&self, held: &AccountState) -> Result<bool, RuntimeError> {
         let account_id = &held.account_id;
-        let is_locked = {
+        let could_open = {
             let access = self.access();
             let account = access.accounts.get(account_id);
-            account.is_some_and(|account| account.state() == AccountAccessState::Locked)
+            account.is_some_and(|account| account.state() != AccountAccessState::SignedOut)
         };
-        Ok(is_locked
+        Ok(could_open
             && self
                 .restored_access_state(account_id, &held.incarnation)
                 .await?

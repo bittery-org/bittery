@@ -75,6 +75,47 @@ async fn a_sign_out_a_removal_and_a_wipe_take_the_access_of_every_tab() {
     }
 }
 
+/// The power goes out between any two writes of a sign-out.
+#[tokio::test]
+async fn an_interrupted_sign_out_leaves_no_other_tab_open() {
+    for writes in 0.. {
+        let (first, second) = two_tabs().await;
+        first.disk.stop_after(writes);
+        let account_id = account();
+        let request = first.begin(RuntimeRequest::SignOut { account_id }, None);
+        first.settle().await;
+        if request.is_finished() {
+            assert!(writes > 1, "only {writes}");
+            return;
+        }
+        request.abort();
+        first.disk.stop_after(None);
+
+        second.recheck().await;
+        let is_begun = writes > 0;
+        assert_eq!(
+            access(&second) != AccountAccessState::Unlocked,
+            is_begun,
+            "after {writes} writes"
+        );
+        assert_eq!(second.runtime.opened(&account()).is_none(), is_begun);
+    }
+}
+
+/// Nothing is left that opens the Account, and the number of the Lock says nothing about it.
+#[tokio::test]
+async fn a_tab_that_finds_no_unlock_material_closes() {
+    let (first, second) = two_tabs().await;
+    let (storage, account_id) = (&first.runtime.platform_storage, account());
+    let state = first.runtime.require_snapshot(&account_id).unwrap();
+    let removed = storage.remove_unlock_material(&account_id, &state.incarnation);
+    removed.await.unwrap();
+
+    assert!(second.recheck().await);
+    assert!(second.runtime.opened(&account()).is_none());
+    assert!(!second.has_session().await);
+}
+
 /// The change finds the lock number first. The look that follows still has to find the sign-out.
 #[tokio::test]
 async fn a_tab_that_finds_a_sign_out_with_a_change_starts_again() {
