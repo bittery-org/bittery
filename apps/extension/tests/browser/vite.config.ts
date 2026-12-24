@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { crx } from "@crxjs/vite-plugin";
+import { crx, type ManifestV3Export } from "@crxjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -39,7 +39,7 @@ export default defineConfig({
 			manifest: {
 				...manifest,
 				minimum_chrome_version: "127",
-				permissions: ["offscreen"],
+				permissions: ["offscreen", "clipboardWrite"],
 				background: {
 					service_worker: "src/runtime/service-worker.ts",
 					type: "module",
@@ -57,13 +57,18 @@ export default defineConfig({
 						run_at: "document_start",
 					},
 					{
+						matches: ["<all_urls>"],
+						js: ["src/runtime/fill-content-entry.ts"],
+						run_at: "document_idle",
+					},
+					{
 						matches: ["http://localhost/*"],
 						js: ["tests/browser/content.ts"],
 						all_frames: true,
 					},
 				],
 				web_accessible_resources: [],
-			},
+			} as ManifestV3Export,
 		}),
 	],
 	resolve: { alias: { "@": path.join(root, "src") } },

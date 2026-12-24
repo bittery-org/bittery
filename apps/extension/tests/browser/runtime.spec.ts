@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
 	type BrowserContext,
+	type CDPSession,
 	chromium,
 	expect,
 	type Page,
@@ -74,6 +75,7 @@ test("somebody signs in, locks and unlocks", async () => {
 			await window.client.completeSignup({
 				...input,
 				name: "Mira Sommer",
+				vaultName: "Personal",
 				invitationToken: null,
 				insecureTransportConfirmed: true,
 			});
@@ -171,17 +173,20 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 			await page.goto(`${website.url}${path}`);
 		},
 		click: async (name) => {
-			await expect.poll(text).toContain(name);
 			await expect
-				.poll(() =>
-					helper.evaluate((name) => {
-						const [view] = chrome.extension.getViews({ type: "popup" });
-						const buttons = view?.document.querySelectorAll("button") ?? [];
-						const button = [...buttons].find((it) => it.textContent === name);
-						if (!button || button.disabled) return false;
-						button.click();
-						return true;
-					}, name),
+				.poll(
+					() =>
+						helper.evaluate((name) => {
+							const [view] = chrome.extension.getViews({ type: "popup" });
+							const buttons = view?.document.querySelectorAll("button") ?? [];
+							const button = [...buttons].find(
+								(it) => (it.ariaLabel ?? it.textContent) === name,
+							);
+							if (!button?.checkVisibility() || button.disabled) return false;
+							button.click();
+							return true;
+						}, name),
+					{ message: `a button "${name}"` },
 				)
 				.toBe(true);
 		},
@@ -229,7 +234,7 @@ interface Look {
 }
 
 /** Stands for the passkeys of the browser itself. It verifies, and Bittery does not without a password. */
-async function browserHasPasskeys(page: Page) {
+async function browserHasPasskeys(page: Page): Promise<CDPSession> {
 	const devtools = await browser.newCDPSession(page);
 	await devtools.send("WebAuthn.enable");
 	await devtools.send("WebAuthn.addVirtualAuthenticator", {
@@ -242,6 +247,7 @@ async function browserHasPasskeys(page: Page) {
 			automaticPresenceSimulation: true,
 		},
 	});
+	return devtools;
 }
 
 const SIGNED_IN = {
@@ -301,12 +307,20 @@ test("the person or the website changes its mind", async () => {
 });
 
 test("only a click on the page itself asks", async () => {
-	await withWindow(async ({ page, visit, text, answer }) => {
+	await withWindow(async ({ page, visit, text }) => {
 		await visit();
-		await browserHasPasskeys(page);
+		const devtools = await browserHasPasskeys(page);
 		// The website asks by itself while it loads.
 		await visit("?now=use");
-		expect(await answer()).toEqual({ error: "NotAllowedError" });
+		// Whatever Playwright does in a page counts as a click there, and this does not.
+		const answer = async () => {
+			const { result } = await devtools.send("Runtime.evaluate", {
+				expression: "document.querySelector('output').textContent",
+				userGesture: false,
+			});
+			return result.value;
+		};
+		await expect.poll(answer).toBe('{"error":"NotAllowedError"}');
 		expect(await text()).toBe("");
 
 		await visit("around");
@@ -378,14 +392,16 @@ test("a lost Runtime leaves no website waiting, and the passkey is still there",
 	);
 });
 
-test("the window shows what belongs to the page below it", async () => {
-	await withWindow(async ({ page, helper, text }) => {
+test("a login goes from the window only into the page that somebody means", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
 		await helper.evaluate(
 			async (accountId) => {
 				const items = window.client.items(accountId);
 				const vaultId = await new Promise<string>((resolve) => {
 					const look = () => {
-						const vault = items.getSnapshot().value?.vaults[0];
+						const shown = items.getSnapshot();
+						const vault =
+							shown.state === "ready" ? shown.value.vaults[0] : undefined;
 						if (vault) resolve(vault.vaultId);
 					};
 					items.subscribe(look);
@@ -414,33 +430,87 @@ test("the window shows what belongs to the page below it", async () => {
 			await accountId(helper),
 		);
 		const port = new URL(website.url).port;
-		const openOver = async (host: string) => {
-			await page.goto(`http://${host}:${port}/`);
+		const openOver = async (host: string, path = "") => {
+			await page.goto(`http://${host}:${port}/${path}`);
 			await page.bringToFront();
 			await helper.evaluate(() => chrome.action.openPopup());
 		};
-		const close = () =>
-			helper.evaluate(() =>
+		const close = async () => {
+			await helper.evaluate(() =>
 				chrome.extension.getViews({ type: "popup" })[0]?.close(),
 			);
+			await expect.poll(text).toBe("");
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
 
 		await openOver("leine-bank.example");
 		await expect.poll(text).toContain("4471 0082");
 		expect(await text()).not.toContain("never-shown");
 		// It was saved with https, and this page has no encryption.
 		expect(await text()).toContain("not encrypted");
+		// This page has no field.
+		expect(await text()).not.toContain("Fill in");
 		await close();
+
+		await openOver("leine-bank.example", "login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
 
-		await openOver("leine-bank-service.example");
+		// The page shows its form only after the window has opened.
+		await openOver("leine-bank.example", "late-login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
+
+		await openOver("leine-bank-service.example", "login");
 		await expect.poll(text).toContain("this may be a fake");
 		expect(await text()).toContain("leine-bank-service.example");
+		expect(await typed()).toEqual(["", ""]);
 		await close();
+
+		await openOver("zugvogel.example", "login");
+		await expect.poll(text).toContain("Nothing for this page");
+		// Another login only after both addresses were seen.
+		await click("Leine Bank");
+		await click("Fill in here");
+		await expect.poll(text).toContain("Does not belong to this page");
+		expect(await typed()).toEqual(["", ""]);
+		await click("Fill in anyway");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await click("Add");
 		await expect.poll(text).toBe("");
 
-		await openOver("zugvogel.example");
-		await expect.poll(text).toContain("Nothing for this page");
-		await close();
+		await openOver("zugvogel.example", "login");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
+	});
+});
+
+test("a copied password leaves the clipboard after the window has closed", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await browser.grantPermissions(["clipboard-read"], {
+			origin: new URL(website.url).origin,
+		});
+		const copied = () => page.evaluate(() => navigator.clipboard.readText());
+		await visit();
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Leine Bank");
+		await click("Copy Password");
+		await expect.poll(copied).toBe("never-shown");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
+		expect(await copied()).toBe("never-shown");
+		await expect.poll(copied, { timeout: 35_000 }).toBe("");
 	});
 });
 

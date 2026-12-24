@@ -131,15 +131,40 @@ export function PasskeyQuestionPage({
 	};
 
 	const host = new URL(origin).host;
+	const all = choices ?? [];
+	/** The Vault, and what tells it from another line that would look the same. */
+	const noteOf = ({
+		accountId,
+		itemId,
+		title,
+		userName,
+		vaultName,
+	}: PasskeyChoice) => {
+		const account = accounts.find((it) => it.accountId === accountId);
+		const isOneOfTwo = all.some(
+			(other) =>
+				other.itemId !== itemId &&
+				other.userName === userName &&
+				other.vaultName === vaultName,
+		);
+		return [
+			vaultName,
+			all.some((other) => other.accountId !== accountId) &&
+				account?.displayIdentity?.email,
+			isOneOfTwo && itemId && title,
+		]
+			.filter(Boolean)
+			.join(" · ");
+	};
 	const line = (choice: PasskeyChoice, index: number) => ({
 		value: String(index),
 		label:
 			choice.itemId || isUse
 				? choice.userName || choice.title
 				: m.ext_passkey_ask_new_login(),
-		note: choice.vaultName,
+		note: noteOf(choice),
 	});
-	const options = (choices ?? []).map(line);
+	const options = all.map(line);
 	const word = isUse ? m.ext_passkey_ask_account() : m.ext_passkey_ask_place();
 	const isEmpty = !isLocked && choices?.length === 0;
 
