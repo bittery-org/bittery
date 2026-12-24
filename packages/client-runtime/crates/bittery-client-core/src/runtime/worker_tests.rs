@@ -384,6 +384,63 @@ async fn a_long_time_without_a_connection_is_no_reason_to_fetch_everything_again
     assert_eq!(device.server.state().refreshes, refreshes);
 }
 
+/// Somebody else is busy, and the Server says so every second.
+#[tokio::test]
+async fn news_do_not_hurry_a_server_that_cannot_answer() {
+    let device = device().await;
+    let answer = problem(500, "INTERNAL_ERROR");
+    device.server.state().strange = Some(("/sync/changes".into(), answer));
+    let asked = || {
+        let state = device.server.state();
+        let received = state.received.iter();
+        received
+            .filter(|request| request.path == "/api/v1/sync/changes")
+            .count()
+    };
+    let before = asked();
+
+    for number in 0..60 {
+        let title = format!("Mail {number}");
+        device.server.edit_item("mail", &login(&title));
+        device.advance(1_000).await;
+    }
+
+    assert!(
+        (5..=8).contains(&(asked() - before)),
+        "{}",
+        asked() - before
+    );
+}
+
+/// The Server cannot take one change, and meanwhile somebody corrects the clock of the Device.
+#[tokio::test]
+async fn a_clock_that_is_set_back_makes_no_wait_longer() {
+    for correction in [HOUR / 15, 24 * HOUR] {
+        let device = device().await;
+        let in_home = format!("/vaults/{HOME}/items/");
+        let answer = problem(500, "INTERNAL_ERROR");
+        device.server.state().strange = Some((in_home, answer));
+        let work = device.accept(create(HOME, "Offline")).await;
+        device.wait_a_while().await;
+        let attempts = device.server.writes().len();
+        while device.server.writes().len() == attempts {
+            device.advance(1_000).await;
+        }
+
+        // Five minutes at most lie between two attempts, and most of them are over.
+        for second in 0..300 {
+            if second == 270 {
+                device.set_clock_back(correction);
+                device.server.state().strange = None;
+            }
+            device.use_the_page().await;
+            device.advance(1_000).await;
+        }
+
+        assert!(applied(&device, &work), "{correction}");
+    }
+}
+
 #[tokio::test]
 async fn a_server_that_always_has_more_changes_does_not_keep_the_device_busy() {
     let device = device().await;

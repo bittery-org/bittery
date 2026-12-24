@@ -102,7 +102,7 @@ pub(super) struct Link<'a> {
     _lifetime: ForegroundAttachmentGuard,
 }
 
-/// When something may be tried again.
+/// When something may be tried again, in the time of `DeviceTimer::elapsed_ms`.
 #[derive(Clone, Copy, Default)]
 struct Retry {
     failures: u32,
@@ -113,6 +113,10 @@ impl Retry {
     fn later(&mut self, now_ms: u64) {
         self.failures += 1;
         self.at_ms = now_ms.saturating_add(backoff_ms(self.failures));
+    }
+
+    fn wait_ms(&self, now_ms: u64) -> u64 {
+        self.at_ms.saturating_sub(now_ms)
     }
 }
 
@@ -132,6 +136,8 @@ struct Plan {
     refreshes: u32,
     attempts_for_an_item: u32,
     asked: Vec<Answer>,
+    /// When the Session is to be renewed, by the clock.
+    renew_at_ms: u64,
     renewal: Retry,
     returns: u64,
 }
@@ -302,9 +308,13 @@ impl Runtime {
         }
     }
 
-    /// The clock only decides how long something waits. Without one everything starts at zero.
+    /// The clock only decides when the Session is renewed. Without one that happens at once.
     pub(super) fn now(&self) -> u64 {
         self.clock.now_ms().unwrap_or(0)
+    }
+
+    pub(super) fn elapsed(&self) -> u64 {
+        self.device_timer.elapsed_ms()
     }
 
     /// The Session every request of this Account uses now.
@@ -442,7 +452,8 @@ impl Runtime {
                 plan.note_answer();
             }
             if hints.take() {
-                plan.fetch.get_or_insert_default().at_ms = 0;
+                // After a failure it waits all the same. News do not mean that the Server can answer.
+                plan.fetch.get_or_insert_default();
             }
             let pause_ms = self.round(link, &mut plan).await;
             let next_attempt = async {
@@ -462,11 +473,11 @@ impl Runtime {
     /// Does everything that is due and answers how long nothing else will be.
     async fn round(&self, link: &Link<'_>, plan: &mut Plan) -> Option<u64> {
         let account_id = &link.scope.account_id;
-        if plan.renewal.at_ms <= self.now() && self.needs_session(account_id, plan) {
+        if self.renewal_in(plan) == 0 && self.needs_session(account_id, plan) {
             match self.renew_session(link).await {
-                Ok(at_ms) => plan.renewal = Retry { failures: 0, at_ms },
+                Ok(at_ms) => (plan.renew_at_ms, plan.renewal) = (at_ms, Retry::default()),
                 Err(failure) => {
-                    plan.renewal.later(self.now());
+                    plan.renewal.later(self.elapsed());
                     self.note_failure(link, &failure).await;
                 }
             }
@@ -489,13 +500,16 @@ impl Runtime {
                 plan.note_answer();
                 continue;
             };
-            plan.tries.entry(id.clone()).or_default().later(self.now());
+            plan.tries
+                .entry(id.clone())
+                .or_default()
+                .later(self.elapsed());
             self.note_failure(link, &failure).await;
             if matches!(failure, Failure::NoAnswer) {
                 let state = self.replica.snapshot(account_id)?;
                 let positions = state.waiting().map(|operation| operation.position);
                 plan.silent_up_to = positions.max().unwrap_or(0);
-                plan.silence.later(self.now());
+                plan.silence.later(self.elapsed());
                 break;
             }
             plan.note_answer();
@@ -503,6 +517,11 @@ impl Runtime {
         self.fetch_if_due(link, plan, &mut turn).await;
         drop(turn);
         self.next_attempt_in(account_id, plan)
+    }
+
+    fn renewal_in(&self, plan: &Plan) -> u64 {
+        let by_the_clock = plan.renew_at_ms.saturating_sub(self.now());
+        by_the_clock.max(plan.renewal.wait_ms(self.elapsed()))
     }
 
     /// A locked Account with nothing to send lets its Session end.
@@ -513,7 +532,6 @@ impl Runtime {
     /// The first change that may be sent now. One that the Server could not take lets the others go
     /// first, so that it cannot hold them up.
     fn next_to_send(&self, account_id: &AccountId, plan: &Plan) -> Option<Arc<OperationRecord>> {
-        let now_ms = self.now();
         let state = self.replica.snapshot(account_id)?;
         let failures = |operation: &OperationRecord| {
             let retry = plan.tries.get(&operation.operation_id);
@@ -521,16 +539,13 @@ impl Runtime {
         };
         state
             .waiting()
-            .filter(|operation| {
-                self.send_at(&state, operation, plan)
-                    .is_some_and(|at| at <= now_ms)
-            })
+            .filter(|operation| self.send_in(&state, operation, plan) == Some(0))
             .min_by_key(|operation| (failures(operation), operation.position))
             .cloned()
     }
 
-    /// When this change may go. `None` while something else has to happen first.
-    fn send_at(
+    /// How long this change still waits. `None` while something else has to happen first.
+    fn send_in(
         &self,
         state: &AccountState,
         operation: &OperationRecord,
@@ -539,15 +554,14 @@ impl Runtime {
         if !self.can_be_sent(state, operation) {
             return None;
         }
-        let own = plan
-            .tries
-            .get(&operation.operation_id)
-            .map_or(0, |retry| retry.at_ms);
+        let now_ms = self.elapsed();
+        let own = plan.tries.get(&operation.operation_id);
+        let own = own.map_or(0, |retry| retry.wait_ms(now_ms));
         let is_new = operation.position > plan.silent_up_to;
         Some(if is_new {
             own
         } else {
-            own.max(plan.silence.at_ms)
+            own.max(plan.silence.wait_ms(now_ms))
         })
     }
 
@@ -590,7 +604,10 @@ impl Runtime {
         {
             plan.fetch.get_or_insert_default();
         }
-        while plan.fetch.is_some_and(|fetch| fetch.at_ms <= self.now()) {
+        while plan
+            .fetch
+            .is_some_and(|fetch| fetch.wait_ms(self.elapsed()) == 0)
+        {
             if !self.may_work(&link.scope) {
                 return;
             }
@@ -645,22 +662,22 @@ impl Runtime {
     }
 
     fn fetch_later(&self, plan: &mut Plan, failure: Failure) {
-        plan.fetch.get_or_insert_default().later(self.now());
+        plan.fetch.get_or_insert_default().later(self.elapsed());
         plan.answer(&Err(failure.into()));
     }
 
     fn next_attempt_in(&self, account_id: &AccountId, plan: &Plan) -> Option<u64> {
         let state = self.replica.snapshot(account_id)?;
+        let now_ms = self.elapsed();
         let sends = state
             .waiting()
-            .filter_map(|operation| self.send_at(&state, operation, plan));
+            .filter_map(|operation| self.send_in(&state, operation, plan));
         let is_unlocked = self.is_unlocked(account_id);
-        let fetch = plan.fetch.map(|fetch| fetch.at_ms);
+        let fetch = plan.fetch.map(|fetch| fetch.wait_ms(now_ms));
         sends
             .chain(fetch.filter(|_| is_unlocked))
-            .chain(is_unlocked.then_some(plan.renewal.at_ms))
+            .chain(is_unlocked.then(|| self.renewal_in(plan)))
             .min()
-            .map(|at_ms| at_ms.saturating_sub(self.now()))
     }
 
     /// The one reaction that concerns the whole Account. The caller decides when to try again.

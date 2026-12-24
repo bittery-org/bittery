@@ -38,10 +38,10 @@ impl Runtime {
         loop {
             self.until_unlocked(&link.scope.account_id).await;
             hints.tell();
-            let opened_at = self.now();
+            let opened_at = self.elapsed();
             self.follow_stream(link, hints).await;
             // One that ends right away is no connection, however often it can be opened.
-            let was_connected = self.now().saturating_sub(opened_at) >= MAX_RECONNECT_MS;
+            let was_connected = self.elapsed().saturating_sub(opened_at) >= MAX_RECONNECT_MS;
             failures = if was_connected { 1 } else { failures + 1 };
             let delay = super::worker::backoff_ms(failures).min(MAX_RECONNECT_MS);
             self.rest(delay).await;
