@@ -193,7 +193,7 @@ The included Caddy configuration routes traffic as follows:
 | Everything else | Web SPA |
 
 <Callout type="warning">
-If you use your own reverse proxy instead of Caddy, make sure to set `TRUST_PROXY_MODE` appropriately. Valid values are `none`, `cloudflare`, or `forwarded`.
+The Compose file sets `TRUST_PROXY_MODE=forwarded`, which fits the included Caddy. If you use your own reverse proxy instead, it has to replace `X-Forwarded-For` on every request, or anybody can get around the limits for sign-ins.
 </Callout>
 
 The public deployment must use HTTPS. Non-loopback HTTP is an explicit insecure mode for

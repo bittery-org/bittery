@@ -118,7 +118,7 @@ prompt_config() {
     echo "Database options:"
     echo "  1) Built-in PostgreSQL (recommended for most setups)"
     echo "  2) External PostgreSQL (bring your own)"
-    read -rp "Choose [1]: " db_choice
+    read -rp "Choose [1]: " db_choice || true
     db_choice=${db_choice:-1}
 
     if [[ "$db_choice" == "2" ]]; then
@@ -169,7 +169,7 @@ JWT_SECRET=${JWT_SECRET}
 DB_PASSWORD=${DB_PASSWORD}
 # Optional hardening
 # CORS_ORIGIN must be a comma-separated list of bare origins.
-# TRUST_PROXY_MODE can be none, cloudflare, or forwarded.
+# TRUST_PROXY_MODE is forwarded, which fits the included Caddy. It can also be none or cloudflare.
 # BITTERY_ALLOW_INSECURE_HTTP defaults to false; enabling it still requires confirmation per client account.
 # Optional file storage. Remove the "# " in front of the variables, then start it with:
 #   docker compose --profile storage up -d
@@ -266,4 +266,9 @@ main() {
   print_summary
 }
 
-main
+# With `curl … | bash` the input is this script, so the answers have to come from the terminal.
+if [[ ! -t 0 ]] && { : </dev/tty; } 2>/dev/null; then
+  main </dev/tty
+else
+  main
+fi
