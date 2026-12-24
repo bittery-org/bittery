@@ -101,18 +101,28 @@ function CodeOnCard({
 export function LongLine({
 	line,
 	label,
+	isAlwaysThere = false,
 }: {
 	line: TextName & ("notes" | "billingAddress");
 	label: string;
+	/** Nobody has to add it, and nobody can take it away. */
+	isAlwaysThere?: boolean;
 }) {
 	const { onValueChange, ...text } = useText(line);
-	return (
+	const field = (
+		<Textarea
+			{...text}
+			onChange={(event) => onValueChange(event.target.value)}
+			className="min-h-19 phone:min-h-21.5"
+		/>
+	);
+	return isAlwaysThere ? (
+		<Field label={label} wordAbove>
+			{field}
+		</Field>
+	) : (
 		<OptionalLineOf line={line} label={label} wordAbove>
-			<Textarea
-				{...text}
-				onChange={(event) => onValueChange(event.target.value)}
-				className="min-h-19 phone:min-h-21.5"
-			/>
+			{field}
 		</OptionalLineOf>
 	);
 }

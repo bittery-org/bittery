@@ -34,6 +34,9 @@ export function EntryForm({
 	onSave,
 	onCancel,
 	testId,
+	isShort = false,
+	saveWord,
+	children,
 	className,
 }: {
 	form: Form;
@@ -41,6 +44,14 @@ export function EntryForm({
 	onSave: (draft: Draft) => Promise<void>;
 	onCancel: () => void;
 	testId: string;
+	/**
+	 * Only what a website asks for, the note and the Vault. Whatever else the Item has stays as it is.
+	 */
+	isShort?: boolean;
+	/** For a form that does more than to save. */
+	saveWord?: string;
+	/** Stands below the lines. */
+	children?: ReactNode;
 	className?: string;
 }) {
 	const { m } = useI18n();
@@ -77,31 +88,44 @@ export function EntryForm({
 					className,
 				)}
 			>
-				{isNew ? <NewName /> : <Name />}
+				{isNew || isShort ? <NewName /> : <Name />}
 				<KindLines />
 				{draft.category !== "secure-note" && (
-					<LongLine line="notes" label={m.item_value_note()} />
+					<LongLine
+						line="notes"
+						label={m.item_value_note()}
+						isAlwaysThere={isShort}
+					/>
 				)}
-				<OwnFields />
-				<FileLines />
-				<TagsLine />
+				{!isShort && (
+					<>
+						<OwnFields />
+						<FileLines />
+						<TagsLine />
+					</>
+				)}
 				<VaultLine />
-				<MoreLines onChooseFile={() => file.current?.click()} />
-				<input
-					ref={file}
-					type="file"
-					multiple
-					hidden
-					data-testid="file-input"
-					onChange={({ target }) => {
-						const added = [...(target.files ?? [])].map(newEntry.file);
-						target.value = "";
-						form.change((now) => ({
-							...now,
-							files: [...now.files, ...added],
-						}));
-					}}
-				/>
+				{!isShort && (
+					<>
+						<MoreLines onChooseFile={() => file.current?.click()} />
+						<input
+							ref={file}
+							type="file"
+							multiple
+							hidden
+							data-testid="file-input"
+							onChange={({ target }) => {
+								const added = [...(target.files ?? [])].map(newEntry.file);
+								target.value = "";
+								form.change((now) => ({
+									...now,
+									files: [...now.files, ...added],
+								}));
+							}}
+						/>
+					</>
+				)}
+				{children}
 				<DialogFooter className="mt-1 pr-[calc(var(--sheet-inset)+var(--form-aside,0px))] phone:mt-auto phone:pr-(--sheet-inset)">
 					{/* On the phone the arrow at the top does the same. */}
 					<Button
@@ -119,7 +143,7 @@ export function EntryForm({
 						busy={isSaving && m.form_saving()}
 						data-testid="item-form-submit-button"
 					>
-						{m.save()}
+						{saveWord ?? m.save()}
 					</Button>
 				</DialogFooter>
 			</form>
@@ -144,10 +168,10 @@ function Name() {
 	);
 }
 
-/** The first line of a new Item. Its picture appears while somebody writes. */
+/** The first line of a new Item, and of a short form. Its picture appears while somebody writes. */
 function NewName() {
 	const { m } = useI18n();
-	const { draft, finishName } = useEntry();
+	const { draft, finishName, isNew } = useEntry();
 	const text = useText("title");
 	const examples: Record<Draft["category"], string> = {
 		login: m.form_name_ask_login(),
@@ -166,17 +190,20 @@ function NewName() {
 			placeholder={examples[draft.category]}
 			picture={<EntryPicture draft={draft} />}
 			error={useProblem("title")}
-			hint={useTwinHint(draft)}
+			hint={useTwinHint(draft, isNew)}
 		/>
 	);
 }
 
 /** Two Items with the same name in one Vault are hard to tell apart later. */
-function useTwinHint({ category, vaultId, text }: Draft): string | undefined {
+function useTwinHint(
+	{ category, vaultId, text }: Draft,
+	isNew: boolean,
+): string | undefined {
 	const { m } = useI18n();
 	const { items } = useItems();
 	const title = text.title.trim();
-	if (title.length < 2) return undefined;
+	if (!isNew || title.length < 2) return undefined;
 	const twins = items.filter(
 		(item) =>
 			item.vaultId === vaultId &&
