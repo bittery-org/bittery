@@ -219,6 +219,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
+        /** @description Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session. */
         readonly get: operations["getServerAddress"];
         readonly put?: never;
         /** @description Gives a browser the cookie that opens this Server. The request has the secret part of the address in `Bittery-Door`, or it is refused like every other one. */
@@ -2367,7 +2368,7 @@ export interface components {
             readonly role?: components["schemas"]["TeamRole"];
         };
         readonly ServerAddressResponse: {
-            /** @description With its secret part. Only for people of this Server. */
+            /** @description With its secret part. */
             readonly address: string;
             /** @description Whether share links open without the secret part. */
             readonly shareLinksOpen: boolean;
@@ -3736,15 +3737,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ServerAddressResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            readonly 401: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */

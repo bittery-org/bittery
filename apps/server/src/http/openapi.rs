@@ -446,8 +446,8 @@ mod tests {
             .filter(|operation| operation["security"] == json!([{ "bearerAuth": [] }]))
             .count();
 
-        assert_eq!(public, 17);
-        assert_eq!(bearer, 87);
+        assert_eq!(public, 18);
+        assert_eq!(bearer, 86);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [

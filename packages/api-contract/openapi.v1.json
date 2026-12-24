@@ -1275,6 +1275,7 @@
         "tags": [
           "door"
         ],
+        "description": "Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session.",
         "operationId": "getServerAddress",
         "responses": {
           "200": {
@@ -1283,16 +1284,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ServerAddressResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1319,9 +1310,7 @@
           }
         },
         "security": [
-          {
-            "bearerAuth": []
-          }
+          {}
         ]
       },
       "post": {
@@ -16485,7 +16474,7 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "With its secret part. Only for people of this Server."
+            "description": "With its secret part."
           },
           "shareLinksOpen": {
             "type": "boolean",

@@ -393,12 +393,11 @@ async fn people_of_the_server_read_its_address_and_only_administrators_close_sha
         seed_team(&app.pool, "own", "Dave", "dave", "personal").await;
         assign_user_to_team(&app.pool, "dave", "own", "owner").await;
 
-        let nobody = app
+        let address = format!("https://bittery.test/open#{TEST_DOOR_KEY}");
+        // A kit is written before its Account is there.
+        let read = app
             .api_json(Method::GET, "/api/v1/door", None, HeaderMap::new())
             .await;
-        assert_eq!(nobody.status, StatusCode::UNAUTHORIZED);
-        let address = format!("https://bittery.test/open#{TEST_DOOR_KEY}");
-        let read = ask(&app, "carol", Method::GET, "/api/v1/door", None).await;
         assert_eq!(
             read.body,
             json!({ "address": address, "shareLinksOpen": true })

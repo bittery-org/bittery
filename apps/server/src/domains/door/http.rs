@@ -24,7 +24,7 @@ request_dto!(ShareLinksOpenRequest { open: bool });
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 struct ServerAddressResponse {
-    /// With its secret part. Only for people of this Server.
+    /// With its secret part.
     address: String,
     /// Whether share links open without the secret part.
     share_links_open: bool,
@@ -36,10 +36,9 @@ async fn open_door(State(state): State<AppState>) -> impl IntoResponse {
     (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)])
 }
 
-#[utoipa::path(get, path = "/door", operation_id = "getServerAddress", tag = "door", responses((status = 200, body = ServerAddressResponse), (status = 401, body = ProblemDetails, content_type = "application/problem+json"), (status = 403, body = ProblemDetails, content_type = "application/problem+json"), (status = 500, body = ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/door", operation_id = "getServerAddress", tag = "door", description = "Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session.", responses((status = 200, body = ServerAddressResponse), (status = 403, body = ProblemDetails, content_type = "application/problem+json"), (status = 500, body = ProblemDetails, content_type = "application/problem+json")))]
 async fn server_address(
     State(state): State<AppState>,
-    _: AuthenticatedRequest,
 ) -> Result<Json<ServerAddressResponse>, ApiError> {
     Ok(Json(ServerAddressResponse {
         address: door::whole_address(&state),

@@ -25,7 +25,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("stageVaultKeyRotationOutputs", OperationSecurity::Bearer),
     ("getApiMetadata", OperationSecurity::Public),
     ("openDoor", OperationSecurity::Public),
-    ("getServerAddress", OperationSecurity::Bearer),
+    ("getServerAddress", OperationSecurity::Public),
     ("setShareLinksOpen", OperationSecurity::Bearer),
     ("deleteAttachment", OperationSecurity::Bearer),
     ("updateAttachment", OperationSecurity::Bearer),
