@@ -200,6 +200,9 @@ test("Security says which passwords to change, and leads from a bad one to a goo
 	await card.getByRole("button", { name: uiText("change_copy_new") }).click();
 	await page.getByTestId("save-new-password").click();
 	await expect(
-		page.getByRole("heading", { level: 1, name: uiText("security_all_strong") }),
+		page.getByRole("heading", {
+			level: 1,
+			name: uiText("security_all_strong"),
+		}),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });

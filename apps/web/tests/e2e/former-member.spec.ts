@@ -86,11 +86,9 @@ test("the passwords somebody could see are a list that gets shorter until all is
 	).toBeVisible();
 	const row = (name: string) =>
 		// By its own name, because another row may say that it has the same password.
-		page
-			.getByTestId("former-password-row")
-			.filter({
-				has: page.getByRole("button", { name: new RegExp(`^${name}`) }),
-			});
+		page.getByTestId("former-password-row").filter({
+			has: page.getByRole("button", { name: new RegExp(`^${name}`) }),
+		});
 	await expect(page.getByTestId("former-password-row")).toHaveCount(3);
 	// What opens more than itself comes first, and what lies elsewhere says why it is here.
 	await expect(page.getByTestId("former-password-row").first()).toContainText(
