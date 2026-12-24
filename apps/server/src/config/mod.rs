@@ -380,7 +380,7 @@ fn door_key(lookup: &mut impl FnMut(&str) -> Option<String>) -> Result<DoorKey, 
         .and_then(|value| DoorKey::parse(&value))
         .ok_or_else(|| {
             ConfigError::new(
-                "BITTERY_DOOR_KEY is required. It is the secret part of the address, 20 characters of 23456789abcdefghjkmnpqrstuvwxyz. Make one with: LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz </dev/urandom | head -c 20",
+                "BITTERY_DOOR_KEY is required. It is the secret part of the address, 20 characters of 23456789abcdefghjkmnpqrstuvwxyz. Make one with: head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20",
             )
         })
 }
