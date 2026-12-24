@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,16 +75,21 @@ except OSError: pass
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 `;
 const DOCKER = `#!/bin/sh
+echo "$@" >> "$DOCKER_LOG"
 [ "$2" = ps ] && echo "(healthy)"
 exit 0
 `;
 const FINDS_NOTHING = "#!/bin/sh\nexit 1\n";
+/** Downloads come from this checkout. A knock hears what the test says. */
 const CURL = `#!/bin/sh
-while [ "$1" != -o ]; do shift; done
-: > "$2"
+for each in "$@"; do case "$each" in *registration-status) echo "$KNOCKED"; exit 0;; esac; done
+while [ "$1" != -o ]; do from="$1"; shift; done
+cat "${repositoryRoot}/deploy/docker/$(basename "$from")" > "$2"
 `;
+const CLOSED = '{"code":"SERVER_CLOSED"}';
 
-function install(run) {
+/** Runs the installer in a directory of its own and hands it to `look` while everything is still there. */
+function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 	const directory = mkdtempSync(join(tmpdir(), "bittery-install-"));
 	try {
 		for (const [name, text] of [
@@ -96,39 +102,107 @@ function install(run) {
 			chmodSync(join(directory, name), 0o755);
 		}
 		const target = join(directory, "bittery");
-		const { status } = run(target, {
-			env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+		const options = {
+			env: {
+				...process.env,
+				PATH: `${directory}:${process.env.PATH}`,
+				KNOCKED: knocked,
+				DOCKER_LOG: join(directory, "docker.log"),
+			},
 			timeout: 20_000,
+			encoding: "utf8",
+		};
+		const { status, stdout, stderr } = run(target, options);
+		assert.equal(status, expectedStatus, stderr);
+		look({
+			target,
+			stdout,
+			read: (name) => readFileSync(join(target, name), "utf8"),
+			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
+			docker: () => readFileSync(options.env.DOCKER_LOG, "utf8"),
 		});
-		assert.equal(status, 0);
-		return readFileSync(join(target, ".env"), "utf8");
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
 	}
 }
 
+const withoutQuestions = (target, options) =>
+	spawnSync(
+		"bash",
+		[
+			resolve(repositoryRoot, "deploy/install.sh"),
+			...["--domain", "bittery.example.com"],
+			...["--release", "0.6.0", "--install-dir", target],
+		],
+		{ ...options, input: "", detached: true },
+	);
+
 test("the documented one-line command asks its questions in the terminal", () => {
 	const script = resolve(repositoryRoot, "deploy/install.sh");
-	const written = install((target, options) => {
-		const answers = `bittery.example.com\n0.6.0\n\n${target}\n`;
-		const program = ["-c", IN_A_TERMINAL, script, answers];
-		return spawnSync("python3", program, options);
-	});
-	assert.match(written, /^DOMAIN=bittery\.example\.com$/m);
-	assert.match(written, /^BITTERY_RELEASE=0\.6\.0$/m);
+	install(
+		(target, options) => {
+			const answers = `bittery.example.com\n0.6.0\n\n${target}\n`;
+			const program = ["-c", IN_A_TERMINAL, script, answers];
+			return spawnSync("python3", program, options);
+		},
+		({ read }) => {
+			assert.match(read(".env"), /^DOMAIN=bittery\.example\.com$/m);
+			assert.match(read(".env"), /^BITTERY_RELEASE=0\.6\.0$/m);
+		},
+	);
 });
 
-test("the installer runs without anybody to ask", () => {
-	const written = install((target, options) =>
-		spawnSync(
-			"bash",
-			[
-				resolve(repositoryRoot, "deploy/install.sh"),
-				...["--domain", "bittery.example.com"],
-				...["--release", "0.6.0", "--install-dir", target],
-			],
-			{ ...options, input: "", detached: true },
-		),
+test("the installer makes the secret part of the address and shows the whole one", () => {
+	const seen = new Set();
+	for (let run = 0; run < 2; run++)
+		install(withoutQuestions, ({ target, read, stdout, bittery }) => {
+			const key = /^BITTERY_DOOR_KEY=(.*)$/m.exec(read(".env"))?.[1] ?? "";
+			assert.match(key, /^([2-9a-hjkmnp-z]{4}-){4}[2-9a-hjkmnp-z]{4}$/);
+			seen.add(key);
+			const address = `https://bittery.example.com/open#${key}`;
+			assert.ok(stdout.includes(address));
+			assert.equal(bittery("address").stdout.trim(), address);
+			assert.match(stdout, /Without the secret part: closed/);
+			assert.equal(statSync(join(target, ".env")).mode & 0o777, 0o600);
+		});
+	assert.equal(seen.size, 2);
+});
+
+test("a Server that answers a stranger is stopped", () => {
+	install(
+		withoutQuestions,
+		({ docker, stdout }) => {
+			assert.match(docker(), /^compose stop$/m);
+			assert.doesNotMatch(stdout, /Bittery is running/);
+		},
+		{ knocked: '{"allowPublicSignup":true}', expectedStatus: 1 },
 	);
-	assert.match(written, /^DOMAIN=bittery\.example\.com$/m);
+});
+
+test("an update changes both images and keeps the address and what somebody changed", () => {
+	install(withoutQuestions, ({ target, read, bittery, docker }) => {
+		const before = read(".env");
+		const own = `${read("Caddyfile")}\n# mine\n`;
+		writeFileSync(join(target, "Caddyfile"), own);
+		const { status, stdout } = bittery("update", "0.7.0");
+		assert.equal(status, 0, stdout);
+		assert.equal(
+			read(".env"),
+			before.replace("BITTERY_RELEASE=0.6.0", "BITTERY_RELEASE=0.7.0"),
+		);
+		assert.equal(read("Caddyfile"), own);
+		assert.match(stdout, /You have changed Caddyfile/);
+		assert.match(docker(), /compose pull\ncompose up -d\n$/);
+		assert.notEqual(bittery("update", "latest").status, 0);
+	});
+});
+
+test("Compose and Caddy give the Server its secret and write it into no log", () => {
+	assert.match(
+		read("deploy/docker/docker-compose.yml"),
+		/BITTERY_DOOR_KEY=\$\{BITTERY_DOOR_KEY:\?/,
+	);
+	const caddyfile = read("deploy/docker/Caddyfile");
+	assert.match(caddyfile, /request>headers>Bittery-Door delete/);
+	assert.match(caddyfile, /header_up -Cookie/);
 });
