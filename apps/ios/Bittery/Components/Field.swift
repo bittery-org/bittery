@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// One line to write in, with its name inside.
+struct Field: View {
+	let label: LocalizedStringResource
+	@Binding var text: String
+	var placeholder: LocalizedStringResource?
+	/// Stands in place of the hint. Whoever checks takes it away as soon as somebody writes.
+	var error: LocalizedStringResource?
+	var isSecret = false
+	@FocusState private var isFocused: Bool
+	@Environment(\.look) private var look
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			VStack(alignment: .leading, spacing: 0) {
+				Text(label).writing(.tiny.with { $0.lineHeight = 1.25 }).foregroundStyle(look.inkQuiet)
+					.accessibilityHidden(true)
+				Group {
+					if isSecret { SecureField(text: $text, prompt: prompt) { Text(label) } }
+					else { TextField(text: $text, prompt: prompt) { Text(label) } }
+				}
+				.writing(.row)
+				.focused($isFocused)
+				.accessibilityLabel(Text(label))
+			}
+			.padding(.horizontal, 16)
+			.padding(.vertical, 7)
+			.frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+			.surface(.inner, look.well, layers)
+			.contentShape(.rect)
+			.onTapGesture { isFocused = true }
+			if let error { Problem(error).padding(.horizontal, 16) }
+		}
+	}
+
+	private var prompt: Text? {
+		placeholder.map { Text($0).foregroundStyle(look.inkQuiet) }
+	}
+
+	private var layers: [Layer] {
+		guard error != nil || isFocused else { return look.shadowWell }
+		let edge = error == nil ? look.brand : look.dangerInk
+		return [Layer(isInner: true, x: 0, y: 0, blur: 0, spread: 1.5, color: edge)]
+	}
+}
+
+/// What went wrong, where it went wrong. VoiceOver reads it as soon as it is there.
+struct Problem: View {
+	let text: LocalizedStringResource
+	@Environment(\.look) private var look
+
+	init(_ text: LocalizedStringResource) { self.text = text }
+
+	var body: some View {
+		HStack(alignment: .firstTextBaseline, spacing: 6) {
+			Sign(.lucideCircleAlert, size: 14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+			Text(text).writing(.tiny)
+		}
+		.foregroundStyle(look.dangerInk)
+		.accessibilityElement(children: .combine)
+		.onAppear { AccessibilityNotification.Announcement(String(localized: text)).post() }
+	}
+}

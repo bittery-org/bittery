@@ -1,0 +1,59 @@
+import Testing
+@testable import Bittery
+
+@MainActor
+struct RootModelTests {
+	private final class Pointer: ActiveAccount {
+		var id: String?
+		init(_ id: String? = nil) { self.id = id }
+	}
+
+	/// Waits until the model shows it. The time limit of the test ends a wait in vain.
+	private func shows(_ root: Root, _ model: RootModel) async {
+		while model.root != root, !Task.isCancelled { await Task.yield() }
+		#expect(model.root == root)
+	}
+
+	private func watching(_ core: FakeCore, _ id: String? = nil, _ check: (RootModel) async -> Void) async {
+		let model = RootModel(core: core, activeAccount: Pointer(id))
+		let watch = Task { await model.watch() }
+		await check(model)
+		watch.cancel()
+	}
+
+	private var open: AccountStatus {
+		var lena = AccountStatus.lena
+		lena.access = .unlocked
+		return lena
+	}
+
+	@Test(.timeLimit(.minutes(1))) func aLockedAccountOpensAndLocksAgain() async {
+		let core = FakeCore()
+		await watching(core) { model in
+			await shows(.unlock(.lena), model)
+			_ = await core.request(.quickUnlock(accountId: "lena", masterPassword: "richtig"))
+			await shows(.main(open), model)
+			_ = await core.request(.lock(accountId: "lena"))
+			await shows(.unlock(.lena), model)
+		}
+	}
+
+	@Test(.timeLimit(.minutes(1))) func withoutAnAccountSomebodySignsIn() async {
+		await watching(FakeCore(accounts: [])) { await shows(.signIn(nil), $0) }
+	}
+
+	@Test(.timeLimit(.minutes(1))) func thePointerChoosesAndOneThatIsGoneCountsAsNone() async {
+		var jonas = open
+		jonas.accountId = "jonas"
+		let core = FakeCore(accounts: [.lena, jonas])
+		await watching(core, "jonas") { await shows(.main(jonas), $0) }
+		await watching(core, "gone") { await shows(.unlock(.lena), $0) }
+	}
+
+	@Test(.timeLimit(.minutes(1))) func brokenStorageIsToldApartAndCanComeBack() async {
+		let core = FakeCore(failure: .storageUnavailable)
+		await watching(core) { await shows(.brokenStorage, $0) }
+		_ = await core.request(.resetLocalData)
+		await watching(core) { await shows(.unlock(.lena), $0) }
+	}
+}

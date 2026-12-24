@@ -1,0 +1,10 @@
+#include "Project.xcconfig"
+
+// Beside the real app, so its data stays apart.
+BITTERY_ID = com.bittery.mobile.debug
+
+ONLY_ACTIVE_ARCH = YES
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG
+ENABLE_TESTABILITY = YES
+DEBUG_INFORMATION_FORMAT = dwarf
