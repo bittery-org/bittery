@@ -40,9 +40,16 @@ impl Runtime {
                     "this change still waits to be sent",
                 ));
             }
-            state
-                .operations
-                .retain(|_, operation| !operation.answers_for(&operation_id));
+            let mut unsaved = state.operations.values();
+            let unsaved = unsaved.find(|operation| operation.answers_for(&operation_id));
+            let Some(unsaved) = unsaved.cloned() else {
+                return Ok(());
+            };
+            // The person cannot see it any more, so they do not know what they let go.
+            if state.is_hidden(&unsaved) {
+                return Err(no_such_change());
+            }
+            state.operations.remove(&unsaved.operation_id);
             Ok(())
         })
         .await?;
@@ -73,12 +80,7 @@ impl Runtime {
                         .find(|it| it.rejected.is_some() && it.answers_for(&operation_id))
                         .filter(|it| it.has_content() && !state.is_hidden(it))
                         .cloned()
-                        .ok_or_else(|| {
-                            RuntimeError::new(
-                                RuntimeErrorCode::AuthorityMissing,
-                                "there is no such change to save",
-                            )
-                        })?;
+                        .ok_or_else(no_such_change)?;
                     let drafts = refused_drafts(state, material, &refused)?;
                     let new = prepare_new_items(state, material, &vault_id, &drafts, now)?;
                     state.operations.remove(&refused.operation_id);
@@ -93,6 +95,13 @@ impl Runtime {
             replica_revision: work.replica_revision,
         })
     }
+}
+
+fn no_such_change() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::AuthorityMissing,
+        "there is no such change to decide about",
+    )
 }
 
 /// Everything that the person wrote with this change.

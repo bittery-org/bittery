@@ -1156,3 +1156,26 @@ async fn an_unsaved_change_is_saved_once() {
     device.deliver().await;
     assert_eq!(device.server.state().effects.len(), 1);
 }
+
+/// The page still shows the entry when Travel mode hides its Vault.
+#[tokio::test]
+async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
+    let device = device().await;
+    let in_work = format!("/vaults/{WORK}/items/");
+    device.server.state().strange = Some((in_work, problem(400, "BAD_REQUEST")));
+    let work = device.accept(create(WORK, "Mine")).await;
+    device.settle().await;
+    device.server.hide_vaults(&[WORK]);
+    device.settle().await;
+
+    let discard = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: work.operation_id.clone(),
+    };
+    let answer = device.request(discard).await.unwrap_err();
+    assert_eq!(answer.code, RuntimeErrorCode::AuthorityMissing);
+
+    device.server.hide_vaults(&[]);
+    device.settle().await;
+    assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
+}
