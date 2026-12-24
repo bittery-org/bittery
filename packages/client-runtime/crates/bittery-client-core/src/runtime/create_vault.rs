@@ -136,6 +136,7 @@ pub(super) fn vault_operation(
         overlay: None,
         sealed_under,
         superseded: false,
+        applied: false,
         rejected: None,
         position: 0,
     }

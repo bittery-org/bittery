@@ -90,9 +90,11 @@ mock.module("@bittery/ui", () => ({
 	Dialog: ({ children, open }: { children?: ReactNode; open: boolean }) =>
 		open ? <div data-testid="move-dialog">{children}</div> : null,
 	DialogContent: passthrough,
+	DialogDescription: passthrough,
 	DialogFooter: passthrough,
 	DialogHeader: passthrough,
 	DialogTitle: passthrough,
+	DialogTrigger: passthrough,
 	VaultAvatar: () => null,
 }));
 const { ItemDetailPane } = await import("./item-detail-pane");

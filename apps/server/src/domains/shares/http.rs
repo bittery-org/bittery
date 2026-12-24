@@ -38,6 +38,9 @@ struct CreateShareLinkRequest {
     access_mode: ShareLinkAccessMode,
     #[serde(default)]
     is_one_time_use: bool,
+    /// Whether everybody with the link may read the name of the Account that made it.
+    #[serde(default)]
+    show_sender_name: bool,
     expires_in: ShareExpiration,
     #[schema(max_items = 100)]
     allowed_emails: Option<Vec<EmailAddress>>,
@@ -295,6 +298,7 @@ async fn create_share_link(
             token_hash: body.token_hash.to_ascii_lowercase(),
             access_mode: body.access_mode,
             is_one_time_use: body.is_one_time_use,
+            shows_sender: body.show_sender_name,
             expires_at,
             allowed_emails,
             encrypted_item_data: body.encrypted_item_data,
@@ -325,6 +329,30 @@ async fn list_share_links(
         .await?
         .into(),
     ))
+}
+
+#[utoipa::path(get, path = "/share-links", operation_id = "listOwnShareLinks", tag = "share-links", params(PageRequest), responses((status = 200, description = "The open links that the User made, over all Vaults, newest first", body = CursorPage<ShareLinkListEntryResponse>), ShareErrorResponses))]
+async fn list_own_share_links(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiPageQuery(page): ApiPageQuery,
+) -> Result<Json<CursorPage<ShareLinkListEntryResponse>>, ApiError> {
+    let user_id = &request.session.user_id;
+    let context = CursorContext::new(
+        user_id,
+        "own-share-links",
+        "",
+        &state.config.auth.jwt_secret,
+    );
+    let cursor = decode_page_key(&page, context)?
+        .map(|key| timestamp_cursor_key(&key))
+        .transpose()?;
+    let links =
+        share::list_own_share_links(&state.db_pool, user_id, cursor, query_limit(&page)?).await?;
+    let links: Vec<ShareLinkListEntryResponse> = links.into_iter().map(Into::into).collect();
+    Ok(Json(page_prefetched(links, &page, context, |link| {
+        format!("{}\0{}", link.created_at, link.id)
+    })?))
 }
 
 #[utoipa::path(delete, path = "/share-links/{linkId}", operation_id = "revokeShareLink", tag = "share-links", params(("linkId" = String, Path)), responses((status = 200, body = SuccessResponse), ShareErrorResponses))]
@@ -458,6 +486,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .route_layer(DefaultBodyLimit::max(ITEM_BODY_LIMIT_BYTES));
     OpenApiRouter::new()
         .routes(routes!(list_share_links))
+        .routes(routes!(list_own_share_links))
         .routes(routes!(revoke_share_link))
         .routes(routes!(access_logs))
         .routes(routes!(public_info))
@@ -482,7 +511,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 8);
+        assert_eq!(operation_count, 9);
         assert!(paths
             .get("/share-links/{linkId}")
             .unwrap()

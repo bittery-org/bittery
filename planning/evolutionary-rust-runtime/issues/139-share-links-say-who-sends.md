@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Server: done. Core sends `showSenderName` with `createShareLink` (without it the name stays hidden), reads `senderName`
+in `getPublicShareInfo`, and asks `listOwnShareLinks` (`GET /share-links`, in pages) for the open links of the person.
 
 Maintainer decisions, 2026-12-23, from the page that a stranger sees in the prototype:
 

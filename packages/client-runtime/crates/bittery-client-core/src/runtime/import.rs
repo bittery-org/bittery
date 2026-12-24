@@ -156,6 +156,7 @@ pub(super) fn prepare_import(
         overlay: None,
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
+        applied: false,
         rejected: None,
         position: 0,
     };

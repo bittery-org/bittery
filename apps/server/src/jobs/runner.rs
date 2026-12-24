@@ -10,8 +10,8 @@ use tokio::{
 use tracing::{error, info};
 
 use super::sql::{
-    cleanup_expired_sessions, cleanup_pending_attachment_uploads, cleanup_tombstones,
-    prune_rate_limit_state, prune_sync_events,
+    cleanup_expired_sessions, cleanup_pending_attachment_uploads, cleanup_share_links,
+    cleanup_tombstones, prune_rate_limit_state, prune_sync_events,
 };
 use crate::domains::stored_objects::delete_unused;
 use crate::domains::vaults::{
@@ -103,6 +103,13 @@ impl JobRunner {
                 EVERY_15_MINUTES,
                 context.clone(),
                 run_pending_attachment_cleanup,
+                shutdown_tx.subscribe(),
+            ),
+            spawn_job(
+                "share-link-cleanup",
+                EVERY_15_MINUTES,
+                context.clone(),
+                run_share_link_cleanup,
                 shutdown_tx.subscribe(),
             ),
             spawn_job(
@@ -309,6 +316,13 @@ fn run_sync_event_pruning(context: JobContext) -> JobFuture {
 fn run_pending_attachment_cleanup(context: JobContext) -> JobFuture {
     Box::pin(async move {
         cleanup_pending_attachment_uploads(&context.pool).await?;
+        Ok(())
+    })
+}
+
+fn run_share_link_cleanup(context: JobContext) -> JobFuture {
+    Box::pin(async move {
+        cleanup_share_links(&context.pool).await?;
         Ok(())
     })
 }

@@ -10,6 +10,8 @@ const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 /// counter) and the 24h Redis attempt retention it mirrors, so pruning can never
 /// reset a window that is still in force.
 const RATE_LIMIT_STATE_RETENTION_DAYS: i64 = 2;
+/// How long the page behind a link can say why it ended.
+const ENDED_SHARE_LINK_DAYS: i64 = 30;
 const TOMBSTONE_RETENTION_DAYS: i64 = 90;
 const TOMBSTONE_BATCH_SIZE: i64 = 200;
 
@@ -103,6 +105,25 @@ pub async fn cleanup_pending_attachment_uploads(pool: &PgPool) -> Result<u64, sq
         info!(deleted, "pending-attachment-upload-cleanup completed");
     }
     Ok(deleted)
+}
+
+/// Deletes the content of expired links, and 30 days after the end of any link its token, so that
+/// nobody can ask about it any more. The row stays, because the access log belongs to it.
+pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let now = OffsetDateTime::now_utc();
+    let expired = query("UPDATE share_link SET status = 'expired', ended_at = expires_at, encrypted_item_data = NULL, encryption_iv = NULL, encrypted_share_key = NULL, share_key_iv = NULL WHERE status = 'active' AND expires_at <= $1")
+        .bind(now)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    query("UPDATE share_link SET token_hash = NULL WHERE token_hash IS NOT NULL AND ended_at < $1")
+        .bind(now - Duration::days(ENDED_SHARE_LINK_DAYS))
+        .execute(pool)
+        .await?;
+    if expired > 0 {
+        info!(expired, "share-link-cleanup completed");
+    }
+    Ok(expired)
 }
 
 pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {

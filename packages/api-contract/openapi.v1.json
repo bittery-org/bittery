@@ -4286,6 +4286,129 @@
         ]
       }
     },
+    "/api/v1/share-links": {
+      "get": {
+        "tags": [
+          "share-links"
+        ],
+        "operationId": "listOwnShareLinks",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageCursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open links that the User made, over all Vaults, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage_ShareLinkListEntryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/share-links/{linkId}": {
       "delete": {
         "tags": [
@@ -7122,6 +7245,94 @@
             "bearerAuth": []
           }
         ]
+      },
+      "patch": {
+        "operationId": "changeName",
+        "requestBody": {
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/users/me/email-change-codes": {
@@ -7279,6 +7490,39 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/kit-check": {
+      "put": {
+        "description": "The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes.",
+        "operationId": "recordKitCheck",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12331,6 +12575,20 @@
         },
         "additionalProperties": false
       },
+      "ChangeNameRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "ConvertVaultBody": {
         "type": "object",
         "required": [
@@ -12496,6 +12754,10 @@
           },
           "shareKeyIv": {
             "type": "string"
+          },
+          "showSenderName": {
+            "type": "boolean",
+            "description": "Whether everybody with the link may read the name of the Account that made it."
           },
           "tokenHash": {
             "type": "string",
@@ -12968,6 +13230,93 @@
                     "string",
                     "null"
                   ]
+                }
+              }
+            },
+            "maxItems": 500
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CursorPage_ShareLinkListEntryResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "itemId",
+                "status",
+                "accessMode",
+                "isOneTimeUse",
+                "accessCount",
+                "allowedEmails",
+                "expiresAt",
+                "createdAt"
+              ],
+              "properties": {
+                "accessCount": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "accessMode": {
+                  "$ref": "#/components/schemas/ShareLinkAccessMode"
+                },
+                "allowedEmails": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AllowedEmailResponse"
+                  },
+                  "maxItems": 100
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "expiresAt": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "isOneTimeUse": {
+                  "type": "boolean"
+                },
+                "itemId": {
+                  "type": "string"
+                },
+                "lastAccessedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "maxAccessCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ShareLinkStatus"
                 }
               }
             },
@@ -14208,6 +14557,7 @@
           "publicKey",
           "encryptedPrivateKey",
           "hasRecoveryKey",
+          "passwordChangedAt",
           "createdAt"
         ],
         "properties": {
@@ -14226,11 +14576,27 @@
           "id": {
             "type": "string"
           },
+          "kitCheckedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the person last showed that they have their Emergency Kit, unless a key on it\nchanged since."
+          },
           "name": {
+            "type": "string"
+          },
+          "passwordChangedAt": {
             "type": "string"
           },
           "publicKey": {
             "type": "string"
+          },
+          "recoveryKeyCreatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "role": {
             "$ref": "#/components/schemas/TeamRole"
@@ -15103,6 +15469,12 @@
               "null"
             ]
           },
+          "senderName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "valid": {
             "type": "boolean"
           }
@@ -15622,6 +15994,7 @@
         "type": "object",
         "required": [
           "id",
+          "itemId",
           "status",
           "accessMode",
           "isOneTimeUse",
@@ -15656,6 +16029,9 @@
           },
           "isOneTimeUse": {
             "type": "boolean"
+          },
+          "itemId": {
+            "type": "string"
           },
           "lastAccessedAt": {
             "type": [

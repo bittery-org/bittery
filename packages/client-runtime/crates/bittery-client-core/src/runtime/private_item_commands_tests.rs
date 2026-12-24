@@ -170,7 +170,7 @@ async fn removal_refuses_replacement_stale_scope_ambiguity_and_pending_conflict(
     }
     let mut stale = base.clone();
     if let RuntimeRequest::RemovePasskey { guard, .. } = &mut stale {
-        guard.item_version += 1;
+        guard.content_id = "older".into();
     }
     let mut foreign = base.clone();
     if let RuntimeRequest::RemovePasskey { guard, .. } = &mut foreign {
@@ -189,13 +189,14 @@ async fn removal_refuses_replacement_stale_scope_ambiguity_and_pending_conflict(
         assert!(snapshot.operations.is_empty());
     }
 
-    // An accepted same-Item owner cannot be rewritten by a stale removal selection.
+    // The person chose it in a list that shows an older content.
     runtime
         .request(
-            RuntimeRequest::SetItemFavorite {
+            RuntimeRequest::UpdateItem {
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
-                favorite: true,
+                guard: runtime.edit_guard_of(&account_id, "item-existing"),
+                draft: draft(),
             },
             RequestCancellation::new(),
         )

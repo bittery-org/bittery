@@ -9,10 +9,9 @@ import {
 import type { PublicDecryptedItemData } from "@bittery/shared/types";
 
 export interface UpdateItemInput {
-	itemId: string;
-	vaultId: string;
+	/** The Item as the person saw it when they began. Core refuses to build on anything else. */
+	item: ItemProjection;
 	data: Partial<PublicDecryptedItemData>;
-	accountId: string;
 }
 
 export interface ToggleFavoriteInput {
@@ -57,24 +56,16 @@ export function mergeRuntimeItemDraft(
 export function useUpdateItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
-		accountId: (input: UpdateItemInput) => input.accountId,
-		mutationFn: async (input: UpdateItemInput, signal) => {
-			const snapshot = runtime.items(input.accountId).getSnapshot();
-			const item =
-				snapshot.state === "ready"
-					? snapshot.value.items.find(
-							(candidate) => candidate.itemId === input.itemId,
-						)
-					: undefined;
-			if (!item) throw new Error("Runtime Item authority is unavailable");
+		accountId: ({ item }: UpdateItemInput) => item.accountId,
+		mutationFn: async ({ item, data }: UpdateItemInput, signal) => {
 			if (!item.editGuard)
 				throw new Error("Runtime Item edit authority is unavailable");
 			return runtime.updateItem(
 				{
-					accountId: input.accountId,
-					itemId: input.itemId,
+					accountId: item.accountId,
+					itemId: item.itemId,
 					guard: item.editGuard,
-					draft: mergeRuntimeItemDraft(item, input.data),
+					draft: mergeRuntimeItemDraft(item, data),
 				},
 				{ signal },
 			);

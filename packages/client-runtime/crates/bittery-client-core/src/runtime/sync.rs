@@ -40,6 +40,8 @@ pub(super) enum Fetched {
     Page,
     /// The Server or another tab was faster, or everything has to be fetched as a whole.
     StartAgain,
+    /// The Server names a change and cannot say what the Item looks like now.
+    WithoutItem(Failure),
 }
 
 /// What one Item looks like on the Server now.
@@ -51,16 +53,11 @@ pub(super) enum FetchedItem {
 }
 
 impl Runtime {
-    /// One step towards what the Server has now. `applied` names the work whose effect only a refresh
-    /// brings, such as a new Vault. It ends together with that refresh.
-    pub(super) async fn fetch(
-        &self,
-        link: &Link<'_>,
-        applied: &mut Vec<String>,
-    ) -> Result<Fetched, Failure> {
+    /// One step towards what the Server has now.
+    pub(super) async fn fetch(&self, link: &Link<'_>) -> Result<Fetched, Failure> {
         let before = self.require_snapshot(&link.scope.account_id)?;
         if before.needs_refresh {
-            return self.refresh(link, &before, applied).await;
+            return self.refresh(link, &before).await;
         }
         match self.catch_up(link, &before).await {
             Err(failure) if react(&failure, About::Changes) == Reaction::Refetch => {
@@ -77,12 +74,7 @@ impl Runtime {
 
     /// Fetches everything again and replaces what is here in one step. Until then the old Vaults
     /// and Items stay readable and writable.
-    async fn refresh(
-        &self,
-        link: &Link<'_>,
-        before: &AccountState,
-        applied: &mut Vec<String>,
-    ) -> Result<Fetched, Failure> {
+    async fn refresh(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
         let refresh = self.fetch_everything(link).await?;
         // Read after the pages: a change of the policy that they do not cover is a later event.
         let policy = self.read_travel_policy(link).await;
@@ -121,18 +113,19 @@ impl Runtime {
                 let waits_for_unlock =
                     confirm_keys(state, &mut vaults, &mut items, material.as_ref());
                 state.replace_cache(vaults, items, refresh.cursor.clone());
-                state.needs_refresh = waits_for_unlock || policy.is_err();
                 self.seal_waiting_work_again(state, material.as_ref());
-                for operation_id in applied.iter() {
-                    state.end_applied(operation_id);
+                for operation in before.waiting().filter(|operation| operation.applied) {
+                    state.end_applied(&operation.operation_id);
                 }
+                // These pages are older than what was applied since the first of them.
+                let is_behind = state.waiting().any(|operation| operation.applied);
+                state.needs_refresh = waits_for_unlock || policy.is_err() || is_behind;
                 Ok(true)
             })
             .await?;
         if !is_stored {
             return Ok(Fetched::StartAgain);
         }
-        applied.clear();
         policy.map(|_| Fetched::Page)
     }
 
@@ -222,7 +215,12 @@ impl Runtime {
         for event in &changes.events {
             if event.entity_type == SyncEntityType::Item && !fetched.contains_key(&event.entity_id)
             {
-                let item = self.fetch_item(link, &event.entity_id).await?;
+                let item = match self.fetch_item(link, &event.entity_id).await {
+                    Err(failure) if is_trouble_with(&failure) => {
+                        return Ok(Fetched::WithoutItem(failure));
+                    }
+                    item => item?,
+                };
                 fetched.insert(event.entity_id.clone(), item);
             }
         }
@@ -334,6 +332,12 @@ impl Runtime {
             .expect("waiting reason lock poisoned")
             .remove(account_id);
     }
+}
+
+/// Whether the Server could not answer for one Item, as opposed to an ended Session or this Device.
+fn is_trouble_with(item: &Failure) -> bool {
+    matches!(item, Failure::NoAnswer | Failure::Refused { .. })
+        && react(item, About::Item) == Reaction::Retry
 }
 
 fn since(cursor: &SyncCursor) -> Option<&str> {

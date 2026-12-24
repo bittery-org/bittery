@@ -45,11 +45,18 @@ mock.module("@bittery/client-runtime/react", () => ({
 }));
 mock.module("@/providers/i18n-provider", () => ({
 	useI18n: () => ({
-		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
+		m: new Proxy(
+			{},
+			{
+				get: (_target, key) => (input?: { count: number }) =>
+					input ? `${String(key)} ${input.count}` : String(key),
+			},
+		),
 	}),
 }));
 
 const { UnsavedChangesNotice } = await import("./unsaved-changes-notice");
+const { UnsavedItemBar } = await import("./unsaved-item-bar");
 
 afterEach(() => {
 	cleanup();
@@ -81,6 +88,45 @@ function opened(...changes: UnsavedChange[]) {
 	fireEvent.click(screen.getByText("unsaved_notice_action"));
 	return screen.getAllByTestId("unsaved-change").map((row) => within(row));
 }
+
+const imported: UnsavedChange = {
+	...edit,
+	operationId: "import",
+	kind: "importItems",
+	rejectionCode: "refused",
+	items: ["One", "Two", "Three", "Four"].map((title) => ({
+		itemId: title,
+		title,
+	})),
+};
+const mark = (change: UnsavedChange) => ({
+	operationId: change.operationId,
+	rejectionCode: change.rejectionCode,
+	itemCount: change.items.length,
+});
+
+describe("An entry in the list that was not saved", () => {
+	test("is decided about right there", () => {
+		unsaved = [edit];
+		render(<UnsavedItemBar accountId="account-1" mark={mark(edit)} />);
+		screen.getByText("unsaved_action_save");
+		screen.getByText("unsaved_action_discard");
+	});
+
+	test("leads to the whole import when it belongs to one", () => {
+		unsaved = [imported];
+		render(<UnsavedItemBar accountId="account-1" mark={mark(imported)} />);
+		screen.getByText(/unsaved_import_part 4/);
+		expect(screen.queryByText("unsaved_action_save")).toBeNull();
+		expect(screen.queryByText("unsaved_action_discard")).toBeNull();
+
+		fireEvent.click(screen.getByText("unsaved_notice_action"));
+		const row = within(screen.getByTestId("unsaved-change"));
+		row.getByText("One, Two, Three +1 · Import · unsaved_import_count 4");
+		row.getByText("unsaved_action_save");
+		row.getByText("unsaved_action_discard");
+	});
+});
 
 describe("The notice about changes that were not saved", () => {
 	test("is silent while everything is saved", () => {

@@ -571,7 +571,8 @@ impl PostgresSessionStore {
     }
 
     /// Replaces the token of this one Session. Other tabs of the browser keep theirs. The presented
-    /// token stays valid for a minute, so whoever did not get the reply asks again.
+    /// token stays valid for a minute, so whoever did not get the reply asks again. Asking again does
+    /// not start another minute.
     async fn refresh_session(
         &self,
         current_session: &VerifiedSession,
@@ -581,7 +582,7 @@ impl PostgresSessionStore {
         let issued_at = now_utc();
         let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
         let renewed = query(
-            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = $5 WHERE id = $6 AND expires_at > NOW()",
+            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = CASE WHEN replaced_id = $4 THEN replaced_id_expires_at ELSE $5 END WHERE id = $6 AND expires_at > NOW()",
         )
         .bind(&session_id)
         .bind(expires_at)

@@ -165,6 +165,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		createdAt: item.createdAt,
 		updatedAt: item.updatedAt,
 		runtimeStatus: item.status,
+		/** What an edit of this entry builds on. */
+		projection: item,
 		/** Set when this entry is a change that the Server refused. Its id names no Item then. */
 		unsaved: item.unsaved ?? null,
 		deletedAt: item.deletedAt ?? null,

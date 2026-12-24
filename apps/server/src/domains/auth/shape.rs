@@ -33,6 +33,13 @@ macro_rules! me_shape {
             public_key: String,
             encrypted_private_key: String,
             has_recovery_key: bool,
+            password_changed_at: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            recovery_key_created_at: Option<String>,
+            /// When the person last showed that they have their Emergency Kit, unless a key on it
+            /// changed since.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            kit_checked_at: Option<String>,
             created_at: String,
         } }
     };

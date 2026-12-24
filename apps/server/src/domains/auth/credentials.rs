@@ -2,6 +2,7 @@ use super::{
     bad_request_handler_error,
     email::deliver_email_changed_notice,
     enforce_window_limit, hash_normalized_email, validate_hex_string, validate_resource_id,
+    validated_name,
     verification_code::{
         LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
     },
@@ -21,6 +22,7 @@ use crate::{
             service::VerifiedSession,
         },
         vaults::{
+            announce_changed_member,
             key::{require_current_vault_key, validate_encrypted_vault_key},
             rotation::abandon_open_plans,
         },
@@ -30,7 +32,7 @@ use crate::{
         language::Language,
         rate_limit::{
             account_mutation_limit, rate_limited_error, recovery_request_limit,
-            SCOPE_CHANGE_PASSWORD_USER, SCOPE_EMAIL_CHANGE_CODE_EMAIL,
+            SCOPE_CHANGE_NAME_USER, SCOPE_CHANGE_PASSWORD_USER, SCOPE_EMAIL_CHANGE_CODE_EMAIL,
             SCOPE_EMAIL_CHANGE_CODE_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
             SCOPE_UPDATE_EMAIL_USER,
         },
@@ -327,6 +329,49 @@ pub(crate) async fn store_recovery_key(
     Ok(LogoutResponse { success: true })
 }
 
+/// Everybody who is in a Vault with this User reads the new name with their next Sync.
+pub(crate) async fn change_name(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    name: &str,
+    client_id: Option<&str>,
+) -> Result<(), AppError> {
+    let name = validated_name(name)?;
+    enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_NAME_USER).await?;
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let renamed = query("UPDATE \"user\" SET name = $1 WHERE id = $2 AND name <> $1")
+        .bind(name)
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to change the name"))?
+        .rows_affected();
+    if renamed > 0 {
+        announce_changed_member(&mut transaction, &session.user_id, client_id).await?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit the name"))
+}
+
+/// The client has compared what the person typed from their kit. The Server learns only that.
+pub(crate) async fn record_kit_check(
+    app_state: &AppState,
+    session: &VerifiedSession,
+) -> Result<(), AppError> {
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    query("UPDATE \"user\" SET kit_checked_at = now() WHERE id = $1")
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to record the kit check"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit the kit check"))
+}
+
 async fn enforce_account_mutation_limit(
     app_state: &AppState,
     session: &VerifiedSession,
@@ -396,7 +441,7 @@ async fn update_user_email_data(
         });
     }
     query(
-        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7, email_verified = $8 WHERE id = $9",
+        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7, email_verified = $8 WHERE id = $9",
     )
     .bind(new_email)
     .bind(&input.srp_salt)
@@ -432,7 +477,7 @@ async fn update_user_password_data(
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, password_changed_at = now(), recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
@@ -466,7 +511,7 @@ async fn update_user_secret_key_data(
 ) -> Result<Vec<String>, AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
-        "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
+        "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
     .bind(&input.secret_key_hint)
     .bind(&input.srp_salt)
@@ -504,7 +549,7 @@ async fn store_recovery_key_data(
     input: &StoreRecoveryKeyInput,
 ) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2 WHERE id = $3")
+    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $3")
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
         .bind(&session.user_id)
