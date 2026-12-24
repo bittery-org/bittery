@@ -1932,6 +1932,23 @@ async fn a_renewed_session_keeps_its_stream_when_another_one_ends() {
     .await;
 }
 
+/// The renewal is stored after the Server looked at the token of the sign-out.
+#[tokio::test]
+async fn signing_out_ends_a_session_that_is_renewed_at_the_same_moment() {
+    with_sync_test_app("sync_sign_out_during_renewal", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let seen = app.issue_session(&fixture.owner_user_id).await;
+        let sessions = &app.state.sessions;
+        let renewed = sessions.refresh_session(&seen).await.unwrap();
+
+        sessions.delete_session(&seen.session_id).await.unwrap();
+
+        let left = sessions.verify_token(&renewed.token).await.unwrap();
+        assert!(left.is_none());
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_device_that_somebody_revokes_hears_why() {
     with_sync_test_app("sync_revoked_device", |app| async move {
