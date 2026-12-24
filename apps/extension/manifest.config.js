@@ -18,7 +18,12 @@ export default defineManifest({
 	description: "__MSG_extDescription__",
 	// 127 is the first one that opens the window by itself, for a passkey.
 	minimum_chrome_version: "127",
-	permissions: ["clipboardWrite", "offscreen", "unlimitedStorage"],
+	permissions: [
+		"clipboardWrite",
+		"nativeMessaging",
+		"offscreen",
+		"unlimitedStorage",
+	],
 	host_permissions: ["<all_urls>"],
 	action: {
 		default_popup: "popup.html",

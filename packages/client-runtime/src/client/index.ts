@@ -49,6 +49,7 @@ import { RuntimeRequestError, type RuntimeTransport } from "./transport";
 export type {
 	Address,
 	AuthenticatorItemData,
+	BiometricHardware,
 	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,

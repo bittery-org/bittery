@@ -1,0 +1,218 @@
+/**
+ * The Extension and the desktop app: a real browser, the real native host and the real Core on both
+ * sides. `pnpm --filter extension test:e2e:desktop` builds the app for it.
+ */
+
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+	type BrowserContext,
+	chromium,
+	expect,
+	type Page,
+	test,
+} from "@playwright/test";
+import { build } from "vite";
+import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
+import config, { BUILT_EXTENSION } from "./vite.config";
+import { openWebsite, type Website } from "./website";
+
+const PERSON = {
+	serverUrl: "http://localhost:3020",
+	email: "frieda@example.com",
+	masterPassword: "correct horse battery staple",
+};
+
+test.describe.configure({ mode: "serial" });
+
+let home: string;
+let program: string;
+let browser: BrowserContext;
+let website: Website;
+let windowUrl: string;
+let app: DesktopApp;
+let start: () => DesktopApp;
+
+test.beforeAll(async () => {
+	test.setTimeout(900_000);
+	home = mkdtempSync(path.join(tmpdir(), "bittery-desktop-"));
+	program = buildDesktopApp(home);
+	await build({ ...config, configFile: false, logLevel: "warn" });
+	website = await openWebsite();
+	const profile = browserData(home);
+	mkdirSync(profile, { recursive: true });
+	browser = await chromium.launchPersistentContext(profile, {
+		channel: "chromium",
+		args: [
+			`--disable-extensions-except=${BUILT_EXTENSION}`,
+			`--load-extension=${BUILT_EXTENSION}`,
+		],
+	});
+	const [worker = await browser.waitForEvent("serviceworker")] =
+		browser.serviceWorkers();
+	windowUrl = new URL("/popup.html", worker.url()).href;
+
+	const page = await openWindow();
+	const { secretKey } = await page.evaluate(async (person) => {
+		const kit = await window.client.prepareSignup();
+		await window.client.completeSignup({
+			...person,
+			name: "Frieda Holm",
+			vaultName: "Personal",
+			invitationToken: null,
+			insecureTransportConfirmed: true,
+		});
+		return kit;
+	}, PERSON);
+	await page.close();
+	start = () => new DesktopApp(program, home, { ...PERSON, secretKey });
+});
+
+test.afterAll(async () => {
+	await app?.kill();
+	await browser?.close();
+	website?.close();
+	if (home) rmSync(home, { recursive: true, force: true });
+});
+
+async function openWindow(): Promise<Page> {
+	const page = await browser.newPage();
+	await page.goto(windowUrl);
+	return page;
+}
+
+const session = (page: Page) =>
+	page.evaluate(() => window.client.session().getSnapshot().state);
+const inApp = (page: Page) =>
+	page.evaluate(
+		() =>
+			window.client.session().getSnapshot().accounts[0]?.inDesktopApp ?? null,
+	);
+const expectSession = (page: Page, state: string) =>
+	expect.poll(() => session(page), { timeout: 20_000 }).toBe(state);
+const expectApp = (said: string) =>
+	expect.poll(() => app.said, { timeout: 20_000 }).toContain(said);
+const ask = async (order: string, said: string) => {
+	app.said.length = 0;
+	app.tell(order);
+	await expectApp(`${order}: ${said}`);
+};
+
+test("whoever has unlocked the app has unlocked the extension", async () => {
+	const page = await openWindow();
+	await expectSession(page, "unlocked");
+	await page.evaluate(() => {
+		const { accountId } = window.client.session().getSnapshot();
+		return window.client.lock(accountId ?? "");
+	});
+	await expectSession(page, "locked");
+	await expect(page.getByPlaceholder("Master password")).toBeVisible();
+
+	app = start();
+	await expectApp("ready");
+	// Somebody has locked the extension by hand, so it waits for a click or for the app to lock.
+	await page.reload();
+	await page.getByRole("button", { name: "Unlock" }).click();
+	await expectSession(page, "unlocked");
+	await expect.poll(() => inApp(page)).toBe("unlocked");
+
+	await ask("lock", "locked");
+	await expectSession(page, "locked");
+	await expect(page.getByPlaceholder("Master password")).toHaveCount(0);
+	await expect(page.locator("html")).toHaveClass(/dark/);
+	await ask("unlock", "open");
+	await expectSession(page, "unlocked");
+	await page.close();
+});
+
+test("a finger opens both, and the lock closes both", async () => {
+	const page = await openWindow();
+	await page.getByRole("button", { name: "Lock", exact: true }).click();
+	await expectSession(page, "locked");
+	await ask("look", "locked");
+
+	await page.getByRole("button", { name: "Touch ID" }).click();
+	await expectApp("finger");
+	await expectSession(page, "unlocked");
+	await ask("look", "open");
+	await page.close();
+});
+
+test("the list at a field opens with a finger, and a website cannot do that", async () => {
+	await ask("lock", "locked");
+	const page = await browser.newPage();
+	await page.goto(`http://localhost:${new URL(website.url).port}/login`);
+	await page.click("[name=user]");
+	const button = page
+		.frameLocator("iframe")
+		.getByRole("menuitem", { name: "Touch ID" });
+	await expect(button).toBeVisible();
+	// What a script does is no click.
+	await page.evaluate(() => {
+		for (const frame of document.querySelectorAll("*"))
+			frame.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	});
+	await ask("look", "locked");
+	await page.waitForTimeout(800);
+	await button.click();
+	await expectApp("finger");
+	const window = await openWindow();
+	await expectSession(window, "unlocked");
+	await window.close();
+	await page.close();
+});
+
+test("the extension closes with the app, and opens with the next one", async () => {
+	const page = await openWindow();
+	await expectSession(page, "unlocked");
+	await app.kill();
+	await expectSession(page, "locked");
+	await expect(page.getByPlaceholder("Master password")).toBeVisible();
+
+	app = start();
+	await expectApp("ready");
+	await expectSession(page, "unlocked");
+
+	// Chrome ends the service worker, and with it the connection.
+	const devtools = await browser.newCDPSession(page);
+	await devtools.send("ServiceWorker.enable");
+	await devtools.send("ServiceWorker.stopAllWorkers");
+	const states: string[] = [];
+	await expect
+		.poll(async () => {
+			states.push(await session(page));
+			return states.includes("locked") && states.at(-1) === "unlocked";
+		})
+		.toBe(true);
+	await page.close();
+});
+
+test("a browser that has just started follows the app by itself", async () => {
+	const page = await openWindow();
+	await page.evaluate(() => chrome.offscreen.closeDocument()).catch(() => {});
+	await page.close().catch(() => {});
+	const next = await openWindow();
+	await expectSession(next, "unlocked");
+	await expect(next.getByPlaceholder("Master password")).toHaveCount(0);
+	await next.close();
+});
+
+test("switched off, the browser has no way to the app any more", async () => {
+	const entry = path.join(
+		browserData(home),
+		"NativeMessagingHosts/com.bittery.desktop.json",
+	);
+	expect(existsSync(entry)).toBe(true);
+	const page = await openWindow();
+	await expectSession(page, "unlocked");
+	await ask("off", "open");
+	await expectSession(page, "locked");
+	expect(existsSync(entry)).toBe(false);
+	await page.reload();
+	await page.getByPlaceholder("Master password").fill(PERSON.masterPassword);
+	await page.keyboard.press("Enter");
+	await expectSession(page, "unlocked");
+	expect(await inApp(page)).toBeNull();
+	await page.close();
+});

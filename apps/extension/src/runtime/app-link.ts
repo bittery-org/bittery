@@ -1,0 +1,227 @@
+/**
+ * The connection to the desktop app (ADR 0004). Core decides what follows from what the app says; this
+ * only carries messages, and the keys in them are sealed.
+ *
+ * Chrome lets only the service worker start a native program, so the Port goes through it. Its end means
+ * that the app is gone, whatever was the reason.
+ */
+
+import type {
+	FromDesktopApp,
+	RuntimeClient,
+	SealedUnlockKey,
+	ToDesktopApp,
+	UnlockKeyRequest,
+} from "@bittery/client-runtime/client";
+import type { ThemePreference } from "../lib/theme";
+
+type Port = Pick<
+	chrome.runtime.Port,
+	"postMessage" | "disconnect" | "onMessage" | "onDisconnect"
+>;
+type Client = Pick<
+	RuntimeClient,
+	"session" | "followDesktopApp" | "requestUnlockKey" | "unlockWithKey"
+>;
+type State = Extract<FromDesktopApp, { type: "state" }>;
+
+export type FromAppWindow =
+	/** Somebody locked the window. */
+	| { type: "lock" }
+	| { type: "use" }
+	/** With the finger, or with the password in the app itself. */
+	| { type: "unlock"; withBiometrics: boolean };
+
+export type ToAppWindow =
+	| { type: "state"; biometrics: State["biometrics"] }
+	/** The app has it open, and its key does not open it here. */
+	| { type: "refused" };
+
+/** After the app has ended, or was started anew. */
+const AGAIN_AFTER_MS = 1_000;
+/** Without the app on this computer Chrome says so at once, and somebody may ask all the time. */
+const LOOK_EVERY_MS = 10_000;
+const USE_EVERY_MS = 10_000;
+/** The app answers at once, and Core asks its Server for the Travel policy. */
+const SETTLES_IN_MS = 1_000;
+/** Longer than a Server needs that does not answer. */
+const PATIENCE_MS = 15_000;
+
+export interface AppLink {
+	serveWindow(port: Port): void;
+	/** After a click. `false` when the app cannot help, and somebody has to open the window. */
+	unlock(withBiometrics?: boolean): Promise<boolean>;
+	/** Somebody uses the Extension, so the app does not lock itself. */
+	noteUse(): void;
+	/** Looks for the app again, if it was not there. */
+	look(): void;
+	/** Set when a finger would open the app now. */
+	biometrics(): State["biometrics"];
+	/** Until then it may still open by itself, because the connection has just begun or is on its way back. */
+	settled(): Promise<void>;
+}
+
+export function createAppLink(
+	client: Client,
+	{
+		id,
+		connect,
+		showColors,
+	}: {
+		/** What the app verifies this Extension as. */
+		id: string;
+		connect: () => Port;
+		showColors: (colors: ThemePreference) => void;
+	},
+	{ againAfterMs = AGAIN_AFTER_MS, lookEveryMs = LOOK_EVERY_MS } = {},
+): AppLink {
+	let app: Port | undefined;
+	let state: State | undefined;
+	let lookedAt = Number.NEGATIVE_INFINITY;
+	let usedAt = Number.NEGATIVE_INFINITY;
+	let shown: ThemePreference | undefined;
+	let settled = Promise.resolve();
+	let settle = () => {};
+	const windows = new Set<Port>();
+	/** What the app was asked for, by the ids of the requests. */
+	const waiting = new Map<string, (isOpen: boolean) => void>();
+
+	/** From here on something may still open by itself, but nobody waits for long. */
+	const begin = () => {
+		settle();
+		settled = new Promise((resolve) => {
+			const timer = setTimeout(resolve, againAfterMs + SETTLES_IN_MS);
+			settle = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+		});
+	};
+	const say = (message: ToDesktopApp) => app?.postMessage(message);
+	const biometrics = () => state?.biometrics ?? null;
+	const tell = (window: Port) =>
+		window.postMessage({
+			type: "state",
+			biometrics: biometrics(),
+		} satisfies ToAppWindow);
+	const inApp = () =>
+		client
+			.session()
+			.getSnapshot()
+			.accounts.filter(({ inDesktopApp }) => inDesktopApp);
+	/** Only somebody who has the same Account in both wants both to look the same. */
+	const lookAlike = () => {
+		if (!state || shown === state.colors || inApp().length === 0) return;
+		shown = state.colors;
+		showColors(shown);
+	};
+	client.session().subscribe(lookAlike);
+
+	/** Resolves to whether one of them is open then. */
+	const ask = async (requests: readonly UnlockKeyRequest[]) => {
+		const opened = requests.map(
+			(request) =>
+				new Promise<boolean>((resolve) => {
+					const { requestId } = request;
+					const answer = (isOpen: boolean) => {
+						clearTimeout(timer);
+						waiting.delete(requestId);
+						resolve(isOpen);
+					};
+					const timer = setTimeout(() => answer(false), PATIENCE_MS);
+					waiting.set(requestId, answer);
+					say({ type: "requestUnlockKey", request });
+				}),
+		);
+		return (await Promise.all(opened)).includes(true);
+	};
+	const follow = async (from: Port, next: State) => {
+		state = next;
+		for (const window of windows) tell(window);
+		const requests = await client.followDesktopApp(id, next.accounts);
+		if (app !== from) return;
+		lookAlike();
+		await ask(requests);
+		if (app === from) settle();
+	};
+	const open = async (answer: SealedUnlockKey) => {
+		const isOpen = await client.unlockWithKey(answer).then(
+			() => true,
+			() => false,
+		);
+		waiting.get(answer.requestId)?.(isOpen);
+	};
+
+	const look = () => {
+		if (app || performance.now() - lookedAt < lookEveryMs) return;
+		lookedAt = performance.now();
+		begin();
+		const mine = connect();
+		app = mine;
+		mine.onMessage.addListener((message: FromDesktopApp) => {
+			if (app !== mine) return;
+			// Whoever cannot follow must not go on with what was said before.
+			if (message.type === "state")
+				follow(mine, message).catch(() => mine.disconnect());
+			else void open(message.answer);
+		});
+		mine.onDisconnect.addListener(() => {
+			if (app !== mine) return;
+			const wasThere = state !== undefined;
+			app = undefined;
+			state = undefined;
+			for (const answer of [...waiting.values()]) answer(false);
+			for (const window of windows) tell(window);
+			void client.followDesktopApp(id, null).catch(() => {});
+			if (!wasThere) return settle();
+			begin();
+			// The next native host waits for the app by itself.
+			lookedAt = Number.NEGATIVE_INFINITY;
+			setTimeout(look, againAfterMs);
+		});
+	};
+
+	const unlock = async (withBiometrics = biometrics() !== null) => {
+		const locked = inApp().filter(({ access }) => access === "locked");
+		const open = locked.filter((it) => it.inDesktopApp === "unlocked");
+		if (open.length > 0) {
+			const requests = open.map((it) =>
+				client.requestUnlockKey(id, it.accountId).catch(() => []),
+			);
+			return ask((await Promise.all(requests)).flat());
+		}
+		if (locked.length === 0) return false;
+		// Core asks for the keys as soon as it is open there.
+		say({ type: "askToUnlock", withBiometrics });
+		return true;
+	};
+	const noteUse = () => {
+		if (performance.now() - usedAt < USE_EVERY_MS) return;
+		usedAt = performance.now();
+		say({ type: "noteUse" });
+	};
+
+	look();
+	return {
+		unlock,
+		noteUse,
+		look,
+		biometrics,
+		settled: () => settled,
+		serveWindow(port) {
+			look();
+			windows.add(port);
+			port.onDisconnect.addListener(() => windows.delete(port));
+			port.onMessage.addListener(async (message: FromAppWindow) => {
+				if (message.type === "lock") say({ type: "lock" });
+				if (message.type === "use") noteUse();
+				if (message.type !== "unlock") return;
+				const isHelping = await unlock(message.withBiometrics);
+				if (!isHelping && windows.has(port))
+					port.postMessage({ type: "refused" } satisfies ToAppWindow);
+			});
+			// So the window does not begin with a lock that opens by itself.
+			void settled.then(() => windows.has(port) && tell(port));
+		},
+	};
+}

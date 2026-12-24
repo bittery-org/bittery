@@ -1,4 +1,9 @@
-import { pauseAfter, useAttempt, usePause } from "@bittery/app/for-extension";
+import {
+	pauseAfter,
+	useAttempt,
+	usePause,
+	wayOf,
+} from "@bittery/app/for-extension";
 import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
@@ -10,24 +15,92 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { Avatar, Button, cn } from "@bittery/ui";
-import { IconChevronDown } from "@bittery/ui/icons";
-import { useRef, useState } from "react";
+import { IconChevronDown, IconFingerprint } from "@bittery/ui/icons";
+import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
+import { tellApp, useApp } from "./app";
 import { Door } from "./frame";
 
+/** The desktop app opens it, unless it does not have the Account or cannot open it here. */
 export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
+	const { accounts, accountId, waitingReason } = useRuntimeSession();
+	const app = useApp();
+	const { inDesktopApp } =
+		accounts.find((it) => it.accountId === accountId) ?? {};
+	const isHere =
+		!inDesktopApp ||
+		(inDesktopApp === "unlocked" &&
+			(app?.hasRefused || waitingReason === "reauthenticationRequired"));
+	return isHere ? (
+		<WithPassword onAddAccount={onAddAccount} />
+	) : (
+		<WithApp
+			onAddAccount={onAddAccount}
+			isOpenThere={inDesktopApp === "unlocked"}
+		/>
+	);
+}
+
+function WithApp({
+	onAddAccount,
+	isOpenThere,
+}: {
+	onAddAccount: () => void;
+	isOpenThere: boolean;
+}) {
+	const { m } = useI18n();
+	const biometrics = useApp()?.biometrics ?? null;
+	const unlock = (withBiometrics: boolean) =>
+		void tellApp({ type: "unlock", withBiometrics });
+	const hasFinger = biometrics !== null && !isOpenThere;
+	return (
+		<Who
+			text={
+				!hasFinger
+					? m.window_app_text_password()
+					: biometrics.kind === "touchId"
+						? m.window_app_text_touch()
+						: m.window_app_text_way({ way: wayOf(biometrics, m) })
+			}
+			onAddAccount={onAddAccount}
+		>
+			<div className="mt-auto grid gap-1.5">
+				<Button
+					// biome-ignore lint/a11y/noAutofocus: the window asks for nothing else
+					autoFocus
+					variant="main"
+					size="big"
+					className="h-11"
+					onClick={() => unlock(hasFinger)}
+				>
+					{hasFinger && <IconFingerprint />}
+					{hasFinger
+						? wayOf(biometrics, m)
+						: isOpenThere
+							? m.unlock_action()
+							: m.window_app_password()}
+				</Button>
+				{hasFinger && (
+					<Button variant="quiet" onClick={() => unlock(false)}>
+						{m.window_app_password()}
+					</Button>
+				)}
+			</div>
+		</Who>
+	);
+}
+
+function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const identity = deriveActiveAccountDisplayIdentity(session);
 	const input = useRef<HTMLInputElement>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const attempt = useAttempt();
 	const pause = usePause(() => setProblem(null));
 	const isPaused = pause.secondsLeft > 0;
 	const { accountId, waitingReason } = session;
-	const name = identity?.name || identity?.email || "";
 	const isEnded = waitingReason === "reauthenticationRequired";
 
 	const unlock = () =>
@@ -51,9 +124,8 @@ export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 		});
 
 	return (
-		<Door
-			picture={<Avatar name={name} className="mb-4 size-14 text-[1.25rem]" />}
-			title={m.unlock_greeting({ name: name.split(" ")[0] ?? "" })}
+		<Who
+			onAddAccount={onAddAccount}
 			text={
 				<span
 					role={problem ? "alert" : undefined}
@@ -97,6 +169,30 @@ export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 					{isEnded ? m.sign_in_action() : m.unlock_action()}
 				</Button>
 			</form>
+		</Who>
+	);
+}
+
+/** Who it is, and which Server they belong to. */
+function Who({
+	text,
+	onAddAccount,
+	children,
+}: {
+	text: ReactNode;
+	onAddAccount: () => void;
+	children: ReactNode;
+}) {
+	const { m } = useI18n();
+	const identity = deriveActiveAccountDisplayIdentity(useRuntimeSession());
+	const name = identity?.name || identity?.email || "";
+	return (
+		<Door
+			picture={<Avatar name={name} className="mb-4 size-14 text-[1.25rem]" />}
+			title={m.unlock_greeting({ name: name.split(" ")[0] ?? "" })}
+			text={text}
+		>
+			{children}
 			<div className="mt-3.5 text-center">
 				<AccountMenu
 					trigger={

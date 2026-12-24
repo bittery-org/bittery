@@ -12,13 +12,14 @@ import {
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import { Spinner, setHostClipboard, Toaster } from "@bittery/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import {
 	type OpenQuestion,
 	PasskeyQuestionPage,
 } from "@/runtime/passkey-question";
+import { AppProvider, tellApp, useApp, useAppState } from "./app";
 import { copyInRuntime } from "./copy";
 import { Inside } from "./inside";
 import { Locked } from "./locked";
@@ -39,15 +40,17 @@ export function showWindow(
 		<QueryClientProvider client={new QueryClient()}>
 			<RuntimeProvider client={client}>
 				<I18nProvider>
-					{question ? (
-						<PasskeyQuestionPage
-							client={client}
-							question={question}
-							onCancel={close}
-						/>
-					) : (
-						<Pages />
-					)}
+					<WithApp>
+						{question ? (
+							<PasskeyQuestionPage
+								client={client}
+								question={question}
+								onCancel={close}
+							/>
+						) : (
+							<Pages />
+						)}
+					</WithApp>
 					<Toaster />
 				</I18nProvider>
 			</RuntimeProvider>
@@ -64,14 +67,20 @@ function reportActivity(client: RuntimeClient): void {
 		if (Math.abs(now - reportedAt) < ACTIVITY_EVERY_MS) return;
 		reportedAt = now;
 		void client.recordActivity(accountId).catch(() => {});
+		void tellApp({ type: "use" });
 	};
 	for (const type of ["pointerdown", "pointermove", "keydown", "wheel"])
 		window.addEventListener(type, report, { capture: true, passive: true });
 }
 
+const WithApp = ({ children }: { children: ReactNode }) => (
+	<AppProvider value={useAppState()}>{children}</AppProvider>
+);
+
 function Pages() {
 	const { m } = useI18n();
 	const session = useRuntimeSession();
+	const app = useApp();
 	const identity = deriveActiveAccountDisplayIdentity(session);
 	const serverUrl = identity?.serverUrl ?? "";
 	const runtime = useRuntimeClient();
@@ -89,7 +98,9 @@ function Pages() {
 				onCancel={() => setIsAdding(false)}
 			/>
 		);
-	switch (session.state) {
+	switch (
+		session.state === "locked" && app === null ? "loading" : session.state
+	) {
 		case "loading":
 			return (
 				<div className="grid min-h-94 animate-late place-items-center text-ink-quiet">

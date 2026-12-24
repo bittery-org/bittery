@@ -62,7 +62,6 @@ const entryPoints = {
 	validateRuntimeOutcome: ["outcome", "RuntimeOutcome"],
 	validateObservationRequest: ["observation", "ObservationRequest"],
 	validateRuntimeProjection: ["projection", "RuntimeProjection"],
-	validateFromDesktopApp: ["from-desktop-app", "FromDesktopApp"],
 };
 const exports = {};
 for (const [name, [slug, definition]] of Object.entries(entryPoints)) {

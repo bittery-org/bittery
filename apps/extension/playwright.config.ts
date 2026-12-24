@@ -17,6 +17,10 @@ const SERVER_URL = "http://localhost:3020";
 
 export default defineConfig({
 	testDir: "./tests/browser",
+	// Each needs an empty Server. The one with the desktop app also needs what that is built with.
+	testMatch: process.env.BITTERY_DESKTOP
+		? "desktop.spec.ts"
+		: "runtime.spec.ts",
 	workers: 1,
 	reporter: "list",
 	timeout: 90_000,

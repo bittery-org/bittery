@@ -9,6 +9,9 @@ export const CLIPBOARD_PORT = "bittery:clipboard";
 export const LIST_PORT = "bittery:list";
 export const SAVE_PORT = "bittery:save";
 export const LIST_FRAME_PORT = "bittery:list-frame";
+export const APP_WINDOW_PORT = "bittery:app-window";
+/** From the document of the Runtime through the service worker to the desktop app. */
+export const APP_PORT = "bittery:app";
 /** The only page of the Extension that a website can put into a frame. */
 export const LIST_PAGE = "list.html";
 

@@ -12,10 +12,11 @@ mod tauri_api;
 
 use bittery_client_core::AppColors;
 use bittery_client_native::NativeRuntime;
-use browsers::Browsers;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+
+type Browsers = browsers::Browsers<tauri::Wry>;
 
 /// Longer than Core needs to store what it is working on, and shorter than anybody waits for an app.
 const SHUTDOWN: Duration = Duration::from_secs(5);
@@ -87,7 +88,7 @@ fn open_window(app: &App) -> tauri::Result<()> {
 }
 
 /// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
-fn show_window(app: &tauri::AppHandle) {
+fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     for window in app.webview_windows().values() {
         let _ = window.unminimize();
         let _ = window.show();

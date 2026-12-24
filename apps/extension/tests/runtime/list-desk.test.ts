@@ -36,10 +36,22 @@ function port<Received>() {
 	};
 }
 
-const store = <Value>(value: Value) => ({
-	subscribe: () => () => {},
-	getSnapshot: () => value,
-});
+const store = <Value>(first: Value) => {
+	let value = first;
+	const listeners = new Set<() => void>();
+	return {
+		subscribe: (listener: () => void) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		getSnapshot: () => value,
+		change: (next: Value) => {
+			value = next;
+			for (const listener of [...listeners]) listener();
+			return settle();
+		},
+	};
+};
 const card = (itemId: string, last4: string) => ({
 	itemId,
 	vaultId: "home",
@@ -54,13 +66,17 @@ function setUp({
 	logins = [LOGIN],
 	similar = undefined as unknown,
 	question = undefined as Question | undefined,
+	appHelps = false,
 } = {}) {
+	const session = store({
+		state: access,
+		accounts: [{ accountId: "a", access }],
+	});
 	const allowed: FillWish[] = [];
 	const windows: number[] = [];
 	const asked: string[] = [];
 	const client = {
-		session: () =>
-			store({ state: access, accounts: [{ accountId: "a", access }] }),
+		session: () => session,
 		items: () =>
 			store({
 				state: "ready",
@@ -75,12 +91,18 @@ function setUp({
 			return { logins, similar };
 		},
 	} as unknown as RuntimeClient;
-	const desk = createListDesk(
-		client,
-		(wish) => allowed.push(wish),
-		async (tabId) => windows.push(tabId) > 0,
-		() => question,
-	);
+	const desk = createListDesk(client, {
+		allow: (wish) => allowed.push(wish),
+		openWindow: async (tabId) => windows.push(tabId) > 0,
+		questionFor: () => question,
+		app: {
+			unlock: async () => appHelps,
+			noteUse: () => {},
+			look: () => {},
+			biometrics: () => null,
+			settled: async () => {},
+		},
+	});
 	const open = async (kind: string, website = bank) => {
 		const page = port<ToListPage>();
 		desk.serveWebsite(page.port, website);
@@ -94,7 +116,9 @@ function setUp({
 		await end.say({ type: "hello", id });
 		return end;
 	};
-	return { allowed, windows, asked, open, frame };
+	const change = (access: string) =>
+		session.change({ state: access, accounts: [{ accountId: "a", access }] });
+	return { allowed, windows, asked, open, frame, change };
 }
 
 const LOGIN = {
@@ -176,11 +200,12 @@ test("cards show four digits, the last used one first, and nothing without encry
 test("while it is locked, and for a similar address, the list only leads to the window", async () => {
 	const locked = setUp({ access: "locked" });
 	const list = await locked.frame((await locked.open("login")).id);
-	expect(list.received).toEqual([{ type: "locked" }]);
+	expect(list.received).toEqual([{ type: "locked", biometrics: null }]);
 	await list.say({ type: "choose", row: 0 });
 	expect(locked.allowed).toEqual([]);
-	await list.say({ type: "openWindow" });
+	await list.say({ type: "unlock" });
 	expect(locked.windows).toEqual([7]);
+	expect(list.end.isClosed).toBe(true);
 
 	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
 	const warning = await fake.frame((await fake.open("login")).id);
@@ -218,4 +243,25 @@ test("what was refused is never called saved, and can be tried again", async () 
 	expect(answers).toHaveLength(2);
 	// The website hears nothing about it.
 	expect(page.received).toEqual([{ type: "show", id }]);
+});
+
+test("a list that the desktop app opens shows its rows, and only then can somebody choose", async () => {
+	const { allowed, windows, open, frame, change } = setUp({
+		access: "locked",
+		appHelps: true,
+	});
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	await list.say({ type: "unlock" });
+	expect(windows).toEqual([]);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toEqual([]);
+
+	await change("unlocked");
+	expect(list.received.slice(1)).toMatchObject([
+		{ type: "rows", rows: [{ title: "mira" }] },
+	]);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toHaveLength(1);
+	expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
 });

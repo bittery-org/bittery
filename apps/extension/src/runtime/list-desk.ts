@@ -6,7 +6,11 @@
  * content script gets and which counts for one tab and one list.
  */
 
-import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type {
+	BiometricHardware,
+	RuntimeClient,
+} from "@bittery/client-runtime/client";
+import type { AppLink } from "./app-link";
 import type { FillKind, FillWish } from "./fill-messages";
 import type {
 	FromListFrame,
@@ -50,13 +54,25 @@ export interface ListDesk {
 
 export function createListDesk(
 	client: Client,
-	/** Lets the page ask for the values of this one Item. */
-	allow: (wish: FillWish) => void,
-	openWindow: (tabId: number) => Promise<boolean>,
-	questionFor: (tabId: number) => Question | undefined,
+	{
+		allow,
+		openWindow,
+		questionFor,
+		app,
+	}: {
+		/** Lets the page ask for the values of this one Item. */
+		allow: (wish: FillWish) => void;
+		openWindow: (tabId: number) => Promise<boolean>;
+		questionFor: (tabId: number) => Question | undefined;
+		app: Pick<
+			AppLink,
+			"unlock" | "noteUse" | "look" | "biometrics" | "settled"
+		>;
+	},
 ): ListDesk {
 	interface Open extends Found {
 		id: string;
+		kind?: FillKind;
 		website: Website;
 		page: Port;
 		frame?: Port;
@@ -89,6 +105,9 @@ export function createListDesk(
 			case "choose": {
 				const choice = list.choices[message.row];
 				if (choice === undefined) return;
+				app.noteUse();
+				if (isLocked()) await app.settled();
+				if (!lists.has(list.id)) return;
 				allow({ ...choice, tabId, origin, isForeign: false });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
@@ -98,6 +117,12 @@ export function createListDesk(
 				close(list);
 				await openWindow(tabId);
 				return;
+			case "unlock": {
+				if (await app.unlock()) return;
+				close(list);
+				await openWindow(tabId);
+				return;
+			}
 			case "answer": {
 				const { question } = list;
 				if (question === undefined || list.isAnswered) return;
@@ -119,6 +144,32 @@ export function createListDesk(
 		}
 	};
 
+	const isLocked = () => {
+		const { state, accounts } = client.session().getSnapshot();
+		return (
+			state !== "loading" &&
+			!accounts.some(({ access }) => access === "unlocked")
+		);
+	};
+	/** A list that was locked shows what is in it as soon as it is open. */
+	client.session().subscribe(() => {
+		const { accounts } = client.session().getSnapshot();
+		if (!accounts.some(({ access }) => access === "unlocked")) return;
+		for (const list of lists.values()) {
+			if (list.content.type !== "locked" || list.kind === undefined) continue;
+			const { kind, website } = list;
+			list.kind = undefined;
+			void find(client, kind, website.origin, null).then(
+				(found) => {
+					if (found === null) return close(list, true);
+					Object.assign(list, found);
+					list.frame?.postMessage(found.content);
+				},
+				() => close(list, true),
+			);
+		}
+	});
+
 	return {
 		serveWebsite(port, website) {
 			const { tabId, origin } = website;
@@ -130,6 +181,8 @@ export function createListDesk(
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
 				if (mine !== undefined) return;
+				app.look();
+				if (isLocked()) await app.settled();
 				const asked = Object(message).kind;
 				const kind = KINDS.find((it) => it === asked);
 				const question = questionFor(tabId);
@@ -137,12 +190,15 @@ export function createListDesk(
 					asked === "question" && question
 						? { content: question.content, choices: [], question }
 						: kind
-							? await find(client, kind, origin).catch(() => null)
+							? await find(client, kind, origin, app.biometrics()).catch(
+									() => null,
+								)
 							: null;
 				if (isGone) return;
 				if (found === null) return port.disconnect();
 				const list: Open = {
 					...found,
+					kind,
 					id: crypto.randomUUID(),
 					website,
 					page: port,
@@ -185,6 +241,7 @@ async function find(
 	client: Client,
 	kind: FillKind,
 	origin: string,
+	biometrics: BiometricHardware | null,
 ): Promise<Found | null> {
 	const accounts = await ready(client.session(), (it) =>
 		it.state === "loading" ? undefined : it.accounts,
@@ -192,7 +249,7 @@ async function find(
 	const open = accounts.filter(({ access }) => access === "unlocked");
 	if (open.length === 0)
 		return accounts.some(({ access }) => access === "locked")
-			? { content: { type: "locked" }, choices: [] }
+			? { content: { type: "locked", biometrics }, choices: [] }
 			: null;
 	const shown = new Map(
 		await Promise.all(

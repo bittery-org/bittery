@@ -50,8 +50,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
 3. Web: done, also in the new look of [136](issues/136-new-design.md). What it still misses is in the table below.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Extension: it can host the Runtime, and Core has the passkeys. Next is [76](issues/76-extension-cutover.md),
-   then 152 to 156 below
+5. The Extension runs on the Runtime and is connected to Desktop. Next are 152 to 156 below
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
@@ -65,8 +64,7 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
-**The Extension** follows 76: 152, 154 and 155 side by side, then 156. 76 then moves only what the Extension can do today;
-filling in over several steps, the suggested Vault and Basic Auth are in these tickets.
+**The Extension:** 152, 154 and 155 side by side, then 156.
 
 Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
 Server that strangers cannot reach, then [159](issues/159-railway-template.md) the template for Railway, and

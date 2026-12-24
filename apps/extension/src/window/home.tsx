@@ -46,6 +46,7 @@ import {
 } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
+import { tellApp } from "./app";
 import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
@@ -181,6 +182,7 @@ export function Home({
 		for (const { accountId, access } of runtime.session().getSnapshot()
 			.accounts)
 			if (access === "unlocked") void attempt(() => runtime.lock(accountId));
+		void tellApp({ type: "lock" });
 	};
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
 

@@ -1,15 +1,19 @@
 /**
  * Opens the document that runs the Runtime when somebody needs it. Callers then talk to the document
- * themselves, so nothing they say passes here, and a restart of this worker interrupts nobody.
+ * themselves, so nothing they say passes here, and a restart of this worker interrupts none of them. Only
+ * the desktop app is reached through here, and what it has opened closes then until it is back.
  */
 
 import {
+	APP_PORT,
 	type AskTab,
 	OFFSCREEN_PAGE,
 	type OpenWindow,
 	type TabAnswer,
 	WAKE,
 } from "./wake";
+
+const APP = "com.bittery.desktop";
 
 let opening: Promise<void> | undefined;
 
@@ -71,6 +75,24 @@ function workFor(
 	if (type === "bittery:ask-tab" && isFromRuntime)
 		return askTab(message as AskTab);
 }
+
+/** Passes on what the document of the Runtime and the desktop app say. Keys in it are sealed. */
+chrome.runtime.onConnect.addListener((port) => {
+	if (
+		port.name !== APP_PORT ||
+		port.sender?.url !== chrome.runtime.getURL(OFFSCREEN_PAGE)
+	)
+		return;
+	const app = chrome.runtime.connectNative(APP);
+	app.onMessage.addListener((message) => port.postMessage(message));
+	port.onMessage.addListener((message) => app.postMessage(message));
+	port.onDisconnect.addListener(() => app.disconnect());
+	app.onDisconnect.addListener(() => {
+		// Without the app Chrome wants somebody to have seen the reason.
+		void chrome.runtime.lastError;
+		port.disconnect();
+	});
+});
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
 	const work = workFor(message, sender);

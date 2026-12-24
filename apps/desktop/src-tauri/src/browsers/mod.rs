@@ -4,6 +4,8 @@
 //!
 //! While it is switched off, no browser has an entry and nothing listens.
 
+#[cfg(test)]
+mod acceptance;
 mod endpoint;
 mod entries;
 mod extension;
@@ -33,8 +35,8 @@ const PAUSE: Duration = Duration::from_millis(200);
 /// Lies in the folder of the app while the person has switched the connection off.
 const OFF: &str = "browsers-off";
 
-pub(crate) struct Browsers {
-    app: AppHandle,
+pub(crate) struct Browsers<R: tauri::Runtime> {
+    app: AppHandle<R>,
     core: Arc<Runtime>,
     state: watch::Sender<State>,
     locked: Arc<Locked>,
@@ -68,8 +70,8 @@ impl ObservationSink for Locked {
     fn retract(&self) {}
 }
 
-impl Browsers {
-    pub(crate) fn start(app: &AppHandle, core: Arc<Runtime>) -> Result<Arc<Self>, String> {
+impl<R: tauri::Runtime> Browsers<R> {
+    pub(crate) fn start(app: &AppHandle<R>, core: Arc<Runtime>) -> Result<Arc<Self>, String> {
         let locked = Arc::new(Locked::default());
         let request = ObservationRequest::RuntimeStatus { account_id: None };
         let observation = core.observe(request, locked.clone());
@@ -142,10 +144,13 @@ impl Browsers {
     fn native_host(&self) -> io::Result<PathBuf> {
         let name = format!("bittery-native-host{}", std::env::consts::EXE_SUFFIX);
         let beside = std::env::current_exe()?.with_file_name(&name);
-        let resources = self.app.path().resource_dir().map_err(io::Error::other)?;
-        beside
-            .canonicalize()
-            .or_else(|_| resources.join(name).canonicalize())
+        beside.canonicalize().or_else(|_| {
+            let resources = self.app.path().resource_dir();
+            resources
+                .map_err(io::Error::other)?
+                .join(&name)
+                .canonicalize()
+        })
     }
 
     fn listen(self: &Arc<Self>) {

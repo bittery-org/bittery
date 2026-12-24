@@ -15,6 +15,8 @@ import {
 	encodeRuntimeClientIdentity,
 } from "@bittery/client-runtime/web";
 import { version } from "../../package.json";
+import { chooseTheme } from "../lib/theme";
+import { createAppLink } from "./app-link";
 import { serveCallers } from "./callers";
 import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
@@ -22,7 +24,7 @@ import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
-import type { AskTab, OpenWindow, TabAnswer } from "./wake";
+import { APP_PORT, type AskTab, type OpenWindow, type TabAnswer } from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
 
@@ -77,6 +79,13 @@ const askTab = async (
 		question,
 	} satisfies AskTab)) || null;
 
+// The session has to be known by the time somebody clicks.
+client.session().subscribe(() => {});
+const app = createAppLink(client, {
+	id: chrome.runtime.id,
+	connect: () => chrome.runtime.connect({ name: APP_PORT }),
+	showColors: chooseTheme,
+});
 const fill = createFillDesk(client);
 const save = createSaveDesk(client, {
 	look: async (tabId) => {
@@ -91,9 +100,24 @@ const save = createSaveDesk(client, {
 // This has to happen before the first wait: the service worker calls a loaded document ready.
 serveCallers(chrome.runtime.onConnect, {
 	runtime,
-	passkeys: createPasskeyDesk(client, openWindow),
+	passkeys: createPasskeyDesk(
+		{
+			...client,
+			recordActivity: (accountId) => {
+				app.noteUse();
+				return client.recordActivity(accountId);
+			},
+		},
+		openWindow,
+	),
 	fill,
 	save,
-	list: createListDesk(client, fill.allow, openWindow, save.questionFor),
+	list: createListDesk(client, {
+		allow: fill.allow,
+		openWindow,
+		questionFor: save.questionFor,
+		app,
+	}),
 	clipboard: createClipboardDesk(),
+	app,
 });
