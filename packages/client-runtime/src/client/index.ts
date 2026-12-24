@@ -263,6 +263,10 @@ export type MoveItemInput = Omit<
 	Extract<RuntimeRequest, { type: "moveItem" }>,
 	"type"
 >;
+export type MoveItemToAccountInput = Omit<
+	Extract<RuntimeRequest, { type: "moveItemToAccount" }>,
+	"type"
+>;
 export type PermanentlyDeleteItemInput = Omit<
 	Extract<RuntimeRequest, { type: "permanentlyDeleteItem" }>,
 	"type"
@@ -917,6 +921,14 @@ export interface RuntimeClient {
 		input: MoveItemInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
+	/**
+	 * Resolves when the copy is checked and the original is in the Trash. Core goes on without the page,
+	 * and a Lock of one of the Accounts can leave the Item in both.
+	 */
+	moveItemToAccount(
+		input: MoveItemToAccountInput,
+		options?: RuntimeCallOptions,
+	): Promise<{ accountId: string; itemId: string }>;
 	permanentlyDeleteItem(
 		input: PermanentlyDeleteItemInput,
 		options?: RuntimeCallOptions,
@@ -1677,6 +1689,14 @@ export function createRuntimeClient(
 			return accepted(
 				await call({ type: "moveItem", ...input }, "accepted", callOptions),
 			);
+		},
+		async moveItemToAccount(input, callOptions) {
+			const { accountId, itemId } = await call(
+				{ type: "moveItemToAccount", ...input },
+				"itemMovedToAccount",
+				callOptions,
+			);
+			return { accountId, itemId };
 		},
 		async permanentlyDeleteItem(input, callOptions) {
 			return accepted(
