@@ -19,7 +19,8 @@ import {
 
 const TEST_BUDGET_MS = 420_000;
 const TRANSIENT_FAILURES = 6;
-const API_ORIGIN = "http://localhost:3010";
+/** The page and the API have one address, as behind Caddy. */
+const API_ORIGIN = "http://localhost:3011";
 
 type StoredHead = { accountId: string; mark: string; payload: string };
 type StoredRow = {

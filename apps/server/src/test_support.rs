@@ -305,6 +305,15 @@ pub(crate) struct ApiTestResponse {
 }
 
 impl ApiTestResponse {
+    /// The last part of the link that whoever invites passes on.
+    pub(crate) fn invitation_token(&self) -> String {
+        let link = self.body["link"].as_str().expect("a link");
+        let start = format!("https://bittery.test/open#{TEST_DOOR_KEY}/");
+        link.strip_prefix(&start)
+            .expect("the whole address")
+            .to_owned()
+    }
+
     pub(crate) fn assert_contract_status(&self) {
         if self.status.is_success() {
             assert!(
@@ -336,8 +345,19 @@ pub(crate) struct ApiTestApp {
     router: Router,
 }
 
+pub(crate) const TEST_DOOR_KEY: &str = "test-test-test-test-test";
+
+/// The whole Server for somebody who knows its address. `door_tests.rs` has those who do not.
 pub(crate) fn create_test_router(state: AppState) -> Router {
-    create_app(state, EdgeHttpConfig::default())
+    create_app(state, EdgeHttpConfig::default()).layer(axum::middleware::map_request(
+        |mut request: Request<Body>| async move {
+            let secret = HeaderValue::from_static(TEST_DOOR_KEY);
+            request
+                .headers_mut()
+                .insert(crate::domains::door::DOOR_HEADER, secret);
+            request
+        },
+    ))
 }
 
 impl ApiTestApp {

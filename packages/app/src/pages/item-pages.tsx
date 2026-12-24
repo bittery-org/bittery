@@ -22,6 +22,7 @@ import {
 } from "@bittery/ui/icons";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useMemo } from "react";
+import { KeepAddress } from "../door/keep-address";
 import {
 	NothingHereYet,
 	OfflineLine,
@@ -51,6 +52,7 @@ export function AllItemsPage() {
 			notices={
 				<>
 					<InvitationNotices />
+					<KeepAddress />
 					<NewcomersToday />
 					{listedItems.length > 0 && <OwnWait />}
 				</>

@@ -548,8 +548,8 @@ describe("Bittery API facade", () => {
 				requests.push(request);
 				return Response.json(
 					request.url.endsWith("/resend")
-						? { invitationId: "invitation-1", token: "resend-token" }
-						: { invitationId: "invitation-1", token: "send-token" },
+						? { invitationId: "invitation-1", link: "resend-link" }
+						: { invitationId: "invitation-1", link: "send-link" },
 				);
 			},
 		});
@@ -563,8 +563,8 @@ describe("Bittery API facade", () => {
 			"invitation-1",
 		);
 
-		expect(sent.data.token).toBe("send-token");
-		expect(resent.data.token).toBe("resend-token");
+		expect(sent.data.link).toBe("send-link");
+		expect(resent.data.link).toBe("resend-link");
 		expect(
 			requests.map((request) => request.headers.get("Idempotency-Key")),
 		).toEqual([null, null]);

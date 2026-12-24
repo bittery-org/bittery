@@ -27,6 +27,8 @@ import com.bittery.mobile.core.protocol.ItemHit
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.ui.components.Button
+import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.QuietPlace
 import com.bittery.mobile.ui.components.RowLine
 import com.bittery.mobile.ui.components.Sign
@@ -45,6 +47,8 @@ fun SearchResults(
 	copies: RowCopies,
 	onOpen: (itemId: String) -> Unit,
 	onGo: (ItemPlace) -> Unit,
+	/** Makes what nobody has yet. */
+	onNew: () -> Unit,
 ) {
 	val result = found.result
 	val vaults = places?.vaults.orEmpty().associateBy(VaultProjection::vaultId)
@@ -57,7 +61,7 @@ fun SearchResults(
 			Modifier.padding(horizontal = 16.dp),
 			stringResource(R.string.search_nothing, found.query),
 			stringResource(R.string.search_nothing_text),
-		)
+		) { Button(stringResource(R.string.search_make, found.query), onNew, size = ButtonSize.Big, sign = R.drawable.lucide_plus) }
 	val hit: @Composable (ItemHit) -> Unit = { hit ->
 		ItemRow(
 			hit.item,

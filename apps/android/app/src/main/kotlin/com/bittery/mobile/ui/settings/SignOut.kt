@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
@@ -27,9 +28,19 @@ private suspend fun remove(core: CoreClient, accountId: String): List<TeardownPh
 	return end.failures.takeIf { end.status != TeardownStatus.Complete }
 }
 
+/** What a sign-out here loses: changes that the Server does not have yet, and those it refused. */
+private val AccountStatus.lostWithSignOut: String?
+	@Composable
+	get() =
+		when (val count = unsentChanges + unsavedChanges) {
+			0L -> null
+			1L -> stringResource(R.string.sign_out_loses_one)
+			else -> stringResource(R.string.sign_out_loses, count)
+		}
+
 /** Signing out removes the Account from this phone. A phone that somebody gives away must not keep the Secret Key. */
 @Composable
-fun SignOutQuestion(core: CoreClient, accountId: String, onLeave: () -> Unit) {
+fun SignOutQuestion(core: CoreClient, account: AccountStatus, onLeave: () -> Unit) {
 	var left by remember { mutableStateOf<List<TeardownPhase>?>(null) }
 	var isRemoving by remember { mutableStateOf(false) }
 	val scope = rememberCoroutineScope()
@@ -40,7 +51,7 @@ fun SignOutQuestion(core: CoreClient, accountId: String, onLeave: () -> Unit) {
 		onConfirm = {
 			isRemoving = true
 			scope.launch {
-				left = remove(core, accountId)
+				left = remove(core, account.accountId)
 				isRemoving = false
 				if (left == null) onLeave()
 			}
@@ -57,7 +68,12 @@ fun SignOutQuestion(core: CoreClient, accountId: String, onLeave: () -> Unit) {
 			),
 		isDangerous = true,
 		busy = if (isRemoving) stringResource(R.string.nav_log_out_busy) else null,
-		content = if (areas.isNullOrEmpty()) null else ({ for (area in areas) Text("• " + stringResource(area.text), color = look.inkSoft) }),
+		content =
+			when {
+				areas == null -> account.lostWithSignOut?.let { lost -> { Text(lost, color = look.dangerInk) } }
+				areas.isEmpty() -> null
+				else -> ({ for (area in areas) Text("• " + stringResource(area.text), color = look.inkSoft) })
+			},
 	)
 }
 

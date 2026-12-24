@@ -8,12 +8,14 @@ mod clipboard;
 mod keychain;
 mod runtime_host;
 mod save_file;
+mod server_link;
 mod tauri_api;
 
 use bittery_client_core::AppColors;
 use bittery_client_native::NativeRuntime;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_opener::OpenerExt;
 
 type Browsers = browsers::Browsers<tauri::Wry>;
@@ -26,9 +28,12 @@ pub fn run() {
     // Before everything else, so that a second start never opens the databases of the first one.
     #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        // A link starts the app once more. The plugin hands it to the one that runs already.
         show_window(app);
     }));
     builder
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(server_link::WaitingLink::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
@@ -38,6 +43,7 @@ pub fn run() {
             clipboard::copy_to_clipboard,
             connect_browsers,
             save_file::save_file,
+            server_link::take_server_link,
             restart,
             tell_browsers,
         ])
@@ -52,6 +58,13 @@ pub fn run() {
             app.handle().plugin(runtime_host::plugin(runtime))?;
             // Only now, so that a page never asks for a Runtime that is not there yet.
             open_window(app)?;
+            let handle = app.handle().clone();
+            app.deep_link()
+                .on_open_url(move |event| server_link::receive(&handle, &event.urls()));
+            // The one that started the app.
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                server_link::receive(app.handle(), &urls);
+            }
             #[cfg(target_os = "macos")]
             away::watch(app.handle());
             Ok(())

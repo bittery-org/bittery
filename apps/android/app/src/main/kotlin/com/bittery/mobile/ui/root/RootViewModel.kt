@@ -37,6 +37,7 @@ sealed interface Root {
 	/** No Account on this Device, or one that needs its Secret Key again. */
 	data class SignIn(
 		val account: AccountStatus?,
+		val all: List<AccountStatus> = emptyList(),
 		/** One more Account was asked for, and there is a way back to the others. */
 		val isOneMore: Boolean = false,
 	) : Root
@@ -95,7 +96,7 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 		val account = status.accounts.active(activeId)
 		return when (account?.access) {
 			null,
-			AccountAccessState.SignedOut -> Root.SignIn(account)
+			AccountAccessState.SignedOut -> Root.SignIn(account, status.accounts)
 			AccountAccessState.Locked -> Root.Unlock(account, status.accounts)
 			AccountAccessState.Unlocked -> {
 				isLockedByHand = false

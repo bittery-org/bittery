@@ -47,6 +47,7 @@ import type {
 	ResendTeamInvitationResponse,
 	SendTeamInvitationInput,
 	SendTeamInvitationResponse,
+	ServerAddress,
 	Session,
 	StartLoginInput,
 	SyncBootstrapPage,
@@ -116,6 +117,12 @@ export interface ApiClient {
 	readonly meta: {
 		get(): Promise<ApiMeta>;
 		negotiate(): Promise<ApiVersionNegotiation>;
+	};
+	readonly door: {
+		/** Gives this browser the cookie that opens the Server. */
+		open(secret: string): Promise<void>;
+		/** The whole address. Only somebody who came in already hears it. */
+		address(): Promise<ApiResult<ServerAddress>>;
 	};
 	readonly auth: {
 		registrationStatus(): Promise<ApiResult<RegistrationStatus>>;
@@ -695,6 +702,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 					options.supportedApiMajors,
 				);
 			},
+		},
+		door: {
+			async open(secret) {
+				await call("POST", "/api/v1/door", {
+					headers: { "Bittery-Door": secret },
+				});
+			},
+			address: () => call("GET", "/api/v1/door"),
 		},
 		auth: {
 			registrationStatus: () => call("GET", "/api/v1/auth/registration-status"),

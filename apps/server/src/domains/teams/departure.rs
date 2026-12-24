@@ -3,6 +3,7 @@ use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::account_lock;
 use super::service::{
     create_personal_team_for_user, ensure_team_admin, load_team_membership_actor,
     withdraw_invitations,
@@ -27,6 +28,8 @@ pub(crate) struct RemoveTeamMemberInput {
     pub team_id: String,
     pub user_id: String,
     pub client_id: Option<String>,
+    /// The person can no longer sign in at all. Nothing is deleted.
+    pub locks_account: bool,
 }
 
 /// Ends a Team membership in one transaction and returns the Vaults that are now due for a new key.
@@ -40,6 +43,7 @@ pub(crate) async fn remove_team_member(
         team_id,
         user_id,
         client_id,
+        locks_account,
     } = input;
     let leaving = actor_id == user_id;
     let mut transaction = begin_sync_event_transaction(pool)
@@ -69,6 +73,11 @@ pub(crate) async fn remove_team_member(
         return Err(AppError::forbidden(
             "The team owner cannot leave or be removed",
         ));
+    }
+
+    if locks_account {
+        // First, so that a sign-in at this moment is over before its Session ends below.
+        account_lock::lock(&mut transaction, &team_id, actor_id, &user_id).await?;
     }
 
     let shared: Vec<String> = query_scalar(

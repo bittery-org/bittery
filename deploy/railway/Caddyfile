@@ -1,6 +1,20 @@
 {
 	# Railway terminates TLS at the edge; Caddy only receives plain HTTP on $PORT.
 	auto_https off
+
+	# Caddy writes the headers of a request with every error of the server. The one that opens Bittery
+	# stays out, and so does the key in the address of a picture. Cookies are left out by Caddy itself.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Bittery-Door delete
+				request>uri query {
+					replace k REDACTED
+				}
+			}
+		}
+	}
 }
 
 :{$PORT:8080} {

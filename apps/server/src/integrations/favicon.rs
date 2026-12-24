@@ -278,13 +278,14 @@ async fn resolve_candidate_urls(
             extract_icon_links(&String::from_utf8_lossy(&document.data), &homepage_url);
     }
 
-    let mut candidates = Vec::with_capacity(2 + html_icon_links.len());
+    // Like a browser: what the page names comes before the address that everybody guesses.
+    let mut candidates = html_icon_links;
     candidates.push(direct_favicon);
-    candidates.extend(html_icon_links);
     candidates.push(apple_touch_icon);
     Ok(candidates)
 }
 
+/// The icons that a page names, the bigger ones first and those without a size last.
 fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
     static RE_LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<link\b[^>]*>"#).expect("link regex should compile"));
@@ -294,8 +295,11 @@ fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
     static RE_HREF: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("href regex should compile")
     });
+    static RE_SIZES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"\bsizes\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("sizes regex should compile")
+    });
 
-    let mut links = Vec::new();
+    let mut links: Vec<(u32, String)> = Vec::new();
     for tag_match in RE_LINK.find_iter(html) {
         let tag = tag_match.as_str();
         let Some(rel_capture) = RE_REL.captures(tag) else {
@@ -306,7 +310,13 @@ fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
             .or_else(|| rel_capture.get(2))
             .map(|value| value.as_str().to_ascii_lowercase())
             .unwrap_or_default();
-        if !rel_value.contains("icon") {
+        // Not the "mask-icon", which is a shape without colours.
+        if !rel_value.split_ascii_whitespace().any(|rel| {
+            matches!(
+                rel,
+                "icon" | "apple-touch-icon" | "apple-touch-icon-precomposed"
+            )
+        }) {
             continue;
         }
 
@@ -322,15 +332,34 @@ fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
         };
 
         if let Ok(resolved) = url::Url::parse(base_url).and_then(|base| base.join(href)) {
-            if is_website(&resolved) {
-                links.push(resolved.to_string());
+            let link = resolved.to_string();
+            if is_website(&resolved) && links.iter().all(|(_, known)| *known != link) {
+                let size = RE_SIZES
+                    .captures(tag)
+                    .and_then(|sizes| sizes.get(1).or_else(|| sizes.get(2)))
+                    .map_or(0, |sizes| largest_size(sizes.as_str()));
+                links.push((size, link));
             }
         }
     }
 
-    links.sort();
-    links.dedup();
-    links
+    // Stable, so icons of the same size keep the order of the page.
+    links.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+    links.into_iter().map(|(_, link)| link).collect()
+}
+
+/// The width of the largest picture in a `sizes` attribute such as `16x16 32x32`.
+fn largest_size(sizes: &str) -> u32 {
+    sizes
+        .split_ascii_whitespace()
+        .filter_map(|size| {
+            if size.eq_ignore_ascii_case("any") {
+                return Some(u32::MAX);
+            }
+            size.split(['x', 'X']).next()?.parse().ok()
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 fn sanitize_content_type(content_type: Option<&str>, path: &str) -> String {
@@ -540,6 +569,47 @@ mod tests {
             .await
             .expect("stub fetch should succeed");
         assert!(candidates.contains(&"https://example.com/brand.png".to_string()));
+    }
+
+    #[tokio::test]
+    async fn the_icons_of_the_page_come_first_and_the_bigger_ones_before_the_smaller() {
+        struct Page;
+        #[async_trait::async_trait]
+        impl RemoteDocumentFetcher for Page {
+            async fn fetch(
+                &self,
+                _url: &str,
+                _kind: RemoteDocumentKind,
+            ) -> Result<Option<RemoteDocument>, Box<dyn std::error::Error + Send + Sync>>
+            {
+                Ok(Some(RemoteDocument {
+                    data: br#"
+                        <link rel="mask-icon" href="/shape.svg">
+                        <link rel="shortcut icon" href="/unknown.ico">
+                        <link rel="icon" sizes="16x16 32x32" href="/32.png">
+                        <link rel="icon" sizes="192x192" href="/192.png">
+                        <link sizes='180x180' rel="apple-touch-icon" href="/180.png">
+                        <link rel="icon" sizes="192x192" href="/192.png">
+                    "#
+                    .to_vec(),
+                    content_type: "text/html".into(),
+                }))
+            }
+        }
+
+        let candidates = resolve_candidate_urls(&Page, "example.com").await.unwrap();
+
+        assert_eq!(
+            candidates,
+            [
+                "https://example.com/192.png",
+                "https://example.com/180.png",
+                "https://example.com/32.png",
+                "https://example.com/unknown.ico",
+                "https://example.com/favicon.ico",
+                "https://example.com/apple-touch-icon.png",
+            ]
+        );
     }
 
     #[tokio::test]

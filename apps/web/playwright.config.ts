@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { shouldBuildE2eServerBinaries } from "./scripts/e2e-server-binaries";
 import { E2E_SERVER_RATE_LIMITS } from "./tests/e2e-server-env";
+import { E2E_DOOR_KEY, KNOWS_THE_ADDRESS } from "./tests/fixtures/door";
 import {
 	DEFAULT_E2E_DATABASE,
 	E2E_POSTGRES_BASE_URL,
@@ -108,6 +109,7 @@ function apiServerEnv(options: {
 		BITTERY_STORAGE_SECRET_ACCESS_KEY: "e2e-secret-key",
 		BITTERY_STORAGE_REGION: "auto",
 		CORS_ORIGIN: WEB_APP_URL,
+		BITTERY_DOOR_KEY: E2E_DOOR_KEY,
 		WEB_APP_URL,
 		// Postgres-backed limits keep the run off the shared valkey, which the dev
 		// stack also uses and which no `--fresh` reset would clear.
@@ -177,6 +179,9 @@ export default defineConfig({
 	use: {
 		...devices["Desktop Chrome"],
 		baseURL: WEB_APP_URL,
+		// Every browser has been here before, also those that a spec opens itself. `door.spec.ts` has the
+		// ones that have not.
+		storageState: KNOWS_THE_ADDRESS,
 		trace: "on-first-retry",
 		screenshot: "only-on-failure",
 		// `retain-on-failure` still records everything first, including each of the
@@ -202,10 +207,7 @@ export default defineConfig({
 			reuseExistingServer: false,
 			timeout: WEB_APP_TIMEOUT,
 			env: {
-				// apps/web has no `.env` and Vite's envDir is apps/web, so the repo-root
-				// `.env` never reaches it - without this every API call 404s against the
-				// web app's own origin.
-				VITE_SERVER_URL: `http://localhost:${API_PORT}`,
+				BITTERY_DEV_SERVER: `http://localhost:${API_PORT}`,
 				VITE_DISABLE_DEVTOOLS: "true",
 				// Unprefixed on purpose - vite.config.ts reads it to configure the dev
 				// server (HMR off, deps pre-bundled), and it never reaches client code.

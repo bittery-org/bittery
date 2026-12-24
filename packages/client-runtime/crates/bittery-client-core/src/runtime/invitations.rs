@@ -3,9 +3,10 @@ use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::team_admin::require_identifier;
 use super::team_page::TeamPageListKind;
 use super::*;
+use crate::SecretString;
 use crate::{
     auth_http::{InvitationMutationAnswer, TeamAdminMutationRoute, TeamPageHttpRoute},
-    protocol::{InvitationAdminAction, InvitationToken},
+    protocol::InvitationAdminAction,
     server_contract, VaultAccess,
 };
 
@@ -160,15 +161,15 @@ impl ForegroundServerFlow<'_> {
             .await?;
         match answer {
             InvitationMutationAnswer::Confirmed(result) => {
-                let token = InvitationToken::from(result.token);
-                if result.invitation_id != invitation_id || token.is_empty() {
+                let link = SecretString::from(result.link);
+                if result.invitation_id != invitation_id || link.is_empty() {
                     return self
                         .admin_uncertain(team_id, invitation_id, InvitationAdminAction::Resend)
                         .await;
                 }
                 Ok(RuntimeResponse::TeamInvitationResent {
                     invitation_id: result.invitation_id,
-                    token,
+                    link,
                 })
             }
             InvitationMutationAnswer::Uncertain => {
@@ -236,13 +237,13 @@ impl ForegroundServerFlow<'_> {
         let InvitationMutationAnswer::Confirmed(created) = answer else {
             return Ok(RuntimeResponse::TeamInvitationUncertain);
         };
-        let token = InvitationToken::from(created.token);
-        if created.invitation_id.is_empty() || token.is_empty() {
+        let link = SecretString::from(created.link);
+        if created.invitation_id.is_empty() || link.is_empty() {
             return Ok(RuntimeResponse::TeamInvitationUncertain);
         }
         Ok(RuntimeResponse::TeamInvitationCreated {
             invitation_id: created.invitation_id,
-            token,
+            link,
         })
     }
 

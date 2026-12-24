@@ -30,13 +30,16 @@ export function getFaviconUrl(
 	url: string,
 	_size: 16 | 32 | 64 | 128 = 32,
 	serverUrl?: string,
+	/** From Core, where no cookie opens the Server. It opens pictures only. */
+	pictureKey?: string | null,
 ): string | null {
 	const domain = getDomainFromUrl(url);
 	if (!domain) return null;
 	const normalizedServerUrl = normalizeServerUrl(serverUrl ?? "");
 	if (!normalizedServerUrl) return null;
 
-	return `${normalizedServerUrl}/favicon/${encodeURIComponent(domain)}`;
+	const address = `${normalizedServerUrl}/favicon/${encodeURIComponent(domain)}`;
+	return pictureKey ? `${address}?k=${pictureKey}` : address;
 }
 
 export function getItemServerUrl(

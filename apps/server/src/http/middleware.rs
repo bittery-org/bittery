@@ -9,8 +9,8 @@ use axum::{
     http::{
         header::{
             HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, CACHE_CONTROL, EXPIRES,
-            ORIGIN, PRAGMA, VARY,
+            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ALLOW, CACHE_CONTROL,
+            EXPIRES, ORIGIN, PRAGMA, VARY,
         },
         HeaderMap, Method, Request, StatusCode,
     },
@@ -223,7 +223,7 @@ fn parse_tracestate_member_count(value: &str) -> Option<usize> {
 // `http://tauri.localhost` to `CORS_ORIGIN`.
 const LOCALHOST_HOSTS: [&str; 5] = ["localhost", "127.0.0.1", "::1", "[::1]", "tauri.localhost"];
 const ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-const ALLOW_HEADERS: &str = "Content-Type, Authorization, Bittery-Client-Id, Bittery-Client-Tab, Bittery-Client-Platform, Bittery-Client-Version, Idempotency-Key, Traceparent, Tracestate, If-Match, If-None-Match";
+const ALLOW_HEADERS: &str = "Content-Type, Authorization, Bittery-Client-Id, Bittery-Client-Tab, Bittery-Client-Platform, Bittery-Client-Version, Bittery-Door, Idempotency-Key, Traceparent, Tracestate, If-Match, If-None-Match";
 const EXPOSE_HEADERS: &str = "Bittery-Request-Id, Bittery-Api-Version, Bittery-Session-Expires, ETag, Retry-After, Idempotency-Replayed";
 const PERMISSIONS_POLICY: &str = "accelerometer=(), autoplay=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
 const SECURITY_HEADERS: [(HeaderName, HeaderValue); 6] = [
@@ -335,7 +335,8 @@ pub async fn edge_http_middleware(
     let is_preflight = request.method() == Method::OPTIONS;
 
     let mut response = if is_preflight {
-        StatusCode::NO_CONTENT.into_response()
+        // The same for every path. Without this the router would add the methods of this one.
+        (StatusCode::NO_CONTENT, [(ALLOW, ALLOW_METHODS)]).into_response()
     } else {
         next.run(request).await
     };

@@ -132,3 +132,26 @@ async fn a_sign_out_says_before_what_is_lost_and_leaves_nothing() {
     let stored = device.disk.stored().await;
     assert!(!stored.contains("bank") && !stored.contains("encryptedData"));
 }
+
+/// Its Session ended long before, so the Server cannot tell it at the next request.
+#[tokio::test]
+async fn a_locked_account_leaves_nothing_on_a_device_that_did_not_hear_of_the_removal() {
+    let device = device().await;
+    device.server.end_sessions(None);
+    device.server.state().team.locked.push(USER.into());
+    device.lock().await;
+
+    let refused = device.enter_password("not the password").await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+    let refused = device.enter_password(PASSWORD).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AccountLocked);
+
+    assert_nothing_is_left(&device, AccountWaitingReason::RemovedFromTeam).await;
+    let refused = device.request(full_sign_in(PASSWORD)).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AccountLocked);
+    device.server.state().team.locked.clear();
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    device.settle().await;
+    assert_eq!(titles(&device), ["Bank"]);
+}

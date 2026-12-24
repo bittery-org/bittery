@@ -61,7 +61,7 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         let invitation = invite(&app, "alice", json!([wish("managed", "read-only")])).await;
         assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
         let id = invitation.body["invitationId"].as_str().unwrap();
-        let token = invitation.body["token"].as_str().unwrap();
+        let token = invitation.invitation_token();
 
         // Everybody with the link can read this page, so it names no Vault.
         let page = app

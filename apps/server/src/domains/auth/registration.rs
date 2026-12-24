@@ -220,6 +220,12 @@ pub(crate) async fn signup_with_invitation(
     )
     .await?;
     join_team(&mut transaction, &user_id, &invitation).await?;
+    query("UPDATE \"user\" SET made_by_team_id = $1 WHERE id = $2")
+        .bind(&invitation.team_id)
+        .bind(&user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to remember who invited the User"))?;
     insert_personal_vault(
         &mut transaction,
         &personal_vault_id,

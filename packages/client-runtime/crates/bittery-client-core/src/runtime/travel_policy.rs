@@ -28,7 +28,7 @@ impl Runtime {
             .await?
             .ok_or_else(super::local_access::sign_in_required)?;
         let http = self.sessionless_http(
-            &metadata.normalized_server_url,
+            &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
         )?;
         let answer = http.get_travel_mode(&session.token, RequestCancellation::new());

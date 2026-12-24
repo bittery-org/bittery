@@ -5,7 +5,7 @@ import { LOGO_SIGN } from "@bittery/ui";
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { saveFile } from "../items/save-file";
 import { type CodeCells, codeOf, pathOf } from "./kit-code";
-import { serverOnKit } from "./server-on-kit";
+import { addressOnKit } from "./server-on-kit";
 
 interface KitFile {
 	kit: EmergencyKit;
@@ -87,7 +87,7 @@ function writeKit({ kit, name, text }: KitFile): string {
 		`Bittery – ${m.kit()}`,
 		"",
 		name,
-		serverOnKit(kit.serverUrl),
+		addressOnKit(kit.serverUrl),
 		madeOn(),
 		"",
 		...entriesOf(kit).flatMap(({ label, key, use }) => [
@@ -161,7 +161,7 @@ async function printKit({
 	y -= 6;
 	write(m.kit(), { font: bold, size: 22, x: SIDE + sign, line: sign - 6 });
 	y -= 14;
-	const server = serverOnKit(kit.serverUrl);
+	const server = addressOnKit(kit.serverUrl);
 	const owner = [name, kit.email].find((word) => canWrite(word, regular));
 	for (const line of [owner ?? "", server, madeOn()])
 		write(line, { size: 11, color: gray });

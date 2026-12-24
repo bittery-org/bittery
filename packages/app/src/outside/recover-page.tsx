@@ -33,6 +33,7 @@ import {
 	quietLink,
 } from "./outside-page";
 import { useAttempt } from "./use-attempt";
+import { useSignUpIsOpen } from "./use-sign-up-is-open";
 import { useStep } from "./use-step";
 
 const STEPS = ["email", "code", "recoveryKey", "password"] as const;
@@ -46,7 +47,9 @@ export function RecoverPage() {
 	const navigate = useNavigate();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { api, url: serverUrl } = useAccountServer();
+	const { api, url: serverUrl, wholeAddress } = useAccountServer();
+	// Whoever lost the password should hear at once if this browser is not let in.
+	useSignUpIsOpen();
 	const checkKit = useCheckKit();
 	const sendsMail = useServerSendsMail(() => api);
 	const [email, setEmail] = useState(
@@ -159,9 +162,15 @@ export function RecoverPage() {
 			return (
 				<PasswordStep
 					recoveryKey={recoveryKey}
-					onRecovered={({ secretKey, accountId }) =>
+					onRecovered={async ({ secretKey, accountId }) =>
 						setRecovered({
-							kit: { serverUrl, email, secretKey, recoveryKey },
+							kit: {
+								// The keys are shown only now, so a missing address must not hold them back.
+								serverUrl: await wholeAddress().catch(() => serverUrl),
+								email,
+								secretKey,
+								recoveryKey,
+							},
 							accountId,
 							name: runtime
 								.session()

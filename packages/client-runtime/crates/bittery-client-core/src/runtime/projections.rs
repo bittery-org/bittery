@@ -62,6 +62,17 @@ impl Runtime {
         request: &ObservationRequest,
         seen: &mut SeenParts,
     ) -> Result<RuntimeProjection, RuntimeError> {
+        let mut projection = self.projection_as_stored(access, request, seen)?;
+        open_pictures(access, request.account_id(), &mut projection);
+        Ok(projection)
+    }
+
+    fn projection_as_stored(
+        &self,
+        access: &Access,
+        request: &ObservationRequest,
+        seen: &mut SeenParts,
+    ) -> Result<RuntimeProjection, RuntimeError> {
         Ok(match request {
             ObservationRequest::TravelMode { account_id } => {
                 RuntimeProjection::TravelMode(crate::TravelModeProjection {
@@ -274,6 +285,46 @@ impl Runtime {
             }
         };
         states.map(status).collect()
+    }
+}
+
+/// The pictures of Vaults, as an `<img>` can load them. The Server's own address of a picture is stored
+/// without the key, so that a new secret leaves nothing old behind.
+fn open_pictures(
+    access: &Access,
+    account_id: Option<&AccountId>,
+    projection: &mut RuntimeProjection,
+) {
+    let open = |account_id: &AccountId, picture: &mut Option<String>| {
+        let account = access.accounts.get(account_id);
+        if let Some(identity) = account.and_then(|account| account.identity.as_ref()) {
+            open_picture(
+                picture,
+                &identity.server_url,
+                identity.picture_key.as_deref(),
+            );
+        }
+    };
+    if let RuntimeProjection::WritableVaultCatalog(catalog) = projection {
+        for vault in &mut catalog.vaults {
+            open(&vault.account_id, &mut vault.image_url);
+        }
+        return;
+    }
+    let vaults = match projection {
+        RuntimeProjection::Items(items) => Some(&mut items.vaults),
+        RuntimeProjection::ItemsUpdate(update) => update.vaults.as_mut(),
+        RuntimeProjection::ItemPlaces(places) => Some(&mut places.vaults),
+        _ => None,
+    };
+    for (vault, account_id) in vaults
+        .into_iter()
+        .flatten()
+        .zip(std::iter::repeat(account_id))
+    {
+        if let Some(account_id) = account_id {
+            open(account_id, &mut vault.image_url);
+        }
     }
 }
 

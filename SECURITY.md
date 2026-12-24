@@ -40,6 +40,16 @@ Keeping strangers away from the server therefore matters. Run it where only your
 
 These protections assume an authentic, uncompromised client. They do not protect against malicious client code, a compromised device, or someone obtaining plaintext that was already disclosed. In particular, a server that can replace the Web client's delivered JavaScript can bypass client-side protections.
 
+### Who Reaches the Server
+
+The address of a server has a secret part behind the `#`, made at the installation, with about 99 bits. Without it the server answers only its health check, a short description of itself, and the four requests of a share link, and administrators can close those as well. So strangers see the version, the limits of the API, and whether the server sends email or allows plain HTTP. They do not see whether anybody has signed up. The server decides on the route that it matched, before it reads a body, and it refuses everything that it does not name. It asks the database only for a share link: whether those are open. See [ADR 0018](docs/adr/0018-the-address-opens-the-server.md).
+
+- **It is a first door.** It replaces neither the sign-in nor any key. Whoever knows it can reach the sign-in.
+- **Browsers** exchange it once for a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). No script can read the cookie itself, but the page of Bittery can ask the server for the secret, because it shows the address on the Emergency Kit and in the settings. Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.
+- **Pictures** in an app cannot send a header, so their address has a key derived from the secret (HMAC-SHA256). It opens pictures and nothing else.
+- **What still knows it:** the history of a browser, everybody who was ever on the server, and any proxy of yours that logs headers. A link that opens the desktop app is an argument of its start on Linux and Windows, so other programs of the same computer can see it in the list of processes for as long as that takes.
+- **A new secret closes the server for every device** until somebody opens the new address there. That includes a device that was signed out, or whose user was removed, and has not heard of it yet: it cannot be told to delete its data any more. So sign out or remove first, wait until the device was online, and change the secret then. A device that stays offline keeps its encrypted copy.
+
 ### What Clients Do Not Send to the Server in Plaintext
 
 - Account password
@@ -237,6 +247,8 @@ Losing access and replacing the key are two steps.
 
 Someone who leaves a team, is removed from a team or vault, or deletes their account loses access at once: the server deletes their wrapped vault keys in a single transaction, and leaving or being removed from a team also ends their sessions. Nothing about keys can delay this.
 
+Whoever removes a member can also lock their account, if it was made with an invitation of this team. A locked account gets no session, and recovery and its share links end. The server says so only to somebody who has proved the password. Nothing is deleted: the owner and the admins of the team can unlock it, and so does the end of the team. Locking cannot reach what the person has copied before, or a device that stays offline.
+
 Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
 
 1. A new random vault key is generated on the device of the owner or admin
@@ -288,7 +300,8 @@ The app has two halves. The page in its window shows what you see. The process b
 
 - **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
 - **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, open a web link in the browser, and move the window.
-- **Before you sign in**, the page has four questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
+- **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
+- **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
 
 ### The Browser Extension
@@ -307,6 +320,7 @@ While both run, the extension follows the app: what is locked in one is locked i
 The browser profile keeps what you need to unlock again and to read your items offline:
 
 - your email address, the server address and your **full Secret Key**
+- a cookie with the secret part of the address
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed
 
@@ -316,7 +330,7 @@ Where an app offers biometric unlock through the shared Rust runtime, a wrapped 
 
 ### What the Desktop App Stores on Your Device
 
-- in a local database: your email address, the server address, and your vaults and items as the server stores them, encrypted
+- in a local database: your email address, the server address with its secret part, and your vaults and items as the server stores them, encrypted
 - in the keychain of the system: your **full Secret Key**, the session token, and, while biometric unlock is on, the wrapped Master Unlock Key with the key that opens it
 
 No key that opens your items is kept anywhere else, so the app is locked after every start.

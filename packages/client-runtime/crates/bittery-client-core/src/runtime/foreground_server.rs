@@ -71,7 +71,7 @@ impl<'a> ForegroundServerFlow<'a> {
             .await?
             .ok_or_else(errors.authentication_required)?;
         let http = runtime.sessionless_http(
-            &metadata.normalized_server_url,
+            &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
         )?;
         Ok(Self {

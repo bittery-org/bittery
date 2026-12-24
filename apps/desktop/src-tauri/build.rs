@@ -20,6 +20,7 @@ fn main() {
         "copy_to_clipboard",
         "restart",
         "save_file",
+        "take_server_link",
         "tell_browsers",
     ]);
     let attributes = tauri_build::Attributes::new()

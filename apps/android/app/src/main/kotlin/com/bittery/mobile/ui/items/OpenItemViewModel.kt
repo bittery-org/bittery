@@ -86,6 +86,23 @@ class OpenItemViewModel(
 		return (answer?.value as? RuntimeResponse.ItemTotp)?.code
 	}
 
+	/** The file that is on its way to where somebody wants it. */
+	val busyFile = MutableStateFlow<String?>(null)
+
+	/** Writes the opened file into [file], and answers with what went wrong. */
+	suspend fun download(attachmentId: String, file: Int): RuntimeErrorCode? = whileBusy(attachmentId) {
+		(core.request(RuntimeRequest.DownloadAttachment(accountId, attachmentId), file) as? RuntimeOutcome.Failed)?.value?.code
+	}
+
+	suspend fun <T> whileBusy(attachmentId: String, work: suspend () -> T): T {
+		busyFile.value = attachmentId
+		try {
+			return work()
+		} finally {
+			busyFile.value = null
+		}
+	}
+
 	/** Answers with what went wrong. */
 	suspend fun setFavorite(isFavorite: Boolean): RuntimeErrorCode? =
 		(core.request(RuntimeRequest.SetItemFavorite(accountId, isFavorite, itemId)) as? RuntimeOutcome.Failed)?.value?.code

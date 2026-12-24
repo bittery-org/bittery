@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod files;
 mod keys;
 mod picture;
 
@@ -14,7 +15,11 @@ use bittery_client_core::{
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
 use keys::{BoundBiometrics, SealedSecrets};
 use picture::Pictures;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    os::fd::{FromRawFd, OwnedFd},
+    path::PathBuf,
+    sync::Arc,
+};
 use tokio::{sync::oneshot, task::JoinHandle};
 use zeroize::Zeroizing;
 
@@ -146,17 +151,25 @@ impl BitteryCore {
     /// It never answers with `Err`. Only with a `Result` does Swift get a call that can throw, and then it is
     /// the app that decides what happens if Rust stops in the middle of it.
     pub async fn request(&self, request_json: String) -> Result<String, CoreError> {
-        let request_json = Zeroizing::new(request_json);
-        let outcome = match self.begin(&request_json) {
-            Ok((answer, _cancel)) => answer.await.ok(),
-            Err(error) => Some(spelled(RuntimeOutcome::Failed(error))),
-        };
-        let mut outcome = outcome.unwrap_or_else(|| {
-            spelled(RuntimeOutcome::Failed(failure(
-                RuntimeErrorCode::RuntimeClosed,
-            )))
-        });
-        Ok(std::mem::take(&mut *outcome))
+        Ok(self.answer_to(request_json, None).await)
+    }
+
+    /// `uploadAttachment` reads `file`, and `downloadAttachment` writes it. The app gives the descriptor
+    /// away: Rust closes it, whatever becomes of the request. After a download that failed, what was
+    /// written is gone, and the app deletes the empty file.
+    ///
+    /// # Panics
+    ///
+    /// When `file` is no descriptor.
+    pub async fn request_with_file(
+        &self,
+        request_json: String,
+        file: i32,
+    ) -> Result<String, CoreError> {
+        assert!(file >= 0, "the app gives an open file");
+        // SAFETY: The app has opened it and gave it away, so nobody else closes it.
+        let file = unsafe { OwnedFd::from_raw_fd(file) };
+        Ok(self.answer_to(request_json, Some(file)).await)
     }
 
     pub fn observe(
@@ -174,10 +187,12 @@ impl BitteryCore {
         Ok(Arc::new(Observation { _handle: handle }))
     }
 
-    /// The sign of a website or the picture of a Vault. `None` when there is none.
+    /// The sign of a website or the picture of a Vault. `None` when there is none. Core adds what opens
+    /// the Server, so the app passes on the address as it is.
     pub async fn picture(&self, url: String) -> Option<Vec<u8>> {
-        let (_, workers) = self.parts();
+        let (native, workers) = self.parts();
         let pictures = self.pictures.clone();
+        let url = native.core().picture_address(url);
         let loading = workers.spawn(async move { pictures.load(&url).await });
         loading.await.ok()?
     }
@@ -220,9 +235,24 @@ impl BitteryCore {
         self.parts.as_ref().expect("it is there until the end")
     }
 
-    fn begin(&self, request_json: &str) -> Result<Begun, RuntimeError> {
+    async fn answer_to(&self, request_json: String, file: Option<OwnedFd>) -> String {
+        let request_json = Zeroizing::new(request_json);
+        let outcome = match self.begin(&request_json, file) {
+            Ok((answer, _cancel)) => answer.await.ok(),
+            Err(error) => Some(spelled(RuntimeOutcome::Failed(error))),
+        };
+        let mut outcome = outcome.unwrap_or_else(|| {
+            spelled(RuntimeOutcome::Failed(failure(
+                RuntimeErrorCode::RuntimeClosed,
+            )))
+        });
+        std::mem::take(&mut *outcome)
+    }
+
+    fn begin(&self, request_json: &str, file: Option<OwnedFd>) -> Result<Begun, RuntimeError> {
         let request: RuntimeRequest = serde_json::from_str(request_json)
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
+        let file = file.and_then(|file| files::file_of(&request, file));
         let (native, workers) = self.parts();
         if let Some(error) = native.startup_error() {
             if !works_without_storage(&request) {
@@ -238,7 +268,7 @@ impl BitteryCore {
                 // Nobody waits any more, so nobody gets it.
                 let _ = heard.send(spelled(RuntimeOutcome::from(outcome)));
             };
-            core.answer(request, None, cancellation, deliver).await;
+            core.answer(request, file, cancellation, deliver).await;
         });
         Ok((answer, cancel))
     }

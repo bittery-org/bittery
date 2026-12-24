@@ -7,6 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { compile } from "json-schema-to-typescript";
 import { generateStandaloneValidator } from "./generate-standalone-validator.mjs";
 import { androidSurface, kotlinProtocol } from "./kotlin-protocol.mjs";
+import { withoutMobile } from "./mobile-protocol.mjs";
 import { iosSurface, swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
@@ -38,7 +39,8 @@ const { stdout } = await run(
 	],
 	{ cwd: packageRoot },
 );
-const schema = JSON.parse(stdout);
+const whole = JSON.parse(stdout);
+const schema = withoutMobile(whole);
 schema.$id = schemaId;
 const schemaText = `${JSON.stringify(schema, null, 2)}\n`;
 const typesText = (
@@ -93,8 +95,8 @@ const outputs = [
 	[typesPath, typesText],
 	[validatorPath, validatorText],
 	[declarationsPath, declarationsText],
-	[kotlinPath, kotlinProtocol(schema, androidSurface)],
-	[swiftPath, swiftProtocol(schema, iosSurface)],
+	[kotlinPath, kotlinProtocol(whole, androidSurface)],
+	[swiftPath, swiftProtocol(whole, iosSurface)],
 ];
 if (check) {
 	const stale = [];

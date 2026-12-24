@@ -78,20 +78,10 @@ pub struct PendingTeamInvitationResponse {
     pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SendInvitationResponse {
-    pub invitation_id: String,
-    pub token: String,
-}
-
-/// Resending rotates the invite token, so the caller receives a brand new raw
-/// token exactly like `SendInvitationResponse` does. Only the digest is stored,
-/// which means the previous link stops working the moment this returns.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResendInvitationResponse {
-    pub invitation_id: String,
+/// The raw token leaves the Server once. Only its digest is stored, so a link that is lost needs a new
+/// token, and with that the old link ends.
+pub struct MadeInvitation {
+    pub id: String,
     pub token: String,
 }
 
@@ -167,7 +157,7 @@ pub(crate) async fn send_invitation(
     pool: &PgPool,
     user_id: &str,
     input: SendInvitationInput,
-) -> Result<SendInvitationResponse, AppError> {
+) -> Result<MadeInvitation, AppError> {
     // Behind the Sync order a removal has either ended the inviter's role or withdraws this too.
     let mut transaction = begin_invitation_change(pool).await?;
     let actor = load_team_membership_actor(&mut *transaction, user_id).await?;
@@ -259,8 +249,8 @@ pub(crate) async fn send_invitation(
         .await
         .map_err(|error| database_error(error, "Failed to create invitation"))?;
 
-    Ok(SendInvitationResponse {
-        invitation_id,
+    Ok(MadeInvitation {
+        id: invitation_id,
         token,
     })
 }
@@ -554,7 +544,7 @@ pub(crate) async fn resend_invitation(
     pool: &PgPool,
     user_id: &str,
     input: ManagedInvitationInput,
-) -> Result<ResendInvitationResponse, AppError> {
+) -> Result<MadeInvitation, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     let token = generate_secure_token();
@@ -573,8 +563,8 @@ pub(crate) async fn resend_invitation(
         .await
         .map_err(|error| database_error(error, "Failed to resend invitation"))?;
 
-    Ok(ResendInvitationResponse {
-        invitation_id: invitation.id,
+    Ok(MadeInvitation {
+        id: invitation.id,
         token,
     })
 }

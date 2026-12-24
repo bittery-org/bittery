@@ -18,7 +18,8 @@ installs or pays for anything.
 - **It is not part of who an Account is.** Core keeps it beside the address, so that a new secret changes neither Accounts
   nor the keys that a Device remembers for other people.
 - **It is configuration, like `JWT_SECRET`,** and not a token in the sense of ADR 0003: the Server has to show it to
-  signed-in people, so it cannot keep only a digest. It never reaches the database.
+  whoever came in with it, so it cannot keep only a digest. That needs no Session, because a kit is written before its
+  Account is there. It never reaches the database.
 - **There is no switch to turn it off.** Share links can be closed as well.
 
 **Rejected.** The secret in the path: simpler, because pictures and every client would work as they are, but every proxy

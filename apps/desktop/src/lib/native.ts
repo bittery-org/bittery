@@ -16,12 +16,20 @@ import type {
 	RuntimeBridgeConnectionArgs,
 	RuntimeBridgeMessage,
 	ServerAnswer,
+	ServerLink,
 	TellBrowsersArgs,
 } from "../generated/tauri-commands";
 
 /** Only the questions that `ask_server.rs` names get through. */
-export const askServer = (args: AskServerArgs) =>
-	invoke<ServerAnswer>("ask_server", { ...args });
+export const askServer = (question: AskServerArgs) =>
+	invoke<ServerAnswer>("ask_server", { question });
+
+/** A Server that a link in a browser named, once. Nothing was sent to it yet. */
+export const takeServerLink = () =>
+	invoke<ServerLink | null>("take_server_link");
+
+export const listenServerLink = (listener: () => void) =>
+	getCurrentWebview().listen<null>("server-link", () => listener());
 
 /** The Tauri process clears a secret by itself, so nothing has to happen here afterwards. */
 export const copyToClipboard = (args: CopyToClipboardArgs) =>

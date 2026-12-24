@@ -28,7 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.OfflineStatus
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.ui.NothingHereYet
+import com.bittery.mobile.ui.OfflineLine
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.LoadingRows
@@ -48,7 +51,7 @@ import com.bittery.mobile.ui.theme.surface
 import kotlinx.coroutines.launch
 
 @Composable
-fun TrashScreen(model: TrashViewModel, vaults: List<VaultProjection>) {
+fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<VaultProjection>) {
 	val items by model.items.collectAsStateWithLifecycle()
 	val messages = LocalMessages.current
 	val words = LocalResources.current
@@ -57,6 +60,8 @@ fun TrashScreen(model: TrashViewModel, vaults: List<VaultProjection>) {
 	var doomed by remember { mutableStateOf<List<ListedItem>?>(null) }
 	val shown = items
 	if (shown == null) return LoadingRows(Modifier.padding(16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
+	if (offline != null && offline.completeAt == null && shown.isEmpty()) return NothingHereYet()
+	OfflineLine(offline)
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveDock) {
 		item(key = "title") {
 			Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

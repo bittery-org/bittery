@@ -480,6 +480,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:password@localhost:5432/bittery_test
       JWT_SECRET: ci-test-secret
+      BITTERY_DOOR_KEY: test-test-test-test-test
       CORS_ORIGIN: http://localhost:3001
       WEB_APP_URL: http://localhost:3001
       RUSTC_WRAPPER: sccache
@@ -768,6 +769,7 @@ jobs:
       RUSTC_WRAPPER: sccache
       DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
       JWT_SECRET: ci-test-secret
+      BITTERY_DOOR_KEY: test-test-test-test-test
       CORS_ORIGIN: http://localhost:3001
       WEB_APP_URL: http://localhost:3001
     steps:
@@ -1029,6 +1031,7 @@ jobs:
           DOMAIN: example.com
           BITTERY_RELEASE: 0.0.0-ci-validation-only
           JWT_SECRET: ci-validation-only
+          BITTERY_DOOR_KEY: test-test-test-test-test
           DB_PASSWORD: ci-validation-only
         run: docker compose -f deploy/docker/docker-compose.yml config --quiet
 

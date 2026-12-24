@@ -5,8 +5,8 @@ use crate::server_contract::{
     ApiMetadata, DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest,
     EmailChangeCodeResponse, EmailChangeRequest, EmailCheckRequest, EmailCheckResponse, ErrorCode,
     PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
-    ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest, VerifyRecoveryRequest,
-    VerifyRecoveryResponse,
+    ResetPasswordRequest, SecretKeyRotationRequest, ServerAddressResponse, SignupRequest,
+    VerifyRecoveryRequest, VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -82,9 +82,7 @@ impl AuthHttpClient<'_> {
                     _ => DeletionAnswer::Refused(error),
                 }
             }
-            Err(error) if error.code == RuntimeErrorCode::RateLimited => {
-                DeletionAnswer::Refused(error)
-            }
+            Err(error) if error.proves_nothing_was_done() => DeletionAnswer::Refused(error),
             _ => DeletionAnswer::Unanswered,
         })
     }
@@ -143,6 +141,27 @@ impl AuthHttpClient<'_> {
         cancellation: RequestCancellation,
     ) -> Result<ApiMetadata, RuntimeError> {
         let url = self.endpoint(&["api", "meta"])?;
+        self.get_json(url, 200, SMALL_AUTH_RESPONSE_BYTES, None, cancellation)
+            .await
+    }
+
+    /// Everybody with the whole address may ask this, so it says whether that opens the Server.
+    pub(crate) async fn registration_status(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        let url = self.endpoint(&["api", "v1", "auth", "registration-status"])?;
+        let _: serde_json::Value = self
+            .get_json(url, 200, SMALL_AUTH_RESPONSE_BYTES, None, cancellation)
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn server_address(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<ServerAddressResponse, RuntimeError> {
+        let url = self.endpoint(&["api", "v1", "door"])?;
         self.get_json(url, 200, SMALL_AUTH_RESPONSE_BYTES, None, cancellation)
             .await
     }
@@ -255,9 +274,7 @@ impl AuthHttpClient<'_> {
                 headers,
                 body,
             }) if status != 408 => SubmissionAnswer::Refused(refusal(status, &headers, &body)),
-            Err(error) if error.code == RuntimeErrorCode::RateLimited => {
-                SubmissionAnswer::Refused(error)
-            }
+            Err(error) if error.proves_nothing_was_done() => SubmissionAnswer::Refused(error),
             _ => SubmissionAnswer::Unanswered,
         }
     }

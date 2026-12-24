@@ -67,5 +67,4 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 **The Extension:** 152, 154 and 155 side by side, then 156.
 
 Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
-Server that strangers cannot reach, then [159](issues/159-railway-template.md) the template for Railway, and
-[158](issues/158-lock-an-account.md) locking the Account of somebody who left.
+Server that strangers cannot reach, and then [159](issues/159-railway-template.md) the template for Railway.

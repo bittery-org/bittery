@@ -70,6 +70,11 @@ async fn remove_from_team(app: &ApiTestApp, actor: &str, user: &str) -> ApiTestR
     send(app, actor, Method::DELETE, &path).await
 }
 
+async fn remove_and_lock(app: &ApiTestApp, actor: &str, user: &str) -> ApiTestResponse {
+    let path = format!("/api/v1/teams/team/members/{user}?lockAccount=true");
+    send(app, actor, Method::DELETE, &path).await
+}
+
 async fn remove_from_vault(app: &ApiTestApp, actor: &str, user: &str) -> ApiTestResponse {
     let path = format!("/api/v1/vaults/managed/members/{user}");
     send(app, actor, Method::DELETE, &path).await
@@ -506,6 +511,88 @@ async fn a_resent_invitation_belongs_to_the_person_who_resent_it() {
         assert_eq!(
             left,
             [entry("refused", "declined"), entry("used", "accepted")]
+        );
+    })
+    .await;
+}
+
+/// Bob and Adam made their Accounts with an Invitation of this Team, Carol had hers before, and Alice
+/// owns the Team.
+#[tokio::test]
+async fn only_an_account_that_the_team_made_can_be_locked() {
+    with_api_test_app("lock_roles", |app| async move {
+        seed(&app.pool).await;
+        seed_team(&app.pool, "other", "Other", "carol", "organization").await;
+        for (team, user) in [("team", "alice"), ("team", "adam"), ("team", "bob"), ("other", "carol")] {
+            query("UPDATE \"user\" SET made_by_team_id = $1 WHERE id = $2")
+                .bind(team)
+                .bind(user)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+        }
+        seed_user(&app.pool, "dave", "dave", "dave@example.com").await;
+        assign_user_to_team(&app.pool, "dave", "other", "member").await;
+        query("UPDATE \"user\" SET made_by_team_id = 'team' WHERE id = 'dave'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let members = send(&app, "adam", Method::GET, "/api/v1/teams/team/members").await;
+        let lockable: Vec<&str> = members.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|member| member["canBeLocked"] == json!(true))
+            .map(|member| member["userId"].as_str().unwrap())
+            .collect();
+        assert_eq!(lockable.len(), 2, "{lockable:?}");
+        assert!(lockable.contains(&"adam") && lockable.contains(&"bob"));
+
+        let before = vaults(&app.pool).await;
+        for (actor, user, expected) in [
+            ("bob", "adam", StatusCode::FORBIDDEN),
+            ("adam", "alice", StatusCode::FORBIDDEN),
+            ("alice", "alice", StatusCode::FORBIDDEN),
+            ("adam", "adam", StatusCode::BAD_REQUEST),
+            ("bob", "bob", StatusCode::BAD_REQUEST),
+            ("alice", "carol", StatusCode::FORBIDDEN),
+            ("alice", "dave", StatusCode::NOT_FOUND),
+        ] {
+            let answer = remove_and_lock(&app, actor, user).await;
+            assert_eq!(answer.status, expected, "{actor} locks {user}");
+        }
+        assert_eq!(vaults(&app.pool).await, before, "nobody was removed either");
+
+        let answer = remove_and_lock(&app, "adam", "bob").await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        let locked = "/api/v1/teams/team/locked-accounts";
+        let bob = format!("{locked}/bob");
+        for user in ["carol", "dave"] {
+            let list = send(&app, user, Method::GET, locked).await;
+            assert_eq!(list.status, StatusCode::FORBIDDEN, "{user} reads the list");
+            let unlock = send(&app, user, Method::DELETE, &bob).await;
+            assert_eq!(unlock.status, StatusCode::FORBIDDEN, "{user} unlocks");
+        }
+        let list = send(&app, "alice", Method::GET, locked).await;
+        assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
+        assert_eq!(list.body["items"][0]["userId"], "bob");
+        assert_eq!(list.body["items"][0]["lockedBy"], "adam");
+
+        let unlock = send(&app, "alice", Method::DELETE, &bob).await;
+        assert_eq!(unlock.status, StatusCode::OK);
+        let twice = send(&app, "alice", Method::DELETE, &bob).await;
+        assert_eq!(twice.status, StatusCode::NOT_FOUND);
+        let log: Vec<(String, String)> = query_as("SELECT action, user_id FROM audit_log WHERE entity_id = 'bob' AND action LIKE 'team_account_%' ORDER BY created_at")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            log,
+            [
+                ("team_account_locked".to_owned(), "adam".to_owned()),
+                ("team_account_unlocked".to_owned(), "alice".to_owned()),
+            ]
         );
     })
     .await;
