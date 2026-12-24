@@ -20,7 +20,7 @@ import {
 	SettingText,
 } from "./setting-row";
 import { useSettings } from "./settings-context";
-import { isWrongPassword } from "./use-credentials";
+import { isAboutPassword } from "./use-credentials";
 import { VaultsField } from "./vaults-field";
 
 export function ExportSetting() {
@@ -75,7 +75,7 @@ function ExportForm() {
 			close();
 			toast(m.export_done());
 		} catch (error) {
-			if (isWrongPassword(error)) setError(errorText(error));
+			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			setProgress(null);
@@ -98,6 +98,7 @@ function ExportForm() {
 			/>
 			<MasterPasswordField
 				id="export-password"
+				isFirst
 				value={masterPassword}
 				onChange={(next) => {
 					setError(undefined);

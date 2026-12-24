@@ -82,6 +82,7 @@ const client = {
 		calls.push(`select ${accountId}`);
 	},
 };
+let isTravelling = false;
 mock.module("@bittery/client-runtime/react", () => ({
 	DEVICE_SESSIONS_RESOURCE: "deviceSessions",
 	useRuntimeClient: () => client,
@@ -101,6 +102,10 @@ mock.module("@bittery/client-runtime/react", () => ({
 		},
 	}),
 	useRuntimeDeviceSessions: () => ({ status: "ready", data: [] }),
+	useRuntimeTravelMode: () => ({
+		state: "ready",
+		value: { isOn: isTravelling },
+	}),
 }));
 mock.module("../items/items-provider", () => ({
 	useItems: () => ({
@@ -181,6 +186,7 @@ beforeEach(() => {
 	change = made;
 	sendsMail = true;
 	isSaved = true;
+	isTravelling = false;
 });
 afterEach(async () => {
 	cleanup();
@@ -270,6 +276,26 @@ const enterCode = async (code: string) => {
 	});
 	await press(m.email_change());
 };
+
+test("during a journey neither the Secret Key nor the address can change, and the cards say why", async () => {
+	isTravelling = true;
+	await show("person");
+	expect(document.querySelector("#setting-email[disabled]")).toBeTruthy();
+	expect(screen.getByText(m.travel_first_email())).toBeTruthy();
+	expect(document.querySelector("#setting-name[disabled]")).toBeNull();
+
+	await turnTo("kit");
+	const make = document.querySelector('[data-opens="newSecretKey"]');
+	if (!make) throw new Error("The way to a new Secret Key is missing.");
+	await act(async () => {
+		fireEvent.click(make);
+	});
+	expect(screen.getByTestId("journey-first").textContent).toContain(
+		m.travel_first(),
+	);
+	expect(document.querySelector("input")).toBeNull();
+	expect(calls).toEqual([]);
+});
 
 test("the right code changes the address, and a new kit follows", async () => {
 	change = (code) => {

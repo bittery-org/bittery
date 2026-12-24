@@ -247,9 +247,49 @@ test("without a connection the master password opens what is here already", asyn
 	await expect(itemRow(page, title)).toBeVisible({ timeout: SIGN_IN_MS });
 	// Every client can say how old this is.
 	expect(Date.parse((await offline()).completeAt)).toBeGreaterThan(0);
+	const line = page.getByRole("status").filter({ hasText: uiText("offline") });
+	await expect(line).toContainText(uiText("offline_changes"));
 
 	await context.setOffline(false);
 	await expect.poll(offline, { timeout: SIGN_IN_MS }).toBeNull();
+	await expect(line).toHaveCount(0);
+});
+
+test("whoever loses the connection can still open every page", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	const loadedPages: string[] = [];
+	page.on("requestfinished", (request) => {
+		if (request.url().includes("tsr-split"))
+			loadedPages.push(new URL(request.url()).pathname);
+	});
+	await signIn(page, user);
+	await expect(page.getByTestId("user-menu")).toBeVisible();
+	// The app gets its other pages in the background.
+	for (const route of ["security", "settings/index"])
+		await expect
+			.poll(() => loadedPages, { timeout: SIGN_IN_MS })
+			.toContainEqual(expect.stringContaining(`/_app/${route}.tsx`));
+	await page.evaluate(() => {
+		(globalThis as unknown as { isStillHere: boolean }).isStillHere = true;
+	});
+	await context.setOffline(true);
+	// A page that is not here yet would make the browser load everything again, and nothing would come.
+	await page.locator('a[href="/security"]').first().click();
+	await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+	await page.getByTestId("user-menu").click();
+	await page
+		.getByRole("menuitem", { name: uiText("settings"), exact: true })
+		.click();
+	await expect(page.getByTestId("setting-travel")).toBeVisible();
+	expect(
+		await page.evaluate(
+			() => (globalThis as unknown as { isStillHere?: boolean }).isStillHere,
+		),
+	).toBe(true);
+	await context.setOffline(false);
 });
 
 test("after too many tries the page counts the pause down and then lets somebody try again", async ({

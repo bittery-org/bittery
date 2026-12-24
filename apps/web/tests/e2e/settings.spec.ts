@@ -426,6 +426,13 @@ test("Travel mode leaves only what stays, and ends with the master password", as
 	await expect(link).toHaveCount(0);
 
 	await openSettings(page);
+	// New credentials need every Vault, so the card says it before somebody fills anything in.
+	const blocked = await openSetting(page, "password");
+	await expect(blocked).toContainText(uiText("travel_first"));
+	await expect(blocked.locator("input")).toHaveCount(0);
+	const email = await openSetting(page, "person");
+	await expect(email.locator("#setting-email")).toBeDisabled();
+	await expect(email).toContainText(uiText("travel_first_email"));
 	const end = await openSetting(page, "travel");
 	const password = end.locator("#travel-password");
 	await password.fill("not the master password");

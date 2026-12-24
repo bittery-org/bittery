@@ -35,7 +35,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Passkeys | The counter is always 0. WebAuthn allows it, and several devices and people use one passkey. A website hears "user verified" only when somebody typed the master password for it. The Extension asks in its own window at the icon, which no website can cover. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Mail | Optional, through any SMTP server. Without it the clients do not offer recovery by code or links for certain addresses. |
-| Without a connection | The master password opens a Device that has the Account already ([146](issues/146-open-without-a-connection.md)). |
+| Without a connection | The master password opens a Device that has the Account already. |
 | Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed. |
 | Last used | Stays on each Device; the Server learns nothing about use. |
 | Trash | Items are deleted for good after 90 days, and the page says so. |
@@ -62,13 +62,8 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
 | Ticket | What it does |
 | --- | --- |
-| [146](issues/146-open-without-a-connection.md) | Open without a connection, how fresh, master password before an export |
-| [147](issues/147-what-a-device-gives-up.md) | A signed-out device clears itself, Travel mode names what stays |
 | [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
-
-They change the same files of Core and its protocol, so they come one after the other: 147, 146. 147 comes
-before 146, because both change what a Device keeps.
 
 **The Extension** follows 76: 152, 154 and 155 side by side, then 156. 76 then moves only what the Extension can do today;
 filling in over several steps, the suggested Vault and Basic Auth are in these tickets.

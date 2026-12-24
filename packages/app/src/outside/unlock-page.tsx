@@ -30,6 +30,7 @@ import { useBiometrics, wayOf } from "../account/biometrics";
 import { LogOutQuestion } from "../account/log-out-question";
 import { openOthers, sayWhoIsLocked } from "../account/open-others";
 import { OtherAccounts } from "../account/other-accounts";
+import { sayStateOf } from "../frame/state-of";
 import { useFieldTravel } from "./field-travel";
 import { LeaveAccountQuestion } from "./leave-account-question";
 import {
@@ -63,7 +64,7 @@ export function UnlockPage({
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { accountId, waitingReason } = session;
+	const { accountId, waitingReason, offline } = session;
 	const identity = deriveActiveAccountDisplayIdentity(session);
 	const [problem, setProblem] = useState<string | null>(null);
 	const [isRested, setIsRested] = useState(false);
@@ -204,7 +205,13 @@ export function UnlockPage({
 										: own?.enabled && own.failure === "passwordRequired"
 											? m.unlock_password_due({ way })
 											: !isWithFinger
-												? m.unlock_locked()
+												? offline?.completeAt
+													? sayStateOf(
+															offline.completeAt,
+															m.unlock_offline,
+															m.unlock_offline_day,
+														)
+													: m.unlock_locked()
 												: biometrics?.hardware.kind === "touchId"
 													? m.unlock_touch_text()
 													: m.unlock_biometric_text({ way }))}
