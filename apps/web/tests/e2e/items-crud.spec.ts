@@ -129,6 +129,37 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 	await expect(pane).not.toHaveAttribute("data-item-id", itemId);
 });
 
+test("a click beside or Escape closes only the password generator, not the form below", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await createVault(page, `Layers ${nanoid(6)}`);
+	await page.getByTestId("new-item-button").click();
+	const sheet = page.getByTestId("create-item-sheet");
+	await sheet.getByTestId("item-category-login").click();
+	await sheet.locator("#title").fill("Not lost");
+
+	const opener = sheet.getByRole("button", {
+		name: uiText("vaults_detail_items_form_login_action_generate_password"),
+	});
+	const generator = page.getByText(uiText("password_generator_title"));
+	for (const close of [
+		() => page.mouse.click(5, 5),
+		() => page.keyboard.press("Escape"),
+	]) {
+		await opener.click();
+		await expect(generator).toBeVisible();
+		await close();
+		await expect(generator).toBeHidden();
+		await expect(sheet.locator("#title")).toHaveValue("Not lost");
+	}
+	await expect(opener).toBeFocused();
+
+	await page.keyboard.press("Escape");
+	await expect(sheet).toBeHidden();
+});
+
 test("a secure note is created, edited, and moved to trash", async ({
 	page,
 }) => {

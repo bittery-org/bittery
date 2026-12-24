@@ -75,6 +75,8 @@ export default defineConfig({
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim/with-selector",
 				"@bittery/shared > zxcvbn",
+				"@bittery/ui > @base-ui/react > use-sync-external-store/shim",
+				"@bittery/ui > @base-ui/react > use-sync-external-store/shim/with-selector",
 			],
 		},
 	}),

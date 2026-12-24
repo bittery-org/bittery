@@ -2,12 +2,12 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import type * as React from "react";
-import { cn } from "../lib/utils.js";
+import { cn, portalLayer } from "../lib/utils.js";
 
 const Sheet = SheetPrimitive.Root;
 
 function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
-	return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
+	return <SheetPrimitive.Portal className={portalLayer} {...props} />;
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
@@ -17,7 +17,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 			// Each dialog darkens the page behind it, also one that opens above another.
 			forceRender
 			className={cn(
-				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 z-50 bg-black/60 data-closed:animate-out data-open:animate-in",
+				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 bg-black/60 data-closed:animate-out data-open:animate-in",
 				className,
 			)}
 			{...props}
@@ -26,7 +26,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 }
 
 const sheetVariants = cva(
-	"fixed z-50 gap-4 bg-popover p-6 shadow-pop transition ease-in-out data-closed:animate-out data-open:animate-in data-closed:duration-200 data-open:duration-300",
+	"fixed gap-4 bg-popover p-6 shadow-pop transition ease-in-out data-closed:animate-out data-open:animate-in data-closed:duration-200 data-open:duration-300",
 	{
 		variants: {
 			side: {

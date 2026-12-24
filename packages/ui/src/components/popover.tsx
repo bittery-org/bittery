@@ -1,6 +1,6 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
-import { cn } from "../lib/utils.js";
+import { cn, portalLayer } from "../lib/utils.js";
 
 const Popover = PopoverPrimitive.Root;
 
@@ -17,12 +17,11 @@ function PopoverContent({
 }: PopoverPrimitive.Popup.Props &
 	Pick<PopoverPrimitive.Positioner.Props, "align" | "side" | "sideOffset">) {
 	return (
-		<PopoverPrimitive.Portal>
+		<PopoverPrimitive.Portal className={portalLayer}>
 			<PopoverPrimitive.Positioner
 				align={align}
 				side={side}
 				sideOffset={sideOffset}
-				className="isolate z-50"
 			>
 				<PopoverPrimitive.Popup
 					data-slot="popover-content"

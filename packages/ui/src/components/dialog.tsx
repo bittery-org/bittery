@@ -2,7 +2,7 @@ import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type * as React from "react";
 
-import { cn } from "../lib/utils.js";
+import { cn, portalLayer } from "../lib/utils.js";
 
 const Dialog = DialogPrimitive.Root;
 
@@ -11,7 +11,7 @@ function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
 }
 
 function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-	return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+	return <DialogPrimitive.Portal className={portalLayer} {...props} />;
 }
 
 function DialogOverlay({
@@ -24,7 +24,7 @@ function DialogOverlay({
 			// Each dialog darkens the page behind it, also one that opens above another.
 			forceRender
 			className={cn(
-				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 z-50 bg-black/60 data-closed:animate-out data-open:animate-in",
+				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 bg-black/60 data-closed:animate-out data-open:animate-in",
 				className,
 			)}
 			{...props}
@@ -68,7 +68,7 @@ function DialogContent({
 			<DialogPrimitive.Popup
 				data-slot="dialog-content"
 				className={cn(
-					"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-xl border bg-popover p-6 shadow-pop duration-[130ms] data-closed:animate-out data-open:animate-in sm:max-w-lg",
+					"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed top-[50%] left-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-xl border bg-popover p-6 shadow-pop duration-[130ms] data-closed:animate-out data-open:animate-in sm:max-w-lg",
 					className,
 				)}
 				{...props}

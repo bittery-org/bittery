@@ -1,7 +1,7 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../lib/utils.js";
+import { cn, portalLayer } from "../lib/utils.js";
 
 /**
  * `SelectValue` shows the label that `items` gives for the value; without `items` it needs children.
@@ -42,9 +42,7 @@ function SelectTrigger({
 			{...props}
 		>
 			{children}
-			<SelectPrimitive.Icon
-				render={<ChevronDown className="h-4 w-4 opacity-50" />}
-			/>
+			<ChevronDown className="h-4 w-4 opacity-50" />
 		</SelectPrimitive.Trigger>
 	);
 }
@@ -58,12 +56,11 @@ function SelectContent({
 	...props
 }: SelectPrimitive.Popup.Props) {
 	return (
-		<SelectPrimitive.Portal>
+		<SelectPrimitive.Portal className={portalLayer}>
 			<SelectPrimitive.Positioner
 				align="start"
 				sideOffset={4}
 				alignItemWithTrigger={false}
-				className="isolate z-50"
 			>
 				<SelectPrimitive.Popup
 					data-slot="select-content"

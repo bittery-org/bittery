@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { cn } from "@bittery/ui/lib/utils";
+import { cn, portalLayer } from "@bittery/ui/lib/utils";
 
 const TooltipProvider = TooltipPrimitive.Provider;
 
@@ -18,12 +18,8 @@ function TooltipContent({
 }: TooltipPrimitive.Popup.Props &
 	Pick<TooltipPrimitive.Positioner.Props, "side" | "sideOffset">) {
 	return (
-		<TooltipPrimitive.Portal>
-			<TooltipPrimitive.Positioner
-				side={side}
-				sideOffset={sideOffset}
-				className="isolate z-50"
-			>
+		<TooltipPrimitive.Portal className={portalLayer}>
+			<TooltipPrimitive.Positioner side={side} sideOffset={sideOffset}>
 				<TooltipPrimitive.Popup
 					data-slot="tooltip-content"
 					className={cn(

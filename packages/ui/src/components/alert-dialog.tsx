@@ -3,7 +3,7 @@
 import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import * as React from "react";
-import { cn } from "../lib/utils";
+import { cn, portalLayer } from "../lib/utils";
 import { buttonVariants } from "./button";
 import { DialogBrandAccent } from "./dialog";
 
@@ -16,9 +16,7 @@ function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
 }
 
 function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
-	return (
-		<AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
-	);
+	return <AlertDialogPrimitive.Portal className={portalLayer} {...props} />;
 }
 
 function AlertDialogOverlay({
@@ -30,7 +28,7 @@ function AlertDialogOverlay({
 			data-slot="alert-dialog-overlay"
 			forceRender
 			className={cn(
-				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 z-50 bg-black/60 data-closed:animate-out data-open:animate-in",
+				"data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 bg-black/60 data-closed:animate-out data-open:animate-in",
 				className,
 			)}
 			{...props}
@@ -58,7 +56,7 @@ function AlertDialogContent({
 				}
 				data-slot="alert-dialog-content"
 				className={cn(
-					"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-xl border bg-popover p-6 shadow-pop duration-[130ms] data-closed:animate-out data-open:animate-in sm:max-w-lg",
+					"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 fixed top-[50%] left-[50%] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-xl border bg-popover p-6 shadow-pop duration-[130ms] data-closed:animate-out data-open:animate-in sm:max-w-lg",
 					className,
 				)}
 				{...props}

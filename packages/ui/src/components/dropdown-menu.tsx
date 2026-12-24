@@ -4,7 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type * as React from "react";
 
-import { cn } from "../lib/utils.js";
+import { cn, portalLayer } from "../lib/utils.js";
 
 const DropdownMenu = MenuPrimitive.Root;
 
@@ -21,12 +21,11 @@ function DropdownMenuContent({
 }: MenuPrimitive.Popup.Props &
 	Pick<MenuPrimitive.Positioner.Props, "align" | "side" | "sideOffset">) {
 	return (
-		<MenuPrimitive.Portal>
+		<MenuPrimitive.Portal className={portalLayer}>
 			<MenuPrimitive.Positioner
 				align={align}
 				side={side}
 				sideOffset={sideOffset}
-				className="isolate z-50"
 			>
 				<MenuPrimitive.Popup
 					data-slot="dropdown-menu-content"
