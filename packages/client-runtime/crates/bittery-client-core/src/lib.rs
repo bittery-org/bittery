@@ -89,14 +89,14 @@ pub use protocol::{
     OperationResolution, OperationsProjection, OwnShareLink, Passkey, PasskeyStatus,
     PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData,
     PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome,
-    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SealedUnlockKey,
     SecureNoteItemData, SeenPassword, ServerSearch, ShareAccessLog, ShareAccessMode,
     ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal, SharedItemName,
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
-    TravelModeCommandResult, TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem,
-    UnsavedMark, VaultAccess, VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection,
-    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    TravelModeCommandResult, TravelModeProjection, UnlockKeyRequest, UnreadableItem, UnsavedChange,
+    UnsavedItem, UnsavedMark, VaultAccess, VaultExport, VaultExportItem, VaultMemberProjection,
+    VaultProjection, VaultProjectionRole, VaultProjectionType, VaultTextPatch,
+    WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]

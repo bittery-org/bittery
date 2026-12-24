@@ -61,6 +61,7 @@ mod teardown;
 mod totp_link;
 mod travel_commands;
 mod travel_policy;
+mod unlock_handover;
 mod unsaved_changes;
 mod vault_key;
 mod vault_mutation;
@@ -161,6 +162,8 @@ mod test_server;
 mod test_team;
 #[cfg(test)]
 mod travel_mode_tests;
+#[cfg(test)]
+mod unlock_handover_tests;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -477,6 +480,12 @@ impl Runtime {
             | Request::BiometricUnlockAccounts { .. }
             | Request::SetMasterPasswordReentryPeriod { .. }) => {
                 self.request_biometric(request, cancelled()).await
+            }
+            Request::RequestUnlockKey { account_id, asker } => {
+                self.request_unlock_key(&account_id, asker)
+            }
+            Request::UnlockWithKey { account_id, answer } => {
+                self.unlock_with_key(account_id, answer, cancellation).await
             }
             Request::Lock { account_id } => {
                 let access = self.lock(&account_id).await;

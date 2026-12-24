@@ -16,13 +16,13 @@ struct Activity {
 /// The clock goes on while the computer sleeps, and somebody may set it back. The timer does neither.
 /// So of the time that has passed since, whichever of them says more is right.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Moment {
+pub(super) struct Moment {
     clock_ms: u64,
     timer_ms: u64,
 }
 
 impl Moment {
-    fn until(self, now: Self) -> u64 {
+    pub(super) fn until(self, now: Self) -> u64 {
         let by_clock = now.clock_ms.saturating_sub(self.clock_ms);
         by_clock.max(now.timer_ms.saturating_sub(self.timer_ms))
     }
@@ -82,7 +82,7 @@ impl Runtime {
         Ok(RuntimeResponse::ActivityRecorded)
     }
 
-    fn moment(&self) -> Result<Moment, RuntimeError> {
+    pub(super) fn moment(&self) -> Result<Moment, RuntimeError> {
         Ok(Moment {
             clock_ms: self.clock.now_ms()?,
             timer_ms: self.device_timer.elapsed_ms(),

@@ -721,6 +721,11 @@ map_only_serde!(
 );
 
 impl CurrentSessionDocument {
+    pub(crate) fn is_over(&self, now_ms: u64) -> bool {
+        let ends_at = self.server_expires_at_ms.unwrap_or(u64::MAX);
+        self.expires_at_ms.min(ends_at) <= now_ms
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         account_id: AccountId,

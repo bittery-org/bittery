@@ -1,6 +1,5 @@
 //! Local biometric release. Core decides access; the host supplies only hardware and OS prompts.
 use super::changes::AccountScope;
-use super::failure::{react, About, Reaction};
 use super::session::ended_meanwhile;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
@@ -455,39 +454,19 @@ impl Runtime {
         let (before, session, _) = self
             .biometric_material(account_id, &hardware, period)
             .await?;
-        // With the Session that is here. This never makes or renews one.
-        let asked = async { Ok(self.ask_for_travel_policy(&session).await) };
-        let asked = alive.run(cancellation, asked).await;
-        // `None` when the Server does not answer. Then the last policy counts.
-        let policy = match asked.map_err(local_failure)? {
-            Ok(policy) => Some(policy),
-            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => {
-                self.note_silence(account_id);
-                None
-            }
-            Err(failure) => {
-                if let Reaction::GiveUp(reason) = react(&failure, About::Everything) {
-                    self.note_end_of_session(account_id, reason);
-                }
-                return Err(local_failure(failure.into()));
-            }
-        };
-        if policy.is_none() && before.travel_policy.is_none() {
-            return Err(BiometricFailure::TravelUnverified);
-        }
-
-        let _storage = self.storage_of(account_id).await.map_err(local_failure)?;
-        if let Some(policy) = policy {
-            // Also when the release is refused below, because the next attempt may be offline.
-            let scope = AccountScope::from(&before);
-            let applied = alive.run(cancellation, self.apply_travel_policy(&scope, &policy));
-            applied.await.map_err(local_failure)?;
-        }
+        let scope = AccountScope::from(&before);
+        let _storage = self
+            .check_travel_policy(&alive, &scope, &session, cancellation)
+            .await
+            .map_err(|error| match error.code {
+                RuntimeErrorCode::ConnectionRequired => BiometricFailure::TravelUnverified,
+                _ => local_failure(error),
+            })?;
         let period = self.reentry_period().await.map_err(local_failure)?;
         let (state, session, document) = self
             .biometric_material(account_id, &hardware, period)
             .await?;
-        if state.incarnation != before.incarnation || state.lock_epoch != before.lock_epoch {
+        if !scope.covers(&state) {
             return Err(BiometricFailure::AccountChanged);
         }
         let device_key = match (document.device_key().map_err(local_failure)?, &released) {
@@ -531,8 +510,7 @@ fn require_password_in_time(
     let is_due = now_ms
         .checked_sub(entered)
         .is_none_or(|since_entry| u64::try_from(period).is_ok_and(|period| since_entry >= period));
-    let ends_at = session.server_expires_at_ms.unwrap_or(u64::MAX);
-    if is_due || session.expires_at_ms.min(ends_at) <= now_ms {
+    if is_due || session.is_over(now_ms) {
         return Err(BiometricFailure::PasswordRequired);
     }
     Ok(())

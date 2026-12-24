@@ -256,6 +256,9 @@ type: "biometricEnabled"
 accounts: BiometricAccountUnlock[]
 type: "biometricUnlock"
 } | {
+request: UnlockKeyRequest
+type: "unlockKeyRequested"
+} | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
@@ -960,6 +963,14 @@ type: "biometricUnlock"
 accountIds: string[]
 promptMessage: string
 type: "biometricUnlockAccounts"
+} | {
+accountId: string
+asker: string
+type: "requestUnlockKey"
+} | {
+accountId: string
+answer: SealedUnlockKey
+type: "unlockWithKey"
 } | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
@@ -1810,6 +1821,16 @@ accountId: string
 failure: (BiometricFailure | null)
 }
 /**
+ * The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).
+ * Whoever passes this on learns nothing from it.
+ */
+export interface UnlockKeyRequest {
+publicKey: string
+requestId: string
+serverUrl: string
+userId: string
+}
+/**
  * One Account as "Reset local data" names it.
  */
 export interface LocalDataAccount {
@@ -2598,6 +2619,14 @@ result: AuditResultFilter
  */
 search: (string | null)
 to: (string | null)
+}
+/**
+ * The answer. It opens once, for the one that asked and only for a short time.
+ */
+export interface SealedUnlockKey {
+publicKey: string
+requestId: string
+sealed: string
 }
 /**
  * Ordinary callers can edit the Login fields shown in the UI, never its credential array.

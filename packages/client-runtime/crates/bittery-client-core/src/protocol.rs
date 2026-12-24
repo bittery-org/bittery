@@ -21,6 +21,7 @@ mod passkeys;
 mod server_search;
 mod team_admin;
 mod team_page;
+mod unlock_handover;
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
@@ -49,6 +50,7 @@ pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageMember,
     TeamPageProblem, TeamPageRole, TeamPageUser,
 };
+pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
 macro_rules! string_id {
     ($name:ident) => {
@@ -469,6 +471,20 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
         prompt_message: String,
+    },
+    /// Asks the desktop app for the key of an Account. `asker` is what the app verifies this program as.
+    /// The answer goes into `UnlockWithKey` within 30 seconds.
+    RequestUnlockKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        asker: String,
+    },
+    /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
+    /// `AuthenticationRequired` that this Device needs the password.
+    UnlockWithKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        answer: SealedUnlockKey,
     },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
@@ -1102,6 +1118,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::BiometricUnlock { .. } | Self::BiometricUnlockAccounts { .. } => {
                 formatter.write_str("BiometricUnlock([redacted scope])")
             }
+            Self::RequestUnlockKey { .. } => {
+                formatter.write_str("RequestUnlockKey([redacted scope])")
+            }
+            Self::UnlockWithKey { .. } => formatter.write_str("UnlockWithKey([redacted scope])"),
             Self::SetMasterPasswordReentryPeriod { period_ms } => formatter
                 .debug_struct("SetMasterPasswordReentryPeriod")
                 .field("period_ms", period_ms)
@@ -1455,7 +1475,9 @@ impl RuntimeRequest {
             | Self::BiometricUnlockAccounts { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
-            | Self::BiometricUnlock { account_id, .. } => Some(account_id),
+            | Self::BiometricUnlock { account_id, .. }
+            | Self::RequestUnlockKey { account_id, .. }
+            | Self::UnlockWithKey { account_id, .. } => Some(account_id),
             Self::QuickUnlock { account_id, .. } | Self::DeviceSetup { account_id } => {
                 Some(account_id)
             }
@@ -2669,6 +2691,9 @@ pub enum RuntimeResponse {
     },
     BiometricUnlock {
         accounts: Vec<BiometricAccountUnlock>,
+    },
+    UnlockKeyRequested {
+        request: UnlockKeyRequest,
     },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]

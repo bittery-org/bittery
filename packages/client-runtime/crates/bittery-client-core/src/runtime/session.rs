@@ -189,6 +189,7 @@ pub(super) struct AccountAccess {
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
     pub(super) has_other_password: bool,
     pub(super) contact: super::freshness::Contact,
+    pub(super) asked_unlock: Option<super::unlock_handover::AskedUnlock>,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -204,6 +205,7 @@ impl Default for AccountAccess {
             wrong_passwords: Default::default(),
             has_other_password: false,
             contact: Default::default(),
+            asked_unlock: None,
             is_leaving: false,
         }
     }
@@ -278,6 +280,7 @@ impl Access {
     ) -> Ended {
         let account = self.account(account_id);
         account.session = None;
+        account.asked_unlock = None;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
         let ended = account.until_lock.end();
         self.show_items_again(account_id);
