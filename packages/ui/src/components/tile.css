@@ -24,30 +24,30 @@
 		oklch(0.485 0.09 var(--hue))
 	);
 }
-.dark .tile {
+.dark .tile:not(:where(.light *)) {
 	--high: 0.32;
 	--low: 0.262;
 	color: oklch(0.87 0.008 285);
 }
-.dark .tile[data-look="mark"] {
+.dark .tile:not(:where(.light *))[data-look="mark"] {
 	background: linear-gradient(
 		oklch(var(--high) var(--tint) var(--hue)),
 		oklch(var(--low) var(--tint) var(--hue))
 	);
 }
-.dark .tile[data-look="mark"] img {
+.dark .tile:not(:where(.light *))[data-look="mark"] img {
 	filter: brightness(var(--brightness));
 }
-.dark .tile[data-look="dark"] img {
+.dark .tile:not(:where(.light *))[data-look="dark"] img {
 	filter: invert(1);
 }
-.dark .tile[data-look="light"] img {
+.dark .tile:not(:where(.light *))[data-look="light"] img {
 	filter: none;
 }
-.dark .tile[data-look="pale"] img {
+.dark .tile:not(:where(.light *))[data-look="pale"] img {
 	filter: brightness(0.94);
 }
-.dark .tile[data-look="letter"] {
+.dark .tile:not(:where(.light *))[data-look="letter"] {
 	color: oklch(0.96 0.02 var(--hue));
 	background: linear-gradient(
 		oklch(0.46 0.065 var(--hue)),

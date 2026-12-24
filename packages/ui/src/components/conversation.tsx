@@ -5,6 +5,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./avatar";
 import { Button } from "./button";
 import { QuestionLayer } from "./question";
+import { StepMarks } from "./step-marks";
 
 /** A second tap this soon belongs to the question before. */
 const TOO_SOON_MS = 220;
@@ -145,18 +146,9 @@ function Progress({ done, of }: { done: number; of: number }) {
 			aria-valuenow={done}
 			aria-valuemin={0}
 			aria-valuemax={of}
-			className="mb-3.5 flex gap-1.25"
+			className="mb-3.5"
 		>
-			{Array.from({ length: of }, (_, step) => (
-				<i
-					// biome-ignore lint/suspicious/noArrayIndexKey: a step is nothing but its number
-					key={step}
-					className={cn(
-						"h-0.75 flex-1 rounded-full",
-						step < done ? "bg-brand" : "bg-line-strong",
-					)}
-				/>
-			))}
+			<StepMarks done={done} of={of} isWide />
 		</div>
 	);
 }

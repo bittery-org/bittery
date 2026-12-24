@@ -9,14 +9,16 @@ const twMerge = extendTailwindMerge({
 			"font-weight": ["quiet", "strong"],
 			tracking: "hero title lead key caps".split(" "),
 			radius: ["box", "in", "mark"],
-			shadow: "raise float key main paper search well tile ring".split(" "),
+			shadow: "raise float key main paper leaf search well tile ring".split(
+				" ",
+			),
 			spacing: "row inset mid tile tap label".split(" "),
 			ease: ["move"],
-			animate: "rise menu pulse-late spinner".split(" "),
+			animate: "rise menu late pulse-late spinner".split(" "),
 		},
 		classGroups: {
 			duration: [{ duration: ["fast", "slow"] }],
-			"bg-image": ["bg-lift"],
+			"bg-image": ["bg-lift", "bg-leaf"],
 		},
 	},
 });

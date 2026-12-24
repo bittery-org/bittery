@@ -19,7 +19,8 @@ const ROWS = [
 	[41, 62, 48],
 ] as const;
 
-const dots =
+/** Writing that nobody can read yet. The width goes with it, a whole number of dots. */
+export const dots =
 	"h-1 bg-[radial-gradient(circle_at_0.125rem_50%,var(--color-ink)_0.1094rem,transparent_0.13rem)] bg-[length:0.5rem_0.25rem]";
 
 /** Something belongs here. The first thing falls into the first row. */

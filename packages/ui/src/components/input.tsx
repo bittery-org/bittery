@@ -4,10 +4,10 @@ import { cn } from "../lib/utils";
 
 /**
  * How a field looks, for all that lets somebody write or choose. On the phone it is high enough for
- * its word, which a `Field` puts inside.
+ * its word, which a `Field` puts inside. A tall one has it inside at every width.
  */
 export const fieldLook =
-	"h-9 w-full min-w-0 rounded-in bg-well px-3 text-ink shadow-well outline-none transition-shadow placeholder:text-ink-quiet placeholder:opacity-100 focus:shadow-ring focus-visible:outline-none disabled:opacity-45 aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger-ink)] data-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger-ink)] phone:h-11 phone:px-4 phone:group-data-word-inside/field:h-14 phone:group-data-word-inside/field:pt-5";
+	"h-9 w-full min-w-0 rounded-in bg-well px-3 text-ink shadow-well outline-none transition-shadow placeholder:text-ink-quiet placeholder:opacity-100 focus:shadow-ring focus-visible:outline-none disabled:opacity-45 aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger-ink)] data-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger-ink)] phone:h-11 phone:px-4 phone:group-data-word-inside/field:h-14 phone:group-data-word-inside/field:pt-5 group-data-tall/field:h-14 group-data-tall/field:px-4 group-data-tall/field:pt-5";
 
 export function Input({ className, ...props }: BaseInput.Props) {
 	return (

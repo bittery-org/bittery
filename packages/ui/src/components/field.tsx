@@ -15,6 +15,8 @@ interface FieldProps {
 	children: ReactNode;
 	/** For what has no room for its word inside, like tags or several lines: the word stands above it. */
 	wordAbove?: boolean;
+	/** For a page with one question: high, and the word stands inside at every width. */
+	isTall?: boolean;
 	className?: string;
 }
 
@@ -28,15 +30,18 @@ export function Field({
 	error,
 	children,
 	wordAbove = false,
+	isTall = false,
 	className,
 }: FieldProps) {
 	return (
 		<BaseField.Root
 			invalid={Boolean(error)}
 			data-word-inside={wordAbove ? undefined : ""}
+			data-tall={isTall ? "" : undefined}
 			className={cn(
 				"group/field relative grid grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-1",
 				wordAbove && "items-start phone:gap-1.5",
+				isTall && "grid-cols-1",
 				className,
 			)}
 		>
@@ -46,13 +51,15 @@ export function Field({
 					wordAbove
 						? "pt-2 phone:pt-0"
 						: "phone:pointer-events-none phone:absolute phone:top-2 phone:left-4 phone:z-1 phone:text-tiny phone:leading-4",
+					isTall &&
+						"pointer-events-none absolute top-2 left-4 z-1 text-tiny leading-4",
 				)}
 			>
 				{label}
 			</BaseField.Label>
 			<div className="flex min-w-0 items-center gap-1.5">{children}</div>
 			{hint && !error && (
-				<BaseField.Description className="col-start-2 pt-1 text-pretty text-ink-quiet text-tiny leading-4.5 phone:col-start-1 phone:px-4">
+				<BaseField.Description className="col-start-2 pt-1 text-pretty text-ink-quiet text-tiny leading-4.5 group-data-tall/field:col-start-1 group-data-tall/field:px-0 group-data-tall/field:pt-1.5 phone:col-start-1 phone:px-4">
 					{hint}
 				</BaseField.Description>
 			)}
@@ -60,7 +67,7 @@ export function Field({
 				<BaseField.Error
 					match
 					role="alert"
-					className="col-start-2 flex animate-rise gap-1.5 pt-1 text-danger-ink text-tiny leading-4.5 phone:col-start-1 phone:px-4 [&_svg]:mt-0.5 [&_svg]:size-3.5"
+					className="col-start-2 flex animate-rise gap-1.5 pt-1 text-danger-ink text-tiny leading-4.5 group-data-tall/field:col-start-1 group-data-tall/field:px-0 group-data-tall/field:pt-1.5 phone:col-start-1 phone:px-4 [&_svg]:mt-0.5 [&_svg]:size-3.5"
 				>
 					<IconCircleAlert />
 					{error}
@@ -147,11 +154,15 @@ export function DigitsInput({
 	onChange,
 	onComplete,
 	label,
+	isInvalid = false,
+	autoFocus = false,
 }: {
 	value: string;
 	onChange: (value: string) => void;
 	onComplete?: (value: string) => void;
 	label: string;
+	isInvalid?: boolean;
+	autoFocus?: boolean;
 }) {
 	return (
 		<OTPField.Root
@@ -165,6 +176,9 @@ export function DigitsInput({
 			{[1, 2, 3, 4, 5, 6].map((digit) => (
 				<OTPField.Input
 					key={digit}
+					aria-invalid={isInvalid || undefined}
+					// biome-ignore lint/a11y/noAutofocus: whoever shows it asks for nothing but the code
+					autoFocus={autoFocus && digit === 1}
 					className={cn(
 						fieldLook,
 						"h-12 px-0 text-center font-strong text-big tabular-nums nth-3:mr-1 nth-4:ml-1 phone:h-13 phone:px-0",
