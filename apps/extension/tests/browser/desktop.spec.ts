@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { wholeAddress } from "@bittery/shared/server-address";
 import {
 	type BrowserContext,
 	chromium,
@@ -14,12 +15,13 @@ import {
 	test,
 } from "@playwright/test";
 import { build } from "vite";
+import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
 import config, { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
 const PERSON = {
-	serverUrl: "http://localhost:3020",
+	serverUrl: wholeAddress("http://localhost:3020", E2E_DOOR_KEY),
 	email: "frieda@example.com",
 	masterPassword: "correct horse battery staple",
 };
@@ -113,6 +115,7 @@ test("whoever has unlocked the app has unlocked the extension", async () => {
 	await expectApp("ready");
 	// Somebody has locked the extension by hand, so it waits for a click or for the app to lock.
 	await page.reload();
+	await expect(page.getByText("opens together with")).toBeVisible();
 	await page.getByRole("button", { name: "Unlock" }).click();
 	await expectSession(page, "unlocked");
 	await expect.poll(() => inApp(page)).toBe("unlocked");
@@ -144,9 +147,13 @@ test("the list at a field opens with a finger, and a website cannot do that", as
 	const page = await browser.newPage();
 	await page.goto(`http://localhost:${new URL(website.url).port}/login`);
 	await page.click("[name=user]");
-	const button = page
-		.frameLocator("iframe")
-		.getByRole("menuitem", { name: "Touch ID" });
+	// The website cannot reach into it, and so neither can a selector.
+	const listOf = () =>
+		page.frames().find((it) => it.url().endsWith("/list.html"));
+	await expect.poll(() => listOf() !== undefined).toBe(true);
+	const list = listOf();
+	if (!list) throw new Error("no list");
+	const button = list.getByRole("button", { name: "Touch ID" });
 	await expect(button).toBeVisible();
 	// What a script does is no click.
 	await page.evaluate(() => {

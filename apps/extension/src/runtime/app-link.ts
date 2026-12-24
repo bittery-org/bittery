@@ -209,6 +209,8 @@ export function createAppLink(
 		biometrics,
 		settled: () => settled,
 		serveWindow(port) {
+			// Unlike a website, the person has just opened it.
+			lookedAt = Number.NEGATIVE_INFINITY;
 			look();
 			windows.add(port);
 			port.onDisconnect.addListener(() => windows.delete(port));

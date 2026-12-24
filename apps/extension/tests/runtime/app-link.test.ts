@@ -110,10 +110,15 @@ test("it connects again after the app was there, and not all the time without it
 	link.look();
 	expect(apps).toHaveLength(2);
 
+	// Somebody has started the app and opens the window right away.
+	await last().leave();
+	link.serveWindow(port<ToAppWindow>().port);
+	expect(apps).toHaveLength(3);
+
 	await hear();
 	await last().leave();
 	await settle(30);
-	expect(apps).toHaveLength(3);
+	expect(apps).toHaveLength(4);
 });
 
 test("a click asks the app to open, and fetches the key when it is open there", async () => {
