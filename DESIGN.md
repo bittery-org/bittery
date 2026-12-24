@@ -14,8 +14,12 @@ prototype that the maintainer chose. Copy from the list of Items and the open It
 | `apps/web`, `apps/desktop` | The start, the routes, and what only that platform has. |
 
 The pages before the app are in `packages/app/src/outside`: unlock, sign-in, sign-up, Invitation, recovery
-and the Emergency Kit. `packages/app/src/shared-link` is the page of a share link. It starts no Runtime and
+and the last step with the Emergency Kit. The kit itself is in `packages/app/src/kit`: the sheet, its file
+and its code, and what reads them again. `packages/app/src/shared-link` is the page of a share link. It starts no Runtime and
 stays small, so it imports nothing that does.
+
+The settings are in `packages/app/src/settings`, one file for each row. A new one is a `SettingRow` with its
+card, or a `SettingLine` if all its possibilities stand beside each other.
 
 A page is a component in `packages/app/src/pages` and a route file in each app that shows it. It gets the
 Items, Vaults and tags from `useItems()`, actions from `useItemActions()`, and what differs between Web and
@@ -39,7 +43,10 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 ## Behaviour
 
 - **What has a row opens in its row** (`CardList`, `Row`). A dialog is only for what has no row yet, a
-  question only before something that nobody can undo.
+  question only before something that nobody can undo. `Row` has three looks: a `line`, a `tall` one with
+  the detail below the name, and the `person` whose page it is.
+- **What is open stands in the address** (`useOpenCard`), so the back button of the browser closes it. A card
+  that shows one thing after the other tells its `CardList` with `view`.
 - **What can be undone needs no question.** Do it, say it (`toast`) and offer the way back.
 - **Escape, back, the X and a click beside** do the same. Only the top layer closes. What opens above the
   page carries `data-layer`, so that the layers below it know.
@@ -77,7 +84,7 @@ What changes without a click is said with `announce`.
 
 ## Not rebuilt yet
 
-Security, Team, settings and admin, the forms of an Item, sharing, and all of Desktop and the
+Security, Team and admin, the forms of an Item, sharing, and all of Desktop and the
 Extension still use the old parts (`select`, `popover`, `command`, `tabs`, `card`, `badge`, `checkbox`,
 `label`, `input-group` and the like) and the old names at the end of `tokens.css`. Do not use either in new
 code. Whoever rebuilds the last page that needs one deletes it.
