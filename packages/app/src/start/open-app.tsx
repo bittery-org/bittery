@@ -10,6 +10,7 @@ import { UnsavedChangesNotice } from "../items/unsaved-changes-notice";
 import { SessionEndedNotice } from "../outside/session-ended-notice";
 import { StorageAvailabilityBoundary } from "../outside/storage-availability-boundary";
 import { type Platform, PlatformProvider } from "../platform";
+import { usePagesAhead } from "./pages-ahead";
 
 /** Everything around the pages of an unlocked Account, for Web and Desktop. */
 export function OpenApp({
@@ -25,6 +26,7 @@ export function OpenApp({
 	const session = useRuntimeSession();
 	const isGivenUp = whyGivenUp(session) !== null;
 	useForgottenImports();
+	usePagesAhead();
 	// It can be locked while a page is open: by the clock, in the menu or in another tab. Somebody who
 	// logs out stays, because the question may still have to say what is left.
 	return (
