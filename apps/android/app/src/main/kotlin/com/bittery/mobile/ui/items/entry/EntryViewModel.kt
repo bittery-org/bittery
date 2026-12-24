@@ -153,7 +153,7 @@ class EntryViewModel(
 	}
 
 	private fun beginWith(draft: EditableItemDraft) {
-		form.startOver(draft.kind)
+		form.startOver(draft.kind, isNew = false)
 		form.fill(draft, dates)
 		form.begin()
 		first = form.draft(draft, dates)

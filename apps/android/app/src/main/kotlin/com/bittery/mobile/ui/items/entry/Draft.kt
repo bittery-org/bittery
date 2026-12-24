@@ -1,6 +1,5 @@
 package com.bittery.mobile.ui.items.entry
 
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.core.protocol.Address
 import com.bittery.mobile.core.protocol.AuthenticatorItemData
 import com.bittery.mobile.core.protocol.CreditCardItemData
@@ -68,9 +67,9 @@ val EditableItemDraft.kind
 
 /** Opens [draft] in the form. What nobody touches comes out of it as it went in. */
 fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
-	fun write(line: Line, text: String?, isOptional: Boolean = false) {
-		if (text.isNullOrEmpty()) return
-		text(line).setTextAndPlaceCursorAtEnd(text)
+	fun write(line: Line, stored: String?, isOptional: Boolean = false, shown: (String) -> String = { it }) {
+		if (stored.isNullOrEmpty()) return
+		show(line, stored, shown(stored))
 		if (isOptional) lines += line
 	}
 	fun writeCode(title: String, account: String?, issuer: String?, settings: CodeSettings) {
@@ -83,15 +82,15 @@ fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
 	fun writeAll(title: String, note: String?, own: List<CustomField>, tags: List<String>) {
 		write(Line.Title, title)
 		write(Line.Note, note, isOptional = true)
-		for (field in own) fields += OwnField(field.type == CustomFieldKind.Password, field.id, field.label, field.value)
+		for (field in own) fields += OwnField(field.type, field.id, field.label, field.value)
 		setTags(tags)
 	}
 	when (draft) {
 		is EditableItemDraft.Login ->
 			with(draft.data) {
 				writeAll(title, notes, customFields, tags)
-				write(Line.Website, url?.let(::shortWebsite))
-				for (url in urls) websites += AnotherWebsite(shortWebsite(url))
+				write(Line.Website, url, shown = ::shortWebsite)
+				for (url in urls) websites += AnotherWebsite(url, shortWebsite(url))
 				write(Line.Username, username)
 				write(Line.Password, password)
 				write(Line.CodeKey, totpSecret, isOptional = true)
@@ -106,7 +105,7 @@ fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
 			with(draft.data) {
 				writeAll(title, notes, customFields, tags)
 				write(Line.CardNumber, cardNumber)
-				write(Line.CardExpiry, expiryDate?.replace("/", ""))
+				write(Line.CardExpiry, expiryDate, shown = ::digitsOfExpiry)
 				write(Line.Cvv, cvv)
 				write(Line.Pin, pin)
 				write(Line.CardHolder, cardholderName)
@@ -118,7 +117,7 @@ fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
 				write(Line.FirstName, firstName)
 				write(Line.LastName, lastName)
 				write(Line.MiddleName, middleName, isOptional = true)
-				write(Line.Birthday, dateOfBirth?.let(dates::written), isOptional = true)
+				write(Line.Birthday, dateOfBirth, isOptional = true, dates::written)
 				write(Line.Email, email, isOptional = true)
 				write(Line.IdCard, identityCardNumber, isOptional = true)
 				write(Line.Passport, passportNumber, isOptional = true)
@@ -126,6 +125,8 @@ fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
 				write(Line.SocialSecurity, ssn, isOptional = true)
 				for (it in phoneNumbers) phones += Phone(it.id, it.label, it.number)
 				for (it in this.addresses) this@fill.addresses += PostalAddress(it.id, it.street, it.zip, it.city, it.state, it.country)
+				// The first one is always there to be filled in.
+				if (this.addresses.isEmpty()) this@fill.addresses += PostalAddress()
 			}
 		is EditableItemDraft.Authenticator ->
 			with(draft.data) {
@@ -135,6 +136,9 @@ fun EntryForm.fill(draft: EditableItemDraft, dates: DateWriting) {
 			}
 	}
 }
+
+/** "0829" for "08/29", because the line comes by itself. Whatever an import brought along stays as it is. */
+private fun digitsOfExpiry(date: String) = if (Regex("\\d\\d/\\d\\d").matches(date)) date.replace("/", "") else date
 
 /** What nobody has to read in an address. Core writes it again. */
 private fun shortWebsite(url: String): String {
@@ -151,14 +155,17 @@ private fun settingsOf(algorithm: TotpAlgorithm?, digits: Int?, period: Long?) =
  * [before] keeps what this form does not show.
  */
 fun EntryForm.draft(before: EditableItemDraft, dates: DateWriting): EditableItemDraft {
-	fun of(line: Line): String? = if (line in removed) null else text(line).text.toString()
+	fun of(line: Line, store: (String) -> String = { it }) = read(line, store)
 	val title = of(Line.Title).orEmpty()
 	val own =
 		left(fields).map {
-			CustomField(it.id, it.label.text.toString(), if (it.isSecret) CustomFieldKind.Password else CustomFieldKind.Text, it.value.text.toString())
+			CustomField(it.id, it.label.text.toString(), it.kind, it.value.text.toString())
 		}
 	val key = of(Line.CodeKey).orEmpty()
-	val settings = code.takeIf { key.isNotEmpty() }
+	val settings = code.takeIf { key.isNotEmpty() && Line.CodeSettings !in removed }
+	/** Where an Item says nothing about its codes, it goes on saying nothing. */
+	fun <T> stated(before: T?, now: T?, usual: T): T? = if (now == (before ?: usual)) before else now
+	val usual = CodeSettings()
 	val tags = tags.toList()
 	return when (before) {
 		is EditableItemDraft.Login ->
@@ -170,14 +177,14 @@ fun EntryForm.draft(before: EditableItemDraft, dates: DateWriting): EditableItem
 					tags = tags,
 					title = title,
 					totpAccountName = of(Line.CodeAccount),
-					totpAlgorithm = settings?.algorithm,
-					totpDigits = settings?.digits,
+					totpAlgorithm = stated(before.data.totpAlgorithm, settings?.algorithm, usual.algorithm),
+					totpDigits = stated(before.data.totpDigits, settings?.digits, usual.digits),
 					totpIssuer = of(Line.CodeIssuer),
-					totpPeriod = settings?.period,
+					totpPeriod = stated(before.data.totpPeriod, settings?.period, usual.period),
 					// Without a word about it Core keeps the key, so an empty one takes it away.
 					totpSecret = key,
 					url = of(Line.Website),
-					urls = left(websites).map { it.address.text.toString() },
+					urls = left(websites).map { it.written },
 					username = of(Line.Username),
 				),
 			)
@@ -204,7 +211,7 @@ fun EntryForm.draft(before: EditableItemDraft, dates: DateWriting): EditableItem
 					addresses =
 						left(addresses).map { Address(it.city.text.toString(), it.country.text.toString(), it.id, it.state.text.toString(), it.street.text.toString(), it.zip.text.toString()) },
 					customFields = own,
-					dateOfBirth = of(Line.Birthday)?.let(dates::stored),
+					dateOfBirth = of(Line.Birthday, dates::stored),
 					driversLicense = of(Line.License),
 					email = of(Line.Email),
 					firstName = of(Line.FirstName),
@@ -227,10 +234,10 @@ fun EntryForm.draft(before: EditableItemDraft, dates: DateWriting): EditableItem
 					tags = tags,
 					title = title,
 					totpAccountName = of(Line.CodeAccount),
-					totpAlgorithm = settings?.algorithm,
-					totpDigits = settings?.digits,
+					totpAlgorithm = stated(before.data.totpAlgorithm, settings?.algorithm, usual.algorithm),
+					totpDigits = stated(before.data.totpDigits, settings?.digits, usual.digits),
 					totpIssuer = of(Line.CodeIssuer),
-					totpPeriod = settings?.period,
+					totpPeriod = stated(before.data.totpPeriod, settings?.period, usual.period),
 					totpSecret = key,
 				),
 			)

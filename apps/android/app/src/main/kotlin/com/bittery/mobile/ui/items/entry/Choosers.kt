@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.CustomFieldKind
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.VaultProjection
@@ -195,8 +196,8 @@ private fun addableTo(form: EntryForm): List<Addable> {
 		listOfNotNull(
 			of(Line.Note, R.drawable.lucide_file_text).takeIf { form.category != ItemCategory.SecureNote },
 			of(Line.Tags, R.drawable.lucide_tag),
-			Addable({ OwnField(isSecret = false) }, R.string.form_own_field, R.drawable.lucide_pencil),
-			Addable({ OwnField(isSecret = true) }, R.string.form_secret_field, R.drawable.lucide_lock),
+			Addable({ OwnField(CustomFieldKind.Text) }, R.string.form_own_field, R.drawable.lucide_pencil),
+			Addable({ OwnField(CustomFieldKind.Password) }, R.string.form_secret_field, R.drawable.lucide_lock),
 			of(Line.CodeSettings, R.drawable.lucide_settings).takeIf { form.hasCode },
 		)
 	return (ofKind + ofAll).filter { addable -> (addable.part() as? Line)?.let { it !in form.lines } ?: true }
