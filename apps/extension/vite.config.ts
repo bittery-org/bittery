@@ -4,7 +4,12 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import manifest from "./manifest.config.js";
 
-export default defineConfig({
+/** The pages that the content script shows inside a website. */
+const framePages = (manifest.web_accessible_resources ?? [])
+	.flatMap(({ resources }) => resources)
+	.filter((file) => file.endsWith(".html"));
+
+export default defineConfig(({ command }) => ({
 	plugins: [
 		react({
 			// Exclude service worker from React Refresh (no window/DOM APIs available)
@@ -29,6 +34,7 @@ export default defineConfig({
 			origin: [/chrome-extension:\/\//],
 		},
 	},
-	// Let CRX derive extension pages from the manifest. Manual HTML inputs
-	// cause dev inline scripts to be registered twice for iframe pages.
-});
+	// CRX builds only the pages that the manifest opens itself, like the popup, and copies these.
+	// In development it serves them all, and as inputs their scripts would be registered twice.
+	build: command === "build" ? { rolldownOptions: { input: framePages } } : {},
+}));
