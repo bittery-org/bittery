@@ -192,27 +192,6 @@ impl Runtime {
         })
     }
 
-    /// A file belongs to an Item that the Server has. A new one, or the last edit, is sent first, and
-    /// the file waits for that with its request. Nothing of it is stored here.
-    async fn until_item_is_there(
-        &self,
-        account_id: &AccountId,
-        item_id: &str,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        let is_waiting = || {
-            let state = self.require_snapshot(account_id)?;
-            Ok::<_, RuntimeError>(state.waiting_change_of(item_id).is_some())
-        };
-        if is_waiting()? {
-            self.fetch_now(account_id, cancellation).await?;
-        }
-        if is_waiting()? {
-            return Err(retryable("the Item is not at the Server yet"));
-        }
-        Ok(())
-    }
-
     pub(super) async fn upload_attachment(
         &self,
         upload: Upload,
@@ -228,9 +207,9 @@ impl Runtime {
         };
         let storage = self.object_storage()?;
         let (account_id, item_id) = (&upload.account_id, &upload.item_id);
-        self.until_item_is_there(account_id, item_id, &cancellation)
-            .await?;
-        let flow = ForegroundServerFlow::open(self, account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open_for_item(self, account_id, item_id, &cancellation, ERRORS)
+                .await?;
         let mut target = UploadTarget::of(&flow, &upload)?;
         let file_size = i32::try_from(upload.file_size)
             .map_err(|_| size_rejected("Attachment plaintext is too large"))?;

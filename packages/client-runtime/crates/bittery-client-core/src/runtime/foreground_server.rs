@@ -85,6 +85,52 @@ impl<'a> ForegroundServerFlow<'a> {
         })
     }
 
+    /// For a request that needs an Item at the Server as the person sees it here. Its changes that
+    /// still wait are sent first. If one is refused, the person decides about that first.
+    pub(super) async fn open_for_item(
+        runtime: &'a Runtime,
+        account_id: &AccountId,
+        item_id: &str,
+        cancellation: &'a RequestCancellation,
+        errors: ForegroundServerErrors,
+    ) -> Result<Self, RuntimeError> {
+        let _unlocked = runtime.session(account_id)?;
+        let is_behind = |state: &AccountState| {
+            state.needs_refresh || state.waiting_change_of(item_id).is_some()
+        };
+        let before = runtime.require_snapshot(account_id)?;
+        if is_behind(&before) {
+            let fetched = runtime.fetch_now(account_id, cancellation).await;
+            fetched.map_err(|error| match error.code {
+                RuntimeErrorCode::RetryableTransport => {
+                    RuntimeError::new(errors.unreachable, error.message)
+                }
+                _ => error,
+            })?;
+        }
+        let flow = Self::open(runtime, account_id, cancellation, errors).await?;
+        let mut waited = before
+            .waiting()
+            .filter(|change| change.target.item_id() == Some(item_id));
+        let is_refused = waited.any(|change| {
+            let now = flow.expected.operation(&change.operation_id);
+            now.is_some_and(|change| change.rejected.is_some())
+        });
+        if is_refused {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::NotApplied,
+                "the last change of the Item was refused",
+            ));
+        }
+        if is_behind(&flow.expected) {
+            return Err(RuntimeError::new(
+                errors.unreachable,
+                "the Item is not at the Server yet",
+            ));
+        }
+        Ok(flow)
+    }
+
     pub(super) async fn token(&self) -> Result<SecretString, RuntimeError> {
         Ok(self.session().await?.token.clone())
     }
