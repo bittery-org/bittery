@@ -314,7 +314,11 @@ function Welcome() {
 			actions={
 				<>
 					{creatableVaults(vaults).length > 0 && (
-						<Button variant="main" size="big" onClick={() => create()}>
+						<Button
+							variant={isGuest ? "normal" : "main"}
+							size="big"
+							onClick={() => create()}
+						>
 							<IconPlus />
 							{m.item_first()}
 						</Button>

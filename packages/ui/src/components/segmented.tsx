@@ -31,7 +31,7 @@ export function Segmented<Value extends string | number>({
 				<Radio.Root
 					key={option.value}
 					value={option.value}
-					className="inline-flex h-7 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-full px-3 text-ink-soft text-small transition-colors hover:text-ink data-checked:bg-key data-checked:font-medium data-checked:text-ink data-checked:shadow-key phone:h-9 phone:flex-1 phone:px-1.5"
+					className="inline-flex h-7 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-full px-3 text-ink-soft text-small transition-colors hover:text-ink data-checked:bg-key data-checked:font-medium data-checked:text-ink data-checked:shadow-key phone:h-9 phone:min-w-fit phone:flex-1 phone:px-2.5"
 				>
 					{option.label}
 				</Radio.Root>

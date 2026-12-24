@@ -38,7 +38,9 @@ function Form() {
 }
 
 const field = (label: string) =>
-	screen.getByLabelText<HTMLInputElement>(label, { selector: "input" });
+	screen.getByLabelText<HTMLInputElement>(label, {
+		selector: "input, textarea",
+	});
 const write = (label: string, value: string) =>
 	fireEvent.change(field(label), { target: { value } });
 
