@@ -12,6 +12,7 @@ fn service() -> std::sync::Arc<dyn ObjectStorage> {
             bucket: variable("BITTERY_STORAGE_BUCKET"),
             access_key_id: variable("BITTERY_STORAGE_ACCESS_KEY_ID"),
             secret_access_key: variable("BITTERY_STORAGE_SECRET_ACCESS_KEY"),
+            is_bucket_in_host: false,
         }),
         cdn_url: None,
         attachment_upload_secret: String::new(),

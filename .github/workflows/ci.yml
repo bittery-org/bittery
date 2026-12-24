@@ -943,7 +943,7 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     strategy:
-      # One broken image must not hide the state of the other two.
+      # One broken image must not hide the state of the other one.
       fail-fast: false
       matrix:
         include:
@@ -953,11 +953,6 @@ jobs:
           - name: web
             context: .
             file: apps/web/Dockerfile
-          # The Railway edge proxy: a Caddy build with the Cloudflare DNS plugin.
-          # Its build context is its own directory, not the repo root.
-          - name: caddy
-            context: deploy/railway
-            file: deploy/railway/Dockerfile
     steps:
       - uses: actions/checkout@v7
 
@@ -1022,6 +1017,17 @@ jobs:
           BITTERY_DOOR_KEY: test-test-test-test-test
           DB_PASSWORD: ci-validation-only
         run: docker compose -f deploy/docker/docker-compose.yml config --quiet
+
+      - name: Validate both Caddyfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for place in docker railway; do
+            docker run --rm -e DOMAIN=example.com -e PORT=8080 -e SERVER=server:3000 \
+              -e WEB=web:8080 -e STORAGE=https://bucket.example.com \
+              -v "$PWD/deploy/$place/Caddyfile:/etc/caddy/Caddyfile:ro" \
+              caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          done
 
   # Vulnerability-database gate. This repo has five independent Cargo lockfiles
   # and takes weekly automated Cargo bumps from Dependabot; without this job a

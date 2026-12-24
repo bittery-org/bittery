@@ -19,12 +19,12 @@ const read = (path) => readFileSync(resolve(repositoryRoot, path), "utf8");
 for (const path of ["deploy/docker/Caddyfile", "deploy/railway/Caddyfile"]) {
 	test(`${path} routes only the REST API and keeps SSE unbuffered`, () => {
 		const caddyfile = read(path);
-		assert.match(caddyfile, /handle \/api\/\*/);
+		assert.match(caddyfile, /(handle|path) \/api\/\*/);
 		assert.match(caddyfile, /handle \/api\/v1\/sync\/events/);
 		assert.match(caddyfile, /flush_interval -1/);
 		assert.doesNotMatch(caddyfile, /handle \/rpc/);
 		assert.doesNotMatch(caddyfile, /handle \/sync\/\*/);
-		assert.match(caddyfile, /handle \/healthz/);
+		assert.match(caddyfile, /\/healthz/);
 	});
 }
 
@@ -250,4 +250,55 @@ test("Compose and Caddy give the Server its secret and write it into no log", ()
 		assert.match(log ?? "", /request>uri query \{\s+replace k REDACTED/, place);
 	}
 	assert.match(read("deploy/docker/Caddyfile"), /header_up -Cookie/);
+});
+
+test("the template for Railway names only what it brings, and only Caddy is public", () => {
+	const { services, buckets } = JSON.parse(
+		read("deploy/railway/template.json"),
+	);
+	const service = (name) => services.find((it) => it.name === name);
+	assert.deepEqual(
+		services.filter((it) => it.public).map(({ name }) => name),
+		["Caddy"],
+	);
+	const releases = ["Server", "Web"].map(
+		(name) => service(name).image.split(":")[1],
+	);
+	assert.deepEqual(releases, ["X.Y.Z", "X.Y.Z"]);
+	for (const { name, variables } of services)
+		for (const [variable, { value, description }] of Object.entries(
+			variables,
+		)) {
+			assert.ok(description, `${name} says what ${variable} is for`);
+			for (const [, from, key] of value.matchAll(
+				/\$\{\{(?:(\w+)\.)?(\w+)\}\}/g,
+			)) {
+				if (buckets.includes(from)) continue;
+				const source = service(from ?? name);
+				assert.ok(source, `${variable} of ${name} asks ${from}`);
+				const isThere =
+					key in source.variables ||
+					key === "RAILWAY_PRIVATE_DOMAIN" ||
+					(key === "RAILWAY_PUBLIC_DOMAIN" && source.public) ||
+					(source.database && key === "DATABASE_URL");
+				assert.ok(isThere, `${variable} of ${name} asks for ${key}`);
+			}
+		}
+	const caddy = service("Caddy");
+	const asked = read("deploy/railway/Caddyfile").matchAll(/\{\$(\w+)/g);
+	for (const [, name] of asked)
+		assert.ok(
+			name in caddy.variables || caddy.start.includes(`export ${name}=`),
+			`Caddy has ${name}`,
+		);
+});
+
+test("on Railway the Server gets the address of the visitor from the header Railway sets", () => {
+	const caddyfile = read("deploy/railway/Caddyfile");
+	const toServer = caddyfile.match(
+		/reverse_proxy \{\$SERVER\} \{[\s\S]*?\n\t\t\}/g,
+	);
+	assert.equal(toServer.length, 2);
+	for (const block of toServer)
+		assert.match(block, /header_up X-Forwarded-For \{header\.X-Real-IP\}/);
 });

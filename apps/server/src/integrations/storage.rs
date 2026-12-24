@@ -31,6 +31,7 @@ pub struct S3StorageConfig {
     pub bucket: String,
     pub access_key_id: String,
     pub secret_access_key: String,
+    pub is_bucket_in_host: bool,
 }
 
 #[async_trait::async_trait]
@@ -100,6 +101,7 @@ pub fn object_storage_from_config(
                 bucket: config.bucket.clone(),
                 access_key_id: config.access_key_id.clone(),
                 secret_access_key: config.secret_access_key.clone(),
+                is_bucket_in_host: config.is_bucket_in_host,
             },
             settings.cdn_url.clone(),
         )?)),
@@ -271,12 +273,20 @@ async fn head_object(
 fn object_url(config: &S3StorageConfig, key: &str) -> Result<Url, StorageError> {
     let mut url = Url::parse(config.endpoint.trim())
         .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
+    let bucket = config.bucket.trim_matches('/');
+    if config.is_bucket_in_host {
+        let host = format!("{bucket}.{}", url.host_str().unwrap_or_default());
+        url.set_host(Some(&host))
+            .map_err(|error| StorageError::InvalidConfig(error.to_string()))?;
+    }
     {
         let mut segments = url.path_segments_mut().map_err(|_| {
             StorageError::InvalidConfig("storage endpoint cannot be a base URL".into())
         })?;
         segments.pop_if_empty();
-        segments.push(config.bucket.trim_matches('/'));
+        if !config.is_bucket_in_host {
+            segments.push(bucket);
+        }
         for segment in key.trim_start_matches('/').split('/') {
             segments.push(segment);
         }
@@ -697,6 +707,23 @@ mod tests {
             Some("content-type;host"),
         );
         assert!(params.iter().any(|(key, _)| key == "X-Amz-Signature"));
+    }
+
+    #[test]
+    fn a_bucket_can_be_a_part_of_the_host() {
+        let config = S3StorageConfig {
+            endpoint: "https://storage.example.invalid".into(),
+            region: "auto".into(),
+            bucket: "bittery-test".into(),
+            access_key_id: "key".into(),
+            secret_access_key: "secret".into(),
+            is_bucket_in_host: true,
+        };
+        let day = Duration::from_secs(60);
+        let signed = presigned_url(&config, "GET", "vaults/a.png", Default::default(), day);
+        let url = Url::parse(&signed.unwrap()).unwrap();
+        assert_eq!(url.host_str(), Some("bittery-test.storage.example.invalid"));
+        assert_eq!(url.path(), "/vaults/a.png");
     }
 
     #[tokio::test]
