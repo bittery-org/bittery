@@ -113,6 +113,12 @@ export function warningText(warning: ImportWarning, m: Messages): string {
 			});
 		case "sync-account-skipped":
 			return m.vaults_import_warning_sync_account_skipped();
+		case "several-collections":
+			return m.vaults_import_warning_several_collections({
+				title: text(warning.params, "title"),
+				vaultName: text(warning.params, "vaultName"),
+				others: text(warning.params, "others"),
+			});
 		case "totp-settings-unsupported":
 			return m.vaults_import_warning_totp_settings_unsupported({
 				title: text(warning.params, "title"),
@@ -170,8 +176,6 @@ export function importErrorText(error: unknown, m: Messages): string {
 			return m.vaults_import_error_bitwarden_encrypted_export_unsupported();
 		case "bitwarden-attachment-export-unsupported":
 			return m.vaults_import_error_bitwarden_attachment_export_unsupported();
-		case "bitwarden-organization-export-unsupported":
-			return m.vaults_import_error_bitwarden_organization_export_unsupported();
 		case "keepassxc-keepass1-export-unsupported":
 			return m.vaults_import_error_keepassxc_keepass1_export_unsupported();
 		case "unsupported-item-provider":
@@ -191,6 +195,8 @@ export function nameOfVault(
 	switch (nameCode) {
 		case "no-folder":
 			return m.vaults_import_source_vault_no_folder();
+		case "no-collection":
+			return m.vaults_import_source_vault_no_collection();
 		case "chrome-passwords":
 			return m.vaults_import_source_vault_chrome_passwords();
 		case "no-group":

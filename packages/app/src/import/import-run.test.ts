@@ -5,7 +5,7 @@ import {
 } from "@bittery/client-runtime/client";
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { validateRuntimeRequest } from "../../../client-runtime/generated/runtime-protocol/validator.js";
-import { ImportRun } from "./import-run";
+import { type ImportMarks, ImportRun } from "./import-run";
 
 const draft = (title: string, category = "login") =>
 	({
@@ -25,6 +25,7 @@ function core({
 	const operations: OperationProjection[] = [];
 	const batches: { vaultId: string; titles: string[] }[] = [];
 	const vaults: string[] = [];
+	const shortForms: Record<string, unknown> = {};
 	const settle = (
 		kind: OperationProjection["kind"],
 		resolution: OperationProjection["resolution"],
@@ -41,15 +42,28 @@ function core({
 	};
 	const runtime = {
 		operations: () => ({
-			getSnapshot: () => ({ state: "ready", value: { operations } }),
+			getSnapshot: () => ({
+				state: "ready",
+				value: { operations, replicaRevision: String(operations.length) },
+			}),
 			subscribe: () => () => {},
 		}),
-		createVault: async ({ name }: { name: string }) => {
-			vaults.push(name);
+		createVault: async (input: { name: string; shortForm: string | null }) => {
+			const vaultId = `vault of ${input.name}`;
+			vaults.push(input.name);
+			if (input.shortForm) shortForms[vaultId] = input.shortForm;
+			const operationId = settle("createVault", "applied", null);
 			return {
-				vaultId: `vault of ${name}`,
-				operationId: settle("createVault", "applied", null),
+				vaultId,
+				operationId,
+				replicaRevision: String(operations.length),
 			};
+		},
+		updateVault: async (input: {
+			vaultId: string;
+			shortForm: { value: string };
+		}) => {
+			shortForms[input.vaultId] = input.shortForm.value;
 		},
 		importItems: async (input: {
 			accountId: string;
@@ -62,24 +76,29 @@ function core({
 			if (titles.includes("too large"))
 				throw new RuntimeRequestError("SIZE_REJECTED", "too large");
 			batches.push({ vaultId: input.vaultId, titles });
-			return {
-				itemIds: titles,
-				operationId: settle(
-					"importItems",
-					decide(batches.length),
-					titles.length,
-				),
-			};
+			const operationId = settle(
+				"importItems",
+				decide(batches.length),
+				titles.length,
+			);
+			return { itemIds: titles, operationId };
 		},
 	};
 	return {
 		batches,
 		vaults,
-		run: (parts: ConstructorParameters<typeof ImportRun>[2]) =>
+		shortForms,
+		run: (
+			parts: ConstructorParameters<typeof ImportRun>[2],
+			onMarks?: (marks: ImportMarks) => void,
+			begun?: ImportMarks,
+		) =>
 			new ImportRun(
 				runtime as unknown as ConstructorParameters<typeof ImportRun>[0],
 				"account",
 				parts,
+				onMarks,
+				begun,
 			),
 	};
 }
@@ -102,8 +121,13 @@ test("each Vault of the file goes where the person said, in batches", async () =
 		["work", 1],
 		["vault of Club", 2],
 	]);
-	expect(seen).toEqual([0, 200, 201, 203]);
-	expect(report).toEqual({ importedCount: 203, vaultCount: 2, failures: [] });
+	expect([...new Set(seen)]).toEqual([0, 200, 201, 203]);
+	expect(report).toEqual({
+		importedCount: 203,
+		vaultCount: 2,
+		shortFormCount: 0,
+		failures: [],
+	});
 });
 
 test("held and gone on, it brings everything once", async () => {
@@ -138,6 +162,7 @@ test("what cannot be saved does not take the rest along", async () => {
 	).toEqual({
 		importedCount: 5,
 		vaultCount: 1,
+		shortFormCount: 0,
 		failures: [{ name: "Work", count: 1 }],
 	});
 
@@ -154,6 +179,7 @@ test("what cannot be saved does not take the rest along", async () => {
 	).toEqual({
 		importedCount: 201,
 		vaultCount: 2,
+		shortFormCount: 0,
 		failures: [{ name: "Work", count: 1 }],
 	});
 
@@ -180,5 +206,78 @@ test("whoever leaves the page ends the import behind the last batch", async () =
 		{ name: "Work", vaultId: "work", items: drafts(401) },
 	]);
 	await expect(importing.go(left.signal, () => {})).rejects.toThrow();
+	expect(batches).toHaveLength(1);
+});
+
+/** What a Device still knows after its page was closed. */
+const stored = (marks: ImportMarks | undefined): ImportMarks =>
+	JSON.parse(JSON.stringify(marks));
+
+test("after the page was closed it goes on behind the last batch", async () => {
+	const closed = new AbortController();
+	const { run, batches, vaults, shortForms } = core({
+		decide: (batch) => {
+			if (batch === 2) closed.abort();
+			return "applied";
+		},
+	});
+	const parts = [
+		{ name: "Work", vaultId: "work", shortForm: "AB", items: drafts(201) },
+		{ name: "Club", vaultId: null, shortForm: "CD", items: drafts(3) },
+	];
+	let marks: ImportMarks | undefined;
+	await expect(
+		run(parts, (next) => {
+			marks = stored(next);
+		}).go(closed.signal, () => {}),
+	).rejects.toThrow();
+	expect(batches).toHaveLength(2);
+
+	const second = run(parts, () => {}, stored(marks));
+	expect(second.progress).toEqual({ name: "Club", done: 201, total: 204 });
+	expect(await second.go(here(), () => {})).toEqual({
+		importedCount: 204,
+		vaultCount: 2,
+		shortFormCount: 2,
+		failures: [],
+	});
+	expect(batches.map(({ titles }) => titles.length)).toEqual([200, 1, 3]);
+	// Nor does a Vault come twice.
+	expect(vaults).toEqual(["Club"]);
+	expect(shortForms).toEqual({ work: "AB", "vault of Club": "CD" });
+});
+
+test("a batch that was on its way when the page closed comes once", async () => {
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(401) }];
+	const { run, batches } = core();
+	const seen: ImportMarks[] = [];
+	await run(parts, (marks) => seen.push(stored(marks))).go(here(), () => {});
+	const sending = seen.filter(({ sent }) => sent).at(-1);
+
+	// Core has it already.
+	const report = await run(parts, () => {}, sending).go(here(), () => {});
+	expect(report?.importedCount).toBe(401);
+	expect(batches).toHaveLength(3);
+
+	// Core never got it.
+	const other = core();
+	await other.run(parts, () => {}, sending).go(here(), () => {});
+	expect(other.batches.map(({ titles }) => titles)).toEqual([["Item 400"]]);
+});
+
+test("an Account that locks stops the import, and nothing counts as missing", async () => {
+	const { run, batches } = core();
+	const importing = run([{ name: "Work", vaultId: "work", items: drafts(3) }]);
+	const { runtime } = importing as unknown as {
+		runtime: { importItems: () => Promise<unknown> };
+	};
+	const { importItems } = runtime;
+	runtime.importItems = async () => {
+		throw new RuntimeRequestError("AUTHENTICATION_REQUIRED", "locked");
+	};
+	expect(await importing.go(here(), () => {})).toBeNull();
+	expect(importing.progress.done).toBe(0);
+	runtime.importItems = importItems;
+	expect((await importing.go(here(), () => {}))?.importedCount).toBe(3);
 	expect(batches).toHaveLength(1);
 });

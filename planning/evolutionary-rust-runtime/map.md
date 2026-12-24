@@ -63,7 +63,6 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | Ticket | What it does |
 | --- | --- |
 | [137](issues/137-data-leaks.md) | Which passwords are in a data leak |
-| [138](issues/138-vault-short-form.md) | The import: suggested short forms, going on after a break, Bitwarden organisations |
 | [144](issues/144-what-somebody-could-see.md) | What somebody could see before they lost access |
 | [146](issues/146-open-without-a-connection.md) | Open without a connection, how fresh, master password before an export |
 | [147](issues/147-what-a-device-gives-up.md) | A signed-out device clears itself, Travel mode names what stays |
@@ -72,7 +71,7 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
 They change the same files of Core and its protocol, so they come one after the other: 144, 148, 137, 147, 146. 147 comes
-before 146, because both change what a Device keeps. The rest of 138 changes no Core.
+before 146, because both change what a Device keeps.
 
 **The Extension** follows 76: 152, 154 and 155 side by side, then 156. 76 then moves only what the Extension can do today;
 filling in over several steps, the suggested Vault and Basic Auth are in these tickets.

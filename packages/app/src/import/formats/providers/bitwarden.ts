@@ -23,12 +23,10 @@ import type {
 import { ImportProviderError } from "../types";
 
 /**
- * Exact column set of a Bitwarden individual-vault CSV export.
- * An organization export starts with `collections` instead of `folder`.
+ * The columns that every CSV export of Bitwarden has. The one of a person has `folder` and `favorite`
+ * too, the one of an organization has `collections`.
  */
 const CSV_REQUIRED_HEADERS = [
-	"folder",
-	"favorite",
 	"type",
 	"name",
 	"notes",
@@ -44,6 +42,21 @@ const NO_FOLDER_VAULT_ID = "bitwarden-no-folder";
 
 /** Fallback name; the app layer replaces it via `nameCode`. */
 const NO_FOLDER_VAULT_NAME = "No Folder";
+
+/** Where Items lie that are in no folder of a person, or in no collection of an organization. */
+const NO_PLACE = {
+	folder: {
+		id: NO_FOLDER_VAULT_ID,
+		name: NO_FOLDER_VAULT_NAME,
+		nameCode: "no-folder",
+	},
+	collection: {
+		id: "bitwarden-no-collection",
+		name: "No Collection",
+		nameCode: "no-collection",
+	},
+} as const;
+type Place = keyof typeof NO_PLACE;
 
 /** Bitwarden JSON item type discriminator. */
 const JSON_ITEM_TYPE_LOGIN = 1;
@@ -70,11 +83,17 @@ class SourceVaultBuilder {
 	private readonly byId = new Map<string, VaultAccumulator>();
 	private readonly ordered: VaultAccumulator[] = [];
 
+	/** The Vault for what lies nowhere. */
+	ensureNoPlace(place: Place): string {
+		const { id, name, nameCode } = NO_PLACE[place];
+		return this.ensure(nameCode, id, name, nameCode);
+	}
+
 	ensure(
 		key: string,
 		id: string,
 		name: string,
-		nameCode?: "no-folder",
+		nameCode?: ImportSourceVault["nameCode"],
 	): string {
 		const existing = this.byKey.get(key);
 		if (existing) {
@@ -190,11 +209,15 @@ export const bitwardenImportProvider: ImportProvider = {
 // ---------------------------------------------------------------------------
 
 function parseCsvExport(text: string): ImportPreview {
-	assertNotOrganizationCsv(text);
-
 	// The whole file is parsed and structurally validated up front. Anything
 	// structurally wrong throws here, before a single item is built.
-	const table = parseCsv(text, { requiredHeaders: CSV_REQUIRED_HEADERS });
+	const place: Place = isOrganizationCsv(text) ? "collection" : "folder";
+	const table = parseCsv(text, {
+		requiredHeaders:
+			place === "collection"
+				? ["collections", ...CSV_REQUIRED_HEADERS]
+				: ["folder", "favorite", ...CSV_REQUIRED_HEADERS],
+	});
 	const columns = buildColumnIndex(table.headers);
 
 	if (table.rows.length === 0) {
@@ -209,20 +232,22 @@ function parseCsvExport(text: string): ImportPreview {
 	table.rows.forEach((row, index) => {
 		// Row 1 is the header, so the first data row is row 2.
 		const rowNumber = index + 2;
-		const folderName = readCsvColumn(row, columns, "folder").trim();
-		const sourceVaultId = folderName
+		// Bitwarden writes several collections into one cell and reads them again like this.
+		const [placeName = "", ...otherNames] =
+			place === "collection"
+				? readCsvColumn(row, columns, "collections")
+						.split(",")
+						.map((name) => name.trim())
+						.filter(Boolean)
+				: [readCsvColumn(row, columns, "folder").trim()];
+		const sourceVaultId = placeName
 			? vaults.ensure(
-					`folder:${folderName}`,
-					buildFolderVaultId(index),
-					folderName,
+					`${place}:${placeName}`,
+					`bitwarden-${place}-${index + 1}`,
+					placeName,
 				)
-			: vaults.ensure(
-					"no-folder",
-					NO_FOLDER_VAULT_ID,
-					NO_FOLDER_VAULT_NAME,
-					"no-folder",
-				);
-		const vaultName = folderName || NO_FOLDER_VAULT_NAME;
+			: vaults.ensureNoPlace(place);
+		const vaultName = vaults.nameOf(sourceVaultId);
 		const itemId = `${sourceVaultId}-row-${rowNumber}`;
 
 		const rawTitle = readCsvColumn(row, columns, "name").trim();
@@ -252,6 +277,10 @@ function parseCsvExport(text: string): ImportPreview {
 				sourceItemId: itemId,
 			});
 		}
+		if (otherNames.length > 0)
+			warnings.push(
+				severalCollections(title, sourceVaultId, itemId, vaultName, otherNames),
+			);
 
 		const sourceCategory = readCsvColumn(row, columns, "type").trim();
 		const category = resolveCsvCategory(sourceCategory);
@@ -333,23 +362,34 @@ function parseCsvExport(text: string): ImportPreview {
 		vaults.countItem(sourceVaultId);
 	});
 
-	return buildPreview(vaults.toArray(), sourceItems, warnings, skippedCount);
+	return buildPreview(
+		place,
+		vaults.toArray(),
+		sourceItems,
+		warnings,
+		skippedCount,
+	);
 }
 
-/**
- * Bitwarden's organization export leads with `collections`. Detected before the
- * required-header check so the user is told to use an individual export instead
- * of being told the `folder` column is missing.
- */
-function assertNotOrganizationCsv(text: string): void {
-	const firstLine = text.replace(/^﻿/, "").split(/\r\n|\r|\n/, 1)[0] ?? "";
-	if (firstLine.trim().toLowerCase().startsWith("collections")) {
-		throw new ImportProviderError("bitwarden-organization-export-unsupported");
-	}
+/** The export of an organization begins with its `collections`. */
+function isOrganizationCsv(text: string): boolean {
+	return /^\uFEFF?\s*"?collections\b/i.test(text);
 }
 
-function buildFolderVaultId(rowIndex: number): string {
-	return `bitwarden-folder-${rowIndex + 1}`;
+/** An Item has one Vault here. The person hears where else it was, because other people saw it there. */
+function severalCollections(
+	title: string,
+	sourceVaultId: string,
+	sourceItemId: string,
+	vaultName: string,
+	others: readonly string[],
+): ImportWarning {
+	return {
+		code: "several-collections",
+		params: { title, vaultName, others: others.join(", ") },
+		sourceVaultId,
+		sourceItemId,
+	};
 }
 
 function resolveCsvCategory(sourceCategory: string): ItemCategory | null {
@@ -410,10 +450,12 @@ function parseJsonExport(text: string): ImportPreview {
 
 	assertNotEncryptedJson(record);
 
-	if (toArray(record.collections).length > 0) {
-		throw new ImportProviderError("bitwarden-organization-export-unsupported");
-	}
-
+	// The export of a person has `folders` in their place.
+	const place: Place =
+		toArray(record.collections).length > 0 ||
+		(Array.isArray(record.collections) && !Array.isArray(record.folders))
+			? "collection"
+			: "folder";
 	const items = toArray(record.items);
 	if (items.length === 0) {
 		throw new ImportProviderError("no-items-found");
@@ -424,19 +466,17 @@ function parseJsonExport(text: string): ImportPreview {
 	const sourceItems: ImportSourceItem[] = [];
 	let skippedCount = 0;
 
-	// Folders come first so empty folders still surface in the preview.
-	for (const folder of toArray(record.folders)) {
-		const folderRecord = asRecord(folder);
-		const folderId = readString(folderRecord?.id);
-		const folderName = readString(folderRecord?.name);
-		if (!folderId || !folderName) {
+	// They come first so that empty ones still surface in the preview.
+	for (const entry of toArray(
+		place === "collection" ? record.collections : record.folders,
+	)) {
+		const placeRecord = asRecord(entry);
+		const id = readString(placeRecord?.id);
+		const name = readString(placeRecord?.name);
+		if (!id || !name) {
 			continue;
 		}
-		vaults.ensure(
-			`folder:${folderId}`,
-			`bitwarden-folder-${folderId}`,
-			folderName,
-		);
+		vaults.ensure(`${place}:${id}`, `bitwarden-${place}-${id}`, name);
 	}
 
 	items.forEach((rawItem, index) => {
@@ -445,26 +485,18 @@ function parseJsonExport(text: string): ImportPreview {
 			skippedCount += 1;
 			warnings.push({
 				code: "invalid-item",
-				params: { itemNumber: index + 1, vaultName: NO_FOLDER_VAULT_NAME },
+				params: { itemNumber: index + 1, vaultName: NO_PLACE[place].name },
 			});
 			return;
 		}
 
-		// Folders are registered up front, so an unknown `folderId` is a dangling
-		// reference. Falling back to the unfoldered bucket keeps the raw GUID from
+		// All of them are registered up front, so an unknown id is a dangling
+		// reference. Falling back to the bucket for the rest keeps the raw GUID from
 		// surfacing as a vault name the user is asked to map.
-		const folderId = readString(item.folderId);
-		const folderVaultId = folderId
-			? vaults.idForKey(`folder:${folderId}`)
-			: undefined;
-		const sourceVaultId =
-			folderVaultId ??
-			vaults.ensure(
-				"no-folder",
-				NO_FOLDER_VAULT_ID,
-				NO_FOLDER_VAULT_NAME,
-				"no-folder",
-			);
+		const [placeVaultId, ...otherVaultIds] = (
+			place === "collection" ? toArray(item.collectionIds) : [item.folderId]
+		).flatMap((id) => vaults.idForKey(`${place}:${readString(id)}`) ?? []);
+		const sourceVaultId = placeVaultId ?? vaults.ensureNoPlace(place);
 		const itemId = readString(item.id) ?? `bitwarden-item-${index + 1}`;
 		const vaultName = vaults.nameOf(sourceVaultId);
 
@@ -521,6 +553,17 @@ function parseJsonExport(text: string): ImportPreview {
 			});
 			return;
 		}
+
+		if (otherVaultIds.length > 0)
+			warnings.push(
+				severalCollections(
+					title,
+					sourceVaultId,
+					itemId,
+					vaultName,
+					otherVaultIds.map((id) => vaults.nameOf(id)),
+				),
+			);
 
 		if (readNumber(item.reprompt) === 1) {
 			warnings.push({
@@ -582,7 +625,13 @@ function parseJsonExport(text: string): ImportPreview {
 		vaults.countItem(sourceVaultId);
 	});
 
-	return buildPreview(vaults.toArray(), sourceItems, warnings, skippedCount);
+	return buildPreview(
+		place,
+		vaults.toArray(),
+		sourceItems,
+		warnings,
+		skippedCount,
+	);
 }
 
 /**
@@ -886,6 +935,7 @@ function buildTotpFields(
 }
 
 function buildPreview(
+	place: Place,
 	sourceVaults: ImportSourceVault[],
 	sourceItems: ImportSourceItem[],
 	warnings: ImportWarning[],
@@ -897,6 +947,7 @@ function buildPreview(
 		sourceItems,
 		warnings,
 		errors: [],
+		isShared: place === "collection",
 		summary: {
 			vaultCount: sourceVaults.length,
 			itemCount: sourceItems.length,
