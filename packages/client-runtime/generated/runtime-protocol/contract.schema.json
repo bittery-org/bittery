@@ -2090,6 +2090,10 @@
         "lastUsed": {
           "$ref": "#/$defs/LastUsed"
         },
+        "leakCheck": {
+          "description": "Absent while the check is off.",
+          "$ref": "#/$defs/LeakCheck"
+        },
         "nextVaultColor": {
           "description": "The colour that a new Vault gets when nobody chooses one: the one that is used least.",
           "$ref": "#/$defs/VaultColor"
@@ -2158,6 +2162,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/LastUsed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "leakCheck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeakCheck"
             },
             {
               "type": "null"
@@ -2257,6 +2271,42 @@
       "required": [
         "items",
         "vaults"
+      ]
+    },
+    "LeakCheck": {
+      "description": "Which passwords are in a known data leak. A Login with a password that stands in neither list was\nchecked and is in none.",
+      "type": "object",
+      "properties": {
+        "checkedAt": {
+          "description": "When the last answer came.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isOn": {
+          "type": "boolean"
+        },
+        "leaked": {
+          "description": "By Item.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unchecked": {
+          "description": "Items whose password has no answer yet, whatever the reason is.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "isOn",
+        "leaked",
+        "unchecked"
       ]
     },
     "LocalDataAccount": {
@@ -5967,6 +6017,28 @@
             "type",
             "accountId",
             "vaultId"
+          ]
+        },
+        {
+          "description": "Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters\nof a hash, and the service sees the address of this Device.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isOn": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLeakCheck"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "isOn"
           ]
         },
         {
