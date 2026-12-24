@@ -3,7 +3,6 @@ import type {
 	ItemsProjection,
 	OperationsProjection,
 	TravelModeProjection,
-	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
 	type CreateVaultInput,
@@ -39,15 +38,6 @@ export function useRuntimeTravelMode(
 	return useRuntimeStore(
 		accountId == null ? null : client.travelMode(accountId),
 		IDLE_SNAPSHOT as RuntimeSnapshot<TravelModeProjection>,
-	);
-}
-
-/** Device-wide writable Vault authority shared by every React consumer. */
-export function useRuntimeWritableVaults(): RuntimeSnapshot<WritableVaultCatalogProjection> {
-	const client = useRuntimeClient();
-	return useRuntimeStore(
-		client.writableVaults(),
-		IDLE_SNAPSHOT as RuntimeSnapshot<WritableVaultCatalogProjection>,
 	);
 }
 

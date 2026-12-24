@@ -34,7 +34,6 @@ export * from "./components/notice";
 export * from "./components/paper";
 export * from "./components/password-generator";
 export * from "./components/popover";
-export * from "./components/progress";
 export * from "./components/question";
 export * from "./components/row";
 export * from "./components/search-field";
