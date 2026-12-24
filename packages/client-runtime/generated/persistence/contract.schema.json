@@ -250,7 +250,8 @@
       "enum": [
         "vault",
         "item",
-        "operation"
+        "operation",
+        "lastUsed"
       ]
     },
     "StoredHead": {
