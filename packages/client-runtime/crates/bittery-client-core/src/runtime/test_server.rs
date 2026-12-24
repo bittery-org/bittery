@@ -51,7 +51,7 @@ impl ServerVault {
             "vaultType": if self.shared { "team" } else { "personal" },
             "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
-            "keyVersion": self.key_version, "keyRotationDue": false,
+            "keyVersion": self.key_version, "keyRotationDue": false, "members": [],
         })
     }
 }

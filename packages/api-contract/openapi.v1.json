@@ -6099,6 +6099,158 @@
         ]
       }
     },
+    "/api/v1/teams/{teamId}/invitations/{invitationId}/vaults": {
+      "put": {
+        "tags": [
+          "team-invitations"
+        ],
+        "description": "Replaces the Vaults that an open Invitation asks for, of those that the caller manages.",
+        "operationId": "setTeamInvitationVaults",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInvitationVaultsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teams/{teamId}/members": {
       "get": {
         "tags": [
@@ -6328,6 +6480,156 @@
           },
           "415": {
             "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "team-members"
+        ],
+        "description": "Makes a Member an admin or an admin a Member. Open Invitations of somebody who may no longer invite are withdrawn.",
+        "operationId": "updateTeamMemberRole",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTeamMemberRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12477,9 +12779,20 @@
           "encryptedVaultKey",
           "role",
           "keyVersion",
-          "keyRotationDue"
+          "keyRotationDue",
+          "members"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "encryptedVaultKey": {
             "type": "string"
           },
@@ -12506,11 +12819,23 @@
             "format": "int32",
             "minimum": 1
           },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultMemberResponse"
+            }
+          },
           "name": {
             "type": "string"
           },
           "role": {
             "$ref": "#/components/schemas/VaultRole"
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "vaultType": {
             "$ref": "#/components/schemas/VaultType"
@@ -12831,6 +13156,16 @@
           "icon"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "encryptedVaultKey": {
             "type": "string",
             "maxLength": 65536
@@ -12843,6 +13178,14 @@
           "name": {
             "type": "string",
             "maxLength": 200,
+            "minLength": 2
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
             "minLength": 2
           },
           "vaultType": {
@@ -12992,7 +13335,8 @@
                 "status",
                 "invitedBy",
                 "createdAt",
-                "expiresAt"
+                "expiresAt",
+                "requestedVaults"
               ],
               "properties": {
                 "createdAt": {
@@ -13009,6 +13353,13 @@
                 },
                 "invitedBy": {
                   "type": "string"
+                },
+                "requestedVaults": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestedVault"
+                  },
+                  "description": "Of the Vaults that the Invitation asks for, those that the caller manages."
                 },
                 "role": {
                   "$ref": "#/components/schemas/TeamRole"
@@ -13354,7 +13705,7 @@
                 "email",
                 "role",
                 "joinedAt",
-                "skippedVaults"
+                "waitingVaults"
               ],
               "properties": {
                 "email": {
@@ -13369,15 +13720,15 @@
                 "role": {
                   "$ref": "#/components/schemas/TeamRole"
                 },
-                "skippedVaults": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Vaults this person joined without, because their key had been replaced since the invitation."
-                },
                 "userId": {
                   "type": "string"
+                },
+                "waitingVaults": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestedVault"
+                  },
+                  "description": "Vaults that this person shall get, of those that the caller manages."
                 }
               }
             },
@@ -14273,7 +14624,8 @@
           "status",
           "invitedBy",
           "createdAt",
-          "expiresAt"
+          "expiresAt",
+          "requestedVaults"
         ],
         "properties": {
           "createdAt": {
@@ -14290,6 +14642,13 @@
           },
           "invitedBy": {
             "type": "string"
+          },
+          "requestedVaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestedVault"
+            },
+            "description": "Of the Vaults that the Invitation asks for, those that the caller manages."
           },
           "role": {
             "$ref": "#/components/schemas/TeamRole"
@@ -15649,6 +16008,42 @@
         },
         "additionalProperties": false
       },
+      "RequestedVault": {
+        "type": "object",
+        "description": "A Vault that waits for somebody, as its managers see it.",
+        "required": [
+          "vaultId",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/VaultRole"
+          },
+          "vaultId": {
+            "type": "string"
+          }
+        }
+      },
+      "RequestedVaultRequest": {
+        "type": "object",
+        "required": [
+          "vaultId",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/VaultRole"
+          },
+          "vaultId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ResendInvitationResponse": {
         "type": "object",
         "required": [
@@ -15832,6 +16227,17 @@
             },
             "maxItems": 100
           },
+          "requestedVaults": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RequestedVaultRequest"
+            },
+            "description": "Vaults that the person shall get. They wait after joining until a manager gives access.",
+            "maxItems": 500
+          },
           "role": {
             "$ref": "#/components/schemas/TeamRole"
           }
@@ -15928,6 +16334,22 @@
             "type": "string"
           }
         }
+      },
+      "SetInvitationVaultsRequest": {
+        "type": "object",
+        "required": [
+          "vaults"
+        ],
+        "properties": {
+          "vaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestedVaultRequest"
+            },
+            "maxItems": 500
+          }
+        },
+        "additionalProperties": false
       },
       "ShareAccessLogResponse": {
         "type": "object",
@@ -16556,7 +16978,7 @@
           "email",
           "role",
           "joinedAt",
-          "skippedVaults"
+          "waitingVaults"
         ],
         "properties": {
           "email": {
@@ -16571,15 +16993,15 @@
           "role": {
             "$ref": "#/components/schemas/TeamRole"
           },
-          "skippedVaults": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Vaults this person joined without, because their key had been replaced since the invitation."
-          },
           "userId": {
             "type": "string"
+          },
+          "waitingVaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestedVault"
+            },
+            "description": "Vaults that this person shall get, of those that the caller manages."
           }
         }
       },
@@ -16784,6 +17206,18 @@
         },
         "additionalProperties": false
       },
+      "UpdateTeamMemberRoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/TeamRole"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateTeamRequest": {
         "type": "object",
         "properties": {
@@ -16799,6 +17233,16 @@
       "UpdateVaultBody": {
         "type": "object",
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -16811,6 +17255,14 @@
               "null"
             ],
             "maxLength": 200
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
+            "minLength": 2
           }
         },
         "additionalProperties": false
@@ -16834,6 +17286,16 @@
           "name"
         ],
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -16851,6 +17313,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -16954,6 +17422,20 @@
             "type": "string"
           }
         }
+      },
+      "VaultColor": {
+        "type": "string",
+        "description": "Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.",
+        "enum": [
+          "teal",
+          "blue",
+          "green",
+          "ochre",
+          "orange",
+          "red",
+          "pink",
+          "gray"
+        ]
       },
       "VaultDeletionBody": {
         "type": "object",
@@ -17160,6 +17642,16 @@
       "VaultMetadataUpdateBody": {
         "type": "object",
         "properties": {
+          "color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VaultColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "type": [
               "string",
@@ -17172,6 +17664,14 @@
               "null"
             ],
             "maxLength": 200
+          },
+          "shortForm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 5,
+            "minLength": 2
           }
         },
         "additionalProperties": false

@@ -11,6 +11,7 @@ use crate::{
         fetch_latest_visible_event_id, fetch_user_vault_ids, fetch_visible_cursor_event,
         fetch_visible_events_since, load_bootstrap_attachment_rows,
     },
+    domains::vaults::VaultMemberResponse,
     error::AppError,
     integrations::storage,
     shapes::{
@@ -71,7 +72,7 @@ bootstrap_vault_summary_shape!(service_struct {
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct BootstrapVaultSummary
-});
+}, member = VaultMemberResponse);
 
 attachment_shape! {
     #[derive(Debug, Clone, Serialize)]
@@ -257,10 +258,13 @@ pub(crate) async fn bootstrap_items(
                         .vault_image_key
                         .as_deref()
                         .and_then(|key| object_storage.public_url(key)),
+                    short_form: vault.short_form,
+                    color: vault.color,
                     encrypted_vault_key: vault.encrypted_vault_key,
                     role: vault.role,
                     key_version: vault.key_version,
                     key_rotation_due: vault.key_rotation_due,
+                    members: vault.members.0,
                 })
                 .collect();
             return Ok(BootstrapItemsResponse::Vaults {
@@ -408,6 +412,8 @@ async fn load_bootstrap_attachments(
 }
 
 pub(crate) mod http;
+#[cfg(test)]
+mod members_tests;
 pub(crate) mod pubsub;
 pub(crate) mod records;
 pub(crate) mod shape;

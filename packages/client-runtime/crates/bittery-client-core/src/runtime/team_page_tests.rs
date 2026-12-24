@@ -164,11 +164,11 @@ impl SerializedHttpExecutor for TeamPageServer {
                     json!({"items":[],"hasMore":true,"nextCursor":next})
                 } else {
                     assert!(cursor.is_none());
-                    json!({"items":[{"userId":USER,"name":"Owner","email":"owner@example.test","role":"owner","joinedAt":"2026-01-01T00:00:00Z","skippedVaults":[]}],"hasMore":false,"nextCursor":null})
+                    json!({"items":[{"userId":USER,"name":"Owner","email":"owner@example.test","role":"owner","joinedAt":"2026-01-01T00:00:00Z","waitingVaults":[]}],"hasMore":false,"nextCursor":null})
                 }
             }
             "/api/v1/teams/team-1/invitations" => {
-                json!({"items":[{"id":"open","email":"new@example.test","role":"member","status":"pending","invitedBy":USER,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z"}],"hasMore":false,"nextCursor":null})
+                json!({"items":[{"id":"open","email":"new@example.test","role":"member","status":"pending","invitedBy":USER,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z","requestedVaults":[]}],"hasMore":false,"nextCursor":null})
             }
             _ => panic!("unexpected Team route: {path}"),
         };

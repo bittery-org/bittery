@@ -17,6 +17,8 @@ macro_rules! update_vault_shape {
             name: String,
             icon: Option<String>,
             image_url: Option<String>,
+            short_form: Option<String>,
+            color: Option<$crate::db::enums::VaultColor>,
         } }
     };
 }

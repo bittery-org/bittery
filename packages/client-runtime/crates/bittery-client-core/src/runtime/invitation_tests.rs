@@ -265,7 +265,7 @@ impl SerializedHttpExecutor for InvitationServer {
                     } else {
                         "recipient@example.test"
                     },
-                    "role": "member", "status": "pending", "invitedBy": USER,
+                    "role": "member", "status": "pending", "invitedBy": USER, "requestedVaults": [],
                     "createdAt": "2026-01-01T00:00:00Z", "expiresAt": "2099-01-01T00:00:00Z"}],
                 "hasMore": false, "nextCursor": null
             }),

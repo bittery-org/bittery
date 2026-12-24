@@ -2,6 +2,10 @@
 
 Status: ready-for-agent
 Blocked by: 142, and the word lists of 150
+Server: done. Core sends `requestedVaults` with `sendTeamInvitation`, changes them with `setTeamInvitationVaults`
+(`PUT /teams/{teamId}/invitations/{invitationId}/vaults`) and reads them in `listTeamInvitations`. What waits after
+joining is `waitingVaults` in `listTeamMembers`; `addVaultMember` settles it. Team role: `updateTeamMemberRole`
+(`PATCH /teams/{teamId}/members/{userId}`).
 
 A new colleague gets twelve Vaults, a new customer gets three people. Today each of them is a dialog of its own, an
 Invitation to a new address cannot name a Vault, and nobody can become an admin of the Team later.

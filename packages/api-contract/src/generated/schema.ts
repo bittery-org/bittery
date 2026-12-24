@@ -724,6 +724,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/teams/{teamId}/invitations/{invitationId}/vaults": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** @description Replaces the Vaults that an open Invitation asks for, of those that the caller manages. */
+        readonly put: operations["setTeamInvitationVaults"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/teams/{teamId}/members": {
         readonly parameters: {
             readonly query?: never;
@@ -754,7 +771,8 @@ export interface paths {
         readonly delete: operations["removeTeamMember"];
         readonly options?: never;
         readonly head?: never;
-        readonly patch?: never;
+        /** @description Makes a Member an admin or an admin a Member. Open Invitations of somebody who may no longer invite are withdrawn. */
+        readonly patch: operations["updateTeamMemberRole"];
         readonly trace?: never;
     };
     readonly "/api/v1/teams/{teamId}/members/{userId}/access": {
@@ -1460,6 +1478,7 @@ export interface components {
             readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
         };
         readonly BootstrapVaultSummary: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly encryptedVaultKey: string;
             readonly icon?: string | null;
             readonly id: string;
@@ -1467,8 +1486,10 @@ export interface components {
             readonly keyRotationDue: boolean;
             /** Format: int32 */
             readonly keyVersion: number;
+            readonly members: readonly components["schemas"]["VaultMemberResponse"][];
             readonly name: string;
             readonly role: components["schemas"]["VaultRole"];
+            readonly shortForm?: string | null;
             readonly vaultType: components["schemas"]["VaultType"];
         };
         readonly BulkImportBody: {
@@ -1557,9 +1578,11 @@ export interface components {
             readonly status: "rejected";
         };
         readonly CreateVaultBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly encryptedVaultKey: string;
             readonly icon: string;
             readonly name: string;
+            readonly shortForm?: string | null;
             readonly vaultType: components["schemas"]["VaultType"];
         };
         /** @enum {string} */
@@ -1597,6 +1620,8 @@ export interface components {
                 readonly expiresAt: string;
                 readonly id: string;
                 readonly invitedBy: string;
+                /** @description Of the Vaults that the Invitation asks for, those that the caller manages. */
+                readonly requestedVaults: readonly components["schemas"]["RequestedVault"][];
                 readonly role: components["schemas"]["TeamRole"];
                 readonly status: components["schemas"]["InvitationStatus"];
             }[];
@@ -1670,9 +1695,9 @@ export interface components {
                 readonly joinedAt: string;
                 readonly name: string;
                 readonly role: components["schemas"]["TeamRole"];
-                /** @description Vaults this person joined without, because their key had been replaced since the invitation. */
-                readonly skippedVaults: readonly string[];
                 readonly userId: string;
+                /** @description Vaults that this person shall get, of those that the caller manages. */
+                readonly waitingVaults: readonly components["schemas"]["RequestedVault"][];
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
@@ -1882,6 +1907,8 @@ export interface components {
             readonly expiresAt: string;
             readonly id: string;
             readonly invitedBy: string;
+            /** @description Of the Vaults that the Invitation asks for, those that the caller manages. */
+            readonly requestedVaults: readonly components["schemas"]["RequestedVault"][];
             readonly role: components["schemas"]["TeamRole"];
             readonly status: components["schemas"]["InvitationStatus"];
         };
@@ -2235,6 +2262,16 @@ export interface components {
         readonly RenameSessionRequest: {
             readonly deviceName: string;
         };
+        /** @description A Vault that waits for somebody, as its managers see it. */
+        readonly RequestedVault: {
+            readonly name: string;
+            readonly role: components["schemas"]["VaultRole"];
+            readonly vaultId: string;
+        };
+        readonly RequestedVaultRequest: {
+            readonly role: components["schemas"]["VaultRole"];
+            readonly vaultId: string;
+        };
         readonly ResendInvitationResponse: {
             readonly invitationId: string;
             readonly token: string;
@@ -2279,6 +2316,8 @@ export interface components {
         readonly SendInvitationRequest: {
             readonly email: string;
             readonly pendingVaultKeys?: readonly components["schemas"]["PendingVaultKeyRequest"][] | null;
+            /** @description Vaults that the person shall get. They wait after joining until a manager gives access. */
+            readonly requestedVaults?: readonly components["schemas"]["RequestedVaultRequest"][] | null;
             readonly role?: components["schemas"]["TeamRole"];
         };
         readonly SendInvitationResponse: {
@@ -2300,6 +2339,9 @@ export interface components {
             readonly osName?: string | null;
             readonly osVersion?: string | null;
             readonly platform: string;
+        };
+        readonly SetInvitationVaultsRequest: {
+            readonly vaults: readonly components["schemas"]["RequestedVaultRequest"][];
         };
         readonly ShareAccessLogResponse: {
             readonly accessedAt: string;
@@ -2460,9 +2502,9 @@ export interface components {
             readonly joinedAt: string;
             readonly name: string;
             readonly role: components["schemas"]["TeamRole"];
-            /** @description Vaults this person joined without, because their key had been replaced since the invitation. */
-            readonly skippedVaults: readonly string[];
             readonly userId: string;
+            /** @description Vaults that this person shall get, of those that the caller manages. */
+            readonly waitingVaults: readonly components["schemas"]["RequestedVault"][];
         };
         /**
          * @description Team role — maps to PostgreSQL `team_role` enum.
@@ -2520,21 +2562,28 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
+        readonly UpdateTeamMemberRoleRequest: {
+            readonly role: components["schemas"]["TeamRole"];
+        };
         readonly UpdateTeamRequest: {
             readonly name?: string | null;
         };
         readonly UpdateVaultBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly name?: string | null;
+            readonly shortForm?: string | null;
         };
         readonly UpdateVaultMemberRoleBody: {
             readonly role: components["schemas"]["VaultRole"];
         };
         readonly UpdateVaultResponse: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly id: string;
             readonly imageUrl?: string | null;
             readonly name: string;
+            readonly shortForm?: string | null;
         };
         readonly VaultAttachmentResponse: {
             readonly attachmentKeyAlgorithm: string;
@@ -2564,6 +2613,11 @@ export interface components {
             readonly publicKey: string;
             readonly userId: string;
         };
+        /**
+         * @description Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.
+         * @enum {string}
+         */
+        readonly VaultColor: "teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray";
         readonly VaultDeletionBody: Record<string, never>;
         readonly VaultDetailsResponseDto: {
             readonly createdAt: string;
@@ -2615,8 +2669,10 @@ export interface components {
             readonly userId: string;
         };
         readonly VaultMetadataUpdateBody: {
+            readonly color?: components["schemas"]["VaultColor"] | null;
             readonly icon?: string | null;
             readonly name?: string | null;
+            readonly shortForm?: string | null;
         };
         /** @enum {string} */
         readonly VaultMutationOperationRejectionCode: "vault_access_denied";
@@ -7225,6 +7281,116 @@ export interface operations {
             };
         };
     };
+    readonly setTeamInvitationVaults: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly teamId: string;
+                readonly invitationId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SetInvitationVaultsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Bad request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported media type */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid request body */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Rate limited */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal error */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     readonly listTeamMembers: {
         readonly parameters: {
             readonly query?: {
@@ -7392,6 +7558,116 @@ export interface operations {
             };
             /** @description Unsupported media type */
             readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Rate limited */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal error */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readonly updateTeamMemberRole: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly teamId: string;
+                readonly userId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/merge-patch+json": components["schemas"]["UpdateTeamMemberRoleRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Bad request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported media type */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid request body */
+            readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

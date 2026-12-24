@@ -41,6 +41,10 @@ pub const NAME_MIN_CHARS: usize = crate::domains::vaults::VAULT_NAME_MIN_CHARS;
 /// [`VAULT_ICON_MAX_CHARS`](crate::domains::vaults::VAULT_ICON_MAX_CHARS).
 pub const ICON_MAX_CHARS: usize = crate::domains::vaults::VAULT_ICON_MAX_CHARS;
 
+/// Maximum characters in the short form of a Vault, matching
+/// [`VAULT_SHORT_FORM_MAX_CHARS`](crate::domains::vaults::VAULT_SHORT_FORM_MAX_CHARS).
+pub const SHORT_FORM_MAX_CHARS: usize = crate::domains::vaults::VAULT_SHORT_FORM_MAX_CHARS;
+
 /// Maximum characters in a vault or team display name, matching
 /// [`VAULT_NAME_MAX_CHARS`](crate::domains::vaults::VAULT_NAME_MAX_CHARS).
 pub const NAME_MAX_CHARS: usize = crate::domains::vaults::VAULT_NAME_MAX_CHARS;

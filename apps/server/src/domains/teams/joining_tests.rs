@@ -16,7 +16,7 @@ use crate::{
 
 /// Alice owns the Team and Adam administers it. Alice owns the Vault `managed`. Bob is alone in his
 /// personal Team, where `own` is a personal Vault and `lonely` one that he shared with nobody.
-async fn seed(pool: &PgPool) {
+pub(in crate::domains::teams) async fn seed(pool: &PgPool) {
     for user in ["alice", "adam", "bob"] {
         seed_user(pool, user, user, &format!("{user}@example.com")).await;
     }
@@ -41,7 +41,7 @@ async fn seed(pool: &PgPool) {
     }
 }
 
-async fn send(
+pub(in crate::domains::teams) async fn send(
     app: &ApiTestApp,
     user: &str,
     method: Method,
@@ -66,12 +66,16 @@ fn by_link(invitation: &ApiTestResponse) -> String {
     format!("/api/v1/public/team-invitations/{token}/accept")
 }
 
-fn by_id(invitation: &ApiTestResponse) -> String {
+pub(in crate::domains::teams) fn by_id(invitation: &ApiTestResponse) -> String {
     let id = invitation.body["invitationId"].as_str().unwrap();
     format!("/api/v1/users/me/team-invitations/{id}/accept")
 }
 
-async fn accept(app: &ApiTestApp, user: &str, path: &str) -> ApiTestResponse {
+pub(in crate::domains::teams) async fn accept(
+    app: &ApiTestApp,
+    user: &str,
+    path: &str,
+) -> ApiTestResponse {
     send(app, user, Method::POST, path, None).await
 }
 
@@ -231,7 +235,7 @@ async fn work_that_waited_for_an_own_vault_is_accepted_after_joining() {
 }
 
 /// Runs both requests so that the first one gets its turn first.
-async fn in_turn(
+pub(in crate::domains::teams) async fn in_turn(
     pool: &PgPool,
     first: impl Future<Output = ApiTestResponse>,
     second: impl Future<Output = ApiTestResponse>,

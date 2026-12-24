@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 use crate::{
     config::format_timestamp,
-    db::enums::{InvitationStatus, SyncEntityType, SyncEventType, TeamRole, TeamType},
+    db::enums::{InvitationStatus, SyncEntityType, SyncEventType, TeamRole, TeamType, VaultRole},
     db::events::{
         begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
         insert_sync_event,
@@ -23,6 +23,7 @@ use crate::{
 
 use super::{
     departure::end_personal_team,
+    requested_vaults::{keep_requested_vaults_waiting, request_vaults, RequestedVault},
     service::{ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput},
 };
 
@@ -49,6 +50,8 @@ pub struct SendInvitationInput {
     #[serde(default = "default_invitation_role")]
     pub role: TeamRole,
     pub pending_vault_keys: Option<Vec<PendingVaultKeyEntry>>,
+    #[serde(default)]
+    pub requested_vaults: Vec<(String, VaultRole)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -275,6 +278,14 @@ pub(crate) async fn send_invitation(
 	.execute(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to create invitation"))?;
+    request_vaults(
+        &mut transaction,
+        &input.team_id,
+        &invitation_id,
+        user_id,
+        &input.requested_vaults,
+    )
+    .await?;
     transaction
         .commit()
         .await
@@ -362,7 +373,9 @@ pub(crate) async fn accept_invitation_by_id(
 }
 
 /// The Sync order comes first. Only then may the Invitation be read.
-async fn begin_invitation_change(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+pub(super) async fn begin_invitation_change(
+    pool: &PgPool,
+) -> Result<Transaction<'_, Postgres>, AppError> {
     begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start invitation change"))
@@ -440,6 +453,8 @@ pub(crate) async fn join_team(
     .await
     .map_err(|error| database_error(error, "Failed to update team membership"))?;
     grant_invited_vaults(transaction, user_id, invitation, &pending_keys).await?;
+    keep_requested_vaults_waiting(transaction, &invitation.team_id, &invitation.id, user_id)
+        .await?;
     query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
         .bind(now)
         .bind(&invitation.id)
@@ -486,12 +501,13 @@ async fn grant_invited_vaults(
         )
         .await?
         {
-            query("INSERT INTO vault_access_skipped (vault_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            query("INSERT INTO vault_access_waiting (vault_id, user_id, role) VALUES ($1, $2, $3::vault_role) ON CONFLICT DO NOTHING")
                 .bind(&pending_key.vault_id)
                 .bind(user_id)
+                .bind(invitation.role.vault_role())
                 .execute(&mut **transaction)
                 .await
-                .map_err(|error| database_error(error, "Failed to record a skipped Vault"))?;
+                .map_err(|error| database_error(error, "Failed to record a waiting Vault"))?;
             continue;
         }
         query("INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) VALUES ($1, $2, $3, $4, $5::vault_role)")
@@ -678,6 +694,7 @@ pub(crate) mod invitation_handlers {
         pub invited_by: String,
         pub created_at: String,
         pub expires_at: String,
+        pub requested_vaults: Vec<RequestedVault>,
     }
 
     pub(crate) async fn list_team_invitations(
@@ -700,9 +717,10 @@ pub(crate) mod invitation_handlers {
         ensure_team_admin(actor.role)?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
-			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status = 'pending' ORDER BY ti.created_at DESC",
+			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status = 'pending' ORDER BY ti.created_at DESC",
 		)
 		.bind(&input.team_id)
+		.bind(user_id)
 		.fetch_all(pool)
 		.await
 		.map_err(|error| database_error(error, "Failed to load invitations"))?;
@@ -717,6 +735,7 @@ pub(crate) mod invitation_handlers {
                 invited_by: invitation.invited_by_name,
                 created_at: format_timestamp(invitation.created_at),
                 expires_at: format_timestamp(invitation.expires_at),
+                requested_vaults: invitation.requested_vaults.0,
             })
             .collect())
     }
@@ -843,4 +862,4 @@ async fn assert_invitation_pending_vault_keys_are_authorized(
 
 #[cfg(test)]
 #[path = "joining_tests.rs"]
-mod joining_tests;
+pub(super) mod joining_tests;

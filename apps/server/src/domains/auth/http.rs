@@ -631,7 +631,8 @@ async fn update_email(
         },
         request.metadata.language,
     )
-    .await?;
+    .await
+    .notify_sync(&state)?;
     Ok(Json(SuccessResponse {
         success: response.success,
     }))
@@ -990,7 +991,9 @@ mod tests {
             ("/users/me/password-changes", "post"),
             ("/users/me/secret-key-rotations", "post"),
             ("/users/me/recovery-key", "put"),
-            ("/users/me", "patch"), ("/users/me/kit-check", "put"), ("/users/me", "delete"),
+            ("/users/me", "patch"),
+            ("/users/me/kit-check", "put"),
+            ("/users/me", "delete"),
             ("/sessions/{sessionId}", "delete"),
             ("/sessions/{sessionId}", "patch"),
             ("/sessions/current/refresh", "post"),

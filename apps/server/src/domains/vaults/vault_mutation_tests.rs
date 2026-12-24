@@ -265,6 +265,10 @@ async fn syntactically_invalid_mutations_do_not_retain_outcomes() {
             ("metadata-updates", json!({"name":null})),
             ("metadata-updates", json!({"name":" x "})),
             ("metadata-updates", json!({"imageKey":"not-a-wire-field"})),
+            ("metadata-updates", json!({"shortForm":"A"})),
+            ("metadata-updates", json!({"shortForm":"ABCDEF"})),
+            ("metadata-updates", json!({"shortForm":"A B"})),
+            ("metadata-updates", json!({"color":"purple"})),
             ("deletions", json!({"name":"unexpected"})),
         ] {
             let mut headers = authenticated_json_headers(&session.token);
@@ -463,6 +467,72 @@ async fn vault_deletion_preserves_prior_item_outcome_and_later_item_work_reaches
         assert_eq!(after.status, StatusCode::OK);
         assert_eq!(after.body["result"]["status"], "rejected");
         assert_eq!(after.body["result"]["code"], "item_not_found");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_short_form_and_a_color_belong_to_the_vault_for_everybody_in_it() {
+    with_api_test_app("vault_short_form", |app| async move {
+        for user in ["short_owner", "short_member"] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+        }
+        let vault = "short_form_vault";
+        let send = async |user: &str, method: Method, path: &str, operation: &str, body| {
+            let session = app.issue_session(user).await;
+            let mut headers = authenticated_json_headers(&session.token);
+            headers.insert("idempotency-key", operation.parse().unwrap());
+            let path = format!("/api/v1/{path}");
+            let answer = app.api_json(method, &path, body, headers).await;
+            answer.assert_contract_status();
+            answer.body
+        };
+        // What the Vault looks like to somebody who is only a Member.
+        let seen = async || {
+            let path = "sync/bootstrap?phase=vaults";
+            let page = send("short_member", Method::GET, path, "read", None).await;
+            let vault = &page["vaults"][0];
+            json!([vault["name"], vault["shortForm"], vault["color"]])
+        };
+        let new = |short_form: &str| {
+            Some(json!({
+                "name": "Lindenhof", "vaultType": "personal", "encryptedVaultKey": "wrapped",
+                "icon": "lock", "shortForm": short_form, "color": "ochre"
+            }))
+        };
+        let path = format!("vaults/{vault}");
+        let refused = send("short_owner", Method::PUT, &path, "create_bad", new("L H")).await;
+        assert_eq!(refused["status"], 400);
+        let created = send("short_owner", Method::PUT, &path, "create", new("LÜ")).await;
+        assert_eq!(created["result"]["status"], "applied", "{created}");
+        seed_vault_key(
+            &app.pool,
+            "short_key",
+            vault,
+            "short_member",
+            "wrapped",
+            "member",
+        )
+        .await;
+        assert_eq!(seen().await, json!(["Lindenhof", "LÜ", "ochre"]));
+
+        let change = async |user: &str, operation: &str, body| {
+            let path = format!("vaults/{vault}/metadata-updates");
+            let answer = send(user, Method::POST, &path, operation, Some(body)).await;
+            answer["result"]["status"].clone()
+        };
+        // A new name leaves the rest as it is.
+        let renamed = change("short_owner", "rename", json!({ "name": "Linde" })).await;
+        assert_eq!(renamed, "applied");
+        assert_eq!(seen().await, json!(["Linde", "LÜ", "ochre"]));
+        let denied = change("short_member", "denied", json!({ "shortForm": "XX" })).await;
+        assert_eq!(denied, "rejected");
+        let changed = json!({ "shortForm": "LINDE", "color": null });
+        assert_eq!(change("short_owner", "both", changed).await, "applied");
+        assert_eq!(seen().await, json!(["Linde", "LINDE", null]));
+        let cleared = json!({ "shortForm": null, "color": "gray" });
+        assert_eq!(change("short_owner", "clear", cleared).await, "applied");
+        assert_eq!(seen().await, json!(["Linde", null, "gray"]));
     })
     .await;
 }

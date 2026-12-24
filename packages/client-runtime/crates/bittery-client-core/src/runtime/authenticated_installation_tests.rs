@@ -2650,7 +2650,7 @@ fn sealed_login_item_with_key(
             "updatedAt": "2026-08-23T00:00:00Z",
             "vault": {
                 "keyVersion": 1,
-                "keyRotationDue": false,
+                "keyRotationDue": false, "members": [],
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",
@@ -2681,7 +2681,7 @@ async fn a_first_sync_keeps_a_vault_without_items() {
             "syncCursor": { "id": "evt-empty-vault" },
             "vaults": [{
                 "keyVersion": 1,
-                "keyRotationDue": false,
+                "keyRotationDue": false, "members": [],
                 "encryptedVaultKey": wrapped,
                 "icon": null,
                 "id": "vault-1",

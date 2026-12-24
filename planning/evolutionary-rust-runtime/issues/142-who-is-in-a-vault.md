@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Server: done. Each Vault in `bootstrapSync` carries `members` (User, name, email address, role) in the order they joined.
+A Sync event of the Vault says that they changed, also for a new name or email address; Core has to keep them.
 
 Before somebody saves a password, they want to know who will see it: "Für dich, Jonas und 3 weitere". The prototypes say
 it at every Vault, in every list to choose from, on the Team page and in the Extension, also without a connection. Today
