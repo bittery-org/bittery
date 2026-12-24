@@ -19,7 +19,7 @@ import {
 	Wordmark,
 } from "@bittery/ui";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFieldTravel } from "./field-travel";
 import { LeaveAccountQuestion } from "./leave-account-question";
 import {
@@ -30,9 +30,12 @@ import {
 } from "./outside-page";
 import { SleepingRows } from "./sleeping-rows";
 import { useAttempt } from "./use-attempt";
+import { pauseAfter, usePause } from "./use-pause";
 
 /** From here on it is probably no slip of the finger. */
 const STUBBORN_TRIES = 3;
+/** A longer pause is shown in minutes. */
+const SHOWN_IN_SECONDS = 90;
 
 /** Somebody Bittery knows. The field is the one that later holds the search, and the list sleeps below. */
 export function UnlockPage({
@@ -50,12 +53,21 @@ export function UnlockPage({
 	const { accountId, waitingReason } = session;
 	const identity = deriveActiveAccountDisplayIdentity(session);
 	const [problem, setProblem] = useState<string | null>(null);
+	const [isRested, setIsRested] = useState(false);
 	const [isLeaving, setIsLeaving] = useState(false);
 	const unlocking = useAttempt();
 	const tries = useRef(0);
 	const field = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
+	const pause = usePause(() => {
+		setProblem(null);
+		setIsRested(true);
+	});
+	const isPaused = pause.secondsLeft > 0;
+	useEffect(() => {
+		if (isRested) input.current?.focus();
+	}, [isRested]);
 	useFieldTravel("lock", () => field.current);
 	const greeting = useGreeting(identity?.name || identity?.email || "");
 
@@ -81,6 +93,13 @@ export function UnlockPage({
 			} catch (error) {
 				// A lock was faster. The page stays what it is.
 				if (isCancelled(error)) return;
+				const seconds = pauseAfter(error);
+				if (seconds !== null) {
+					setIsRested(false);
+					pause.start(seconds);
+					if (input.current) input.current.value = "";
+					return refuse(m.unlock_pause());
+				}
 				const code = transportErrorCode(error);
 				// The Account is gone from here, and this page with it.
 				if (code === "ACCOUNT_DELETED")
@@ -118,20 +137,34 @@ export function UnlockPage({
 							{greeting}
 						</h1>
 						<p
-							// A new element each time, so that a screen reader hears the same sentence twice.
-							key={`${problem}${tries.current}`}
-							role={problem ? "alert" : undefined}
-							data-testid="unlock-said"
 							className={cn(
 								"mt-1 min-h-5.5 text-balance text-row leading-5.5",
 								problem ? "text-danger-ink" : "text-ink-quiet",
 							)}
 						>
-							{problem ??
-								said ??
-								(waitingReason === "reauthenticationRequired"
-									? m.unlock_session_ended()
-									: m.unlock_locked())}
+							<span
+								// A new element each time, so that a screen reader hears the same sentence twice.
+								key={`${problem}${tries.current}`}
+								role={problem ? "alert" : undefined}
+								data-testid="unlock-said"
+							>
+								{problem ??
+									(isRested ? m.unlock_pause_over() : said) ??
+									(waitingReason === "reauthenticationRequired"
+										? m.unlock_session_ended()
+										: m.unlock_locked())}
+							</span>
+							{/* Outside of what is read out, or a screen reader would count along. */}
+							{isPaused && (
+								<span data-testid="unlock-pause" className="tabular-nums">
+									{" "}
+									{pause.secondsLeft > SHOWN_IN_SECONDS
+										? m.unlock_pause_minutes({
+												minutes: Math.ceil(pause.secondsLeft / 60),
+											})
+										: m.unlock_pause_seconds({ seconds: pause.secondsLeft })}
+								</span>
+							)}
 						</p>
 					</div>
 					<form
@@ -145,7 +178,7 @@ export function UnlockPage({
 					>
 						<div
 							ref={field}
-							className="flex h-14 items-center rounded-full bg-well pr-32 pl-5 shadow-well focus-within:shadow-[var(--shadow-well),0_0_0_1px_var(--color-line-strong)] phone:pr-5"
+							className="flex h-14 items-center rounded-full bg-well pr-32 pl-5 shadow-well focus-within:shadow-[var(--shadow-well),0_0_0_1px_var(--color-line-strong)] has-disabled:opacity-50 phone:pr-5"
 						>
 							{/* Nothing but the browser holds what is written here, and only until it is sent. */}
 							<input
@@ -158,7 +191,11 @@ export function UnlockPage({
 								aria-label={m.master_password()}
 								aria-invalid={problem ? true : undefined}
 								placeholder={m.master_password()}
-								onInput={() => setProblem(null)}
+								disabled={isPaused}
+								onInput={() => {
+									setProblem(null);
+									setIsRested(false);
+								}}
 								className="h-full w-full bg-transparent text-left outline-none not-placeholder-shown:font-mono not-placeholder-shown:font-quiet not-placeholder-shown:text-title not-placeholder-shown:tracking-caps placeholder:text-ink-quiet placeholder:opacity-100 focus-visible:outline-none"
 							/>
 						</div>
@@ -167,6 +204,7 @@ export function UnlockPage({
 							variant="main"
 							size="big"
 							busy={unlocking.isRunning && m.unlock_busy()}
+							disabled={isPaused}
 							data-arrives
 							data-testid="unlock-submit"
 							className="absolute top-2.5 right-2 phone:static phone:mt-3 phone:h-12 phone:w-full phone:text-row"

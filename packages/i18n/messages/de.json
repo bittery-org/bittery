@@ -2051,7 +2051,7 @@
 	"sign_in_no_account": "Noch kein Konto? Dann brauchst du eine Einladung von jemandem aus deinem Team.",
 	"sign_in_key_title": "Dein Secret Key",
 	"sign_in_key_text": "Er steht auf deinem Notfall-Kit, ganz oben. Ein neues Gerät braucht beides, ihn und dein Master-Passwort. So kommt niemand hinein, der nur eins davon hat.",
-	"sign_in_key_begins": "Er beginnt mit {hint}.",
+	"sign_in_key_begins": "Er sollte mit {hint} beginnen. Sonst prüf die E-Mail-Adresse.",
 	"sign_in_key_other": "Das ist der Recovery Key. Der Secret Key steht darüber und beginnt mit A3.",
 	"sign_in_password_title": "Zum Schluss dein Passwort",
 	"sign_in_password_text": "Das Master-Passwort für {email}.",
@@ -2214,5 +2214,9 @@
 	"share_page_sent_by": "{name} schickt dir Zugangsdaten",
 	"share_page_from": "Von {name}",
 	"share_page_only_you_text_by": "Gib die E-Mail-Adresse ein, die {name} von dir kennt. Du bekommst einen Code.",
-	"share_page_ask_text_by": "Hallo {name}, dein Link zu den Zugangsdaten geht bei mir nicht mehr auf. Schickst du mir einen neuen?"
+	"share_page_ask_text_by": "Hallo {name}, dein Link zu den Zugangsdaten geht bei mir nicht mehr auf. Schickst du mir einen neuen?",
+	"unlock_pause": "Kurze Pause zu deinem Schutz.",
+	"unlock_pause_seconds": "Weiter in {seconds} s.",
+	"unlock_pause_minutes": "Weiter in {minutes} Min.",
+	"unlock_pause_over": "Jetzt kannst du es wieder versuchen."
 }

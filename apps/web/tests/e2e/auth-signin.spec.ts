@@ -12,6 +12,7 @@ import {
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
+import { ApiErrors } from "../fixtures/network-helpers";
 import { createItem, reloadRoute, unlock } from "../fixtures/vault";
 
 /**
@@ -207,6 +208,47 @@ test("quick unlock takes the master password alone and leads into the search", a
 	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 	await expect(page.locator("search input")).toBeFocused();
+});
+
+test("after too many tries the page counts the pause down and then lets somebody try again", async ({
+	page,
+}) => {
+	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	await signIn(page, user);
+	await page.goto("/login");
+	const attempts = "**/api/v1/auth/login-attempts";
+	await page.route(attempts, (route) =>
+		route.fulfill({
+			status: 429,
+			contentType: "application/problem+json",
+			headers: {
+				"Retry-After": "4",
+				"Access-Control-Allow-Origin": "*",
+				"Access-Control-Expose-Headers": "Retry-After",
+			},
+			body: JSON.stringify({
+				...ApiErrors.RATE_LIMITED.body,
+				instance: "/api/v1/auth/login-attempts",
+			}),
+		}),
+	);
+	await unlock(page, user.password);
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_pause"),
+	);
+	await expect(page.getByTestId("unlock-pause")).toHaveText(
+		uiText("unlock_pause_seconds", { seconds: 2 }),
+	);
+	await expect(page.locator("#password")).toBeDisabled();
+	await expect(page.getByTestId("unlock-submit")).toBeDisabled();
+
+	await page.unroute(attempts);
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_pause_over"),
+	);
+	await expect(page.locator("#password")).toBeFocused();
+	await unlock(page, user.password);
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 });
 
 test("the locked page gives nothing away about the Items", async ({ page }) => {

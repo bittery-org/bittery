@@ -2051,7 +2051,7 @@
 	"sign_in_no_account": "No account yet? Then you need an invitation from somebody in your team.",
 	"sign_in_key_title": "Your Secret Key",
 	"sign_in_key_text": "It is on your Emergency Kit, at the top. A new device needs both, the key and your master password. So nobody gets in who has only one of them.",
-	"sign_in_key_begins": "It begins with {hint}.",
+	"sign_in_key_begins": "It should begin with {hint}. If not, check the email address.",
 	"sign_in_key_other": "That is the Recovery Key. The Secret Key is above it and begins with A3.",
 	"sign_in_password_title": "Finally, your password",
 	"sign_in_password_text": "The master password for {email}.",
@@ -2214,5 +2214,9 @@
 	"share_page_sent_by": "{name} is sending you login details",
 	"share_page_from": "From {name}",
 	"share_page_only_you_text_by": "Enter the email address that {name} has for you. You will get a code.",
-	"share_page_ask_text_by": "Hi {name}, your link to the login details no longer opens for me. Could you send me a new one?"
+	"share_page_ask_text_by": "Hi {name}, your link to the login details no longer opens for me. Could you send me a new one?",
+	"unlock_pause": "A short pause to protect you.",
+	"unlock_pause_seconds": "Go on in {seconds} s.",
+	"unlock_pause_minutes": "Go on in {minutes} min.",
+	"unlock_pause_over": "Now you can try again."
 }

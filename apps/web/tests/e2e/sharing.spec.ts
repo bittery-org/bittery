@@ -24,6 +24,7 @@ import {
 	createItem,
 	createVault,
 	cssAttributeValue,
+	expectAllSent,
 	gotoRoute,
 	itemCard,
 	openItem,
@@ -112,6 +113,8 @@ async function signInWithItem(
 		await sheet.locator("#password").fill(item.password);
 		await sheet.locator("#url").fill(item.url);
 	});
+	// Only an Item that the Server has can be shared.
+	await expectAllSent(page);
 	return { itemId, item };
 }
 
