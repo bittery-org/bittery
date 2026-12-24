@@ -40,6 +40,7 @@ impl Runtime {
     }
 }
 
+/// An Item of the list with everything that the list leaves out.
 pub(super) fn open_whole(
     state: &AccountState,
     session: &Session,

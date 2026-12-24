@@ -100,7 +100,7 @@ test("taking the codes away from a login leaves nothing of them behind", () => {
 	const start = draftOf("login", "vault", login);
 	const data = itemDataOf(removeLine(start, "totpSecret"), login);
 	expect({ ...login, ...data }).toMatchObject({
-		totpSecret: undefined,
+		totpSecret: "",
 		totpIssuer: undefined,
 		totpDigits: undefined,
 	});

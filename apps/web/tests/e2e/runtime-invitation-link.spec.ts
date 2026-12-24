@@ -89,7 +89,7 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 		const personalId =
 			(await member
 				.getByTestId("vault-nav-link")
-				.filter({ hasText: "Personal" })
+				.filter({ hasText: uiText("vault_first_name") })
 				.getAttribute("data-vault-id")) ?? "";
 		await openVault(member, personalId);
 		const personalItem = await createLogin(member);
@@ -162,7 +162,9 @@ test("an invited person gets two Vaults with one click", async ({
 		await signUpFromInvite(member, link, invited);
 		await member.locator('a[href="/vaults"]').first().click();
 		await expect(
-			member.getByTestId("vault-nav-link").filter({ hasText: "Personal" }),
+			member
+				.getByTestId("vault-nav-link")
+				.filter({ hasText: uiText("vault_first_name") }),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		for (const { id } of vaults)
 			await expect(member.locator(`a[href="/vaults/${id}"]`)).toHaveCount(0);

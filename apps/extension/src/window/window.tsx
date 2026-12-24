@@ -106,8 +106,8 @@ const platformOf = (serverUrl: string) => ({
 		createApiClientForServer(serverUrl, undefined, {
 			clientPlatform: "extension",
 		}),
-	invitationUrl: (token: string) => `${serverUrl}/invite/${token}`,
+	invitationUrl: (token: string) => `${serverUrl}/invite#${token}`,
 	// The window shows no files.
-	openFile: () => {},
+	openFile: async () => {},
 	onLogOut: () => {},
 });

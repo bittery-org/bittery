@@ -139,6 +139,7 @@ describe("active Account reconciliation", () => {
 			serverUrl: "https://server.test",
 			email: "a@b.test",
 			name: "A",
+			vaultName: "Private",
 			masterPassword: "password",
 			invitationToken: null,
 			insecureTransportConfirmed: false,

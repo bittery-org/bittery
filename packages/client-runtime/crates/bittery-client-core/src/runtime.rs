@@ -25,11 +25,13 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod item_totp;
 mod known_keys;
 mod local_access;
 mod local_data;
 mod lock;
 mod logins;
+mod move_to_account;
 mod my_invitations;
 mod open;
 mod other_tabs;
@@ -90,7 +92,11 @@ mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
 #[cfg(test)]
+mod item_totp_tests;
+#[cfg(test)]
 mod logins_tests;
+#[cfg(test)]
+mod move_to_account_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -646,6 +652,9 @@ impl Runtime {
                 | RuntimeRequest::DownloadAttachment { .. }
                 | RuntimeRequest::RenameAttachment { .. }
                 | RuntimeRequest::ExportVaults { .. }
+                | RuntimeRequest::ItemTotp { .. }
+                | RuntimeRequest::ItemTotpKey { .. }
+                | RuntimeRequest::MoveItemToAccount { .. }
                 | RuntimeRequest::UsePasskey { .. }
                 | RuntimeRequest::CreateShare { .. }
                 | RuntimeRequest::ListOwnShareLinks { .. }
@@ -690,6 +699,22 @@ impl Runtime {
                     .await
             }
             Request::ExportVaults { vault_ids, .. } => self.export_vaults(session, &vault_ids),
+            Request::ItemTotp { item_id, .. } => self.item_totp(session, &item_id),
+            Request::ItemTotpKey { item_id, .. } => self.item_totp_key(session, &item_id),
+            Request::MoveItemToAccount {
+                account_id,
+                item_id,
+                target_account_id,
+                target_vault_id,
+            } => {
+                let request = move_to_account::MoveToAccount {
+                    account_id,
+                    item_id,
+                    target_account_id,
+                    target_vault_id,
+                };
+                self.move_item_to_account(request, cancelled()).await
+            }
             Request::PrepareAccountKey {
                 account_id,
                 current_master_password,

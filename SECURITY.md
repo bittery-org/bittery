@@ -101,7 +101,7 @@ All cryptographic operations are implemented in a single Rust codebase (`package
 |----------|---------|
 | Web | WebAssembly (WASM) |
 | Server | Native Rust |
-| Desktop | Tauri commands (direct Rust calls) |
+| Desktop | Native Rust |
 
 This eliminates the risk of JavaScript crypto implementation bugs and ensures consistent behavior across all platforms.
 
@@ -243,7 +243,7 @@ This does not cover everything:
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
-- **The desktop app and the extension.** They do not have this check yet.
+- **The extension.** It does not have this check yet.
 
 ## Secure Sharing (Share Links)
 
@@ -261,32 +261,18 @@ Items can be shared via encrypted links:
 - **Audit logging**: Every access attempt is logged with email, IP, user agent, and success/failure
 - **Rate limiting**: Maximum 50 shares per user per day
 
-## Local IPC (Desktop App ↔ Browser Extension)
+## Desktop App
 
-The browser extension does not talk to the desktop app directly. Chrome launches a **native messaging host** (`bittery-native-host`), which connects to the running desktop app over a local IPC endpoint — a Unix domain socket on macOS and Linux, a named pipe on Windows.
+The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
-This channel carries decrypted vault keys, session auth tokens and item snapshots once the vault is unlocked, so it is treated as a trust boundary rather than as plumbing.
+- **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, open a web link in the browser, and move the window.
+- **Before you sign in**, the page has four questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
+- **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
 
-### Access Controls
+### The Browser Extension
 
-| Layer | macOS / Linux | Windows |
-|-------|---------------|---------|
-| Endpoint location | Per-user directory created at mode `0700` (`$XDG_RUNTIME_DIR` on Linux where available, otherwise a uid-scoped directory under the temp dir). The directory is rejected if it is a symlink or owned by another user, and its mode is re-read to confirm after creation. | Named pipe with an explicit security descriptor granting only the current user's SID and `SYSTEM`. Rights are enumerated individually so that pipe-instance creation is never granted to clients. |
-| Endpoint permissions | Socket inode set to `0600` after bind, rather than relying on the process umask | Default permissive descriptor is never used |
-| Name squatting | Server refuses to start rather than falling back to a weaker location | First pipe instance created with `FILE_FLAG_FIRST_PIPE_INSTANCE`; if the name is already owned the app reports a fatal error instead of silently disabling integration |
-| Caller identity (kernel) | Peer uid via `SO_PEERCRED` (Linux) / `getpeereid` (macOS); connections from any other uid are rejected | Peer process id via `GetNamedPipeClientProcessId` |
-| Caller identity (binary) | Peer executable resolved via `/proc/<pid>/exe` or `proc_pidpath` and required to be the installed native messaging host | Peer executable resolved via `QueryFullProcessImageNameW`, same requirement |
-| Which extension | Chrome enforces the `allowed_origins` list written into the native messaging host manifest at install time | Same |
-
-The desktop app fails closed: a peer it cannot identify is refused. The native messaging host applies the same check in the other direction, so a squatted endpoint is detectable from both ends.
-
-### Known Limits
-
-Stated explicitly rather than implied:
-
-- **The peer check is path based.** It proves the process on the other end is the binary sitting in our install location. An attacker who can *write* to that location can replace that binary and satisfy the check. Verifying the peer's code signature (`SecStaticCodeCheckValidity` on macOS, `WinVerifyTrust` on Windows) is the stronger control and is the intended next step; the verification is funnelled through a single function so it can be added without changing call sites.
-- **Process ids can be recycled.** The window between the kernel recording the peer's identity and the executable being resolved is small, but an attacker who can exit a trusted process and win the race for its pid could pass the check. Signature verification bound to the connection rather than the pid closes this as well.
-- **No defence against root/SYSTEM**, or against an attacker who can attach a debugger to the desktop process. Those adversaries have already won.
+The app and the extension are not connected at the moment. The app opens no local endpoint and registers nothing in a browser. The native messaging host (`bittery-native-host`) is still part of the package: it answers every question of the extension with "not available", knows nothing about accounts and connects to nothing.
 
 ## Data Storage
 
@@ -301,6 +287,13 @@ The browser profile keeps what you need to unlock again and to read your items o
 It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs 600,000 PBKDF2 rounds.
 
 Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
+
+### What the Desktop App Stores on Your Device
+
+- in a local database: your email address, the server address, and your vaults and items as the server stores them, encrypted
+- in the keychain of the system: your **full Secret Key**, the session token, and, while biometric unlock is on, the wrapped Master Unlock Key with the key that opens it
+
+No key that opens your items is kept anywhere else, so the app is locked after every start.
 
 ### Soft Deletes
 

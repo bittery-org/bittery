@@ -416,15 +416,7 @@ pub struct BiometricUnlockAllMaterial {
     pub failed: Vec<String>,
 }
 
-pub async fn read_frame<R, T>(reader: &mut R) -> io::Result<T>
-where
-    R: AsyncRead + Unpin,
-    T: for<'de> Deserialize<'de>,
-{
-    read_frame_bounded(reader, MAX_IPC_FRAME_BYTES).await
-}
-
-pub async fn read_frame_bounded<R, T>(reader: &mut R, limit: usize) -> io::Result<T>
+pub async fn read_frame<R, T>(reader: &mut R, limit: usize) -> io::Result<T>
 where
     R: AsyncRead + Unpin,
     T: for<'de> Deserialize<'de>,
@@ -446,43 +438,30 @@ where
     W: AsyncWrite + Unpin,
     T: Serialize,
 {
-    write_frame_bounded(writer, value, MAX_IPC_FRAME_BYTES).await
-}
-
-pub async fn write_frame_bounded<W, T>(writer: &mut W, value: &T, limit: usize) -> io::Result<()>
-where
-    W: AsyncWrite + Unpin,
-    T: Serialize,
-{
     let payload = Zeroizing::new(
         serde_json::to_vec(value)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
     );
-    let length = validate_frame_length(payload.len(), limit)?;
+    let length = validate_frame_length(payload.len(), MAX_IPC_FRAME_BYTES)?;
     writer.write_all(&length.to_le_bytes()).await?;
     writer.write_all(&payload).await?;
     writer.flush().await?;
     Ok(())
 }
 
-// The endpoint's location used to live here. It moved to `ipc_security`
-// because a socket path is only as private as the directory it sits in, so the
-// path and its access controls have to be decided together. This module stays
-// purely about the wire format.
-
 #[cfg(test)]
 mod tests {
     use super::{
         read_frame, write_frame, AccountUnlockData, DesktopAccountEntry, DesktopEnvelope,
         DesktopEvent, DesktopRequest, DesktopResponse, DesktopTheme, OpenDesktopAppIntent,
-        DESKTOP_PROTOCOL_VERSION,
+        DESKTOP_PROTOCOL_VERSION, MAX_IPC_FRAME_BYTES,
     };
     use tokio::io::duplex;
 
     #[tokio::test]
     async fn frame_rejects_oversized_length_before_reading_or_allocating_payload() {
         let mut bytes: &[u8] = &(64_u32 * 1024 * 1024 + 1).to_le_bytes();
-        let error = read_frame::<_, serde_json::Value>(&mut bytes)
+        let error = read_frame::<_, serde_json::Value>(&mut bytes, MAX_IPC_FRAME_BYTES)
             .await
             .expect_err("oversized frame must be rejected before waiting for its payload");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
@@ -503,7 +482,7 @@ mod tests {
             .await
             .expect("frame write should succeed");
 
-        let decoded: DesktopEnvelope<DesktopRequest> = read_frame(&mut reader)
+        let decoded: DesktopEnvelope<DesktopRequest> = read_frame(&mut reader, MAX_IPC_FRAME_BYTES)
             .await
             .expect("frame read should succeed");
 
@@ -578,7 +557,7 @@ mod tests {
         write_frame(&mut writer, &message)
             .await
             .expect("frame write should succeed");
-        let decoded: DesktopEnvelope<DesktopRequest> = read_frame(&mut reader)
+        let decoded: DesktopEnvelope<DesktopRequest> = read_frame(&mut reader, MAX_IPC_FRAME_BYTES)
             .await
             .expect("frame read should succeed");
 
@@ -601,9 +580,10 @@ mod tests {
             .await
             .expect("frame write should succeed");
 
-        let decoded: DesktopEnvelope<DesktopResponse> = read_frame(&mut reader)
-            .await
-            .expect("frame read should succeed");
+        let decoded: DesktopEnvelope<DesktopResponse> =
+            read_frame(&mut reader, MAX_IPC_FRAME_BYTES)
+                .await
+                .expect("frame read should succeed");
 
         assert_eq!(decoded, message);
         let serialized = serde_json::to_value(&decoded).expect("response should serialize");

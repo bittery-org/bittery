@@ -11,7 +11,7 @@ back with the first Android screen that needs them.
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
 lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds
 the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
-thread. `@bittery/crypto-port` still imports that transport for Desktop's own Worker (ADR 0010).
+thread.
 
 `packages/crypto/wasm` holds the combined WebAssembly artifact, and its Rust crate depends on
 `crates/bittery-client-bindings`. A Runtime host loads it through `@bittery/crypto-wasm/runtime`, which
@@ -51,6 +51,11 @@ the change that stores the policy, and ends every running transfer of the Accoun
 A file travels with its request. `RequestFile` is what the person chose or where a download goes, and the
 target becomes a file only when Core hands over the answer. `ObjectStorage` moves the encrypted content;
 it knows an address and bytes, and Core checks and limits everything.
+
+A Move to another Account is `runtime/move_to_account.rs`. No Server knows both Accounts, so Core copies the
+Item and its files, opens the copy as the Server has it, and only then accepts the original into the Trash, in
+one step with a last look that it has not changed. It runs in the Sessions of both Accounts. A crash or a Lock
+in between leaves two Items, never none.
 
 The host binding above the transport is three layers. `src/client/` is platform-neutral: a
 `RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the
@@ -150,6 +155,10 @@ The first frame is complete. Every later one names only what is different (`Item
 registry in `src/client/` puts both together: with many Vaults and people the Vaults are larger than what
 somebody edits, and a copied password changes no Item at all. A Lock takes back what no host has read,
 and the frame after it is complete again.
+
+The list never holds the key of one-time codes. An Item says `hasTotp`, `ItemTotp` answers with the code of
+the moment, and only the form that shows or replaces the key asks for it (`ItemTotpKey`). An edit that says
+nothing about the key keeps it, and an empty one takes it away (`runtime/item_totp.rs`).
 
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.

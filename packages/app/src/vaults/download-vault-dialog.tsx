@@ -51,7 +51,7 @@ export function DownloadVaultDialog({
 				controller.signal,
 				[vault.id],
 			);
-			saveFile(archive, `${fileNameOf(vault.name)}.bttrx`);
+			if (!(await saveFile(archive, `${fileNameOf(vault.name)}.bttrx`))) return;
 			toast(m.vault_downloaded({ vault: vault.name }));
 			onClose();
 		} catch (error) {

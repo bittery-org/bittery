@@ -14,10 +14,13 @@ const SHOWN_BY_BROWSER: Record<string, string> = {
 };
 
 /** Opens what a browser can show in a new tab, and saves everything else. */
-export function openFile(bytes: Uint8Array, name: string) {
+export async function openFile(
+	bytes: Uint8Array<ArrayBuffer>,
+	name: string,
+): Promise<void> {
 	const type = SHOWN_BY_BROWSER[name.split(".").pop()?.toLowerCase() ?? ""];
-	if (!type) return saveFile(bytes, name);
-	const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+	if (!type) return void (await saveFile(bytes, name));
+	const url = URL.createObjectURL(new Blob([bytes], { type }));
 	window.open(url, "_blank", "noopener,noreferrer");
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

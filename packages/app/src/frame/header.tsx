@@ -16,7 +16,7 @@ export function Header() {
 				<Link
 					to="/vaults"
 					aria-label={m.nav_home()}
-					className="hidden rounded-in p-1.5 text-brand columns:-ml-1.5 columns:block columns:w-[calc(var(--frame-left)-0.375rem)]"
+					className="hidden rounded-in p-1.5 text-brand columns:-ml-1.5 columns:block columns:w-[calc(var(--frame-left)-0.375rem)] columns:pl-[calc(0.375rem+var(--window-buttons))]"
 				>
 					<Wordmark className="block h-6 w-auto translate-y-[6%]" />
 				</Link>

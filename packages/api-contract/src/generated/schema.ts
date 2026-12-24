@@ -2423,6 +2423,8 @@ export interface components {
             readonly srpVerifier: string;
             readonly userId?: string | null;
             readonly vaultId?: string | null;
+            /** @description What the first Vault is called, in the language of the person. */
+            readonly vaultName?: string | null;
         };
         readonly SignupResponse: {
             readonly expiresAt: string;

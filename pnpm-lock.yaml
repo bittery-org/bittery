@@ -186,9 +186,6 @@ catalogs:
     '@base-ui/react':
       specifier: ^1.9.0
       version: 1.9.0
-    '@dnd-kit/core':
-      specifier: ^6.3.1
-      version: 6.3.1
     '@playwright/test':
       specifier: ^1.66.0
       version: 1.66.0
@@ -295,9 +292,6 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@base-ui/react':
-        specifier: 'catalog:'
-        version: 1.9.0(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@bittery/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
@@ -307,63 +301,24 @@ importers:
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@bittery/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@bittery/crypto-port':
-        specifier: workspace:*
-        version: link:../../packages/crypto/port
-      '@bittery/crypto-wasm':
-        specifier: workspace:*
-        version: link:../../packages/crypto/wasm
       '@bittery/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@bittery/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@bittery/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      '@bittery/sync':
-        specifier: workspace:*
-        version: link:../../packages/sync
       '@bittery/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@choochmeque/tauri-plugin-biometry-api':
-        specifier: ^0.2.8
-        version: 0.2.8
-      '@dnd-kit/core':
-        specifier: 'catalog:'
-        version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@tanstack/react-form':
-        specifier: 'catalog:'
-        version: 1.33.6(@tanstack/react-start@1.170.1(@rspack/core@2.3.0(@swc/helpers@0.5.24))(@types/react@19.3.4)(esbuild@0.28.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.5.0)(rollup@2.80.0)(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.105.0(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.35)))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@tanstack/react-query':
-        specifier: 'catalog:'
-        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       '@tanstack/react-router':
         specifier: 'catalog:'
         version: 1.171.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tauri-apps/api':
         specifier: ~2.13.0
         version: 2.13.0
-      '@tauri-apps/plugin-opener':
-        specifier: ~2.7.3
-        version: 2.7.3
-      '@tauri-apps/plugin-store':
-        specifier: ~2.5.1
-        version: 2.5.1
-      lucide-react:
-        specifier: 'catalog:'
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
-      nanoid:
-        specifier: 'catalog:'
-        version: 6.0.2
       next-themes:
         specifier: 'catalog:'
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -389,9 +344,6 @@ importers:
       '@tauri-apps/cli':
         specifier: ~2.13.1
         version: 2.13.1
-      '@testing-library/react':
-        specifier: 'catalog:'
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
@@ -908,10 +860,6 @@ importers:
   packages/crypto/core: {}
 
   packages/crypto/port:
-    dependencies:
-      '@bittery/client-runtime':
-        specifier: workspace:*
-        version: link:../../client-runtime
     devDependencies:
       '@bittery/config':
         specifier: workspace:*
@@ -999,19 +947,10 @@ importers:
       '@bittery/types':
         specifier: workspace:*
         version: link:../types
-      '@choochmeque/tauri-plugin-biometry-api':
-        specifier: ^0.2.0
-        version: 0.2.8
-      '@tauri-apps/plugin-store':
-        specifier: ^2.0.0
-        version: 2.5.1
     devDependencies:
       '@bittery/config':
         specifier: workspace:*
         version: link:../config
-      '@tauri-apps/api':
-        specifier: ~2.13.0
-        version: 2.13.0
       '@types/chrome':
         specifier: 'catalog:'
         version: 0.3.10
@@ -1394,9 +1333,6 @@ packages:
   '@bytecodealliance/preview3-shim@0.6.1':
     resolution: {integrity: sha512-61mEfjfgGmZhEMA0H3waawPKvYd3za9y0vJ7pmQz/9yvm4FR6Ef+cmqhnxDE7ezsM07MY1btP92ymmgsgFwxmg==}
 
-  '@choochmeque/tauri-plugin-biometry-api@0.2.8':
-    resolution: {integrity: sha512-rPxbjUggKK7nTPOdIQQS5GMzCoToB3L5JHK5HZeA3HBDiSDP5uWK7mZ45i9Do/1lB07DRNSNGJZ1UMA2yhqkcQ==}
-
   '@corvu/utils@0.4.2':
     resolution: {integrity: sha512-Ox2kYyxy7NoXdKWdHeDEjZxClwzO4SKM8plAaVwmAJPxHMqA0rLOoAsa+hBDwRLpctf+ZRnAd/ykguuJidnaTA==}
     peerDependencies:
@@ -1442,22 +1378,6 @@ packages:
   '@csstools/css-tokenizer@4.0.3':
     resolution: {integrity: sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA==}
     engines: {node: '>=20.19.0'}
-
-  '@dnd-kit/accessibility@3.1.1':
-    resolution: {integrity: sha512-2P+YgaXF+gRsIihwwY1gCsQSYnu9Zyj2py8kY5fFvUM1qm2WA2u639R6YNVfU4GWr+ZM5mqEsfHZZLoRONbemw==}
-    peerDependencies:
-      react: 19.3.1
-
-  '@dnd-kit/core@6.3.1':
-    resolution: {integrity: sha512-xkGBRQQab4RLwgXxoqETICr6S5JlogafbhNsidmrkVv2YRs5MLwpjoF2qpiGjQt8S9AoxtIV603s0GIUpY5eYQ==}
-    peerDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1
-
-  '@dnd-kit/utilities@3.2.2':
-    resolution: {integrity: sha512-+MKAJEOfaBe5SmV6t34p80MMKhjvUz0vRrvVJbPT0WElzaOJ/1xs+D+KDv+tD/NE5ujfrChEcshd4fLn0wpiqg==}
-    peerDependencies:
-      react: 19.3.1
 
   '@emnapi/core@1.11.1':
     resolution: {integrity: sha512-RSvbQmHzdKzNsLYa/wHrbc3KN4sYLKAdPZxqiM2HATqv/SBk2/ENSHpvXGaLOMcsAyz0poEGqkmmKYG3OWiJEQ==}
@@ -3255,12 +3175,6 @@ packages:
     resolution: {integrity: sha512-vWZwWKQonYVj82KWxLXXfY4v6wao53t+yFaDvwe+widsox7UJ2yJlzM/RKPFRyjNABkg9RTG6m7QprmZuyHk7g==}
     engines: {node: '>= 10'}
     hasBin: true
-
-  '@tauri-apps/plugin-opener@2.7.3':
-    resolution: {integrity: sha512-Nm+v7vLBCDzYZxrmCJhpMgtPsPsKt5myMs7SMU/aBjPOmAFI1RrHfhMz7t5KlxjMOzRcelyNq1/j0pmC9SmBVA==}
-
-  '@tauri-apps/plugin-store@2.5.1':
-    resolution: {integrity: sha512-lm/84hFRWHKayZI08p4upYYvhujcULXZLIJuATz3Ky6ZUN0hlmgvOIUytl8iTJA/no0nfhnaxDDHrPk1C5psaQ==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -5787,10 +5701,6 @@ snapshots:
       '@bytecodealliance/jco-node-fs': 0.3.2
       '@bytecodealliance/preview2-shim': 0.25.0
 
-  '@choochmeque/tauri-plugin-biometry-api@0.2.8':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
   '@corvu/utils@0.4.2(solid-js@1.9.21)':
     dependencies:
       '@floating-ui/dom': 1.8.0
@@ -5839,24 +5749,6 @@ snapshots:
       css-tree: 3.2.1
 
   '@csstools/css-tokenizer@4.0.3': {}
-
-  '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
-      tslib: 2.9.1
-
-  '@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@dnd-kit/accessibility': 3.1.1(react@19.3.1)
-      '@dnd-kit/utilities': 3.2.2(react@19.3.1)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      tslib: 2.9.1
-
-  '@dnd-kit/utilities@3.2.2(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
-      tslib: 2.9.1
 
   '@emnapi/core@1.11.1':
     dependencies:
@@ -7639,14 +7531,6 @@ snapshots:
       '@tauri-apps/cli-win32-arm64-msvc': 2.13.1
       '@tauri-apps/cli-win32-ia32-msvc': 2.13.1
       '@tauri-apps/cli-win32-x64-msvc': 2.13.1
-
-  '@tauri-apps/plugin-opener@2.7.3':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
-
-  '@tauri-apps/plugin-store@2.5.1':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
 
   '@testing-library/dom@10.4.2':
     dependencies:

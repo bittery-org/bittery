@@ -5,6 +5,7 @@
  * starts the Worker nor stores anything. `startRuntime` does, on the pages that work with an Account.
  */
 
+import { keepCurrent, reportActivity } from "@bittery/app/keep-current";
 import {
 	createMemoryActiveAccountStorage,
 	createRuntimeClient,
@@ -15,7 +16,6 @@ import {
 	encodeRuntimeClientIdentity,
 } from "@bittery/client-runtime/web";
 import { nanoid } from "nanoid";
-import { keepTabCurrent, reportActivity } from "./tab-lifecycle";
 
 /** Missing in a prerender, and in a browser that forbids it. Core then says that it cannot store. */
 const storage = browserStorage();
@@ -72,6 +72,8 @@ export function startRuntime(): void {
 	started = true;
 	// Never closed, so that a route can ask for the session before React mounts.
 	runtimeClient.session().subscribe(() => undefined);
-	keepTabCurrent(runtimeClient, composition.onChangeInAnotherTab);
+	keepCurrent(runtimeClient, {
+		onChangeInAnotherTab: composition.onChangeInAnotherTab,
+	});
 	reportActivity(runtimeClient);
 }

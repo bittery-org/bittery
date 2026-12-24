@@ -36,7 +36,7 @@ const step = (
 
 /** In the order in which they are asked for. The first is what the main button copies. */
 export function stepsOf(item: Item): Step[] {
-	const code: Step[] = item.totpSecret
+	const code: Step[] = item.hasTotp
 		? [{ name: "code", value: null, isSecret: true }]
 		: [];
 	const steps = ((): Step[] => {

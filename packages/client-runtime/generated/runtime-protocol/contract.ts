@@ -127,6 +127,16 @@ type: "emergencyKitChecked"
 made: NewPassword
 type: "passwordMade"
 } | {
+code: string
+type: "itemTotp"
+} | {
+key: string
+type: "itemTotpKey"
+} | {
+accountId: string
+itemId: string
+type: "itemMovedToAccount"
+} | {
 text: string
 type: "emergencyKitWritten"
 } | {
@@ -737,6 +747,10 @@ masterPassword: string
 name: string
 serverUrl: string
 type: "completeSignup"
+/**
+ * What the first Vault is called, in the language of the person.
+ */
+vaultName: string
 } | {
 code: string
 email: string
@@ -954,6 +968,12 @@ type: "moveItem"
 } | {
 accountId: string
 itemId: string
+targetAccountId: string
+targetVaultId: string
+type: "moveItemToAccount"
+} | {
+accountId: string
+itemId: string
 type: "permanentlyDeleteItem"
 } | {
 accountId: string
@@ -990,6 +1010,14 @@ type: "deleteAttachment"
 accountId: string
 type: "exportVaults"
 vaultIds: string[]
+} | {
+accountId: string
+itemId: string
+type: "itemTotp"
+} | {
+accountId: string
+itemId: string
+type: "itemTotpKey"
 } | {
 accountId: string
 attachmentId: string
@@ -1833,6 +1861,10 @@ deletedAt?: (string | null)
 duplicateSourceGuard?: (ItemDuplicateGuard | null)
 editGuard?: (ItemEditGuard | null)
 favorite: boolean
+/**
+ * It makes one-time codes. `data` lacks their key, and `ItemTotp` answers with a code.
+ */
+hasTotp?: boolean
 itemId: string
 /**
  * Two people changed this Item. The entry shows the version of the Server, and this one of the

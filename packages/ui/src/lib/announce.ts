@@ -1,4 +1,8 @@
+/** Long enough to be read, and gone before somebody comes across it on another page. */
+const STAYS_FOR = 5_000;
+
 let region: HTMLElement | undefined;
+let clearing: ReturnType<typeof setTimeout> | undefined;
 
 /** Tells a screen reader what others see: "Password copied", "12 Items found". */
 export function announce(text: string) {
@@ -14,4 +18,8 @@ export function announce(text: string) {
 	setTimeout(() => {
 		target.textContent = text;
 	}, 40);
+	clearTimeout(clearing);
+	clearing = setTimeout(() => {
+		target.textContent = "";
+	}, STAYS_FOR);
 }

@@ -2,7 +2,10 @@ import { afterEach, expect, mock, test } from "bun:test";
 
 const saved: string[] = [];
 mock.module("@bittery/app", () => ({
-	saveFile: (_bytes: Uint8Array, name: string) => saved.push(name),
+	saveFile: async (_bytes: Uint8Array, name: string) => {
+		saved.push(name);
+		return true;
+	},
 }));
 const opened: string[] = [];
 URL.createObjectURL = (source) => {
@@ -17,17 +20,17 @@ afterEach(() => {
 	opened.length = 0;
 });
 
-test("a picture and a PDF open as what their name says, never as a page", () => {
+test("a picture and a PDF open as what their name says, never as a page", async () => {
 	const page = new TextEncoder().encode("<script>alert(1)</script>");
-	openFile(page, "photo.PNG");
-	openFile(page, "contract.pdf");
+	await openFile(page, "photo.PNG");
+	await openFile(page, "contract.pdf");
 	expect(opened).toEqual(["image/png", "application/pdf"]);
 	expect(saved).toEqual([]);
 });
 
-test("everything that could run a script is saved instead", () => {
+test("everything that could run a script is saved instead", async () => {
 	for (const name of ["logo.svg", "page.html", "notes.txt", "no-ending"])
-		openFile(new Uint8Array(), name);
+		await openFile(new Uint8Array(), name);
 	expect(opened).toEqual([]);
 	expect(saved).toEqual(["logo.svg", "page.html", "notes.txt", "no-ending"]);
 });

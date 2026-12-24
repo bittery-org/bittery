@@ -860,7 +860,9 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
             else {
                 panic!("expected Items")
             };
-            assert_eq!(items.items[0].data, crate::PublicItemDraft::from(&draft));
+            let mut expected = crate::PublicItemDraft::from(&draft);
+            assert_eq!(items.items[0].has_totp, expected.hide_totp_key());
+            assert_eq!(items.items[0].data, expected);
         }
     }
 }
@@ -1641,7 +1643,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
             expected
         );
         assert_eq!(login.urls, ["https://preserved.example.test"]);
-        assert_eq!(login.totp_secret.as_deref(), Some("JBSWY3DPEHPK3PXP"));
+        assert!(projection.items[0].has_totp);
     }
 
     let history: Vec<_> = (0..12)

@@ -78,7 +78,9 @@ async fn every_kind_of_item_can_be_imported() {
 
     for (item_id, draft) in accepted.item_ids.iter().zip(&drafts) {
         let shown = device.item(item_id).unwrap();
-        assert_eq!(shown.data, crate::PublicItemDraft::from(draft));
+        let mut expected = crate::PublicItemDraft::from(draft);
+        assert_eq!(shown.has_totp, expected.hide_totp_key());
+        assert_eq!(shown.data, expected);
     }
 }
 

@@ -330,11 +330,14 @@ fn show_confirmed<'a>(
     let content = open_sealed_item(key, &SealedItem::from_authority(item)).ok()?;
     let data = decode_item_plaintext(&content, &item.category).ok()?;
     let account_id = &state.account_id;
+    let mut shown = PublicItemDraft::from(&data);
+    let has_totp = shown.hide_totp_key();
     Some(ItemProjection {
         account_id: account_id.clone(),
         item_id: item.id.clone(),
         vault_id: item.vault_id.clone(),
-        data: PublicItemDraft::from(&data),
+        data: shown,
+        has_totp,
         favorite: item.favorite,
         deleted_at: item.deleted_at.clone(),
         attachments: decrypt_attachment_projections(
@@ -392,11 +395,14 @@ fn show_change<'a>(
     let key = vault_key(keys, state, material, vault_id);
     let data = decrypt_overlay(material, key, operation, &change.item_id, overlay).ok()?;
     let account_id = &state.account_id;
+    let mut shown = PublicItemDraft::from(&data);
+    let has_totp = shown.hide_totp_key();
     Some(ItemProjection {
         account_id: account_id.clone(),
         item_id: entry_id.to_owned(),
         vault_id: vault_id.to_owned(),
-        data: PublicItemDraft::from(&data),
+        data: shown,
+        has_totp,
         favorite: change.is_imported_star,
         deleted_at: overlay.deleted_at.clone(),
         attachments: key.map_or(Vec::new(), |key| {

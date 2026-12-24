@@ -187,6 +187,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		tags: item.data.data.tags ?? [],
 		category: hostItemCategory(item.data.category),
 		favorite: item.favorite === true,
+		/** It makes one-time codes. Core has their key. */
+		hasTotp: item.hasTotp === true,
 		createdAt: item.createdAt,
 		updatedAt: item.updatedAt,
 		/** Who made the change of `updatedAt`. */

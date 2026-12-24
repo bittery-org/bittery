@@ -2008,6 +2008,10 @@
         "favorite": {
           "type": "boolean"
         },
+        "hasTotp": {
+          "description": "It makes one-time codes. `data` lacks their key, and `ItemTotp` answers with a code.",
+          "type": "boolean"
+        },
         "itemId": {
           "type": "string"
         },
@@ -4964,6 +4968,10 @@
             "type": {
               "type": "string",
               "const": "completeSignup"
+            },
+            "vaultName": {
+              "description": "What the first Vault is called, in the language of the person.",
+              "type": "string"
             }
           },
           "additionalProperties": false,
@@ -4972,6 +4980,7 @@
             "serverUrl",
             "email",
             "name",
+            "vaultName",
             "masterPassword",
             "invitationToken",
             "insecureTransportConfirmed"
@@ -6050,6 +6059,36 @@
           ]
         },
         {
+          "description": "Copies the Item with its files, checks the copy and moves the original to the Trash. Both Accounts\nare unlocked, and both Servers have to answer.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "targetAccountId": {
+              "type": "string"
+            },
+            "targetVaultId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "moveItemToAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "targetAccountId",
+            "targetVaultId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6253,6 +6292,50 @@
             "type",
             "accountId",
             "vaultIds"
+          ]
+        },
+        {
+          "description": "The code of this moment. A list says only that an Item has one, so nobody but Core needs the key.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemTotp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
+          ]
+        },
+        {
+          "description": "The key itself, for the form in which a person looks at it or replaces it.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemTotpKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
           ]
         },
         {
@@ -6840,6 +6923,62 @@
           "required": [
             "type",
             "made"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemTotp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "code"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemTotpKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "key"
+          ]
+        },
+        {
+          "description": "Where the Item is now, and under which ID.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemMovedToAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
           ]
         },
         {

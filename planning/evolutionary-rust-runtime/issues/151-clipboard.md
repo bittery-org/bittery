@@ -2,9 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: none for Desktop, 74 for the Extension
-Desktop: done, tried on macOS; Windows and Linux still need a real machine. `copy_to_clipboard` takes the text and
-whether it is secret. The shared pages copy through `navigator.clipboard`, which does not say it, so on Desktop
-everything they copy counts as secret until 66 calls `copyToClipboard` with what the page knows.
+Desktop: done, tried on macOS; Windows and Linux still need a real machine (73). Every page says whether it copies a
+secret, and `copy_to_clipboard` in the Tauri process does the rest.
 
 After 30 seconds a copied secret is gone. In a browser this works only as soon as the page may write again, which
 `packages/ui` already does. Desktop and the Extension can do better, and the systems keep histories that a password must

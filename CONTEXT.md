@@ -344,7 +344,7 @@ Filling a saved login, card or identity into a form outside Bittery — the brow
 _Avoid_: auto-type, form fill, auto-complete
 
 **Native messaging host**:
-The small binary the browser launches so the extension can reach the running desktop app. While that connection is up the desktop app owns the extension's lock state — the extension is locked and unlocked there, not on its own. In user-facing copy, call the far end "the desktop app".
+The small binary the browser launches so the extension can reach the running desktop app. Until ticket 76 connects both again it only answers that the app is not available. While that connection is up the desktop app owns the extension's lock state — the extension is locked and unlocked there, not on its own. In user-facing copy, call the far end "the desktop app".
 _Avoid_: companion, bridge, agent, daemon
 
 **Server**:

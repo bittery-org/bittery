@@ -6,6 +6,7 @@
  */
 
 import type {
+	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
 	ItemsProjection,
@@ -124,6 +125,14 @@ export type RuntimeAccessChanged = Omit<
 	Extract<RuntimeResponse, { type: "accessChanged" }>,
 	"type"
 >;
+export type RuntimeBiometricAvailability = Pick<
+	Extract<RuntimeResponse, { type: "biometricAvailability" }>,
+	"hardware" | "accounts"
+>;
+export type RuntimeBiometricUnlock = Extract<
+	RuntimeResponse,
+	{ type: "biometricUnlock" }
+>["accounts"][number];
 export type RuntimeAccepted = Omit<
 	Extract<RuntimeResponse, { type: "accepted" }>,
 	"type"
@@ -263,6 +272,10 @@ export type RestoreItemInput = Omit<
 >;
 export type MoveItemInput = Omit<
 	Extract<RuntimeRequest, { type: "moveItem" }>,
+	"type"
+>;
+export type MoveItemToAccountInput = Omit<
+	Extract<RuntimeRequest, { type: "moveItemToAccount" }>,
 	"type"
 >;
 export type PermanentlyDeleteItemInput = Omit<
@@ -812,6 +825,36 @@ export interface RuntimeClient {
 		input: DeleteAccountInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccountDeletion>;
+	/** Tries one master password on several Accounts. The ones without a `failure` are open. */
+	quickUnlockAccounts(
+		input: { accountIds: string[]; masterPassword: string },
+		options?: RuntimeCallOptions,
+	): Promise<readonly AccountUnlockResult[]>;
+	/** What this Device can do, and for which of these Accounts it may happen now. */
+	biometricAvailability(
+		accountIds: string[],
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBiometricAvailability>;
+	/** Opens all of these Accounts with one prompt of the system. Never makes or renews a Session. */
+	biometricUnlock(
+		input: { accountIds: string[]; promptMessage: string },
+		options?: RuntimeCallOptions,
+	): Promise<readonly RuntimeBiometricUnlock[]>;
+	/** Needs an open Account to switch on. Answers how it is afterwards. */
+	setBiometricEnabled(
+		accountId: string,
+		enabled: boolean,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
+	/** Milliseconds that biometrics last without the master password, for every Account here. */
+	masterPasswordReentryPeriod(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
+	setMasterPasswordReentryPeriod(
+		periodMs: number,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
 	/** Somebody is using the page. The time until the lock starts again, in every tab. */
 	recordActivity(
 		accountId: string,
@@ -931,6 +974,14 @@ export interface RuntimeClient {
 		input: MoveItemInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
+	/**
+	 * Resolves when the copy is checked and the original is in the Trash. Core goes on without the page,
+	 * and a Lock of one of the Accounts can leave the Item in both.
+	 */
+	moveItemToAccount(
+		input: MoveItemToAccountInput,
+		options?: RuntimeCallOptions,
+	): Promise<{ accountId: string; itemId: string }>;
 	permanentlyDeleteItem(
 		input: PermanentlyDeleteItemInput,
 		options?: RuntimeCallOptions,
@@ -986,6 +1037,16 @@ export interface RuntimeClient {
 		input: DeleteAttachmentInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAttachmentDeleted>;
+	/** The one-time code of this moment. */
+	itemTotp(
+		input: { accountId: string; itemId: string },
+		options?: RuntimeCallOptions,
+	): Promise<string>;
+	/** What makes the codes, for the form that shows or replaces it. Nothing else needs it. */
+	itemTotpKey(
+		input: { accountId: string; itemId: string },
+		options?: RuntimeCallOptions,
+	): Promise<string>;
 	downloadAttachment(
 		input: DownloadAttachmentInput,
 		options?: RuntimeCallOptions,
@@ -1459,6 +1520,54 @@ export function createRuntimeClient(
 			session.select(accountId);
 			return { accountId, userId };
 		},
+		async quickUnlockAccounts(input, callOptions) {
+			const { accounts } = await call(
+				{ type: "quickUnlockAccounts", ...input },
+				"accountsUnlocked",
+				callOptions,
+			);
+			return accounts;
+		},
+		async biometricAvailability(accountIds, callOptions) {
+			const { hardware, accounts } = await call(
+				{ type: "biometricAvailability", accountIds },
+				"biometricAvailability",
+				callOptions,
+			);
+			return { hardware, accounts };
+		},
+		async biometricUnlock(input, callOptions) {
+			const { accounts } = await call(
+				{ type: "biometricUnlockAccounts", ...input },
+				"biometricUnlock",
+				callOptions,
+			);
+			return accounts;
+		},
+		async setBiometricEnabled(accountId, enabled, callOptions) {
+			const answer = await call(
+				{ type: "setBiometricEnabled", accountId, enabled },
+				"biometricEnabled",
+				callOptions,
+			);
+			return answer.enabled;
+		},
+		async masterPasswordReentryPeriod(accountId, callOptions) {
+			const { masterPasswordReentryPeriodMs } = await call(
+				{ type: "localSecuritySettings", accountId },
+				"localSecuritySettings",
+				callOptions,
+			);
+			return Number(masterPasswordReentryPeriodMs);
+		},
+		async setMasterPasswordReentryPeriod(periodMs, callOptions) {
+			const answer = await call(
+				{ type: "setMasterPasswordReentryPeriod", periodMs: String(periodMs) },
+				"masterPasswordReentryPeriod",
+				callOptions,
+			);
+			return Number(answer.periodMs);
+		},
 		async lock(accountId, callOptions) {
 			const answer = await call(
 				{ type: "lock", accountId },
@@ -1699,6 +1808,14 @@ export function createRuntimeClient(
 				await call({ type: "moveItem", ...input }, "accepted", callOptions),
 			);
 		},
+		async moveItemToAccount(input, callOptions) {
+			const { accountId, itemId } = await call(
+				{ type: "moveItemToAccount", ...input },
+				"itemMovedToAccount",
+				callOptions,
+			);
+			return { accountId, itemId };
+		},
 		async permanentlyDeleteItem(input, callOptions) {
 			return accepted(
 				await call(
@@ -1785,6 +1902,22 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { accountId, attachmentId };
+		},
+		async itemTotp(input, callOptions) {
+			const { code } = await call(
+				{ type: "itemTotp", ...input },
+				"itemTotp",
+				callOptions,
+			);
+			return code;
+		},
+		async itemTotpKey(input, callOptions) {
+			const { key } = await call(
+				{ type: "itemTotpKey", ...input },
+				"itemTotpKey",
+				callOptions,
+			);
+			return key;
 		},
 		async downloadAttachment(input, callOptions) {
 			const { file } = await exchange(
