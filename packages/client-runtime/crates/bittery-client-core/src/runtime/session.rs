@@ -287,7 +287,16 @@ impl Access {
 
     /// Takes back what no host has read yet. Whatever may still be seen comes again.
     fn show_items_again(&mut self, account_id: &AccountId) {
-        let of_the_account = |request: &ObservationRequest| matches!(request, ObservationRequest::Items { account_id: shown } if shown == account_id);
+        let of_the_account = |request: &ObservationRequest| {
+            matches!(
+                request,
+                ObservationRequest::Items { account_id: shown }
+                    | ObservationRequest::ItemList { account_id: shown, .. }
+                    | ObservationRequest::ItemPlaces { account_id: shown }
+                    | ObservationRequest::OpenItem { account_id: shown, .. }
+                    if shown == account_id
+            )
+        };
         for observer in self.observers.values_mut() {
             if of_the_account(&observer.request) {
                 observer.sink.retract();
@@ -554,6 +563,10 @@ impl Runtime {
             {
                 continue;
             }
+            if self.has_same_list(access, &observer.request, &observer.parts) {
+                observer.seen = revision;
+                continue;
+            }
             let parts = &mut observer.parts;
             if let Ok(projection) = self.projection(access, &observer.request, parts) {
                 if !is_empty_update(&projection) {
@@ -567,7 +580,10 @@ impl Runtime {
 
     fn revision_of(&self, access: &Access, request: &ObservationRequest) -> Option<u64> {
         match request {
-            ObservationRequest::Items { account_id } => {
+            ObservationRequest::Items { account_id }
+            | ObservationRequest::ItemList { account_id, .. }
+            | ObservationRequest::ItemPlaces { account_id }
+            | ObservationRequest::OpenItem { account_id, .. } => {
                 let session = access.session(account_id)?;
                 let shown = session.shown();
                 shown.state.as_ref().map(|state| state.revision)

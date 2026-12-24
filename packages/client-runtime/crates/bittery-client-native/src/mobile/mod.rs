@@ -11,7 +11,7 @@ use bittery_client_core::{
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
 use keys::{BoundBiometrics, SealedSecrets};
 use std::{path::PathBuf, sync::Arc};
-use tokio::sync::oneshot;
+use tokio::{sync::oneshot, task::JoinHandle};
 use zeroize::Zeroizing;
 
 /// Two threads are enough: one may talk to the app while the other goes on. What blocks has its own.
@@ -164,17 +164,35 @@ impl BitteryCore {
         Ok(Arc::new(Observation { _handle: handle }))
     }
 
+    /// The app sleeps soon. Until `wake`, no file is locked, others may use the databases, and whatever
+    /// wants to store something waits. Android needs neither: its databases belong to one process.
+    pub async fn sleep(&self) -> Result<(), CoreError> {
+        let (native, workers) = self.parts();
+        let native = native.clone();
+        ended(workers.spawn(async move { native.sleep().await })).await
+    }
+
+    /// Comes before anything else once somebody is back. `recheckDevice` then says what may still be
+    /// seen. `STORAGE_UNAVAILABLE` means that another process has reset the databases: the app shuts this
+    /// one down and opens a new one, as after a reset of its own.
+    pub async fn wake(&self) -> Result<(), CoreError> {
+        let (native, workers) = self.parts();
+        let native = native.clone();
+        ended(workers.spawn(async move { native.wake().await })).await
+    }
+
     /// Ends all work and lets others at the databases. Apart from tests, only a reset needs it: a process
     /// that ends loses nothing.
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         let (native, workers) = self.parts();
         let native = native.clone();
-        let ended = workers.spawn(async move { native.shutdown().await });
-        let ended = ended
-            .await
-            .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
-        Ok(ended?)
+        ended(workers.spawn(async move { native.shutdown().await })).await
     }
+}
+
+async fn ended(work: JoinHandle<Result<(), RuntimeError>>) -> Result<(), CoreError> {
+    let end = work.await;
+    Ok(end.map_err(|_| failure(RuntimeErrorCode::InvariantViolation))??)
 }
 
 type Begun = (oneshot::Receiver<Zeroizing<String>>, CancelOnDrop);

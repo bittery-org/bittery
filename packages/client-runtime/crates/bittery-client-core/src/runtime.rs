@@ -16,6 +16,7 @@ mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
+mod find_server;
 mod foreground_server;
 mod former_members;
 mod freshness;
@@ -26,6 +27,8 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod item_list;
+mod item_search;
 mod item_totp;
 mod known_keys;
 mod leaks;
@@ -85,6 +88,8 @@ mod device_notes_tests;
 #[cfg(test)]
 mod device_sessions_tests;
 #[cfg(test)]
+mod find_server_tests;
+#[cfg(test)]
 mod former_members_tests;
 #[cfg(test)]
 mod give_access_tests;
@@ -92,6 +97,8 @@ mod give_access_tests;
 mod import_tests;
 #[cfg(test)]
 mod invitation_tests;
+#[cfg(test)]
+mod item_list_tests;
 #[cfg(test)]
 mod item_move_tests;
 #[cfg(test)]
@@ -420,6 +427,21 @@ impl Runtime {
         use RuntimeRequest as Request;
         let cancelled = || cancellation.clone();
         let outcome = match request {
+            Request::FindServer {
+                address,
+                insecure_transport_confirmed,
+            } => {
+                self.find_server(&address, insecure_transport_confirmed, cancelled())
+                    .await
+            }
+            Request::ReadSecretKeyHint {
+                server_url,
+                email,
+                insecure_transport_confirmed: confirmed,
+            } => {
+                self.read_secret_key_hint(&server_url, &email, confirmed, cancelled())
+                    .await
+            }
             request @ Request::SignIn { .. } => self.sign_in(request, cancelled()).await,
             request @ (Request::PrepareSignup
             | Request::CompleteSignup { .. }
@@ -626,6 +648,16 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::SearchItems {
+                account_id,
+                query,
+                vault_id,
+            } => return self.search_items(&account_id, &query, vault_id.as_deref()),
+            Request::ReadItemValue {
+                account_id,
+                item_id,
+                step,
+            } => return self.read_item_value(&account_id, &item_id, step),
             Request::FindPasskeys {
                 origin,
                 rp_id,

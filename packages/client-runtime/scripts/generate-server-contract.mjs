@@ -19,6 +19,9 @@ const outputPath = path.join(
 );
 
 export const ROOT_ALLOWLIST = Object.freeze([
+	"ApiMetadata",
+	"EmailCheckRequest",
+	"EmailCheckResponse",
 	"BootstrapItemsResponse",
 	"AddVaultMemberBody",
 	"AttachmentUploadBody",

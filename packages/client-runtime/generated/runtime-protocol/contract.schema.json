@@ -771,6 +771,14 @@
         "other"
       ]
     },
+    "CardScheme": {
+      "description": "The two schemes that most cards belong to.",
+      "type": "string",
+      "enum": [
+        "visa",
+        "mastercard"
+      ]
+    },
     "CreateShareDraft": {
       "type": "object",
       "properties": {
@@ -1648,6 +1656,27 @@
         "refused"
       ]
     },
+    "HitReason": {
+      "description": "The place in a note where the words stand. Longer numbers are dots: a list shows no door code.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "found": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "found",
+        "after"
+      ]
+    },
     "IdentityItemData": {
       "type": "object",
       "properties": {
@@ -1873,6 +1902,56 @@
         }
       ]
     },
+    "ItemCategory": {
+      "type": "string",
+      "enum": [
+        "login",
+        "secure-note",
+        "credit-card",
+        "identity",
+        "authenticator"
+      ]
+    },
+    "ItemDetail": {
+      "description": "The second line of a row: whose Item it is.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "text"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "description": "The last four digits of a card.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "cardEnd"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
     "ItemDraft": {
       "oneOf": [
         {
@@ -2016,6 +2095,315 @@
         "contentId"
       ]
     },
+    "ItemHeading": {
+      "description": "What Items have in common that stand below each other.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "inVault"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId"
+          ]
+        },
+        {
+          "description": "`#` for a name that begins with none.",
+          "type": "object",
+          "properties": {
+            "letter": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "letter"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "letter"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "today"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "yesterday"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lastWeek"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Earlier in this month, when `is_now` is set.",
+          "type": "object",
+          "properties": {
+            "isNow": {
+              "type": "boolean"
+            },
+            "month": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "month"
+            },
+            "year": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": -2147483648
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "year",
+            "month",
+            "isNow"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "neverUsed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "ItemHit": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/ListedItem"
+        },
+        "reason": {
+          "description": "Why it is one, if not even its name says so.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HitReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item"
+      ]
+    },
+    "ItemListProjection": {
+      "description": "Every frame has the whole list. Its rows keep their order while somebody observes it, although they\nuse and change Items meanwhile.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemSection"
+          }
+        },
+        "sorting": {
+          "description": "The one that was asked for, or the one that suits this many Items and Vaults.",
+          "$ref": "#/$defs/ItemSorting"
+        },
+        "unreadable": {
+          "description": "Items here that no key of this Device opens.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "usedSections": {
+          "description": "How many of the sections, sorted by Vault, have something that was used here.",
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "sorting",
+        "sections",
+        "usedSections",
+        "unreadable"
+      ]
+    },
+    "ItemPlace": {
+      "description": "Which Items somebody looks at.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "everything"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "favorites"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "vault"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tag": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "tag"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "tag"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "trash"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "ItemPlacesProjection": {
+      "description": "The ways into the list.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "itemCount": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "nextVaultColor": {
+          "$ref": "#/$defs/VaultColor"
+        },
+        "recentVaultIds": {
+          "description": "The ones that were used here, the last one first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "description": "The most used first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TagLook"
+          }
+        },
+        "vaults": {
+          "description": "In the order in which people look for them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultProjection"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "vaults",
+        "recentVaultIds",
+        "tags",
+        "itemCount",
+        "nextVaultColor"
+      ]
+    },
     "ItemProjection": {
       "type": "object",
       "properties": {
@@ -2124,6 +2512,140 @@
         "pending",
         "authoritative",
         "failed"
+      ]
+    },
+    "ItemSearchResult": {
+      "description": "The best hits come first everywhere, and among equals what was used last.",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedItem"
+          }
+        },
+        "elsewhere": {
+          "description": "Everywhere else.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemHit"
+          }
+        },
+        "elsewhereCount": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "here": {
+          "description": "In the Vault that somebody looks at.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemHit"
+          }
+        },
+        "hereCount": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "isPlaceMeant": {
+          "description": "The Vaults and tags are probably what somebody means, so they stand above the Items.",
+          "type": "boolean"
+        },
+        "marked": {
+          "description": "What shall be bright in the hits: the query without the short form of a Vault.",
+          "type": "string"
+        },
+        "near": {
+          "description": "Names that are a slip of the finger away, if there is nothing else.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedItem"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultHit"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "here",
+        "hereCount",
+        "elsewhere",
+        "elsewhereCount",
+        "vaults",
+        "tags",
+        "isPlaceMeant",
+        "deleted",
+        "near",
+        "marked"
+      ]
+    },
+    "ItemSection": {
+      "type": "object",
+      "properties": {
+        "heading": {
+          "description": "Absent when the list is too short for headings.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemHeading"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListedItem"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ]
+    },
+    "ItemSorting": {
+      "type": "string",
+      "enum": [
+        "byVault",
+        "byUse",
+        "byName",
+        "byChange"
+      ]
+    },
+    "ItemStep": {
+      "description": "What a website or a form asks for, in this order.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "username",
+            "password",
+            "code",
+            "number",
+            "expiry",
+            "cvv",
+            "note",
+            "postalAddress"
+          ]
+        },
+        {
+          "description": "Of a server that no browser opens.",
+          "type": "string",
+          "const": "address"
+        }
       ]
     },
     "ItemsProjection": {
@@ -2365,6 +2887,80 @@
         "isOn",
         "leaked",
         "unchecked"
+      ]
+    },
+    "ListedItem": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "description": "The scheme of a card, for its picture.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardScheme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "$ref": "#/$defs/ItemCategory"
+        },
+        "deletedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemDetail"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "favorite": {
+          "type": "boolean"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ItemProjectionStatus"
+        },
+        "steps": {
+          "description": "What can be copied from it. The values stay here until somebody asks for one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemStep"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        },
+        "website": {
+          "description": "The host of its website.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "vaultId",
+        "category",
+        "title",
+        "favorite",
+        "status",
+        "steps"
       ]
     },
     "LocalDataAccount": {
@@ -2807,6 +3403,84 @@
           ]
         },
         {
+          "description": "The same Items as a list in its order, without anything secret. It is for a host that opens\none of them at a time.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "place": {
+              "$ref": "#/$defs/ItemPlace"
+            },
+            "sorting": {
+              "description": "Absent as long as nobody has chosen one.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemSorting"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "itemList"
+            },
+            "utcOffsetMinutes": {
+              "description": "Days begin at midnight where the person is.",
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": -2147483648
+            }
+          },
+          "required": [
+            "type",
+            "accountId",
+            "place",
+            "sorting",
+            "utcOffsetMinutes"
+          ]
+        },
+        {
+          "description": "The Vaults and tags that lead to a list.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemPlaces"
+            }
+          },
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "One Item with everything in it.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "openItem"
+            }
+          },
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -2858,6 +3532,46 @@
       "additionalProperties": false,
       "required": [
         "completeAt"
+      ]
+    },
+    "OpenItemProjection": {
+      "description": "The one Item that is open. Without an `item` it is gone, or somebody may not see it any more.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpenedItem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId"
+      ]
+    },
+    "OpenedItem": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/ItemProjection"
+        },
+        "listed": {
+          "description": "The same as in its row.",
+          "$ref": "#/$defs/ListedItem"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "listed",
+        "content"
       ]
     },
     "OperationProjection": {
@@ -3904,6 +4618,54 @@
             },
             "value": {
               "$ref": "#/$defs/ItemsUpdate"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemList"
+            },
+            "value": {
+              "$ref": "#/$defs/ItemListProjection"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemPlaces"
+            },
+            "value": {
+              "$ref": "#/$defs/ItemPlacesProjection"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openItem"
+            },
+            "value": {
+              "$ref": "#/$defs/OpenItemProjection"
             }
           },
           "required": [
@@ -5020,6 +5782,55 @@
           ]
         },
         {
+          "description": "Looks whether a Bittery answers at what somebody typed as its address.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "description": "The person allows plain HTTP to another computer.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "findServer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
+          "description": "How the Secret Key for this address begins, for somebody who has two Emergency Kits.",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "type": "boolean"
+            },
+            "serverUrl": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readSecretKeyHint"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl",
+            "email",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "email": {
@@ -6083,6 +6894,62 @@
             "accountId",
             "itemId",
             "favorite"
+          ]
+        },
+        {
+          "description": "Looks for Items, Vaults and tags. Nothing secret is searched or answered.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "searchItems"
+            },
+            "vaultId": {
+              "description": "The Vault that somebody looks at. What is in it comes first.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "query",
+            "vaultId"
+          ]
+        },
+        {
+          "description": "One value of an Item to copy it, for a host whose list has none. A code has a request of its own.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "step": {
+              "$ref": "#/$defs/ItemStep"
+            },
+            "type": {
+              "type": "string",
+              "const": "readItemValue"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "step"
           ]
         },
         {
@@ -7745,6 +8612,44 @@
         {
           "type": "object",
           "properties": {
+            "answer": {
+              "$ref": "#/$defs/ServerSearch"
+            },
+            "type": {
+              "type": "string",
+              "const": "serverSearched"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hint": {
+              "description": "Absent when the Server says none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "secretKeyHintRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "hint"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "accountId": {
               "type": "string"
             },
@@ -8243,6 +9148,40 @@
         {
           "type": "object",
           "properties": {
+            "found": {
+              "$ref": "#/$defs/ItemSearchResult"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemsFound"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "found"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemValueRead"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "logins": {
               "$ref": "#/$defs/LoginsForPage"
             },
@@ -8593,6 +9532,71 @@
         "itemId"
       ]
     },
+    "ServerSearch": {
+      "description": "What is at an address that somebody typed.",
+      "oneOf": [
+        {
+          "description": "Everything about the Account goes to this address.",
+          "type": "object",
+          "properties": {
+            "serverUrl": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "found"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl"
+          ]
+        },
+        {
+          "description": "The way there is not encrypted. Nobody asked it anything yet, because the person decides that.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "notEncrypted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "This is no address, or something else answers there.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "noBittery"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Nothing answers. Perhaps the phone has no connection.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "silent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "ShareAccessLog": {
       "type": "object",
       "properties": {
@@ -8780,6 +9784,25 @@
       "required": [
         "login",
         "isSuspicious"
+      ]
+    },
+    "TagLook": {
+      "description": "A tag and which of the ten colours it has. The same tag has the same colour on every Device.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "color"
       ]
     },
     "TeamAdminData": {
@@ -9587,6 +10610,29 @@
         "favorite",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "VaultHit": {
+      "type": "object",
+      "properties": {
+        "isNamed": {
+          "description": "Somebody has typed its short form.",
+          "type": "boolean"
+        },
+        "itemCount": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaultId",
+        "isNamed",
+        "itemCount"
       ]
     },
     "VaultMemberProjection": {
