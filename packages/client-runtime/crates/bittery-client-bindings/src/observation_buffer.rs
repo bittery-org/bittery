@@ -129,7 +129,11 @@ mod tests {
     }
 
     fn revision(projection: &core::RuntimeProjection) -> u64 {
-        projection.revision()
+        match projection {
+            core::RuntimeProjection::RuntimeStatus(status) => status.revision,
+            core::RuntimeProjection::Items(items) => items.replica_revision,
+            other => panic!("no test publishes {other:?}"),
+        }
     }
 
     fn sink() -> BufferedSink {

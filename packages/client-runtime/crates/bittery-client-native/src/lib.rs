@@ -11,6 +11,7 @@ pub mod mobile;
 mod object_storage;
 mod runtime;
 mod storage;
+mod storage_gate;
 
 pub use device_id::device_id;
 pub use device_lease::{DeviceLeaseMode, NativeDeviceLease};

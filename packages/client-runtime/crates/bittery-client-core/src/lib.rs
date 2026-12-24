@@ -15,6 +15,7 @@ mod authentication_installation;
 // Ticket 21 slice B needs a wall clock the Runtime can wait on, not only read.
 mod device_timer;
 mod emergency_kit;
+mod found_text;
 mod new_password;
 mod random;
 mod words;
@@ -80,14 +81,16 @@ pub use protocol::{
     CustomFieldKind, DeviceSetupDisclosure, DuplicateSourceGuard, EditableItemDraft,
     EditableLoginItemData, EmergencyKit, EndedAccess, FormerMember, GivenAccess, IdentityItemData,
     ImportItemDraft, Incarnation, InvitationAdminAction, InvitationToken, ItemAuthor, ItemCategory,
-    ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemProjection, ItemProjectionStatus,
-    ItemsProjection, ItemsUpdate, KeyWords, LastUsed, LeakCheck, LocalDataAccount, LoginItemData,
-    MyInvitationAction, MyTeamInvitation, NamedVaultAccess, ObservationRequest, ObservationSink,
-    OperationProjection, OperationProjectionKind, OperationResolution, OperationsProjection,
-    OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber,
-    PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    RuntimeStatusProjection, SecureNoteItemData, SeenPassword, ShareAccessLog, ShareAccessMode,
+    ItemDetail, ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemHeading, ItemListProjection,
+    ItemPlace, ItemProjection, ItemProjectionStatus, ItemSection, ItemSorting, ItemStep,
+    ItemsProjection, ItemsUpdate, KeyWords, LastUsed, LeakCheck, ListedItem, LocalDataAccount,
+    LoginItemData, MyInvitationAction, MyTeamInvitation, NamedVaultAccess, ObservationRequest,
+    ObservationSink, OfflineStatus, OperationProjection, OperationProjectionKind,
+    OperationResolution, OperationsProjection, OwnShareLink, Passkey, PasskeyStatus,
+    PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData,
+    PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome,
+    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    SecureNoteItemData, SeenPassword, ServerSearch, ShareAccessLog, ShareAccessMode,
     ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal, SharedItemName,
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
     TravelModeCommandResult, TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem,

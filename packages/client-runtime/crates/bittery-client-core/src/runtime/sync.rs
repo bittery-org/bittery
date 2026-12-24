@@ -228,6 +228,7 @@ impl Runtime {
         }
         let session = self.opened(account_id);
         let keys = session.as_ref().map(|session| &session.keys);
+        let now_ms = self.now();
         let is_complete = self
             .change_account(&link.scope, |state| {
                 // An Item that changed here meanwhile may be newer than the fetched one. The Cursor
@@ -248,7 +249,11 @@ impl Runtime {
                 }
                 self.settle_equal_versions(state, keys);
                 state.cursor = next.clone();
-                Ok(!changes.has_more && !state.needs_refresh)
+                let is_complete = !changes.has_more && !state.needs_refresh;
+                if is_complete {
+                    state.complete_at_ms = Some(now_ms);
+                }
+                Ok(is_complete)
             })
             .await?;
         Ok(if is_complete {

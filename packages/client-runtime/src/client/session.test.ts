@@ -205,6 +205,23 @@ describe("Device session states", () => {
 		release();
 	});
 
+	test("says how old the state is while the Server does not answer", async () => {
+		const { transport, session, release } = await openSession(
+			createMemoryActiveAccountStorage("account-1"),
+		);
+		const offline = { completeAt: "2026-12-24T10:12:00Z" };
+		transport.publish(
+			status([account("account-1", "unlocked", { offline, unsentChanges: 2 })]),
+		);
+		expect(session.getSnapshot()).toMatchObject({ offline, unsentChanges: 2 });
+		transport.publish(status([account("account-1", "unlocked")]));
+		expect(session.getSnapshot()).toMatchObject({
+			offline: null,
+			unsentChanges: 0,
+		});
+		release();
+	});
+
 	test("an unlocked Account reports the Account the host may observe", async () => {
 		const { transport, session, release } = await openSession(
 			createMemoryActiveAccountStorage("account-1"),

@@ -12,7 +12,7 @@ const wanted: FromFillPage = {
 	type: "wanted",
 	values: ["userName", "password"],
 };
-const values = { userName: "mira", password: "secret" };
+const values = [{ value: "password", text: "secret" }];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 /** One end of a Port. The test plays the other one. */

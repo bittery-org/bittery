@@ -13,7 +13,13 @@ import {
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import { ApiErrors } from "../fixtures/network-helpers";
-import { createItem, reloadRoute, unlock } from "../fixtures/vault";
+import {
+	createItem,
+	expectAllSent,
+	itemRow,
+	reloadRoute,
+	unlock,
+} from "../fixtures/vault";
 
 /**
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
@@ -208,6 +214,42 @@ test("quick unlock takes the master password alone and leads into the search", a
 	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 	await expect(page.locator("search input")).toBeFocused();
+});
+
+test("without a connection the master password opens what is here already", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	await signIn(page, user);
+	const title = "For the train";
+	await createItem(page, "secure-note", (sheet) =>
+		sheet.locator("#title").fill(title),
+	);
+	await expectAllSent(page);
+	await page.getByTestId("user-menu").click();
+	await page.getByTestId("lock-button").click();
+	await expect(page.getByTestId("unlock-form")).toBeVisible();
+	const offline = () =>
+		page.evaluate(async (module) => {
+			const { runtimeClient } = await import(module);
+			return runtimeClient.session().getSnapshot().offline;
+		}, "/src/lib/runtime.ts");
+	expect(await offline()).toBeNull();
+
+	await context.setOffline(true);
+	await unlock(page, `${user.password}-wrong`);
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_wrong"),
+		{ timeout: SIGN_IN_MS },
+	);
+	await unlock(page, user.password);
+	await expect(itemRow(page, title)).toBeVisible({ timeout: SIGN_IN_MS });
+	// Every client can say how old this is.
+	expect(Date.parse((await offline()).completeAt)).toBeGreaterThan(0);
+
+	await context.setOffline(false);
+	await expect.poll(offline, { timeout: SIGN_IN_MS }).toBeNull();
 });
 
 test("after too many tries the page counts the pause down and then lets somebody try again", async ({

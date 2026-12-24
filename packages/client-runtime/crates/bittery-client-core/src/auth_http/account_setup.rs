@@ -2,10 +2,11 @@
 use super::team_page::{refused_server_answer, server_problem};
 use super::*;
 use crate::server_contract::{
-    DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest, EmailChangeCodeResponse,
-    EmailChangeRequest, ErrorCode, PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest,
-    RecoverySessionRequest, ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest,
-    VerifyRecoveryRequest, VerifyRecoveryResponse,
+    ApiMetadata, DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest,
+    EmailChangeCodeResponse, EmailChangeRequest, EmailCheckRequest, EmailCheckResponse, ErrorCode,
+    PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
+    ResetPasswordRequest, SecretKeyRotationRequest, SignupRequest, VerifyRecoveryRequest,
+    VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -134,6 +135,32 @@ impl AuthHttpClient<'_> {
             )
             .await?;
         Ok(answer.code_required)
+    }
+
+    /// Only a Bittery answers in this shape.
+    pub(crate) async fn server_metadata(
+        &self,
+        cancellation: RequestCancellation,
+    ) -> Result<ApiMetadata, RuntimeError> {
+        let url = self.endpoint(&["api", "meta"])?;
+        self.get_json(url, 200, SMALL_AUTH_RESPONSE_BYTES, None, cancellation)
+            .await
+    }
+
+    /// The Server says one for every address, so nobody learns who has an Account.
+    pub(crate) async fn secret_key_hint(
+        &self,
+        email: &str,
+        cancellation: RequestCancellation,
+    ) -> Result<String, RuntimeError> {
+        let request = EmailCheckRequest {
+            email: email.to_owned(),
+        };
+        let path = ["api", "v1", "auth", "email-checks"];
+        let answer: EmailCheckResponse = self
+            .account_read(&path, None, &request, cancellation)
+            .await?;
+        Ok(answer.secret_key_hint)
     }
 
     /// `None` means that the code is wrong or has expired.

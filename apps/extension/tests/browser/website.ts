@@ -47,6 +47,16 @@ const LOGIN = `<!doctype html><title>Sign in</title>
 <label>Password <input name="password" type="password" autocomplete="current-password"></label>
 <button>Sign in</button></form>`;
 
+const CHECKOUT = `<!doctype html><title>Checkout</title>
+<form action="/order"><h1>Checkout</h1>
+<label>Name <input name="name" autocomplete="name"></label>
+<label>Street <input name="street" autocomplete="street-address"></label>
+<label>Postcode <input name="zip" autocomplete="postal-code"></label>
+<label>Card number <input name="number" autocomplete="cc-number"></label>
+<label>Month <select name="month" autocomplete="cc-exp-month"><option value="">MM<option>07<option>08</select></label>
+<label>Year <select name="year" autocomplete="cc-exp-year"><option value="">YYYY<option>2028<option>2029</select></label>
+<button>Pay</button></form>`;
+
 interface Known {
 	key: ReturnType<typeof createPublicKey>;
 }
@@ -152,17 +162,15 @@ export async function openWebsite(): Promise<Website> {
 			"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'",
 		);
 		response.setHeader("content-type", "text/html");
-		response.end(
-			pathname === "/around"
-				? `<iframe src="/" width="400"></iframe>`
-				: pathname === "/login"
-					? LOGIN
-					: pathname === "/late-login"
-						? `<div id="here"></div><template>${LOGIN}</template><script>setTimeout(() => {
+		const pages: Record<string, string> = {
+			"/around": `<iframe src="/" width="400"></iframe>`,
+			"/login": LOGIN,
+			"/late-login": `<div id="here"></div><template>${LOGIN}</template><script>setTimeout(() => {
 	document.getElementById("here").append(document.querySelector("template").content);
-}, 1500)</script>`
-						: PAGE,
-		);
+}, 1500)</script>`,
+			"/checkout": CHECKOUT,
+		};
+		response.end(pages[pathname] ?? PAGE);
 	}).listen(0, "localhost");
 	await new Promise((resolve) => server.once("listening", resolve));
 	return { url: `${origin()}/`, close: () => server.close() };

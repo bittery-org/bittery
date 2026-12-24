@@ -420,15 +420,9 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
     )
     .unwrap();
     assert!(!signature.signature_der.is_empty());
+    let session = runtime.session(&account_id).unwrap();
     let export = runtime
-        .request(
-            RuntimeRequest::ExportVaults {
-                account_id: account_id.clone(),
-                vault_ids: vec![TEST_VAULT_ID.into()],
-            },
-            RequestCancellation::new(),
-        )
-        .await
+        .export_vaults(&session, &[TEST_VAULT_ID.into()])
         .unwrap();
     let RuntimeResponse::VaultsExported { export } = &export else {
         unreachable!()

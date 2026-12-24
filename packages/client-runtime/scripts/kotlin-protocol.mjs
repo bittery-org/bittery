@@ -3,23 +3,55 @@
  * written, so the app names here what it needs.
  */
 export const androidSurface = {
-	ObservationRequest: ["runtimeStatus"],
-	RuntimeProjection: ["runtimeStatus"],
+	ObservationRequest: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
+	RuntimeProjection: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
 	RuntimeRequest: [
+		"biometricAvailability",
 		"biometricUnlock",
+		"findServer",
 		"inspectLocalData",
+		"itemTotp",
+		"localSecuritySettings",
 		"lock",
+		"networkReturned",
+		"noteItemUsed",
+		"noteVaultOpened",
+		"permanentlyDeleteItem",
 		"quickUnlock",
+		"quickUnlockAccounts",
+		"readEmergencyKit",
+		"readItemValue",
+		"readSecretKeyHint",
+		"recheckDevice",
+		"recordActivity",
 		"removeAccount",
 		"resetLocalData",
+		"restoreItem",
+		"searchItems",
+		"setBiometricEnabled",
+		"setInactivityTimeout",
+		"setItemFavorite",
+		"setMasterPasswordReentryPeriod",
 		"signIn",
 		"signOut",
 	],
 	RuntimeResponse: [
+		"accepted",
 		"accessChanged",
+		"biometricAvailability",
+		"biometricEnabled",
 		"biometricUnlock",
+		"emergencyKitRead",
+		"itemTotp",
+		"itemValueRead",
+		"itemsFound",
 		"localData",
 		"localDataReset",
+		"localSecuritySettings",
+		"networkReturnNoted",
+		"noted",
+		"secretKeyHintRead",
+		"serverSearched",
 		"signedIn",
 		"teardown",
 	],
@@ -140,7 +172,8 @@ export function kotlinProtocol(schema, surface) {
 		);
 		const body = chosen.map(([constant, variant]) => {
 			const variantName = pascal(constant);
-			if (definitions[variantName])
+			// Inside of the union its own name counts, and nobody would notice.
+			if (JSON.stringify(definition).includes(`/${variantName}"`))
 				throw new Error(`${name}.${variantName} hides another type`);
 			return `\t@Serializable\n\t@SerialName("${constant}")\n${shape(variantName, variant, tag, name)}`;
 		});

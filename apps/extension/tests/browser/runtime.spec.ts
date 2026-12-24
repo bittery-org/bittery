@@ -506,6 +506,73 @@ test("a login goes from the window only into the page that somebody means", asyn
 	});
 });
 
+test("the list at a field fills in what a person has seen and clicked", async () => {
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	const list = async () => {
+		const find = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => find() !== undefined).toBe(true);
+		const frame = find();
+		if (!frame) throw new Error("no list");
+		return frame;
+	};
+	const typed = () =>
+		page
+			.locator("input")
+			.evaluateAll((inputs) =>
+				inputs.map((input) => (input as HTMLInputElement).value),
+			);
+	const login = `http://leine-bank.example:${port}/login`;
+	await page.goto(login);
+	await page.click("[name=user]");
+	const row = (await list()).getByRole("menuitem");
+	await expect(row).toContainText("4471 0082");
+	await expect((await list()).locator("body")).not.toContainText("never-shown");
+	// The list was not there long enough, and the pointer jumped onto it.
+	await row.click();
+	await expect(row).not.toContainText("Not encrypted");
+	await page.waitForTimeout(800);
+	await row.click();
+	// It was saved with https, and this page has no encryption.
+	await expect(row).toContainText("Not encrypted");
+	expect(await typed()).toEqual(["", ""]);
+	await row.click();
+	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+	await expect.poll(() => page.frames().length).toBe(1);
+
+	// The website makes the list see-through, to put it over something of its own.
+	await page.goto(`http://workshop.localhost:${port}/login`);
+	await page.goto(login);
+	await page.click("[name=user]");
+	await expect((await list()).getByRole("menuitem")).toBeVisible();
+	await page.evaluate(() => {
+		const host = document.querySelector<HTMLElement>("[popover]");
+		host?.style.setProperty("opacity", "0.05");
+	});
+	await page.waitForTimeout(800);
+	const hidden = (await list()).getByRole("menuitem");
+	await hidden.hover();
+	await page.waitForTimeout(400);
+	for (let n = 0; n < 3; n++) await hidden.click();
+	await expect(hidden).not.toContainText("Not encrypted");
+	expect(await typed()).toEqual(["", ""]);
+
+	// The website puts the same page into a frame of its own.
+	await page.goto(login);
+	const url = new URL("/list.html", windowUrl).href;
+	await page.evaluate((url) => {
+		const frame = document.createElement("iframe");
+		frame.onload = () => frame.contentWindow?.postMessage("guess", "*");
+		frame.src = url;
+		document.body.append(frame);
+	}, url);
+	const stolen = await list();
+	await page.waitForTimeout(500);
+	expect((await stolen.locator("body").innerText()).trim()).toBe("");
+	await page.close();
+});
+
 test("a copied password leaves the clipboard after the window has closed", async () => {
 	await withWindow(async ({ page, helper, visit, text, click }) => {
 		await browser.grantPermissions(["clipboard-read"], {
@@ -582,6 +649,80 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 		await expect.poll(text).toContain("Nothing for this page");
 		await click("Undo");
 		await click("Fill in");
+		await expect.poll(text).toBe("");
+	});
+});
+
+test("a card and an address go into a checkout", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await helper.evaluate(
+			async (accountId) => {
+				const { client } = window;
+				const items = client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				const vaultId = items.value.vaults[0]?.vaultId ?? "";
+				const drafts: Parameters<typeof client.createItem>[0]["draft"][] = [
+					{
+						category: "credit-card",
+						data: {
+							title: "Family card",
+							cardNumber: "4242424242424242",
+							expiryDate: "08/29",
+							customFields: [],
+							tags: [],
+						},
+					},
+					{
+						category: "identity",
+						data: {
+							title: "Mira at home",
+							firstName: "Mira",
+							lastName: "Sommer",
+							addresses: [
+								{
+									id: "1",
+									street: "Amselgrund 12",
+									city: "Leinestadt",
+									state: "",
+									zip: "37073",
+									country: "Germany",
+								},
+							],
+							phoneNumbers: [],
+							customFields: [],
+							tags: [],
+						},
+					},
+				];
+				for (const draft of drafts)
+					await client.createItem({ accountId, vaultId, draft });
+			},
+			await accountId(helper),
+		);
+		const open = async (path: string) => {
+			await visit(path);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const typed = () =>
+			page
+				.locator("input, select")
+				.evaluateAll((fields) =>
+					fields.map((field) => (field as HTMLInputElement).value),
+				);
+		await open("checkout");
+		await click("Mira at home");
+		await click("Fill in");
+		const address = ["Mira Sommer", "Amselgrund 12", "37073"];
+		await expect.poll(typed).toEqual([...address, "", "", ""]);
+		await expect.poll(text).toBe("");
+
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Family card");
+		await click("Fill in");
+		const card = ["4242424242424242", "08", "2029"];
+		await expect.poll(typed).toEqual([...address, ...card]);
 		await expect.poll(text).toBe("");
 	});
 });

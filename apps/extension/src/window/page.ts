@@ -1,8 +1,10 @@
+import type { Item } from "@bittery/app/for-extension";
 import type { LoginsForPage } from "@bittery/client-runtime/client";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useEffect, useState } from "react";
 import {
 	FILL_IN,
+	type FillKind,
 	type FillWish,
 	LOOK_FOR_FIELDS,
 	type ToFillWindow,
@@ -13,14 +15,33 @@ import { connectToRuntime, FILL_WINDOW_PORT } from "../runtime/wake";
 export interface PageBelow {
 	tabId: number;
 	address: string;
-	/** Whether there is a field that a Login belongs into. */
-	hasFields: boolean;
+	/** What there are fields for. */
+	kinds: readonly FillKind[];
+	/** Without it Bittery suggests nothing. What stays on this computer needs none. */
+	hasEncryption: boolean;
 	/** With its port, as the address bar shows it. */
 	host: string;
 	found: LoginsForPage;
 }
 
 const LOOK_AGAIN_MS = 400;
+const ENCRYPTED = /^https:|^http:\/\/([^/]+\.)?localhost[:/]/;
+
+/** The Items that something can be filled in from, and what for. */
+const KINDS: Partial<Record<Item["category"], FillKind>> = {
+	login: "login",
+	"credit-card": "card",
+	identity: "person",
+};
+
+/** Whether the page has fields for this Item. Whether a Login belongs to the page is another question. */
+export function hasFieldsFor(page: PageBelow | null, item: Item): boolean {
+	const kind = KINDS[item.category];
+	if (page === null || kind === undefined || !page.kinds.includes(kind))
+		return false;
+	// Core hands out a card or a person only with encryption, whoever wants it.
+	return kind === "login" || page.hasEncryption;
+}
 
 /** `null` over a page that is no website, and until Core has answered. */
 export function usePageBelow(items: unknown): PageBelow | null {
@@ -38,13 +59,14 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			if (!tabId || !address || !/^https?:/.test(address)) return;
 			const found = await runtime.findLogins(address);
 			const { host } = new URL(address);
-			let hasFields = false;
+			const hasEncryption = ENCRYPTED.test(address);
 			// The page may still load, or show its form later.
 			for (let isFirst = true; isCurrent; isFirst = false) {
-				hasFields = await askPage(tabId, LOOK_FOR_FIELDS);
-				if (isCurrent && (isFirst || hasFields))
-					setPage({ tabId, address, host, found, hasFields });
-				if (hasFields) return;
+				const kinds = (await askPage(tabId, LOOK_FOR_FIELDS)) ?? [];
+				const isThere = kinds.length > 0;
+				if (isCurrent && (isFirst || isThere))
+					setPage({ tabId, address, host, found, kinds, hasEncryption });
+				if (isThere) return;
 				await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
 			}
 		})().catch(() => {});
@@ -61,11 +83,13 @@ export function openWebsite(address: string): void {
 }
 
 /** Pages of the browser itself, and those that were open before Bittery came, do not answer. */
-const askPage = (tabId: number, message: string): Promise<boolean> =>
-	chrome.tabs.sendMessage(tabId, message, { frameId: 0 }).then(
-		(answer) => answer === true,
-		() => false,
-	);
+const askPage = (
+	tabId: number,
+	message: string,
+): Promise<FillKind[] | undefined> =>
+	chrome.tabs
+		.sendMessage(tabId, message, { frameId: 0 })
+		.catch(() => undefined);
 
 /** Whether something was filled in. The values never come through here. */
 export async function fillIn(wish: FillWish): Promise<boolean> {
