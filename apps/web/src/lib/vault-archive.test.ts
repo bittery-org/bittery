@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import {
+	createVaultArchive,
+	type ExportProgress,
+	type VaultExportPayload,
+} from "@bittery/app";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import type {
 	ItemDraft,
@@ -7,12 +12,7 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import JSZip from "jszip";
-import type { VaultExportPayload } from "./export-types";
 import { bitteryBttrxImportProvider } from "./import/providers/bittery-bttrx";
-import {
-	createVaultArchive,
-	type ExportProgress,
-} from "./runtime-vault-export";
 
 const accountId = "runtime-account-without-legacy-bearer";
 const credential = {

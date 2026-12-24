@@ -22,7 +22,7 @@ import {
 import { useI18n } from "@/providers/i18n-provider";
 
 const IMPORT_BATCH_SIZE = 200;
-const DEFAULT_CREATED_VAULT_ICON = "lock";
+const DEFAULT_CREATED_VAULT_ICON = "folder";
 
 export type ImportMappingMode = "create" | "existing";
 

@@ -1,5 +1,5 @@
+import type { VaultExportPayload } from "@bittery/app";
 import JSZip from "jszip";
-import type { VaultExportPayload } from "../../export-types";
 import type {
 	ImportDecryptedItem,
 	ImportPreview,

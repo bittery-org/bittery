@@ -3,7 +3,7 @@ import { deriveAccountIdentity } from "@bittery/client-runtime/presentation";
 import type { VaultExport } from "@bittery/client-runtime/protocol";
 import type { DecryptedItemData } from "@bittery/shared/types";
 import JSZip from "jszip";
-import type { ExportedItem, VaultExportPayload } from "./export-types";
+import type { ExportedItem, VaultExportPayload } from "./archive-format";
 
 export type ExportStage =
 	| "idle"
@@ -28,11 +28,12 @@ export const NO_EXPORT: ExportProgress = {
 	processedAttachments: 0,
 };
 
-/** Everything in the Vaults of the open Account, as one file that nobody encrypted. */
+/** Everything in the Vaults of the open Account, or in one of them, as one file that nobody encrypted. */
 export async function createVaultArchive(
 	runtime: RuntimeClient,
 	report: (progress: ExportProgress) => void,
 	signal: AbortSignal,
+	onlyVaultId?: string,
 ): Promise<Blob> {
 	signal.throwIfAborted();
 	const session = runtime.session().getSnapshot();
@@ -43,7 +44,9 @@ export async function createVaultArchive(
 	const shown = runtime.items(accountId).getSnapshot();
 	if (shown.state !== "ready" || shown.value.accountId !== accountId)
 		throw new Error("Runtime Items are not ready for export");
-	const vaultIds = shown.value.vaults.map((vault) => vault.vaultId);
+	const vaultIds = onlyVaultId
+		? [onlyVaultId]
+		: shown.value.vaults.map((vault) => vault.vaultId);
 
 	const { vaults, items } = await runtime.exportVaults(
 		{ accountId, vaultIds },
