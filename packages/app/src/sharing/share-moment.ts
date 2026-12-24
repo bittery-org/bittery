@@ -69,6 +69,4 @@ export function openedWord(times: number): string {
 export const whoMay = (link: ShareLinkSummary): string =>
 	link.accessMode === "anyone"
 		? m.share_anyone()
-		: m.share_only({
-				people: link.allowedEmails.map(({ email }) => email).join(", "),
-			});
+		: m.share_only({ people: link.allowedEmail ?? "" });

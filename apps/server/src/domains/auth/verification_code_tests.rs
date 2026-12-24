@@ -87,20 +87,20 @@ async fn a_lockout_burns_pending_codes() {
                     .expect("first failure should resolve"),
                 LockoutVerificationCodeOutcome::Invalid
             );
-            assert_eq!(
+            assert!(matches!(
                 codes
                     .verify_with_lockout(purpose, EMAIL, "000000", app.state.rate_limiter.as_ref())
                     .await
                     .expect("second failure should resolve"),
-                LockoutVerificationCodeOutcome::LockoutTriggered
-            );
-            assert_eq!(
+                LockoutVerificationCodeOutcome::LockoutTriggered { .. }
+            ));
+            assert!(matches!(
                 codes
                     .verify_with_lockout(purpose, EMAIL, &code, app.state.rate_limiter.as_ref())
                     .await
                     .expect("locked verification should resolve"),
-                LockoutVerificationCodeOutcome::Locked
-            );
+                LockoutVerificationCodeOutcome::Locked { .. }
+            ));
         },
     )
     .await;
@@ -262,7 +262,7 @@ async fn seed_share_link(pool: &sqlx::PgPool) {
     )
     .await;
     query(
-        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ($1, $2, $3, $4, 'email-restricted', $5, $6, $7)",
+        "INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at, allowed_email) VALUES ($1, $2, $3, $4, 'email-restricted', $5, $6, $7, 'reader@example.com')",
     )
     .bind(SHARE_LINK_ID)
     .bind("verification_code_item")

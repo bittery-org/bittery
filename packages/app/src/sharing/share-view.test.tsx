@@ -150,7 +150,7 @@ const askForPeople = (text: string) => {
 const askedFor = () =>
 	createShare.mock.calls.map(
 		([input]) =>
-			(input as { draft: { allowedEmails: string[] } }).draft.allowedEmails,
+			(input as { draft: { allowedEmail?: string } }).draft.allowedEmail,
 	);
 const linkFor = (email: string) => link(`https://share.test/${email}#key`);
 const madeLinks = () => screen.queryAllByTestId("created-link");
@@ -171,7 +171,7 @@ test("a certain person needs an address, and gets no link without one", async ()
 	expect(createShare.mock.calls[0]?.[0]).toMatchObject({
 		draft: {
 			accessMode: "email-restricted",
-			allowedEmails: ["lisa@example.org"],
+			allowedEmail: "lisa@example.org",
 		},
 	});
 });
@@ -180,8 +180,7 @@ test("several people get one link each, and leaving names whoever's link is not 
 	Object.assign(navigator, { clipboard: { writeText: async () => {} } });
 	createShare.mockImplementation(async (input) =>
 		linkFor(
-			(input as { draft: { allowedEmails: string[] } }).draft
-				.allowedEmails[0] ?? "",
+			(input as { draft: { allowedEmail?: string } }).draft.allowedEmail ?? "",
 		),
 	);
 	render(page());
@@ -191,7 +190,7 @@ test("several people get one link each, and leaving names whoever's link is not 
 	expect(createShare).not.toHaveBeenCalled();
 	submit();
 	await act(async () => {});
-	expect(askedFor()).toEqual([["lisa@example.org"], ["tom@example.org"]]);
+	expect(askedFor()).toEqual(["lisa@example.org", "tom@example.org"]);
 	expect(madeLinks()).toHaveLength(2);
 	expect(shownLink()).toBeUndefined();
 
@@ -207,8 +206,9 @@ test("several people get one link each, and leaving names whoever's link is not 
 test("a link that failed is made again, and none of the others", async () => {
 	let isBroken = true;
 	createShare.mockImplementation(async (input) => {
-		const [email = ""] = (input as { draft: { allowedEmails: string[] } }).draft
-			.allowedEmails;
+		const { allowedEmail: email = "" } = (
+			input as { draft: { allowedEmail?: string } }
+		).draft;
 		if (email.startsWith("tom") && isBroken) throw new Error("no answer");
 		return linkFor(email);
 	});
@@ -222,7 +222,7 @@ test("a link that failed is made again, and none of the others", async () => {
 		fireEvent.click(screen.getByRole("button", { name: "share_again" })),
 	);
 	expect(screen.getAllByTestId("share-copy-button")).toHaveLength(3);
-	expect(askedFor().flat()).toEqual([
+	expect(askedFor()).toEqual([
 		"lisa@example.org",
 		"tom@example.org",
 		"mila@example.org",

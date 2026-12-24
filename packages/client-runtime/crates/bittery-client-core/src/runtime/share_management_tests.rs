@@ -71,7 +71,7 @@ fn answer(status: u16, body: Value) -> Value {
 fn links() -> Value {
     json!({"baseShareUrl":"https://vault.example.test/share", "links":[{
         "id":"link-1", "itemId":"item-existing", "status":"active", "accessMode":"email-restricted", "isOneTimeUse":false,
-        "accessCount":2, "maxAccessCount":5, "allowedEmails":[{"email":"allowed@example.test","verified":true}],
+        "accessCount":2, "maxAccessCount":5, "allowedEmail":"allowed@example.test",
         "expiresAt":"2099-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z", "lastAccessedAt":null
     }]})
 }
@@ -136,7 +136,10 @@ async fn share_history_uses_private_session_and_returns_existing_nonsecret_summa
         result[0].access_mode,
         crate::ShareAccessMode::EmailRestricted
     );
-    assert_eq!(result[0].allowed_emails[0].email, "allowed@example.test");
+    assert_eq!(
+        result[0].allowed_email.as_deref(),
+        Some("allowed@example.test")
+    );
     assert_eq!(result[0].access_count, 2);
     let after = runtime.replica.snapshot(&account).unwrap();
     assert_eq!(before.revision, after.revision);

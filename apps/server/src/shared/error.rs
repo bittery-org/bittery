@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -29,93 +31,83 @@ pub enum AppErrorCode {
 pub struct AppError {
     pub code: AppErrorCode,
     pub message: String,
+    /// When a request like this works again, if that is known.
+    #[serde(skip)]
+    pub(crate) again_in: Option<Duration>,
 }
 
 impl AppError {
-    pub fn internal(message: impl Into<String>) -> Self {
+    fn new(code: AppErrorCode, message: impl Into<String>) -> Self {
         Self {
-            code: AppErrorCode::InternalServerError,
+            code,
             message: message.into(),
+            again_in: None,
         }
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(AppErrorCode::InternalServerError, message)
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::BadRequest,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::BadRequest, message)
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::NotFound,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::NotFound, message)
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::Forbidden,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::Forbidden, message)
     }
 
     pub fn unauthorized(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::Unauthorized,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::Unauthorized, message)
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::Conflict,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::Conflict, message)
     }
 
     pub(crate) fn retryable_conflict(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::RetryableConflict,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::RetryableConflict, message)
     }
 
     /// The request carries something sealed or wrapped under a Vault key that has been replaced.
     pub(crate) fn vault_key_superseded() -> Self {
-        Self {
-            code: AppErrorCode::VaultKeySuperseded,
-            message: "The key of this vault was replaced. Refresh and try again.".to_owned(),
-        }
+        Self::new(
+            AppErrorCode::VaultKeySuperseded,
+            "The key of this vault was replaced. Refresh and try again.".to_owned(),
+        )
     }
 
     /// The person has the Vault already. Their role stays as it is.
     pub(crate) fn already_vault_member() -> Self {
-        Self {
-            code: AppErrorCode::AlreadyVaultMember,
-            message: "User is already a member of this vault".to_owned(),
-        }
+        Self::new(
+            AppErrorCode::AlreadyVaultMember,
+            "User is already a member of this vault".to_owned(),
+        )
     }
 
     pub(crate) fn recent_sign_in_required() -> Self {
-        Self {
-            code: AppErrorCode::RecentSignInRequired,
-            message: "Sign in again before you change how your account is opened.".to_owned(),
-        }
+        Self::new(
+            AppErrorCode::RecentSignInRequired,
+            "Sign in again before you change how your account is opened.".to_owned(),
+        )
     }
 
-    pub fn too_many_requests(message: impl Into<String>) -> Self {
+    pub(crate) fn too_many_requests(
+        message: impl Into<String>,
+        again_in: Option<Duration>,
+    ) -> Self {
         Self {
-            code: AppErrorCode::TooManyRequests,
-            message: message.into(),
+            again_in,
+            ..Self::new(AppErrorCode::TooManyRequests, message)
         }
     }
 
     pub fn payload_too_large(message: impl Into<String>) -> Self {
-        Self {
-            code: AppErrorCode::PayloadTooLarge,
-            message: message.into(),
-        }
+        Self::new(AppErrorCode::PayloadTooLarge, message)
     }
 }
 

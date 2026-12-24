@@ -23,7 +23,7 @@ import { type Item, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 
 /** What somebody chose for all links that are made at once. */
-export type ShareTerms = Omit<CreateShareDraft, "accessMode" | "allowedEmails">;
+export type ShareTerms = Omit<CreateShareDraft, "accessMode" | "allowedEmail">;
 
 /** One link for one person, or one for anybody who has it. Nothing else in Bittery knows it. */
 export interface CreatedLink {
@@ -113,7 +113,7 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 				draft: {
 					...terms,
 					accessMode: email === null ? "anyone" : "email-restricted",
-					allowedEmails: email === null ? undefined : [email],
+					allowedEmail: email ?? undefined,
 				},
 			});
 			if (answer.type !== "shareLinkCreated")
@@ -126,12 +126,13 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 			return { made: { url: shareUrl, endsAt: new Date(expiresAt) } };
 		} catch (error) {
 			if (isCancelled(error)) throw error;
-			if (error instanceof RuntimeRequestError && error.code === "NOT_APPLIED")
+			const code = error instanceof RuntimeRequestError ? error.code : null;
+			if (code === "NOT_APPLIED")
 				return { problem: m.share_change_refused(), isFinal: true };
-			if (isConnectionRequired(error))
+			// Core has asked three times by then. The Server may have made a link that nobody has now.
+			if (code === "OUTCOME_UNKNOWN" || isConnectionRequired(error))
 				return { problem: m.share_needs_server(), isFinal: true };
-			// The Server may have made a link that nobody has now.
-			return { problem: errorText(error) };
+			return { problem: errorText(error), isFinal: code === "RATE_LIMITED" };
 		}
 	};
 	const change = (

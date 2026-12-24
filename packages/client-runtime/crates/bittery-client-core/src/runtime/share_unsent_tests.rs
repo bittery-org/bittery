@@ -23,7 +23,7 @@ fn share(item_id: &str) -> RuntimeRequest {
             access_mode: ShareAccessMode::Anyone,
             expires_in: ShareExpiration::OneDay,
             is_one_time_use: false,
-            allowed_emails: Vec::new(),
+            allowed_email: None,
             show_sender_name: false,
             include_one_time_secret: false,
         },

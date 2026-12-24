@@ -50,7 +50,7 @@ pub const SHORT_FORM_MAX_CHARS: usize = crate::domains::vaults::VAULT_SHORT_FORM
 pub const NAME_MAX_CHARS: usize = crate::domains::vaults::VAULT_NAME_MAX_CHARS;
 
 /// Maximum entries in a bounded request or response batch: rotation keys, re-encrypted items,
-/// allowed emails, hidden vaults, pending vault keys and field errors all share this cap.
+/// hidden vaults, pending vault keys and field errors all share this cap.
 pub const MAX_BATCH_ITEMS: usize = 100;
 
 /// Maximum capability strings advertised by `GET /api/meta`.

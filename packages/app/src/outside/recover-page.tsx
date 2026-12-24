@@ -402,6 +402,8 @@ function PasswordStep({
 				});
 			} catch (cause) {
 				const code = transportErrorCode(cause);
+				// The proof of the address still counts, so the person stays here and tries again later.
+				if (code === "RATE_LIMITED") return setError(errorText(cause));
 				if (code === "CONNECTION_REQUIRED" || code === "RETRYABLE_TRANSPORT")
 					return setError(m.recover_password_no_connection());
 				onEnded(mayHaveBeenApplied(cause) ? "unknown" : "notChanged");

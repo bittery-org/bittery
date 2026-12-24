@@ -20,7 +20,7 @@ async fn create(harness: &Harness) -> Result<RuntimeResponse, RuntimeError> {
         access_mode: ShareAccessMode::EmailRestricted,
         expires_in: ShareExpiration::SevenDays,
         is_one_time_use: true,
-        allowed_emails: vec!["reader@example.test".into()],
+        allowed_email: Some("reader@example.test".into()),
         show_sender_name: false,
         include_one_time_secret: false,
     };
@@ -104,7 +104,7 @@ async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
                 access_mode: ShareAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: false,
-                allowed_emails: Vec::new(),
+                allowed_email: None,
                 show_sender_name: true,
                 include_one_time_secret,
             };
@@ -190,7 +190,7 @@ async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item(
         assert!(item.get(local).is_none(), "{local} left the Device");
     }
     assert_eq!(body["accessMode"], "email-restricted");
-    assert_eq!(body["allowedEmails"][0], "reader@example.test");
+    assert_eq!(body["allowedEmail"], "reader@example.test");
     assert_eq!(body["isOneTimeUse"], true);
 
     // The Server and this Device keep neither the token nor the key.
@@ -207,40 +207,38 @@ async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item(
 }
 
 #[tokio::test]
-async fn after_a_lost_answer_the_next_link_is_a_new_one() {
+async fn a_lost_answer_is_asked_for_again_and_there_is_one_link() {
     let harness = seeded_with_share_item(false).await;
     harness.server.lose_next_response();
 
-    let lost = create(&harness).await.unwrap_err();
-    assert_eq!(lost.code, RuntimeErrorCode::ConnectionRequired);
-    // Nothing is sent again behind the person's back.
-    assert_eq!(harness.server.shares(), 1);
-    assert_eq!(harness.server.created_share_links.lock().unwrap().len(), 1);
-
     let link = link(create(&harness).await.unwrap());
+
     let sent = sent(&harness);
-    assert_ne!(sent[0].0, sent[1].0);
-    open(&link.share_url, &sent[1].1);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1], "the same Operation with the same bytes");
     let on_server = harness.server.created_share_links.lock().unwrap().clone();
-    assert_eq!(on_server.len(), 2);
-    assert_eq!(link.share_link_id, on_server[1]);
+    assert_eq!(on_server, std::slice::from_ref(&link.share_link_id));
+    open(&link.share_url, &sent[0].1);
 }
 
 #[tokio::test]
-async fn offline_a_share_link_needs_a_connection_and_nothing_waits() {
+async fn without_any_answer_the_outcome_is_unknown_and_nothing_waits() {
     let harness = seeded_with_share_item(false).await;
-    harness.server.script([Fault::NetworkFailure]);
+    harness.server.script([
+        Fault::NetworkFailure,
+        Fault::NetworkFailure,
+        Fault::NetworkFailure,
+    ]);
 
     let error = create(&harness).await.unwrap_err();
 
-    assert_eq!(error.code, RuntimeErrorCode::ConnectionRequired);
-    assert!(harness
-        .server
-        .created_share_links
-        .lock()
-        .unwrap()
-        .is_empty());
+    assert_eq!(error.code, RuntimeErrorCode::OutcomeUnknown);
+    assert_eq!(sent(&harness).len(), 3);
     assert!(harness.operation().is_none());
+    // The next one is another link.
+    link(create(&harness).await.unwrap());
+    let sent = sent(&harness);
+    assert_ne!(sent[2].0, sent[3].0);
 }
 
 #[tokio::test]
@@ -261,19 +259,19 @@ async fn a_refusal_says_why() {
 #[tokio::test]
 async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
     let harness = seeded_with_share_item(false).await;
-    for (access_mode, allowed_emails) in [
-        (ShareAccessMode::Anyone, vec!["reader@example.test".into()]),
-        (ShareAccessMode::EmailRestricted, Vec::new()),
+    for (access_mode, allowed_email) in [
+        (ShareAccessMode::Anyone, Some("reader@example.test")),
+        (ShareAccessMode::EmailRestricted, None),
         (
             ShareAccessMode::EmailRestricted,
-            vec!["reader@extra@example.test".into()],
+            Some("reader@extra@example.test"),
         ),
     ] {
         let draft = CreateShareDraft {
             access_mode,
             expires_in: ShareExpiration::OneDay,
             is_one_time_use: false,
-            allowed_emails,
+            allowed_email: allowed_email.map(str::to_owned),
             show_sender_name: false,
             include_one_time_secret: false,
         };

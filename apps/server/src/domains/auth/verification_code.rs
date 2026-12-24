@@ -66,8 +66,8 @@ pub(crate) enum LockoutVerificationCodeOutcome {
     Valid { verification_id: String },
     Invalid,
     Exhausted,
-    Locked,
-    LockoutTriggered,
+    Locked { again_in: std::time::Duration },
+    LockoutTriggered { again_in: std::time::Duration },
 }
 
 impl<'a> VerificationCodeService<'a> {
@@ -180,8 +180,8 @@ impl<'a> VerificationCodeService<'a> {
             lockout_settings(&self.config.rate_limit, purpose);
         let lockout_key = lockout_key(purpose, email);
 
-        if limiter.is_locked(scope, &lockout_key).await?.is_limited() {
-            return Ok(LockoutVerificationCodeOutcome::Locked);
+        if let Some(again_in) = limiter.is_locked(scope, &lockout_key).await?.again_in() {
+            return Ok(LockoutVerificationCodeOutcome::Locked { again_in });
         }
 
         if !Self::is_valid_code(code) {
@@ -200,14 +200,12 @@ impl<'a> VerificationCodeService<'a> {
             VerificationCodeOutcome::Invalid => LockoutVerificationCodeOutcome::Invalid,
             VerificationCodeOutcome::Exhausted => LockoutVerificationCodeOutcome::Exhausted,
         };
-        if had_active_code
-            && limiter
-                .record_failure(scope, &lockout_key, max_attempts, lock_duration)
-                .await?
-                .is_limited()
-        {
-            self.invalidate_pending_codes(purpose, email).await?;
-            return Ok(LockoutVerificationCodeOutcome::LockoutTriggered);
+        if had_active_code {
+            let failure = limiter.record_failure(scope, &lockout_key, max_attempts, lock_duration);
+            if let Some(again_in) = failure.await?.again_in() {
+                self.invalidate_pending_codes(purpose, email).await?;
+                return Ok(LockoutVerificationCodeOutcome::LockoutTriggered { again_in });
+            }
         }
         Ok(refused)
     }

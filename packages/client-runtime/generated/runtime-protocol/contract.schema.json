@@ -737,11 +737,12 @@
         "accessMode": {
           "$ref": "#/$defs/ShareAccessMode"
         },
-        "allowedEmails": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "allowedEmail": {
+          "description": "Whom an email-restricted link is for. Everybody else gets a link of their own.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "expiresIn": {
           "$ref": "#/$defs/ShareExpiration"
@@ -3158,6 +3159,11 @@
           "description": "The answer to a request was lost, and Core could not find out whether the Server applied it.",
           "type": "string",
           "const": "OUTCOME_UNKNOWN"
+        },
+        {
+          "description": "The Server refused this because there were too many requests, and it did nothing. The problem says\nafter how many seconds it works again, if the Server knows.",
+          "type": "string",
+          "const": "RATE_LIMITED"
         },
         {
           "description": "An online-only foreground read or command could not reach the Server. Nothing is queued;\nthe host shows it as unavailable offline, distinct from a failed or absent answer.",
@@ -7470,22 +7476,6 @@
         "email-restricted"
       ]
     },
-    "ShareAllowedEmail": {
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "verified": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "email",
-        "verified"
-      ]
-    },
     "ShareExpiration": {
       "type": "string",
       "enum": [
@@ -7516,11 +7506,12 @@
         "accessMode": {
           "$ref": "#/$defs/ShareAccessMode"
         },
-        "allowedEmails": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ShareAllowedEmail"
-          }
+        "allowedEmail": {
+          "description": "Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "createdAt": {
           "type": "string"
@@ -7560,7 +7551,7 @@
         "isOneTimeUse",
         "accessCount",
         "maxAccessCount",
-        "allowedEmails",
+        "allowedEmail",
         "expiresAt",
         "createdAt",
         "lastAccessedAt"
