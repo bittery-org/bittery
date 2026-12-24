@@ -532,6 +532,22 @@ export interface paths {
         readonly patch: operations["renameSession"];
         readonly trace?: never;
     };
+    readonly "/api/v1/share-links": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["listOwnShareLinks"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/share-links/{linkId}": {
         readonly parameters: {
             readonly query?: never;
@@ -1499,6 +1515,8 @@ export interface components {
             readonly expiresIn: components["schemas"]["ShareExpiration"];
             readonly isOneTimeUse?: boolean;
             readonly shareKeyIv: string;
+            /** @description Whether everybody with the link may read the name of the Account that made it. */
+            readonly showSenderName?: boolean;
             readonly tokenHash: string;
         };
         /** @enum {string} */
@@ -1603,6 +1621,25 @@ export interface components {
                 readonly ipAddress?: string | null;
                 readonly success: boolean;
                 readonly userAgent?: string | null;
+            }[];
+            readonly nextCursor?: components["schemas"]["PageCursor"] | null;
+        };
+        readonly CursorPage_ShareLinkListEntryResponse: {
+            readonly hasMore: boolean;
+            readonly items: readonly {
+                /** Format: int32 */
+                readonly accessCount: number;
+                readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
+                readonly allowedEmails: readonly components["schemas"]["AllowedEmailResponse"][];
+                readonly createdAt: string;
+                readonly expiresAt: string;
+                readonly id: string;
+                readonly isOneTimeUse: boolean;
+                readonly itemId: string;
+                readonly lastAccessedAt?: string | null;
+                /** Format: int32 */
+                readonly maxAccessCount?: number | null;
+                readonly status: components["schemas"]["ShareLinkStatus"];
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
@@ -2125,6 +2162,7 @@ export interface components {
             readonly expiresAt?: string | null;
             readonly isOneTimeUse?: boolean | null;
             readonly reason?: string | null;
+            readonly senderName?: string | null;
             readonly valid: boolean;
         };
         readonly RecoveryDataResponse: {
@@ -2261,6 +2299,7 @@ export interface components {
             readonly expiresAt: string;
             readonly id: string;
             readonly isOneTimeUse: boolean;
+            readonly itemId: string;
             readonly lastAccessedAt?: string | null;
             /** Format: int32 */
             readonly maxAccessCount?: number | null;
@@ -5828,6 +5867,94 @@ export interface operations {
                 headers: {
                     /** @description Seconds before retrying */
                     readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readonly listOwnShareLinks: {
+        readonly parameters: {
+            readonly query?: {
+                readonly cursor?: components["schemas"]["PageCursor"];
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The open links that the User made, over all Vaults, newest first */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CursorPage_ShareLinkListEntryResponse"];
+                };
+            };
+            /** @description Bad request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported media type */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Rate limited */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal error */
+            readonly 500: {
+                headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {

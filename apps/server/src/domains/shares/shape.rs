@@ -10,11 +10,12 @@ macro_rules! allowed_email_shape {
     };
 }
 
-/// One share link as its owner sees it.
+/// One share link as whoever made it, or manages its Vault, sees it.
 macro_rules! share_link_list_entry_shape {
     ($emit:ident $args:tt, email = $email:ty) => {
         $crate::shapes::$emit! { $args {
             id: String,
+            item_id: String,
             status: $crate::db::enums::ShareLinkStatus,
             access_mode: $crate::db::enums::ShareLinkAccessMode,
             is_one_time_use: bool,
@@ -73,6 +74,8 @@ macro_rules! public_share_info_shape {
             is_one_time_use: Option<bool>,
             #[serde(skip_serializing_if = "Option::is_none")]
             expires_at: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            sender_name: Option<String>,
         } }
     };
 }

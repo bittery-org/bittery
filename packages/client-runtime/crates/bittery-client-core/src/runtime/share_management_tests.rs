@@ -70,7 +70,7 @@ fn answer(status: u16, body: Value) -> Value {
 }
 fn links() -> Value {
     json!({"baseShareUrl":"https://vault.example.test/share", "links":[{
-        "id":"link-1", "status":"active", "accessMode":"email-restricted", "isOneTimeUse":false,
+        "id":"link-1", "itemId":"item-existing", "status":"active", "accessMode":"email-restricted", "isOneTimeUse":false,
         "accessCount":2, "maxAccessCount":5, "allowedEmails":[{"email":"allowed@example.test","verified":true}],
         "expiresAt":"2099-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z", "lastAccessedAt":null
     }]})
