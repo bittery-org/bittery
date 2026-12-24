@@ -7,6 +7,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { crx } from "@crxjs/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import manifest from "../../manifest.config.js";
 
@@ -23,6 +25,8 @@ export const BUILT_EXTENSION = path.join(
 export default defineConfig({
 	root,
 	plugins: [
+		react(),
+		tailwindcss(),
 		{
 			name: "window-for-tests",
 			transformIndexHtml: {
@@ -41,6 +45,17 @@ export default defineConfig({
 					type: "module",
 				},
 				content_scripts: [
+					{
+						matches: ["<all_urls>"],
+						js: ["src/runtime/passkey-page.iife.ts"],
+						run_at: "document_start",
+						world: "MAIN",
+					},
+					{
+						matches: ["<all_urls>"],
+						js: ["src/runtime/passkey-content.iife.ts"],
+						run_at: "document_start",
+					},
 					{
 						matches: ["http://localhost/*"],
 						js: ["tests/browser/content.ts"],

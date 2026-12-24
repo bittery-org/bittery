@@ -6,15 +6,16 @@
  */
 
 import type { RuntimeTransport } from "@bittery/client-runtime/client";
+import type { PasskeyDesk } from "./passkey-desk";
+import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
+import { PASSKEY_PORT } from "./wake";
 import { serveWindow, WINDOW_PORT } from "./window-port";
 
 export type Caller =
 	/** The small window. A person uses Bittery itself there. */
 	| { kind: "window" }
 	/** A website, or the content script that runs in it. */
-	| { kind: "page"; tabId: number; frameId: number; documentId: string }
-	/** A page of the Extension inside a website, which can show, cover or move it. */
-	| { kind: "card"; tabId: number; frameId: number; documentId: string };
+	| { kind: "website"; origin: string; tabId: number };
 
 const WINDOW_PAGE = "/popup.html";
 
@@ -23,27 +24,36 @@ export function whoAsks(
 	extensionOrigin = location.origin,
 ): Caller | undefined {
 	if (sender?.url === undefined || sender.origin === undefined) return;
-	const isOwnPage = sender.origin === extensionOrigin;
-	const isTopLevel = (sender.frameId ?? 0) === 0;
-	if (isOwnPage && isTopLevel)
-		return new URL(sender.url).pathname === WINDOW_PAGE
+	// What is embedded asks for nobody, also a page of the Extension: a website can show, cover and move it.
+	if ((sender.frameId ?? 0) !== 0) return;
+	const { origin, url, tab } = sender;
+	if (origin === extensionOrigin)
+		return new URL(url).pathname === WINDOW_PAGE
 			? { kind: "window" }
 			: undefined;
-	const tabId = sender.tab?.id;
-	const { frameId, documentId } = sender;
-	if (tabId === undefined || frameId === undefined || documentId === undefined)
-		return;
-	return { kind: isOwnPage ? "card" : "page", tabId, frameId, documentId };
+	return tab?.id === undefined
+		? undefined
+		: { kind: "website", origin, tabId: tab.id };
 }
 
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
 	runtime: RuntimeTransport,
+	passkeys: PasskeyDesk,
 ): void {
 	onConnect.addListener((port) => {
+		const { name } = port;
 		// Other parts of the Extension have Ports of their own.
-		if (port.name !== WINDOW_PORT) return;
-		if (whoAsks(port.sender)?.kind === "window") serveWindow(port, runtime);
-		else port.disconnect();
+		if (![WINDOW_PORT, PASSKEY_WINDOW_PORT, PASSKEY_PORT].includes(name))
+			return;
+		const caller = whoAsks(port.sender);
+		if (caller?.kind === "window" && name === WINDOW_PORT)
+			return serveWindow(port, runtime);
+		if (caller?.kind === "window" && name === PASSKEY_WINDOW_PORT)
+			return passkeys.serveWindow(port);
+		// The one thing that a website may ask.
+		if (caller?.kind === "website" && name === PASSKEY_PORT)
+			return passkeys.serveWebsite(port, caller);
+		port.disconnect();
 	});
 }

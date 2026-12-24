@@ -3,7 +3,7 @@
  * themselves, so nothing they say passes here, and a restart of this worker interrupts nobody.
  */
 
-import { OFFSCREEN_PAGE, WAKE } from "./wake";
+import { OFFSCREEN_PAGE, type OpenWindow, WAKE } from "./wake";
 
 let opening: Promise<void> | undefined;
 
@@ -28,14 +28,34 @@ async function open(): Promise<void> {
 	}
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, answer) => {
-	if (message !== WAKE) return;
-	opening ??= open().finally(() => {
-		opening = undefined;
-	});
-	opening.then(
+/** The small window at the sign of Bittery. A website can neither cover nor move it. */
+async function openWindow({ tabId }: OpenWindow): Promise<void> {
+	const { active, windowId } = await chrome.tabs.get(tabId);
+	if (!active) throw new Error("Nobody looks at this tab.");
+	await chrome.action.openPopup({ windowId });
+}
+
+function workFor(
+	message: unknown,
+	sender: chrome.runtime.MessageSender,
+): Promise<void> | undefined {
+	if (message === WAKE) {
+		opening ??= open().finally(() => {
+			opening = undefined;
+		});
+		return opening;
+	}
+	const { type } = Object(message) as Partial<OpenWindow>;
+	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
+	if (type === "bittery:open-window" && isFromRuntime)
+		return openWindow(message as OpenWindow);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+	const work = workFor(message, sender);
+	work?.then(
 		() => answer(true),
 		() => answer(false),
 	);
-	return true;
+	return work !== undefined;
 });

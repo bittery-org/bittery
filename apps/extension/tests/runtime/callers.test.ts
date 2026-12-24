@@ -9,32 +9,31 @@ const own = (page: string) => ({
 	url: `${EXTENSION}/${page}`,
 });
 const tab = { id: 7 } as chrome.tabs.Tab;
-const place = { tabId: 7, frameId: 3, documentId: "d" };
 
 test("only the window itself is the window", () => {
 	expect(asks(own("popup.html#/vault"))).toEqual({ kind: "window" });
 	expect(asks({ ...own("popup.html"), tab, frameId: 0 })).toEqual({
 		kind: "window",
 	});
-	expect(asks(own("passkey.html"))).toBeUndefined();
+	expect(asks(own("offscreen.html"))).toBeUndefined();
 });
 
-test("a page of the Extension inside a website is a card, also the window", () => {
-	for (const page of ["popup.html", "passkey.html"])
-		expect(asks({ ...own(page), tab, frameId: 3, documentId: "d" })).toEqual({
-			kind: "card",
-			...place,
-		});
-});
-
-test("a website is a page, and one that the browser does not name is nobody", () => {
+test("a website is known by what the browser says", () => {
 	const url = `https://shop.example/popup.html?${EXTENSION}/popup.html`;
-	const website = { origin: "https://shop.example", url, tab, frameId: 3 };
-	expect(asks({ ...website, documentId: "d" })).toEqual({
-		kind: "page",
-		...place,
+	const website = { origin: "https://shop.example", url, tab, frameId: 0 };
+	expect(asks(website)).toEqual({
+		kind: "website",
+		origin: "https://shop.example",
+		tabId: 7,
 	});
-	expect(asks(website)).toBeUndefined();
 	expect(asks({ ...website, origin: undefined })).toBeUndefined();
+	expect(asks({ ...website, tab: undefined })).toBeUndefined();
 	expect(whoAsks(undefined, EXTENSION)).toBeUndefined();
+});
+
+test("what a website embeds asks for nobody, also the window", () => {
+	const embedded = { tab, frameId: 3 };
+	expect(asks({ ...own("popup.html"), ...embedded })).toBeUndefined();
+	const origin = "https://shop.example";
+	expect(asks({ origin, url: `${origin}/`, ...embedded })).toBeUndefined();
 });

@@ -6,12 +6,15 @@
  * read those, unlike `chrome.storage`. The Session at the Server ends with the document.
  */
 
+import { createRuntimeClient } from "@bittery/client-runtime/client";
 import {
 	createWebClientRuntime,
 	encodeRuntimeClientIdentity,
 } from "@bittery/client-runtime/web";
 import { version } from "../../package.json";
 import { serveCallers } from "./callers";
+import { createPasskeyDesk } from "./passkey-desk";
+import type { OpenWindow } from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
 
@@ -42,10 +45,21 @@ workerOwner.channel("runtime").subscribe(
 	() => window.close(),
 );
 
+const client = createRuntimeClient({ transport: runtime });
+
 window.addEventListener("online", () => {
-	const requestJson = JSON.stringify({ type: "networkReturned" });
-	void runtime.request(crypto.randomUUID(), requestJson).catch(() => {});
+	void client.networkReturned().catch(() => {});
 });
 
+const openWindow = async (tabId: number) =>
+	(await chrome.runtime.sendMessage({
+		type: "bittery:open-window",
+		tabId,
+	} satisfies OpenWindow)) === true;
+
 // This has to happen before the first wait: the service worker calls a loaded document ready.
-serveCallers(chrome.runtime.onConnect, runtime);
+serveCallers(
+	chrome.runtime.onConnect,
+	runtime,
+	createPasskeyDesk(client, openWindow),
+);

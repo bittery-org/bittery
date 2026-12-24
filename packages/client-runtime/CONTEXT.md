@@ -168,6 +168,11 @@ its restart interrupts nobody. `callers.ts` is the one place that decides who ma
 only what the browser says about a sender. When the document is gone, everything is locked. The browser
 tests build it with a manifest of their own until the Extension moves over.
 
+A website may ask for one thing, a passkey. `passkey-page.iife.ts` stands before `navigator.credentials`,
+`passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
+decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
+or with nothing to choose the browser asks as always.
+
 `runtime/last_used.rs` remembers when this person used an Item or a Vault here. Each Vault has one row of
 its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
 locked, and new credentials start again without them. Nothing of it is ever sent.

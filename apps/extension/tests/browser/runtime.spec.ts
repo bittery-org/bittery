@@ -1,6 +1,4 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -12,14 +10,14 @@ import {
 } from "@playwright/test";
 import { build } from "vite";
 import config, { BUILT_EXTENSION } from "./vite.config";
+import { openWebsite, type Website } from "./website";
 
 const SERVER_URL = "http://localhost:3020";
 const PASSWORD = "correct horse battery staple";
 
 let profile: string;
 let browser: BrowserContext;
-let website: Server;
-let websiteUrl: string;
+let website: Website;
 let windowUrl: string;
 
 test.describe.configure({ mode: "serial" });
@@ -27,12 +25,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
 	test.setTimeout(300_000);
 	await build({ ...config, configFile: false, logLevel: "warn" });
-	website = createServer((_, response) => {
-		response.setHeader("content-type", "text/html");
-		response.end("<!doctype html><title>A website</title>");
-	}).listen(0, "localhost");
-	await new Promise((resolve) => website.once("listening", resolve));
-	websiteUrl = `http://localhost:${(website.address() as AddressInfo).port}/`;
+	website = await openWebsite();
 	profile = mkdtempSync(path.join(tmpdir(), "bittery-extension-"));
 	browser = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
@@ -143,7 +136,7 @@ test("it stays unlocked while the window is closed and the service worker restar
 
 test("a website gets nothing, whatever it calls itself", async () => {
 	const page = await browser.newPage();
-	await page.goto(`${websiteUrl}attack`);
+	await page.goto(`${website.url}attack`);
 	const root = page.locator("html[data-result]");
 	await expect(root).toBeAttached();
 	expect(
@@ -155,6 +148,235 @@ test("a website gets nothing, whatever it calls itself", async () => {
 		databases: 0,
 	});
 	await page.close();
+});
+
+/**
+ * The window at the sign of Bittery. No tool can drive it, but another page of the Extension reaches
+ * into it.
+ */
+async function withWindow(act: (look: Look) => Promise<void>) {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	await page.bringToFront();
+	const text = () =>
+		helper.evaluate(
+			() =>
+				chrome.extension.getViews({ type: "popup" })[0]?.document.body
+					.textContent ?? "",
+		);
+	const look: Look = {
+		page,
+		helper,
+		text,
+		visit: async (path = "") => {
+			await page.goto(`${website.url}${path}`);
+		},
+		click: async (name) => {
+			await expect.poll(text).toContain(name);
+			await expect
+				.poll(() =>
+					helper.evaluate((name) => {
+						const [view] = chrome.extension.getViews({ type: "popup" });
+						const buttons = view?.document.querySelectorAll("button") ?? [];
+						const button = [...buttons].find((it) => it.textContent === name);
+						if (!button || button.disabled) return false;
+						button.click();
+						return true;
+					}, name),
+				)
+				.toBe(true);
+		},
+		type: (value) =>
+			helper.evaluate((value) => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const input = view?.document.querySelector<HTMLInputElement>(
+					"[autocomplete=current-password]",
+				);
+				if (!input) throw new Error("nothing to type into");
+				const { prototype } = (view as Window & typeof globalThis)
+					.HTMLInputElement;
+				Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+					input,
+					value,
+				);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			}, value),
+		answer: async () => {
+			const output = page.locator("output");
+			await expect(output).not.toBeEmpty();
+			return JSON.parse((await output.textContent()) ?? "");
+		},
+	};
+	try {
+		await act(look);
+		// Nothing stays open.
+		await expect.poll(text).toBe("");
+	} finally {
+		await page.close();
+		await helper.close();
+	}
+}
+
+interface Look {
+	page: Page;
+	helper: Page;
+	/** What the window shows, or nothing without one. */
+	text(): Promise<string>;
+	visit(path?: string): Promise<void>;
+	click(name: string): Promise<void>;
+	type(value: string): Promise<void>;
+	/** What the website says in the end. */
+	answer(): Promise<unknown>;
+}
+
+/** Stands for the passkeys of the browser itself. It verifies, and Bittery does not without a password. */
+async function browserHasPasskeys(page: Page) {
+	const devtools = await browser.newCDPSession(page);
+	await devtools.send("WebAuthn.enable");
+	await devtools.send("WebAuthn.addVirtualAuthenticator", {
+		options: {
+			protocol: "ctap2",
+			transport: "internal",
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true,
+		},
+	});
+}
+
+const SIGNED_IN = {
+	isReal: true,
+	signedIn: "user-7",
+	isPresent: true,
+	isVerified: false,
+	counter: 0,
+};
+
+test("a website creates a passkey and signs in with it", async () => {
+	await withWindow(async ({ page, visit, click, text, answer }) => {
+		await visit();
+		await page.click("#create");
+		await expect.poll(text).toContain("localhost");
+		await click("Create");
+		expect(await answer()).toEqual({
+			isReal: true,
+			made: { isPresent: true, isVerified: false, counter: 0 },
+		});
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await click("Sign in");
+		expect(await answer()).toEqual(SIGNED_IN);
+
+		// The website knows this passkey, so there is no second one.
+		await page.click("#create");
+		await click("Create");
+		expect(await answer()).toEqual({ error: "InvalidStateError" });
+	});
+});
+
+test("the person or the website changes its mind", async () => {
+	await withWindow(async ({ page, visit, click, text, answer }) => {
+		await visit();
+		await page.click("#use");
+		await click("Cancel");
+		expect(await answer()).toEqual({ error: "NotAllowedError" });
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await page.evaluate("controller.abort()");
+		expect(await answer()).toEqual({ error: "AbortError" });
+		await expect.poll(text).toBe("");
+
+		await page.click("#use");
+		await expect.poll(text).toContain("mira");
+		await visit();
+		await expect.poll(text).toBe("");
+
+		await browserHasPasskeys(page);
+		await page.click("#create");
+		await click("Another device");
+		expect(await answer()).toMatchObject({ made: { isVerified: true } });
+	});
+});
+
+test("only a click on the page itself asks", async () => {
+	await withWindow(async ({ page, visit, text, answer }) => {
+		await visit();
+		await browserHasPasskeys(page);
+		// The website asks by itself while it loads.
+		await visit("?now=use");
+		expect(await answer()).toEqual({ error: "NotAllowedError" });
+		expect(await text()).toBe("");
+
+		await visit("around");
+		const frame = page.frameLocator("iframe");
+		await frame.locator("#create").click();
+		await expect(frame.locator("output")).toContainText('"isVerified":true');
+		expect(await text()).toBe("");
+	});
+});
+
+test("a website that wants proof gets it only for the master password", async () => {
+	await withWindow(async ({ page, visit, click, type, text, answer }) => {
+		await visit("?verify=required");
+		await page.click("#use");
+		await expect.poll(text).toContain("sure that it is you");
+		await type("something else");
+		await click("Sign in");
+		await expect.poll(text).toContain("wrong");
+		await type(PASSWORD);
+		await click("Sign in");
+		expect(await answer()).toEqual({ ...SIGNED_IN, isVerified: true });
+	});
+});
+
+test("while it is locked, the window asks for the master password first", async () => {
+	await withWindow(async ({ page, helper, visit, click, type, answer }) => {
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await visit();
+		await page.click("#use");
+		await expect.poll(() => session(helper)).toBe("locked");
+		await expect.poll(() => typeInto(type)).toBe(true);
+		await click("Unlock");
+		await click("Sign in");
+		expect(await answer()).toEqual(SIGNED_IN);
+	});
+});
+
+const typeInto = (type: Look["type"]) =>
+	type(PASSWORD).then(
+		() => true,
+		() => false,
+	);
+
+test("a lost Runtime leaves no website waiting, and the passkey is still there", async () => {
+	await withWindow(
+		async ({ page, helper, visit, click, type, text, answer }) => {
+			await visit();
+			await browserHasPasskeys(page);
+			await page.click("#use");
+			await expect.poll(text).toContain("mira");
+			const reloaded = helper.waitForEvent("load");
+			await helper
+				.evaluate(() => chrome.offscreen.closeDocument())
+				.catch(() => undefined);
+			await reloaded;
+			// The browser has no passkey for it.
+			expect(await answer()).toEqual({ error: "NotAllowedError" });
+
+			await visit();
+			await page.click("#use");
+			await expect.poll(() => typeInto(type)).toBe(true);
+			await click("Unlock");
+			await click("Sign in");
+			expect(await answer()).toEqual(SIGNED_IN);
+		},
+	);
 });
 
 test("without its document everything is locked", async () => {
