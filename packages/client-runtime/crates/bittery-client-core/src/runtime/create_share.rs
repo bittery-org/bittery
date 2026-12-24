@@ -235,7 +235,7 @@ pub fn open_shared_item(
     Some(item)
 }
 
-fn is_email(address: &str) -> bool {
+pub(super) fn is_email(address: &str) -> bool {
     let Some((local, domain)) = address.split_once('@') else {
         return false;
     };

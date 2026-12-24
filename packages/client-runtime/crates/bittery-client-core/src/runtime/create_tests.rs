@@ -708,7 +708,7 @@ pub(super) fn item_category_cases() -> Vec<(ItemDraft, ItemCategory, AuthorityIt
             ItemDraft::CreditCard(CreditCardItemData {
                 title: "Card".into(),
                 cardholder_name: Some("Holder".into()),
-                card_number: Some("4111".into()),
+                card_number: Some("4111111111111111".into()),
                 cvv: Some("123".into()),
                 pin: Some("4711".into()),
                 expiry_date: Some("12/30".into()),
@@ -756,7 +756,7 @@ pub(super) fn item_category_cases() -> Vec<(ItemDraft, ItemCategory, AuthorityIt
         (
             ItemDraft::Authenticator(AuthenticatorItemData {
                 title: "Authenticator".into(),
-                totp_secret: "secret".into(),
+                totp_secret: "JBSWY3DPEHPK3PXP".into(),
                 totp_issuer: Some("Issuer".into()),
                 totp_account_name: Some("Account".into()),
                 totp_algorithm: None,

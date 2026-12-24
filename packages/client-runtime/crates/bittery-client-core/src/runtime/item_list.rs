@@ -197,7 +197,7 @@ impl Runtime {
     }
 
     /// Answers from what is open. The answer counts until the next Lock.
-    fn about_the_shown(
+    pub(super) fn about_the_shown(
         &self,
         account_id: &AccountId,
         answer: impl FnOnce(&ShownItems, &AccountState) -> Result<RuntimeResponse, RuntimeError>,
@@ -543,14 +543,11 @@ fn card_scheme(data: &PublicItemDraft) -> Option<CardScheme> {
     let PublicItemDraft::CreditCard(card) = data else {
         return None;
     };
-    let mut digits = card
-        .card_number
-        .as_deref()?
-        .chars()
-        .filter_map(|it| it.to_digit(10));
-    match (digits.next()?, digits.next()) {
-        (4, _) => Some(CardScheme::Visa),
-        (5, Some(1..=5)) | (2, Some(2..=7)) => Some(CardScheme::Mastercard),
+    let number = card.card_number.as_deref()?;
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    match super::cards::brand(&digits)? {
+        "Visa" => Some(CardScheme::Visa),
+        "Mastercard" => Some(CardScheme::Mastercard),
         _ => None,
     }
 }

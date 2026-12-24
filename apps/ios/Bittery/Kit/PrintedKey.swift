@@ -27,6 +27,12 @@ struct PrintedKey: Sendable {
 		return parts.joined(separator: "-")
 	}
 
+	/// While somebody writes. A change in the middle leaves the groups alone, or the caret would jump to the end.
+	func grouped(_ typed: String, after before: String) -> String {
+		let isAtEnd = typed.hasPrefix(before) || before.hasPrefix(typed) || typed.last != before.last
+		return isAtEnd ? grouped(typed) : typed
+	}
+
 	/// Whoever sees "A3-" standing there already types only what follows. A key of another kind keeps its own
 	/// beginning, so that the page can say which one it is: no key has a 1 anywhere else.
 	private func withBeginning(_ raw: String) -> String {

@@ -5,18 +5,12 @@ import UIKit
 /// What Core cannot see on an iPhone: that somebody touches the screen, and that the network is back.
 struct Signals: ViewModifier {
 	let core: any CoreClient
-	let accounts: [AccountStatus]
+	let onTouch: () async -> Void
 
 	func body(content: Content) -> some View {
 		content
-			.background { TouchWatcher(onTouch: noteActivity) }
+			.background { TouchWatcher { Task { await onTouch() } } }
 			.task { await followNetwork() }
-	}
-
-	private func noteActivity() {
-		for account in accounts where account.access == .unlocked {
-			Task { await core.request(.recordActivity(accountId: account.accountId, kind: .interaction)) }
-		}
 	}
 
 	private func followNetwork() async {

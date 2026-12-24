@@ -1,3 +1,5 @@
+import Foundation
+
 /// The one way to the Runtime. It owns keys, data and policy; the app asks and shows.
 protocol CoreClient: Sendable {
 	func request(_ request: RuntimeRequest) async -> RuntimeOutcome
@@ -6,6 +8,9 @@ protocol CoreClient: Sendable {
 	/// the Account locked. Ends with a `CoreFailure` when there is nothing to observe, such as storage that
 	/// cannot be read.
 	func observe(_ observation: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error>
+
+	/// The sign of a website or the picture of a Vault. It goes the same way to the Server as everything else.
+	func picture(_ url: String) async -> Data?
 
 	/// The app goes to sleep. iOS ends one that sleeps with a lock on a file that others may use.
 	func sleep() async
@@ -16,6 +21,7 @@ protocol CoreClient: Sendable {
 }
 
 extension CoreClient {
+	func picture(_ url: String) async -> Data? { nil }
 	func sleep() async {}
 	func wake() async -> Bool { true }
 }

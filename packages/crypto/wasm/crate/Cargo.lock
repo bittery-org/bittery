@@ -175,6 +175,7 @@ dependencies = [
  "hex",
  "idna",
  "js-sys",
+ "percent-encoding",
  "publicsuffix",
  "rusqlite",
  "serde",
