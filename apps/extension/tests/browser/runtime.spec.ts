@@ -1075,7 +1075,8 @@ test("one browser holds two Accounts, and the settings belong to the open one", 
 				if (invitation.type !== "teamInvitationCreated")
 					throw new Error("Nobody was invited.");
 				await client.prepareSignup();
-				const invitationToken = invitation.token;
+				// The token stands at the end of the link, behind the secret part of the address.
+				const invitationToken = invitation.link.split("/").at(-1) ?? null;
 				await client.completeSignup({ ...account, invitationToken });
 			},
 			{ account: OTHER_ACCOUNT, accountId: first },

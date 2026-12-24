@@ -194,11 +194,14 @@ async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item(
     assert_eq!(body["isOneTimeUse"], true);
 
     // The Server and this Device keep neither the token nor the key.
-    let secret = link.share_url.rsplit('/').next().unwrap();
-    for part in secret.split('#') {
+    // The key can have a slash in it, so only what stands in front of it is a path.
+    let (path, key) = link.share_url.split_once('#').unwrap();
+    let token = path.rsplit('/').next().unwrap();
+    assert_eq!((token.len(), key.len()), (32, 44));
+    for part in [token, key] {
         assert!(!body.to_string().contains(part));
+        assert!(!format!("{link:?}").contains(part));
     }
-    assert!(!format!("{link:?}").contains(secret));
     assert_eq!(
         harness.runtime.replica.snapshot(&harness.account_id),
         before,
