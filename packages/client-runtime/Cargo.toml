@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/bittery-client-bindings",
     "crates/bittery-client-core",
+    "crates/bittery-client-native",
 ]
 
 [workspace.package]

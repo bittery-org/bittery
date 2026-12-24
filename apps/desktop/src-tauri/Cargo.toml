@@ -30,21 +30,20 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["io"] }
 tempfile = "3"
 percent-encoding = "2"
 
 # Native crypto
 bittery-crypto-core = { path = "../../../packages/crypto/core/crates/bittery-crypto-core" }
 bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core" }
+bittery-client-native = { path = "../../../packages/client-runtime/crates/bittery-client-native" }
 async-trait = "0.1"
-rusqlite = { version = "0.43", features = ["blob", "bundled"] }
 zeroize = { version = "1", features = ["derive", "serde"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
-bytes = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
 [dev-dependencies]
+rusqlite = { version = "0.43", features = ["blob", "bundled"] }
 tauri = { version = "2", features = ["test"] }
 bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core", features = ["binding-test-harness"] }
 
@@ -79,10 +78,6 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
-
-# The tests of the databases look at the open files of the process.
-[target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
 
 # macOS starts an app only once by itself.
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]

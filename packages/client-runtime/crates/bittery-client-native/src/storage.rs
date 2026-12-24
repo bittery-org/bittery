@@ -1,6 +1,5 @@
 //! Primitive native storage execution. Core alone assigns keys, formats and lifetimes.
 
-use crate::keychain::KeychainVault;
 use async_trait::async_trait;
 use bittery_client_core::{
     validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageRequest,
@@ -16,7 +15,7 @@ use zeroize::Zeroizing;
 const SCHEMA: &str =
     "CREATE TABLE platform_records (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);";
 
-pub(super) struct NativePlatformStorage {
+pub struct NativePlatformStorage {
     state: Arc<tokio::sync::Mutex<StorageState>>,
     #[cfg(test)]
     worker_barrier: Option<Arc<TestWorkerBarrier>>,
@@ -81,36 +80,12 @@ struct StorageState {
     secrets: Arc<dyn DeviceSecrets>,
 }
 
-trait DeviceSecrets: Send + Sync {
+/// Where the system keeps secrets, such as its keychain. A failure is never an absent value.
+pub trait DeviceSecrets: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError>;
     fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError>;
     fn delete(&self, key: &str) -> Result<(), RuntimeError>;
     fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError>;
-}
-
-struct OsKeychain {
-    vault: KeychainVault,
-}
-
-impl DeviceSecrets for OsKeychain {
-    fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError> {
-        self.vault
-            .get_value(key)
-            .map(|value| value.map(SecretString::from))
-            .map_err(|_| unavailable())
-    }
-    fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError> {
-        self.vault.set_value(key, value).map_err(|_| unavailable())
-    }
-    fn delete(&self, key: &str) -> Result<(), RuntimeError> {
-        self.vault
-            .delete_value(key)
-            .map(|_| ())
-            .map_err(|_| unavailable())
-    }
-    fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
-        self.vault.delete_prefix(prefix).map_err(|_| unavailable())
-    }
 }
 
 fn unavailable() -> RuntimeError {
@@ -122,11 +97,7 @@ fn unavailable() -> RuntimeError {
 }
 
 impl NativePlatformStorage {
-    pub(super) fn open(path: impl AsRef<Path>, vault: KeychainVault) -> Result<Self, RuntimeError> {
-        Self::with_secrets(path, Arc::new(OsKeychain { vault }))
-    }
-
-    fn with_secrets(
+    pub fn open(
         path: impl AsRef<Path>,
         secrets: Arc<dyn DeviceSecrets>,
     ) -> Result<Self, RuntimeError> {
@@ -240,7 +211,7 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
 }
 
 /// A failed open still supplies an executor that answers with the original error.
-pub(super) struct OpenedStorage<T>(pub(super) Result<T, RuntimeError>);
+pub(crate) struct OpenedStorage<T>(pub(crate) Result<T, RuntimeError>);
 
 #[async_trait]
 impl SerializedPlatformStorageExecutor for OpenedStorage<NativePlatformStorage> {
@@ -263,7 +234,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     fn open(path: &Path) -> Result<NativePlatformStorage, RuntimeError> {
-        NativePlatformStorage::open(path, KeychainVault::new("storage-test"))
+        NativePlatformStorage::open(path, Arc::new(TestSecrets::default()))
     }
 
     #[derive(Default)]
@@ -326,7 +297,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("ordered-platform.sqlite");
         let mut storage =
-            NativePlatformStorage::with_secrets(&path, Arc::new(TestSecrets::default())).unwrap();
+            NativePlatformStorage::open(&path, Arc::new(TestSecrets::default())).unwrap();
         assert_eq!(
             invoke(
                 &storage,
@@ -409,7 +380,6 @@ mod tests {
             }
             let before = database_bytes(&path);
 
-            // Constructing the ordinary owner does not read or write OS credentials.
             let result = open(&path).map(drop);
 
             assert!(
@@ -575,7 +545,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("platform.sqlite");
         let secrets = Arc::new(TestSecrets::default());
-        let storage = NativePlatformStorage::with_secrets(&path, secrets.clone()).unwrap();
+        let storage = NativePlatformStorage::open(&path, secrets.clone()).unwrap();
         for key in ["account:first", "account:second", "other"] {
             invoke(&storage, json!({"type":"set", "area":"deviceSecret", "key":key, "value":"keychain-only-secret"})).await;
         }
@@ -588,7 +558,7 @@ mod tests {
             json!({"type":"value", "value":null})
         );
         drop(storage);
-        let reopened = NativePlatformStorage::with_secrets(&path, secrets.clone()).unwrap();
+        let reopened = NativePlatformStorage::open(&path, secrets.clone()).unwrap();
         assert_eq!(
             invoke(
                 &reopened,

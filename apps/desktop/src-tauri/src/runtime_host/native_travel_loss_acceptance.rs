@@ -14,7 +14,7 @@ pub(super) const PROCESS_BOUNDARY: &str =
 /// The answer is still on its way, so what this Device knew before stays in force.
 fn require_previous_policy(native: &NativeRuntime, account: &AccountId) -> Result<(), String> {
     let RuntimeProjection::TravelMode(value) = tests::snapshot(
-        &native.core,
+        native.core(),
         ObservationRequest::TravelMode {
             account_id: account.clone(),
         },
@@ -47,7 +47,7 @@ async fn dispatch_held(
         return Err("Loss fixture must expose a selected Item before Enable".into());
     }
     tests::acceptance_network(credentials, "travel-loss-held").await?;
-    let core = native.core.clone();
+    let core = native.core().clone();
     let account_id = account.clone();
     let selected = credentials.target_vault_id.clone();
     let caller = tokio::spawn(async move {
@@ -94,7 +94,7 @@ async fn wait_for_selection(
 ) -> Result<(), String> {
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
         loop {
-            let policy_ready = matches!(tests::snapshot(&native.core, ObservationRequest::TravelMode {
+            let policy_ready = matches!(tests::snapshot(native.core(), ObservationRequest::TravelMode {
                 account_id: account.clone(),
             })?, RuntimeProjection::TravelMode(value)
                 if matches!(value.enforcement, TravelModeEnforcement::Ready)
@@ -125,7 +125,7 @@ async fn restore_visible_selection(
     // End the loss evidence window before the separate explicit password cleanup gesture.
     tests::acceptance_network(credentials, "online").await?;
     let response = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::DisableTravelMode {
             account_id: account.clone(),
             master_password: password.as_ref().to_owned().into(),
@@ -211,7 +211,7 @@ pub(super) async fn restore_process_loss(
     // contract. Its one login exchange is counted separately from automatic reconciliation.
     tests::acceptance_network(credentials, "travel-loss-unlock").await?;
     tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::QuickUnlock {
             account_id: account.clone(),
             master_password: password.as_ref().to_owned(),

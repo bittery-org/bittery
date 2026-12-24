@@ -40,7 +40,8 @@
 		"jsdom": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"wawoff2": "2.0.1"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0 || ^19.0.0",
