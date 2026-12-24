@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { createRuntimeClient } from "@bittery/client-runtime/client";
+import { RuntimeProvider } from "@bittery/client-runtime/react";
+import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import {
 	cleanup,
@@ -14,14 +17,24 @@ const originalFetch = globalThis.fetch;
 /** The Servers that are there, and what they allow. */
 let servers: Record<string, string[]>;
 let asked: string[];
+/** Whether this Server lets everybody in who asks. */
+let knowsTheSecret: boolean;
 
 beforeEach(() => {
 	asked = [];
+	knowsTheSecret = true;
 	globalThis.fetch = (async (input: Request | string | URL) => {
 		const url = new URL(input instanceof Request ? input.url : String(input));
-		asked.push(url.origin);
+		asked.push(url.href);
 		const capabilities = servers[url.origin];
 		if (!capabilities) throw new TypeError("Failed to fetch");
+		if (url.pathname.endsWith("/registration-status"))
+			return knowsTheSecret
+				? Response.json({ allowPublicSignup: false })
+				: Response.json(
+						{ type: "x", title: "x", status: 403, code: "SERVER_CLOSED" },
+						{ status: 403 },
+					);
 		return Response.json({
 			serverRelease: "0.5.2",
 			api: { supportedMajors: [1], preferredMajor: 1 },
@@ -58,14 +71,20 @@ function SignIn() {
 	);
 }
 
-const show = (url: string | null) =>
+const show = (url: string | null) => {
+	const fake = createFakeRuntimeTransport();
+	const client = createRuntimeClient({ transport: fake });
 	render(
 		<I18nProvider>
-			<AccountServerProvider url={url} platform="desktop">
-				<SignIn />
-			</AccountServerProvider>
+			<RuntimeProvider client={client}>
+				<AccountServerProvider url={url} platform="desktop">
+					<SignIn />
+				</AccountServerProvider>
+			</RuntimeProvider>
 		</I18nProvider>,
 	);
+	return fake;
+};
 const address = () => screen.getByLabelText<HTMLInputElement>("Address");
 const enter = (text: string) => {
 	fireEvent.change(address(), { target: { value: text } });
@@ -141,4 +160,35 @@ test("a Server that only takes encrypted connections says so", async () => {
 	expect((await screen.findByRole("alert")).textContent).toStartWith(
 		"This server only accepts encrypted connections.",
 	);
+});
+
+test("a closed Server says which part of the address is missing", async () => {
+	servers = { "https://bittery.example": [] };
+	knowsTheSecret = false;
+	show(null);
+	for (const [text, said] of [
+		[
+			"bittery.example",
+			"The part after the # is missing. Paste the whole address.",
+		],
+		[
+			"bittery.example/open#k7qm-x2pd",
+			"The part after the # is not complete. It has 20 characters.",
+		],
+		[
+			"bittery.example/open#k7qm-x2pd-9rtw-h4vz-c3nb",
+			"This address does not open the server. There may be a new one by now.",
+		],
+	] as const) {
+		enter(text);
+		await waitFor(() =>
+			expect(screen.getByRole("alert").textContent).toBe(said),
+		);
+	}
+	knowsTheSecret = true;
+	enter("bittery.example/open#k7qm-x2pd-9rtw-h4vz-c3nb");
+	await screen.findByText(
+		"Signing in at https://bittery.example/open#k7qm-x2pd-9rtw-h4vz-c3nb",
+	);
+	expect(asked.every((url) => !url.includes("k7qm"))).toBe(true);
 });

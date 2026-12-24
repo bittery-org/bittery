@@ -39,7 +39,7 @@ export function AddressToCopy({
 	const at = address.indexOf("#") + 1;
 	const secret = address.slice(at);
 	return (
-		<div className="relative -mx-inset grid min-h-18 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-in bg-well py-3.5 pr-4 pl-inset shadow-well phone:mx-0 phone:grid-cols-1 phone:p-4">
+		<div className="relative grid min-h-18 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-in bg-well px-4 py-3.5 shadow-well phone:grid-cols-1 phone:py-4">
 			<div>
 				<p className="text-ink-quiet text-tiny leading-4.5 phone:leading-5">
 					{label}

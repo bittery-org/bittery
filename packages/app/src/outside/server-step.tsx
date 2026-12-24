@@ -1,4 +1,5 @@
 import { isServerClosed } from "@bittery/api-contract";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	readServerAddress,
@@ -9,7 +10,8 @@ import {
 	isRemoteHttpServer,
 } from "@bittery/shared/server-transport-policy";
 import { Button, Field, Input, Switch } from "@bittery/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { textInKitFile } from "../kit/read-kit";
 import type { ConnectToServer, FoundServer } from "./account-server-provider";
 import {
 	OutsideForm,
@@ -38,6 +40,9 @@ export function ServerStep({
 	onBack?: () => void;
 }) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const kitFile = useRef<HTMLInputElement>(null);
+	const next = useRef<HTMLButtonElement>(null);
 	const search = useAttempt();
 	const [error, setError] = useState<string | undefined>(
 		isClosed ? m.closed_refused() : undefined,
@@ -45,6 +50,17 @@ export function ServerStep({
 	const [allowsHttp, setAllowsHttp] = useState(false);
 	const typed = readServerAddress(address);
 	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
+
+	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
+	const readFromKit = async (file: File) => {
+		const text = await textInKitFile(file).catch(() => null);
+		const kit =
+			text && (await runtime.readEmergencyKit(text).catch(() => null));
+		if (!kit) return setError(m.kit_read_no_kit());
+		setError(undefined);
+		onAddressChange(kit.serverUrl);
+		next.current?.focus();
+	};
 
 	const look = () =>
 		search.run(async () => {
@@ -113,6 +129,7 @@ export function ServerStep({
 					</label>
 				)}
 				<Button
+					ref={next}
 					type="submit"
 					variant="main"
 					size="wide"
@@ -122,13 +139,32 @@ export function ServerStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
-			{onBack && (
-				<QuietLinks>
+			<QuietLinks>
+				<button
+					type="button"
+					onClick={() => kitFile.current?.click()}
+					className={quietLink}
+				>
+					{m.server_step_from_kit()}
+				</button>
+				{onBack && (
 					<button type="button" onClick={onBack} className={quietLink}>
 						{m.ui_back()}
 					</button>
-				</QuietLinks>
-			)}
+				)}
+			</QuietLinks>
+			<input
+				ref={kitFile}
+				type="file"
+				accept=".pdf,.txt,application/pdf,text/plain"
+				hidden
+				data-testid="kit-file"
+				onChange={({ currentTarget }) => {
+					const file = currentTarget.files?.[0];
+					currentTarget.value = "";
+					if (file) void readFromKit(file);
+				}}
+			/>
 		</OutsidePage>
 	);
 }

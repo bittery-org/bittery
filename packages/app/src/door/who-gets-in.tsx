@@ -8,7 +8,6 @@ import { Avatar, Button, cn, Paper, Row, Switch, toast } from "@bittery/ui";
 import {
 	IconCircleAlert,
 	IconCircleCheck,
-	IconKey,
 	IconLink,
 	IconLock,
 } from "@bittery/ui/icons";
@@ -95,17 +94,17 @@ export function WhoGetsIn() {
 				}
 			/>
 			{read.status === "ready" && (
-				<div className="px-inset pt-1 pb-4">
+				// Above the paper, which is drawn over whatever has no place of its own.
+				<li className="relative px-inset pt-1 pb-4">
 					<AddressToCopy
 						address={read.data.address}
 						place="admin-address"
 						label={m.address_yours()}
 					/>
-					<p className="mt-2.5 flex max-w-xl gap-2 text-pretty text-ink-quiet text-small">
-						<IconKey className="mt-0.5 size-3.5 shrink-0" />
+					<p className="mt-2.5 max-w-xl text-pretty text-ink-quiet text-small">
 						{m.door_address_text()}
 					</p>
-				</div>
+				</li>
 			)}
 			{read.status === "ready" && (
 				<Row
