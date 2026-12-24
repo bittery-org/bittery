@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import {
+	chmodSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
@@ -44,4 +52,80 @@ test("installer persists the exact coordinated release", () => {
 	assert.match(installer, /--release/);
 	assert.match(installer, /BITTERY_RELEASE=\$\{BITTERY_RELEASE\}/);
 	assert.match(installer, /\/v\$\{BITTERY_RELEASE\}/);
+});
+
+test("the Compose server counts sign-ins for each address behind its Caddy", () => {
+	const compose = read("deploy/docker/docker-compose.yml");
+	assert.match(compose, /TRUST_PROXY_MODE=\$\{TRUST_PROXY_MODE:-forwarded\}/);
+	const server = compose.split(/^ {2}server:$/m)[1].split(/^ {2}\w+:$/m)[0];
+	assert.doesNotMatch(server, /^ {4}ports:/m);
+});
+
+// Docker and the downloads are stand-ins. The person types into a terminal of their own.
+const IN_A_TERMINAL = `
+import os, pty, sys
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "-c", 'cat "$1" | bash', "bash", sys.argv[1]])
+os.write(terminal, sys.argv[2].encode())
+try:
+    while os.read(terminal, 4096): pass
+except OSError: pass
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`;
+const DOCKER = `#!/bin/sh
+[ "$2" = ps ] && echo "(healthy)"
+exit 0
+`;
+const CURL = `#!/bin/sh
+while [ "$1" != -o ]; do shift; done
+: > "$2"
+`;
+
+function install(run) {
+	const directory = mkdtempSync(join(tmpdir(), "bittery-install-"));
+	try {
+		for (const [name, text] of [
+			["docker", DOCKER],
+			["curl", CURL],
+		]) {
+			writeFileSync(join(directory, name), text);
+			chmodSync(join(directory, name), 0o755);
+		}
+		const target = join(directory, "bittery");
+		const { status } = run(target, {
+			env: { ...process.env, PATH: `${directory}:${process.env.PATH}` },
+			timeout: 20_000,
+		});
+		assert.equal(status, 0);
+		return readFileSync(join(target, ".env"), "utf8");
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+test("the documented one-line command asks its questions in the terminal", () => {
+	const script = resolve(repositoryRoot, "deploy/install.sh");
+	const written = install((target, options) => {
+		const answers = `bittery.example.com\n0.6.0\n\n${target}\n`;
+		const program = ["-c", IN_A_TERMINAL, script, answers];
+		return spawnSync("python3", program, options);
+	});
+	assert.match(written, /^DOMAIN=bittery\.example\.com$/m);
+	assert.match(written, /^BITTERY_RELEASE=0\.6\.0$/m);
+});
+
+test("the installer runs without anybody to ask", () => {
+	const written = install((target, options) =>
+		spawnSync(
+			"bash",
+			[
+				resolve(repositoryRoot, "deploy/install.sh"),
+				...["--domain", "bittery.example.com"],
+				...["--release", "0.6.0", "--install-dir", target],
+			],
+			{ ...options, input: "", detached: true },
+		),
+	);
+	assert.match(written, /^DOMAIN=bittery\.example\.com$/m);
 });

@@ -29,4 +29,4 @@ noticing. It is a protocol of its own and can come later without changing this o
 their own key in place of the real one and read that Vault, unless somebody compares the words. A stolen
 database still opens nothing, and Vaults that nobody shares are not affected. `SECURITY.md`, the README
 and the documentation say this openly and do not promise that whoever runs the Server can never read a
-shared Vault. Keeping strangers away from the Server therefore matters more, see ticket 157.
+shared Vault. Keeping strangers away from the Server therefore matters more, see [ADR 0018](0018-the-address-opens-the-server.md).
