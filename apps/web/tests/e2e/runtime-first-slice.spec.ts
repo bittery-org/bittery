@@ -13,6 +13,7 @@ import {
 	itemRow,
 	openItemId,
 	openVault,
+	settingsPage,
 	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -279,11 +280,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 
 		// Settings has no route Items consumer. Leave the Vault the unlock led back to
 		// before letting the Runtime dispatch continue.
-		await gotoRoute(
-			page,
-			"/settings",
-			page.getByTestId("settings-tab-account"),
-		);
+		await gotoRoute(page, "/settings", settingsPage(page));
 		await expect(page.getByTestId("item-row")).toHaveCount(0);
 		await expect(itemCard(page)).toHaveCount(0);
 		dispatchReleased = true;

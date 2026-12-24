@@ -88,7 +88,7 @@ export function useCommands(): Command[] {
 			Sign: IconImport,
 			words: "1password bitwarden chrome firefox keepass",
 			isCommon: true,
-			run: () => navigate({ to: "/settings" }),
+			run: () => navigate({ to: "/settings", search: { setting: "import" } }),
 		},
 		{
 			id: "trash",

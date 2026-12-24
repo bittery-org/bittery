@@ -5,6 +5,8 @@ import { createContext, type ReactNode, useContext } from "react";
 export interface Platform {
 	/** The Server the Account belongs to. Pictures of websites come from there. */
 	serverUrl: string;
+	/** The release that is running, if it is one. */
+	version?: string;
 	/** Asks the Server something that needs no Account. */
 	publicApi: () => ApiClient;
 	/** Shows or saves a file that somebody has just decrypted. */

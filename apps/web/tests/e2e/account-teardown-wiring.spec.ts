@@ -3,7 +3,9 @@ import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
 	appShell,
+	openSetting,
 	openSettings,
+	settingsPage,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -39,18 +41,8 @@ async function openDeleteDialog(
 	user: { email: string; password: string },
 ): Promise<void> {
 	await openSettings(page);
-	await page.getByTestId("settings-tab-general").click();
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(user.email);
-	await dialog.locator("#deletePassword").fill(user.password);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	const card = await openSetting(page, "delete");
+	await card.locator("#delete-password").fill(user.password);
 }
 
 const runtimeAccountId = (page: Page) =>
@@ -258,10 +250,10 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 	});
 	await refuseRemoval(page);
 	await openDeleteDialog(page, disposable);
-	const dialog = page.getByTestId("delete-account-dialog");
-	const target = dialog.locator("[data-account-id]");
-	await expect(target).toHaveAttribute("data-account-id", accountId);
-	await expect(target).toHaveAttribute("data-account-email", disposable.email);
+	// The page names the person, and with them the Account that goes.
+	const person = settingsPage(page);
+	await expect(person).toContainText(disposable.email);
+	const dialog = page.getByTestId("setting-delete");
 
 	await dialog.getByTestId("delete-account-confirm").click();
 	await expect(
@@ -280,24 +272,11 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 		)
 		// An Account stays listed until all of it is gone, so the other one does not step in yet.
 		.toBe(accountId);
-	await expect(target).toHaveAttribute("data-account-id", accountId);
-	await expect(target).toHaveAttribute("data-account-email", disposable.email);
-	await expect(dialog).not.toContainText(fallback.email);
-	await dialog.getByTestId("delete-account-cancel").click();
-	await expect(dialog).toBeHidden();
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	await expect(
-		dialog.getByTestId("delete-account-incomplete-areas"),
-	).toBeVisible();
-	await expect(target).toHaveAttribute("data-account-id", accountId);
-	await expect(target).toHaveAttribute("data-account-email", disposable.email);
-	await expect(dialog).not.toContainText(fallback.email);
+	await expect(person).not.toContainText(fallback.email);
 	await allowRemoval(page);
-	await dialog.getByTestId("delete-account-confirm").click();
+	await dialog
+		.getByRole("button", { name: uiText("outside_silent_retry") })
+		.click();
 	// The other Account of this browser is still open, so `/` leads there.
 	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
 	await page.getByTestId("user-menu").click();

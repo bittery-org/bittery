@@ -266,6 +266,8 @@ export async function openVault(page: Page, vaultId: string): Promise<void> {
 		`[data-testid="vault-detail-list"][data-vault-id="${vaultId}"]`,
 	);
 	await expect(appShell(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	// The settings have a column of their own.
+	if (await settingsPage(page).isVisible()) await openAllItems(page);
 	await expect(page.getByTestId("vault-nav-link").first()).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
@@ -282,14 +284,38 @@ export async function openSettings(page: Page): Promise<void> {
 	await page
 		.getByRole("menuitem", { name: uiText("settings"), exact: true })
 		.click();
-	await expect(page.getByTestId("settings-tab-account")).toBeVisible({
+	await expect(settingsPage(page)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 }
 
+/** The row on top of the settings: whose they are. */
+export const settingsPage = (page: Page): Locator =>
+	page.getByTestId("setting-person");
+
+/** Open one setting where it stands. Answers its card. */
+export async function openSetting(
+	page: Page,
+	id:
+		| "person"
+		| "password"
+		| "kit"
+		| "devices"
+		| "import"
+		| "export"
+		| "travel"
+		| "delete",
+): Promise<Locator> {
+	const row = page.getByTestId(`setting-${id}`);
+	await row.locator("[data-row-hit]").click();
+	const card = row.getByTestId("setting-card");
+	await expect(card).toBeVisible();
+	return card;
+}
+
 /** Leave the page for the list of everything. */
 export async function openAllItems(page: Page): Promise<void> {
-	await page.locator('.app-column a[href="/vaults"]').click();
+	await page.locator('.app-header nav a[href="/vaults"]').click();
 	await page.waitForURL((url) => url.pathname === "/vaults" && !url.search);
 }
 

@@ -252,7 +252,10 @@ function Welcome() {
 							{m.item_first()}
 						</Button>
 					)}
-					<Button size="big" render={<Link to="/settings" />}>
+					<Button
+						size="big"
+						render={<Link to="/settings" search={{ setting: "import" }} />}
+					>
 						<IconImport />
 						{m.import_items()}
 					</Button>

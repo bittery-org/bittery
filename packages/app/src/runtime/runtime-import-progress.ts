@@ -10,7 +10,7 @@ export class RuntimeOperationRejected extends Error {}
 
 /** Observe the durable Operation; detaching this waiter never cancels accepted work. */
 export function waitForRuntimeOperation(
-	client: RuntimeClient,
+	client: Pick<RuntimeClient, "operations">,
 	accountId: string,
 	operationId: string,
 	signal: AbortSignal,

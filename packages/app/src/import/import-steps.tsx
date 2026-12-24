@@ -1,0 +1,530 @@
+import { formatNumber } from "@bittery/i18n/format/browser";
+import { getLocale } from "@bittery/i18n/paraglide/runtime";
+import { useI18n } from "@bittery/i18n/react";
+import {
+	Button,
+	type Choice,
+	Chooser,
+	ChosenField,
+	cn,
+	Lines,
+	LogoSign,
+	QuietPlace,
+	Tile,
+} from "@bittery/ui";
+import {
+	IconArrowRight,
+	IconChevronRight,
+	IconCircleAlert,
+	IconCircleCheck,
+	IconFileText,
+	IconFileUp,
+	IconPlus,
+} from "@bittery/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
+import { type DragEvent, type ReactNode, useId, useRef, useState } from "react";
+import { useItems } from "../items/items-provider";
+import { SettingEnd, SettingText, settingStack } from "../settings/setting-row";
+import { vaultChoices } from "../vaults/vault-look";
+import {
+	getImportProvider,
+	type ImportProviderId,
+	type ImportWarning,
+	importProviders,
+} from "./formats";
+import type { ImportProgress, ImportReport } from "./import-run";
+import { warningText } from "./import-texts";
+import { providerMark } from "./provider-marks";
+import type { FoundExport, FoundVault } from "./read-export";
+import type { Targets } from "./use-import";
+
+/** ".json or .csv" */
+const endingsOf = (id: ImportProviderId) =>
+	new Intl.ListFormat(getLocale(), { type: "disjunction" }).format(
+		getImportProvider(id).fileAccept.split(","),
+	);
+
+export function ChooseProvider({
+	onChoose,
+}: {
+	onChoose: (id: ImportProviderId) => void;
+}) {
+	const { m } = useI18n();
+	return (
+		<div className={settingStack}>
+			<SettingText>{m.import_from()}</SettingText>
+			<ul>
+				{importProviders.map(({ id, title }, index) => (
+					<li key={id}>
+						<button
+							type="button"
+							data-first-focus={index === 0 || undefined}
+							data-testid={`import-provider-${id}`}
+							onClick={() => onChoose(id)}
+							className="-mx-inset flex min-h-13 w-[calc(100%+2*var(--spacing-inset))] items-center gap-3 rounded-in px-inset py-1.5 text-left transition-colors hover:bg-hover"
+						>
+							<Tile
+								name={title}
+								picture={providerMark(id)}
+								sign={
+									id === "bittery-bttrx" && (
+										<LogoSign className="h-[54%] w-auto text-brand" />
+									)
+								}
+							/>
+							<span className="min-w-0 flex-1">
+								<span className="block leading-5">{title}</span>
+								<span className="block text-ink-quiet text-small leading-4.5">
+									{m.import_export_as({ format: endingsOf(id) })}
+								</span>
+							</span>
+							<IconChevronRight className="text-ink-quiet" />
+						</button>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+export function ChooseFile({
+	providerId,
+	isReading = false,
+	error,
+	onFile,
+	onBack,
+}: {
+	providerId: ImportProviderId;
+	isReading?: boolean;
+	error?: string;
+	onFile: (file: File) => void;
+	onBack: () => void;
+}) {
+	const { m } = useI18n();
+	const input = useRef<HTMLInputElement>(null);
+	const [isOver, setIsOver] = useState(false);
+	const { title, fileAccept } = getImportProvider(providerId);
+	const onDrag = (event: DragEvent) => {
+		event.preventDefault();
+		setIsOver(event.type === "dragover");
+		const file = event.type === "drop" && event.dataTransfer.files[0];
+		if (file && !isReading) onFile(file);
+	};
+	return (
+		<div className={settingStack}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: whoever cannot drag has the button */}
+			<div
+				onDragOver={onDrag}
+				onDragLeave={onDrag}
+				onDrop={onDrag}
+				className={cn(
+					"grid justify-items-center gap-3 rounded-in border border-line-strong border-dashed px-4 pt-7 pb-5 text-center",
+					isOver && "border-transparent shadow-ring",
+				)}
+			>
+				<p>{m.import_drop({ app: title })}</p>
+				<Button
+					variant="main"
+					data-first-focus
+					busy={isReading && m.import_reading()}
+					onClick={() => input.current?.click()}
+				>
+					<IconFileUp />
+					{m.import_choose_file()}
+				</Button>
+				<small className="text-pretty text-ink-quiet text-small">
+					{m.import_stays_here()}
+				</small>
+				<input
+					ref={input}
+					type="file"
+					accept={fileAccept}
+					hidden
+					data-testid="import-file-input"
+					onChange={({ currentTarget }) => {
+						const file = currentTarget.files?.[0];
+						currentTarget.value = "";
+						if (file) onFile(file);
+					}}
+				/>
+			</div>
+			{error && (
+				<p
+					role="alert"
+					data-testid="import-error"
+					className="flex gap-1.5 text-danger-ink text-small [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0"
+				>
+					<IconCircleAlert />
+					{error}
+				</p>
+			)}
+			<SettingEnd>
+				<Button
+					variant="quiet"
+					onClick={onBack}
+					disabled={isReading}
+					className="-ml-3 mr-auto"
+				>
+					{m.import_other_app()}
+				</Button>
+			</SettingEnd>
+		</div>
+	);
+}
+
+/** So many Vaults of the file stand there by themselves. More of them are one answer. */
+const FEW = 8;
+
+export function Found({
+	providerId,
+	found: { vaults, itemCount, warnings },
+	targets,
+	onTarget,
+	onStart,
+	onBack,
+}: {
+	providerId: ImportProviderId;
+	found: FoundExport;
+	targets: Targets;
+	onTarget: (sourceId: string, vaultId: string | null) => void;
+	onStart: () => void;
+	onBack: () => void;
+}) {
+	const { m } = useI18n();
+	const [isAll, setIsAll] = useState(vaults.length <= FEW);
+	if (itemCount === 0)
+		return (
+			<div className="pb-4 [&>section]:pt-2">
+				<QuietPlace
+					sign={<IconFileText />}
+					title={m.import_nothing()}
+					actions={
+						<Button variant="main" data-first-focus onClick={onBack}>
+							<IconFileUp />
+							{m.import_other_file()}
+						</Button>
+					}
+				>
+					{m.import_nothing_text({
+						app: getImportProvider(providerId).title,
+						format: endingsOf(providerId),
+					})}
+				</QuietPlace>
+			</div>
+		);
+	return (
+		<div className={settingStack} data-testid="import-found">
+			<p className="flex items-baseline gap-1.5 text-ink-quiet [&_b]:font-semibold [&_b]:text-hero [&_b]:text-ink [&_b]:tabular-nums [&_b]:leading-9 [&_b]:tracking-hero">
+				<b>{formatNumber(itemCount)}</b>
+				<span>{itemCount === 1 ? m.item() : m.items()}</span>
+				<b className="ml-5">{formatNumber(vaults.length)}</b>
+				<span>{vaults.length === 1 ? m.vault() : m.vaults()}</span>
+			</p>
+			<SettingText>
+				{vaults.length > FEW ? m.import_each_vault() : m.import_where_to()}
+			</SettingText>
+			{isAll ? (
+				<Lines className="max-h-76 overflow-y-auto overscroll-contain [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] phone:max-h-none">
+					{vaults.map((vault) => (
+						<Target
+							key={vault.id}
+							vault={vault}
+							vaultId={targets[vault.id] ?? null}
+							onChange={(vaultId) => onTarget(vault.id, vaultId)}
+						/>
+					))}
+				</Lines>
+			) : (
+				<Button
+					variant="quietLink"
+					className="justify-self-start"
+					onClick={() => setIsAll(true)}
+				>
+					{m.import_see_all({ count: vaults.length })}
+				</Button>
+			)}
+			<Warnings warnings={warnings} />
+			<SettingEnd>
+				<Button onClick={onBack} className="phone:hidden">
+					{m.ui_back()}
+				</Button>
+				<Button
+					variant="main"
+					data-first-focus
+					data-testid="import-confirm-button"
+					onClick={onStart}
+				>
+					{itemCount === 1
+						? m.import_start_one()
+						: m.import_start({ count: formatNumber(itemCount) })}
+				</Button>
+			</SettingEnd>
+		</div>
+	);
+}
+
+const NEW = "new";
+
+function Target({
+	vault,
+	vaultId,
+	onChange,
+}: {
+	vault: FoundVault;
+	vaultId: string | null;
+	onChange: (vaultId: string | null) => void;
+}) {
+	const { m } = useI18n();
+	const { sortedVaults } = useItems();
+	const options: Choice[] = [
+		{ value: NEW, label: m.vault_new(), sign: <IconPlus /> },
+		...vaultChoices(sortedVaults.filter(({ writable }) => writable)),
+	];
+	const value = vaultId ?? NEW;
+	const count = vault.items.length;
+	return (
+		<li
+			data-testid="import-vault"
+			className="grid min-h-13 grid-cols-[minmax(0,1fr)_auto_15rem] items-center gap-3 border-t first:border-t-0 phone:grid-cols-1 phone:gap-1.5 phone:py-3"
+		>
+			<div className="min-w-0">
+				<p className="truncate leading-5">{vault.name}</p>
+				<p className="text-ink-quiet text-small leading-4.5">
+					{count === 1
+						? m.items_count_one()
+						: m.items_count({ count: formatNumber(count) })}
+				</p>
+			</div>
+			<IconArrowRight className="text-ink-quiet phone:hidden" />
+			<Chooser
+				title={m.import_target_question({ vault: vault.name })}
+				ask={m.vault_find()}
+				options={options}
+				first={[NEW]}
+				value={value}
+				onChoose={(next) => onChange(next === NEW ? null : next)}
+				trigger={
+					<ChosenField
+						label={m.import_target({ vault: vault.name })}
+						choice={options.find((option) => option.value === value)}
+					/>
+				}
+			/>
+		</li>
+	);
+}
+
+/** What does not come along. The first look says how much, the second one what. */
+function Warnings({ warnings }: { warnings: readonly ImportWarning[] }) {
+	const { m } = useI18n();
+	const [isOpen, setIsOpen] = useState(false);
+	const id = useId();
+	if (warnings.length === 0) return null;
+	return (
+		<div className="text-ink-soft text-small">
+			<p className="flex flex-wrap items-center gap-x-1.5">
+				<IconCircleAlert className="size-3.5 text-symbol" />
+				{warnings.length === 1
+					? m.import_warnings_one()
+					: m.import_warnings({ count: formatNumber(warnings.length) })}
+				<Button
+					variant="quietLink"
+					aria-expanded={isOpen}
+					aria-controls={id}
+					onClick={() => setIsOpen(!isOpen)}
+				>
+					{isOpen ? m.ui_hide() : m.ui_show()}
+				</Button>
+			</p>
+			{isOpen && (
+				<ul
+					id={id}
+					data-testid="import-warnings"
+					className="mt-1.5 grid max-h-40 gap-1 overflow-y-auto text-pretty text-ink-quiet"
+				>
+					{warnings.map((warning, index) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: the list never changes
+						<li key={index}>{warningText(warning, m)}</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+export function Running({
+	progress: { name, done, total },
+	isHeld,
+	onHold,
+	onGoOn,
+}: {
+	progress: ImportProgress;
+	isHeld: boolean;
+	onHold: () => void;
+	onGoOn: () => void;
+}) {
+	const { m } = useI18n();
+	const [isHolding, setIsHolding] = useState(false);
+	const counts = {
+		done: formatNumber(done),
+		total: formatNumber(total),
+	};
+	return (
+		<div className={settingStack} data-testid="import-running">
+			<div role="status" className="grid gap-3 pt-3 pb-2">
+				<p className="flex justify-between gap-4">
+					<b className="truncate font-medium">
+						{isHeld ? m.import_held_at(counts) : name}
+					</b>
+					{!isHeld && (
+						<span className="shrink-0 text-ink-quiet tabular-nums">
+							{m.import_count(counts)}
+						</span>
+					)}
+				</p>
+				<div className="h-1.5 overflow-hidden rounded-full bg-line-strong">
+					<div
+						className="h-full rounded-full bg-brand transition-[width] duration-slow"
+						style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }}
+					/>
+				</div>
+				<small className="text-pretty text-ink-quiet text-small">
+					{isHeld ? m.import_held_text() : m.import_running_text()}
+				</small>
+			</div>
+			<SettingEnd>
+				{isHeld ? (
+					<Button
+						variant="main"
+						onClick={() => {
+							setIsHolding(false);
+							onGoOn();
+						}}
+					>
+						{m.import_go_on()}
+					</Button>
+				) : (
+					<Button
+						busy={isHolding && m.import_holding()}
+						onClick={() => {
+							setIsHolding(true);
+							onHold();
+						}}
+					>
+						{m.import_hold()}
+					</Button>
+				)}
+			</SettingEnd>
+		</div>
+	);
+}
+
+export function Done({
+	report: { importedCount, vaultCount, failures },
+}: {
+	report: ImportReport;
+}) {
+	const { m } = useI18n();
+	const navigate = useNavigate();
+	const isMany = vaultCount > FEW;
+	const missing = failures.reduce((sum, { count }) => sum + count, 0);
+	const toItems = () => navigate({ to: "/vaults" });
+	return (
+		<div className={settingStack} data-testid="import-done">
+			<p role="status" className="mb-2 flex items-center gap-2.5 text-ink-soft">
+				{importedCount > 0 ? (
+					<IconCircleCheck className="size-6 shrink-0 text-good" />
+				) : (
+					<IconCircleAlert className="size-6 shrink-0 text-danger-ink" />
+				)}
+				<b className="font-strong text-ink">
+					{importedCount === 0
+						? m.import_done_none()
+						: importedCount === 1
+							? m.import_done_one()
+							: vaultCount === 1
+								? m.import_done_vault({ count: formatNumber(importedCount) })
+								: m.import_done({
+										count: formatNumber(importedCount),
+										vaults: vaultCount,
+									})}
+				</b>
+			</p>
+			{missing > 0 && importedCount > 0 && (
+				<div
+					role="alert"
+					data-testid="import-failures"
+					className="mb-1 rounded-in bg-well p-4 text-ink-soft text-small shadow-well"
+				>
+					<b className="block font-medium text-ink text-row">
+						{missing === 1
+							? m.import_failed_one()
+							: m.import_failed({ count: formatNumber(missing) })}
+					</b>
+					{m.import_failed_text()}
+					<ul className="mt-1.5">
+						{failures.map(({ name, count }) => (
+							<li key={name}>
+								{m.import_failed_in({
+									vault: name,
+									count: formatNumber(count),
+								})}
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+			<ol className="grid gap-1 [counter-reset:step]">
+				{isMany && (
+					<Next
+						title={m.import_next_share()}
+						text={m.import_next_share_text()}
+						action={
+							<Button
+								variant="main"
+								data-first-focus
+								onClick={() => navigate({ to: "/team" })}
+							>
+								{m.import_to_team()}
+							</Button>
+						}
+					/>
+				)}
+				<Next
+					title={m.import_next_delete()}
+					text={m.import_next_delete_text()}
+				/>
+			</ol>
+			<SettingEnd>
+				<Button
+					variant={isMany ? "normal" : "main"}
+					data-first-focus={!isMany || undefined}
+					onClick={toItems}
+				>
+					{m.import_to_items()}
+				</Button>
+			</SettingEnd>
+		</div>
+	);
+}
+
+/** What to do now, one after the other. */
+const Next = ({
+	title,
+	text,
+	action,
+}: {
+	title: string;
+	text: string;
+	action?: ReactNode;
+}) => (
+	<li className="flex min-h-15 items-center gap-3.5 border-t first:border-t-0 [counter-increment:step] before:grid before:size-6 before:shrink-0 before:place-items-center before:rounded-full before:bg-quiet-strong before:font-semibold before:text-tiny before:content-[counter(step)] phone:flex-wrap phone:py-3 phone:[&>button]:h-11 phone:[&>button]:w-full">
+		<div className="min-w-0 flex-1 phone:basis-[70%]">
+			<b className="font-medium">{title}</b>
+			<span className="block text-pretty text-ink-quiet text-small">
+				{text}
+			</span>
+		</div>
+		{action}
+	</li>
+);
