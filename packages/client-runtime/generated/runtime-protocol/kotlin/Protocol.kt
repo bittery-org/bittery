@@ -774,6 +774,25 @@ data class LocalDataAccount(
 }
 
 @Serializable
+data class NewPassword(
+	val password: String,
+	val recipe: PasswordRecipe,
+	val strength: NewPasswordStrength,
+) {
+	override fun toString() = "NewPassword"
+}
+
+@Serializable
+enum class NewPasswordStrength {
+	@SerialName("weak")
+	Weak,
+	@SerialName("fair")
+	Fair,
+	@SerialName("strong")
+	Strong,
+}
+
+@Serializable
 sealed interface ObservationRequest {
 	@Serializable
 	@SerialName("itemList")
@@ -872,6 +891,28 @@ data class PasswordHistoryEntry(
 	val password: String,
 ) {
 	override fun toString() = "PasswordHistoryEntry"
+}
+
+@Serializable
+sealed interface PasswordRecipe {
+	@Serializable
+	@SerialName("characters")
+	data class Characters(
+		val digits: Boolean,
+		val length: Int,
+		val symbols: Boolean,
+	) : PasswordRecipe {
+		override fun toString() = "Characters"
+	}
+
+	@Serializable
+	@SerialName("words")
+	data class Words(
+		val count: Int,
+		val language: WordLanguage,
+	) : PasswordRecipe {
+		override fun toString() = "Words"
+	}
 }
 
 @Serializable
@@ -1105,6 +1146,22 @@ sealed interface RuntimeProjection {
 @Serializable
 sealed interface RuntimeRequest {
 	@Serializable
+	@SerialName("makePassword")
+	data class MakePassword(
+		val recipe: PasswordRecipe,
+	) : RuntimeRequest {
+		override fun toString() = "MakePassword"
+	}
+
+	@Serializable
+	@SerialName("ratePassword")
+	data class RatePassword(
+		val password: String,
+	) : RuntimeRequest {
+		override fun toString() = "RatePassword"
+	}
+
+	@Serializable
 	@SerialName("readEmergencyKit")
 	data class ReadEmergencyKit(
 		val text: String,
@@ -1283,6 +1340,17 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("duplicateItem")
+	data class DuplicateItem(
+		val accountId: String,
+		val sourceGuard: ItemDuplicateGuard,
+		val sourceItemId: String,
+		val title: String,
+	) : RuntimeRequest {
+		override fun toString() = "DuplicateItem"
+	}
+
+	@Serializable
 	@SerialName("setItemFavorite")
 	data class SetItemFavorite(
 		val accountId: String,
@@ -1349,12 +1417,31 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("trashItem")
+	data class TrashItem(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "TrashItem"
+	}
+
+	@Serializable
 	@SerialName("restoreItem")
 	data class RestoreItem(
 		val accountId: String,
 		val itemId: String,
 	) : RuntimeRequest {
 		override fun toString() = "RestoreItem"
+	}
+
+	@Serializable
+	@SerialName("moveItem")
+	data class MoveItem(
+		val accountId: String,
+		val itemId: String,
+		val targetVaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "MoveItem"
 	}
 
 	@Serializable
@@ -1367,6 +1454,25 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("renameAttachment")
+	data class RenameAttachment(
+		val accountId: String,
+		val attachmentId: String,
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "RenameAttachment"
+	}
+
+	@Serializable
+	@SerialName("deleteAttachment")
+	data class DeleteAttachment(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DeleteAttachment"
+	}
+
+	@Serializable
 	@SerialName("itemTotp")
 	data class ItemTotp(
 		val accountId: String,
@@ -1374,16 +1480,70 @@ sealed interface RuntimeRequest {
 	) : RuntimeRequest {
 		override fun toString() = "ItemTotp"
 	}
+
+	@Serializable
+	@SerialName("itemTotpKey")
+	data class ItemTotpKey(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ItemTotpKey"
+	}
+
+	@Serializable
+	@SerialName("downloadAttachment")
+	data class DownloadAttachment(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DownloadAttachment"
+	}
+
+	@Serializable
+	@SerialName("uploadAttachment")
+	data class UploadAttachment(
+		val accountId: String,
+		val contentType: String,
+		val fileSize: String,
+		val itemId: String,
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "UploadAttachment"
+	}
 }
 
 @Serializable
 sealed interface RuntimeResponse {
+	@Serializable
+	@SerialName("passwordMade")
+	data class PasswordMade(
+		val made: NewPassword,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordMade"
+	}
+
+	@Serializable
+	@SerialName("passwordRated")
+	data class PasswordRated(
+		val strength: NewPasswordStrength,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordRated"
+	}
+
 	@Serializable
 	@SerialName("itemTotp")
 	data class ItemTotp(
 		val code: String,
 	) : RuntimeResponse {
 		override fun toString() = "ItemTotp"
+	}
+
+	@Serializable
+	@SerialName("itemTotpKey")
+	data class ItemTotpKey(
+		val key: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemTotpKey"
 	}
 
 	@Serializable
@@ -1570,6 +1730,42 @@ sealed interface RuntimeResponse {
 		val setup: TotpSetup?,
 	) : RuntimeResponse {
 		override fun toString() = "TotpLinkRead"
+	}
+
+	@Serializable
+	@SerialName("attachmentRenamed")
+	data class AttachmentRenamed(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentRenamed"
+	}
+
+	@Serializable
+	@SerialName("attachmentDeleted")
+	data class AttachmentDeleted(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentDeleted"
+	}
+
+	@Serializable
+	@SerialName("attachmentDownloaded")
+	data class AttachmentDownloaded(
+		val accountId: String,
+		val attachmentId: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentDownloaded"
+	}
+
+	@Serializable
+	@SerialName("attachmentUploaded")
+	data class AttachmentUploaded(
+		val attachmentId: String,
+		val replicaRevision: String,
+	) : RuntimeResponse {
+		override fun toString() = "AttachmentUploaded"
 	}
 
 	@Serializable
@@ -1801,6 +1997,14 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@Serializable
+enum class WordLanguage {
+	@SerialName("en")
+	En,
+	@SerialName("de")
+	De,
 }
 
 @OptIn(ExperimentalSerializationApi::class)

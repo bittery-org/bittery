@@ -46,6 +46,8 @@ import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.QuietLink
+import com.bittery.mobile.ui.components.saysOnlyDots
+import com.bittery.mobile.ui.stateOf
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -117,7 +119,9 @@ private fun Said(unlock: Unlock, account: AccountStatus, biometrics: Biometrics,
 					account.waitingReason == AccountWaitingReason.ReauthenticationRequired -> stringResource(R.string.unlock_session_ended)
 					biometrics == Biometrics.PasswordDue -> stringResource(R.string.unlock_password_due, way)
 					isWithFinger -> stringResource(R.string.unlock_biometric_text, way)
-					else -> stringResource(R.string.unlock_locked)
+					else ->
+						account.offline?.completeAt?.let { stateOf(it, R.string.unlock_offline, R.string.unlock_offline_day) }
+							?: stringResource(R.string.unlock_locked)
 				}
 		}
 	val color = if (refused != null || unlock is Unlock.Paused) look.dangerInk else look.inkQuiet
@@ -150,7 +154,10 @@ private fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
 		Modifier.fillMaxWidth()
 			.alpha(if (isPaused) 0.5f else 1f)
 			.surface(Shapes.round, look.well, look.shadowWell)
-			.semantics { contentDescription = label },
+			.semantics {
+				contentDescription = label
+				saysOnlyDots(model.masterPassword)
+			},
 		enabled = !isPaused,
 		textStyle = Type.title.copy(color = look.ink),
 		keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),

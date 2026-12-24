@@ -17,6 +17,8 @@ mod device_timer;
 mod emergency_kit;
 mod found_text;
 mod new_password;
+#[cfg(feature = "mobile")]
+mod password_rating;
 mod random;
 mod words;
 #[cfg(feature = "binding-test-harness")]

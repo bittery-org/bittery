@@ -1,0 +1,198 @@
+import Foundation
+
+/// The lines of a form that hold one text.
+enum TextName: String, Hashable, CaseIterable {
+	case title, website, username, password, notes, note
+	case holder, cardNumber, expiryDate, cvv, pin, billingAddress
+	case firstName, middleName, lastName, email, dateOfBirth
+	case identityCard, passport, license, ssn
+	case codeKey, codeAccount, codeIssuer
+}
+
+/// A line that only stands in the form if somebody wants it.
+enum OptionalLine: Hashable {
+	case text(TextName)
+	case codeKind, tags
+}
+
+struct CodeKind: Hashable {
+	var algorithm = TotpAlgorithm.sha1
+	var digits = 6
+	var period = 30
+}
+
+struct Website: Identifiable, Hashable {
+	var id = UUID().uuidString
+	var url = ""
+}
+
+/// What stands in the form, as somebody reads it. Core checks it and brings it into the form in which it is
+/// stored, and it leaves alone whatever nobody has touched.
+struct EntryDraft: Hashable {
+	var category: ItemCategory
+	var vaultId: String
+	private var texts: [TextName: String] = [:]
+	var code = CodeKind()
+	var websites: [Website] = []
+	var phones: [PhoneNumber] = []
+	var addresses: [Address] = []
+	var fields: [CustomField] = []
+	var tags: [String] = []
+	var lines: Set<OptionalLine> = []
+	/// The lines and entries that go when the form is saved. Until then somebody can bring them back.
+	var removed: Set<String> = []
+	/// There is a key already. The form does not show it, and an empty line leaves it as it is.
+	private(set) var hasStoredKey = false
+	private let before: PublicItemDraft?
+
+	subscript(name: TextName) -> String {
+		get { texts[name] ?? "" }
+		set { texts[name] = newValue }
+	}
+
+	/// A new Item.
+	init(category: ItemCategory, vaultId: String, title: String = "") {
+		(self.category, self.vaultId, before) = (category, vaultId, nil)
+		self[.title] = title
+		if category == .identity {
+			lines = [.text(.dateOfBirth), .text(.email), .text(.identityCard)]
+			(phones, addresses) = ([.empty], [.empty])
+		}
+	}
+
+	/// One that is there.
+	init(_ item: ItemProjection) {
+		(category, vaultId, before) = (item.data.category, item.vaultId, item.data)
+		hasStoredKey = item.hasTotp
+		switch item.data {
+		case .login(let data):
+			read([
+				.title: data.title, .website: shortWebsite(data.url), .username: data.username, .password: data.password,
+				.notes: data.notes, .codeIssuer: data.totpIssuer, .codeAccount: data.totpAccountName,
+			])
+			websites = data.urls.map { Website(url: shortWebsite($0) ?? "") }
+			(fields, tags) = (data.customFields, data.tags)
+			code = CodeKind(data.totpAlgorithm, data.totpDigits, data.totpPeriod)
+			if hasStoredKey { lines.insert(.text(.codeKey)) }
+		case .secureNote(let data):
+			read([.title: data.title, .note: data.note])
+			(fields, tags) = (data.customFields, data.tags)
+		case .creditCard(let data):
+			read([
+				.title: data.title, .cardNumber: data.cardNumber.map(shownCardNumber), .expiryDate: data.expiryDate.map { shownExpiry($0) },
+				.cvv: data.cvv, .pin: data.pin, .holder: data.cardholderName, .billingAddress: data.billingAddress, .notes: data.notes,
+			])
+			(fields, tags) = (data.customFields, data.tags)
+		case .identity(let data):
+			read([
+				.title: data.title, .firstName: data.firstName, .middleName: data.middleName, .lastName: data.lastName,
+				.email: data.email, .dateOfBirth: data.dateOfBirth.map(Birthday.shown), .identityCard: data.identityCardNumber,
+				.passport: data.passportNumber, .license: data.driversLicense, .ssn: data.ssn, .notes: data.notes,
+			])
+			(fields, tags, phones) = (data.customFields, data.tags, data.phoneNumbers)
+			addresses = data.addresses.isEmpty ? [.empty] : data.addresses
+		case .authenticator(let data):
+			read([.title: data.title, .codeAccount: data.totpAccountName, .codeIssuer: data.totpIssuer, .notes: data.notes])
+			(fields, tags) = (data.customFields, data.tags)
+			code = CodeKind(data.totpAlgorithm, data.totpDigits, data.totpPeriod)
+			// Mostly the service is the name of the Item, and nobody has to read it twice.
+			if data.totpIssuer == data.title { lines.remove(.text(.codeIssuer)) }
+		}
+		if code != CodeKind() { lines.insert(.codeKind) }
+		if !tags.isEmpty { lines.insert(.tags) }
+	}
+
+	private mutating func read(_ values: [TextName: String?]) {
+		for (name, value) in values {
+			guard let value, !value.isEmpty else { continue }
+			self[name] = value
+			if Self.optional.contains(name) { lines.insert(.text(name)) }
+		}
+	}
+
+	private static let optional: Set<TextName> = [
+		.notes, .codeIssuer, .billingAddress, .middleName, .email, .dateOfBirth, .identityCard, .passport, .license, .ssn,
+	]
+
+	/// Another kind keeps what every kind has.
+	func changed(to category: ItemCategory) -> EntryDraft {
+		var next = EntryDraft(category: category, vaultId: vaultId, title: self[.title])
+		next[.notes] = self[.notes]
+		(next.tags, next.fields) = (tags, fields)
+		next.lines.formUnion(lines.intersection([.text(.notes), .tags]))
+		return next
+	}
+
+	/// What a link for one-time codes says about them.
+	mutating func take(_ setup: TotpSetup) {
+		self[.codeKey] = setup.secret
+		if let issuer = setup.issuer { self[.codeIssuer] = issuer }
+		if let name = setup.accountName { self[.codeAccount] = name }
+		if self[.title].isEmpty { self[.title] = setup.issuer ?? setup.accountName ?? "" }
+		code = CodeKind(setup.algorithm, setup.digits, setup.period)
+		if code != CodeKind() { lines.insert(.codeKind) }
+		if category == .authenticator, let issuer = setup.issuer, issuer != self[.title] { lines.insert(.text(.codeIssuer)) }
+	}
+
+	/// What goes to Core. It says nothing about the content to anybody else.
+	var written: EditableItemDraft {
+		func text(_ name: TextName) -> String? { removed.contains(name.rawValue) ? nil : self[name] }
+		func left<Entry: Identifiable>(_ entries: [Entry]) -> [Entry] where Entry.ID == String {
+			entries.filter { !removed.contains($0.id) }
+		}
+		let custom = fields.filter { !removed.contains($0.id) }
+		let title = self[.title]
+		switch category {
+		case .login:
+			var data = EditableLoginItemData(title: title)
+			if case .login(let was)? = before { (data.note, data.passwordHistory) = (was.note, was.passwordHistory) }
+			(data.customFields, data.tags) = (custom, tags)
+			(data.url, data.urls) = (text(.website), left(websites).map(\.url))
+			(data.username, data.password, data.notes) = (text(.username), text(.password), text(.notes))
+			// Without a word about it Core keeps the key, and an empty one takes it away.
+			let key = self[.codeKey]
+			data.totpSecret = removed.contains(TextName.codeKey.rawValue) ? "" : key.isEmpty ? nil : key
+			(data.totpIssuer, data.totpAccountName) = (text(.codeIssuer), text(.codeAccount))
+			if hasStoredKey || !key.isEmpty {
+				(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (code.algorithm, code.digits, code.period)
+			}
+			return .login(data: data)
+		case .secureNote:
+			var data = SecureNoteItemData(note: self[.note], title: title)
+			if case .secureNote(let was)? = before { data.notes = was.notes }
+			(data.customFields, data.tags) = (custom, tags)
+			return .secureNote(data: data)
+		case .creditCard:
+			var data = CreditCardItemData(title: title)
+			if case .creditCard(let was)? = before { data = was }
+			(data.title, data.customFields, data.tags) = (title, custom, tags)
+			(data.cardNumber, data.expiryDate, data.cvv, data.pin) = (text(.cardNumber), text(.expiryDate), text(.cvv), text(.pin))
+			(data.cardholderName, data.billingAddress, data.notes) = (text(.holder), text(.billingAddress), text(.notes))
+			return .creditCard(data: data)
+		case .identity:
+			var data = IdentityItemData(title: title)
+			if case .identity(let was)? = before { data = was }
+			(data.title, data.customFields, data.tags) = (title, custom, tags)
+			(data.firstName, data.middleName, data.lastName) = (text(.firstName), text(.middleName), text(.lastName))
+			(data.email, data.dateOfBirth) = (text(.email), text(.dateOfBirth).map(Birthday.stored))
+			(data.identityCardNumber, data.passportNumber) = (text(.identityCard), text(.passport))
+			(data.driversLicense, data.ssn, data.notes) = (text(.license), text(.ssn), text(.notes))
+			data.phoneNumbers = phones.filter { !removed.contains($0.id) }
+			data.addresses = addresses.filter { !removed.contains($0.id) }
+			return .identity(data: data)
+		case .authenticator:
+			var data = AuthenticatorItemData(title: title, totpSecret: self[.codeKey])
+			if case .authenticator(let was)? = before { data.linkedItemId = was.linkedItemId }
+			(data.customFields, data.tags, data.notes) = (custom, tags, text(.notes))
+			(data.totpAccountName, data.totpIssuer) = (text(.codeAccount), text(.codeIssuer))
+			(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (code.algorithm, code.digits, code.period)
+			return .authenticator(data: data)
+		}
+	}
+}
+
+extension CodeKind {
+	fileprivate init(_ algorithm: TotpAlgorithm?, _ digits: Int?, _ period: Int?) {
+		self.init(algorithm: algorithm ?? .sha1, digits: digits ?? 6, period: period ?? 30)
+	}
+}

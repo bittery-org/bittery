@@ -39,6 +39,11 @@ extension View {
 		if #available(iOS 26, *) { glassEffect(.regular, in: shape) } else { modifier(Floating(shape: shape)) }
 	}
 
+	/// The button in a bar that keeps what somebody has written.
+	@ViewBuilder func savingButton() -> some View {
+		if #available(iOS 26, *) { buttonStyle(.glassProminent) } else { fontWeight(.semibold) }
+	}
+
 	/// The one button of a page before the app.
 	func mainButton(busy: LocalizedStringResource? = nil) -> some View { modifier(MainButton(busy: busy)) }
 }

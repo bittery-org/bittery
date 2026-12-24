@@ -39,7 +39,8 @@ struct ItemTile: View {
 
 	private var sign: ImageResource? {
 		switch item.category {
-		case .login: nil
+		// Without a name there is no letter yet.
+		case .login: item.title.isEmpty ? .lucideGlobe : nil
 		case .secureNote: .lucideFileText
 		case .creditCard: .lucideCreditCard
 		case .identity: .lucideIdCard

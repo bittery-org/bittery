@@ -550,6 +550,10 @@ impl Runtime {
                 Some(made) => Ok(RuntimeResponse::PasswordMade { made }),
                 None => Err(startup_invariant("no password is made like this")),
             },
+            #[cfg(feature = "mobile")]
+            Request::RatePassword { password } => Ok(RuntimeResponse::PasswordRated {
+                strength: crate::password_rating::rate(&password),
+            }),
             Request::WriteEmergencyKit { kit } => match crate::emergency_kit::write(&kit) {
                 Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
                     text: text.as_str().into(),

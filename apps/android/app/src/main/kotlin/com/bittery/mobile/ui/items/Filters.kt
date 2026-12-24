@@ -43,7 +43,7 @@ import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
 
 /** So many of the ones used last or most stand on top where somebody chooses. */
-private const val MOST_RECENT = 6
+const val MOST_RECENT = 6
 private const val MOST_USED = 5
 
 private enum class Choosing { Vault, Tag }
