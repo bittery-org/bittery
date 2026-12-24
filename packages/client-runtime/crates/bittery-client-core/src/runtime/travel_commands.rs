@@ -9,7 +9,6 @@ use crate::{
 };
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required: session_required,
     unreachable: RuntimeErrorCode::RetryableTransport,
 };
@@ -155,7 +154,6 @@ impl Runtime {
             .await
     }
 
-    /// Answers only when no host holds anything of a hidden Vault any more.
     async fn finish_travel_command(
         &self,
         flow: ForegroundServerFlow<'_>,
@@ -163,7 +161,6 @@ impl Runtime {
         is_what_was_asked: impl FnOnce(&VerifiedTravelModePolicy) -> bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = flow.expected.account_id.clone();
-        flow.require_current()?;
         let result = match policy {
             Ok(policy) => {
                 let state = self
@@ -193,10 +190,6 @@ impl Runtime {
             }
             Err(error) => return Err(error),
         };
-        drop(flow);
-        self.foreground_attachments
-            .ended_work_is_gone(&account_id)
-            .await;
         Ok(RuntimeResponse::TravelMode { account_id, result })
     }
 }
@@ -228,7 +221,6 @@ async fn current_policy(
             .http
             .get_travel_mode(&token, flow.cancellation.clone())
             .await;
-        flow.require_current()?;
         match answer {
             Ok(answer) => return prepare_verified_travel_policy(&answer, flow.runtime.now()),
             Err(Failure::Refused { status: 401, .. }) => {
@@ -237,13 +229,6 @@ async fn current_policy(
             Err(failure) => return Err(failure.into()),
         }
     }
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Travel settings were cancelled",
-    )
 }
 
 fn session_required() -> RuntimeError {

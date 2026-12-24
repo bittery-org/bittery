@@ -3,10 +3,6 @@
 
 export type ObservationRequest = ({
 accountId: string
-type: "vaultExport"
-vaultIds: string[]
-} | {
-accountId: string
 type: "travelMode"
 } | {
 type: "writableVaultCatalog"
@@ -20,14 +16,6 @@ type: "operations"
 accountId: (string | null)
 type: "runtimeStatus"
 })
-/**
- * Nonplaintext terminal controls bypass revoked plaintext delivery tokens.
- */
-export type ObservationControl = {
-reason: VaultExportRetirementReason
-type: "vaultExportRetired"
-}
-export type VaultExportRetirementReason = ("scopeRetired" | "runtimeClosed" | "connectionClosed")
 /**
  * The declared envelope every external Runtime request answers with.
  *
@@ -194,10 +182,6 @@ type: "activityRecorded"
 type: "networkReturnNoted"
 } | {
 /**
- * This Runtime was busy with an Account that has newer data. Ask again soon.
- */
-behind: boolean
-/**
  * An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
  * holds its keys, and only a new one can show what is stored now.
  */
@@ -211,6 +195,9 @@ type: "localSecuritySettings"
 } | {
 disclosure: DeviceSetupDisclosure
 type: "deviceSetup"
+} | {
+export: VaultExport
+type: "vaultsExported"
 } | {
 accounts: AccountUnlockResult[]
 type: "accountsUnlocked"
@@ -350,9 +337,9 @@ replicaRevision: string
 type: "attachmentUploaded"
 } | {
 /**
- * @maxItems 4
+ * @maxItems 2
  */
-failures?: []|[TeardownPhase]|[TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase, TeardownPhase]
+failures?: []|[TeardownPhase]|[TeardownPhase, TeardownPhase]
 scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
@@ -381,55 +368,6 @@ lastVerifiedPolicy: (TravelModePolicy | null)
 type: "uncertain"
 })
 export type TravelModeEnforcement = ("unverified" | "ready" | "refreshing")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
-export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
-export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
-export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
-export type AccountDeletionOutcome = ({
-/**
- * @maxItems 4
- */
-failures?: []|[TeardownPhase]|[TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase]|[TeardownPhase, TeardownPhase, TeardownPhase, TeardownPhase]
-type: "deleted"
-} | {
-type: "confirmationEmailMismatch"
-} | {
-type: "blocked"
-})
-/**
- * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
- */
-export type TeardownPhase = ("hostCleanup" | "platformStorage" | "replica")
-export type ShareRefusal = ("itemMissing" | "readOnly")
-export type ShareAccessMode = ("anyone" | "email-restricted")
-export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
-export type TeardownScope = ({
-accountId: string
-type: "account"
-} | {
-type: "device"
-})
-export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED")
-export type RuntimeProjection = ({
-type: "vaultExport"
-value: VaultExportProjection
-} | {
-type: "travelMode"
-value: TravelModeProjection
-} | {
-type: "writableVaultCatalog"
-value: WritableVaultCatalogProjection
-} | {
-type: "items"
-value: ItemsProjection
-} | {
-type: "operations"
-value: OperationsProjection
-} | {
-type: "runtimeStatus"
-value: RuntimeStatusProjection
-})
 export type ItemDraft = ({
 category: "login"
 data: LoginItemData
@@ -451,8 +389,53 @@ export type PasskeyStatus = ("active" | "suspect")
 export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-error" | "other")
 export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
 export type TotpDigits = (6 | 7 | 8)
-export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 export type VaultProjectionType = ("personal" | "team")
+export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
+export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
+export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
+export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
+export type AccountDeletionOutcome = ({
+/**
+ * @maxItems 2
+ */
+failures?: []|[TeardownPhase]|[TeardownPhase, TeardownPhase]
+type: "deleted"
+} | {
+type: "confirmationEmailMismatch"
+} | {
+type: "blocked"
+})
+/**
+ * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
+ */
+export type TeardownPhase = ("platformStorage" | "replica")
+export type ShareRefusal = ("itemMissing" | "readOnly")
+export type ShareAccessMode = ("anyone" | "email-restricted")
+export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+export type TeardownScope = ({
+accountId: string
+type: "account"
+} | {
+type: "device"
+})
+export type TeardownStatus = ("complete" | "incomplete")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "TOO_MANY_HIDDEN_VAULTS" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "RECENT_SIGN_IN_REQUIRED")
+export type RuntimeProjection = ({
+type: "travelMode"
+value: TravelModeProjection
+} | {
+type: "writableVaultCatalog"
+value: WritableVaultCatalogProjection
+} | {
+type: "items"
+value: ItemsProjection
+} | {
+type: "operations"
+value: OperationsProjection
+} | {
+type: "runtimeStatus"
+value: RuntimeStatusProjection
+})
 /**
  * One Account's membership in one Vault.
  *
@@ -487,6 +470,7 @@ type: "authoritative"
 operationId: string
 type: "acceptedOverlay"
 })
+export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 export type OperationProjectionKind = ("createVault" | "updateVault" | "deleteVault" | "createItem" | "updateItem" | "setItemFavorite" | "trashItem" | "restoreItem" | "moveItem" | "permanentlyDeleteItem" | "importItems")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
@@ -889,8 +873,11 @@ attachmentId: string
 type: "deleteAttachment"
 } | {
 accountId: string
+type: "exportVaults"
+vaultIds: string[]
+} | {
+accountId: string
 attachmentId: string
-sinkCapabilityId: string
 type: "downloadAttachment"
 } | {
 accountId: string
@@ -898,7 +885,6 @@ contentType: string
 fileSize: string
 itemId: string
 name: string
-sourceCapabilityId: string
 type: "uploadAttachment"
 })
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
@@ -955,7 +941,6 @@ export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
 
 export interface RuntimeProtocolContract {
 observation: ObservationRequest
-observation_control: ObservationControl
 outcome: RuntimeOutcome
 projection: RuntimeProjection
 request: RuntimeRequest
@@ -1159,124 +1144,23 @@ verifiedAtMs: (string | null)
 export interface DeviceSetupDisclosure {
 accountId: string
 email: string
-incarnation: string
-lockEpoch: string
 secretKey: string
 serverUrl: string
 teamName: (string | null)
 }
-export interface AccountUnlockResult {
-accountId: string
-failure: (RuntimeErrorCode | null)
-}
-export interface BiometricAccountAvailability {
-accountId: string
-enabled: boolean
-failure: (BiometricFailure | null)
-}
-export interface BiometricHardware {
-hasHardware: boolean
-isEnrolled: boolean
-kind: (BiometricKind | null)
-}
-export interface BiometricAccountUnlock {
-accountId: string
 /**
- * None means the explicitly requested Account unlocked successfully.
+ * Everything in some Vaults in the clear.
  */
-failure: (BiometricFailure | null)
-}
-/**
- * One Account as "Reset local data" names it.
- */
-export interface LocalDataAccount {
-accountId: string
-displayIdentity: (AccountDisplayIdentity | null)
-/**
- * Absent when the stored changes cannot be counted.
- */
-unsentChanges: (number | null)
-}
-/**
- * The non-secret identity a host may render for one installed Account.
- */
-export interface AccountDisplayIdentity {
-email: string
-name: string
-secretKeyHint: string
-serverUrl: string
-teamAvatarUrl: (string | null)
-teamName: (string | null)
-}
-/**
- * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
- */
-export interface CreatedShareLink {
-expiresAt: string
-shareLinkId: string
-shareUrl: string
-}
-export interface ShareLinkSummary {
-accessCount: number
-accessMode: ShareAccessMode
-allowedEmails: ShareAllowedEmail[]
-createdAt: string
-expiresAt: string
-id: string
-isOneTimeUse: boolean
-lastAccessedAt: (string | null)
-maxAccessCount: (number | null)
-status: ShareLinkStatus
-}
-export interface ShareAllowedEmail {
-email: string
-verified: boolean
-}
-export interface ShareAccessLog {
-accessedAt: string
-accessedByEmail: (string | null)
-failureReason: (string | null)
-id: string
-ipAddress: (string | null)
-success: boolean
-userAgent: (string | null)
-}
-export interface RuntimeError {
-code: RuntimeErrorCode
-message: string
-teamPageProblem?: (TeamPageProblem | null)
-}
-export interface TeamPageProblem {
-code: ErrorCode
-fieldErrors: TeamPageFieldError[]
-message: string
-requestId: string
-retryAfterSeconds: (number | null)
-retryable: boolean
-status: number
-}
-export interface TeamPageFieldError {
-code: string
-pointer: string
-}
-/**
- * Plaintext only the foreground, scoped Export loan can deliver.
- */
-export interface VaultExportProjection {
-accountId: string
+export interface VaultExport {
 items: VaultExportItem[]
-replicaRevision: string
 vaults: VaultProjection[]
 }
 export interface VaultExportItem {
-accountId: string
 attachments?: AttachmentProjection[]
 createdAt: string
 data: ItemDraft
-deletedAt?: (string | null)
 favorite: boolean
 itemId: string
-status: ItemProjectionStatus
 updatedAt: string
 vaultId: string
 }
@@ -1435,6 +1319,100 @@ role: ("owner" | "admin" | "member" | "read-only")
 unconfirmedKeyId?: (string | null)
 vaultId: string
 vaultType: VaultProjectionType
+}
+export interface AccountUnlockResult {
+accountId: string
+failure: (RuntimeErrorCode | null)
+}
+export interface BiometricAccountAvailability {
+accountId: string
+enabled: boolean
+failure: (BiometricFailure | null)
+}
+export interface BiometricHardware {
+hasHardware: boolean
+isEnrolled: boolean
+kind: (BiometricKind | null)
+}
+export interface BiometricAccountUnlock {
+accountId: string
+/**
+ * None means the explicitly requested Account unlocked successfully.
+ */
+failure: (BiometricFailure | null)
+}
+/**
+ * One Account as "Reset local data" names it.
+ */
+export interface LocalDataAccount {
+accountId: string
+displayIdentity: (AccountDisplayIdentity | null)
+/**
+ * Absent when the stored changes cannot be counted.
+ */
+unsentChanges: (number | null)
+}
+/**
+ * The non-secret identity a host may render for one installed Account.
+ */
+export interface AccountDisplayIdentity {
+email: string
+name: string
+secretKeyHint: string
+serverUrl: string
+teamAvatarUrl: (string | null)
+teamName: (string | null)
+}
+/**
+ * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
+ */
+export interface CreatedShareLink {
+expiresAt: string
+shareLinkId: string
+shareUrl: string
+}
+export interface ShareLinkSummary {
+accessCount: number
+accessMode: ShareAccessMode
+allowedEmails: ShareAllowedEmail[]
+createdAt: string
+expiresAt: string
+id: string
+isOneTimeUse: boolean
+lastAccessedAt: (string | null)
+maxAccessCount: (number | null)
+status: ShareLinkStatus
+}
+export interface ShareAllowedEmail {
+email: string
+verified: boolean
+}
+export interface ShareAccessLog {
+accessedAt: string
+accessedByEmail: (string | null)
+failureReason: (string | null)
+id: string
+ipAddress: (string | null)
+success: boolean
+userAgent: (string | null)
+}
+export interface RuntimeError {
+code: RuntimeErrorCode
+message: string
+teamPageProblem?: (TeamPageProblem | null)
+}
+export interface TeamPageProblem {
+code: ErrorCode
+fieldErrors: TeamPageFieldError[]
+message: string
+requestId: string
+retryAfterSeconds: (number | null)
+retryable: boolean
+status: number
+}
+export interface TeamPageFieldError {
+code: string
+pointer: string
 }
 export interface TravelModeProjection {
 accountId: string

@@ -1,20 +1,21 @@
-//! Foreground ordinary Attachment requests.
+//! The files of an Item: upload, download, rename and delete.
 //!
-//! The module keeps crypto, authenticated HTTP, authoritative probing, and guarded Replica
-//! publication behind the Runtime request seam. These requests are deliberately not Operations.
-
+//! These are online requests and no accepted work. Each runs in `Runtime::while_unlocked`, so nothing
+//! of a file outlives the Session. The host gives the file along with the request, or takes it with
+//! the answer.
 use super::changes::AccountScope;
-use super::foreground_attachment_lifecycle::ForegroundAttachmentTarget;
-use super::vault_key::{sealing_key, unwrap_vault_key, SealingKey};
+use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::session::ended_meanwhile;
+use super::vault_key::{sealing_key, unwrap_vault_key, SealingKey, VaultKeyMaterial};
 use super::*;
 use crate::{
     auth_http::{
         AttachmentDeleteAnswer, AttachmentDownloadGrant, AttachmentDownloadGrantAnswer,
         AttachmentMetadataCreateAnswer, AttachmentRenameAnswer, AttachmentUploadGrantAnswer,
-        AuthenticatedOutcome, Failure,
+        Failure,
     },
-    device_timer::{upload_ms, within, DeviceTimer, REQUEST_MS},
-    platform_storage::CurrentSessionDocument,
+    device_timer::{upload_ms, within, REQUEST_MS},
+    ports::{HostObject, HostPort},
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
     },
@@ -23,10 +24,8 @@ use crate::{
         VaultAttachmentResponse,
     },
 };
-use base64::{
-    engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD},
-    Engine,
-};
+use async_trait::async_trait;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{
     attachment_blob::{
         AttachmentBlobDecryptor, AttachmentBlobEncryptor, AttachmentBlobScope,
@@ -35,1334 +34,322 @@ use bittery_crypto_core::{
     decrypt_with_aad, encrypt_with_aad, generate_encryption_key, AadContext, EncryptedData,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachmentUploadSourceError {
-    Source,
-    Cancelled,
-    Invariant,
+/// What comes with a request besides its JSON. It is dropped with the request.
+pub enum RequestFile {
+    /// The file that the person chose.
+    Source(Box<dyn FileSource>),
+    /// Where the opened file goes.
+    Target(Box<dyn FileTarget>),
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentUploadSource: Send {
-    async fn begin(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentUploadSourceError>;
-    async fn next_chunk(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<Option<Vec<u8>>, AttachmentUploadSourceError>;
-    async fn close(&mut self) -> Result<(), AttachmentUploadSourceError>;
-}
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentUploadSource {
-    async fn begin(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentUploadSourceError>;
-    async fn next_chunk(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<Option<Vec<u8>>, AttachmentUploadSourceError>;
-    async fn close(&mut self) -> Result<(), AttachmentUploadSourceError>;
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait FileSource: HostObject {
+    /// The next bytes, and none at the end of the file.
+    async fn read(&mut self, max_bytes: usize) -> Result<Zeroizing<Vec<u8>>, RuntimeError>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the exact source claim includes Vault, Item and original file binding"
-)]
-pub trait AttachmentUploadSourcePort: Send + Sync {
-    async fn claim(
-        &self,
-        account_id: &AccountId,
-        vault_id: &str,
-        item_id: &str,
-        name: &str,
-        content_type: &str,
-        capability_id: &str,
-        expected_bytes: u64,
-    ) -> Result<Box<dyn AttachmentUploadSource>, AttachmentUploadSourceError>;
-    async fn retire_account(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
-    async fn complete_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
-
-    async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError>;
-}
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the exact source claim includes Vault, Item and original file binding"
-)]
-pub trait AttachmentUploadSourcePort {
-    async fn claim(
-        &self,
-        account_id: &AccountId,
-        vault_id: &str,
-        item_id: &str,
-        name: &str,
-        content_type: &str,
-        capability_id: &str,
-        expected_bytes: u64,
-    ) -> Result<Box<dyn AttachmentUploadSource>, AttachmentUploadSourceError>;
-    async fn retire_account(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
-    async fn complete_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentUploadSourceError>;
-
-    async fn retire_runtime(&self) -> Result<(), AttachmentUploadSourceError>;
+/// Without `finish`, nobody ever sees what was written, and dropping this deletes it.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait FileTarget: HostObject {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), RuntimeError>;
+    /// Part of handing over the answer, so it neither waits nor calls the Runtime.
+    fn finish(self: Box<Self>) -> Result<(), RuntimeError>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentUploadBinary: Send {
-    async fn write(
-        &mut self,
-        bytes: &[u8],
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentTransferError>;
-    async fn finish(
-        &mut self,
-        ciphertext_sha256: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError>;
-    async fn abort(&mut self) -> Result<(), AttachmentTransferError>;
-}
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentUploadBinary {
-    async fn write(
-        &mut self,
-        bytes: &[u8],
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentTransferError>;
-    async fn finish(
-        &mut self,
-        ciphertext_sha256: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError>;
-    async fn abort(&mut self) -> Result<(), AttachmentTransferError>;
+/// The encrypted content of files. The Server hands out the addresses, and whoever has one can use it,
+/// so nobody stores or logs them.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait ObjectStorage: HostPort {
+    async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed>;
+    async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed>;
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachmentUploadBinaryOutcome {
-    Uploaded { ciphertext_sha256: String },
-    NotDispatched,
-    Rejected { status: u16 },
-    Ambiguous,
-    Cancelled,
+/// Dropping it ends the download.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait ObjectDownload: HostObject {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, TransferFailed>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentUploadTransferPort: Send + Sync {
-    async fn open(
-        &self,
-        account_id: &AccountId,
-        attachment_id: &str,
-        upload_url: &str,
-        expected_bytes: u64,
-        cancellation: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError>;
-}
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentUploadTransferPort {
-    async fn open(
-        &self,
-        account_id: &AccountId,
-        attachment_id: &str,
-        upload_url: &str,
-        expected_bytes: u64,
-        cancellation: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError>;
-}
-
-#[derive(Clone)]
-pub struct AttachmentUploadFacade {
-    sources: Arc<dyn AttachmentUploadSourcePort>,
-    transfer: Arc<dyn AttachmentUploadTransferPort>,
-}
-
-pub(super) struct UploadAttachmentRequest {
-    pub account_id: AccountId,
-    pub item_id: String,
-    pub name: String,
-    pub content_type: String,
-    pub file_size: u64,
-    pub source_capability_id: String,
-}
-
-struct PreparedAttachmentScope {
-    incarnation: crate::protocol::Incarnation,
-    vault_id: String,
-}
-
-pub(super) struct PreparedAttachmentUpload {
-    scope: PreparedAttachmentScope,
-    request: UploadAttachmentRequest,
-    facade: AttachmentUploadFacade,
-    source: UploadSourceOwner,
-}
-impl AttachmentUploadFacade {
-    pub fn new(
-        sources: Arc<dyn AttachmentUploadSourcePort>,
-        transfer: Arc<dyn AttachmentUploadTransferPort>,
-    ) -> Self {
-        Self { sources, transfer }
-    }
-}
-
-struct UploadSourceOwner {
-    source: Option<Box<dyn AttachmentUploadSource>>,
-    lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn DeviceTimer>,
-}
-impl UploadSourceOwner {
-    fn new(
-        source: Box<dyn AttachmentUploadSource>,
-        lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn DeviceTimer>,
-    ) -> Self {
-        Self {
-            source: Some(source),
-            lifecycle: Some(lifecycle),
-            timer,
-        }
-    }
-    async fn begin(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentUploadSourceError> {
-        self.source
-            .as_mut()
-            .expect("Upload source armed")
-            .begin(cancellation)
-            .await
-    }
-    async fn next_chunk(
-        &mut self,
-        cancellation: RequestCancellation,
-    ) -> Result<Option<Vec<u8>>, AttachmentUploadSourceError> {
-        self.source
-            .as_mut()
-            .expect("Upload source armed")
-            .next_chunk(cancellation)
-            .await
-    }
-    async fn close_until_clean(&mut self) {
-        let mut failures = 0;
-        while self
-            .source
-            .as_mut()
-            .expect("Upload source armed")
-            .close()
-            .await
-            .is_err()
-        {
-            wait_for_download_cleanup_retry(self.timer.as_ref(), failures).await;
-            failures = failures.saturating_add(1);
-        }
-        self.source.take();
-        self.lifecycle.take();
-    }
-}
-impl Drop for UploadSourceOwner {
-    fn drop(&mut self) {
-        if let (Some(mut source), Some(lifecycle)) = (self.source.take(), self.lifecycle.take()) {
-            let timer = Arc::clone(&self.timer);
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::spawn(async move {
-                let mut failures = 0;
-                while source.close().await.is_err() {
-                    wait_for_download_cleanup_retry(timer.as_ref(), failures).await;
-                    failures = failures.saturating_add(1);
-                }
-                drop(lifecycle);
-            });
-            #[cfg(target_arch = "wasm32")]
-            wasm_bindgen_futures::spawn_local(async move {
-                let mut failures = 0;
-                while source.close().await.is_err() {
-                    wait_for_download_cleanup_retry(timer.as_ref(), failures).await;
-                    failures = failures.saturating_add(1);
-                }
-                drop(lifecycle);
-            });
-        }
-    }
-}
-
-struct UploadBinaryOwner {
-    upload: Option<Box<dyn AttachmentUploadBinary>>,
-    timer: Arc<dyn DeviceTimer>,
-    lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-}
-impl UploadBinaryOwner {
-    fn new(
-        upload: Box<dyn AttachmentUploadBinary>,
-        timer: Arc<dyn DeviceTimer>,
-        lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    ) -> Self {
-        Self {
-            upload: Some(upload),
-            timer,
-            lifecycle: Some(lifecycle),
-        }
-    }
-    async fn write(
-        &mut self,
-        bytes: &[u8],
-        cancellation: RequestCancellation,
-    ) -> Result<(), AttachmentTransferError> {
-        self.upload
-            .as_mut()
-            .expect("Upload binary armed")
-            .write(bytes, cancellation)
-            .await
-    }
-    async fn finish(
-        &mut self,
-        ciphertext_sha256: &str,
-        cancellation: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
-        let result = self
-            .upload
-            .as_mut()
-            .expect("Upload binary armed")
-            .finish(ciphertext_sha256, cancellation)
-            .await;
-        if matches!(result, Ok(AttachmentUploadBinaryOutcome::Uploaded { .. })) {
-            self.upload.take();
-            self.lifecycle.take();
-        }
-        result
-    }
-    async fn abort_until_clean(&mut self) {
-        let Some(upload) = self.upload.as_mut() else {
-            self.lifecycle.take();
-            return;
-        };
-        let mut failures = 0;
-        while upload.abort().await.is_err() {
-            wait_for_download_cleanup_retry(self.timer.as_ref(), failures).await;
-            failures = failures.saturating_add(1);
-        }
-        self.upload.take();
-        self.lifecycle.take();
-    }
-}
-impl Drop for UploadBinaryOwner {
-    fn drop(&mut self) {
-        if let (Some(mut upload), Some(lifecycle)) = (self.upload.take(), self.lifecycle.take()) {
-            let timer = Arc::clone(&self.timer);
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::spawn(async move {
-                let mut failures = 0;
-                while upload.abort().await.is_err() {
-                    wait_for_download_cleanup_retry(timer.as_ref(), failures).await;
-                    failures = failures.saturating_add(1);
-                }
-                drop(lifecycle);
-            });
-            #[cfg(target_arch = "wasm32")]
-            wasm_bindgen_futures::spawn_local(async move {
-                let mut failures = 0;
-                while upload.abort().await.is_err() {
-                    wait_for_download_cleanup_retry(timer.as_ref(), failures).await;
-                    failures = failures.saturating_add(1);
-                }
-                drop(lifecycle);
-            });
-        }
-    }
+/// Dropping it ends the upload and removes what the host kept for it.
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait ObjectUpload: HostObject {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), TransferFailed>;
+    /// Fails only when the storage certainly does not have the content.
+    async fn finish(&mut self) -> Result<ObjectUploadOutcome, TransferFailed>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachmentDownloadSinkError {
-    Sink,
-    Cancelled,
-    Invariant,
+pub enum ObjectUploadOutcome {
+    Uploaded,
+    /// Without an answer the content may have arrived all the same.
+    Unanswered,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentDownloadSink: Send {
-    async fn begin(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), AttachmentDownloadSinkError>;
-    async fn commit(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-    async fn discard(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentDownloadSink {
-    async fn begin(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), AttachmentDownloadSinkError>;
-    async fn commit(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-    async fn discard(&mut self) -> Result<(), AttachmentDownloadSinkError>;
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentDownloadSinkPort: Send + Sync {
-    fn claim(
-        &self,
-        account_id: &AccountId,
-        vault_id: &str,
-        attachment_id: &str,
-        capability_id: &str,
-    ) -> Result<Box<dyn AttachmentDownloadSink>, AttachmentDownloadSinkError>;
-
-    async fn retire_account(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
-
-    async fn complete_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
-
-    async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentDownloadSinkPort {
-    fn claim(
-        &self,
-        account_id: &AccountId,
-        vault_id: &str,
-        attachment_id: &str,
-        capability_id: &str,
-    ) -> Result<Box<dyn AttachmentDownloadSink>, AttachmentDownloadSinkError>;
-
-    async fn retire_account(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
-
-    async fn complete_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), AttachmentDownloadSinkError>;
-
-    async fn retire_runtime(&self) -> Result<(), AttachmentDownloadSinkError>;
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct AttachmentDownloadBinaryRequest {
-    /// Invocation-scoped capability. Implementations must not persist or log it.
-    pub download_url: String,
-    /// Invocation-scoped signed headers. The current Server route returns none.
-    pub headers: Vec<(String, String)>,
-    pub max_response_bytes: u64,
-    pub max_chunk_bytes: u32,
-}
-
+/// The content did not get through. Whatever the reason is, the person can only try again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachmentTransferError {
-    Transient,
-    Invariant,
-}
+pub struct TransferFailed;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentDownloadBinary: Send {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AttachmentTransferError>;
-}
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    authentication_required,
+    unreachable: RuntimeErrorCode::RetryableTransport,
+};
 
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentDownloadBinary {
-    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AttachmentTransferError>;
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait::async_trait]
-pub trait AttachmentDownloadTransferPort: Send + Sync {
-    async fn open(
-        &self,
-        request: AttachmentDownloadBinaryRequest,
-    ) -> Result<Box<dyn AttachmentDownloadBinary>, AttachmentTransferError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait::async_trait(?Send)]
-pub trait AttachmentDownloadTransferPort {
-    async fn open(
-        &self,
-        request: AttachmentDownloadBinaryRequest,
-    ) -> Result<Box<dyn AttachmentDownloadBinary>, AttachmentTransferError>;
-}
-
-#[derive(Clone)]
-pub struct AttachmentDownloadFacade {
-    transfer: Arc<dyn AttachmentDownloadTransferPort>,
-    sinks: Arc<dyn AttachmentDownloadSinkPort>,
-}
-
-struct AttachmentDownloadSinkOwner {
-    sink: Option<Box<dyn AttachmentDownloadSink>>,
-    lifecycle: Option<super::foreground_attachment_lifecycle::ForegroundAttachmentGuard>,
-    timer: Arc<dyn DeviceTimer>,
-}
-
-impl AttachmentDownloadSinkOwner {
-    fn new(
-        sink: Box<dyn AttachmentDownloadSink>,
-        lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-        timer: Arc<dyn DeviceTimer>,
-    ) -> Self {
-        Self {
-            sink: Some(sink),
-            lifecycle: Some(lifecycle),
-            timer,
-        }
-    }
-
-    async fn begin(&mut self) -> Result<(), AttachmentDownloadSinkError> {
-        self.sink
-            .as_mut()
-            .expect("Download sink owner is armed")
-            .begin()
-            .await
-    }
-
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), AttachmentDownloadSinkError> {
-        self.sink
-            .as_mut()
-            .expect("Download sink owner is armed")
-            .write(bytes)
-            .await
-    }
-
-    async fn commit(&mut self) -> Result<(), AttachmentDownloadSinkError> {
-        let result = self
-            .sink
-            .as_mut()
-            .expect("Download sink owner is armed")
-            .commit()
-            .await;
-        if result.is_ok() {
-            self.sink.take();
-            self.lifecycle.take();
-        }
-        result
-    }
-
-    async fn discard_until_clean(&mut self) {
-        let mut failure_count = 0_u32;
-        loop {
-            if self
-                .sink
-                .as_mut()
-                .expect("Download sink owner is armed")
-                .discard()
-                .await
-                .is_ok()
-            {
-                self.sink.take();
-                self.lifecycle.take();
-                return;
-            }
-            wait_for_download_cleanup_retry(self.timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-    }
-
-    fn lifecycle(&self) -> &super::foreground_attachment_lifecycle::ForegroundAttachmentGuard {
-        self.lifecycle
-            .as_ref()
-            .expect("Download sink owner has lifecycle ownership")
-    }
-}
-
-impl Drop for AttachmentDownloadSinkOwner {
-    fn drop(&mut self) {
-        if let (Some(sink), Some(lifecycle)) = (self.sink.take(), self.lifecycle.take()) {
-            spawn_download_cleanup(sink, lifecycle, Arc::clone(&self.timer));
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn spawn_download_cleanup(
-    mut sink: Box<dyn AttachmentDownloadSink>,
-    lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn DeviceTimer>,
-) {
-    tokio::spawn(async move {
-        let mut failure_count = 0_u32;
-        while sink.discard().await.is_err() {
-            wait_for_download_cleanup_retry(timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-        drop(lifecycle);
-    });
-}
-
-#[cfg(target_arch = "wasm32")]
-fn spawn_download_cleanup(
-    mut sink: Box<dyn AttachmentDownloadSink>,
-    lifecycle: super::foreground_attachment_lifecycle::ForegroundAttachmentGuard,
-    timer: Arc<dyn DeviceTimer>,
-) {
-    wasm_bindgen_futures::spawn_local(async move {
-        let mut failure_count = 0_u32;
-        while sink.discard().await.is_err() {
-            wait_for_download_cleanup_retry(timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-        drop(lifecycle);
-    });
-}
-
-async fn wait_for_download_cleanup_retry(timer: &dyn DeviceTimer, failure_count: u32) {
-    let exponent = failure_count.min(7);
-    timer.sleep_ms(10_u64 << exponent).await;
-}
-
-pub(super) struct PreparedAttachmentDownload {
-    scope: PreparedAttachmentScope,
-    account_id: AccountId,
-    attachment_id: String,
-    sink_capability_id: String,
-    facade: AttachmentDownloadFacade,
-    sink: AttachmentDownloadSinkOwner,
-}
-
-impl AttachmentDownloadFacade {
-    pub fn new(
-        transfer: Arc<dyn AttachmentDownloadTransferPort>,
-        sinks: Arc<dyn AttachmentDownloadSinkPort>,
-    ) -> Self {
-        Self { transfer, sinks }
-    }
+pub(super) struct Upload {
+    pub(super) account_id: AccountId,
+    pub(super) item_id: String,
+    pub(super) name: String,
+    pub(super) content_type: String,
+    pub(super) file_size: u64,
 }
 
 impl Runtime {
-    pub(super) async fn retire_attachment_upload_account(&self, account_id: &AccountId) {
-        let sources = self
-            .attachment_upload
-            .lock()
-            .expect("Attachment Upload facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sources));
-        let Some(sources) = sources else { return };
-        let mut failures = 0;
-        while sources.retire_account(account_id).await.is_err() {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failures).await;
-            failures = failures.saturating_add(1);
-        }
-    }
-    pub(super) async fn complete_attachment_upload_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) {
-        let sources = self
-            .attachment_upload
-            .lock()
-            .expect("Attachment Upload facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sources));
-        let Some(sources) = sources else { return };
-        let mut failures = 0;
-        while sources
-            .complete_account_retirement(account_id)
-            .await
-            .is_err()
-        {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failures).await;
-            failures = failures.saturating_add(1);
-        }
-    }
-    pub(super) async fn retire_all_attachment_uploads(&self) {
-        let sources = self
-            .attachment_upload
-            .lock()
-            .expect("Attachment Upload facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sources));
-        let Some(sources) = sources else { return };
-        let mut failures = 0;
-        while sources.retire_runtime().await.is_err() {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failures).await;
-            failures = failures.saturating_add(1);
-        }
+    fn object_storage(&self) -> Result<Arc<dyn ObjectStorage>, RuntimeError> {
+        let storage = self.object_storage.lock();
+        let storage = storage.expect("object storage lock poisoned").clone();
+        storage.ok_or_else(|| invariant("this host has no storage for files"))
     }
 
-    pub(super) async fn retire_attachment_download_account(&self, account_id: &AccountId) {
-        let sinks = self
-            .attachment_download
-            .lock()
-            .expect("Attachment Download facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sinks));
-        let Some(sinks) = sinks else { return };
-        let mut failure_count = 0_u32;
-        while sinks.retire_account(account_id).await.is_err() {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-    }
-
-    pub(super) async fn complete_attachment_download_account_retirement(
-        &self,
-        account_id: &AccountId,
-    ) {
-        let sinks = self
-            .attachment_download
-            .lock()
-            .expect("Attachment Download facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sinks));
-        let Some(sinks) = sinks else { return };
-        let mut failure_count = 0_u32;
-        while sinks.complete_account_retirement(account_id).await.is_err() {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-    }
-
-    pub(super) async fn retire_all_attachment_downloads(&self) {
-        let sinks = self
-            .attachment_download
-            .lock()
-            .expect("Attachment Download facade lock poisoned")
-            .as_ref()
-            .map(|facade| Arc::clone(&facade.sinks));
-        let Some(sinks) = sinks else { return };
-        let mut failure_count = 0_u32;
-        while sinks.retire_runtime().await.is_err() {
-            wait_for_download_cleanup_retry(self.device_timer.as_ref(), failure_count).await;
-            failure_count = failure_count.saturating_add(1);
-        }
-    }
-
-    pub(super) fn prepare_attachment_download(
+    /// Reads the content twice: it is checked as a whole before the first byte of it is opened.
+    pub(super) async fn download_attachment(
         &self,
         account_id: AccountId,
         attachment_id: String,
-        sink_capability_id: String,
-        cancellation: RequestCancellation,
-    ) -> Result<PreparedAttachmentDownload, RuntimeError> {
-        if !is_canonical_sink_capability_id(&sink_capability_id) {
-            return Err(invariant("Attachment Download sink capability is invalid"));
-        }
-        let facade = self
-            .attachment_download
-            .lock()
-            .expect("Attachment Download facade lock poisoned")
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::SinkFailure,
-                    "Attachment Download sink is unavailable",
-                )
-            })?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        let (_, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-        let scope = PreparedAttachmentScope {
-            incarnation: snapshot.incarnation.clone(),
-            vault_id: vault.id,
-        };
-        let lifecycle = self.foreground_attachments.register_target(
-            &account_id,
-            &scope.incarnation,
-            ForegroundAttachmentTarget::Attachment {
-                vault_id: scope.vault_id.clone(),
-                attachment_id: attachment_id.clone(),
-            },
-            cancellation,
-        )?;
-        let sink = facade
-            .sinks
-            .claim(
-                &account_id,
-                &scope.vault_id,
-                &attachment_id,
-                &sink_capability_id,
-            )
-            .map_err(sink_error)?;
-        Ok(PreparedAttachmentDownload {
-            scope,
-            account_id,
-            attachment_id,
-            sink_capability_id,
-            facade,
-            sink: AttachmentDownloadSinkOwner::new(sink, lifecycle, Arc::clone(&self.device_timer)),
-        })
-    }
-
-    pub(super) async fn download_attachment(
-        &self,
-        mut prepared: PreparedAttachmentDownload,
+        file: &mut Option<RequestFile>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = prepared.account_id.clone();
-        let attachment_id = prepared.attachment_id.clone();
-        let sink_capability_id = prepared.sink_capability_id.clone();
-        let facade = prepared.facade.clone();
-        let teardown_admission = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => {
-                prepared.sink.discard_until_clean().await;
-                return Err(cancelled());
-            }
-            guard = self.teardown_admission.read() => guard,
+        let Some(RequestFile::Target(target)) = file else {
+            return Err(sink_missing());
         };
-
-        let transfer = async {
-            self.reject_request_during_pending_teardown(&RuntimeRequest::DownloadAttachment {
-                account_id: account_id.clone(),
-                attachment_id: attachment_id.clone(),
-                sink_capability_id: sink_capability_id.clone(),
-            })?;
-            let claimed_snapshot = self.require_snapshot(&account_id);
-            tokio::select! {
-                biased;
-                result = prepared.sink.begin() => result.map_err(sink_error)?,
-                () = cancellation.cancelled() => return Err(cancelled()),
-            }
-            let execution_lock = self.account_execution_lock(&account_id)?;
-            let execution_guard = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => return Err(cancelled()),
-                guard = execution_lock.lock() => guard,
-            };
-            self.ensure_attachment_admission(&account_id, &cancellation)?;
-            let snapshot = self.require_snapshot(&account_id)?;
-            if let Ok(claimed_snapshot) = &claimed_snapshot {
-                if claimed_snapshot.incarnation != snapshot.incarnation {
-                    return Err(retryable("Account authority changed during sink begin"));
+        let storage = self.object_storage()?;
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let (source, vault) = attachment_and_vault(&flow.expected, &attachment_id)?;
+        let key = unwrap_vault_key(&vault, &flow.expected.user_id, &flow.session.keys)
+            .map_err(|error| invariant(&error.message))?;
+        let key = open_attachment_key(&key, &source)?;
+        let grant = flow
+            .answered(|token| {
+                let (http, id, cancelled) = (&flow.http, &attachment_id, cancellation.clone());
+                async move {
+                    http.create_attachment_download_grant(&token, id, cancelled)
+                        .await
                 }
+            })
+            .await?
+            .ok_or_else(|| retryable("Attachment download grant failed"))?;
+        let grant = validate_download_grant(grant, &source)?;
+        let most = attachment_response_bound(source.file_size)?;
+        let mut checked = Arriving::open(self, &*storage, &grant.download_url, most).await?;
+        let mut scanner = AttachmentEnvelopeScanner::new();
+        while let Some(content) = checked.next().await? {
+            for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
+                let pushed = scanner.push(chunk);
+                pushed.map_err(|_| retryable("Attachment ciphertext is invalid"))?;
             }
-            drop(execution_guard);
-            let (source, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-            if snapshot.incarnation != prepared.scope.incarnation
-                || vault.id != prepared.scope.vault_id
-            {
-                return Err(retryable("Attachment sink authority changed after claim"));
-            }
-            let attachment_key = open_attachment_key(self, &snapshot, &source, &vault)?;
-            let metadata = self
-                .platform_storage
-                .load_account_metadata(&account_id, &snapshot.incarnation)
-                .await
-                .map_err(|_| retryable("Account metadata could not be loaded"))?
-                .ok_or_else(authentication_required)?;
-            if metadata.user_id != snapshot.user_id {
-                return Err(invariant("Account metadata authority changed"));
-            }
-            let mut session = self
-                .stored_session(&account_id, &snapshot.incarnation)
-                .await
-                .map_err(|_| retryable("Session could not be loaded"))?
-                .ok_or_else(authentication_required)?;
-            let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationUnavailable,
-                    "authentication is not configured for this Runtime",
-                )
-            })?;
-            let http = AuthHttpClient::new(
-                &self.http_transport,
-                &metadata.normalized_server_url,
-                metadata.insecure_transport_confirmed,
-                auth_config,
-            )?;
-            let mut answer = http
-                .create_attachment_download_grant(
-                    session.token.as_ref(),
-                    &attachment_id,
-                    cancellation.clone(),
-                )
-                .await?;
-            if matches!(answer, AuthenticatedOutcome::ReauthenticationRequired) {
-                use_newer_session(self, &mut session, &cancellation)
-                .await?;
-                answer = http
-                    .create_attachment_download_grant(
-                        session.token.as_ref(),
-                        &attachment_id,
-                        cancellation.clone(),
-                    )
-                    .await?;
-            }
-            let grant = match answer {
-                AuthenticatedOutcome::Ok(answer) => validate_download_grant(answer, &source)?,
-                AuthenticatedOutcome::Transient => {
-                    return Err(retryable("Attachment download grant failed"));
-                }
-                AuthenticatedOutcome::ReauthenticationRequired => {
-                    self.mark_reauthentication_required(&account_id);
-                    return Err(authentication_required());
-                }
-            };
-            let max_response_bytes = attachment_response_bound(source.file_size)?;
-            let request = || AttachmentDownloadBinaryRequest {
-                download_url: grant.download_url.clone(),
-                headers: Vec::new(),
-                max_response_bytes,
-                max_chunk_bytes: MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK as u32,
-            };
-            let mut first = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => return Err(cancelled()),
-                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
-            };
-            let mut scanner = AttachmentEnvelopeScanner::new();
-            loop {
-                let chunk = tokio::select! {
-                    biased;
-                    () = cancellation.cancelled() => return Err(cancelled()),
-                    value = arriving(self.http_transport.timer(), first.next_chunk()) => value?,
-                };
-                let Some(chunk) = chunk else { break };
-                scanner
-                    .push(&chunk)
-                    .map_err(|_| retryable("Attachment ciphertext is invalid"))?;
-            }
-            let scan = scanner
-                .finish()
-                .map_err(|_| retryable("Attachment ciphertext is invalid"))?;
-            let mut decryptor = AttachmentBlobDecryptor::new(
-                scan,
-                *attachment_key,
-                AttachmentBlobScope::new(
-                    source.blob_vault_id.clone(),
-                    source.id.clone(),
-                    source.uploaded_by.clone(),
-                ),
-            )
-            .map_err(|_| invariant("Attachment decryptor could not be created"))?;
-            let mut second = tokio::select! {
-                biased;
-                () = cancellation.cancelled() => return Err(cancelled()),
-                value = arriving(self.http_transport.timer(), facade.transfer.open(request())) => value?,
-            };
-            let mut plaintext_bytes = 0_u64;
-            loop {
-                let chunk = tokio::select! {
-                    biased;
-                    () = cancellation.cancelled() => return Err(cancelled()),
-                    value = arriving(self.http_transport.timer(), second.next_chunk()) => value?,
-                };
-                let Some(chunk) = chunk else { break };
-                let plaintext = Zeroizing::new(
-                    decryptor
-                        .push(&chunk)
-                        .map_err(|_| retryable("Attachment ciphertext authentication failed"))?,
-                );
-                plaintext_bytes = plaintext_bytes
-                    .checked_add(plaintext.len() as u64)
-                    .ok_or_else(|| size_rejected("Attachment plaintext is too large"))?;
-                if plaintext_bytes > source.file_size as u64 {
-                    return Err(size_rejected("Attachment plaintext exceeds its authority"));
-                }
-                if !plaintext.is_empty() {
-                    prepared.sink.write(&plaintext).await.map_err(sink_error)?;
-                }
-            }
-            let final_plaintext = Zeroizing::new(
-                decryptor
-                    .finish()
-                    .map_err(|_| retryable("Attachment ciphertext authentication failed"))?,
-            );
-            plaintext_bytes = plaintext_bytes
-                .checked_add(final_plaintext.len() as u64)
-                .ok_or_else(|| size_rejected("Attachment plaintext is too large"))?;
-            if plaintext_bytes != source.file_size as u64 {
-                return Err(retryable(
-                    "Attachment plaintext length is not authoritative",
-                ));
-            }
-            if !final_plaintext.is_empty() {
-                prepared
-                    .sink
-                    .write(&final_plaintext)
-                    .await
-                    .map_err(sink_error)?;
-            }
-            Ok(())
         }
-        .await;
-
-        let result = match transfer {
-            Ok(()) if self.admit_download_finalization(&prepared, &cancellation) => {
-                match prepared.sink.commit().await {
-                    Ok(()) => Ok(()),
-                    Err(error) => {
-                        prepared.sink.discard_until_clean().await;
-                        Err(sink_error(error))
-                    }
-                }
-            }
-            Ok(()) => {
-                prepared.sink.discard_until_clean().await;
-                Err(cancelled())
-            }
-            Err(error) => {
-                prepared.sink.discard_until_clean().await;
-                Err(error)
-            }
+        drop(checked);
+        let scan = scanner.finish();
+        let scan = scan.map_err(|_| retryable("Attachment ciphertext is invalid"))?;
+        let scope = AttachmentBlobScope::new(
+            source.blob_vault_id.clone(),
+            source.id.clone(),
+            source.uploaded_by.clone(),
+        );
+        let mut decryptor = AttachmentBlobDecryptor::new(scan, *key, scope)
+            .map_err(|_| invariant("Attachment decryptor could not be created"))?;
+        let mut opened = OpenedFile {
+            target: &mut **target,
+            bytes: 0,
+            expected: source.file_size as u64,
         };
-        drop(teardown_admission);
-        result?;
+        let not_authentic = |_| retryable("Attachment ciphertext authentication failed");
+        let mut sealed = Arriving::open(self, &*storage, &grant.download_url, most).await?;
+        while let Some(content) = sealed.next().await? {
+            for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
+                let plaintext = decryptor.push(chunk).map_err(not_authentic)?;
+                opened.write(Zeroizing::new(plaintext)).await?;
+            }
+        }
+        let plaintext = decryptor.finish().map_err(not_authentic)?;
+        opened.write(Zeroizing::new(plaintext)).await?;
+        if opened.bytes != opened.expected {
+            return Err(retryable(
+                "Attachment plaintext length is not authoritative",
+            ));
+        }
         Ok(RuntimeResponse::AttachmentDownloaded {
             account_id,
             attachment_id,
         })
     }
 
-    pub(super) async fn prepare_attachment_upload(
-        &self,
-        request: UploadAttachmentRequest,
-        cancellation: RequestCancellation,
-    ) -> Result<PreparedAttachmentUpload, RuntimeError> {
-        validate_upload_input(
-            &request.name,
-            &request.content_type,
-            request.file_size,
-            &request.source_capability_id,
-        )?;
-        let facade = self
-            .attachment_upload
-            .lock()
-            .expect("Attachment Upload facade lock poisoned")
-            .clone()
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorCode::SourceFailure,
-                    "Attachment Upload source is unavailable",
-                )
-            })?;
-        let snapshot = self.require_snapshot(&request.account_id)?;
-        let (_, vault) = item_and_vault(&snapshot, &request.item_id)?;
-        let scope = PreparedAttachmentScope {
-            incarnation: snapshot.incarnation.clone(),
-            vault_id: vault.id,
-        };
-        let lifecycle = self.foreground_attachments.register_target(
-            &request.account_id,
-            &scope.incarnation,
-            ForegroundAttachmentTarget::Item {
-                vault_id: scope.vault_id.clone(),
-                item_id: request.item_id.clone(),
-            },
-            cancellation,
-        )?;
-        let source = facade
-            .sources
-            .claim(
-                &request.account_id,
-                &scope.vault_id,
-                &request.item_id,
-                &request.name,
-                &request.content_type,
-                &request.source_capability_id,
-                request.file_size,
-            )
-            .await
-            .map_err(upload_source_error)?;
-        Ok(PreparedAttachmentUpload {
-            scope,
-            request,
-            facade,
-            source: UploadSourceOwner::new(source, lifecycle, Arc::clone(&self.device_timer)),
-        })
-    }
-
     pub(super) async fn upload_attachment(
         &self,
-        mut prepared: PreparedAttachmentUpload,
+        upload: Upload,
+        file: &mut Option<RequestFile>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let teardown_admission = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => {
-                prepared.source.close_until_clean().await;
-                return Err(cancelled());
-            }
-            guard = self.teardown_admission.read() => guard,
+        upload.validate()?;
+        let Some(RequestFile::Source(source)) = file else {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::SourceFailure,
+                "an upload needs its file",
+            ));
         };
-        let UploadAttachmentRequest {
-            account_id,
-            item_id,
-            name,
-            content_type,
-            file_size,
-            source_capability_id,
-        } = prepared.request;
-        let facade = prepared.facade;
-        let mut source = prepared.source;
-        let result = async {
-        self.reject_request_during_pending_teardown(&RuntimeRequest::UploadAttachment {
-            account_id: account_id.clone(),
-            item_id: item_id.clone(),
-            name: name.clone(),
-            content_type: content_type.clone(),
-            file_size,
-            source_capability_id: source_capability_id.clone(),
-        })?;
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let target = UploadTarget { account_id: &account_id, item_id: &item_id, scope: &prepared.scope, name: &name, content_type: &content_type };
-        let (mut snapshot, mut vault, mut crypto_authority) = self.admit_upload(&target, &cancellation).await?;
-        let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "authentication is not configured for this Runtime",
-            )
-        })?;
-        let upload_result = async {
-            source
-                .begin(cancellation.clone())
-                .await
-                .map_err(upload_source_error)?;
-            let metadata = self.platform_storage.load_account_metadata(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Account metadata could not be loaded"))?.ok_or_else(authentication_required)?;
-            if metadata.user_id != snapshot.user_id { return Err(invariant("Account metadata authority changed")); }
-            let mut session = self.stored_session(&account_id, &snapshot.incarnation).await.map_err(|_| retryable("Session could not be loaded"))?.ok_or_else(authentication_required)?;
-            let http = AuthHttpClient::new(&self.http_transport, &metadata.normalized_server_url, metadata.insecure_transport_confirmed, auth_config)?;
-            let file_size_i32 = i32::try_from(file_size).map_err(|_| size_rejected("Attachment plaintext is too large"))?;
-            let mut refreshed = false;
-            let grant = loop {
-                let grant_body = AttachmentUploadBody { vault_id: vault.id.clone(), vault_key_version: vault.key_version, file_name: format!("{}.enc", URL_SAFE_NO_PAD.encode(&crypto_authority.attachment_key[..16])), content_type: "application/octet-stream".into(), file_size: file_size_i32 };
-                match http.create_attachment_upload_grant(session.token.as_ref(), &item_id, &grant_body, cancellation.clone()).await {
-                    Ok(AuthenticatedOutcome::ReauthenticationRequired) => use_newer_session(self, &mut session, &cancellation).await?,
-                    Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
-                        refreshed = true;
-                        (snapshot, vault, crypto_authority) = self.admit_upload_again(&target, &cancellation).await?;
-                    }
-                    answer => break answer?,
-                }
+        let storage = self.object_storage()?;
+        let (account_id, item_id) = (&upload.account_id, &upload.item_id);
+        let flow = ForegroundServerFlow::open(self, account_id, &cancellation, ERRORS).await?;
+        let mut target = UploadTarget::of(&flow, &upload)?;
+        let file_size = i32::try_from(upload.file_size)
+            .map_err(|_| size_rejected("Attachment plaintext is too large"))?;
+        let mut is_refreshed = false;
+        let grant = loop {
+            let body = AttachmentUploadBody {
+                vault_id: target.vault.id.clone(),
+                vault_key_version: target.vault.key_version,
+                file_name: format!("{}.enc", bittery_crypto_core::generate_uuid()),
+                content_type: "application/octet-stream".into(),
+                file_size,
             };
-            let grant = match grant {
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Grant(grant)) => grant,
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment Upload was denied")),
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::SizeRejected) => return Err(size_rejected("Attachment size was rejected")),
-                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Conflict) | AuthenticatedOutcome::Transient => return Err(retryable("Attachment Upload grant failed")),
-                AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
-            };
-            if grant.attachment_id.is_empty() || grant.key.is_empty() || grant.upload_url.is_empty() { return Err(invariant("Attachment Upload grant is malformed")); }
-            let mut prepared_crypto = crypto_authority.seal(&grant.attachment_id)?;
-            let envelope_bytes = encrypted_attachment_storage_size(file_size)?;
-            let binary_lifecycle = self.foreground_attachments.register_target(
-                &account_id,
-                &snapshot.incarnation,
-                ForegroundAttachmentTarget::Attachment { vault_id: vault.id.clone(), attachment_id: grant.attachment_id.clone() },
-                cancellation.clone(),
-            )?;
-            let upload = facade
-                .transfer
-                .open(
-                    &account_id,
-                    &grant.attachment_id,
-                    &grant.upload_url,
-                    envelope_bytes,
-                    cancellation.clone(),
-                )
-                .await
-                .map_err(|error| {
-                    if cancellation.is_cancelled() {
-                        cancelled()
-                    } else {
-                        upload_transfer_error(error)
-                    }
-                })?;
-            let mut upload = UploadBinaryOwner::new(
-                upload,
-                Arc::clone(&self.device_timer),
-                binary_lifecycle,
-            );
-            let mut encryptor = AttachmentBlobEncryptor::new(*prepared_crypto.attachment_key, AttachmentBlobScope::new(vault.id.clone(), grant.attachment_id.clone(), snapshot.user_id.clone())).map_err(|_| invariant("Attachment blob encryptor could not be created"))?;
-            let streamed = async {
-                let mut plaintext_bytes = 0_u64;
-                loop {
-                    let chunk = source
-                        .next_chunk(cancellation.clone())
+            let answer = flow.answered(|token| {
+                let (http, body, cancelled) = (&flow.http, &body, cancellation.clone());
+                async move {
+                    http.create_attachment_upload_grant(&token, item_id, body, cancelled)
                         .await
-                        .map_err(upload_source_error)?;
-                    let Some(mut chunk) = chunk else { break };
-                    if chunk.len() > MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK { chunk.zeroize(); return Err(size_rejected("Attachment source chunk is too large")); }
-                    plaintext_bytes = plaintext_bytes.checked_add(chunk.len() as u64).ok_or_else(|| size_rejected("Attachment plaintext is too large"))?;
-                    if plaintext_bytes > file_size { chunk.zeroize(); return Err(size_rejected("Attachment source exceeds its declared size")); }
-                    let encrypted = encryptor.push(&chunk).map_err(|_| invariant("Attachment blob encryption failed"))?;
-                    chunk.zeroize();
-                    if !encrypted.is_empty() {
-                        upload
-                            .write(&encrypted, cancellation.clone())
-                            .await
-                            .map_err(|error| {
-                                if cancellation.is_cancelled() {
-                                    cancelled()
-                                } else {
-                                    upload_transfer_error(error)
-                                }
-                            })?;
-                    }
                 }
-                if plaintext_bytes != file_size { return Err(size_rejected("Attachment source length does not match its declaration")); }
-                let finish = encryptor.finish().map_err(|_| invariant("Attachment blob encryption failed"))?;
-                if finish.byte_length != envelope_bytes || finish.plaintext_length != file_size { return Err(invariant("Attachment encrypted size is inconsistent")); }
-                upload
-                    .write(&finish.final_chunk, cancellation.clone())
-                    .await
-                    .map_err(|error| {
-                        if cancellation.is_cancelled() {
-                            cancelled()
-                        } else {
-                            upload_transfer_error(error)
-                        }
-                    })?;
-                let sending = upload.finish(&finish.ciphertext_sha256, cancellation.clone());
-                // The file may have arrived all the same.
-                let finish_result = within(self.http_transport.timer(), upload_ms(envelope_bytes), sending)
-                    .await
-                    .unwrap_or(Ok(AttachmentUploadBinaryOutcome::Ambiguous));
-                Ok::<_, RuntimeError>((finish, finish_result))
-            }.await;
-            let (finish, finish_result) = match streamed {
-                Ok(streamed) => streamed,
-                Err(error) => {
-                    upload.abort_until_clean().await;
-                    return Err(error);
+            });
+            match answer.await {
+                Err(error) if is_outdated(&error) && !is_refreshed => {
+                    is_refreshed = true;
+                    target = target.under_the_current_key(&flow, &upload).await?;
                 }
-            };
-            let upload_was_ambiguous = match finish_result {
-                Ok(AttachmentUploadBinaryOutcome::Uploaded { ciphertext_sha256 }) if ciphertext_sha256 == finish.ciphertext_sha256 => false,
-                Ok(AttachmentUploadBinaryOutcome::Uploaded { .. }) => return Err(invariant("Attachment binary executor digest did not match Rust")),
-                Ok(AttachmentUploadBinaryOutcome::Rejected { status }) if !(300..=599).contains(&status) => {
-                    upload.abort_until_clean().await;
-                    return Err(invariant("Attachment binary executor returned an invalid rejection status"));
-                }
-                Ok(AttachmentUploadBinaryOutcome::NotDispatched | AttachmentUploadBinaryOutcome::Rejected { .. }) => {
-                    upload.abort_until_clean().await;
-                    return Err(retryable("Attachment binary upload definitely failed"));
-                }
-                Ok(AttachmentUploadBinaryOutcome::Ambiguous) => {
-                    upload.abort_until_clean().await;
-                    true
-                }
-                Ok(AttachmentUploadBinaryOutcome::Cancelled) => {
-                    upload.abort_until_clean().await;
-                    return Err(cancelled());
-                }
-                Err(_) if cancellation.is_cancelled() => {
-                    upload.abort_until_clean().await;
-                    return Err(cancelled());
-                }
-                Err(AttachmentTransferError::Invariant) => {
-                    upload.abort_until_clean().await;
-                    return Err(invariant("Attachment binary executor failed invariant validation"));
-                }
-                Err(_) => {
-                    upload.abort_until_clean().await;
-                    true
-                }
-            };
-            let (create, body) = loop {
-                let body = prepared_crypto.body(&grant, file_size_i32);
-                match http.create_attachment_metadata(session.token.as_ref(), &item_id, &body, cancellation.clone()).await {
-                    Ok(AuthenticatedOutcome::ReauthenticationRequired) => use_newer_session(self, &mut session, &cancellation).await?,
-                    // The file is uploaded, and only its key is wrapped for the Vault.
-                    Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
-                        refreshed = true;
-                        let mut current;
-                        (snapshot, vault, current) = self.admit_upload_again(&target, &cancellation).await?;
-                        current.attachment_key = prepared_crypto.attachment_key;
-                        prepared_crypto = current.seal(&grant.attachment_id)?;
-                    }
-                    answer => break (answer?, body),
-                }
-            };
-            match create {
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(created)) if created.attachment_id == grant.attachment_id => {},
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Created(_)) => return Err(invariant("Attachment metadata returned a foreign identity")),
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::AccessDenied) => return Err(RuntimeError::new(RuntimeErrorCode::AccessDenied, "Attachment metadata creation was denied")),
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Missing) => return Err(RuntimeError::new(RuntimeErrorCode::AuthorityMissing, "Item authority is missing")),
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) if !upload_was_ambiguous => return Err(retryable("Attachment metadata was rejected")),
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Rejected) => {},
-                AuthenticatedOutcome::Ok(AttachmentMetadataCreateAnswer::Conflict | AttachmentMetadataCreateAnswer::Ambiguous) | AuthenticatedOutcome::Transient => {},
-                AuthenticatedOutcome::ReauthenticationRequired => { self.mark_reauthentication_required(&account_id); return Err(authentication_required()); }
+                answer => break answer?,
             }
-            let authority = fetch_item_authority(self, &http, AttachmentAuthority { account_id: &account_id, item_id: &item_id, attachment_id: &grant.attachment_id, expectation: AttachmentAuthorityExpectation::Uploaded { vault_id: &vault.id, uploaded_by: &snapshot.user_id, body: &body }, cancellation: cancellation.clone() }, &mut session).await?;
-            let execution_guard = tokio::select! { biased; () = cancellation.cancelled() => return Err(cancelled()), guard = execution_lock.lock() => guard };
-            self.ensure_attachment_admission(&account_id, &cancellation)?;
-            let replica_revision = self.store_changed_item(&snapshot, authority).await?;
-            drop(execution_guard);
-            self.publish_all_unless_closed();
-            Ok((grant.attachment_id, replica_revision))
-        }.await;
-        let (attachment_id, replica_revision) = upload_result?;
+        };
+        let grant = match grant {
+            Some(AttachmentUploadGrantAnswer::Grant(grant)) => grant,
+            Some(AttachmentUploadGrantAnswer::AccessDenied) => {
+                return Err(denied("Attachment Upload was denied"));
+            }
+            Some(AttachmentUploadGrantAnswer::SizeRejected) => {
+                return Err(size_rejected("Attachment size was rejected"));
+            }
+            Some(AttachmentUploadGrantAnswer::Conflict) | None => {
+                return Err(retryable("Attachment Upload grant failed"));
+            }
+        };
+        if grant.attachment_id.is_empty() || grant.key.is_empty() || grant.upload_url.is_empty() {
+            return Err(invariant("Attachment Upload grant is malformed"));
+        }
+
+        let user_id = &flow.expected.user_id;
+        let envelope_bytes = encrypted_attachment_storage_size(upload.file_size)?;
+        let scope = AttachmentBlobScope::new(
+            target.vault.id.clone(),
+            grant.attachment_id.clone(),
+            user_id.clone(),
+        );
+        let mut encryptor = AttachmentBlobEncryptor::new(*target.attachment_key, scope)
+            .map_err(|_| invariant("Attachment blob encryptor could not be created"))?;
+        let failed = |TransferFailed| retryable("Attachment binary upload failed");
+        let sending = storage.upload(&grant.upload_url).await;
+        let mut sending = sending.map_err(failed)?;
+        let mut read_bytes = 0_u64;
+        loop {
+            let chunk = source.read(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK).await?;
+            read_bytes = read_bytes.saturating_add(chunk.len() as u64);
+            if chunk.len() > MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK || read_bytes > upload.file_size {
+                return Err(size_rejected("Attachment source exceeds its declared size"));
+            }
+            if chunk.is_empty() {
+                break;
+            }
+            let encrypted = encryptor
+                .push(&chunk)
+                .map_err(|_| invariant("Attachment blob encryption failed"))?;
+            if !encrypted.is_empty() {
+                sending.write(&encrypted).await.map_err(failed)?;
+            }
+        }
+        if read_bytes != upload.file_size {
+            return Err(size_rejected(
+                "Attachment source length does not match its declaration",
+            ));
+        }
+        let finish = encryptor
+            .finish()
+            .map_err(|_| invariant("Attachment blob encryption failed"))?;
+        if finish.byte_length != envelope_bytes || finish.plaintext_length != upload.file_size {
+            return Err(invariant("Attachment encrypted size is inconsistent"));
+        }
+        sending.write(&finish.final_chunk).await.map_err(failed)?;
+        let finished = within(
+            self.http_transport.timer(),
+            upload_ms(envelope_bytes),
+            sending.finish(),
+        );
+        let finished = finished.await;
+        let is_uncertain = match finished.unwrap_or(Ok(ObjectUploadOutcome::Unanswered)) {
+            Ok(outcome) => outcome == ObjectUploadOutcome::Unanswered,
+            Err(error) => return Err(failed(error)),
+        };
+        drop(sending);
+
+        let (created, body) = loop {
+            let body = target.seal(&grant, &upload, user_id)?;
+            let answer = flow.answered(|token| {
+                let (http, body, cancelled) = (&flow.http, &body, cancellation.clone());
+                async move {
+                    http.create_attachment_metadata(&token, item_id, body, cancelled)
+                        .await
+                }
+            });
+            match answer.await {
+                // The file is uploaded, and only its key is wrapped for the Vault.
+                Err(error) if is_outdated(&error) && !is_refreshed => {
+                    is_refreshed = true;
+                    target = target.under_the_current_key(&flow, &upload).await?;
+                }
+                answer => break (answer?, body),
+            }
+        };
+        match created {
+            Some(AttachmentMetadataCreateAnswer::Created(created))
+                if created.attachment_id != grant.attachment_id =>
+            {
+                return Err(invariant("Attachment metadata returned a foreign identity"));
+            }
+            Some(AttachmentMetadataCreateAnswer::AccessDenied) => {
+                return Err(denied("Attachment metadata creation was denied"));
+            }
+            Some(AttachmentMetadataCreateAnswer::Missing) => {
+                return Err(missing("Item authority is missing"));
+            }
+            Some(AttachmentMetadataCreateAnswer::Rejected) if !is_uncertain => {
+                return Err(retryable("Attachment metadata was rejected"));
+            }
+            _ => {}
+        }
+        let item = fetch_item(&flow, item_id).await?;
+        let is_there = item.vault_id == target.vault.id
+            && item
+                .attachments
+                .iter()
+                .any(|file| is_registered(file, &body, item_id, user_id));
+        if !is_there {
+            return Err(retryable(
+                "authoritative state did not prove the Attachment Upload",
+            ));
+        }
+        let replica_revision = self.store_changed_item(&flow, &target.vault, item).await?;
         Ok(RuntimeResponse::AttachmentUploaded {
-            attachment_id,
+            attachment_id: grant.attachment_id,
             replica_revision,
         })
-        }.await;
-        source.close_until_clean().await;
-        drop(teardown_admission);
-        result
-    }
-
-    /// Everything an upload needs from this Device, under the current key of the Vault.
-    async fn admit_upload(
-        &self,
-        target: &UploadTarget<'_>,
-        cancellation: &RequestCancellation,
-    ) -> Result<AdmittedUpload, RuntimeError> {
-        let execution_lock = self.account_execution_lock(target.account_id)?;
-        let _execution_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution_lock.lock() => guard,
-        };
-        self.ensure_attachment_admission(target.account_id, cancellation)?;
-        let snapshot = self.require_snapshot(target.account_id)?;
-        let (_, vault) = item_and_vault(&snapshot, target.item_id)?;
-        if snapshot.incarnation != target.scope.incarnation || vault.id != target.scope.vault_id {
-            return Err(retryable("Attachment source authority changed after claim"));
-        }
-        snapshot.require_vault_accepting_work(&vault.id)?;
-        if snapshot.waiting_change_of(target.item_id).is_some() {
-            return Err(retryable(
-                "an optimistic Item owner must reconcile before Attachment Upload",
-            ));
-        }
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::ReadOnly,
-                "the Item belongs to a read-only Vault",
-            ));
-        }
-        let crypto =
-            prepare_upload_crypto(self, &snapshot, &vault, target.name, target.content_type)?;
-        Ok((snapshot, vault, crypto))
-    }
-
-    /// After the Server refused the Vault key of an upload.
-    async fn admit_upload_again(
-        &self,
-        target: &UploadTarget<'_>,
-        cancellation: &RequestCancellation,
-    ) -> Result<AdmittedUpload, RuntimeError> {
-        self.refresh_vault_keys(target.account_id, cancellation)
-            .await?;
-        self.admit_upload(target, cancellation).await
     }
 
     pub(super) async fn delete_attachment(
@@ -1370,138 +357,29 @@ impl Runtime {
         account_id: AccountId,
         attachment_id: String,
         cancellation: RequestCancellation,
-        teardown_admission: tokio::sync::RwLockReadGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let initial = self.require_snapshot(&account_id)?;
-        let (item_id, vault_id) = find_attachment_address(&initial, &attachment_id)?;
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let execution_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution_lock.lock() => guard,
-        };
-        self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        let (current_item_id, current_vault_id) =
-            find_attachment_address(&snapshot, &attachment_id)?;
-        if current_item_id != item_id || current_vault_id != vault_id {
-            return Err(retryable("Attachment authority changed before Delete"));
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let (file, vault) = changeable_attachment(&flow.expected, &attachment_id)?;
+        let answer = flow.answered(|token| {
+            let (http, id, cancelled) = (&flow.http, &attachment_id, cancellation.clone());
+            async move { http.delete_attachment(&token, id, cancelled).await }
+        });
+        if let Some(AttachmentDeleteAnswer::AccessDenied) = answer.await? {
+            return Err(denied("Attachment Delete was denied"));
         }
-        if snapshot.waiting_change_of(&item_id).is_some() {
+        let item = fetch_item(&flow, &file.item_id).await?;
+        if item.vault_id != file.vault_id
+            || item.attachments.iter().any(|file| file.id == attachment_id)
+        {
             return Err(retryable(
-                "an optimistic Item owner must reconcile before Attachment Delete",
+                "authoritative state did not prove the Attachment Delete",
             ));
         }
-        let (_, vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-        snapshot.require_vault_accepting_work(&vault.id)?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::ReadOnly,
-                "the Attachment belongs to a read-only Vault",
-            ));
-        }
-        let foreground_guard = self.foreground_attachments.register_target(
-            &account_id,
-            &snapshot.incarnation,
-            ForegroundAttachmentTarget::Attachment {
-                vault_id: vault.id.clone(),
-                attachment_id: attachment_id.clone(),
-            },
-            cancellation.clone(),
-        )?;
-        let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "authentication is not configured for this Runtime",
-            )
-        })?;
-        drop(execution_guard);
-
-        let metadata = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.platform_storage.load_account_metadata(&account_id, &snapshot.incarnation) => {
-                result.map_err(|_| retryable("Account metadata could not be loaded"))?
-                    .ok_or_else(authentication_required)?
-            }
-        };
-        let mut session = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.stored_session(&account_id, &snapshot.incarnation) => {
-                result.map_err(|_| retryable("Session could not be loaded"))?
-                    .ok_or_else(authentication_required)?
-            }
-        };
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        )?;
-        let mut deletion = http
-            .delete_attachment(session.token.as_ref(), &attachment_id, cancellation.clone())
-            .await?;
-        if matches!(deletion, AuthenticatedOutcome::ReauthenticationRequired) {
-            use_newer_session(self, &mut session, &cancellation).await?;
-            deletion = http
-                .delete_attachment(session.token.as_ref(), &attachment_id, cancellation.clone())
-                .await?;
-        }
-        match deletion {
-            AuthenticatedOutcome::Ok(
-                AttachmentDeleteAnswer::Deleted
-                | AttachmentDeleteAnswer::Ambiguous
-                | AttachmentDeleteAnswer::Missing,
-            )
-            | AuthenticatedOutcome::Transient => {}
-            AuthenticatedOutcome::Ok(AttachmentDeleteAnswer::AccessDenied) => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccessDenied,
-                    "Attachment Delete was denied",
-                ));
-            }
-            AuthenticatedOutcome::ReauthenticationRequired => {
-                self.mark_reauthentication_required(&account_id);
-                return Err(authentication_required());
-            }
-        }
-
-        let item = fetch_item_authority(
-            self,
-            &http,
-            AttachmentAuthority {
-                account_id: &account_id,
-                item_id: &item_id,
-                attachment_id: &attachment_id,
-                expectation: AttachmentAuthorityExpectation::Deleted {
-                    vault_id: &vault_id,
-                },
-                cancellation: cancellation.clone(),
-            },
-            &mut session,
-        )
-        .await?;
-        if cancellation.is_cancelled() {
-            return Err(cancelled());
-        }
-
-        let execution_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution_lock.lock() => guard,
-        };
-        self.ensure_attachment_admission(&account_id, &cancellation)?;
-        self.store_changed_item(&snapshot, item).await?;
-        let response = RuntimeResponse::AttachmentDeleted {
+        self.store_changed_item(&flow, &vault, item).await?;
+        Ok(RuntimeResponse::AttachmentDeleted {
             account_id,
             attachment_id,
-        };
-        drop(execution_guard);
-        drop(foreground_guard);
-        drop(teardown_admission);
-        self.publish_all_unless_closed();
-        Ok(response)
+        })
     }
 
     pub(super) async fn rename_attachment(
@@ -1510,217 +388,84 @@ impl Runtime {
         attachment_id: String,
         name: String,
         cancellation: RequestCancellation,
-        teardown_admission: tokio::sync::RwLockReadGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        validate_rename_name(&name)?;
-        let initial = self.require_snapshot(&account_id)?;
-        let (item_id, _) = find_attachment_address(&initial, &attachment_id)?;
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let item_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = item_lock.lock() => guard,
-        };
-        let execution_lock = self.account_execution_lock(&account_id)?;
-        let execution_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution_lock.lock() => guard,
-        };
-        self.ensure_attachment_admission(&account_id, &cancellation)?;
-        let mut snapshot = self.require_snapshot(&account_id)?;
-        let (current_item_id, _) = find_attachment_address(&snapshot, &attachment_id)?;
-        if current_item_id != item_id {
-            return Err(retryable("Attachment authority changed before Rename"));
-        }
-        if snapshot.waiting_change_of(&item_id).is_some() {
-            return Err(retryable(
-                "an optimistic Item owner must reconcile before Attachment Rename",
-            ));
-        }
-        let (mut source_attachment, mut vault) = attachment_and_vault(&snapshot, &attachment_id)?;
-        snapshot.require_vault_accepting_work(&vault.id)?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::ReadOnly,
-                "the Attachment belongs to a read-only Vault",
-            ));
-        }
-        let foreground_guard = self.foreground_attachments.register_target(
-            &account_id,
-            &snapshot.incarnation,
-            ForegroundAttachmentTarget::Attachment {
-                vault_id: vault.id.clone(),
-                attachment_id: attachment_id.clone(),
-            },
-            cancellation.clone(),
-        )?;
-        let mut body = encrypt_attachment_name(self, &snapshot, &source_attachment, &vault, &name)?;
-        let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "authentication is not configured for this Runtime",
-            )
-        })?;
-        drop(execution_guard);
-
-        let metadata = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.platform_storage.load_account_metadata(&account_id, &snapshot.incarnation) => {
-                result.map_err(|_| retryable("Account metadata could not be loaded"))?
-                    .ok_or_else(authentication_required)?
-            }
-        };
-        let mut session = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.stored_session(&account_id, &snapshot.incarnation) => {
-                result.map_err(|_| retryable("Session could not be loaded"))?
-                    .ok_or_else(authentication_required)?
-            }
-        };
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        )?;
-        let mut refreshed = false;
-        let rename = loop {
-            let answer = http
-                .rename_attachment(
-                    session.token.as_ref(),
-                    &attachment_id,
-                    &body,
-                    cancellation.clone(),
-                )
-                .await;
-            match answer {
-                Ok(AuthenticatedOutcome::ReauthenticationRequired) => {
-                    use_newer_session(self, &mut session, &cancellation).await?;
-                }
-                Err(error) if error.code == RuntimeErrorCode::VaultKeySuperseded && !refreshed => {
-                    refreshed = true;
+        validate_name(&name)?;
+        let state = self.require_snapshot(&account_id)?;
+        let item_id = attachment_and_vault(&state, &attachment_id)?.0.item_id;
+        let _item = self
+            .item_changes
+            .lock(&(account_id.clone(), item_id.clone()))
+            .await;
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let keys = &flow.session.keys;
+        let (mut file, mut vault) = changeable_attachment(&flow.expected, &attachment_id)?;
+        let mut body = encrypt_attachment_name(keys, &flow.expected, &file, &vault, &name)?;
+        let mut is_refreshed = false;
+        let answer = loop {
+            let answer = flow.answered(|token| {
+                let (http, id) = (&flow.http, &attachment_id);
+                let (body, cancelled) = (&body, cancellation.clone());
+                async move { http.rename_attachment(&token, id, body, cancelled).await }
+            });
+            match answer.await {
+                Err(error) if is_outdated(&error) && !is_refreshed => {
+                    is_refreshed = true;
                     self.refresh_vault_keys(&account_id, &cancellation).await?;
-                    let incarnation = snapshot.incarnation.clone();
-                    snapshot = self.require_snapshot(&account_id)?;
-                    let current = attachment_and_vault(&snapshot, &attachment_id)?;
-                    if snapshot.incarnation != incarnation || current.1.id != vault.id {
-                        return Err(retryable("Attachment authority changed before Rename"));
+                    let state = self.require_snapshot(&account_id)?;
+                    let known_vault = vault.id;
+                    (file, vault) = attachment_and_vault(&state, &attachment_id)?;
+                    if vault.id != known_vault {
+                        return Err(retryable("the Item was moved before the Rename"));
                     }
-                    (source_attachment, vault) = current;
-                    body = encrypt_attachment_name(
-                        self,
-                        &snapshot,
-                        &source_attachment,
-                        &vault,
-                        &name,
-                    )?;
+                    body = encrypt_attachment_name(keys, &state, &file, &vault, &name)?;
                 }
                 answer => break answer?,
             }
         };
-        let ambiguous = match rename {
-            AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Updated) => false,
-            AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Ambiguous) => true,
-            AuthenticatedOutcome::Ok(AttachmentRenameAnswer::Missing) => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AuthorityMissing,
-                    "Attachment authority is missing",
-                ));
+        match answer {
+            Some(AttachmentRenameAnswer::Missing) => {
+                return Err(missing("Attachment authority is missing"));
             }
-            AuthenticatedOutcome::Ok(AttachmentRenameAnswer::AccessDenied) => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccessDenied,
-                    "Attachment Rename was denied",
-                ));
+            Some(AttachmentRenameAnswer::AccessDenied) => {
+                return Err(denied("Attachment Rename was denied"));
             }
-            AuthenticatedOutcome::ReauthenticationRequired => {
-                self.mark_reauthentication_required(&account_id);
-                return Err(authentication_required());
-            }
-            AuthenticatedOutcome::Transient => true,
-        };
-
-        let item = fetch_item_authority(
-            self,
-            &http,
-            AttachmentAuthority {
-                account_id: &account_id,
-                item_id: &item_id,
-                attachment_id: &attachment_id,
-                expectation: AttachmentAuthorityExpectation::Renamed {
-                    body: &body,
-                    source_attachment: &source_attachment,
-                },
-                cancellation: cancellation.clone(),
-            },
-            &mut session,
-        )
-        .await?;
-        if cancellation.is_cancelled() {
-            return Err(cancelled());
+            Some(AttachmentRenameAnswer::Updated | AttachmentRenameAnswer::Ambiguous) | None => {}
         }
-        if ambiguous && !attachment_matches_rename(&item, &attachment_id, &body) {
+        let item = fetch_item(&flow, &item_id).await?;
+        let is_renamed = item.attachments.iter().any(|current| {
+            current.id == attachment_id
+                && current.encrypted_name == body.encrypted_name
+                && current.encryption_iv == body.encryption_iv
+                && current.encryption_algorithm == body.encryption_algorithm
+                && has_the_same_key(&file, current)
+        });
+        if !is_renamed {
             return Err(retryable(
-                "authoritative state did not prove the ambiguous Attachment Rename",
+                "authoritative state did not retain the requested Attachment Rename",
             ));
         }
-
-        let execution_guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution_lock.lock() => guard,
-        };
-        self.ensure_attachment_admission(&account_id, &cancellation)?;
-        self.store_changed_item(&snapshot, item).await?;
-        let response = RuntimeResponse::AttachmentRenamed {
+        self.store_changed_item(&flow, &vault, item).await?;
+        Ok(RuntimeResponse::AttachmentRenamed {
             account_id,
             attachment_id,
-        };
-        drop(execution_guard);
-        drop(foreground_guard);
-        drop(item_guard);
-        drop(teardown_admission);
-        self.publish_all_unless_closed();
-        Ok(response)
+        })
     }
 
-    fn admit_download_finalization(
-        &self,
-        prepared: &PreparedAttachmentDownload,
-        cancellation: &RequestCancellation,
-    ) -> bool {
-        #[cfg(test)]
-        self.foreground_attachments.before_finalization_admission();
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        self.replica
-            .snapshot(&prepared.account_id)
-            .is_some_and(|current| current.incarnation == prepared.scope.incarnation)
-            && self
-                .foreground_attachments
-                .admit_finalization(prepared.sink.lifecycle(), cancellation)
-    }
-
-    /// Stores the Item that a file command read after the Server did what it asked for, and leaves
-    /// it to the caller to publish it. Other changes in between do not matter, but under another
-    /// Vault key the Item has to be fetched again, and one that is gone by now does not come back.
+    /// Stores the Item that a file command read after the Server did what it asked for. Other changes
+    /// in between do not matter, but under another Vault key the Item has to be fetched again, and one
+    /// that is gone by now does not come back.
     async fn store_changed_item(
         &self,
-        before: &AccountState,
+        flow: &ForegroundServerFlow<'_>,
+        vault: &AuthorityVaultRecord,
         item: AuthorityItemRecord,
     ) -> Result<u64, RuntimeError> {
-        let key_version = |state: &AccountState| {
-            let vault = state.vault(&item.vault_id);
-            vault.map(|vault| vault.key_version)
-        };
-        let known = key_version(before);
-        self.store_change(&AccountScope::from(before), |state| {
+        self.change_account(&AccountScope::from(&flow.expected), |state| {
             if state.item(&item.id).is_none() {
                 return Ok(());
             }
-            if known.is_some() && key_version(state) == known {
+            let current = state.vault(&item.vault_id);
+            if current.is_some_and(|current| current.key_version == vault.key_version) {
                 state.put_item(item.clone());
             } else {
                 state.needs_refresh = true;
@@ -1728,61 +473,163 @@ impl Runtime {
             Ok(())
         })
         .await?;
-        Ok(self.require_snapshot(&before.account_id)?.revision)
+        Ok(self.require_snapshot(&flow.expected.account_id)?.revision)
+    }
+}
+
+/// The encrypted content of a download. It is never longer than its file can be.
+struct Arriving<'a> {
+    runtime: &'a Runtime,
+    download: Box<dyn ObjectDownload>,
+    most: u64,
+}
+
+impl<'a> Arriving<'a> {
+    async fn open(
+        runtime: &'a Runtime,
+        storage: &dyn ObjectStorage,
+        url: &str,
+        most: u64,
+    ) -> Result<Self, RuntimeError> {
+        let download = in_time(runtime, storage.download(url)).await?;
+        Ok(Self {
+            runtime,
+            download,
+            most,
+        })
     }
 
-    fn ensure_attachment_admission(
-        &self,
-        account_id: &AccountId,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled() || self.account_access_retirement_is_pending(account_id) {
-            return Err(cancelled());
+    async fn next(&mut self) -> Result<Option<Vec<u8>>, RuntimeError> {
+        let content = in_time(self.runtime, self.download.next_chunk()).await?;
+        let length = content.as_ref().map_or(0, Vec::len) as u64;
+        let too_long = || retryable("Attachment ciphertext is too long");
+        self.most = self.most.checked_sub(length).ok_or_else(too_long)?;
+        Ok(content)
+    }
+}
+
+/// A line that brings nothing for this long is dead.
+async fn in_time<T>(
+    runtime: &Runtime,
+    part: impl std::future::Future<Output = Result<T, TransferFailed>>,
+) -> Result<T, RuntimeError> {
+    within(runtime.http_transport.timer(), REQUEST_MS, part)
+        .await
+        .unwrap_or(Err(TransferFailed))
+        .map_err(|TransferFailed| retryable("Attachment binary download failed"))
+}
+
+/// The plaintext of a download on its way to the host. It never gets longer than the Server said.
+struct OpenedFile<'a> {
+    target: &'a mut dyn FileTarget,
+    bytes: u64,
+    expected: u64,
+}
+
+impl OpenedFile<'_> {
+    async fn write(&mut self, plaintext: Zeroizing<Vec<u8>>) -> Result<(), RuntimeError> {
+        self.bytes = self.bytes.saturating_add(plaintext.len() as u64);
+        if self.bytes > self.expected {
+            return Err(size_rejected("Attachment plaintext exceeds its authority"));
         }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "foreground Attachment mutation requires an unlocked Account",
-            ));
+        if !plaintext.is_empty() {
+            self.target.write(&plaintext).await?;
         }
         Ok(())
     }
 }
 
-pub(super) fn is_canonical_sink_capability_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
+/// The Vault of an upload, and the keys that its file gets.
+struct UploadTarget {
+    vault: AuthorityVaultRecord,
+    vault_key: SealingKey,
+    attachment_key: Zeroizing<[u8; 32]>,
 }
 
-fn validate_upload_input(
-    name: &str,
-    content_type: &str,
-    file_size: u64,
-    capability: &str,
-) -> Result<(), RuntimeError> {
-    if name.trim().is_empty() || name.len() > 255 {
-        return Err(size_rejected("Attachment name is invalid"));
+impl UploadTarget {
+    fn of(flow: &ForegroundServerFlow<'_>, upload: &Upload) -> Result<Self, RuntimeError> {
+        let state = flow.runtime.require_snapshot(&upload.account_id)?;
+        let (_, vault) = item_and_vault(&state, &upload.item_id)?;
+        require_changeable(&state, &upload.item_id, &vault)?;
+        Ok(Self {
+            vault_key: sealing_key(&state, &vault, &flow.session.keys)?,
+            attachment_key: Zeroizing::new(generate_encryption_key()),
+            vault,
+        })
     }
-    if content_type.trim().is_empty() || content_type.len() > 255 {
-        return Err(size_rejected("Attachment content type is invalid"));
+
+    /// After the Server refused the Vault key. The key of the file stays.
+    async fn under_the_current_key(
+        self,
+        flow: &ForegroundServerFlow<'_>,
+        upload: &Upload,
+    ) -> Result<Self, RuntimeError> {
+        flow.runtime
+            .refresh_vault_keys(&upload.account_id, flow.cancellation)
+            .await?;
+        let current = Self::of(flow, upload)?;
+        if current.vault.id != self.vault.id {
+            return Err(retryable("the Item was moved during the Upload"));
+        }
+        Ok(Self {
+            attachment_key: self.attachment_key,
+            ..current
+        })
     }
-    if file_size == 0 || file_size > i32::MAX as u64 {
-        return Err(size_rejected("Attachment size is invalid"));
+
+    fn seal(
+        &self,
+        grant: &AttachmentUploadResponse,
+        upload: &Upload,
+        user_id: &str,
+    ) -> Result<CreateAttachmentBody, RuntimeError> {
+        let seal = |plaintext: &str, key: &[u8], kind: &str| {
+            let scope = AadContext {
+                vault_id: self.vault.id.clone(),
+                entity_id: grant.attachment_id.clone(),
+                entity_type: kind.into(),
+                version: 1,
+                user_id: user_id.to_owned(),
+            };
+            encrypt_with_aad(plaintext, key, &scope)
+                .map_err(|_| invariant("Attachment metadata could not be sealed"))
+        };
+        let file_key = self.attachment_key.as_slice();
+        let encoded_key = Zeroizing::new(BASE64.encode(file_key));
+        let key = seal(&encoded_key, &self.vault_key, "attachment_key")?;
+        let name = seal(&upload.name, file_key, "attachment_name")?;
+        let content_type = seal(&upload.content_type, file_key, "attachment_content_type")?;
+        Ok(CreateAttachmentBody {
+            vault_id: self.vault.id.clone(),
+            vault_key_version: self.vault.key_version,
+            attachment_id: grant.attachment_id.clone(),
+            storage_key: grant.key.clone(),
+            encrypted_attachment_key: key.ciphertext,
+            attachment_key_iv: key.iv,
+            attachment_key_algorithm: key.algorithm,
+            envelope_version: 1,
+            encrypted_name: name.ciphertext,
+            encrypted_content_type: content_type.ciphertext,
+            encryption_iv: name.iv,
+            encrypted_content_type_iv: content_type.iv,
+            encryption_algorithm: name.algorithm,
+            file_size: i32::try_from(upload.file_size)
+                .map_err(|_| size_rejected("Attachment plaintext is too large"))?,
+        })
     }
-    if !is_canonical_sink_capability_id(capability) {
-        return Err(invariant("Attachment Upload source capability is invalid"));
+}
+
+impl Upload {
+    fn validate(&self) -> Result<(), RuntimeError> {
+        validate_name(&self.name)?;
+        if self.content_type.trim().is_empty() || self.content_type.len() > 255 {
+            return Err(size_rejected("Attachment content type is invalid"));
+        }
+        if self.file_size == 0 || self.file_size > i32::MAX as u64 {
+            return Err(size_rejected("Attachment size is invalid"));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn encrypted_attachment_storage_size(file_size: u64) -> Result<u64, RuntimeError> {
@@ -1815,239 +662,77 @@ pub(super) fn item_and_vault(
     Ok((item.clone(), vault.clone()))
 }
 
-struct UploadTarget<'a> {
-    account_id: &'a AccountId,
-    item_id: &'a str,
-    scope: &'a PreparedAttachmentScope,
-    name: &'a str,
-    content_type: &'a str,
+fn changeable_attachment(
+    state: &AccountState,
+    attachment_id: &str,
+) -> Result<(AuthorityAttachmentRecord, AuthorityVaultRecord), RuntimeError> {
+    let (file, vault) = attachment_and_vault(state, attachment_id)?;
+    require_changeable(state, &file.item_id, &vault)?;
+    Ok((file, vault))
 }
-type AdmittedUpload = (
-    Arc<AccountState>,
-    AuthorityVaultRecord,
-    UploadCryptoAuthority,
-);
-struct UploadCryptoAuthority {
-    attachment_key: Zeroizing<[u8; 32]>,
-    vault_key: SealingKey,
-    vault_id: String,
-    vault_key_version: i32,
-    user_id: String,
-    name: String,
-    content_type: String,
-}
-struct PreparedUploadCrypto {
-    vault_key_version: i32,
-    attachment_key: Zeroizing<[u8; 32]>,
-    vault_id: String,
-    encrypted_attachment_key: EncryptedData,
-    encrypted_name: EncryptedData,
-    encrypted_content_type: EncryptedData,
-}
-impl UploadCryptoAuthority {
-    fn seal(self, attachment_id: &str) -> Result<PreparedUploadCrypto, RuntimeError> {
-        let scope = |kind: &str| AadContext {
-            vault_id: self.vault_id.clone(),
-            entity_id: attachment_id.to_owned(),
-            entity_type: kind.into(),
-            version: 1,
-            user_id: self.user_id.clone(),
-        };
-        let encrypted_attachment_key = encrypt_with_aad(
-            &BASE64.encode(*self.attachment_key),
-            &self.vault_key,
-            &scope("attachment_key"),
-        )
-        .map_err(|_| invariant("Attachment key could not be sealed"))?;
-        let encrypted_name = encrypt_with_aad(
-            &self.name,
-            self.attachment_key.as_slice(),
-            &scope("attachment_name"),
-        )
-        .map_err(|_| invariant("Attachment name could not be encrypted"))?;
-        let encrypted_content_type = encrypt_with_aad(
-            &self.content_type,
-            self.attachment_key.as_slice(),
-            &scope("attachment_content_type"),
-        )
-        .map_err(|_| invariant("Attachment content type could not be encrypted"))?;
-        Ok(PreparedUploadCrypto {
-            vault_key_version: self.vault_key_version,
-            attachment_key: self.attachment_key,
-            vault_id: self.vault_id,
-            encrypted_attachment_key,
-            encrypted_name,
-            encrypted_content_type,
-        })
+
+fn require_changeable(
+    state: &AccountState,
+    item_id: &str,
+    vault: &AuthorityVaultRecord,
+) -> Result<(), RuntimeError> {
+    state.require_vault_accepting_work(&vault.id)?;
+    if state.waiting_change_of(item_id).is_some() {
+        return Err(retryable("a change of the Item still waits to be sent"));
     }
-}
-impl PreparedUploadCrypto {
-    fn body(&self, grant: &AttachmentUploadResponse, file_size: i32) -> CreateAttachmentBody {
-        let (key, name, content_type) = (
-            &self.encrypted_attachment_key,
-            &self.encrypted_name,
-            &self.encrypted_content_type,
-        );
-        CreateAttachmentBody {
-            vault_id: self.vault_id.clone(),
-            vault_key_version: self.vault_key_version,
-            attachment_id: grant.attachment_id.clone(),
-            storage_key: grant.key.clone(),
-            encrypted_attachment_key: key.ciphertext.clone(),
-            attachment_key_iv: key.iv.clone(),
-            attachment_key_algorithm: key.algorithm.clone(),
-            envelope_version: 1,
-            encrypted_name: name.ciphertext.clone(),
-            encrypted_content_type: content_type.ciphertext.clone(),
-            encryption_iv: name.iv.clone(),
-            encrypted_content_type_iv: content_type.iv.clone(),
-            encryption_algorithm: name.algorithm.clone(),
-            file_size,
-        }
+    if vault.role == AuthorityVaultRole::ReadOnly {
+        return Err(RuntimeError::new(
+            RuntimeErrorCode::ReadOnly,
+            "the Item belongs to a read-only Vault",
+        ));
     }
+    Ok(())
 }
 
-fn prepare_upload_crypto(
-    runtime: &Runtime,
-    snapshot: &AccountState,
-    vault: &crate::replica::AuthorityVaultRecord,
-    name: &str,
-    content_type: &str,
-) -> Result<UploadCryptoAuthority, RuntimeError> {
-    let muk = runtime
-        .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-        .ok_or_else(authentication_required)?;
-    let vault_key = sealing_key(snapshot, vault, &muk)?;
-    let attachment_key = Zeroizing::new(generate_encryption_key());
-    Ok(UploadCryptoAuthority {
-        attachment_key,
-        vault_key,
-        vault_id: vault.id.clone(),
-        vault_key_version: vault.key_version,
-        user_id: snapshot.user_id.clone(),
-        name: name.to_owned(),
-        content_type: content_type.to_owned(),
-    })
-}
-
-fn upload_source_error(error: AttachmentUploadSourceError) -> RuntimeError {
-    match error {
-        AttachmentUploadSourceError::Source => RuntimeError::new(
-            RuntimeErrorCode::SourceFailure,
-            "Attachment Upload source failed",
-        ),
-        AttachmentUploadSourceError::Cancelled => cancelled(),
-        AttachmentUploadSourceError::Invariant => {
-            invariant("Attachment Upload source violated its contract")
-        }
-    }
-}
-fn upload_transfer_error(error: AttachmentTransferError) -> RuntimeError {
-    match error {
-        AttachmentTransferError::Transient => retryable("Attachment binary upload failed"),
-        AttachmentTransferError::Invariant => {
-            invariant("Attachment binary executor violated its contract")
-        }
-    }
-}
-
-struct AttachmentAuthority<'a> {
-    account_id: &'a AccountId,
-    item_id: &'a str,
-    attachment_id: &'a str,
-    expectation: AttachmentAuthorityExpectation<'a>,
-    cancellation: RequestCancellation,
-}
-
-enum AttachmentAuthorityExpectation<'a> {
-    Renamed {
-        body: &'a UpdateAttachmentBody,
-        source_attachment: &'a AuthorityAttachmentRecord,
-    },
-    Deleted {
-        vault_id: &'a str,
-    },
-    Uploaded {
-        vault_id: &'a str,
-        uploaded_by: &'a str,
-        body: &'a CreateAttachmentBody,
-    },
-}
-
-async fn fetch_item_authority(
-    runtime: &Runtime,
-    http: &AuthHttpClient<'_>,
-    authority: AttachmentAuthority<'_>,
-    session: &mut CurrentSessionDocument,
+/// The Item with its files as the Server has them now. A command counts once they show it.
+async fn fetch_item(
+    flow: &ForegroundServerFlow<'_>,
+    item_id: &str,
 ) -> Result<AuthorityItemRecord, RuntimeError> {
-    let AttachmentAuthority {
-        account_id,
-        item_id,
-        attachment_id,
-        expectation,
-        cancellation,
-    } = authority;
-    let mut item = http
-        .fetch_item(&session.token, item_id, cancellation.clone())
-        .await;
-    if matches!(item, Err(Failure::Refused { status: 401, .. })) {
-        use_newer_session(runtime, session, &cancellation).await?;
-        item = http
-            .fetch_item(&session.token, item_id, cancellation.clone())
-            .await;
-    }
-    let item = match item {
-        Err(Failure::Refused { status: 401, .. }) => return Err(authentication_required()),
-        Err(Failure::Cancelled) => return Err(cancelled()),
-        Err(_) => return Err(retryable("Item authority could not be confirmed")),
-        Ok(item) => item.ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthorityMissing,
-                "Item authority is missing",
-            )
-        })?,
+    let mut token = flow.token().await?;
+    let item = loop {
+        let cancelled = flow.cancellation.clone();
+        match flow.http.fetch_item(&token, item_id, cancelled).await {
+            Err(Failure::Refused { status: 401, .. }) => {
+                token = flow.newer_token(&token, None).await?;
+            }
+            Err(Failure::Cancelled) => return Err(ended_meanwhile()),
+            Err(_) => return Err(retryable("Item authority could not be confirmed")),
+            Ok(item) => break item.ok_or_else(|| missing("Item authority is missing"))?,
+        }
     };
+    let files = flow.answered(|token| {
+        let (http, cancelled) = (&flow.http, flow.cancellation.clone());
+        async move {
+            http.fetch_attachment_authority(&token, item_id, cancelled)
+                .await
+        }
+    });
+    let files = match files.await {
+        Err(error) if error.code == RuntimeErrorCode::AuthenticationUnavailable => {
+            return Err(invariant(
+                "Attachment authority response violated the protocol",
+            ));
+        }
+        files => files?,
+    };
+    let files = files.ok_or_else(|| retryable("Attachment authority could not be fetched"))?;
     if item.id != item_id {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "Item authority returned a foreign identity",
-        ));
+        return Err(invariant("Item authority returned a foreign identity"));
     }
-    let item_vault_id = item.vault_id.clone();
-
-    let mut attachments = http
-        .fetch_attachment_authority(session.token.as_ref(), item_id, cancellation.clone())
-        .await
-        .map_err(authority_probe_error)?;
-    if matches!(attachments, AuthenticatedOutcome::ReauthenticationRequired) {
-        use_newer_session(runtime, session, &cancellation).await?;
-        attachments = http
-            .fetch_attachment_authority(session.token.as_ref(), item_id, cancellation)
-            .await
-            .map_err(authority_probe_error)?;
-    }
-    let attachments = classify_authority(attachments, runtime, account_id, "Attachment")?;
-    if attachments.iter().any(|attachment| {
-        attachment.id != attachment_id
-            && (attachment.item_id != item.id || attachment.vault_id != item.vault_id)
-    }) {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "foreign Attachment authority appeared on the Item endpoint",
-        ));
-    }
-    if attachments
+    if files
         .iter()
-        .find(|attachment| attachment.id == attachment_id)
-        .is_some_and(|attachment| {
-            attachment.item_id != item.id || attachment.vault_id != item.vault_id
-        })
+        .any(|file| file.item_id != item.id || file.vault_id != item.vault_id)
     {
-        return Err(retryable(
-            "Attachment address authority changed during probe",
-        ));
+        return Err(retryable("the Item was moved while its files were read"));
     }
-    let authority = AuthorityItemRecord {
+    let files = files.into_iter().map(authority_attachment_from_dto);
+    Ok(AuthorityItemRecord {
         id: item.id,
         vault_id: item.vault_id,
         category: item.category.into(),
@@ -2062,87 +747,19 @@ async fn fetch_item_authority(
         created_at: item.created_at,
         updated_at: item.updated_at,
         deleted_at: item.deleted_at,
-        attachments: attachments
-            .into_iter()
-            .map(authority_attachment_from_dto)
-            .collect(),
-    };
-    match expectation {
-        AttachmentAuthorityExpectation::Renamed {
-            body,
-            source_attachment,
-        } => {
-            if !attachment_matches_rename(&authority, attachment_id, body) {
-                return Err(retryable(
-                    "authoritative state did not retain the requested Attachment Rename",
-                ));
-            }
-            let fetched_attachment = authority
-                .attachments
-                .iter()
-                .find(|attachment| attachment.id == attachment_id)
-                .expect("the requested Attachment was matched above");
-            if !attachment_key_authority_is_unchanged(source_attachment, fetched_attachment) {
-                return Err(retryable(
-                    "Attachment key-envelope authority changed during Rename",
-                ));
-            }
-        }
-        AttachmentAuthorityExpectation::Deleted { vault_id } => {
-            if item_vault_id != vault_id {
-                return Err(retryable(
-                    "owning Item authority changed during Attachment Delete",
-                ));
-            }
-            if authority
-                .attachments
-                .iter()
-                .any(|attachment| attachment.id == attachment_id)
-            {
-                return Err(retryable(
-                    "authoritative state did not prove the Attachment Delete",
-                ));
-            }
-        }
-        AttachmentAuthorityExpectation::Uploaded {
-            vault_id,
-            uploaded_by,
-            body,
-        } => {
-            if item_vault_id != vault_id {
-                return Err(retryable(
-                    "owning Item authority changed during Attachment Upload",
-                ));
-            }
-            let Some(uploaded) = authority
-                .attachments
-                .iter()
-                .find(|attachment| attachment.id == attachment_id)
-            else {
-                return Err(retryable(
-                    "authoritative state did not prove the Attachment Upload",
-                ));
-            };
-            if !attachment_registration_matches(uploaded, body, item_id, vault_id, uploaded_by) {
-                return Err(retryable(
-                    "authoritative Attachment Upload effect did not match exactly",
-                ));
-            }
-        }
-    }
-    Ok(authority)
+        attachments: files.collect(),
+    })
 }
 
-fn attachment_registration_matches(
+fn is_registered(
     attachment: &AuthorityAttachmentRecord,
     body: &CreateAttachmentBody,
     item_id: &str,
-    vault_id: &str,
     uploaded_by: &str,
 ) -> bool {
     attachment.id == body.attachment_id
         && attachment.item_id == item_id
-        && attachment.vault_id == vault_id
+        && attachment.vault_id == body.vault_id
         && attachment.storage_key == body.storage_key
         && attachment.encrypted_attachment_key == body.encrypted_attachment_key
         && attachment.attachment_key_iv == body.attachment_key_iv
@@ -2155,60 +772,6 @@ fn attachment_registration_matches(
         && attachment.encryption_algorithm == body.encryption_algorithm
         && attachment.file_size == body.file_size
         && attachment.uploaded_by == uploaded_by
-}
-
-fn classify_authority<T>(
-    result: AuthenticatedOutcome<T>,
-    runtime: &Runtime,
-    account_id: &AccountId,
-    entity: &str,
-) -> Result<T, RuntimeError> {
-    match result {
-        AuthenticatedOutcome::Ok(value) => Ok(value),
-        AuthenticatedOutcome::Transient => Err(retryable(format!(
-            "{entity} authority could not be fetched"
-        ))),
-        AuthenticatedOutcome::ReauthenticationRequired => {
-            runtime.mark_reauthentication_required(account_id);
-            Err(authentication_required())
-        }
-    }
-}
-
-fn authority_probe_error(error: RuntimeError) -> RuntimeError {
-    if error.code == RuntimeErrorCode::AuthenticationUnavailable {
-        RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "Attachment authority response violated the protocol",
-        )
-    } else {
-        error
-    }
-}
-
-/// The Server refused this Session, so the request goes again with the one that replaced it.
-async fn use_newer_session(
-    runtime: &Runtime,
-    session: &mut CurrentSessionDocument,
-    cancellation: &RequestCancellation,
-) -> Result<(), RuntimeError> {
-    *session = runtime
-        .newer_session(
-            &session.account_id,
-            &session.incarnation,
-            &session.token,
-            cancellation,
-        )
-        .await?;
-    Ok(())
-}
-
-fn find_attachment_address(
-    state: &AccountState,
-    attachment_id: &str,
-) -> Result<(String, String), RuntimeError> {
-    let (attachment, _) = attachment_and_vault(state, attachment_id)?;
-    Ok((attachment.item_id, attachment.vault_id))
 }
 
 fn attachment_and_vault(
@@ -2230,17 +793,14 @@ fn attachment_and_vault(
 }
 
 fn encrypt_attachment_name(
-    runtime: &Runtime,
-    snapshot: &AccountState,
+    keys: &VaultKeyMaterial,
+    state: &AccountState,
     attachment: &AuthorityAttachmentRecord,
-    vault: &crate::replica::AuthorityVaultRecord,
+    vault: &AuthorityVaultRecord,
     name: &str,
 ) -> Result<UpdateAttachmentBody, RuntimeError> {
-    let muk = runtime
-        .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-        .ok_or_else(authentication_required)?;
-    let vault_key = sealing_key(snapshot, vault, &muk)?;
-    let attachment_key = open_attachment_key_with(&vault_key, attachment)?;
+    let vault_key = sealing_key(state, vault, keys)?;
+    let attachment_key = open_attachment_key(&vault_key, attachment)?;
     let encrypted = encrypt_with_aad(
         name,
         &attachment_key[..],
@@ -2254,22 +814,6 @@ fn encrypt_attachment_name(
         encryption_iv: encrypted.iv,
         encryption_algorithm: encrypted.algorithm,
     })
-}
-
-fn open_attachment_key(
-    runtime: &Runtime,
-    snapshot: &AccountState,
-    attachment: &AuthorityAttachmentRecord,
-    vault: &crate::replica::AuthorityVaultRecord,
-) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {
-    let muk = runtime
-        .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-        .ok_or_else(authentication_required)?;
-    let vault_key = Zeroizing::new(
-        unwrap_vault_key(vault, &snapshot.user_id, &muk)
-            .map_err(|error| invariant(&error.message))?,
-    );
-    open_attachment_key_with(&vault_key, attachment)
 }
 
 fn attachment_scope(
@@ -2286,11 +830,11 @@ fn attachment_scope(
     }
 }
 
-fn open_attachment_key_with(
+fn open_attachment_key(
     vault_key: &[u8],
     attachment: &AuthorityAttachmentRecord,
 ) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {
-    let mut encoded_key = decrypt_with_aad(
+    let encoded_key = decrypt_with_aad(
         &EncryptedData {
             ciphertext: attachment.encrypted_attachment_key.clone(),
             iv: attachment.attachment_key_iv.clone(),
@@ -2303,19 +847,19 @@ fn open_attachment_key_with(
             attachment.envelope_version as u64,
         ),
     )
+    .map(Zeroizing::new)
     .map_err(|_| invariant("Attachment key could not be opened"))?;
     let decoded = Zeroizing::new(
         BASE64
             .decode(encoded_key.as_bytes())
             .map_err(|_| invariant("Attachment key is malformed"))?,
     );
-    encoded_key.zeroize();
     if decoded.len() != 32 {
         return Err(invariant("Attachment key has an invalid length"));
     }
-    let mut key = [0_u8; 32];
+    let mut key = Zeroizing::new([0_u8; 32]);
     key.copy_from_slice(&decoded);
-    Ok(Zeroizing::new(key))
+    Ok(key)
 }
 
 /// The same file after a Move of its Item: key, name and content type are encrypted for the target
@@ -2326,7 +870,7 @@ pub(super) fn reseal_attachment(
     target_vault_id: &str,
     target_vault_key: &[u8],
 ) -> Result<AuthorityAttachmentRecord, RuntimeError> {
-    let attachment_key = open_attachment_key_with(source_vault_key, source)?;
+    let attachment_key = open_attachment_key(source_vault_key, source)?;
     let mut moved = source.clone();
     moved.vault_id = target_vault_id.to_owned();
     moved.envelope_version = source
@@ -2448,47 +992,6 @@ fn base64_length(length: u64) -> Result<u64, RuntimeError> {
         .ok_or_else(|| size_rejected("Attachment size is too large"))
 }
 
-/// The next part of a download. A line that brings nothing for this long is dead.
-async fn arriving<T>(
-    timer: &dyn DeviceTimer,
-    part: impl std::future::Future<Output = Result<T, AttachmentTransferError>>,
-) -> Result<T, RuntimeError> {
-    within(timer, REQUEST_MS, part)
-        .await
-        .unwrap_or(Err(AttachmentTransferError::Transient))
-        .map_err(download_transfer_error)
-}
-
-fn download_transfer_error(error: AttachmentTransferError) -> RuntimeError {
-    match error {
-        AttachmentTransferError::Transient => retryable("Attachment binary download failed"),
-        AttachmentTransferError::Invariant => {
-            invariant("Attachment binary executor violated its contract")
-        }
-    }
-}
-
-fn sink_error(error: AttachmentDownloadSinkError) -> RuntimeError {
-    match error {
-        AttachmentDownloadSinkError::Sink => RuntimeError::new(
-            RuntimeErrorCode::SinkFailure,
-            "Attachment download sink failed",
-        ),
-        AttachmentDownloadSinkError::Cancelled => cancelled(),
-        AttachmentDownloadSinkError::Invariant => {
-            invariant("Attachment download sink violated its contract")
-        }
-    }
-}
-
-fn invariant(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
-fn size_rejected(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::SizeRejected, message)
-}
-
 pub(super) fn authority_attachment_from_dto(
     attachment: VaultAttachmentResponse,
 ) -> AuthorityAttachmentRecord {
@@ -2513,22 +1016,7 @@ pub(super) fn authority_attachment_from_dto(
     }
 }
 
-fn attachment_matches_rename(
-    item: &AuthorityItemRecord,
-    attachment_id: &str,
-    body: &UpdateAttachmentBody,
-) -> bool {
-    item.attachments.iter().any(|attachment| {
-        attachment.id == attachment_id
-            && attachment.item_id == item.id
-            && attachment.vault_id == item.vault_id
-            && attachment.encrypted_name == body.encrypted_name
-            && attachment.encryption_iv == body.encryption_iv
-            && attachment.encryption_algorithm == body.encryption_algorithm
-    })
-}
-
-fn attachment_key_authority_is_unchanged(
+fn has_the_same_key(
     source: &AuthorityAttachmentRecord,
     fetched: &AuthorityAttachmentRecord,
 ) -> bool {
@@ -2542,30 +1030,49 @@ fn attachment_key_authority_is_unchanged(
         && source.attachment_key_algorithm == fetched.attachment_key_algorithm
 }
 
-fn validate_rename_name(name: &str) -> Result<(), RuntimeError> {
+fn validate_name(name: &str) -> Result<(), RuntimeError> {
     if name.trim().is_empty() || name.len() > 255 {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::SizeRejected,
+        return Err(size_rejected(
             "Attachment name must contain between 1 and 255 UTF-8 bytes",
         ));
     }
     Ok(())
 }
 
+fn is_outdated(error: &RuntimeError) -> bool {
+    error.code == RuntimeErrorCode::VaultKeySuperseded
+}
+
+fn invariant(message: &str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
+}
+
+fn size_rejected(message: &str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::SizeRejected, message)
+}
+
 fn retryable(message: impl Into<String>) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::RetryableTransport, message)
+}
+
+fn denied(message: &str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::AccessDenied, message)
+}
+
+fn missing(message: &str) -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::AuthorityMissing, message)
+}
+
+fn sink_missing() -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorCode::SinkFailure,
+        "a download needs somewhere to go",
+    )
 }
 
 fn authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
         "Session is missing or expired",
-    )
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Attachment Rename was cancelled",
     )
 }

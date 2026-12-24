@@ -12,7 +12,6 @@ use bittery_crypto_core::encrypt_vault_key_for_member;
 use std::collections::HashSet;
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::RetryableTransport,
 };
@@ -32,7 +31,7 @@ impl Runtime {
             RuntimeRequest::ListAvailableVaultMembers { vault_id, .. } => {
                 flow.current_vault(&vault_id).await?;
                 let members = flow.available(&vault_id).await?;
-                flow.publish(RuntimeResponse::AvailableVaultMembers { members })
+                Ok(RuntimeResponse::AvailableVaultMembers { members })
             }
             RuntimeRequest::ListVaultMembers { vault_id, .. } => {
                 if !flow
@@ -44,7 +43,7 @@ impl Runtime {
                     return Err(authority_missing());
                 }
                 let members = flow.members(&vault_id).await?;
-                flow.publish(RuntimeResponse::VaultMembers { members })
+                Ok(RuntimeResponse::VaultMembers { members })
             }
             RuntimeRequest::AddVaultMember {
                 vault_id,
@@ -181,16 +180,11 @@ impl ForegroundServerFlow<'_> {
             return Err(authority_missing());
         }
         let vault = self.current_vault(vault_id).await?;
-        let material = self
-            .runtime
-            .copy_live_vault_key_material(&self.expected.account_id, &self.expected.incarnation)
-            .ok_or_else(authentication_required)?;
         let state = self.runtime.require_snapshot(&self.expected.account_id)?;
-        let key = super::vault_key::sealing_key(&state, &vault, &material)?;
+        let key = super::vault_key::sealing_key(&state, &vault, &self.session.keys)?;
         let encrypted =
             encrypt_vault_key_for_member(&key, &approved).map_err(|_| authority_missing())?;
         drop(key);
-        drop(material);
         let current_candidate = self
             .available(vault_id)
             .await?
@@ -200,7 +194,6 @@ impl ForegroundServerFlow<'_> {
         if current_candidate != candidate || self.current_vault(vault_id).await? != vault {
             return Err(authority_missing());
         }
-        self.require_current()?;
         let token = self.token().await?;
         let answer = self
             .http
@@ -218,7 +211,7 @@ impl ForegroundServerFlow<'_> {
             .await?;
         match answer {
             InvitationMutationAnswer::Confirmed(result) if result.success => {
-                self.publish(RuntimeResponse::VaultMemberAdded {
+                Ok(RuntimeResponse::VaultMemberAdded {
                     vault_id: vault_id.into(),
                     user_id: user_id.into(),
                 })
@@ -238,19 +231,12 @@ impl ForegroundServerFlow<'_> {
                 .find(|member| member.user_id == user_id)
                 .map(|member| member.role)
         });
-        self.publish(RuntimeResponse::VaultMemberAddUncertain {
+        Ok(RuntimeResponse::VaultMemberAddUncertain {
             vault_id: vault_id.into(),
             user_id: user_id.into(),
             current_role,
         })
     }
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Vault member request cancelled",
-    )
 }
 fn authentication_required() -> RuntimeError {
     RuntimeError::new(

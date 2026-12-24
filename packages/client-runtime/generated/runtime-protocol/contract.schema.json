@@ -6,9 +6,6 @@
     "observation": {
       "$ref": "#/$defs/ObservationRequest"
     },
-    "observation_control": {
-      "$ref": "#/$defs/ObservationControl"
-    },
     "outcome": {
       "$ref": "#/$defs/RuntimeOutcome"
     },
@@ -23,8 +20,7 @@
     "request",
     "outcome",
     "observation",
-    "projection",
-    "observation_control"
+    "projection"
   ],
   "$defs": {
     "AccountAccessState": {
@@ -46,7 +42,7 @@
               "items": {
                 "$ref": "#/$defs/TeardownPhase"
               },
-              "maxItems": 4
+              "maxItems": 2
             },
             "type": {
               "type": "string",
@@ -1148,13 +1144,6 @@
         "email": {
           "type": "string"
         },
-        "incarnation": {
-          "type": "string"
-        },
-        "lockEpoch": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
         "secretKey": {
           "type": "string"
         },
@@ -1171,8 +1160,6 @@
       "additionalProperties": false,
       "required": [
         "accountId",
-        "incarnation",
-        "lockEpoch",
         "email",
         "serverUrl",
         "teamName",
@@ -2134,53 +2121,8 @@
         "expiresAt"
       ]
     },
-    "ObservationControl": {
-      "description": "Nonplaintext terminal controls bypass revoked plaintext delivery tokens.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "reason": {
-              "$ref": "#/$defs/VaultExportRetirementReason"
-            },
-            "type": {
-              "type": "string",
-              "const": "vaultExportRetired"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "reason"
-          ]
-        }
-      ]
-    },
     "ObservationRequest": {
       "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "vaultExport"
-            },
-            "vaultIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "required": [
-            "type",
-            "accountId",
-            "vaultIds"
-          ]
-        },
         {
           "type": "object",
           "properties": {
@@ -2926,22 +2868,6 @@
     },
     "RuntimeProjection": {
       "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "vaultExport"
-            },
-            "value": {
-              "$ref": "#/$defs/VaultExportProjection"
-            }
-          },
-          "required": [
-            "type",
-            "value"
-          ]
-        },
         {
           "type": "object",
           "properties": {
@@ -5112,6 +5038,32 @@
           ]
         },
         {
+          "description": "Everything in these Vaults in the clear.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "exportVaults"
+            },
+            "vaultIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultIds"
+          ]
+        },
+        {
+          "description": "The opened file comes with the answer.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -5119,12 +5071,6 @@
             },
             "attachmentId": {
               "type": "string"
-            },
-            "sinkCapabilityId": {
-              "type": "string",
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9._~-]+$"
             },
             "type": {
               "type": "string",
@@ -5135,11 +5081,11 @@
           "required": [
             "type",
             "accountId",
-            "attachmentId",
-            "sinkCapabilityId"
+            "attachmentId"
           ]
         },
         {
+          "description": "The file comes with the request.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -5162,12 +5108,6 @@
               "maxLength": 255,
               "minLength": 1
             },
-            "sourceCapabilityId": {
-              "type": "string",
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9._~-]+$"
-            },
             "type": {
               "type": "string",
               "const": "uploadAttachment"
@@ -5180,8 +5120,7 @@
             "itemId",
             "name",
             "contentType",
-            "fileSize",
-            "sourceCapabilityId"
+            "fileSize"
           ]
         }
       ]
@@ -6062,10 +6001,6 @@
         {
           "type": "object",
           "properties": {
-            "behind": {
-              "description": "This Runtime was busy with an Account that has newer data. Ask again soon.",
-              "type": "boolean"
-            },
             "restartRequired": {
               "description": "An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer\nholds its keys, and only a new one can show what is stored now.",
               "type": "boolean"
@@ -6078,8 +6013,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "restartRequired",
-            "behind"
+            "restartRequired"
           ]
         },
         {
@@ -6124,6 +6058,23 @@
           "required": [
             "type",
             "disclosure"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "export": {
+              "$ref": "#/$defs/VaultExport"
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultsExported"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "export"
           ]
         },
         {
@@ -6906,7 +6857,7 @@
               "items": {
                 "$ref": "#/$defs/TeardownPhase"
               },
-              "maxItems": 4
+              "maxItems": 2
             },
             "scope": {
               "$ref": "#/$defs/TeardownScope"
@@ -7587,7 +7538,6 @@
       "description": "Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.",
       "type": "string",
       "enum": [
-        "hostCleanup",
         "platformStorage",
         "replica"
       ]
@@ -7929,12 +7879,32 @@
         "publicKey"
       ]
     },
+    "VaultExport": {
+      "description": "Everything in some Vaults in the clear.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultExportItem"
+          }
+        },
+        "vaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultProjection"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaults",
+        "items"
+      ]
+    },
     "VaultExportItem": {
       "type": "object",
       "properties": {
-        "accountId": {
-          "type": "string"
-        },
         "attachments": {
           "type": "array",
           "items": {
@@ -7947,20 +7917,11 @@
         "data": {
           "$ref": "#/$defs/ItemDraft"
         },
-        "deletedAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "favorite": {
           "type": "boolean"
         },
         "itemId": {
           "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/ItemProjectionStatus"
         },
         "updatedAt": {
           "type": "string"
@@ -7971,54 +7932,12 @@
       },
       "additionalProperties": false,
       "required": [
-        "accountId",
         "itemId",
         "vaultId",
         "data",
         "favorite",
         "createdAt",
-        "updatedAt",
-        "status"
-      ]
-    },
-    "VaultExportProjection": {
-      "description": "Plaintext only the foreground, scoped Export loan can deliver.",
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VaultExportItem"
-          }
-        },
-        "replicaRevision": {
-          "type": "string",
-          "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
-        },
-        "vaults": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VaultProjection"
-          }
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "replicaRevision",
-        "items",
-        "vaults"
-      ]
-    },
-    "VaultExportRetirementReason": {
-      "type": "string",
-      "enum": [
-        "scopeRetired",
-        "runtimeClosed",
-        "connectionClosed"
+        "updatedAt"
       ]
     },
     "VaultIconPatch": {

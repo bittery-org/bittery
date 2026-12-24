@@ -63,4 +63,21 @@ impl AuthHttpClient<'_> {
         };
         self.success_command(token, &command, cancellation).await
     }
+
+    /// Ends the Session of this token. The Server refuses one that has ended already.
+    pub(crate) async fn end_session(
+        &self,
+        token: &str,
+        cancellation: RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        let command = SuccessCommand {
+            method: HttpMethod::Delete,
+            url: self.endpoint(&["api", "v1", "sessions", "current"])?,
+            body: None,
+            response_bytes: DEVICE_SESSION_RESPONSE_BYTES,
+            wording: &DEVICE_SESSION_WORDING,
+        };
+        let ended = self.success_command(token, &command, cancellation);
+        ended.await.map(|_| ())
+    }
 }

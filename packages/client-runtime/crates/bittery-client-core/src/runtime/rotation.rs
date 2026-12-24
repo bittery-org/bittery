@@ -30,7 +30,6 @@ use serde::{de::DeserializeOwned, Deserialize};
 use std::marker::PhantomData;
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
@@ -54,12 +53,6 @@ struct RotationCommand<'a, T> {
 
 impl<T: DeserializeOwned + Send> ServerCommandAttempt for RotationCommand<'_, T> {
     type Output = T;
-    fn reports_after_lock(&self) -> bool {
-        matches!(
-            self.route,
-            RotationRoute::RemoveTeamMember { .. } | RotationRoute::RemoveVaultMember { .. }
-        )
-    }
     fn attempt<'s>(
         &'s self,
         http: &'s AuthHttpClient<'s>,
@@ -100,6 +93,34 @@ async fn plan_step<T: DeserializeOwned + Send>(
 }
 
 impl Runtime {
+    /// The Server ends the Session together with the membership. So Core drops the keys as well, and
+    /// the person signs in again.
+    pub(super) async fn leave_team(
+        &self,
+        account_id: AccountId,
+        team_id: String,
+        cancellation: &RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        require_identifier(&team_id)?;
+        let alive = self.session(&account_id)?.alive.clone();
+        let left = alive.run(cancellation, async {
+            let mut flow =
+                ForegroundServerFlow::open(self, &account_id, cancellation, ERRORS).await?;
+            let user_id = flow.expected.user_id.clone();
+            let route = RotationRoute::RemoveTeamMember {
+                team_id: &team_id,
+                user_id: &user_id,
+            };
+            send::<RemoveTeamMemberResponse>(&mut flow, route).await
+        });
+        left.await?;
+        drop(alive);
+        // The person has left, whatever becomes of the rest.
+        let _ = self.lock(&account_id).await;
+        self.mark_reauthentication_required(&account_id);
+        Ok(RuntimeResponse::TeamLeft { team_id })
+    }
+
     pub(super) async fn request_rotation(
         &self,
         request: RuntimeRequest,
@@ -112,27 +133,6 @@ impl Runtime {
         let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         let user_id = flow.expected.user_id.clone();
         match request {
-            RuntimeRequest::LeaveTeam { team_id, .. } => {
-                require_identifier(&team_id)?;
-                // This ends the Session too. A repeated request is answered with 401, which means
-                // "sign in again" and not that the person is still in the Team.
-                let session = flow.session().await?;
-                send::<RemoveTeamMemberResponse>(
-                    &mut flow,
-                    RotationRoute::RemoveTeamMember {
-                        team_id: &team_id,
-                        user_id: &user_id,
-                    },
-                )
-                .await?;
-                let response = flow.publish(RuntimeResponse::TeamLeft { team_id })?;
-                // The Session is over. Core drops the keys as for any other refused Session; should
-                // that fail, the next refused request does it.
-                let lock_epoch = flow.expected.lock_epoch;
-                drop(flow);
-                let _ = self.retire_refused_session(&session, lock_epoch).await;
-                Ok(response)
-            }
             RuntimeRequest::RemoveTeamMember {
                 team_id,
                 user_id: member_id,
@@ -200,7 +200,7 @@ impl Runtime {
                         ));
                     }
                 };
-                flow.publish(response)
+                Ok(response)
             }
             _ => unreachable!("only membership and key requests enter this module"),
         }
@@ -335,14 +335,12 @@ impl Runtime {
         let state = self.require_snapshot(&account_id)?;
         let user_id = flow.expected.user_id.clone();
         let keys = {
-            let material = self
-                .copy_live_vault_key_material(&flow.expected.account_id, &flow.expected.incarnation)
-                .ok_or_else(authentication_required)?;
-            let old = vault_key::sealing_key(&state, &current, &material)?;
+            let material = &flow.session.keys;
+            let old = vault_key::sealing_key(&state, &current, material)?;
             let new = Zeroizing::new(generate_new_vault_key());
             let own = encrypt_vault_key_with_muk(
                 &*new,
-                &*material,
+                &*material.master_unlock_key,
                 &VaultKeyWrapContext::new(&vault.id, &user_id, new_version as u64),
             )
             .map_err(|_| sealing_failed())?;
@@ -675,10 +673,6 @@ fn sealing_failed() -> RuntimeError {
         RuntimeErrorCode::InvariantViolation,
         "The Vault content could not be sealed under a new key",
     )
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::Cancelled, "The request was cancelled")
 }
 
 fn authentication_required() -> RuntimeError {

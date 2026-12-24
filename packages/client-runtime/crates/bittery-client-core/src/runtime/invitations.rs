@@ -1,5 +1,4 @@
 //! Authenticated Team Invitation work stays inside one foreground Account lifetime.
-use super::foreground_attachment_lifecycle::InvitationLeaseBinding;
 use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::team_page::TeamPageListKind;
 use super::*;
@@ -15,41 +14,21 @@ use bittery_crypto_core::{encrypt_vault_key_for_member, rsa::rsa_public_key_fing
 use std::collections::{HashMap, HashSet};
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled: invitation_cancelled,
     authentication_required: invitation_authentication_required,
     unreachable: RuntimeErrorCode::RetryableTransport,
 };
 
 const MAX_PENDING_VAULT_KEYS: usize = 100;
 
-struct InvitationReservation<'a> {
-    runtime: &'a Runtime,
-    id: String,
-    reserved_at_ms: u64,
-    consumed: bool,
-}
-
-impl InvitationReservation<'_> {
-    fn consume(&mut self) {
-        self.runtime.foreground_attachments.finish_invitation_lease(
-            &self.id,
-            false,
-            self.reserved_at_ms,
-        );
-        self.consumed = true;
-    }
-}
-
-impl Drop for InvitationReservation<'_> {
-    fn drop(&mut self) {
-        if !self.consumed {
-            self.runtime.foreground_attachments.finish_invitation_lease(
-                &self.id,
-                true,
-                self.reserved_at_ms,
-            );
-        }
-    }
+/// An invitation of somebody who has an Account already. The person compares the fingerprint of
+/// their key first, and then the Vault keys go with a second invitation. It waits in the Session.
+pub(super) struct InvitationContinuation {
+    team_id: String,
+    invitation_id: String,
+    email: String,
+    role: server_contract::TeamRole,
+    recipient_user_id: String,
+    public_key: String,
 }
 
 impl Runtime {
@@ -62,20 +41,6 @@ impl Runtime {
             .account_id()
             .expect("Invitation requests are Account scoped")
             .clone();
-        if let RuntimeRequest::ReleaseInvitationContinuation {
-            continuation_id, ..
-        } = request
-        {
-            if let Some(snapshot) = self.replica.snapshot(&account_id) {
-                self.foreground_attachments.release_invitation_lease(
-                    &account_id,
-                    &snapshot.incarnation,
-                    snapshot.lock_epoch,
-                    &continuation_id,
-                );
-            }
-            return Ok(RuntimeResponse::InvitationContinuationReleased);
-        }
         let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         match request {
             RuntimeRequest::CreateTeamInvitation {
@@ -98,6 +63,12 @@ impl Runtime {
                 ..
             } => flow.resend_admin(&team_id, &invitation_id).await,
             _ => unreachable!("only Invitation requests enter this module"),
+        }
+    }
+
+    pub(super) fn release_invitation(&self, account_id: &AccountId, continuation_id: &str) {
+        if let Some(session) = self.opened(account_id) {
+            session.invitations().remove(continuation_id);
         }
     }
 }
@@ -156,7 +127,7 @@ impl ForegroundServerFlow<'_> {
         {
             return Err(invitation_authority_missing());
         }
-        self.require_current()
+        Ok(())
     }
 
     async fn cancel_admin(
@@ -173,7 +144,7 @@ impl ForegroundServerFlow<'_> {
             .await?;
         match answer {
             InvitationMutationAnswer::Confirmed(result) if result.success => {
-                self.publish(RuntimeResponse::TeamInvitationCancelled {
+                Ok(RuntimeResponse::TeamInvitationCancelled {
                     invitation_id: invitation_id.to_owned(),
                 })
             }
@@ -205,7 +176,7 @@ impl ForegroundServerFlow<'_> {
                         .admin_uncertain(team_id, invitation_id, InvitationAdminAction::Resend)
                         .await;
                 }
-                self.publish(RuntimeResponse::TeamInvitationResent {
+                Ok(RuntimeResponse::TeamInvitationResent {
                     invitation_id: result.invitation_id,
                     token,
                 })
@@ -235,7 +206,7 @@ impl ForegroundServerFlow<'_> {
                     .iter()
                     .any(|invitation| invitation.id == invitation_id)
             });
-        self.publish(RuntimeResponse::TeamInvitationAdminUncertain {
+        Ok(RuntimeResponse::TeamInvitationAdminUncertain {
             action,
             invitation_id: invitation_id.to_owned(),
             pending,
@@ -256,13 +227,6 @@ impl ForegroundServerFlow<'_> {
             return Err(invitation_invalid_input());
         }
         self.require_team_role(team_id).await?;
-        self.require_current()?;
-        self.runtime
-            .foreground_attachments
-            .require_invitation_lease_capacity(
-                &self.expected.account_id,
-                self.runtime.clock.now_ms()?,
-            )?;
         let token = self.token().await?;
         let answer = self
             .http
@@ -279,14 +243,14 @@ impl ForegroundServerFlow<'_> {
             )
             .await?;
         let InvitationMutationAnswer::Confirmed(created) = answer else {
-            return self.publish(RuntimeResponse::TeamInvitationUncertain {
+            return Ok(RuntimeResponse::TeamInvitationUncertain {
                 phase: InvitationUncertainPhase::FirstSend,
                 original_invitation_id: None,
             });
         };
         let token = InvitationToken::from(created.token);
         if created.invitation_id.is_empty() || token.is_empty() {
-            return self.publish(RuntimeResponse::TeamInvitationUncertain {
+            return Ok(RuntimeResponse::TeamInvitationUncertain {
                 phase: InvitationUncertainPhase::FirstSend,
                 original_invitation_id: None,
             });
@@ -296,7 +260,7 @@ impl ForegroundServerFlow<'_> {
                 if !recipient_user_id.is_empty() && !public_key.is_empty() =>
             {
                 let Ok(fingerprint) = rsa_public_key_fingerprint(&public_key) else {
-                    return self.publish(RuntimeResponse::TeamInvitationUncertain {
+                    return Ok(RuntimeResponse::TeamInvitationUncertain {
                         phase: InvitationUncertainPhase::FirstSend,
                         original_invitation_id: None,
                     });
@@ -309,46 +273,25 @@ impl ForegroundServerFlow<'_> {
             }
             (None, None) => None,
             _ => {
-                return self.publish(RuntimeResponse::TeamInvitationUncertain {
+                return Ok(RuntimeResponse::TeamInvitationUncertain {
                     phase: InvitationUncertainPhase::FirstSend,
                     original_invitation_id: None,
                 });
             }
         };
-        self.require_current()?;
-        let _publication = self
-            .runtime
-            .publication
-            .lock()
-            .expect("publication lock poisoned");
-        self.runtime
-            .require_team_page_scope(&self.expected, self.cancellation)?;
-        if !self
-            .runtime
-            .foreground_attachments
-            .publication(&self.foreground)
-            .begin()
-        {
-            return Err(invitation_cancelled());
-        }
-        let continuation_id = if let Some(candidate) = &candidate {
-            Some(self.runtime.foreground_attachments.issue_invitation_lease(
-                InvitationLeaseBinding {
-                    account_id: self.expected.account_id.clone(),
-                    incarnation: self.expected.incarnation.clone(),
-                    lock_epoch: self.expected.lock_epoch,
-                    team_id: team_id.to_owned(),
-                    invitation_id: created.invitation_id.clone(),
-                    email: email.to_owned(),
-                    role,
-                    recipient_user_id: candidate.recipient_user_id.clone(),
-                    public_key: candidate.public_key.clone(),
-                },
-                self.runtime.clock.now_ms()?,
-            )?)
-        } else {
-            None
-        };
+        let continuation_id = candidate.as_ref().map(|candidate| {
+            let continuation = InvitationContinuation {
+                team_id: team_id.to_owned(),
+                invitation_id: created.invitation_id.clone(),
+                email,
+                role,
+                recipient_user_id: candidate.recipient_user_id.clone(),
+                public_key: candidate.public_key.clone(),
+            };
+            let id = bittery_crypto_core::generate_uuid();
+            self.session.invitations().insert(id.clone(), continuation);
+            id
+        });
         Ok(RuntimeResponse::TeamInvitationCreated {
             invitation_id: created.invitation_id,
             token,
@@ -357,25 +300,32 @@ impl ForegroundServerFlow<'_> {
         })
     }
 
+    /// Until the first invitation is cancelled, a failure changes nothing and may be tried again.
     async fn provision(&mut self, continuation_id: &str) -> Result<RuntimeResponse, RuntimeError> {
-        let reserved_at_ms = self.runtime.clock.now_ms()?;
-        let binding = self
-            .runtime
-            .foreground_attachments
-            .reserve_invitation_lease(
-                &self.expected.account_id,
-                &self.expected.incarnation,
-                self.expected.lock_epoch,
-                continuation_id,
-                reserved_at_ms,
-                self.cancellation.clone(),
-            )?;
-        let mut reservation = InvitationReservation {
-            runtime: self.runtime,
-            id: continuation_id.to_owned(),
-            reserved_at_ms,
-            consumed: false,
+        let binding = self.session.invitations().remove(continuation_id);
+        let binding = binding.ok_or_else(invitation_authority_missing)?;
+        let prepared = self.prepare_vault_keys(&binding).await;
+        let (evidence, pending_vault_keys) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                let mut waiting = self.session.invitations();
+                waiting.insert(continuation_id.to_owned(), binding);
+                return Err(error);
+            }
         };
+        if pending_vault_keys.is_empty() {
+            return Ok(RuntimeResponse::TeamInvitationProvisioningNotRequired {
+                invitation_id: binding.invitation_id,
+            });
+        }
+        self.replace_invitation(binding, evidence, pending_vault_keys)
+            .await
+    }
+
+    async fn prepare_vault_keys(
+        &mut self,
+        binding: &InvitationContinuation,
+    ) -> Result<PreparedVaultKeys, RuntimeError> {
         self.require_team_role(&binding.team_id).await?;
         let invitations: Vec<server_contract::InvitationListResponse> = self
             .pages(&binding.team_id, TeamPageListKind::Invitations)
@@ -407,10 +357,7 @@ impl ForegroundServerFlow<'_> {
         let evidence = vault_evidence(&vaults)?;
         let pending_vault_keys = self.seal_current_team_vaults(&vaults, &approved_key)?;
         if pending_vault_keys.is_empty() {
-            reservation.consume();
-            return self.publish(RuntimeResponse::TeamInvitationProvisioningNotRequired {
-                invitation_id: binding.invitation_id,
-            });
+            return Ok((evidence, pending_vault_keys));
         }
         self.require_team_role(&binding.team_id).await?;
         let latest: Vec<server_contract::TeamVaultResponse> = self
@@ -419,17 +366,16 @@ impl ForegroundServerFlow<'_> {
         if vault_evidence(&latest)? != evidence {
             return Err(invitation_authority_missing());
         }
-        self.require_current()?;
-        self.runtime
-            .foreground_attachments
-            .invitation_lease_reserved(
-                &self.expected.account_id,
-                &self.expected.incarnation,
-                self.expected.lock_epoch,
-                continuation_id,
-                self.runtime.clock.now_ms()?,
-            )?;
-        reservation.consume();
+        Ok((evidence, pending_vault_keys))
+    }
+
+    /// Cancels the first invitation and sends one with the Vault keys.
+    async fn replace_invitation(
+        &mut self,
+        binding: InvitationContinuation,
+        evidence: VaultEvidence,
+        pending_vault_keys: Vec<server_contract::PendingVaultKeyRequest>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         let token = self.token().await?;
         let cancelled = self
             .http
@@ -441,7 +387,7 @@ impl ForegroundServerFlow<'_> {
             )
             .await?;
         let InvitationMutationAnswer::Confirmed(cancelled) = cancelled else {
-            return self.publish(RuntimeResponse::TeamInvitationUncertain {
+            return Ok(RuntimeResponse::TeamInvitationUncertain {
                 phase: InvitationUncertainPhase::CancelOriginal,
                 original_invitation_id: Some(binding.invitation_id),
             });
@@ -458,9 +404,6 @@ impl ForegroundServerFlow<'_> {
                 Err(_) => return self.incomplete_after_cancel(&binding.invitation_id).await,
             };
         if vault_evidence(&latest).ok().as_ref() != Some(&evidence) {
-            return self.incomplete_after_cancel(&binding.invitation_id).await;
-        }
-        if self.require_current().is_err() {
             return self.incomplete_after_cancel(&binding.invitation_id).await;
         }
         let token = self.token().await?;
@@ -493,7 +436,7 @@ impl ForegroundServerFlow<'_> {
                 {
                     return self.incomplete_after_cancel(&binding.invitation_id).await;
                 }
-                self.publish(RuntimeResponse::TeamInvitationProvisioned {
+                Ok(RuntimeResponse::TeamInvitationProvisioned {
                     invitation_id: replacement.invitation_id,
                     token,
                 })
@@ -506,7 +449,7 @@ impl ForegroundServerFlow<'_> {
         &self,
         invitation_id: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.publish(RuntimeResponse::TeamInvitationUncertain {
+        Ok(RuntimeResponse::TeamInvitationUncertain {
             phase: InvitationUncertainPhase::ReplacementSend,
             original_invitation_id: Some(invitation_id.to_owned()),
         })
@@ -534,10 +477,6 @@ impl ForegroundServerFlow<'_> {
             .filter(|vault| vault.vault_type == AuthorityVaultType::Team)
             .map(|vault| (vault.id.clone(), AuthorityVaultRecord::clone(vault)))
             .collect::<HashMap<String, AuthorityVaultRecord>>();
-        let material = self
-            .runtime
-            .copy_live_vault_key_material(&self.expected.account_id, &self.expected.incarnation)
-            .ok_or_else(invitation_authentication_required)?;
         let mut pending = Vec::with_capacity(accessible_count);
         for vault in vaults {
             // The Team list includes Vaults this admin has not joined. Only a
@@ -561,7 +500,7 @@ impl ForegroundServerFlow<'_> {
             ) {
                 continue;
             }
-            let key = super::vault_key::sealing_key(&state, &local, &material)?;
+            let key = super::vault_key::sealing_key(&state, &local, &self.session.keys)?;
             let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key)
                 .map_err(|_| invitation_authority_missing())?;
             pending.push(server_contract::PendingVaultKeyRequest {
@@ -577,9 +516,13 @@ impl ForegroundServerFlow<'_> {
     }
 }
 
+/// The Vaults of the Team with the wrapped key of each, to see whether anything changed.
+type VaultEvidence = Vec<(String, Option<String>)>;
+type PreparedVaultKeys = (VaultEvidence, Vec<server_contract::PendingVaultKeyRequest>);
+
 fn vault_evidence(
     vaults: &[server_contract::TeamVaultResponse],
-) -> Result<Vec<(String, Option<String>)>, RuntimeError> {
+) -> Result<VaultEvidence, RuntimeError> {
     let mut seen = HashSet::new();
     let mut result = vaults
         .iter()
@@ -594,9 +537,6 @@ fn vault_evidence(
     Ok(result)
 }
 
-fn invitation_cancelled() -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::Cancelled, "Invitation request cancelled")
-}
 fn invitation_authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,

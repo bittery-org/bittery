@@ -13,7 +13,8 @@ use super::account_setup::{
     kdf_params, not_applied, outcome_unknown, require_not_cancelled, settle_submission,
     vault_keys_were_outdated, AccountSetup, SubmittedCredentials, MAX_SUBMISSIONS,
 };
-use super::worker::SigningIn;
+use super::changes::AccountScope;
+use super::session::ended_meanwhile;
 use super::*;
 use crate::{
     account_keys::{
@@ -34,9 +35,12 @@ use bittery_crypto_core::{
 };
 use subtle::ConstantTimeEq;
 
-/// What this Device stores about how the Account is opened.
+/// An unlocked Account, and what this Device stores about how it is opened.
 pub(super) struct Installed {
-    pub(super) snapshot: Arc<AccountState>,
+    pub(super) state: Arc<AccountState>,
+    /// Every request to the Server ends with the next Lock. What is stored after one is not
+    /// interrupted, because a Lock waits for that.
+    pub(super) alive: Alive,
     metadata: AccountMetadataDocument,
     quick_unlock: QuickUnlockDocument,
 }
@@ -68,110 +72,68 @@ pub(super) struct Proof {
 }
 
 impl Runtime {
-    pub(super) async fn request_credential_change(
+    pub(super) async fn change_credentials(
         &self,
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = request
-            .account_id()
-            .expect("a credential change names its Account")
-            .clone();
-        let response = {
-            let _admission = self.teardown_admission.read().await;
-            self.reject_request_during_pending_teardown(&request)?;
-            let signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
-            let installed = self.installed_credentials(&account_id).await?;
-            let lifetime = RequestCancellation::new();
-            let _foreground = self.foreground_attachments.register(
-                &account_id,
-                &installed.snapshot.incarnation,
-                lifetime.clone(),
-            )?;
-            require_not_cancelled(&cancellation)?;
-            match request {
-                RuntimeRequest::PrepareAccountKey {
-                    current_master_password,
-                    kind,
-                    ..
-                } => self.prepare_account_key(&installed, &current_master_password, kind),
-                RuntimeRequest::PrepareEmailChange {
-                    current_master_password,
-                    new_email,
-                    ..
-                } => {
-                    self.prepare_email_change(
-                        &installed,
-                        current_master_password,
-                        &new_email,
-                        lifetime,
-                    )
-                    .await
-                }
-                RuntimeRequest::ChangeCredentials {
-                    current_master_password,
-                    change: CredentialChange::RecoveryKey,
-                    ..
-                } => {
-                    self.change_recovery_key(
-                        &installed,
-                        current_master_password,
-                        cancellation,
-                        lifetime,
-                    )
-                    .await
-                }
-                RuntimeRequest::ChangeCredentials {
-                    current_master_password,
-                    change,
-                    ..
-                } => {
-                    self.change_credentials(
-                        installed,
-                        current_master_password,
-                        change,
-                        cancellation,
-                        lifetime,
-                        signing_in,
-                    )
-                    .await
-                }
-                _ => unreachable!("only credential changes enter this module"),
-            }?
+        let RuntimeRequest::ChangeCredentials {
+            account_id,
+            current_master_password,
+            change,
+        } = request
+        else {
+            unreachable!("the caller passes a credential change")
         };
-        if response == (RuntimeResponse::CredentialsChanged { unlocked: false }) {
+        let unlocked = {
+            let installed = self.installed_credentials(&account_id).await?;
+            let signing_in = self.begin_signing_in(&account_id);
+            let signing_in = installed.alive.run(&cancellation, signing_in).await?;
+            let current = installed.credentials(current_master_password);
+            let unlocked = if change == CredentialChange::RecoveryKey {
+                self.change_recovery_key(&installed, &current, &cancellation)
+                    .await?;
+                true
+            } else {
+                self.replace_credentials(&installed, &current, &change, &cancellation)
+                    .await?
+            };
+            // The worker goes on before anybody waits for it.
+            drop(signing_in);
+            unlocked
+                && self
+                    .after_unlock(&installed.alive, &account_id, &cancellation)
+                    .await
+                    .is_ok()
+        };
+        if !unlocked {
             // The live keys and the Session belong to the replaced credentials. The new ones are
             // stored, so the master password opens the Account again.
-            let _ = self
-                .retire_account_access(&account_id, AccessRetirement::Lock)
-                .await;
+            let _ = self.lock(&account_id).await;
         }
-        Ok(response)
+        Ok(RuntimeResponse::CredentialsChanged { unlocked })
     }
 
     pub(super) async fn installed_credentials(
         &self,
         account_id: &AccountId,
     ) -> Result<Installed, RuntimeError> {
-        let snapshot = self.require_setup_access(account_id)?;
+        let alive = self.session(account_id)?.alive.clone();
+        let state = self.require_snapshot(account_id)?;
         let missing = || {
             RuntimeError::new(
                 RuntimeErrorCode::CredentialUnavailable,
                 "This Device does not store the credentials of this Account",
             )
         };
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account_id, &snapshot.incarnation)
-            .await?
-            .ok_or_else(missing)?;
-        let quick_unlock = self
-            .platform_storage
-            .load_quick_unlock(account_id, &snapshot.incarnation)
-            .await?
-            .ok_or_else(missing)?;
+        let storage = &self.platform_storage;
+        let metadata = storage.load_account_metadata(account_id, &state.incarnation);
+        let metadata = metadata.await?.ok_or_else(missing)?;
+        let quick_unlock = storage.load_quick_unlock(account_id, &state.incarnation);
+        let quick_unlock = quick_unlock.await?.ok_or_else(missing)?;
         Ok(Installed {
-            snapshot,
+            state,
+            alive,
             metadata,
             quick_unlock,
         })
@@ -179,13 +141,14 @@ impl Runtime {
 
     /// Compares the master password with the unlocked Account, so that a typing error shows before the
     /// person saves the new key. The change itself proves it at the Server.
-    fn prepare_account_key(
+    pub(super) async fn prepare_account_key(
         &self,
-        installed: &Installed,
+        session: &Session,
+        account_id: AccountId,
         current_master_password: &str,
         kind: AccountKeyKind,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = &installed.snapshot.account_id;
+        let installed = self.installed_credentials(&account_id).await?;
         let typed = derive_keys(
             current_master_password,
             &installed.quick_unlock.secret_key,
@@ -193,10 +156,8 @@ impl Runtime {
             &installed.metadata.pinned_kdf_profile,
         )
         .map_err(|_| startup_invariant("Account keys could not be derived"))?;
-        let opens = self
-            .copy_live_master_unlock_key(account_id, &installed.snapshot.incarnation)
-            .is_some_and(|live| bool::from(live.ct_eq(&typed.master_unlock_key)));
-        if !opens {
+        let live = &session.keys.master_unlock_key;
+        if !bool::from(live.ct_eq(&typed.master_unlock_key)) {
             return Err(credentials_rejected());
         }
         let key = Zeroizing::new(match kind {
@@ -206,60 +167,72 @@ impl Runtime {
         let response = RuntimeResponse::AccountKeyPrepared {
             key: SecretString::from(key.as_str()),
         };
-        self.replace_account_setup(Some(AccountSetup::NewKey {
-            account_id: account_id.clone(),
+        let mut access = self.access();
+        if session.alive.is_over() {
+            return Err(ended_meanwhile());
+        }
+        access.setup = Some(AccountSetup::NewKey {
+            account_id,
             kind,
             key,
-        }));
+        });
         Ok(response)
     }
 
     /// The master password is proved before the code is sent, so only the code can be wrong later.
-    async fn prepare_email_change(
+    pub(super) async fn prepare_email_change(
         &self,
-        installed: &Installed,
-        current_master_password: SecretString,
-        new_email: &str,
-        lifetime: RequestCancellation,
+        request: RuntimeRequest,
+        cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let RuntimeRequest::PrepareEmailChange {
+            account_id,
+            current_master_password,
+            new_email,
+        } = request
+        else {
+            unreachable!("the caller passes a new email")
+        };
+        let installed = self.installed_credentials(&account_id).await?;
+        let alive = &installed.alive;
+        let signing_in = self.begin_signing_in(&account_id);
+        let _signing_in = alive.run(&cancellation, signing_in).await?;
         let current = installed.credentials(current_master_password);
         let http = installed.http(self)?;
         let proof = self
-            .prove_current_credentials(&http, installed, &current, &lifetime)
+            .prove_current_credentials(&http, &installed, &current)
             .await?
             .ok_or_else(credentials_rejected)?;
+        let email = normalize_email(&new_email);
+        let code = http.request_email_change_code(&proof.token, email, cancellation.clone());
         Ok(RuntimeResponse::EmailChangePrepared {
-            code_required: http
-                .request_email_change_code(&proof.token, normalize_email(new_email), lifetime)
-                .await?,
+            code_required: alive.run(&cancellation, code).await?,
         })
     }
 
-    async fn change_credentials(
+    /// Answers whether the Account is open with the new credentials.
+    async fn replace_credentials(
         &self,
-        installed: Installed,
-        current_master_password: SecretString,
-        change: CredentialChange,
-        cancellation: RequestCancellation,
-        lifetime: RequestCancellation,
-        signing_in: SigningIn<'_>,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let snapshot = &installed.snapshot;
-        let current = installed.credentials(current_master_password);
+        installed: &Installed,
+        current: &Credentials,
+        change: &CredentialChange,
+        cancellation: &RequestCancellation,
+    ) -> Result<bool, RuntimeError> {
+        let (state, alive) = (&installed.state, &installed.alive);
         let mut next = Credentials {
             email: current.email.clone(),
             master_password: current.master_password.clone(),
             secret_key: current.secret_key.clone(),
             kdf_profile: current.kdf_profile.clone(),
         };
-        match &change {
+        match change {
             CredentialChange::MasterPassword {
                 new_master_password,
             } => next.master_password = new_master_password.clone(),
             CredentialChange::Email { new_email, .. } => next.email = normalize_email(new_email),
             CredentialChange::SecretKey => {
                 let key =
-                    self.prepared_account_key(&snapshot.account_id, AccountKeyKind::SecretKey)?;
+                    self.prepared_account_key(&state.account_id, AccountKeyKind::SecretKey)?;
                 next.secret_key = SecretString::from(key.as_str());
             }
             CredentialChange::RecoveryKey => unreachable!("it does not replace the credentials"),
@@ -269,27 +242,25 @@ impl Runtime {
         next.kdf_profile = sealed.kdf_profile.clone();
 
         let http = installed.http(self)?;
+        let never = RequestCancellation::new();
         let mut submission = 1;
         let verified = loop {
             let Some(proof) = self
-                .prove_current_credentials(&http, &installed, &current, &lifetime)
+                .prove_current_credentials(&http, installed, current)
                 .await?
             else {
                 // An earlier attempt may have arrived after all. Then the new credentials tell.
-                match try_authenticate(&http, next.input(), lifetime.clone()).await? {
-                    Some(verified) if verified.user.id == snapshot.user_id => {
-                        break Some(verified);
-                    }
+                let signed_in = try_authenticate(&http, next.input(), never.clone());
+                match alive.run(&never, signed_in).await? {
+                    Some(verified) if verified.user.id == state.user_id => break Some(verified),
                     _ => return Err(credentials_rejected()),
                 }
             };
-            let request = change_request(&change, &snapshot.user_id, &proof, &sealed, &next)?;
+            let request = change_request(change, &state.user_id, &proof, &sealed, &next)?;
             // From here on the caller cannot take the change back.
-            require_not_cancelled(&cancellation)?;
-            require_not_cancelled(&lifetime)?;
-            let answer = http
-                .change_credentials(&proof.token, &request, lifetime.clone())
-                .await?;
+            require_not_cancelled(cancellation)?;
+            let submitted = http.change_credentials(&proof.token, &request, never.clone());
+            let answer = alive.run(&never, submitted).await?;
             if found_an_old_sign_in(&answer) && submission > 1 {
                 return Err(not_applied());
             }
@@ -299,20 +270,19 @@ impl Runtime {
                 submission += 1;
                 continue;
             }
-            let settled = settle_submission(
-                &http,
-                answer,
-                SubmittedCredentials {
-                    user_id: &snapshot.user_id,
-                    email: &next.email,
-                    master_password: &next.master_password,
-                    secret_key: &next.secret_key,
-                    kdf_profile: &next.kdf_profile,
-                },
-                lifetime.clone(),
-            )
-            .await;
-            match settled {
+            if matches!(answer, SubmissionAnswer::Accepted) {
+                // Whatever happens next, only these open the Account.
+                self.store_credentials(installed, &next, &sealed).await?;
+            }
+            let submitted = SubmittedCredentials {
+                user_id: &state.user_id,
+                email: &next.email,
+                master_password: &next.master_password,
+                secret_key: &next.secret_key,
+                kdf_profile: &next.kdf_profile,
+            };
+            let settled = settle_submission(&http, answer, submitted, never.clone());
+            match alive.run(&never, settled).await {
                 Ok(verified) => break verified,
                 Err(error)
                     if matches!(
@@ -323,7 +293,7 @@ impl Runtime {
                     // Signing in also ends the Session of the lost request, so that a late delivery
                     // cannot apply it after all.
                     let current_still_counts = self
-                        .prove_current_credentials(&http, &installed, &current, &lifetime)
+                        .prove_current_credentials(&http, installed, current)
                         .await;
                     return Err(match current_still_counts {
                         Ok(Some(_)) => not_applied(),
@@ -333,13 +303,15 @@ impl Runtime {
                 Err(error) => return Err(error),
             }
         };
-        self.replace_account_setup(None);
-        Ok(RuntimeResponse::CredentialsChanged {
-            unlocked: self
-                .open_with_new_credentials(installed, &next, &sealed, verified, signing_in)
-                .await
-                .is_ok(),
-        })
+        self.access().setup = None;
+        // If opening fails, a Quick unlock with the new credentials still works.
+        self.store_credentials(installed, &next, &sealed).await?;
+        let Some(verified) = verified else {
+            return Ok(false);
+        };
+        let scope = AccountScope::from(state);
+        let opened = self.open_verified(alive, &scope, verified).await;
+        Ok(opened.is_ok())
     }
 
     /// Signing in ends the Session this Device had, so the new one takes its place at once. `None`
@@ -349,10 +321,10 @@ impl Runtime {
         http: &AuthHttpClient<'_>,
         installed: &Installed,
         current: &Credentials,
-        lifetime: &RequestCancellation,
     ) -> Result<Option<Proof>, RuntimeError> {
-        let Some(verified) = try_authenticate(http, current.input(), lifetime.clone()).await?
-        else {
+        let never = RequestCancellation::new();
+        let signed_in = try_authenticate(http, current.input(), never.clone());
+        let Some(verified) = installed.alive.run(&never, signed_in).await? else {
             return Ok(None);
         };
         let proof = Proof {
@@ -366,61 +338,43 @@ impl Runtime {
             installed.metadata.clone(),
             installed.quick_unlock.clone(),
             false,
-            &SystemClock,
+            &*self.clock,
         )?;
+        let account_id = &installed.state.account_id;
+        let _storage = self.storage_of(account_id).await?;
         self.platform_storage
             .store_current_session(&prepared.current_session)
             .await?;
-        self.note_session_available(&installed.snapshot.account_id);
+        self.note_session_available(account_id);
         Ok(Some(proof))
     }
 
-    /// Stores the new credentials first. If opening fails, a Quick unlock with them still works.
-    async fn open_with_new_credentials(
+    async fn store_credentials(
         &self,
-        installed: Installed,
+        installed: &Installed,
         next: &Credentials,
         sealed: &AccountCredentials,
-        verified: Option<VerifiedAuthentication>,
-        signing_in: SigningIn<'_>,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let Installed {
-            snapshot,
-            mut metadata,
-            mut quick_unlock,
-        } = installed;
-        let account_id = &snapshot.account_id;
+    ) -> Result<(), RuntimeError> {
+        let (account_id, incarnation) = (&installed.state.account_id, &installed.state.incarnation);
+        let mut metadata = installed.metadata.clone();
         metadata.email = next.email.clone();
         metadata.secret_key_hint = get_secret_key_hint(&next.secret_key);
         metadata.pinned_kdf_profile = next.kdf_profile.clone();
+        let mut quick_unlock = installed.quick_unlock.clone();
         quick_unlock.secret_key = next.secret_key.clone();
+        let _storage = self.storage_of(account_id).await?;
         let storage = &self.platform_storage;
         storage.store_account_metadata(&metadata).await?;
         storage.store_quick_unlock(&quick_unlock).await?;
-        if let Ok(Some(_)) = storage
-            .load_biometric_unlock(account_id, &snapshot.incarnation)
-            .await
-        {
-            storage
-                .store_biometric_unlock(&seal_biometric_unlock(
-                    account_id,
-                    &snapshot.incarnation,
-                    &sealed.master_unlock_key,
-                )?)
-                .await?;
+        let biometric_unlock = storage.load_biometric_unlock(account_id, incarnation).await;
+        if let Ok(Some(_)) = biometric_unlock {
+            let key = &sealed.master_unlock_key;
+            let sealed = seal_biometric_unlock(account_id, incarnation, key)?;
+            storage.store_biometric_unlock(&sealed).await?;
         }
-        {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.account_display_identities
-                .lock()
-                .expect("Account display identity lock poisoned")
-                .insert(account_id.clone(), account_presentation(&metadata));
-        }
-        self.biometric.retire(account_id);
-        let verified = verified.ok_or_else(outcome_unknown)?;
-        let prepared = prepare_quick_unlock(verified, metadata, quick_unlock, false, &SystemClock)?;
-        self.commit_quick_unlock(snapshot, prepared, signing_in)
-            .await
+        self.access().account(account_id).identity = Some(account_presentation(&metadata));
+        self.publish_change();
+        Ok(())
     }
 
     /// The master unlock key stays, and with it every other key and Session. No sign-in tells which
@@ -428,16 +382,14 @@ impl Runtime {
     async fn change_recovery_key(
         &self,
         installed: &Installed,
-        current_master_password: SecretString,
-        cancellation: RequestCancellation,
-        lifetime: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let recovery_key =
-            self.prepared_account_key(&installed.snapshot.account_id, AccountKeyKind::RecoveryKey)?;
-        let current = installed.credentials(current_master_password);
+        current: &Credentials,
+        cancellation: &RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        let account_id = &installed.state.account_id;
+        let recovery_key = self.prepared_account_key(account_id, AccountKeyKind::RecoveryKey)?;
         let http = installed.http(self)?;
         let mut proof = self
-            .prove_current_credentials(&http, installed, &current, &lifetime)
+            .prove_current_credentials(&http, installed, current)
             .await?
             .ok_or_else(credentials_rejected)?;
         let request = CredentialChangeRequest::RecoveryKey(RecoveryKeyRequest {
@@ -450,23 +402,22 @@ impl Runtime {
             )?,
             recovery_key_hint: get_secret_key_hint(&recovery_key),
         });
-        require_not_cancelled(&cancellation)?;
-        require_not_cancelled(&lifetime)?;
+        require_not_cancelled(cancellation)?;
+        let never = RequestCancellation::new();
         for submission in 1..=MAX_SUBMISSIONS {
-            let answer = http
-                .change_credentials(&proof.token, &request, lifetime.clone())
-                .await?;
+            let submitted = http.change_credentials(&proof.token, &request, never.clone());
+            let answer = installed.alive.run(&never, submitted).await?;
             if submission == 1 && found_an_old_sign_in(&answer) {
                 proof = self
-                    .prove_current_credentials(&http, installed, &current, &lifetime)
+                    .prove_current_credentials(&http, installed, current)
                     .await?
                     .ok_or_else(credentials_rejected)?;
                 continue;
             }
             match answer {
                 SubmissionAnswer::Accepted => {
-                    self.replace_account_setup(None);
-                    return Ok(RuntimeResponse::CredentialsChanged { unlocked: true });
+                    self.access().setup = None;
+                    return Ok(());
                 }
                 SubmissionAnswer::Refused(error) if submission == 1 => return Err(error),
                 answer if found_an_old_sign_in(&answer) => return Err(not_applied()),

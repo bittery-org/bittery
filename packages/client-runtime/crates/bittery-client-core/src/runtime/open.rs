@@ -1,8 +1,11 @@
+//! The start: what is stored becomes the list of Accounts, all of them locked.
+use super::session::AccountAccess;
 use super::*;
+use crate::Incarnation;
 
 impl Runtime {
     pub async fn open(&self) -> Result<(), RuntimeError> {
-        let _catalog_guard = self.catalog_transition.lock().await;
+        let _catalog = self.catalog.lock().await;
         self.ensure_not_closed()?;
         if self.ready.load(Ordering::SeqCst) {
             return Ok(());
@@ -16,93 +19,93 @@ impl Runtime {
 
     async fn open_accounts(&self) -> Result<(), RuntimeError> {
         self.open_local_databases().await?;
-        let Some(catalog) = self.finish_interrupted_removals().await? else {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            self.ensure_not_closed()?;
-            self.publish_restored_accounts(&[]);
-            self.ready.store(true, Ordering::SeqCst);
-            return Ok(());
+        let catalog = match self.finish_interrupted_removals().await? {
+            Some(catalog) => Some(self.reconcile(catalog).await?),
+            None => None,
         };
-
-        let mut reconciled_accounts = Vec::with_capacity(catalog.accounts.len());
-        let mut restored: Vec<(
-            Arc<AccountState>,
-            AccountAccessState,
-            AccountDisplayIdentity,
-        )> = Vec::with_capacity(catalog.accounts.len());
-        let mut orphaned_generations = Vec::new();
-        let mut corrected = false;
-
-        for account in &catalog.accounts {
-            self.ensure_not_closed()?;
-            let snapshot = self.load_installed_replica(account).await?;
-            let (active, orphaned) = reconcile_catalog_account(account, snapshot.as_deref())?;
-            corrected |= active != account.active_incarnation || account.pending_install.is_some();
-            if let Some(orphaned) = orphaned {
-                orphaned_generations.push((account.account_id.clone(), orphaned));
-            }
-            let Some(active) = active else {
-                continue;
-            };
-            let snapshot = snapshot.ok_or_else(crate::replica::unreadable_local_data)?;
+        let mut restored = Vec::new();
+        for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
+            let account_id = &account.account_id;
+            let state = self.require_snapshot(account_id)?;
             let metadata = self
                 .platform_storage
-                .load_account_metadata(&account.account_id, &active)
+                .load_account_metadata(account_id, &state.incarnation)
                 .await?
                 .ok_or_else(|| startup_invariant("active Account has no generation metadata"))?;
-            if snapshot.account_id != account.account_id
-                || snapshot.incarnation != active
-                || snapshot.user_id != metadata.user_id
-            {
+            if state.user_id != metadata.user_id {
                 return Err(crate::replica::unreadable_local_data());
             }
-            let access = self
-                .restored_access_state(&account.account_id, &active)
+            let mut restored_as = AccountAccess::default();
+            restored_as.closed_as = self
+                .restored_access_state(account_id, &state.incarnation)
                 .await?;
-            reconciled_accounts.push(DeviceCatalogAccount {
-                account_id: account.account_id.clone(),
-                active_incarnation: Some(active),
-                removal_pending: account.removal_pending,
-                pending_install: None,
-            });
-            restored.push((snapshot, access, account_presentation(&metadata)));
-        }
-
-        let reconciled_catalog = catalog.with_accounts(reconciled_accounts)?;
-        for account in &reconciled_catalog.accounts {
+            restored_as.identity = Some(account_presentation(&metadata));
             // An interrupted removal keeps its Account listed, but only to be removed again.
-            if account.removal_pending {
-                self.pending_teardown
-                    .lock()
-                    .expect("pending teardown lock poisoned")
-                    .insert(&TeardownScope::Account {
-                        account_id: account.account_id.clone(),
-                    });
-            }
+            restored_as.is_leaving = account.removal_pending;
+            restored.push((state, restored_as));
         }
-
-        if corrected {
-            self.ensure_not_closed()?;
-            self.platform_storage
-                .store_device_catalog(&reconciled_catalog)
-                .await?;
-            for (account_id, incarnation) in orphaned_generations {
-                let _ = self
-                    .platform_storage
-                    .remove_account_metadata(&account_id, &incarnation)
-                    .await;
-                let _ = self
-                    .platform_storage
-                    .remove_unlock_material(&account_id, &incarnation)
-                    .await;
-            }
-        }
-
-        let _publication = self.publication.lock().expect("publication lock poisoned");
+        let states: Vec<_> = restored.iter().map(|(state, _)| state.clone()).collect();
+        self.replica.replace_cache(&states);
+        let mut access = self.access();
         self.ensure_not_closed()?;
-        self.publish_restored_accounts(&restored);
+        for (state, restored_as) in restored {
+            access
+                .accounts
+                .insert(state.account_id.clone(), restored_as);
+        }
+        access.touch();
         self.ready.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// The Accounts of this Device. A sign-in that did not come to its end is finished or taken back
+    /// first.
+    pub(super) async fn installed_accounts(
+        &self,
+    ) -> Result<Option<DeviceCatalogDocument>, RuntimeError> {
+        let catalog = self.platform_storage.load_device_catalog().await?;
+        Ok(match catalog {
+            Some(catalog)
+                if catalog
+                    .accounts
+                    .iter()
+                    .any(|account| account.pending_install.is_some()) =>
+            {
+                Some(self.reconcile(catalog).await?)
+            }
+            catalog => catalog,
+        })
+    }
+
+    /// Reads every Account. The Replica decides which sign-in counts.
+    async fn reconcile(
+        &self,
+        catalog: DeviceCatalogDocument,
+    ) -> Result<DeviceCatalogDocument, RuntimeError> {
+        let mut installed = Vec::new();
+        let mut orphaned = Vec::new();
+        for account in &catalog.accounts {
+            self.ensure_not_closed()?;
+            let state = self.load_installed_replica(account).await?;
+            let (active, orphan) = reconcile_catalog_account(account, state.as_deref())?;
+            orphaned.extend(orphan.map(|orphan| (account.account_id.clone(), orphan)));
+            installed.extend(active.map(|active| DeviceCatalogAccount {
+                active_incarnation: Some(active),
+                pending_install: None,
+                ..account.clone()
+            }));
+        }
+        if installed == catalog.accounts {
+            return Ok(catalog);
+        }
+        for (account_id, incarnation) in &orphaned {
+            self.forget_incarnation(account_id, incarnation).await;
+        }
+        let reconciled = catalog.with_accounts(installed)?;
+        self.platform_storage
+            .store_device_catalog(&reconciled)
+            .await?;
+        Ok(reconciled)
     }
 
     /// One unreadable head must not stop the Account. The catalog and its metadata still say whose
@@ -141,21 +144,15 @@ impl Runtime {
             .filter(|account| account.removal_pending)
         {
             self.ensure_not_closed()?;
-            let scope = TeardownScope::Account {
-                account_id: account.account_id.clone(),
-            };
+            let account_id = &account.account_id;
             // The Replica goes first in the last stage, so without one only that stage is left.
-            if self.load_installed_replica(account).await?.is_some()
-                && (self
-                    .delete_secrets(&scope, account.active_incarnation.as_ref())
-                    .await
-                    .is_err()
-                    || self.delete_host_data(&scope).await.is_err())
-            {
-                continue;
+            let is_whole = self.load_installed_replica(account).await?.is_some();
+            if let Some(active) = account.active_incarnation.as_ref().filter(|_| is_whole) {
+                if self.forget_sign_in(account_id, active).await.is_err() {
+                    continue;
+                }
             }
-            if self.forget_account(&account.account_id).await == Err(TeardownPhase::PlatformStorage)
-            {
+            if self.forget_account(account_id).await == Err(TeardownPhase::PlatformStorage) {
                 return Err(RuntimeError::new(
                     RuntimeErrorCode::StorageUnavailable,
                     "An interrupted Account removal could not be finished",
@@ -165,20 +162,13 @@ impl Runtime {
         self.platform_storage.load_device_catalog().await
     }
 
-    /// How far a restart may carry one installed Account.
-    ///
-    /// A Device that still holds the Account's Quick Unlock document can reopen the Account with
-    /// the master password alone, which is exactly what `Locked` means, and exactly what
-    /// `AccessRetirement::Lock` leaves behind. Without it the Account needs email, master password,
-    /// and Secret Key again, which is `SignedOut`. Restoring everything as `SignedOut` collapsed
-    /// the two and left the host unable to tell a lock screen from a full Sign-in.
-    ///
-    /// Missing or unusable material is an answer, not a startup failure: it means this Device
-    /// has to sign in again. Only a host or executor failure propagates.
+    /// What an Account is after a start. As long as the Device has the Secret Key, the master password
+    /// alone opens it. Material that cannot be used is an answer and no failure: then the person signs
+    /// in again. Only a failure of the store is one.
     pub(super) async fn restored_access_state(
         &self,
         account_id: &AccountId,
-        incarnation: &crate::protocol::Incarnation,
+        incarnation: &Incarnation,
     ) -> Result<AccountAccessState, RuntimeError> {
         // The loader classifies unusable persisted material as `AuthenticationRequired`, so that
         // code means "absent" here and every other code stays a real failure.
@@ -195,159 +185,39 @@ impl Runtime {
             Err(error) => Err(error),
         }
     }
+}
 
-    fn publish_restored_accounts(
-        &self,
-        restored: &[(
-            Arc<AccountState>,
-            AccountAccessState,
-            AccountDisplayIdentity,
-        )],
-    ) {
-        self.recovery_accounts
-            .lock()
-            .expect("recovery Account lock poisoned")
-            .clear();
-        self.account_display_identities
-            .lock()
-            .expect("Account display identity lock poisoned")
-            .clear();
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .clear();
-        let snapshots: Vec<_> = restored
-            .iter()
-            .map(|(snapshot, _, _)| snapshot.clone())
-            .collect();
-        self.replica.replace_cache(&snapshots);
-        *self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned") = restored
-            .iter()
-            .map(|(snapshot, access, _)| (snapshot.account_id.clone(), *access))
-            .collect();
-        *self
-            .account_display_identities
-            .lock()
-            .expect("Account display identity lock poisoned") = restored
-            .iter()
-            .map(|(snapshot, _, identity)| (snapshot.account_id.clone(), identity.clone()))
-            .collect();
-        self.unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .clear();
-        *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned") = restored
-            .iter()
-            .map(|(snapshot, _, _)| (snapshot.account_id.clone(), snapshot.lock_epoch))
-            .collect();
-        self.lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .clear();
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
+/// Which incarnation counts, and which one an interrupted installation left behind.
+fn reconcile_catalog_account(
+    account: &DeviceCatalogAccount,
+    snapshot: Option<&AccountState>,
+) -> Result<(Option<Incarnation>, Option<Incarnation>), RuntimeError> {
+    if snapshot.is_none() && account.active_incarnation.is_some() {
+        return Err(crate::replica::unreadable_local_data());
     }
+    let Some(pending) = &account.pending_install else {
+        let active = account
+            .active_incarnation
+            .clone()
+            .ok_or_else(|| startup_invariant("catalog Account has no active incarnation"))?;
+        if snapshot.is_none_or(|snapshot| snapshot.incarnation != active) {
+            return Err(crate::replica::unreadable_local_data());
+        }
+        return Ok((Some(active), None));
+    };
 
-    // Bare Account identities are a fixture restore seam, not validated installation authority.
-    // Production restoration goes through open() and its AccountMetadata checks.
-    #[cfg(test)]
-    pub(crate) async fn restore_known_accounts(
-        &self,
-        account_ids: Vec<AccountId>,
-    ) -> Result<(), RuntimeError> {
-        let _catalog_guard = self.catalog_transition.lock().await;
-        self.ensure_open()?;
-        let mut unique = HashSet::with_capacity(account_ids.len());
-        for account_id in &account_ids {
-            if !unique.insert(account_id.clone()) {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::InvariantViolation,
-                    "known Account identity is duplicated",
-                ));
-            }
+    match snapshot.map(|snapshot| &snapshot.incarnation) {
+        Some(head) if head == &pending.incarnation => Ok((
+            Some(pending.incarnation.clone()),
+            account.active_incarnation.clone(),
+        )),
+        Some(head) if Some(head) == account.active_incarnation.as_ref() => Ok((
+            account.active_incarnation.clone(),
+            Some(pending.incarnation.clone()),
+        )),
+        None if account.active_incarnation.is_none() => {
+            Ok((None, Some(pending.incarnation.clone())))
         }
-        let mut lock_ids: HashSet<_> = self
-            .replica
-            .snapshots()
-            .into_iter()
-            .map(|snapshot| snapshot.account_id.clone())
-            .collect();
-        lock_ids.extend(account_ids.iter().cloned());
-        let mut lock_ids: Vec<_> = lock_ids.into_iter().collect();
-        lock_ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-        let execution_locks: Vec<_> = lock_ids
-            .iter()
-            .map(|account_id| self.account_execution_lock(account_id))
-            .collect::<Result<_, _>>()?;
-        let mut execution_guards = Vec::with_capacity(execution_locks.len());
-        for lock in &execution_locks {
-            execution_guards.push(lock.lock().await);
-        }
-        self.ensure_open()?;
-        let mut restored = Vec::new();
-        for account_id in &account_ids {
-            restored.push(self.replica.load(account_id).await?.ok_or_else(|| {
-                RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-            })?);
-        }
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        let invalidated_deliveries: Vec<_> = lock_ids
-            .iter()
-            .filter_map(|account_id| self.invalidate_delivery(account_id))
-            .collect();
-        self.replica.replace_cache(&restored);
-        self.recovery_accounts
-            .lock()
-            .expect("recovery Account lock poisoned")
-            .clear();
-        // This recovery seam has no validated AccountMetadata. Preserve the Account, but
-        // never carry a display identity from a different incarnation into it.
-        self.account_display_identities
-            .lock()
-            .expect("Account display identity lock poisoned")
-            .clear();
-        {
-            let mut access = self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned");
-            *access = restored
-                .iter()
-                .map(|snapshot| (snapshot.account_id.clone(), AccountAccessState::SignedOut))
-                .collect();
-        }
-        self.unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .clear();
-        self.live_master_unlock_keys
-            .lock()
-            .expect("live master unlock key lock poisoned")
-            .clear();
-        *self
-            .account_lock_epochs
-            .lock()
-            .expect("Account lock epoch lock poisoned") = restored
-            .iter()
-            .map(|snapshot| (snapshot.account_id.clone(), snapshot.lock_epoch))
-            .collect();
-        self.lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .clear();
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        drop(_publication);
-        drop(execution_guards);
-        drop(_catalog_guard);
-        for token in invalidated_deliveries {
-            token.wait_for_other_threads();
-        }
-        self.publish_all();
-        Ok(())
+        _ => Err(crate::replica::unreadable_local_data()),
     }
 }

@@ -7,8 +7,6 @@ mod http_transport;
 mod platform_storage;
 // Ticket 19 keeps Server authentication policy behind one typed Rust-owned HTTP seam.
 mod account_keys;
-mod binary_transfer_integrity;
-pub use binary_transfer_integrity::{AttachmentUploadIntegrity, BINARY_TRANSFER_CHUNK_BYTES};
 mod auth_http;
 // Ticket 19 keeps the complete unchanged SRP/KDF ceremony behind one private deep module.
 mod authentication;
@@ -19,6 +17,7 @@ mod device_timer;
 #[cfg(feature = "binding-test-harness")]
 #[doc(hidden)]
 pub use device_timer::sleep_device_timer_for_test;
+mod ports;
 mod protocol;
 mod replica;
 mod runtime;
@@ -75,18 +74,17 @@ pub use protocol::{
     ImportItemDraft, Incarnation, InvitationAdminAction, InvitationCandidate, InvitationToken,
     InvitationUncertainPhase, ItemCategory, ItemDraft, ItemDuplicateGuard, ItemEditGuard,
     ItemProjection, ItemProjectionStatus, ItemsProjection, LocalDataAccount, LoginItemData,
-    MyInvitationAction, MyTeamInvitation, ObservationControl, ObservationRequest, ObservationSink,
-    OperationProjection, OperationProjectionKind, OperationResolution, OperationsProjection,
-    Passkey, PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber,
-    PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError,
-    RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    RuntimeStatusProjection, SecureNoteItemData, ShareAccessLog, ShareAccessMode,
-    ShareAllowedEmail, ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal,
-    TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
-    TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
-    UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, UnverifiedVaultMember,
-    VaultExportItem, VaultExportProjection, VaultExportRetirementReason, VaultIconPatch,
-    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    MyInvitationAction, MyTeamInvitation, ObservationRequest, ObservationSink, OperationProjection,
+    OperationProjectionKind, OperationResolution, OperationsProjection, Passkey, PasskeyStatus,
+    PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData,
+    PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome,
+    RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
+    SecureNoteItemData, ShareAccessLog, ShareAccessMode, ShareAllowedEmail, ShareExpiration,
+    ShareLinkStatus, ShareLinkSummary, ShareRefusal, TeardownPhase, TeardownScope, TeardownStatus,
+    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy,
+    TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark,
+    UnverifiedVaultMember, VaultExport, VaultExportItem, VaultIconPatch, VaultProjection,
+    VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
     WritableVaultProjection,
 };
 
@@ -101,13 +99,8 @@ pub use replica::SqliteReplica;
 pub use runtime::{open_shared_item, ObservationHandle, Runtime};
 #[doc(hidden)]
 pub use runtime::{
-    AttachmentDownloadBinary, AttachmentDownloadBinaryRequest, AttachmentDownloadFacade,
-    AttachmentDownloadSink, AttachmentDownloadSinkError, AttachmentDownloadSinkPort,
-    AttachmentDownloadTransferPort, AttachmentTransferError, AttachmentUploadBinary,
-    AttachmentUploadBinaryOutcome, AttachmentUploadFacade, AttachmentUploadSource,
-    AttachmentUploadSourceError, AttachmentUploadSourcePort, AttachmentUploadTransferPort,
-    LocalDatabases, TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
-    Turn,
+    FileSource, FileTarget, LocalDatabases, ObjectDownload, ObjectStorage, ObjectUpload,
+    ObjectUploadOutcome, RequestFile, TransferFailed, Turn,
 };
 
 pub use runtime::{BiometricPort, BiometricPromptResult};

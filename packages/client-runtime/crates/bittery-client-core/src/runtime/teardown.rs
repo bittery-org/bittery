@@ -1,514 +1,113 @@
+//! Removing an Account from this Device, and wiping the whole Device.
 use super::*;
-use async_trait::async_trait;
-use std::collections::BTreeSet;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TeardownHostCleanupRequest {
-    DeleteAccount { account_id: AccountId },
-    WipeDevice,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TeardownHostCleanupResponse {
-    AccountDeleted,
-    DeviceWiped,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
-pub trait TeardownHostCleanup: Send + Sync {
-    async fn invoke(
-        &self,
-        request: TeardownHostCleanupRequest,
-    ) -> Result<TeardownHostCleanupResponse, RuntimeError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait(?Send)]
-pub trait TeardownHostCleanup {
-    async fn invoke(
-        &self,
-        request: TeardownHostCleanupRequest,
-    ) -> Result<TeardownHostCleanupResponse, RuntimeError>;
-}
-
-pub(super) struct UnavailableTeardownHostCleanup;
-
-/// Every teardown scope that has not yet converged in this Runtime. A scope is a set, not a slot,
-/// so an incomplete removal of one Account can never refuse whole-Device destruction or the
-/// removal of an unrelated Account.
-#[derive(Default)]
-pub(super) struct PendingTeardown {
-    device: bool,
-    accounts: BTreeSet<AccountId>,
-}
-
-impl PendingTeardown {
-    pub(super) fn insert(&mut self, scope: &TeardownScope) -> bool {
-        match scope {
-            TeardownScope::Account { account_id } => self.accounts.insert(account_id.clone()),
-            TeardownScope::Device => !std::mem::replace(&mut self.device, true),
-        }
-    }
-
-    fn remove(&mut self, scope: &TeardownScope) -> bool {
-        match scope {
-            TeardownScope::Account { account_id } => self.accounts.remove(account_id),
-            // A converged Wipe destroyed every Account, so it also clears their narrower scopes.
-            TeardownScope::Device => {
-                let changed = self.device || !self.accounts.is_empty();
-                self.device = false;
-                self.accounts.clear();
-                changed
-            }
-        }
-    }
-
-    fn contains_account(&self, account_id: &AccountId) -> bool {
-        self.rejects(Some(account_id))
-    }
-
-    /// Device scope fences everything, including a request that names no Account.
-    fn rejects(&self, account_id: Option<&AccountId>) -> bool {
-        self.device || account_id.is_some_and(|account_id| self.accounts.contains(account_id))
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl TeardownHostCleanup for UnavailableTeardownHostCleanup {
-    async fn invoke(
-        &self,
-        _request: TeardownHostCleanupRequest,
-    ) -> Result<TeardownHostCleanupResponse, RuntimeError> {
-        Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "Host cleanup is unavailable",
-        ))
-    }
-}
-
 impl Runtime {
     pub(super) async fn remove_account(
         &self,
         account_id: AccountId,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        self.ensure_open()?;
         if account_id.as_str().is_empty() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account teardown scope is invalid",
-            ));
+            return Err(startup_invariant("Account teardown scope is invalid"));
         }
         self.teardown(TeardownScope::Account { account_id }).await
     }
 
-    pub(super) async fn wipe_device(&self) -> Result<RuntimeResponse, RuntimeError> {
-        self.discard_account_setup();
-        self.teardown(TeardownScope::Device).await
-    }
-
-    /// How far this Runtime must have started before a scope may destroy.
+    /// Ends everything about these Accounts and deletes it. Whatever could not be deleted is named,
+    /// nothing starts for them meanwhile, and the same request goes on with it.
     ///
-    /// Device Wipe requires a Runtime that is not closed, even when catalog/Replica damage prevents
-    /// open.
-    ///
-    /// Account scope reads the Device catalog and detaches one entry from it, so it keeps the
-    /// full precondition.
-    fn ensure_teardown_precondition(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
-        match scope {
-            TeardownScope::Account { .. } => self.ensure_open(),
-            TeardownScope::Device => self.ensure_not_closed(),
-        }
-    }
-
-    async fn teardown(&self, scope: TeardownScope) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_teardown_precondition(&scope)?;
-        match &scope {
-            TeardownScope::Account { account_id } => {
-                self.biometric.retire(account_id);
-            }
-            TeardownScope::Device => {
-                self.biometric.retire_all();
-            }
-        }
-        self.ensure_teardown_precondition(&scope)?;
-        // One Account lifecycle owns the intent through its exact host retirement and Core
-        // convergence. This mutex is outside the shared admission/catalog/execution order so a
-        // queued Lock, Sign-out, or Remove cannot borrow another lifecycle's completion.
-        let lifecycle_lock = match &scope {
-            TeardownScope::Account { account_id } => Some(self.account_lifecycle_lock(account_id)?),
-            TeardownScope::Device => None,
+    /// A Device can be wiped even when the Runtime could not open.
+    pub(super) async fn teardown(
+        &self,
+        scope: TeardownScope,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.ensure_not_closed()?;
+        let ended = {
+            let mut access = self.access();
+            let ended = access.leave(&scope);
+            self.publish_in(&mut access);
+            ended
         };
-        let _lifecycle_guard = match lifecycle_lock {
-            Some(lock) => Some(lock.lock_owned().await),
-            None => None,
-        };
-        let mut foreground_account_retirements = Vec::new();
-        let mut foreground_device_retirement = None;
-        match &scope {
-            TeardownScope::Account { account_id } => {
-                foreground_account_retirements = self
-                    .foreground_attachments
-                    .begin_accounts_retirement(std::slice::from_ref(account_id));
-                for retirement in &foreground_account_retirements {
-                    retirement.drain().await;
+        self.wake_workers();
+        ended.gone().await;
+        let failures = {
+            let _catalog = self.catalog.lock().await;
+            // Whatever still changed the storage is done.
+            let mut storage = Vec::new();
+            for state in self.replica.snapshots() {
+                if scope.covers(&state.account_id) {
+                    storage.push(self.storage.lock(&state.account_id).await);
                 }
             }
-            TeardownScope::Device => {
-                let retirement = self.foreground_attachments.begin_device_retirement();
-                retirement.drain().await;
-                foreground_device_retirement = Some(retirement);
+            self.ensure_not_closed()?;
+            match &scope {
+                TeardownScope::Account { account_id } => self.delete_account_here(account_id).await,
+                TeardownScope::Device => self.delete_everything().await,
             }
-        }
-
-        // Foreground requests own the admission reader until their cleanup finishes, so lifecycle
-        // intent must cancel and drain them before taking the writer. The writer is then held before
-        // Account execution and every host/Core retirement phase.
-        let _admission = self.teardown_admission.write().await;
-        self.ensure_teardown_precondition(&scope)?;
-        let _catalog = self.catalog_transition.lock().await;
-        {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            if self
-                .pending_teardown
-                .lock()
-                .expect("pending teardown lock poisoned")
-                .insert(&scope)
-            {
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-        // Wipe remains namespace-wide and does not require a readable catalog.
-        let retirement_catalog = match &scope {
-            TeardownScope::Account { .. } => {
-                match self.platform_storage.load_device_catalog().await {
-                    Ok(catalog) => catalog,
-                    Err(_) => {
-                        return self
-                            .incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
-                    }
-                }
-            }
-            TeardownScope::Device => None,
         };
-        let mut account_ids = match &scope {
-            TeardownScope::Account { account_id } => vec![account_id.clone()],
-            TeardownScope::Device => self.known_teardown_accounts(),
+        let status = if failures.is_empty() {
+            self.access().has_left(&scope);
+            TeardownStatus::Complete
+        } else {
+            TeardownStatus::Incomplete
         };
-        account_ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-        account_ids.dedup();
-        let execution_locks: Vec<_> = account_ids
-            .iter()
-            .map(|account_id| {
-                let mut locks = self
-                    .account_execution_locks
-                    .lock()
-                    .expect("Account execution lock map poisoned");
-                locks
-                    .entry(account_id.clone())
-                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-                    .clone()
-            })
-            .collect();
-        let mut execution_guards = Vec::with_capacity(execution_locks.len());
-        for lock in &execution_locks {
-            execution_guards.push(lock.lock().await);
-        }
-        let mut removed_incarnation = None;
-        if let (TeardownScope::Account { account_id }, Some(catalog)) = (&scope, retirement_catalog)
-        {
-            if let Some(active) = catalog
-                .accounts
-                .iter()
-                .find(|entry| &entry.account_id == account_id)
-                .and_then(|entry| entry.active_incarnation.clone())
-            {
-                let mut accounts = catalog.accounts.clone();
-                for account in &mut accounts {
-                    account.removal_pending |= &account.account_id == account_id;
-                }
-                let marked = async {
-                    self.platform_storage
-                        .store_device_catalog(&catalog.with_accounts(accounts)?)
-                        .await
-                };
-                if marked.await.is_err() {
-                    return self
-                        .incomplete_catalog_retirement(scope, TeardownPhase::PlatformStorage);
-                }
-                removed_incarnation = Some(active);
-            }
-        }
-        match &scope {
-            TeardownScope::Account { account_id } => {
-                self.retire_attachment_download_account(account_id).await;
-                self.retire_attachment_upload_account(account_id).await;
-            }
-            TeardownScope::Device => {
-                self.retire_all_attachment_downloads().await;
-                self.retire_all_attachment_uploads().await;
-            }
-        }
-        let invalidated = {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            let invalidated: Vec<_> = account_ids
-                .iter()
-                .filter_map(|account_id| self.invalidate_delivery(account_id))
-                .collect();
-            for account_id in &account_ids {
-                self.unlocked_items
-                    .lock()
-                    .expect("unlocked projection lock poisoned")
-                    .remove(account_id);
-                self.clear_live_master_unlock_keys_for_account(account_id);
-                self.account_access
-                    .lock()
-                    .expect("Account access lock poisoned")
-                    .remove(account_id);
-                self.account_display_identities
-                    .lock()
-                    .expect("Account display identity lock poisoned")
-                    .remove(account_id);
-                self.recovery_accounts
-                    .lock()
-                    .expect("recovery Account lock poisoned")
-                    .remove(account_id);
-                self.account_lock_epochs
-                    .lock()
-                    .expect("Account lock epoch lock poisoned")
-                    .remove(account_id);
-                self.lock_epoch_pending
-                    .lock()
-                    .expect("pending lock epoch lock poisoned")
-                    .remove(account_id);
-                self.waiting_reasons
-                    .lock()
-                    .expect("waiting reason lock poisoned")
-                    .remove(account_id);
-            }
-            invalidated
-        };
-        for token in invalidated {
-            token.wait_for_other_threads();
-        }
-        self.close_teardown_observations(&scope, &account_ids);
-
-        // Keys go first and the list of Accounts goes last, once everything else is gone. Until then
-        // a restart still shows what is left, and the same removal can be repeated.
-        let mut failures = Vec::with_capacity(4);
-        if self
-            .delete_secrets(&scope, removed_incarnation.as_ref())
-            .await
-            .is_err()
-        {
-            failures.push(TeardownPhase::PlatformStorage);
-        }
-        if self.delete_host_data(&scope).await.is_err() {
-            failures.push(TeardownPhase::HostCleanup);
-        }
-        if failures.is_empty() {
-            let forgotten = match &scope {
-                TeardownScope::Account { account_id } => self.forget_account(account_id).await,
-                TeardownScope::Device => self.forget_device().await,
-            };
-            if let Err(phase) = forgotten {
-                failures.push(phase);
-            }
-        }
-
-        drop(execution_guards);
-        if failures.is_empty() {
-            if let TeardownScope::Account { account_id } = &scope {
-                self.complete_attachment_download_account_retirement(account_id)
-                    .await;
-                self.complete_attachment_upload_account_retirement(account_id)
-                    .await;
-            }
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            if self
-                .pending_teardown
-                .lock()
-                .expect("pending teardown lock poisoned")
-                .remove(&scope)
-            {
-                self.device_revision.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        self.publish_all_unless_closed();
-        drop(foreground_account_retirements);
-        drop(foreground_device_retirement);
+        self.publish_change();
         Ok(RuntimeResponse::Teardown {
             scope,
-            status: if failures.is_empty() {
-                TeardownStatus::Complete
-            } else {
-                TeardownStatus::Incomplete
-            },
+            status,
             failures,
         })
     }
 
-    pub(super) fn reject_installation_during_account_removal(
-        &self,
-        account_id: &AccountId,
-    ) -> Result<(), RuntimeError> {
-        if self.account_teardown_is_pending(account_id) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AccountMissing,
-                "Account teardown is pending",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn account_teardown_is_pending(&self, account_id: &AccountId) -> bool {
-        self.pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned")
-            .contains_account(account_id)
-    }
-
-    fn incomplete_catalog_retirement(
-        &self,
-        scope: TeardownScope,
-        phase: TeardownPhase,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        self.publish_all_unless_closed();
-        Ok(RuntimeResponse::Teardown {
-            scope,
-            status: TeardownStatus::Incomplete,
-            failures: vec![phase],
-        })
-    }
-
-    pub(super) fn reject_request_during_pending_teardown(
-        &self,
-        request: &RuntimeRequest,
-    ) -> Result<(), RuntimeError> {
-        // A Sign-in names no Account. Account scope therefore fences it later, once installation has
-        // resolved its Account identity, so a pending removal cannot block an unrelated Account.
-        let rejected = self
-            .pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned")
-            .rejects(request.account_id());
-        if rejected {
-            Err(RuntimeError::new(
-                RuntimeErrorCode::AccountMissing,
-                "Account teardown is pending",
-            ))
-        } else {
-            Ok(())
-        }
-    }
-
-    pub(super) fn observation_teardown_is_pending(&self, request: &ObservationRequest) -> bool {
-        self.pending_teardown
-            .lock()
-            .expect("pending teardown lock poisoned")
-            .rejects(request.account_id())
-    }
-
-    fn known_teardown_accounts(&self) -> Vec<AccountId> {
-        let mut accounts: Vec<_> = self
-            .replica
-            .snapshots()
-            .into_iter()
-            .map(|snapshot| snapshot.account_id.clone())
-            .collect();
-        accounts.extend(
-            self.account_execution_locks
-                .lock()
-                .expect("Account execution lock map poisoned")
-                .keys()
-                .cloned(),
-        );
-        accounts.extend(
-            self.account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .keys()
-                .cloned(),
-        );
-        accounts.extend(
-            self.account_display_identities
-                .lock()
-                .expect("Account display identity lock poisoned")
-                .keys()
-                .cloned(),
-        );
-        accounts
-    }
-
-    fn close_teardown_observations(&self, scope: &TeardownScope, account_ids: &[AccountId]) {
-        let selected: Vec<_> = self
-            .observers
-            .lock()
-            .expect("observer lock poisoned")
-            .iter()
-            .filter(|(_, subscription)| {
-                matches!(scope, TeardownScope::Device)
-                    || subscription
-                        .request
-                        .account_id()
-                        .is_some_and(|account_id| account_ids.contains(account_id))
-            })
-            .map(|(id, subscription)| (*id, Arc::clone(subscription)))
-            .collect();
-        for (id, subscription) in selected {
-            self.observers
-                .lock()
-                .expect("observer lock poisoned")
-                .remove(&id);
-            subscription.close_for_lifecycle();
-        }
-    }
-
-    pub(super) async fn delete_host_data(&self, scope: &TeardownScope) -> Result<(), RuntimeError> {
-        let cleanup = self
-            .teardown_host_cleanup
-            .lock()
-            .expect("teardown host cleanup lock poisoned")
-            .clone();
-        let (request, expected) = match scope {
-            TeardownScope::Account { account_id } => (
-                TeardownHostCleanupRequest::DeleteAccount {
-                    account_id: account_id.clone(),
-                },
-                TeardownHostCleanupResponse::AccountDeleted,
-            ),
-            TeardownScope::Device => (
-                TeardownHostCleanupRequest::WipeDevice,
-                TeardownHostCleanupResponse::DeviceWiped,
-            ),
+    /// Keys go first and the list of Accounts goes last, once everything else is gone. Until then a
+    /// start still shows what is left, and the same removal can be repeated.
+    async fn delete_account_here(&self, account_id: &AccountId) -> Vec<TeardownPhase> {
+        let Ok(catalog) = self.platform_storage.load_device_catalog().await else {
+            return vec![TeardownPhase::PlatformStorage];
         };
-        if cleanup.invoke(request).await? == expected {
-            Ok(())
-        } else {
-            Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Host cleanup returned the wrong response",
-            ))
+        let mut active = None;
+        if let Some(catalog) = catalog {
+            let mut accounts = catalog.accounts.clone();
+            let mut listed = accounts.iter_mut();
+            if let Some(account) = listed.find(|account| account.account_id == *account_id) {
+                active = account.active_incarnation.clone();
+                account.removal_pending = active.is_some();
+            }
+            let marked = async {
+                let marked = catalog.with_accounts(accounts)?;
+                self.platform_storage.store_device_catalog(&marked).await
+            };
+            if active.is_some() && marked.await.is_err() {
+                return vec![TeardownPhase::PlatformStorage];
+            }
         }
+        if let Some(active) = &active {
+            if self.forget_sign_in(account_id, active).await.is_err() {
+                return vec![TeardownPhase::PlatformStorage];
+            }
+        }
+        let forgotten = self.forget_account(account_id).await;
+        forgotten.err().into_iter().collect()
     }
 
-    pub(super) async fn delete_secrets(
-        &self,
-        scope: &TeardownScope,
-        incarnation: Option<&crate::protocol::Incarnation>,
-    ) -> Result<(), RuntimeError> {
-        match (scope, incarnation) {
-            (TeardownScope::Account { account_id }, Some(incarnation)) => {
-                self.platform_storage
-                    .remove_unlock_material(account_id, incarnation)
-                    .await
-            }
-            // Nothing is installed; the namespace goes with the rest.
-            (TeardownScope::Account { .. }, None) => Ok(()),
-            (TeardownScope::Device, _) => self.platform_storage.wipe_secrets().await,
+    async fn delete_everything(&self) -> Vec<TeardownPhase> {
+        for state in self.replica.snapshots() {
+            // The Server hears of it. The secrets of every Account go in the next step.
+            let _ = self
+                .forget_sign_in(&state.account_id, &state.incarnation)
+                .await;
         }
+        if self.platform_storage.wipe_secrets().await.is_err() {
+            return vec![TeardownPhase::PlatformStorage];
+        }
+        if self.replica.wipe_device().await.is_err() {
+            return vec![TeardownPhase::Replica];
+        }
+        let wiped = self.platform_storage.wipe_runtime_namespace().await;
+        wiped
+            .err()
+            .map(|_| TeardownPhase::PlatformStorage)
+            .into_iter()
+            .collect()
     }
 
     /// Deletes what makes an Account exist on this Device, its catalog entry last. Startup finishes
@@ -536,16 +135,5 @@ impl Runtime {
         };
         let detached: Result<(), RuntimeError> = detach.await;
         detached.map_err(|_| TeardownPhase::PlatformStorage)
-    }
-
-    async fn forget_device(&self) -> Result<(), TeardownPhase> {
-        self.replica
-            .wipe_device()
-            .await
-            .map_err(|_| TeardownPhase::Replica)?;
-        self.platform_storage
-            .wipe_runtime_namespace()
-            .await
-            .map_err(|_| TeardownPhase::PlatformStorage)
     }
 }

@@ -14,7 +14,6 @@ use std::collections::HashSet;
 const MAX_DEVICE_NAME_BYTES: usize = 100;
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled: device_session_cancelled,
     authentication_required: device_session_authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
@@ -33,7 +32,7 @@ impl Runtime {
         match request {
             RuntimeRequest::ReadDeviceSessions { .. } => {
                 let sessions = list(&mut flow).await?;
-                flow.publish(RuntimeResponse::DeviceSessions { sessions })
+                Ok(RuntimeResponse::DeviceSessions { sessions })
             }
             RuntimeRequest::RenameDeviceSession {
                 session_id,
@@ -112,11 +111,10 @@ async fn rename(
         },
     )
     .await?;
-    let response = RuntimeResponse::DeviceSessionRenamed {
+    Ok(RuntimeResponse::DeviceSessionRenamed {
         session_id: session_id.to_owned(),
         device_name: device_name.to_owned(),
-    };
-    flow.publish(response)
+    })
 }
 
 async fn revoke(
@@ -128,7 +126,7 @@ async fn revoke(
     }
     // Refused before any request: the host cannot sign this Device out behind SignOut.
     if holds(flow, session_id).await? {
-        return refuse_current(flow, session_id).await;
+        return Ok(refuse_current(session_id));
     }
     // The Server groups a client's Sessions and marks the group current, so the host's word
     // that a Session is another Device's is checked against the Server's list.
@@ -139,23 +137,19 @@ async fn revoke(
         .ok_or_else(device_session_authority_missing)?
         .is_current_session;
     if target_is_current {
-        return refuse_current(flow, session_id).await;
+        return Ok(refuse_current(session_id));
     }
     mutate(flow, DeviceSessionMutation::Revoke { session_id }).await?;
-    let response = RuntimeResponse::DeviceSessionRevoked {
+    Ok(RuntimeResponse::DeviceSessionRevoked {
         session_id: session_id.to_owned(),
-    };
-    flow.publish(response)
+    })
 }
 
-async fn refuse_current(
-    flow: &ForegroundServerFlow<'_>,
-    session_id: &str,
-) -> Result<RuntimeResponse, RuntimeError> {
-    let response = RuntimeResponse::CurrentDeviceSessionRevokeRefused {
+/// The host signs this Device out with `SignOut`.
+fn refuse_current(session_id: &str) -> RuntimeResponse {
+    RuntimeResponse::CurrentDeviceSessionRevokeRefused {
         session_id: session_id.to_owned(),
-    };
-    flow.publish(response)
+    }
 }
 
 /// One command under the shared single-renewal rule: a 401 applied nothing, so the renewed
@@ -183,13 +177,6 @@ impl ServerCommandAttempt for DeviceSessionMutation<'_> {
 /// Whether `session_id` is the Session Core holds for this Account.
 async fn holds(flow: &ForegroundServerFlow<'_>, session_id: &str) -> Result<bool, RuntimeError> {
     Ok(flow.session().await?.session_id.as_deref() == Some(session_id))
-}
-
-fn device_session_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Device Session request was cancelled",
-    )
 }
 
 fn device_session_authentication_required() -> RuntimeError {

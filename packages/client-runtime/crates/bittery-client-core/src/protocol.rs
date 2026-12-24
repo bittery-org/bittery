@@ -627,16 +627,19 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         attachment_id: String,
     },
+    /// Everything in these Vaults in the clear.
+    ExportVaults {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_ids: Vec<String>,
+    },
+    /// The opened file comes with the answer.
     DownloadAttachment {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
-        #[cfg_attr(
-            feature = "generators",
-            schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
-        )]
-        sink_capability_id: String,
     },
+    /// The file comes with the request.
     UploadAttachment {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -651,11 +654,6 @@ pub enum RuntimeRequest {
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         file_size: u64,
-        #[cfg_attr(
-            feature = "generators",
-            schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._~-]+$"))
-        )]
-        source_capability_id: String,
     },
 }
 
@@ -703,6 +701,14 @@ pub enum CredentialChange {
 impl fmt::Debug for RuntimeRequest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ExportVaults {
+                account_id,
+                vault_ids,
+            } => formatter
+                .debug_struct("ExportVaults")
+                .field("account_id", account_id)
+                .field("vault_ids", vault_ids)
+                .finish(),
             Self::ListAvailableVaultMembers {
                 account_id,
                 vault_id,
@@ -1203,6 +1209,7 @@ impl RuntimeRequest {
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
+            | Self::ExportVaults { account_id, .. }
             | Self::CreateShare { account_id, .. }
             | Self::ListItemShareLinks { account_id, .. }
             | Self::ListShareAccessLogs { account_id, .. }
@@ -1307,7 +1314,7 @@ pub enum ShareExpiration {
     ThirtyDays,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LoginItemData {
@@ -1339,8 +1346,10 @@ pub struct LoginItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_algorithm: Option<TotpAlgorithm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -1361,7 +1370,7 @@ impl fmt::Debug for LoginItemData {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
 pub enum ItemDraft {
@@ -1378,7 +1387,7 @@ pub enum ItemDraft {
 }
 
 /// The ordinary Item surface. Credential metadata is visible, but signing material is not.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
 pub enum PublicItemDraft {
@@ -1479,7 +1488,7 @@ impl fmt::Debug for PublicItemDraft {
 }
 
 /// Ordinary callers can edit the Login fields shown in the UI, never its credential array.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditableLoginItemData {
@@ -1509,8 +1518,10 @@ pub struct EditableLoginItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_algorithm: Option<TotpAlgorithm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -1567,7 +1578,7 @@ impl EditableLoginItemData {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublicLoginItemData {
@@ -1666,7 +1677,7 @@ pub enum ItemCategory {
     Authenticator,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasswordHistoryEntry {
@@ -1674,7 +1685,7 @@ pub struct PasswordHistoryEntry {
     pub changed_at: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Passkey {
@@ -1695,14 +1706,16 @@ pub struct Passkey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub status: Option<PasskeyStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub status_reason: Option<PasskeyStatusReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_updated_at: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublicPasskey {
@@ -1724,8 +1737,10 @@ pub struct PublicPasskey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub status: Option<PasskeyStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub status_reason: Option<PasskeyStatusReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_updated_at: Option<String>,
@@ -1840,7 +1855,7 @@ impl schemars::JsonSchema for TotpDigits {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecureNoteItemData {
@@ -1854,7 +1869,7 @@ pub struct SecureNoteItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreditCardItemData {
@@ -1880,8 +1895,10 @@ pub struct CreditCardItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_algorithm: Option<TotpAlgorithm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -1893,7 +1910,7 @@ pub struct CreditCardItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Address {
@@ -1905,7 +1922,7 @@ pub struct Address {
     pub country: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PhoneNumber {
@@ -1914,7 +1931,7 @@ pub struct PhoneNumber {
     pub number: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IdentityItemData {
@@ -1950,8 +1967,10 @@ pub struct IdentityItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_algorithm: Option<TotpAlgorithm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -1963,7 +1982,7 @@ pub struct IdentityItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticatorItemData {
@@ -1974,8 +1993,10 @@ pub struct AuthenticatorItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub totp_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_algorithm: Option<TotpAlgorithm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[zeroize(skip)]
     pub totp_digits: Option<TotpDigits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(
@@ -1993,7 +2014,7 @@ pub struct AuthenticatorItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CustomField {
@@ -2001,6 +2022,7 @@ pub struct CustomField {
     pub label: String,
     pub value: String,
     #[serde(rename = "type")]
+    #[zeroize(skip)]
     pub field_type: CustomFieldKind,
 }
 
@@ -2199,8 +2221,6 @@ pub enum RuntimeResponse {
         /// An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
         /// holds its keys, and only a new one can show what is stored now.
         restart_required: bool,
-        /// This Runtime was busy with an Account that has newer data. Ask again soon.
-        behind: bool,
     },
     LocalSecuritySettings {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -2220,6 +2240,9 @@ pub enum RuntimeResponse {
     },
     DeviceSetup {
         disclosure: DeviceSetupDisclosure,
+    },
+    VaultsExported {
+        export: VaultExport,
     },
     AccountsUnlocked {
         accounts: Vec<AccountUnlockResult>,
@@ -2431,7 +2454,7 @@ pub enum RuntimeResponse {
         scope: TeardownScope,
         status: TeardownStatus,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[cfg_attr(feature = "generators", schemars(length(max = 4)))]
+        #[cfg_attr(feature = "generators", schemars(length(max = 2)))]
         failures: Vec<TeardownPhase>,
     },
 }
@@ -2455,6 +2478,15 @@ pub enum TeardownScope {
     Device,
 }
 
+impl TeardownScope {
+    pub(crate) fn covers(&self, account_id: &AccountId) -> bool {
+        match self {
+            Self::Account { account_id: scoped } => scoped == account_id,
+            Self::Device => true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -2471,7 +2503,7 @@ pub enum AccountDeletionOutcome {
     /// `RemoveAccount` repeats that part.
     Deleted {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[cfg_attr(feature = "generators", schemars(length(max = 4)))]
+        #[cfg_attr(feature = "generators", schemars(length(max = 2)))]
         failures: Vec<TeardownPhase>,
     },
     ConfirmationEmailMismatch,
@@ -2484,7 +2516,6 @@ pub enum AccountDeletionOutcome {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TeardownPhase {
-    HostCleanup,
     PlatformStorage,
     Replica,
 }
@@ -2520,11 +2551,6 @@ impl From<Result<RuntimeResponse, RuntimeError>> for RuntimeOutcome {
     rename_all_fields = "camelCase"
 )]
 pub enum ObservationRequest {
-    VaultExport {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        vault_ids: Vec<String>,
-    },
     TravelMode {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -2547,8 +2573,7 @@ pub enum ObservationRequest {
 impl ObservationRequest {
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
-            Self::VaultExport { account_id, .. }
-            | Self::TravelMode { account_id }
+            Self::TravelMode { account_id }
             | Self::Items { account_id }
             | Self::Operations { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
@@ -2620,7 +2645,6 @@ pub enum TravelModeCommandResult {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum RuntimeProjection {
-    VaultExport(VaultExportProjection),
     TravelMode(TravelModeProjection),
     WritableVaultCatalog(WritableVaultCatalogProjection),
     Items(ItemsProjection),
@@ -2634,7 +2658,6 @@ impl RuntimeProjection {
             Self::TravelMode(value) => value.revision,
             Self::WritableVaultCatalog(value) => value.revision,
             Self::Items(value) => value.replica_revision,
-            Self::VaultExport(value) => value.replica_revision,
             Self::Operations(value) => value.replica_revision,
             Self::RuntimeStatus(value) => value.revision,
         }
@@ -2645,7 +2668,6 @@ impl RuntimeProjection {
             Self::TravelMode(_) => 0,
             Self::WritableVaultCatalog(_) => 0,
             Self::Items(value) => value.items.len(),
-            Self::VaultExport(value) => value.items.len(),
             Self::Operations(_) => 0,
             Self::RuntimeStatus(_) => 0,
         }
@@ -2737,30 +2759,26 @@ pub struct ItemsProjection {
     pub vaults: Vec<VaultProjection>,
 }
 
-/// Plaintext only the foreground, scoped Export loan can deliver.
+/// Everything in some Vaults in the clear.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VaultExportProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub replica_revision: u64,
-    pub items: Vec<VaultExportItem>,
+pub struct VaultExport {
     pub vaults: Vec<VaultProjection>,
+    pub items: Vec<VaultExportItem>,
 }
 
-impl fmt::Debug for VaultExportProjection {
+impl fmt::Debug for VaultExport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("VaultExportProjection")
-            .field("account_id", &self.account_id)
-            .field("replica_revision", &self.replica_revision)
-            .field("item_count", &self.items.len())
-            .finish()
+        f.write_str("VaultExport([redacted])")
+    }
+}
+
+impl Drop for VaultExport {
+    fn drop(&mut self) {
+        for item in &mut self.items {
+            item.data.zeroize();
+        }
     }
 }
 
@@ -2768,30 +2786,14 @@ impl fmt::Debug for VaultExportProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultExportItem {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
     pub item_id: String,
     pub vault_id: String,
     pub data: ItemDraft,
     pub favorite: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deleted_at: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentProjection>,
     pub created_at: String,
     pub updated_at: String,
-    pub status: ItemProjectionStatus,
-}
-
-impl fmt::Debug for VaultExportItem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("VaultExportItem")
-            .field("account_id", &self.account_id)
-            .field("item_id", &self.item_id)
-            .field("vault_id", &self.vault_id)
-            .field("plaintext", &"[redacted]")
-            .finish()
-    }
 }
 
 /// One Vault as an Items reader needs it: enough to label it and to know what may be written.
@@ -3265,7 +3267,6 @@ struct RuntimeProtocolContract {
     outcome: RuntimeOutcome,
     observation: ObservationRequest,
     projection: RuntimeProjection,
-    observation_control: ObservationControl,
 }
 
 #[cfg(feature = "generators")]
@@ -3278,31 +3279,12 @@ pub fn runtime_protocol_contract_schema() -> schemars::Schema {
         .into_root_schema_for::<RuntimeProtocolContract>()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum VaultExportRetirementReason {
-    ScopeRetired,
-    RuntimeClosed,
-    ConnectionClosed,
-}
-
-/// Nonplaintext terminal controls bypass revoked plaintext delivery tokens.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ObservationControl {
-    VaultExportRetired { reason: VaultExportRetirementReason },
-}
-
+/// Where a host gets what it observes. The Runtime calls this in one step with its last look at the
+/// Session, so it must neither wait nor call the Runtime.
 pub trait ObservationSink: Send + Sync + 'static {
     fn publish(&self, projection: RuntimeProjection);
-    fn control(&self, _control: ObservationControl) {}
+    /// Whatever was published here and not handed on yet is void.
+    fn retract(&self);
 }
 
 struct CancellationState {
@@ -3476,15 +3458,6 @@ pub struct DeviceSetupDisclosure {
     #[zeroize(skip)]
     #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[zeroize(skip)]
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub incarnation: Incarnation,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "decimal_u64::json_schema")
-    )]
-    pub lock_epoch: u64,
     pub email: String,
     pub server_url: String,
     pub team_name: Option<String>,
@@ -3504,4 +3477,68 @@ pub enum ActivityKind {
     Interaction,
     Focus,
     Blur,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_period_keeps_its_sign_and_every_other_spelling_is_refused() {
+        for period_ms in [i64::MIN, -1, 0, i64::MAX] {
+            let request = RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms };
+            let json = serde_json::to_value(&request).unwrap();
+            assert_eq!(json["periodMs"], period_ms.to_string());
+            let parsed: RuntimeRequest = serde_json::from_value(json).unwrap();
+            assert_eq!(parsed, request);
+        }
+        for invalid in [
+            json!(0),
+            json!("-0"),
+            json!("+1"),
+            json!("01"),
+            json!("9223372036854775808"),
+            json!("-9223372036854775809"),
+        ] {
+            let request = json!({ "type": "setMasterPasswordReentryPeriod", "periodMs": invalid });
+            assert!(serde_json::from_value::<RuntimeRequest>(request).is_err());
+        }
+    }
+
+    #[test]
+    fn nothing_that_an_answer_shows_gets_into_a_log() {
+        let secret = "UNIQUE-SECRET";
+        let export = VaultExport {
+            vaults: Vec::new(),
+            items: vec![VaultExportItem {
+                item_id: "item".into(),
+                vault_id: "vault".into(),
+                data: ItemDraft::SecureNote(SecureNoteItemData {
+                    title: secret.into(),
+                    note: secret.into(),
+                    notes: None,
+                    custom_fields: Vec::new(),
+                    tags: Vec::new(),
+                }),
+                favorite: false,
+                attachments: Vec::new(),
+                created_at: String::new(),
+                updated_at: String::new(),
+            }],
+        };
+        let disclosure = DeviceSetupDisclosure {
+            account_id: "account".into(),
+            email: secret.into(),
+            server_url: secret.into(),
+            team_name: None,
+            secret_key: secret.into(),
+        };
+        for response in [
+            RuntimeResponse::VaultsExported { export },
+            RuntimeResponse::DeviceSetup { disclosure },
+        ] {
+            assert!(!format!("{response:?}").contains(secret));
+        }
+    }
 }

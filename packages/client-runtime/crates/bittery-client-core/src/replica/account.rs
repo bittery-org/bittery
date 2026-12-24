@@ -18,6 +18,9 @@ pub(crate) struct AccountState {
     pub revision: u64,
     /// Raised by every Lock, so a tab that missed one can no longer write.
     pub lock_epoch: u64,
+    /// Which private key the last unlock got. Another one means new credentials, and whoever still
+    /// works with the old ones has to lock.
+    pub opened_with: Option<String>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
@@ -174,6 +177,7 @@ impl AccountState {
             incarnation,
             revision: 0,
             lock_epoch: 0,
+            opened_with: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
             travel_policy: None,

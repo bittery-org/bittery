@@ -9,10 +9,11 @@ use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
 use super::item_content::{decode_item_plaintext, decrypt_item, SealedItem};
+use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
     protocol::{CreatedShareLink, ShareRefusal},
-    replica::AuthorityItemCategory,
+    replica::{AuthorityItemCategory, AuthorityVaultRole},
     server_contract::{
         CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
     },
@@ -24,7 +25,6 @@ use serde::Serialize;
 use sha2::Digest;
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
@@ -79,15 +79,11 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
         let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
-        let (vault_id, command, link_key) = self.seal_share(&flow.expected, &item_id, draft)?;
+        let (command, link_key) = seal_share(&flow.expected, &flow.session.keys, &item_id, draft)?;
         let answer = flow
             .send(&command)
             .await?
             .ok_or_else(|| invalid("the share link answer is empty"))?;
-        // A Vault that Travel mode hid in the meantime keeps its Items to itself.
-        let state = self.require_snapshot(&account_id)?;
-        state.vault(&vault_id).ok_or_else(cancelled)?;
-        state.require_vault_accepting_work(&vault_id)?;
         let response = match answer {
             CreateShareOperationResult::Applied {
                 base_share_url,
@@ -109,82 +105,77 @@ impl Runtime {
                 },
             },
         };
-        flow.publish(response)
+        Ok(response)
     }
+}
 
-    /// The Vault of the Item, the request, and the end of the link: the token and the share key.
-    fn seal_share<'a>(
-        &self,
-        snapshot: &AccountState,
-        item_id: &'a str,
-        draft: CreateShareDraft,
-    ) -> Result<(String, CreateShareCommand<'a>, Zeroizing<String>), RuntimeError> {
-        let (item, vault) = item_and_vault(snapshot, item_id)?;
-        snapshot.require_vault_accepting_work(&vault.id)?;
-        if vault.role == AuthorityVaultRole::ReadOnly {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::ReadOnly,
-                "the Vault of the Item is read only",
-            ));
-        }
-        let material = self
-            .copy_live_vault_key_material(&snapshot.account_id, &snapshot.incarnation)
-            .ok_or_else(authentication_required)?;
-        let item_draft = decrypt_item(
-            &material,
-            &snapshot.user_id,
-            &vault,
-            &SealedItem::from_authority(&item),
-            &item.category,
-        )?;
-        let payload = ZeroizingJsonValue::new(
-            serde_json::from_str(&Zeroizing::new(
-                item_plaintext(&item_draft).map_err(|_| invalid("the Item is invalid"))?,
-            ))
-            .map_err(|_| invalid("the Item is invalid"))?,
-        );
-        let payload =
-            ZeroizingJsonValue::new(build_shared_payload(payload.as_value(), &item.category)?);
-        let payload = Zeroizing::new(
-            serde_json::to_string(payload.as_value())
-                .map_err(|_| invalid("the Item is invalid"))?,
-        );
-
-        let token = Zeroizing::new(generate_share_token());
-        let share_key = Zeroizing::new(generate_encryption_key());
-        let share_key_base64 = Zeroizing::new(BASE64.encode(share_key.as_slice()));
-        let seal = |plaintext: &str| {
-            encrypt(plaintext, share_key.as_slice())
-                .map_err(|_| invalid("the shared Item could not be encrypted"))
-        };
-        let encrypted_item = seal(&payload)?;
-        require_storable_item(&encrypted_item.ciphertext)?;
-        let encrypted_share_key = seal(&share_key_base64)?;
-        let body = serde_json::to_vec(&CreateShareBody {
-            token_hash: hex::encode(sha2::Sha256::digest(token.as_bytes())),
-            access_mode: draft.access_mode,
-            expires_in: draft.expires_in,
-            is_one_time_use: draft.is_one_time_use,
-            allowed_emails: match draft.access_mode {
-                ShareAccessMode::Anyone => None,
-                ShareAccessMode::EmailRestricted => Some(draft.allowed_emails),
-            },
-            encrypted_item_data: encrypted_item.ciphertext,
-            encryption_iv: encrypted_item.iv,
-            encrypted_share_key: encrypted_share_key.ciphertext,
-            share_key_iv: encrypted_share_key.iv,
-        })
-        .map_err(|_| invalid("the share link request is invalid"))?;
-        Ok((
-            vault.id,
-            CreateShareCommand {
-                item_id,
-                operation_id: bittery_crypto_core::generate_uuid(),
-                body,
-            },
-            Zeroizing::new(format!("{}#{}", *token, *share_key_base64)),
+/// The request, and the end of the link: the token and the share key.
+fn seal_share<'a>(
+    state: &AccountState,
+    keys: &VaultKeyMaterial,
+    item_id: &'a str,
+    draft: CreateShareDraft,
+) -> Result<(CreateShareCommand<'a>, Zeroizing<String>), RuntimeError> {
+    let (item, vault) = item_and_vault(state, item_id)?;
+    state.require_vault_accepting_work(&vault.id)?;
+    if vault.role == AuthorityVaultRole::ReadOnly {
+        return Err(RuntimeError::new(
+            RuntimeErrorCode::ReadOnly,
+            "the Vault of the Item is read only",
+        ));
+    }
+    let item_draft = decrypt_item(
+        keys,
+        &state.user_id,
+        &vault,
+        &SealedItem::from_authority(&item),
+        &item.category,
+    )?;
+    let payload = ZeroizingJsonValue::new(
+        serde_json::from_str(&Zeroizing::new(
+            item_plaintext(&item_draft).map_err(|_| invalid("the Item is invalid"))?,
         ))
-    }
+        .map_err(|_| invalid("the Item is invalid"))?,
+    );
+    let payload =
+        ZeroizingJsonValue::new(build_shared_payload(payload.as_value(), &item.category)?);
+    let payload = Zeroizing::new(
+        serde_json::to_string(payload.as_value()).map_err(|_| invalid("the Item is invalid"))?,
+    );
+
+    let token = Zeroizing::new(generate_share_token());
+    let share_key = Zeroizing::new(generate_encryption_key());
+    let share_key_base64 = Zeroizing::new(BASE64.encode(share_key.as_slice()));
+    let seal = |plaintext: &str| {
+        encrypt(plaintext, share_key.as_slice())
+            .map_err(|_| invalid("the shared Item could not be encrypted"))
+    };
+    let encrypted_item = seal(&payload)?;
+    require_storable_item(&encrypted_item.ciphertext)?;
+    let encrypted_share_key = seal(&share_key_base64)?;
+    let body = serde_json::to_vec(&CreateShareBody {
+        token_hash: hex::encode(sha2::Sha256::digest(token.as_bytes())),
+        access_mode: draft.access_mode,
+        expires_in: draft.expires_in,
+        is_one_time_use: draft.is_one_time_use,
+        allowed_emails: match draft.access_mode {
+            ShareAccessMode::Anyone => None,
+            ShareAccessMode::EmailRestricted => Some(draft.allowed_emails),
+        },
+        encrypted_item_data: encrypted_item.ciphertext,
+        encryption_iv: encrypted_item.iv,
+        encrypted_share_key: encrypted_share_key.ciphertext,
+        share_key_iv: encrypted_share_key.iv,
+    })
+    .map_err(|_| invalid("the share link request is invalid"))?;
+    Ok((
+        CreateShareCommand {
+            item_id,
+            operation_id: bittery_crypto_core::generate_uuid(),
+            body,
+        },
+        Zeroizing::new(format!("{}#{}", *token, *share_key_base64)),
+    ))
 }
 
 /// Opens what `seal_share` sealed, with the key from the link. Whoever has a link needs no Account, so
@@ -332,13 +323,6 @@ fn build_shared_payload(
 
 fn invalid(message: &str) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Creating the share link was cancelled by its caller or Account lifecycle",
-    )
 }
 
 fn authentication_required() -> RuntimeError {

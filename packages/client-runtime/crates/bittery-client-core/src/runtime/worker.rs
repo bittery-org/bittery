@@ -6,8 +6,8 @@
 //! end of the Runtime cancel the requests, and one Account never waits for another.
 use super::changes::AccountScope;
 use super::failure::{react, About, Reaction};
-use super::foreground_attachment_lifecycle::ForegroundAttachmentGuard;
 use super::hints::Hints;
+use super::lock::SessionToEnd;
 use super::sync::Fetched;
 use super::*;
 use crate::{auth_http::Failure, server_contract::ErrorCode, AccountId, SecretString};
@@ -45,21 +45,25 @@ pub(crate) struct ServerWork {
     returns: AtomicU64,
     asked: Mutex<HashMap<AccountId, Vec<Answer>>>,
     pauses: Mutex<HashMap<AccountId, usize>>,
-    sign_ins: AccountLocks,
-    renewals: AccountLocks,
-}
-
-type AccountLocks = Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>;
-
-fn lock_of(locks: &AccountLocks, account_id: &AccountId) -> Arc<tokio::sync::Mutex<()>> {
-    let mut locks = locks.lock().expect("Account lock map poisoned");
-    locks.entry(account_id.clone()).or_default().clone()
+    sign_ins: Locks<AccountId>,
+    /// Held while the Session of an Account is renewed. Only a request that was refused waits.
+    pub(super) renewals: Locks<AccountId>,
+    sessions_to_end: Mutex<Vec<SessionToEnd>>,
 }
 
 impl ServerWork {
-    /// Held while the Session of this Account is renewed. Only a request that was refused waits.
-    pub(super) fn renewal(&self, account_id: &AccountId) -> Arc<tokio::sync::Mutex<()>> {
-        lock_of(&self.renewals, account_id)
+    pub(super) fn end_at_server(&self, session: SessionToEnd) {
+        self.sessions_to_end().push(session);
+        self.wake.notify_waiters();
+    }
+
+    pub(super) fn take_sessions_to_end(&self) -> Vec<SessionToEnd> {
+        std::mem::take(&mut *self.sessions_to_end())
+    }
+
+    fn sessions_to_end(&self) -> std::sync::MutexGuard<'_, Vec<SessionToEnd>> {
+        let sessions = self.sessions_to_end.lock();
+        sessions.expect("ended Sessions lock poisoned")
     }
 
     fn take_asked(&self, account_id: &AccountId) -> Vec<Answer> {
@@ -96,10 +100,10 @@ impl Drop for SigningIn<'_> {
 pub(super) struct Link<'a> {
     pub(super) scope: AccountScope,
     pub(super) http: AuthHttpClient<'a>,
+    pub(super) alive: Alive,
     pub(super) cancellation: RequestCancellation,
     /// The token of the last request.
     used: Mutex<Option<SecretString>>,
-    _lifetime: ForegroundAttachmentGuard,
 }
 
 /// When something may be tried again, in the time of `DeviceTimer::elapsed_ms`.
@@ -167,9 +171,39 @@ impl Plan {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-type Worker<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+type Task<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 #[cfg(target_arch = "wasm32")]
-type Worker<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
+type Task<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
+
+/// Tasks that run next to each other for as long as somebody polls `one_done`.
+pub(super) struct SideBySide<'a, K>(Vec<(K, Task<'a>)>);
+
+impl<K> Default for SideBySide<'_, K> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'a, K: PartialEq> SideBySide<'a, K> {
+    fn contains(&self, key: &K) -> bool {
+        self.0.iter().any(|(known, _)| known == key)
+    }
+
+    pub(super) fn push(&mut self, key: K, task: Task<'a>) {
+        self.0.push((key, task));
+    }
+
+    /// Never returns while there is none.
+    pub(super) async fn one_done(&mut self) {
+        let done = poll_fn(|context| {
+            let is_done = |(_, task): &mut (K, Task<'a>)| task.as_mut().poll(context).is_ready();
+            let index = self.0.iter_mut().position(is_done);
+            index.map_or(Poll::Pending, Poll::Ready)
+        });
+        let index = done.await;
+        drop(self.0.swap_remove(index));
+    }
+}
 
 impl Runtime {
     /// Everything that happens without a request of the host. The host only polls this, so it owns
@@ -180,7 +214,11 @@ impl Runtime {
             // Nobody can sign in here.
             return;
         }
-        tokio::join!(self.run_workers(), self.run_inactivity());
+        tokio::join!(
+            self.run_workers(),
+            self.run_inactivity(),
+            self.end_sessions_at_server()
+        );
         self.work.is_running.store(false, Ordering::SeqCst);
         self.work
             .asked
@@ -191,7 +229,7 @@ impl Runtime {
 
     async fn run_workers(&self) {
         self.work.is_running.store(true, Ordering::SeqCst);
-        let mut workers: Vec<(AccountId, Worker<'_>)> = Vec::new();
+        let mut workers = SideBySide::default();
         loop {
             let mut wake = std::pin::pin!(self.work.wake.notified());
             wake.as_mut().enable();
@@ -199,20 +237,14 @@ impl Runtime {
                 return;
             }
             for state in self.replica.snapshots() {
-                let account_id = &state.account_id;
-                if workers.iter().all(|(known, _)| known != account_id) {
-                    let worker = Box::pin(self.work_for(account_id.clone()));
-                    workers.push((account_id.clone(), worker));
+                if !workers.contains(&state.account_id) {
+                    let account_id = state.account_id.clone();
+                    workers.push(account_id.clone(), Box::pin(self.work_for(account_id)));
                 }
             }
             tokio::select! {
                 () = wake => {}
-                index = poll_fn(|context| {
-                    let is_done = |(_, worker): &mut (_, Worker<'_>)| {
-                        worker.as_mut().poll(context).is_ready()
-                    };
-                    workers.iter_mut().position(is_done).map_or(Poll::Pending, Poll::Ready)
-                }) => drop(workers.swap_remove(index)),
+                () = workers.one_done() => {}
             }
         }
     }
@@ -250,22 +282,16 @@ impl Runtime {
 
     /// A usable Session exists again.
     pub(super) fn note_session_available(&self, account_id: &AccountId) {
-        self.clear_waiting_reason(account_id);
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
+        self.access().account(account_id).waiting_reason = None;
         self.wake_workers();
-        self.publish_all_unless_closed();
+        self.publish_change();
     }
 
     pub(crate) async fn begin_signing_in(
         &self,
         account_id: &AccountId,
-        cancellation: &RequestCancellation,
     ) -> Result<SigningIn<'_>, RuntimeError> {
-        let only_one = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(Failure::Cancelled.into()),
-            guard = lock_of(&self.work.sign_ins, account_id).lock_owned() => guard,
-        };
+        let only_one = self.work.sign_ins.lock(account_id).await;
         let mut pauses = self.work.pauses.lock().expect("pause lock poisoned");
         *pauses.entry(account_id.clone()).or_default() += 1;
         drop(pauses);
@@ -351,7 +377,7 @@ impl Runtime {
             let hints = Hints::default();
             tokio::select! {
                 biased;
-                () = link.cancellation.cancelled() => {}
+                () = link.alive.over() => {}
                 () = self.until_paused(&account_id) => {}
                 () = self.send_and_fetch(&link, &hints) => {}
                 () = self.listen(&link, &hints) => {}
@@ -376,31 +402,22 @@ impl Runtime {
         if !self.may_work(&scope) {
             return Err(session_required().into());
         }
-        let cancellation = RequestCancellation::new();
-        let lifetime = self.foreground_attachments.register(
-            account_id,
-            &scope.incarnation,
-            cancellation.clone(),
-        )?;
+        let alive = self.until_lock(account_id)?;
         let metadata = self
             .platform_storage
             .load_account_metadata(account_id, &scope.incarnation)
             .await?
             .ok_or_else(session_required)?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
+        let http = self.sessionless_http(
             &metadata.normalized_server_url,
             metadata.insecure_transport_confirmed,
-            self.auth_client_config
-                .clone()
-                .ok_or_else(session_required)?,
         )?;
         let link = Link {
             scope,
             http,
-            cancellation,
+            cancellation: alive.cancellation(),
+            alive,
             used: Mutex::default(),
-            _lifetime: lifetime,
         };
         self.token(&link).await?;
         Ok(link)
@@ -408,26 +425,14 @@ impl Runtime {
 
     fn may_work(&self, scope: &AccountScope) -> bool {
         let account_id = &scope.account_id;
-        let waits_for_sign_in = || {
-            let reasons = self.waiting_reasons.lock();
-            let reasons = reasons.expect("waiting reason lock poisoned");
-            reasons.contains_key(account_id)
-        };
-        let is_locking = || {
-            let pending = self.lock_epoch_pending.lock();
-            let pending = pending.expect("pending lock epoch lock poisoned");
-            pending.contains_key(account_id)
-        };
+        let state = self.replica.snapshot(account_id);
+        let access = self.access();
+        let account = access.accounts.get(account_id);
         !self.is_closed()
-            && self
-                .replica
-                .snapshot(account_id)
-                .is_some_and(|state| scope.covers(&state))
+            && state.is_some_and(|state| scope.covers(&state))
             && !self.work.is_paused(account_id)
-            && !self.account_teardown_is_pending(account_id)
-            && !self.account_access_retirement_is_pending(account_id)
-            && !is_locking()
-            && !waits_for_sign_in()
+            && !access.is_leaving(Some(account_id))
+            && account.is_none_or(|account| account.waiting_reason.is_none())
     }
 
     async fn send_and_fetch(&self, link: &Link<'_>, hints: &Hints) {

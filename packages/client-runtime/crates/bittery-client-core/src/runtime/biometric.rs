@@ -1,9 +1,19 @@
 //! Local biometric release. Core decides access; the host supplies only hardware and OS prompts.
+use super::changes::AccountScope;
+use super::failure::{react, About, Reaction};
+use super::session::ended_meanwhile;
+use super::vault_key::VaultKeyMaterial;
 use super::*;
-use crate::{BiometricFailure, BiometricHardware, Incarnation};
+use crate::{
+    authentication_installation::{prepare_verified_travel_policy, unwrap_master_unlock_key},
+    platform_storage::{CurrentSessionDocument, QuickUnlockDocument, VerifiedTravelModePolicy},
+    ports::HostPort,
+    BiometricFailure, BiometricHardware,
+};
 use async_trait::async_trait;
 
-const DEFAULT_REENTRY_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+/// How long biometrics work without the master password.
+pub(super) const DEFAULT_REENTRY_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BiometricPromptResult {
@@ -17,7 +27,7 @@ pub enum BiometricPromptResult {
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub trait BiometricPort: Send + Sync {
+pub trait BiometricPort: HostPort {
     async fn hardware(&self) -> Result<BiometricHardware, RuntimeError>;
     async fn authenticate(
         &self,
@@ -46,117 +56,49 @@ impl BiometricPort for UnavailableBiometricPort {
     }
 }
 
-const GRACE_MS: u64 = 10 * 60 * 1_000;
-
-#[derive(Default)]
-struct LocalAccessState {
-    revision: u64,
-    accounts: HashMap<AccountId, u64>,
-    grace: HashMap<AccountId, (Incarnation, u64, u64)>,
-    prompts: Vec<std::sync::Weak<PromptScope>>,
-}
-struct PromptScope {
-    targets: Mutex<std::collections::HashSet<AccountId>>,
-    cancellation: RequestCancellation,
-}
-impl Drop for PromptScope {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-    }
-}
 pub(super) struct BiometricState {
     port: Mutex<Arc<dyn BiometricPort>>,
-    state: Mutex<LocalAccessState>,
+    /// The person sees one prompt at a time.
     prompt: tokio::sync::Mutex<()>,
-    settings: tokio::sync::Mutex<()>,
 }
+
 impl Default for BiometricState {
     fn default() -> Self {
         Self {
             port: Mutex::new(Arc::new(UnavailableBiometricPort)),
-            state: Mutex::default(),
-            prompt: tokio::sync::Mutex::new(()),
-            settings: tokio::sync::Mutex::new(()),
+            prompt: tokio::sync::Mutex::default(),
         }
     }
 }
-impl LocalAccessState {
-    fn retire_account(&mut self, account: &AccountId) {
-        *self.accounts.entry(account.clone()).or_default() += 1;
-        self.grace.remove(account);
-        self.prompts.retain(|weak| {
-            let Some(prompt) = weak.upgrade() else {
-                return false;
-            };
-            let mut targets = prompt
-                .targets
-                .lock()
-                .expect("biometric targets lock poisoned");
-            targets.remove(account);
-            if targets.is_empty() {
-                prompt.cancellation.cancel();
-            }
-            true
-        });
-    }
+
+/// An Account that waits for the prompt. A Lock meanwhile does not wait for the person.
+struct Target {
+    index: usize,
+    account_id: AccountId,
+    locked: RequestCancellation,
 }
-pub(super) struct BiometricPublicationRetirement<'a> {
-    _state: std::sync::MutexGuard<'a, LocalAccessState>,
-}
-impl BiometricState {
-    pub(super) fn retire(&self, account: &AccountId) {
-        self.state
-            .lock()
-            .expect("local access lock poisoned")
-            .retire_account(account);
+
+/// Takes the prompt away when nobody waits for it any more.
+struct Prompt(RequestCancellation);
+
+impl Drop for Prompt {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
-    // Keep scope retirement and synchronous generation publication indivisible to preflight
-    // registration. The established lock order is biometric state, then publication.
-    pub(super) fn retire_for_publication(
-        &self,
-        account: &AccountId,
-    ) -> BiometricPublicationRetirement<'_> {
-        let mut state = self.state.lock().expect("local access lock poisoned");
-        state.retire_account(account);
-        BiometricPublicationRetirement { _state: state }
-    }
-    pub(super) fn retire_all(&self) {
-        let mut state = self.state.lock().expect("local access lock poisoned");
-        state.revision += 1;
-        state.grace.clear();
-        for prompt in state.prompts.drain(..).filter_map(|weak| weak.upgrade()) {
-            prompt.cancellation.cancel();
-        }
-    }
-    pub(super) fn generation(&self, account: &AccountId) -> (u64, u64) {
-        let state = self.state.lock().expect("local access lock poisoned");
-        (state.revision, *state.accounts.get(account).unwrap_or(&0))
-    }
-}
-struct LocalAccessGuard {
-    snapshot: Arc<AccountState>,
-    generation: (u64, u64),
 }
 
 impl Runtime {
     /// Native composition installs one primitive OS adapter; no renderer can supply authorization.
     pub fn install_biometric_port(&self, port: Arc<dyn BiometricPort>) {
-        self.biometric.retire_all();
-        *self
-            .biometric
-            .port
-            .lock()
-            .expect("Biometric capability lock poisoned") = port;
+        let installed = self.biometric.port.lock();
+        *installed.expect("biometric port lock poisoned") = port;
     }
 
-    pub(super) async fn reentry_period(&self) -> Result<i64, RuntimeError> {
-        Ok(self
-            .platform_storage
-            .load_local_security()
-            .await?
-            .map_or(DEFAULT_REENTRY_MS, |settings| {
-                settings.master_password_reentry_period_ms
-            }))
+    async fn reentry_period(&self) -> Result<i64, RuntimeError> {
+        let settings = self.platform_storage.load_local_security().await?;
+        Ok(settings.map_or(DEFAULT_REENTRY_MS, |settings| {
+            settings.master_password_reentry_period_ms
+        }))
     }
 
     pub(super) async fn request_biometric(
@@ -165,29 +107,12 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        self.reject_request_during_pending_teardown(&request)?;
-        if cancellation.is_cancelled() {
-            return Err(local_cancelled());
-        }
-        let port = self
-            .biometric
-            .port
-            .lock()
-            .expect("Biometric capability lock poisoned")
-            .clone();
+        let port = self.biometric.port.lock();
+        let port = port.expect("biometric port lock poisoned").clone();
         match request {
             RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms } => {
-                let _admission = self.teardown_admission.read().await;
-                let _catalog = self.catalog_transition.lock().await;
-                let _settings = self.biometric.settings.lock().await;
+                let _catalog = self.catalog.lock().await;
                 self.ensure_open()?;
-                self.reject_request_during_pending_teardown(
-                    &RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms },
-                )?;
-                if cancellation.is_cancelled() {
-                    return Err(local_cancelled());
-                }
-                self.biometric.retire_all();
                 self.platform_storage
                     .store_local_security(period_ms)
                     .await?;
@@ -199,10 +124,8 @@ impl Runtime {
                 let mut accounts = Vec::new();
                 for account_id in unique_accounts(account_ids) {
                     let enabled = self.biometric_enabled(&account_id).await.unwrap_or(false);
-                    let failure = self
-                        .local_access_guard(&account_id, &hardware, period)
-                        .await
-                        .err();
+                    let material = self.biometric_material(&account_id, &hardware, period);
+                    let failure = material.await.err();
                     accounts.push(crate::BiometricAccountAvailability {
                         account_id,
                         enabled,
@@ -219,464 +142,268 @@ impl Runtime {
                 account_id,
                 enabled,
             } => {
-                let expected = self.require_snapshot(&account_id)?;
-                self.biometric.retire(&account_id);
-                let lock = self.account_execution_lock(&account_id)?;
-                let _guard = lock.lock().await;
-                self.ensure_open()?;
-                self.reject_request_during_pending_teardown(
-                    &RuntimeRequest::SetBiometricEnabled {
-                        account_id: account_id.clone(),
-                        enabled,
-                    },
-                )?;
-                let snapshot = self.require_snapshot(&account_id)?;
-                if snapshot.incarnation != expected.incarnation
-                    || snapshot.user_id != expected.user_id
-                {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AuthenticationRequired,
-                        "Biometric setting belongs to a retired Account generation",
-                    ));
-                }
-                if !enabled {
-                    self.platform_storage
-                        .remove_biometric_unlock(&account_id, &snapshot.incarnation)
-                        .await?;
-                    return Ok(RuntimeResponse::BiometricEnabled {
-                        account_id,
-                        enabled,
-                    });
-                }
-                // An Account that Desktop unlocks for the Extension has no Quick unlock of its own,
-                // and nothing of it may stay here.
-                if !port.hardware().await?.has_hardware
-                    || self
-                        .platform_storage
-                        .load_quick_unlock(&account_id, &snapshot.incarnation)
-                        .await?
-                        .is_none()
-                {
-                    return Ok(RuntimeResponse::BiometricEnabled {
-                        enabled: self.biometric_enabled(&account_id).await?,
-                        account_id,
-                    });
-                }
-                if cancellation.is_cancelled() {
-                    return Err(local_cancelled());
-                }
-                let master_unlock_key = self
-                    .copy_live_master_unlock_key(&account_id, &snapshot.incarnation)
-                    .ok_or_else(|| {
-                        RuntimeError::new(
-                            RuntimeErrorCode::AuthenticationRequired,
-                            "Biometric unlock can only be turned on for an unlocked Account",
-                        )
-                    })?;
-                self.platform_storage
-                    .store_biometric_unlock(&seal_biometric_unlock(
-                        &account_id,
-                        &snapshot.incarnation,
-                        &master_unlock_key,
-                    )?)
-                    .await?;
-                Ok(RuntimeResponse::BiometricEnabled {
-                    account_id,
-                    enabled,
-                })
+                self.set_biometric_enabled(account_id, enabled, &*port)
+                    .await
             }
             RuntimeRequest::BiometricUnlock {
                 account_id,
                 prompt_message,
             } => {
-                self.unlock_biometrically(
-                    vec![account_id],
-                    prompt_message,
-                    false,
-                    port,
-                    cancellation,
-                )
-                .await
+                self.unlock_biometrically(vec![account_id], &prompt_message, &*port, cancellation)
+                    .await
             }
             RuntimeRequest::BiometricUnlockAccounts {
                 account_ids,
                 prompt_message,
             } => {
-                self.unlock_biometrically(
-                    unique_accounts(account_ids),
-                    prompt_message,
-                    true,
-                    port,
-                    cancellation,
-                )
-                .await
+                let account_ids = unique_accounts(account_ids);
+                self.unlock_biometrically(account_ids, &prompt_message, &*port, cancellation)
+                    .await
             }
-            _ => unreachable!("non-biometric command"),
+            _ => unreachable!("only biometric requests enter this module"),
         }
     }
 
-    async fn biometric_enabled(&self, account: &AccountId) -> Result<bool, RuntimeError> {
-        let Some(snapshot) = self.replica.snapshot(account) else {
-            return Ok(false);
-        };
-        Ok(self
-            .platform_storage
-            .load_biometric_unlock(account, &snapshot.incarnation)
-            .await?
-            .is_some())
+    async fn set_biometric_enabled(
+        &self,
+        account_id: AccountId,
+        enabled: bool,
+        port: &dyn BiometricPort,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let has_hardware = !enabled || port.hardware().await?.has_hardware;
+        let _storage = self.storage_of(&account_id).await?;
+        let incarnation = self.require_snapshot(&account_id)?.incarnation.clone();
+        let storage = &self.platform_storage;
+        if !enabled {
+            storage
+                .remove_biometric_unlock(&account_id, &incarnation)
+                .await?;
+        } else if has_hardware {
+            let session = self.session(&account_id)?;
+            let key = &session.keys.master_unlock_key;
+            let sealed = seal_biometric_unlock(&account_id, &incarnation, key)?;
+            storage.store_biometric_unlock(&sealed).await?;
+        }
+        Ok(RuntimeResponse::BiometricEnabled {
+            enabled: self.biometric_enabled(&account_id).await?,
+            account_id,
+        })
     }
 
-    async fn local_access_guard(
+    async fn biometric_enabled(&self, account_id: &AccountId) -> Result<bool, RuntimeError> {
+        let Some(state) = self.replica.snapshot(account_id) else {
+            return Ok(false);
+        };
+        let storage = &self.platform_storage;
+        let sealed = storage.load_biometric_unlock(account_id, &state.incarnation);
+        Ok(sealed.await?.is_some())
+    }
+
+    /// What biometrics release, if they may at this moment.
+    async fn biometric_material(
         &self,
-        account: &AccountId,
+        account_id: &AccountId,
         hardware: &BiometricHardware,
         period: i64,
-    ) -> Result<LocalAccessGuard, BiometricFailure> {
+    ) -> Result<(Arc<AccountState>, CurrentSessionDocument), BiometricFailure> {
         if !hardware.has_hardware {
             return Err(BiometricFailure::Unavailable);
         }
         if !hardware.is_enrolled {
             return Err(BiometricFailure::NotEnrolled);
         }
-        self.ensure_open().map_err(local_failure)?;
-        self.reject_request_during_pending_teardown(&RuntimeRequest::BiometricUnlock {
-            account_id: account.clone(),
-            prompt_message: String::new(),
-        })
-        .map_err(local_failure)?;
-        if self.account_access_retirement_is_pending(account)
-            || self
-                .lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .contains_key(account)
-        {
-            return Err(BiometricFailure::AccountChanged);
-        }
-        let generation = self.biometric.generation(account);
-        let snapshot = self.require_snapshot(account).map_err(local_failure)?;
-        let quick = self
-            .platform_storage
-            .load_quick_unlock(account, &snapshot.incarnation)
+        self.until_lock(account_id).map_err(local_failure)?;
+        let state = self.require_snapshot(account_id).map_err(local_failure)?;
+        let storage = &self.platform_storage;
+        let quick_unlock = storage
+            .load_quick_unlock(account_id, &state.incarnation)
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        if !self
-            .biometric_enabled(account)
-            .await
-            .map_err(local_failure)?
-        {
+        let is_enabled = self.biometric_enabled(account_id).await;
+        if !is_enabled.map_err(local_failure)? {
             return Err(BiometricFailure::NotEnabled);
         }
-        let now = self.clock.now_ms().map_err(local_failure)?;
-        let session = self
-            .platform_storage
-            .load_current_session(account, &snapshot.incarnation)
+        let session = storage
+            .load_current_session(account_id, &state.incarnation)
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::PasswordRequired)?;
-        require_local_deadlines(&quick, &session, period, now)?;
-        Ok(LocalAccessGuard {
-            snapshot,
-            generation,
-        })
+        let now_ms = self.clock.now_ms().map_err(local_failure)?;
+        require_password_in_time(&quick_unlock, &session, period, now_ms)?;
+        Ok((state, session))
     }
 
     async fn unlock_biometrically(
         &self,
         account_ids: Vec<AccountId>,
-        message: String,
-        force_prompt: bool,
-        port: Arc<dyn BiometricPort>,
+        message: &str,
+        port: &dyn BiometricPort,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        // First of all, so that a Lock counts from the start.
+        let begun = account_ids.into_iter().map(|account_id| {
+            let alive = self.until_lock(&account_id);
+            (account_id, alive.map(|alive| alive.cancellation()))
+        });
+        let begun: Vec<_> = begun.collect();
         let hardware = port.hardware().await?;
         let period = self.reentry_period().await?;
-        let mut results = Vec::new();
-        let mut eligible = Vec::new();
-        for account_id in account_ids {
-            match self
-                .local_access_guard(&account_id, &hardware, period)
-                .await
-            {
-                Ok(guard) => {
-                    results.push(crate::BiometricAccountUnlock {
-                        account_id,
-                        failure: None,
+        let mut accounts = Vec::new();
+        let mut targets = Vec::new();
+        for (account_id, locked) in begun {
+            let material = self.biometric_material(&account_id, &hardware, period);
+            let failure = match (material.await, locked) {
+                (Ok(_), Ok(locked)) => {
+                    targets.push(Target {
+                        index: accounts.len(),
+                        account_id: account_id.clone(),
+                        locked,
                     });
-                    eligible.push((results.len() - 1, guard));
+                    None
                 }
-                Err(failure) => results.push(crate::BiometricAccountUnlock {
-                    account_id,
-                    failure: Some(failure),
-                }),
-            }
-        }
-        if eligible.is_empty() {
-            return Ok(RuntimeResponse::BiometricUnlock { accounts: results });
-        }
-        let scope = {
-            let mut state = self
-                .biometric
-                .state
-                .lock()
-                .expect("local access lock poisoned");
-            // Validation and registration share retirement's mutex, so retired preflight cannot
-            // start a new prompt after the cancellation that was meant to fence it.
-            eligible.retain(|(index, guard)| {
-                let account = &guard.snapshot.account_id;
-                let current = (state.revision, *state.accounts.get(account).unwrap_or(&0));
-                let valid = current == guard.generation
-                    && !self.is_closed()
-                    && !self.account_access_retirement_is_pending(account)
-                    && !self.account_teardown_is_pending(account)
-                    && self.replica.snapshot(account).is_some_and(|snapshot| {
-                        snapshot.incarnation == guard.snapshot.incarnation
-                            && snapshot.lock_epoch == guard.snapshot.lock_epoch
-                    });
-                if !valid {
-                    results[*index].failure = Some(BiometricFailure::AccountChanged);
-                }
-                valid
-            });
-            state.prompts.retain(|scope| scope.strong_count() > 0);
-            if eligible.is_empty() {
-                return Ok(RuntimeResponse::BiometricUnlock { accounts: results });
-            }
-            let scope = Arc::new(PromptScope {
-                targets: Mutex::new(
-                    eligible
-                        .iter()
-                        .map(|(_, guard)| guard.snapshot.account_id.clone())
-                        .collect(),
-                ),
-                cancellation: RequestCancellation::new(),
-            });
-            state.prompts.push(Arc::downgrade(&scope));
-            scope
-        };
-        let now = self.clock.now_ms()?;
-        let needs_prompt = force_prompt || {
-            let state = self
-                .biometric
-                .state
-                .lock()
-                .expect("local access lock poisoned");
-            eligible.iter().any(|(_, guard)| {
-                !state.grace.get(&guard.snapshot.account_id).is_some_and(
-                    |(incarnation, epoch, at)| {
-                        incarnation == &guard.snapshot.incarnation
-                            && *epoch == guard.snapshot.lock_epoch
-                            && now.saturating_sub(*at) <= GRACE_MS
-                    },
-                )
-            })
-        };
-        let prompted = if needs_prompt {
-            let prompt_guard = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => { scope.cancellation.cancel(); return Err(local_cancelled()) },
-                _ = scope.cancellation.cancelled() => None,
-                guard = self.biometric.prompt.lock() => Some(guard),
+                (Err(failure), _) => Some(failure),
+                (_, Err(error)) => Some(local_failure(error)),
             };
-            if let Some(_prompt_guard) = prompt_guard {
-                tokio::select! {
-                    biased;
-                    _ = cancellation.cancelled() => { scope.cancellation.cancel(); return Err(local_cancelled()) },
-                    _ = scope.cancellation.cancelled() => BiometricPromptResult::Cancelled,
-                    result = port.authenticate(&message, scope.cancellation.clone()) => result,
-                }
-            } else {
-                BiometricPromptResult::Cancelled
-            }
-        } else {
-            BiometricPromptResult::Authenticated
-        };
-        for (index, expected) in eligible {
-            let result = if self.biometric.generation(&expected.snapshot.account_id)
-                != expected.generation
-            {
-                Err(BiometricFailure::AccountChanged)
-            } else if let Some(failure) = prompt_failure(prompted) {
-                Err(failure)
-            } else {
-                self.release_biometric_target(
-                    &expected,
-                    port.as_ref(),
-                    &cancellation,
-                    &scope.cancellation,
-                )
-                .await
-            };
-            if result.is_ok() && needs_prompt {
-                self.biometric
-                    .state
-                    .lock()
-                    .expect("local access lock poisoned")
-                    .grace
-                    .insert(
-                        expected.snapshot.account_id.clone(),
-                        (
-                            expected.snapshot.incarnation.clone(),
-                            expected.snapshot.lock_epoch,
-                            self.clock.now_ms()?,
-                        ),
-                    );
-            }
-            results[index].failure = result.err();
+            accounts.push(crate::BiometricAccountUnlock {
+                account_id,
+                failure,
+            });
         }
-        Ok(RuntimeResponse::BiometricUnlock { accounts: results })
+        if !targets.is_empty() {
+            let prompted = self.prompt(&targets, message, port, &cancellation).await?;
+            for target in targets {
+                let released = match prompt_failure(prompted) {
+                    Some(failure) => Err(failure),
+                    None => self.release(&target, port, &cancellation).await,
+                };
+                let is_locked = target.locked.is_cancelled();
+                accounts[target.index].failure = if is_locked {
+                    Some(BiometricFailure::AccountChanged)
+                } else {
+                    released.err()
+                };
+            }
+        }
+        Ok(RuntimeResponse::BiometricUnlock { accounts })
     }
 
-    async fn release_biometric_target(
+    async fn prompt(
         &self,
-        expected: &LocalAccessGuard,
+        targets: &[Target],
+        message: &str,
         port: &dyn BiometricPort,
         cancellation: &RequestCancellation,
-        retirement: &RequestCancellation,
+    ) -> Result<BiometricPromptResult, RuntimeError> {
+        let everybody_locked = async {
+            for target in targets {
+                target.locked.cancelled().await;
+            }
+        };
+        let prompt = Prompt(RequestCancellation::new());
+        let asked = async {
+            let _only_one = self.biometric.prompt.lock().await;
+            port.authenticate(message, prompt.0.clone()).await
+        };
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => Err(ended_meanwhile()),
+            () = everybody_locked => Ok(BiometricPromptResult::Cancelled),
+            result = asked => Ok(result),
+        }
+    }
+
+    /// Opens one Account after the prompt. Everything is checked again, because the person may have
+    /// taken their time.
+    async fn release(
+        &self,
+        target: &Target,
+        port: &dyn BiometricPort,
+        cancellation: &RequestCancellation,
     ) -> Result<(), BiometricFailure> {
-        let account = &expected.snapshot.account_id;
+        let account_id = &target.account_id;
+        let alive = self.until_lock(account_id).map_err(local_failure)?;
+        if target.locked.is_cancelled() {
+            return Err(BiometricFailure::AccountChanged);
+        }
         let hardware = port.hardware().await.map_err(local_failure)?;
         let period = self.reentry_period().await.map_err(local_failure)?;
-        let after_prompt = self.local_access_guard(account, &hardware, period).await?;
-        if after_prompt.generation != expected.generation
-            || after_prompt.snapshot.incarnation != expected.snapshot.incarnation
-            || after_prompt.snapshot.lock_epoch != expected.snapshot.lock_epoch
-        {
-            return Err(BiometricFailure::AccountChanged);
+        let (before, session) = self
+            .biometric_material(account_id, &hardware, period)
+            .await?;
+        // With the Session that is here. This never makes or renews one.
+        let policy = alive.run(cancellation, self.ask_for_travel_policy(&session));
+        let policy = policy.await.map_err(local_failure)?;
+        if policy.is_none() && before.travel_policy.is_none() {
+            return Err(BiometricFailure::TravelUnverified);
         }
-        // Verify Travel using the retained Session only. This call cannot create or refresh it.
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account, &expected.snapshot.incarnation)
-            .await
-            .map_err(local_failure)?
-            .ok_or(BiometricFailure::AccountChanged)?;
-        let session = self
-            .platform_storage
-            .load_current_session(account, &expected.snapshot.incarnation)
-            .await
-            .map_err(local_failure)?
-            .ok_or(BiometricFailure::PasswordRequired)?;
-        let (policy, fresh) = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return Err(BiometricFailure::Cancelled),
-            _ = retirement.cancelled() => return Err(BiometricFailure::AccountChanged),
-            result = self.verify_local_travel_policy(&metadata, &session, cancellation.clone()) => result.map_err(|failure| match failure {
-                super::local_access::LocalTravelFailure::Unavailable => BiometricFailure::Unavailable,
-                super::local_access::LocalTravelFailure::Unverified => BiometricFailure::TravelUnverified,
-                super::local_access::LocalTravelFailure::Runtime(error) => local_failure(error),
-            })?,
-        };
-        let lock = self
-            .account_execution_lock(account)
-            .map_err(local_failure)?;
-        let execution_guard = lock.lock().await;
-        let _settings = self.biometric.settings.lock().await;
+
+        let _storage = self.storage_of(account_id).await.map_err(local_failure)?;
+        if let Some(policy) = policy {
+            // Also when the release is refused below, because the next attempt may be offline.
+            let scope = AccountScope::from(&before);
+            let applied = alive.run(cancellation, self.apply_travel_policy(&scope, &policy));
+            applied.await.map_err(local_failure)?;
+        }
         let period = self.reentry_period().await.map_err(local_failure)?;
-        let current = self.local_access_guard(account, &hardware, period).await?;
-        if cancellation.is_cancelled() {
-            return Err(BiometricFailure::Cancelled);
-        }
-        if current.generation != expected.generation
-            || current.snapshot.incarnation != expected.snapshot.incarnation
-            || current.snapshot.lock_epoch != expected.snapshot.lock_epoch
-        {
+        let (state, session) = self
+            .biometric_material(account_id, &hardware, period)
+            .await?;
+        if state.incarnation != before.incarnation || state.lock_epoch != before.lock_epoch {
             return Err(BiometricFailure::AccountChanged);
         }
-        if fresh {
-            // Stored even when the release is refused below, because the next attempt may be offline.
-            self.apply_travel_policy(
-                &super::changes::AccountScope::from(&current.snapshot),
-                &policy,
-            )
-            .await
-            .map_err(local_failure)?;
-        }
-        let session = self
+        let sealed = self
             .platform_storage
-            .load_current_session(account, &current.snapshot.incarnation)
-            .await
-            .map_err(local_failure)?
-            .ok_or(BiometricFailure::PasswordRequired)?;
-        let quick = self
-            .platform_storage
-            .load_quick_unlock(account, &current.snapshot.incarnation)
-            .await
-            .map_err(local_failure)?
-            .ok_or(BiometricFailure::PasswordRequired)?;
-        let wrapped = self
-            .platform_storage
-            .load_biometric_unlock(account, &current.snapshot.incarnation)
+            .load_biometric_unlock(account_id, &state.incarnation)
             .await
             .map_err(local_failure)?
             .ok_or(BiometricFailure::NotEnabled)?;
-        require_local_deadlines(
-            &quick,
-            &session,
-            period,
-            self.clock.now_ms().map_err(local_failure)?,
-        )?;
-        let key =
-            unwrap_master_unlock_key(&wrapped.encrypted_master_unlock_key, &wrapped.device_key)
-                .map_err(local_failure)?;
-        let invalidated = {
-            let state = self
-                .biometric
-                .state
-                .lock()
-                .expect("local access lock poisoned");
-            if (state.revision, *state.accounts.get(account).unwrap_or(&0)) != expected.generation
-                || cancellation.is_cancelled()
-            {
-                return Err(BiometricFailure::AccountChanged);
-            }
-            self.publish_account_unlock(
-                &current.snapshot,
-                key,
-                Some(session.encrypted_private_key.clone()),
-            )
-            .map_err(local_failure)?
-        };
-        let decrypted = self.decrypt_visible_items(account);
-        let failed_delivery = decrypted
-            .as_ref()
-            .err()
-            .and_then(|_| self.fence_account_unlock(&current.snapshot, AccountAccessState::Locked));
-        drop(_settings);
-        drop(execution_guard);
-        finish_generation_fence(invalidated);
-        finish_generation_fence(failed_delivery);
-        if decrypted.is_ok() {
-            self.note_local_unlock_completed(account).await;
-            self.note_session_available(account);
-        } else {
-            self.publish_all_unless_closed();
-        }
-        decrypted.map_err(local_failure)
-    }
-}
-pub(super) fn require_local_deadlines(
-    quick: &crate::platform_storage::QuickUnlockDocument,
-    session: &crate::platform_storage::CurrentSessionDocument,
-    period: i64,
-    now: u64,
-) -> Result<(), BiometricFailure> {
-    if (period >= 0
-        && now.saturating_sub(
-            quick
-                .last_master_password_entry_ms
-                .unwrap_or(quick.created_at_ms),
-        ) >= period as u64)
-        || session.expires_at_ms <= now
-        || session
-            .server_expires_at_ms
-            .is_some_and(|expiry| expiry <= now)
-    {
-        Err(BiometricFailure::PasswordRequired)
-    } else {
+        let key = unwrap_master_unlock_key(&sealed.encrypted_master_unlock_key, &sealed.device_key)
+            .map_err(local_failure)?;
+        let keys = VaultKeyMaterial::new(key, session.encrypted_private_key.clone());
+        self.open_session(alive.clone(), &state, keys)
+            .map_err(local_failure)?;
+        self.share_unlock().await;
         Ok(())
     }
+
+    /// `None` when the Server does not answer. Then the last policy counts.
+    async fn ask_for_travel_policy(
+        &self,
+        session: &CurrentSessionDocument,
+    ) -> Result<Option<VerifiedTravelModePolicy>, RuntimeError> {
+        let metadata = self
+            .platform_storage
+            .load_account_metadata(&session.account_id, &session.incarnation)
+            .await?
+            .ok_or_else(super::local_access::sign_in_required)?;
+        let http = self.sessionless_http(
+            &metadata.normalized_server_url,
+            metadata.insecure_transport_confirmed,
+        )?;
+        let answer = http.get_travel_mode(&session.token, RequestCancellation::new());
+        match answer.await {
+            Ok(policy) => prepare_verified_travel_policy(&policy, self.clock.now_ms()?).map(Some),
+            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => Ok(None),
+            Err(failure) => Err(failure.into()),
+        }
+    }
+}
+
+fn require_password_in_time(
+    quick_unlock: &QuickUnlockDocument,
+    session: &CurrentSessionDocument,
+    period: i64,
+    now_ms: u64,
+) -> Result<(), BiometricFailure> {
+    let entered = quick_unlock.last_master_password_entry_ms;
+    let since_entry = now_ms.saturating_sub(entered.unwrap_or(quick_unlock.created_at_ms));
+    let is_due = u64::try_from(period).is_ok_and(|period| since_entry >= period);
+    let ends_at = session.server_expires_at_ms.unwrap_or(u64::MAX);
+    if is_due || session.expires_at_ms.min(ends_at) <= now_ms {
+        return Err(BiometricFailure::PasswordRequired);
+    }
+    Ok(())
 }
 
 fn unique_accounts(accounts: Vec<AccountId>) -> Vec<AccountId> {
@@ -685,12 +412,6 @@ fn unique_accounts(accounts: Vec<AccountId>) -> Vec<AccountId> {
         .into_iter()
         .filter(|account| seen.insert(account.clone()))
         .collect()
-}
-fn local_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Local access request cancelled",
-    )
 }
 fn local_failure(error: RuntimeError) -> BiometricFailure {
     match error.code {
