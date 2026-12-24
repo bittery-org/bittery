@@ -18,7 +18,13 @@ use tauri_plugin_opener::OpenerExt;
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Before everything else, so that a second start never opens the databases of the first one.
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        show_window(app);
+    }));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
@@ -69,6 +75,16 @@ fn open_window(app: &App) -> tauri::Result<()> {
         })
         .build()?;
     Ok(())
+}
+
+/// Somebody has started Bittery once more and expects to see it.
+#[cfg(any(windows, target_os = "linux"))]
+fn show_window(app: &tauri::AppHandle) {
+    for window in app.webview_windows().values() {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// The address can be one that somebody saved with an Item, so it must not start anything else.

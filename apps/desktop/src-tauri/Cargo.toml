@@ -84,6 +84,10 @@ gtk = "0.19"
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 
+# macOS starts an app only once by itself.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(windows)'.dependencies]
 # The clipboard. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
