@@ -2,6 +2,9 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Core: done. `makePassword(recipe)` answers with the password, its strength and the whole recipe. Cards have `pin` and
+identities `identityCardNumber`. For a file on a new Item a page calls `createItem` and then `uploadAttachment` with the
+answered `itemId`; without a connection only the second fails.
 
 **A password that Bittery makes**
 
