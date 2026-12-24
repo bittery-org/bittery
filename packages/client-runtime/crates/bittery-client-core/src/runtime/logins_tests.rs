@@ -1,0 +1,156 @@
+//! Which Logins a page gets, in which order, and how an address is added to one.
+use super::test_runtime::*;
+use super::test_server::*;
+use super::*;
+use crate::protocol::{LoginsForPage, PublicItemDraft};
+use crate::ItemDraft;
+
+const HOME: &str = "vault-home";
+const WORK: &str = "vault-work";
+const HOUR: u64 = 3_600_000;
+
+fn saved(title: &str, address: &str) -> ItemDraft {
+    let mut draft = login(title);
+    if let ItemDraft::Login(login) = &mut draft {
+        login.url = Some(address.into());
+    }
+    draft
+}
+
+async fn device() -> TestRuntime {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_vault(WORK, Holds::AsMember);
+    server.state().vaults[1].role = "read-only";
+    for (vault_id, item_id, address) in [
+        (HOME, "bank", "https://leine-bank.example"),
+        (HOME, "bank-account", "https://konto.leine-bank.example"),
+        (WORK, "bank-at-work", "leine-bank.example"),
+        (HOME, "cloud", "https://wolkenkiste.example"),
+    ] {
+        server.add_item(vault_id, item_id, &saved(item_id, address));
+    }
+    TestRuntime::start(&server).await
+}
+
+async fn find(device: &TestRuntime, address: &str) -> LoginsForPage {
+    let address = address.into();
+    match device.request(RuntimeRequest::FindLogins { address }).await {
+        Ok(RuntimeResponse::LoginsFound { logins }) => logins,
+        other => panic!("expected logins, got {other:?}"),
+    }
+}
+
+fn ids(found: &LoginsForPage) -> Vec<&str> {
+    let logins = found.logins.iter();
+    logins.map(|login| login.item_id.as_str()).collect()
+}
+
+fn set_address(item_id: &str, address: &str, belongs: bool) -> RuntimeRequest {
+    RuntimeRequest::SetLoginAddress {
+        account_id: account(),
+        item_id: item_id.into(),
+        address: address.into(),
+        belongs,
+    }
+}
+
+#[tokio::test]
+async fn exactly_this_address_comes_first_and_then_the_last_used_one() {
+    let device = device().await;
+    let page = "https://leine-bank.example/login?next=/";
+    let found = find(&device, page).await;
+    assert_eq!(ids(&found), ["bank", "bank-at-work"]);
+    assert!(found.logins.iter().all(|login| login.is_exact));
+    assert!(found.similar.is_none());
+
+    device.sleep(HOUR);
+    let used = RuntimeRequest::NoteItemUsed {
+        account_id: account(),
+        item_id: "bank-at-work".into(),
+    };
+    device.request(used).await.unwrap();
+    assert_eq!(ids(&find(&device, page).await), ["bank-at-work", "bank"]);
+
+    // Nothing is saved for this host, so the rest of the domain is shown with its address.
+    let found = find(&device, "https://depot.leine-bank.example").await;
+    assert_eq!(ids(&found).len(), 3);
+    let account = found.logins.iter().find(|it| it.item_id == "bank-account");
+    let account = account.unwrap();
+    assert!(!account.is_exact);
+    assert_eq!(account.address, "https://konto.leine-bank.example");
+}
+
+#[tokio::test]
+async fn a_page_with_a_similar_address_gets_a_warning_and_no_login() {
+    let device = device().await;
+    let found = find(&device, "https://leine-bank-service.example").await;
+    assert!(found.logins.is_empty());
+    let similar = found.similar.unwrap();
+    assert!(similar.is_suspicious);
+    assert_eq!(similar.login.item_id, "bank");
+
+    let found = find(&device, "https://wolkenkiste.test").await;
+    assert!(!found.similar.unwrap().is_suspicious);
+    for page in [
+        "https://other.example",
+        "about:blank",
+        "file:///leine-bank.example",
+    ] {
+        let found = find(&device, page).await;
+        assert!(found.logins.is_empty() && found.similar.is_none(), "{page}");
+    }
+    let without_encryption = find(&device, "http://wolkenkiste.example").await;
+    assert!(without_encryption.logins[0].loses_encryption);
+}
+
+#[tokio::test]
+async fn an_added_address_counts_for_others_and_can_be_taken_back() {
+    let device = device().await;
+    let page = "https://leine-bank-service.example/login?user=mira";
+    device.accept(set_address("bank", page, true)).await;
+    device.deliver().await;
+    // Another Device sees what the Server has now.
+    let other = TestRuntime::start(&device.server).await;
+    let found = find(&other, page).await;
+    assert_eq!(ids(&found), ["bank"]);
+    assert_eq!(
+        found.logins[0].address,
+        "https://leine-bank-service.example"
+    );
+    let PublicItemDraft::Login(login) = &other.item("bank").unwrap().data else {
+        panic!("expected a Login");
+    };
+    // Everything else about it stayed.
+    assert_eq!(login.password.as_deref(), Some("secret"));
+    assert_eq!(login.url.as_deref(), Some("https://leine-bank.example"));
+
+    device.accept(set_address("bank", page, true)).await;
+    device.accept(set_address("bank", page, false)).await;
+    assert!(find(&device, page).await.logins.is_empty());
+}
+
+#[tokio::test]
+async fn whoever_may_only_read_adds_nothing() {
+    let device = device().await;
+    let found = find(&device, "https://leine-bank.example").await;
+    let can_add = found.logins.iter().map(|login| login.can_add_address);
+    assert_eq!(can_add.collect::<Vec<_>>(), [true, false]);
+    let page = "https://other.example";
+    let refused = device
+        .request(set_address("bank-at-work", page, true))
+        .await;
+    assert!(refused.is_err());
+    let refused = device
+        .request(set_address("bank", "file:///tmp", true))
+        .await;
+    assert!(refused.is_err());
+}
+
+#[tokio::test]
+async fn a_lock_takes_the_logins_away() {
+    let device = device().await;
+    device.lock().await;
+    let found = find(&device, "https://leine-bank.example").await;
+    assert!(found.logins.is_empty() && found.similar.is_none());
+}

@@ -5,13 +5,13 @@
 //! Devices and people use one passkey.
 use super::create::{rfc3339, ItemChange};
 use super::export::open_whole;
+use super::logins::{is_here, OpenLogin};
 use super::*;
 use crate::{
     protocol::{
         CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
-        PublicItemDraft, PublicLoginItemData,
     },
-    websites::{is_same_site, relying_party, RelyingParty},
+    websites::{fit, relying_party, RelyingParty},
     ItemDraft, LoginItemData, Passkey, PasskeyStatus, SecretString, VaultProjectionType,
 };
 use base64::{
@@ -88,7 +88,7 @@ impl Runtime {
             Err(error) => return Answer::from(Err(error)),
         };
         self.choices(|login, choice, choices| {
-            for passkey in &login.passkeys {
+            for passkey in &login.data.passkeys {
                 let is_allowed = |id: &String| is_same_id(id, &passkey.credential_id);
                 if passkey.rp_id == party.id
                     && (allowed.is_empty() || allowed.iter().any(is_allowed))
@@ -118,9 +118,10 @@ impl Runtime {
         let mut vaults = super::projections::writable_vaults(&self.open_vaults(&self.access()));
         vaults.sort_by_key(|vault| vault.vault_type != VaultProjectionType::Personal);
         let mut answer = self.choices(|login, choice, choices| {
-            let mut addresses = login.url.iter().chain(&login.urls);
             if vaults.iter().any(|vault| vault.vault_id == choice.vault_id)
-                && addresses.any(|address| is_same_site(address, &party.id))
+                && login
+                    .addresses()
+                    .any(|address| fit(address, &party.page).is_some())
             {
                 choices.push(choice);
             }
@@ -142,45 +143,29 @@ impl Runtime {
         answer
     }
 
-    /// Goes through the Logins of every open Account. What it finds counts until one of them locks.
     fn choices(
         &self,
-        mut choose: impl FnMut(&PublicLoginItemData, PasskeyChoice, &mut Vec<PasskeyChoice>),
+        mut choose: impl FnMut(&OpenLogin<'_>, PasskeyChoice, &mut Vec<PasskeyChoice>),
     ) -> Answer {
-        if let Err(error) = self.ensure_open() {
-            return Answer::from(Err(error));
-        }
         let mut choices = Vec::new();
-        let mut belongs_to = Vec::new();
-        let mut accounts = self.unlocked_accounts();
-        accounts.sort_by(|one, other| one.as_str().cmp(other.as_str()));
-        for account_id in accounts {
-            let Some(session) = self.opened(&account_id) else {
-                continue;
+        let looked = self.each_login(|login| {
+            let choice = PasskeyChoice {
+                account_id: login.account_id.clone(),
+                item_id: Some(login.item.item_id.clone()),
+                title: login.data.title.clone(),
+                user_name: login.data.username.clone().unwrap_or_default(),
+                vault_id: login.vault.vault_id.clone(),
+                vault_name: login.vault.name.clone(),
+                credential_id: None,
             };
-            let shown = session.shown();
-            for item in shown.items.iter().filter(|item| is_here(item)) {
-                let PublicItemDraft::Login(login) = &item.data else {
-                    continue;
-                };
-                let mut vaults = shown.vaults.list.iter();
-                let vault = vaults.find(|vault| vault.vault_id == item.vault_id);
-                let choice = PasskeyChoice {
-                    account_id: account_id.clone(),
-                    item_id: Some(item.item_id.clone()),
-                    title: login.title.clone(),
-                    user_name: login.username.clone().unwrap_or_default(),
-                    vault_id: item.vault_id.clone(),
-                    vault_name: vault.map_or_else(String::new, |vault| vault.name.clone()),
-                    credential_id: None,
-                };
-                choose(login, choice, &mut choices);
-            }
-            belongs_to.push(session.alive.clone());
-        }
-        Answer {
-            outcome: Ok(RuntimeResponse::PasskeyChoices { choices }),
-            belongs_to,
+            choose(&login, choice, &mut choices);
+        });
+        match looked {
+            Ok(belongs_to) => Answer {
+                outcome: Ok(RuntimeResponse::PasskeyChoices { choices }),
+                belongs_to,
+            },
+            Err(error) => Answer::from(Err(error)),
         }
     }
 
@@ -272,10 +257,6 @@ impl Runtime {
         }
         Err(credentials_rejected())
     }
-}
-
-fn is_here(item: &ItemProjection) -> bool {
-    item.deleted_at.is_none() && item.unsaved.is_none()
 }
 
 fn sign_in(
