@@ -15,7 +15,10 @@ const ignoredDirectory = new Set([
 ]);
 
 const forbiddenDependencies = new Map([
-	["ui", new Set(["core", "storage", "sync"])],
+	// Building blocks know nothing about Vaults, Accounts or the Runtime.
+	["ui", new Set(["app", "client-runtime", "core", "storage", "sync"])],
+	// The pages that Web and Desktop share. Core owns everything behind them.
+	["app", new Set(["core", "crypto-port", "storage", "sync"])],
 	["core", new Set(["ui"])],
 	["sync", new Set(["core", "storage", "ui"])],
 	["shared", new Set(["core", "storage", "sync", "ui"])],
