@@ -81,6 +81,8 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("getCurrentTeam", OperationSecurity::Bearer),
     ("getTeam", OperationSecurity::Bearer),
     ("removeTeamMember", OperationSecurity::Bearer),
+    ("listLockedAccounts", OperationSecurity::Bearer),
+    ("unlockAccount", OperationSecurity::Bearer),
     ("updateTeam", OperationSecurity::Bearer),
     ("setTeamImage", OperationSecurity::Bearer),
     ("removeTeamImage", OperationSecurity::Bearer),

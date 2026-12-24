@@ -482,6 +482,8 @@ mod account_page_tests;
 #[cfg(test)]
 mod email_change_tests;
 #[cfg(test)]
+mod locked_account_tests;
+#[cfg(test)]
 mod mail_tests;
 #[cfg(test)]
 #[path = "tests.rs"]

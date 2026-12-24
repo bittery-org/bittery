@@ -861,6 +861,16 @@
               }
             }
           },
+          "403": {
+            "description": "The password was right, and the Account is locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "headers": {
@@ -6419,6 +6429,280 @@
         ]
       }
     },
+    "/api/v1/teams/{teamId}/locked-accounts": {
+      "get": {
+        "tags": [
+          "team-members"
+        ],
+        "description": "The Accounts that this Team has locked, the newest first. Only for its owner and admins.",
+        "operationId": "listLockedAccounts",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageCursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPage_LockedAccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teams/{teamId}/locked-accounts/{userId}": {
+      "delete": {
+        "tags": [
+          "team-members"
+        ],
+        "description": "Lets somebody sign in again. They get their own Vaults back, not the Team.",
+        "operationId": "unlockAccount",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teams/{teamId}/members": {
       "get": {
         "tags": [
@@ -6582,6 +6866,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "lockAccount",
+            "in": "query",
+            "description": "Also locks the Account. Only for one that was made with an Invitation of this Team.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -13647,6 +13940,59 @@
           }
         }
       },
+      "CursorPage_LockedAccountResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "userId",
+                "name",
+                "email",
+                "lockedBy",
+                "lockedAt"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "lockedAt": {
+                  "type": "string"
+                },
+                "lockedBy": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "userId": {
+                  "type": "string"
+                }
+              }
+            },
+            "maxItems": 500
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CursorPage_PendingInvitationResponse": {
         "type": "object",
         "required": [
@@ -13969,9 +14315,14 @@
                 "role",
                 "joinedAt",
                 "publicKey",
-                "waitingVaults"
+                "waitingVaults",
+                "canBeLocked"
               ],
               "properties": {
+                "canBeLocked": {
+                  "type": "boolean",
+                  "description": "This Team invited the person who made the Account, so removing them may lock it."
+                },
                 "email": {
                   "type": "string"
                 },
@@ -14667,7 +15018,8 @@
           "OPERATION_OUTCOME_NOT_FOUND",
           "VAULT_KEY_SUPERSEDED",
           "ALREADY_VAULT_MEMBER",
-          "RECENT_SIGN_IN_REQUIRED"
+          "RECENT_SIGN_IN_REQUIRED",
+          "ACCOUNT_LOCKED"
         ]
       },
       "EventSource": {
@@ -15107,6 +15459,33 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "LockedAccountResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "lockedBy",
+          "lockedAt"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "lockedAt": {
+            "type": "string"
+          },
+          "lockedBy": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
           }
         }
       },
@@ -17222,9 +17601,14 @@
           "role",
           "joinedAt",
           "publicKey",
-          "waitingVaults"
+          "waitingVaults",
+          "canBeLocked"
         ],
         "properties": {
+          "canBeLocked": {
+            "type": "boolean",
+            "description": "This Team invited the person who made the Account, so removing them may lock it."
+          },
           "email": {
             "type": "string"
           },

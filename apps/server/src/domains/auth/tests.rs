@@ -55,13 +55,13 @@ fn kdf_params_json(iterations: u32) -> serde_json::Value {
 pub(super) struct AuthCryptoFixture {
     pub(super) auth_password: String,
     pub(super) srp_salt: String,
-    srp_verifier: String,
-    secret_key_hint: String,
-    public_key: String,
-    encrypted_private_key: String,
-    encrypted_master_key: String,
-    recovery_key_hint: String,
-    encrypted_vault_key: String,
+    pub(super) srp_verifier: String,
+    pub(super) secret_key_hint: String,
+    pub(super) public_key: String,
+    pub(super) encrypted_private_key: String,
+    pub(super) encrypted_master_key: String,
+    pub(super) recovery_key_hint: String,
+    pub(super) encrypted_vault_key: String,
 }
 
 pub(super) struct AuthAccountFixture {
@@ -70,10 +70,10 @@ pub(super) struct AuthAccountFixture {
     vault_id: String,
 }
 
-struct AuthInvitationFixture {
+pub(super) struct AuthInvitationFixture {
     team_vault_id: String,
-    invitation_token: String,
-    invited_email: String,
+    pub(super) invitation_token: String,
+    pub(super) invited_email: String,
 }
 
 pub(super) struct LoginEphemeralFixture {
@@ -2632,7 +2632,7 @@ pub(super) fn derive_login_proof(
     session.proof.clone()
 }
 
-fn unauthenticated_json_headers() -> HeaderMap {
+pub(super) fn unauthenticated_json_headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(
@@ -2766,7 +2766,10 @@ pub(super) async fn build_seeded_auth_account_fixture(
     }
 }
 
-async fn build_auth_invitation_fixture(pool: &PgPool, label: &str) -> AuthInvitationFixture {
+pub(super) async fn build_auth_invitation_fixture(
+    pool: &PgPool,
+    label: &str,
+) -> AuthInvitationFixture {
     let inviter_user_id = format!("auth_inviter_{label}");
     let team_id = format!("auth_invite_team_{label}");
     let team_vault_id = format!("auth_invite_vault_{label}");
@@ -4027,7 +4030,7 @@ async fn store_login_credentials(pool: &PgPool, user_id: &str, crypto: &AuthCryp
 }
 
 /// The first half of a sign-in. Its answer finishes a sign-in, or proves the password elsewhere.
-async fn prove_login(
+pub(super) async fn prove_login(
     app: &ApiTestApp,
     email: &str,
     crypto: &AuthCryptoFixture,

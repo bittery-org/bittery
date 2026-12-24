@@ -308,6 +308,13 @@ impl From<AppError> for ApiError {
                 error.message,
                 false,
             ),
+            AppErrorCode::AccountLocked => (
+                StatusCode::FORBIDDEN,
+                ErrorCode::AccountLocked,
+                "Account locked",
+                error.message,
+                false,
+            ),
             AppErrorCode::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 ErrorCode::RateLimited,

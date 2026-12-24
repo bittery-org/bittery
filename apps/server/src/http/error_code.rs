@@ -99,6 +99,8 @@ pub enum ErrorCode {
     AlreadyVaultMember,
     /// 403 — a credential change needs a recent sign-in, and this Session's is too old.
     RecentSignInRequired,
+    /// 403 — the password was right, and an administrator has locked the Account.
+    AccountLocked,
 }
 
 impl ErrorCode {
@@ -143,6 +145,7 @@ impl ErrorCode {
         Self::VaultKeySuperseded,
         Self::AlreadyVaultMember,
         Self::RecentSignInRequired,
+        Self::AccountLocked,
     ];
 
     pub(crate) const fn as_str(&self) -> &'static str {
@@ -185,6 +188,7 @@ impl ErrorCode {
             Self::VaultKeySuperseded => "VAULT_KEY_SUPERSEDED",
             Self::AlreadyVaultMember => "ALREADY_VAULT_MEMBER",
             Self::RecentSignInRequired => "RECENT_SIGN_IN_REQUIRED",
+            Self::AccountLocked => "ACCOUNT_LOCKED",
         }
     }
 

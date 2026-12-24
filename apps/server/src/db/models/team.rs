@@ -117,4 +117,5 @@ pub struct DbTeamMemberRow {
     pub joined_at: OffsetDateTime,
     pub public_key: String,
     pub waiting_vaults: Json<Vec<RequestedVault>>,
+    pub can_be_locked: bool,
 }

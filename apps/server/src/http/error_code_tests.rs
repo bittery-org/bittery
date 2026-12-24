@@ -44,6 +44,7 @@ const EXPECTED: &[&str] = &[
     "VAULT_KEY_SUPERSEDED",
     "ALREADY_VAULT_MEMBER",
     "RECENT_SIGN_IN_REQUIRED",
+    "ACCOUNT_LOCKED",
 ];
 
 #[test]
