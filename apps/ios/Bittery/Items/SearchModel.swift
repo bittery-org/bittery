@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor @Observable
 final class SearchModel {
 	var query = "" { didSet { if written.isEmpty { found = nil } } }
+	/// Whether the field has the keyboard.
+	var isWriting = false
 	private(set) var found: ItemSearchResult?
 	private(set) var foundFor = ""
 	private let core: any CoreClient
@@ -14,6 +16,9 @@ final class SearchModel {
 	}
 
 	var written: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+	/// Whoever goes elsewhere has found what they looked for.
+	func end() { (query, isWriting) = ("", false) }
 
 	/// In the Vault that somebody looks at first, if they do.
 	func search(in vaultId: String?) async {

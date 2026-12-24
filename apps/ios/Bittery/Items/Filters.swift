@@ -9,6 +9,7 @@ struct Filters: View {
 	let onChoose: (ItemPlace) -> Void
 	@State private var choosesVault = false
 	@State private var choosesTag = false
+	@Namespace private var sheets
 
 	var body: some View {
 		ScrollView(.horizontal) {
@@ -18,10 +19,12 @@ struct Filters: View {
 				Filter(text: .vault, isChosen: vaultId != nil, opens: true, action: { choosesVault = true }) {
 					if let vault { VaultSign(vault: vault) }
 				}
+				.matchedTransitionSource(id: "vault", in: sheets)
 				Filter(text: .tag, isChosen: tag != nil, opens: true, action: { choosesTag = true }) {
 					if let color { TagDot(color: color) }
 				}
 				.disabled(ways?.tags.isEmpty != false)
+				.matchedTransitionSource(id: "tag", in: sheets)
 			}
 			.padding(.horizontal, 16)
 		}
@@ -35,6 +38,7 @@ struct Filters: View {
 				first: Array((ways?.recentVaultIds ?? []).prefix(Self.mostRecent)), chosen: vaultId,
 				onChoose: { onChoose(.vault(vaultId: $0)) }
 			) { id in if let vault = vaults.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
+			.growing(from: "vault", in: sheets)
 		}
 		.sheet(isPresented: $choosesTag) {
 			let tags = ways?.tags ?? []
@@ -43,6 +47,7 @@ struct Filters: View {
 				choices: tags.map { Choice(id: $0.name, label: $0.name) }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending },
 				first: tags.prefix(Self.mostTags).map(\.name), firstLabel: .usedOften, chosen: tag, onChoose: { onChoose(.tag(tag: $0)) }
 			) { name in if let tag = tags.first(where: { $0.name == name }) { TagDot(color: tag.color) } }
+			.growing(from: "tag", in: sheets)
 		}
 	}
 

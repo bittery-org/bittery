@@ -19,10 +19,11 @@ struct RootView: View {
 	var body: some View {
 		ZStack {
 			switch model.root {
-			case .loading: WaitingPage().transition(.opacity)
-			case .brokenStorage: BrokenStorageView(core: core, onRetry: model.retry).transition(.opacity)
+			case .loading: NavigationStack { WaitingPage() }.transition(.opacity)
+			case .brokenStorage: NavigationStack { BrokenStorageView(core: core, onRetry: model.retry) }.transition(.opacity)
 			case .stopped(let code):
-				MessagePage(sign: .lucideTriangleAlert, title: .outsideStoppedTitle, text: code.text) {}.transition(.opacity)
+				NavigationStack { MessagePage(sign: .lucideTriangleAlert, title: .outsideStoppedTitle, text: code.text) {} }
+					.transition(.opacity)
 			case .signIn(let account):
 				SignInView(
 					core: core, known: account?.displayIdentity, onSignedIn: model.show,
@@ -32,10 +33,10 @@ struct RootView: View {
 			case .addAccount:
 				SignInView(core: core, known: nil, onSignedIn: model.show, onLeave: { model.addAccount(false) }).transition(.opacity)
 			case .unlock(let account):
-				UnlockView(core: core, account: account, root: model) { opened(account, with: $0) }
+				NavigationStack { UnlockView(core: core, account: account, root: model) { opened(account, with: $0) } }
 					.id(account.accountId)
 					.transition(.opacity)
-			case .main(let account): 
+			case .main(let account):
 				MainView(core: core, account: account, root: model, places: places, messages: messages)
 					.id(account.accountId)
 					.transition(.opacity)

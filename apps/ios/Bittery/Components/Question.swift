@@ -5,13 +5,19 @@ extension View {
 	func question(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> some View) -> some View {
 		sheet(isPresented: isPresented) { BottomSheet(content: content) }
 	}
+
+	/// The same, out of the button that asks.
+	func question(
+		isPresented: Binding<Bool>, from source: String, in space: Namespace.ID, @ViewBuilder content: @escaping () -> some View
+	) -> some View {
+		sheet(isPresented: isPresented) { BottomSheet(content: content).growing(from: source, in: space) }
+	}
 }
 
 /// A sheet that is as high as what is on it.
 struct BottomSheet<Content: View>: View {
 	@ViewBuilder let content: () -> Content
 	@State private var height: CGFloat = 240
-	@Environment(\.look) private var look
 
 	var body: some View {
 		ScrollView {
@@ -21,8 +27,7 @@ struct BottomSheet<Content: View>: View {
 		}
 		.scrollBounceBehavior(.basedOnSize)
 		.presentationDetents([.height(height)])
-		.presentationBackground { look.sheet }
-		.presentationCornerRadius(Sizes.radiusBox)
+		.sheetGround()
 		.bitteryLook()
 	}
 }

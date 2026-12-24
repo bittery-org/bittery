@@ -1,20 +1,24 @@
 import SwiftUI
 
 /// The Items of a place in groups. Each opens out of its row.
-struct ItemsView: View {
+struct ItemsView<Head: View>: View {
 	/// So few are in sight at once, and nobody has to sort them.
-	private static let worthSorting = 4
+	private static var worthSorting: Int { 4 }
 	let model: ItemsModel
 	let onOpen: (String) -> Void
 	let onOpenVault: (String) -> Void
 	let rows: Namespace.ID
+	var canSort = true
+	/// Stands above the list and goes away with it.
+	@ViewBuilder let head: () -> Head
 	@Environment(\.look) private var look
 
 	var body: some View {
 		ScrollView {
+			head()
 			if let list = model.list {
 				LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
-					if model.count > Self.worthSorting { sortLine(list) } else { Color.clear.frame(height: 12) }
+					if canSort, model.count > Self.worthSorting { sortLine(list) } else { Color.clear.frame(height: 12) }
 					ForEach(Array(list.sections.enumerated()), id: \.offset) { index, section in
 						Section { rows(of: section) } header: {
 							if let heading = section.heading { header(heading, isFirstUnused: index > 0 && index == list.usedSections) }
@@ -28,6 +32,7 @@ struct ItemsView: View {
 				LoadingRows().surface(.box, look.paper, look.shadowPaper).padding(.horizontal, 16).padding(.top, 36)
 			}
 		}
+		.solidEdges()
 		.scrollDismissesKeyboard(.immediately)
 		.scrollDisabled(model.list == nil)
 	}

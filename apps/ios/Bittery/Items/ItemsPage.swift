@@ -1,39 +1,43 @@
 import SwiftUI
 
-/// The first page: the ways in, and what is there. What somebody types into the search takes its place.
+/// The first page: the ways in, and what is there.
 struct ItemsPage: View {
 	let model: ItemsModel
-	let search: SearchModel
 	let places: Places
 	let rows: Namespace.ID
-	@Environment(\.look) private var look
 
 	var body: some View {
-		if !search.written.isEmpty {
-			SearchView(
-				model: search, ways: model.places, vaultId: vault?.vaultId, onOpen: open,
-				onPlace: { place in
-					search.query = ""
-					places.items = place
-				},
-				onTrash: {
-					search.query = ""
-					places.path = [.trash]
-				}, rows: rows)
-		} else {
-			Filters(place: model.place, ways: model.places) { places.items = $0 }
-			if let vault { VaultHead(vault: vault) }
+		Group {
 			if model.list != nil, model.count == 0, model.list?.unreadable == 0 {
-				ScrollView { nothing }
+				ScrollView {
+					head
+					nothing
+				}
 			} else {
-				ItemsView(model: model, onOpen: open, onOpenVault: { places.items = .vault(vaultId: $0) }, rows: rows)
+				ItemsView(
+					model: model, onOpen: { places.open(.item($0)) }, onOpenVault: { places.show(.vault(vaultId: $0)) }, rows: rows
+				) { head }
 			}
+		}
+		.navigationTitle(Text(verbatim: title))
+		.toolbarTitleDisplayMode(.inlineLarge)
+	}
+
+	@ViewBuilder private var head: some View {
+		Filters(place: model.place, ways: model.places) { places.show($0) }
+		if let vault { SeenBy(vault: vault) }
+	}
+
+	private var title: String {
+		switch model.place {
+		case .everything, .trash: String(localized: .items)
+		case .favorites: String(localized: .favorites)
+		case .vault: vault?.name ?? ""
+		case .tag(let tag): tag
 		}
 	}
 
 	private var vault: VaultProjection? { if case .vault(let id) = model.place { model.vault(id) } else { nil } }
-
-	private func open(_ itemId: String) { places.path.append(.item(itemId)) }
 
 	@ViewBuilder private var nothing: some View {
 		switch model.place {
@@ -44,25 +48,22 @@ struct ItemsPage: View {
 		}
 	}
 
-	private var toAll: some View { Button { places.items = .everything } label: { Text(.allItems) }.bitteryButton(.normal, .big) }
+	private var toAll: some View { Button { places.show(.everything) } label: { Text(.allItems) }.bitteryButton(.normal, .big) }
 }
 
-/// Which Vault this is, and who sees it.
-private struct VaultHead: View {
+/// Who sees this Vault.
+private struct SeenBy: View {
 	let vault: VaultProjection
 	@Environment(\.look) private var look
 
 	var body: some View {
-		HStack(spacing: 12) {
-			VaultSign(vault: vault, size: 40, isTile: true)
-			VStack(alignment: .leading, spacing: 0) {
-				Text(verbatim: vault.name).writing(.title).lineLimit(1).accessibilityAddTraits(.isHeader)
-				Text(seenBy).writing(.small).foregroundStyle(look.inkQuiet).lineLimit(1)
-			}
+		HStack(spacing: 8) {
+			VaultSign(vault: vault, size: 16)
+			Text(seenBy).writing(.small).foregroundStyle(look.inkQuiet).lineLimit(1)
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, 28)
-		.padding(.top, 12)
+		.padding(.top, 8)
 	}
 
 	private var seenBy: LocalizedStringResource {

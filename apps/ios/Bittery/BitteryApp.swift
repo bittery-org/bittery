@@ -7,6 +7,7 @@ struct BitteryApp: App {
 	private let life: Life
 
 	init() {
+		writeBars()
 		core = Self.core()
 		life = Life(core: core)
 	}
