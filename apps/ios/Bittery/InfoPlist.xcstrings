@@ -1,0 +1,20 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Mit der Kamera liest Bittery den Code auf deinem Notfall-Kit. Das Bild bleibt auf diesem Gerät." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Bittery reads the code on your Emergency Kit with the camera. The picture stays on this device." } }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Damit erreicht Bittery deinen Server, wenn er in deinem Netzwerk zu Hause oder in der Firma steht." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This lets Bittery reach your server when it is in your network at home or at work." } }
+      }
+    }
+  },
+  "version" : "1.1"
+}

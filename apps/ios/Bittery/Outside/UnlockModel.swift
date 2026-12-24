@@ -15,15 +15,62 @@ final class UnlockModel {
 	private static let stubbornTries = 3
 
 	/// Only here, and only until it is sent.
-	var masterPassword = ""
+	var masterPassword = "" {
+		didSet { if !masterPassword.isEmpty, masterPassword != oldValue, !isPaused, unlock != .working { unlock = .asking } }
+	}
+	/// What a face or a finger can open, if this Account is among them.
+	private(set) var biometricIds: [String] = []
+	/// The periodic question for the master password.
+	private(set) var isPasswordDue = false
 	private(set) var unlock = Unlock.asking
 	private var wrongTries = 0
 	private var times = 0
+	private var isPrompting = false
 	private let core: any CoreClient
 	private let accountId: String
+	/// The Account is open. With the master password, others may open with the same one.
+	private let onOpen: (String?) -> Void
 
-	init(core: any CoreClient, accountId: String) {
-		(self.core, self.accountId) = (core, accountId)
+	init(core: any CoreClient, accountId: String, onOpen: @escaping (String?) -> Void = { _ in }) {
+		(self.core, self.accountId, self.onOpen) = (core, accountId, onOpen)
+	}
+
+	/// Whoever has begun to write wants to send what they wrote.
+	var isWithBiometrics: Bool {
+		guard !biometricIds.isEmpty, masterPassword.isEmpty else { return false }
+		return unlock == .asking || (unlock == .working && isPrompting)
+	}
+
+	func readBiometrics(of accountIds: [String]) async {
+		guard case .succeeded(.biometricAvailability(let accounts, _, _)) =
+			await core.request(.biometricAvailability(accountIds: accountIds))
+		else { return }
+		let own = accounts.first { $0.accountId == accountId }
+		isPasswordDue = own?.enabled == true && own?.failure == .passwordRequired
+		let isUsable = own?.enabled == true && own?.failure == nil
+		biometricIds = isUsable ? accounts.filter { $0.enabled && $0.failure == nil }.map(\.accountId) : []
+	}
+
+	func openWithBiometrics() async {
+		if unlock == .working || isPaused || biometricIds.isEmpty { return }
+		(unlock, isPrompting) = (.working, true)
+		defer { isPrompting = false }
+		let prompt = String(localized: .biometricPromptUnlockBittery)
+		let answer = await core.request(.biometricUnlockAccounts(accountIds: biometricIds, promptMessage: prompt))
+		switch answer {
+		case .failed(let error): await failed(error)
+		case .succeeded(.biometricUnlock(let accounts)):
+			switch accounts.first(where: { $0.accountId == accountId })?.failure {
+			case nil: onOpen(nil)
+			case .cancelled: unlock = .asking
+			case .passwordRequired:
+				(biometricIds, isPasswordDue, unlock) = ([], true, .asking)
+			case .some:
+				biometricIds = []
+				refuse(.unlockBiometricFailed)
+			}
+		case .succeeded: refuse(.mobileErrorUnexpected)
+		}
 	}
 
 	var isPaused: Bool { if case .paused = unlock { true } else { false } }
@@ -31,11 +78,14 @@ final class UnlockModel {
 	func open() async {
 		if unlock == .working || isPaused { return }
 		if masterPassword.isEmpty { return refuse(.masterPasswordMissing) }
-		let request = RuntimeRequest.quickUnlock(accountId: accountId, masterPassword: masterPassword)
+		let written = masterPassword
 		masterPassword = ""
 		unlock = .working
 		// The gate opens as soon as Core says so, and this page goes with it.
-		if case .failed(let error) = await core.request(request) { await failed(error) }
+		switch await core.request(.quickUnlock(accountId: accountId, masterPassword: written)) {
+		case .succeeded: onOpen(written)
+		case .failed(let error): await failed(error)
+		}
 	}
 
 	private func failed(_ error: RuntimeError) async {

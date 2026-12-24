@@ -56,4 +56,25 @@ struct RootModelTests {
 		_ = await core.request(.resetLocalData)
 		await watching(core) { await shows(.unlock(.lena), $0) }
 	}
+
+	@Test(.timeLimit(.minutes(1))) func anotherAccountCanBeAddedAndLeftAlone() async {
+		await watching(FakeCore()) { model in
+			await shows(.unlock(.lena), model)
+			model.addAccount()
+			#expect(model.root == .addAccount)
+			model.addAccount(false)
+			#expect(model.root == .unlock(.lena))
+		}
+	}
+
+	@Test func onlyTheBackgroundCountsAsLeaving() {
+		let model = RootModel(core: FakeCore(), activeAccount: Pointer())
+		// What the prompt for a face does.
+		model.note(.inactive)
+		model.note(.active)
+		#expect(model.visits == 0)
+		model.note(.background)
+		model.note(.active)
+		#expect(model.visits == 1)
+	}
 }
