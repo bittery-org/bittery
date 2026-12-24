@@ -19,7 +19,11 @@ Invitation to a new address cannot name a Vault, and nobody can become an admin 
   7,776 again and again, with the word lists of [150](150-new-items.md). That is 103 bits, about what a messenger compares
   for each person. Core makes the choices with its own random numbers and says only at the end whether all eight are
   right. Both apps can be set to different languages, so the dialog lets people choose the one that is read. The full
-  fingerprint stays in Core and what it stores does not change. An own security review comes before the merge.
+  fingerprint stays in Core. An own security review comes before the merge.
+- **Compared once means once**, on every device of the person who compared. Today it is stored on one device and for one
+  sign-in. Core also seals the list of compared people under the keys of the Account and keeps it at the Server, which
+  can neither read nor change it. If the Server withholds it or hands out an older one, Bittery only asks again. A key
+  that has changed is always compared again.
 - **An Invitation names Vaults and roles** for an address without an Account. The Server keeps this as a wish, without
   keys, only for Vaults the inviter manages, and it can be changed until somebody accepts. Afterwards the Vaults wait
   like those in `vault_access_skipped` do: everybody who manages one sees "Karla is here. 3 Vaults are waiting", compares
