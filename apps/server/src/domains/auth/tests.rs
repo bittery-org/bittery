@@ -21,7 +21,7 @@ use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, install_account_deletion_after_decision_hook,
     install_account_deletion_before_commit_hook, overtaken_by, seed_team, seed_user, seed_vault,
     seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
-    with_raw_test_db, with_test_config, ApiTestApp,
+    with_raw_test_db, with_test_config, ApiTestApp, LiveTab,
 };
 use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
@@ -4260,6 +4260,51 @@ async fn a_credential_change_ends_the_session_of_a_sign_in_ahead_of_it() {
                     .await
                     .unwrap();
             assert!(!survives, "{change}");
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn whatever_ends_a_session_closes_its_live_connection_at_once() {
+    let ends = ["account-deletion", "sign-in-of-the-same-tab"];
+    for end in NEW_MASTER_UNLOCK_KEY.into_iter().chain(ends) {
+        with_api_test_app("live_connection_ends", |app| async move {
+            let fixture = build_seeded_auth_account_fixture(&app.pool, "live").await;
+            let crypto = build_auth_crypto_fixture("live-old", "old-pass");
+            store_login_credentials(&app.pool, &fixture.user_id, &crypto).await;
+            let mut live = LiveTab::open(&app, &fixture.user_id, "1").await;
+            let (method, path, body, headers) = match end {
+                "account-deletion" => {
+                    let mut headers = authenticated_json_headers(&live.token);
+                    let request_id = "4a1f3c52-9d1e-4f0a-8a55-0d6f8f1f7f10";
+                    headers.insert("idempotency-key", HeaderValue::from_static(request_id));
+                    let body = json!({ "confirmEmail": fixture.email });
+                    (Method::DELETE, "/api/v1/users/me".to_owned(), body, headers)
+                }
+                "sign-in-of-the-same-tab" => {
+                    let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+                    let mut headers = unauthenticated_json_headers();
+                    for (name, value) in [
+                        ("bittery-client-id", "browser"),
+                        ("bittery-client-platform", "web"),
+                        ("bittery-client-tab", "1"),
+                    ] {
+                        headers.insert(name, HeaderValue::from_static(value));
+                    }
+                    let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+                    (Method::POST, path, proof, headers)
+                }
+                change => {
+                    let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                    (Method::POST, path, body, headers)
+                }
+            };
+
+            let answer = app.api_json(method, &path, Some(body), headers).await;
+
+            assert_eq!(answer.status, StatusCode::OK, "{end}: {}", answer.body);
+            live.is_closed_by_the_server().await;
         })
         .await;
     }

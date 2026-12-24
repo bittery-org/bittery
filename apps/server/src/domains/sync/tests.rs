@@ -18,10 +18,9 @@ use crate::db::{
 };
 use crate::error::AppErrorCode;
 use crate::{
-    domains::sessions::control::record_session_revocations,
     test_support::{
         authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key,
-        with_api_test_app, ApiTestApp,
+        with_api_test_app, ApiTestApp, LiveTab,
     },
     AppState,
 };
@@ -149,21 +148,6 @@ async fn item_authority_is_complete_and_refuses_oversized_answers() {
 }
 
 #[test]
-fn sync_notification_session_revoked_serializes_correctly() {
-    use crate::domains::sync::pubsub::SyncNotification;
-
-    let notification = SyncNotification::SessionRevoked {
-        session_id: "session-1".to_string(),
-        reason: Some("device_revoked".to_string()),
-    };
-
-    let json = serde_json::to_value(&notification).expect("should serialize");
-    assert_eq!(json["type"], "session_revoked");
-    assert_eq!(json["session_id"], "session-1");
-    assert_eq!(json["reason"], "device_revoked");
-}
-
-#[test]
 fn validate_resource_id_accepts_uuid_and_slug_variants() {
     assert!(validate_resource_id("550e8400-e29b-41d4-a716-446655440000").is_ok());
     assert!(validate_resource_id("resource_01").is_ok());
@@ -211,41 +195,6 @@ fn sync_event_dto_parses_metadata_and_rejects_invalid_json() {
     assert_eq!(error.message, "Failed to parse sync event metadata");
 }
 
-#[tokio::test]
-async fn sync_pubsub_broadcasts_sync_notifications() {
-    use crate::domains::sync::pubsub::SyncPubSub;
-
-    let pubsub = SyncPubSub::new();
-    let (mut sync_rx, _control_rx) = pubsub.subscribe("user-1").await;
-
-    pubsub.notify_sync();
-
-    let result = sync_rx.recv().await;
-    assert!(result.is_ok(), "sync notification should be received");
-}
-
-#[tokio::test]
-async fn sync_pubsub_broadcasts_session_revocation() {
-    use crate::domains::sync::pubsub::{SyncNotification, SyncPubSub};
-
-    let pubsub = SyncPubSub::new();
-    let (_sync_rx, mut control_rx) = pubsub.subscribe("user-1").await;
-
-    pubsub.notify_session_revoked("user-1", "session-1", "device_revoked");
-
-    let notification = tokio::time::timeout(std::time::Duration::from_secs(1), control_rx.recv())
-        .await
-        .expect("control notification should arrive before the timeout")
-        .expect("control notification channel should remain open");
-    match notification {
-        SyncNotification::SessionRevoked { session_id, reason } => {
-            assert_eq!(session_id, "session-1");
-            assert_eq!(reason.as_deref(), Some("device_revoked"));
-        }
-        _ => panic!("expected SessionRevoked notification"),
-    }
-}
-
 #[derive(Clone)]
 struct SyncHttpTestApp {
     router: HttpRouter,
@@ -253,7 +202,6 @@ struct SyncHttpTestApp {
 
 struct SyncHttpTestResponse {
     status: StatusCode,
-    headers: HeaderMap,
     body: String,
 }
 
@@ -282,14 +230,12 @@ impl SyncHttpTestApp {
             .expect("sync HTTP request should resolve");
 
         let status = response.status();
-        let headers = response.headers().clone();
         let bytes = to_bytes(response.into_body(), usize::MAX)
             .await
             .expect("sync HTTP response body should be readable");
 
         SyncHttpTestResponse {
             status,
-            headers,
             body: String::from_utf8_lossy(&bytes).into_owned(),
         }
     }
@@ -1912,37 +1858,117 @@ async fn large_vault_metadata_bootstrap_pages_stay_bounded_and_continue() {
 }
 
 #[tokio::test]
-async fn sync_sse_route_covers_auth_and_revocation_paths() {
-    with_sync_test_app("sync_http_routes_paths", |app| async move {
+async fn signing_out_closes_the_stream_of_this_tab_and_no_other() {
+    with_sync_test_app("sync_sign_out_one_tab", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
-        let http_app = SyncHttpTestApp::new(app.state.clone());
+        let user = &fixture.owner_user_id;
+        let mut leaving = LiveTab::open(&app, user, "1").await;
+        let mut staying = LiveTab::open(&app, user, "2").await;
+        let mut neighbour = LiveTab::open(&app, &fixture._outsider_user_id, "1").await;
 
+        let sign_out = || {
+            app.api_json(
+                Method::DELETE,
+                "/api/v1/sessions/current",
+                None,
+                authenticated_json_headers(&leaving.token),
+            )
+        };
+        let signed_out = sign_out().await;
+        assert_eq!(signed_out.status, StatusCode::OK, "{}", signed_out.body);
+        assert_eq!(signed_out.body, json!({ "success": true }));
+        assert_eq!(sign_out().await.status, StatusCode::UNAUTHORIZED);
+
+        assert_eq!(leaving.next().await, None);
+        assert!(staying.is_live(&app).await);
+        assert!(neighbour.is_live(&app).await);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_tab_that_closes_cuts_nobody_off() {
+    with_sync_test_app("sync_close_one_tab", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let user = &fixture.owner_user_id;
+        let mut staying = LiveTab::open(&app, user, "1").await;
+        for _ in 0..3 {
+            drop(LiveTab::open(&app, user, "2").await);
+        }
+        assert!(staying.is_live(&app).await);
+
+        // It still hears when its own Session ends.
+        app.state
+            .sessions
+            .delete_all_user_sessions(user)
+            .await
+            .unwrap();
+        app.state.notify_sessions_ended(user);
+        assert_eq!(staying.next().await, None);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_renewed_session_keeps_its_stream_when_another_one_ends() {
+    with_sync_test_app("sync_renewed_stream", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let user = &fixture.owner_user_id;
+        let mut renewed = LiveTab::open(&app, user, "1").await;
+        let headers = authenticated_json_headers(&renewed.token);
+        let path = "/api/v1/sessions/current/refresh";
+        let answer = app.api_json(Method::POST, path, None, headers).await;
+        assert_eq!(answer.status, StatusCode::OK);
+
+        let mut other = LiveTab::open(&app, user, "2").await;
+        let headers = authenticated_json_headers(&other.token);
+        let path = "/api/v1/sessions/current";
+        let answer = app.api_json(Method::DELETE, path, None, headers).await;
+        assert_eq!(answer.status, StatusCode::OK);
+
+        assert_eq!(other.next().await, None);
+        assert!(renewed.is_live(&app).await);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_device_that_somebody_revokes_hears_why() {
+    with_sync_test_app("sync_revoked_device", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let user = &fixture.owner_user_id;
+        let revoked = app.issue_session(user).await;
+        let here = app.issue_session(user).await;
+        let mut stream = LiveTab::with_token(&app, revoked.token.clone()).await;
+        let mut staying = LiveTab::with_token(&app, here.token.clone()).await;
+
+        let answer = app
+            .api_json(
+                Method::DELETE,
+                &format!("/api/v1/sessions/{}", revoked.session_id),
+                None,
+                authenticated_json_headers(&here.token),
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+
+        let event = stream.next().await.unwrap();
+        assert!(event.starts_with("event: session_revoked"), "{event}");
+        assert!(event.contains(r#""reason":"device_revoked""#), "{event}");
+        assert!(event.contains(&revoked.session_id), "{event}");
+        assert_eq!(stream.next().await, None);
+        assert!(staying.is_live(&app).await);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_stream_needs_a_session() {
+    with_sync_test_app("sync_stream_needs_a_session", |app| async move {
+        let http_app = SyncHttpTestApp::new(app.state.clone());
         let unauthorized = http_app.get(SSE_EVENTS_PATH, HeaderMap::new()).await;
         assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
         assert!(unauthorized.body.contains(r#""code":"UNAUTHORIZED""#));
-
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        record_session_revocations(
-            &app.pool,
-            &fixture.owner_user_id,
-            std::slice::from_ref(&session.session_id),
-            "device_revoked",
-        )
-        .await
-        .expect("session revocation should seed");
-
-        let stream = http_app
-            .get(SSE_EVENTS_PATH, authenticated_json_headers(&session.token))
-            .await;
-        assert_eq!(stream.status, StatusCode::OK);
-        assert_eq!(
-            stream
-                .headers
-                .get(CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .expect("content type should be present"),
-            "text/event-stream"
-        );
     })
     .await;
 }
