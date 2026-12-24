@@ -26,6 +26,7 @@ export function useRuntimeOwnShareLinks(): ServerReadState<RuntimeOwnShareLinks>
 			enabled: state === "ready",
 			rereadOnOpen: true,
 			isDecrypted: true,
+			showsOwnError: true,
 		},
 	);
 }
