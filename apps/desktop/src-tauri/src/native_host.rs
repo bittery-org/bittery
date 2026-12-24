@@ -8,7 +8,7 @@
 mod desktop_ipc;
 
 use desktop_ipc::{
-    read_frame_bounded, write_frame, DesktopEnvelope, DesktopRequest, DesktopResponse,
+    read_frame, write_frame, DesktopEnvelope, DesktopRequest, DesktopResponse,
     DESKTOP_PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -66,7 +66,7 @@ fn refuse(request: DesktopRequest) -> DesktopResponse {
 /// Answers until the browser hangs up, or sends something that is no question.
 async fn serve(mut input: impl AsyncRead + Unpin, mut output: impl AsyncWrite + Unpin) {
     loop {
-        let asked = read_frame_bounded(&mut input, MOST_BYTES).await;
+        let asked = read_frame(&mut input, MOST_BYTES).await;
         let Ok(asked): Result<DesktopEnvelope<DesktopRequest>, _> = asked else {
             return;
         };
@@ -99,7 +99,6 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use desktop_ipc::read_frame;
 
     #[test]
     fn only_the_extension_of_bittery_is_answered() {
@@ -153,7 +152,9 @@ mod tests {
             write_frame(&mut input, &asked).await.unwrap();
             let mut output = Vec::new();
             serve(input.as_slice(), &mut output).await;
-            let answered: serde_json::Value = read_frame(&mut output.as_slice()).await.unwrap();
+            let answered: serde_json::Value = read_frame(&mut output.as_slice(), MOST_BYTES)
+                .await
+                .unwrap();
             let said = answered.to_string();
             assert!(said.contains(&format!(r#""type":"{answer}""#)), "{said}");
             assert!(!said.contains("account-1"), "{said}");

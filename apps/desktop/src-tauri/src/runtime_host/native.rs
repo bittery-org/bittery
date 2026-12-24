@@ -507,7 +507,6 @@ mod tests {
         native: &NativeRuntime,
         account_id: &AccountId,
         title: &str,
-        directory: &Path,
     ) -> Result<(), String> {
         let RuntimeProjection::Items(items) = snapshot(
             &native.core,
@@ -958,14 +957,9 @@ mod tests {
         acceptance_vault_rename(native, &account_id, credentials)
             .await
             .map_err(|error| format!("Sign-in Vault rename: {error}"))?;
-        acceptance_attachments(
-            native,
-            &account_id,
-            &credentials.expected_item_title,
-            directory,
-        )
-        .await
-        .map_err(|error| format!("Sign-in attachments: {error}"))?;
+        acceptance_attachments(native, &account_id, &credentials.expected_item_title)
+            .await
+            .map_err(|error| format!("Sign-in attachments: {error}"))?;
         super::vault_acceptance::create(native, &account_id, directory)
             .await
             .map_err(|error| format!("Sign-in Vault creation: {error}"))?;
