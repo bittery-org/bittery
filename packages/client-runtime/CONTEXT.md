@@ -52,6 +52,11 @@ A file travels with its request. `RequestFile` is what the person chose or where
 target becomes a file only when Core hands over the answer. `ObjectStorage` moves the encrypted content;
 it knows an address and bytes, and Core checks and limits everything.
 
+A Move to another Account is `runtime/move_to_account.rs`. No Server knows both Accounts, so Core copies the
+Item and its files, opens the copy as the Server has it, and only then accepts the original into the Trash, in
+one step with a last look that it has not changed. It runs in the Sessions of both Accounts. A crash or a Lock
+in between leaves two Items, never none.
+
 The host binding above the transport is three layers. `src/client/` is platform-neutral: a
 `RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the
 observation registry. The registry mints observation ids, reference counts them by logical

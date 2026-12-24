@@ -5376,6 +5376,36 @@
           ]
         },
         {
+          "description": "Copies the Item with its files, checks the copy and moves the original to the Trash. Both Accounts\nare unlocked, and both Servers have to answer.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "targetAccountId": {
+              "type": "string"
+            },
+            "targetVaultId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "moveItemToAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "targetAccountId",
+            "targetVaultId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -6227,6 +6257,28 @@
           "required": [
             "type",
             "key"
+          ]
+        },
+        {
+          "description": "Where the Item is now, and under which ID.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemMovedToAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
           ]
         },
         {

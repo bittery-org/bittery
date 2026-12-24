@@ -22,7 +22,7 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 1. Done: dead code and the unused native bindings are gone. They return with 128 in a much smaller form.
 2. Done: the Server stores nothing sealed under a replaced Vault key, and Core seals accepted work again.
 3. Done: "Reset local data" replaced recovery export and repair.
-4. Done: the durable cross-Account Move is gone. Desktop keeps its TypeScript one until step 12 and 66.
+4. Done: the durable cross-Account Move is gone.
 5. Done: a Move is one request and keeps the stored files.
 6. Done: a Vault or Team picture is one request.
 7. Done: share links are created online.
@@ -33,7 +33,8 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
 11. Done: one Session object per Account holds the keys and everything that was opened, and a Lock drops it. Signing
     out also ends the Session at the Server, and every tab has its own live connection there. A file comes with its
     request, and an export is one request.
-12. Cross-Account Move as an online copy.
+12. Done: a Move to another Account is one online request. Core copies the Item with its files, opens the copy and
+    then moves the original to the Trash. Whatever fails before that puts the copy into the Trash.
 13. Desktop to Extension as one message with the full state. The lock button of the Extension asks Desktop to lock, and
     both lock. Unlocking stays with Desktop. Amend ADR 0004, which refuses both today.
     Step 11 deleted the earlier transfer (`native_authority.rs`, `native_source_transport.rs`), which nothing started.

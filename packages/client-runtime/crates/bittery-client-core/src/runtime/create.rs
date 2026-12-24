@@ -177,6 +177,14 @@ pub(super) struct ItemChange {
 }
 
 impl ItemChange {
+    pub(super) fn trash(account_id: AccountId, item_id: String) -> Self {
+        Self {
+            account_id,
+            item_id,
+            intent: ExistingItemIntent::Trash,
+        }
+    }
+
     /// Gives a request back that is none.
     pub(super) fn of(request: RuntimeRequest) -> Result<Self, Box<RuntimeRequest>> {
         use RuntimeRequest as Request;

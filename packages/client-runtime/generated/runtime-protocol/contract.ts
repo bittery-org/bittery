@@ -130,6 +130,10 @@ type: "itemTotp"
 key: string
 type: "itemTotpKey"
 } | {
+accountId: string
+itemId: string
+type: "itemMovedToAccount"
+} | {
 text: string
 type: "emergencyKitWritten"
 } | {
@@ -899,6 +903,12 @@ accountId: string
 itemId: string
 targetVaultId: string
 type: "moveItem"
+} | {
+accountId: string
+itemId: string
+targetAccountId: string
+targetVaultId: string
+type: "moveItemToAccount"
 } | {
 accountId: string
 itemId: string

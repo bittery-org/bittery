@@ -623,6 +623,16 @@ pub enum RuntimeRequest {
         item_id: String,
         target_vault_id: String,
     },
+    /// Copies the Item with its files, checks the copy and moves the original to the Trash. Both Accounts
+    /// are unlocked, and both Servers have to answer.
+    MoveItemToAccount {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        target_account_id: AccountId,
+        target_vault_id: String,
+    },
     PermanentlyDeleteItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1098,6 +1108,18 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("target_vault_id", target_vault_id)
                 .finish(),
+            Self::MoveItemToAccount {
+                account_id,
+                item_id,
+                target_account_id,
+                target_vault_id,
+            } => formatter
+                .debug_struct("MoveItemToAccount")
+                .field("account_id", account_id)
+                .field("item_id", item_id)
+                .field("target_account_id", target_account_id)
+                .field("target_vault_id", target_vault_id)
+                .finish(),
             Self::PermanentlyDeleteItem {
                 account_id,
                 item_id,
@@ -1282,6 +1304,7 @@ impl RuntimeRequest {
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
+            | Self::MoveItemToAccount { account_id, .. }
             | Self::PermanentlyDeleteItem { account_id, .. }
             | Self::ExportVaults { account_id, .. }
             | Self::ItemTotp { account_id, .. }
@@ -2351,6 +2374,12 @@ pub enum RuntimeResponse {
     ItemTotpKey {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
+    },
+    /// Where the Item is now, and under which ID.
+    ItemMovedToAccount {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
     },
     EmergencyKitWritten {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
