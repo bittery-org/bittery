@@ -11,6 +11,12 @@ Desktop does not tell the Extension which Server an Account belongs to. The old 
 address, or none, so an Extension without an Account of its own cannot reach the Server. The new connection has to
 carry the address with each Account.
 
+Ticket 66 took the old connection out: the app opens no endpoint and registers nothing in browsers, and the native host
+refuses everything. What it protected with is in Git in the commit before "Desktop runs on the Runtime",
+`eaec8fca2`: `ipc_security.rs` (a private directory, the user and the executable of the peer on all three systems),
+`native_messaging_installer.rs` (the origin list and the manifests of the browsers) and the endpoint in `lib.rs`. The frames
+with their limit are still in `desktop_ipc.rs`. No browser starts the host before somebody installs its manifest again.
+
 The new look and the ways through it are in the prototype `docs/design-explorations/extension-2027/extension.html`, which
 Git ignores. The end of its `RUNDEN.md` lists what has to be built. First come
 the Runtime and these parts: filling in over several steps, recognising fields, the suggested Vault, and Basic Auth.

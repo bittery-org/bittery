@@ -90,6 +90,6 @@ What changes without a click is said with `announce`.
 
 ## Not rebuilt yet
 
-Security, Team, admin, and all of Desktop and the Extension still use the old parts (`select`, `popover`,
-`command`, `tabs`, `card`, `badge`, `checkbox`, `label`, `input-group` and the like) and the old names at the
+Security, Team, admin and the Extension still use the old parts (`select`, `command`, `tabs`, `card`, `badge`,
+`checkbox`, `label` and the like) and the old names at the
 end of `tokens.css`. Do not use either in new code. Whoever rebuilds the last page that needs one deletes it.

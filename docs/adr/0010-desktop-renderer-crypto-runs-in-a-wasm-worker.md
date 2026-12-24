@@ -22,6 +22,9 @@ loss retire the Runtime; retaining native decryption beside it would preserve co
 The native placement removes that split while keeping ordinary live key material out of renderer
 JavaScript.
 
+**Done with ticket 66.** The renderer has no crypto any more, and `adapters/wasm-worker` is deleted. The
+native messaging host answers that the app is not available until ticket 76 connects it to the Runtime.
+
 ## Historical decision
 
 Amends [ADR 0001](0001-single-rust-crypto-core-for-every-platform.md) and [ADR 0009](0009-key-material-crosses-seams-as-an-opaque-keyref.md).

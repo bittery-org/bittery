@@ -40,8 +40,8 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
     The new one keeps what it protected with: only extensions on the origin list, and the native binary names the origin,
     never the browser; the executable of the peer is checked; the socket lies in a private directory; frames have a
     limit (64 KiB in, 1 MiB out) and so have open calls; the end of the file closes the port and takes back at once
-    what it unlocked. Peer check, directory and origin list are still in `desktop_ipc.rs`, `ipc_security.rs` and
-    `native_messaging_installer.rs`.
+    what it unlocked. Peer check, directory and origin list went with 66;
+    [76](76-extension-cutover.md) says where they are in Git.
 14. Can wait: one contract script instead of ten.
 
 ## Tests

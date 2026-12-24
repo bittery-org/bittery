@@ -11,7 +11,7 @@ back with the first Android screen that needs them.
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
 lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds
 the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
-thread. `@bittery/crypto-port` still imports that transport for Desktop's own Worker (ADR 0010).
+thread.
 
 `packages/crypto/wasm` holds the combined WebAssembly artifact, and its Rust crate depends on
 `crates/bittery-client-bindings`. A Runtime host loads it through `@bittery/crypto-wasm/runtime`, which
