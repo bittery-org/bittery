@@ -6,15 +6,25 @@ struct OpenItemView: View {
 	let tags: [TagLook]
 	let onTag: (String) -> Void
 	let onGone: () -> Void
+	/// The other places of this Account, for the form.
+	let ways: ItemPlacesProjection?
+	let onOpen: (String) -> Void
+	private let core: any CoreClient
+	private let accountId: String
+	private let messages: Messages
+	@State private var isEditing = false
+	@State private var isMoving = false
+	@Namespace private var sheets
 	@State private var model: OpenItemModel
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, accountId: String, itemId: String, messages: Messages, vaults: [VaultProjection], tags: [TagLook],
-		onTag: @escaping (String) -> Void, onGone: @escaping () -> Void
+		core: any CoreClient, accountId: String, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
+		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
 	) {
-		(self.vaults, self.tags, self.onTag, self.onGone) = (vaults, tags, onTag, onGone)
+		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
+		(self.onTag, self.onOpen, self.onGone, self.core, self.accountId, self.messages) = (onTag, onOpen, onGone, core, accountId, messages)
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
 
@@ -42,6 +52,24 @@ struct OpenItemView: View {
 		}
 		.toolbar { tools }
 		.background { LinearGradient(colors: [look.lift.top, look.lift.bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+		.sheet(isPresented: $isEditing) {
+			if let item = model.item?.content {
+				EntryForm(
+					model: EntryModel(core: core, accountId: accountId, messages: messages, editing: item), ways: ways, person: "",
+					onSaved: { _, _ in })
+			}
+		}
+		.sheet(isPresented: $isMoving) {
+			if let item = model.item?.content {
+				let targets = targets(item)
+				Chooser(
+					title: .itemMoveTitle, ask: .vaultFind,
+					choices: targets.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm) },
+					first: (ways?.recentVaultIds ?? []).filter { $0 != item.vaultId }, chosen: nil,
+					onChoose: { id in if let target = targets.first(where: { $0.vaultId == id }) { Task { await model.move(to: target) } } }
+				) { id in if let vault = targets.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
+			}
+		}
 		.task { await model.watch() }
 		.onChange(of: model.isGone) { _, isGone in if isGone { onGone() } }
 	}
@@ -58,9 +86,30 @@ struct OpenItemView: View {
 				}
 				.accessibilityLabel(Text(isFavorite ? .itemFavoriteRemove : .itemFavoriteAdd))
 				.sensoryFeedback(.selection, trigger: isFavorite)
+				if canWrite(item.content) {
+					Button { isEditing = true } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
+					Menu {
+						Button { Task { if let copy = await model.duplicate() { onOpen(copy) } } } label: {
+							Label { Text(.itemDuplicate) } icon: { Image(.lucideCopy) }
+						}
+						if !targets(item.content).isEmpty {
+							Button { isMoving = true } label: { Label { Text(.itemMove) } icon: { Image(.lucideFolderInput) } }
+						}
+						Button(role: .destructive) { Task { await model.trash() } } label: {
+							Label { Text(.unsavedKindTrash) } icon: { Image(.lucideTrash2) }
+						}
+					} label: { Image(.lucideEllipsis) }
+					.accessibilityLabel(Text(.itemMore))
+				}
 			}
 		}
 	}
+
+	private func canWrite(_ item: ItemProjection) -> Bool {
+		item.unsaved == nil && item.editGuard != nil && vaults.contains { $0.vaultId == item.vaultId && $0.canWrite }
+	}
+
+	private func targets(_ item: ItemProjection) -> [VaultProjection] { vaults.filter { $0.canWrite && $0.vaultId != item.vaultId } }
 
 	private func foot(_ item: ItemProjection) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -136,6 +185,16 @@ private struct ItemHead: View {
 }
 
 extension ItemCategory {
+	var sign: ImageResource {
+		switch self {
+		case .login: .lucideGlobe
+		case .secureNote: .lucideFileText
+		case .creditCard: .lucideCreditCard
+		case .identity: .lucideIdCard
+		case .authenticator: .lucideSmartphone
+		}
+	}
+
 	var label: LocalizedStringResource {
 		switch self {
 		case .login: .itemKindLogin

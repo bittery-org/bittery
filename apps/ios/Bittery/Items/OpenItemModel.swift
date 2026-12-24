@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class OpenItemModel {
 	private(set) var item: OpenedItem?
-	/// It was here and is gone, or somebody may not see it any more.
+	/// It was here and is gone, or in the Trash, or somebody may not see it any more.
 	private(set) var isGone = false
 	private(set) var code: String?
 	private(set) var isCodeBroken = false
@@ -41,6 +41,48 @@ final class OpenItemModel {
 		if case .failed(let error) = await core.request(request) { messages.problem(error.code.text) }
 	}
 
+	/// Core has the Item under the same name in the other Vault at once, and tells the Server later.
+	func move(to target: VaultProjection) async {
+		guard let item = item?.content else { return }
+		let back = item.vaultId
+		if await done(.moveItem(accountId: accountId, itemId: itemId, targetVaultId: target.vaultId)) {
+			messages.say(.itemMoved(title: item.data.title, vault: target.name), undo: undoing(.moveItem(accountId: accountId, itemId: itemId, targetVaultId: back)))
+		}
+	}
+
+	func trash() async {
+		guard let item = item?.content else { return }
+		if await done(.trashItem(accountId: accountId, itemId: itemId)) {
+			isGone = true
+			messages.say(.itemTrashed(title: item.data.title), undo: undoing(.restoreItem(accountId: accountId, itemId: itemId)))
+		}
+	}
+
+	/// Answers the copy.
+	func duplicate() async -> String? {
+		guard let item = item?.content, let asShown = item.duplicateSourceGuard else { return nil }
+		let title = String(localized: .itemDuplicateTitle(title: item.data.title))
+		switch await core.request(.duplicateItem(accountId: accountId, sourceGuard: asShown, sourceItemId: itemId, title: title)) {
+		case .succeeded(.accepted(let copy, _, _)): return copy
+		case .succeeded: messages.problem(.mobileErrorUnexpected)
+		case .failed(let error): messages.problem(error.code.text)
+		}
+		return nil
+	}
+
+	private func done(_ request: RuntimeRequest) async -> Bool {
+		guard case .failed(let error) = await core.request(request) else { return true }
+		messages.problem(error.code.text)
+		return false
+	}
+
+	/// It works after the page is gone, too.
+	private func undoing(_ request: RuntimeRequest) -> @MainActor () -> Void {
+		{ [core, messages] in
+			Task { if case .failed(let error) = await core.request(request) { messages.problem(error.code.text) } }
+		}
+	}
+
 	private func forget() { (item, code, isShown) = (nil, nil, false) }
 }
 
@@ -53,6 +95,26 @@ struct ItemValue: Identifiable, Equatable {
 }
 
 extension PublicItemDraft {
+	var title: String {
+		switch self {
+		case .login(let data): data.title
+		case .secureNote(let data): data.title
+		case .creditCard(let data): data.title
+		case .identity(let data): data.title
+		case .authenticator(let data): data.title
+		}
+	}
+
+	var category: ItemCategory {
+		switch self {
+		case .login: .login
+		case .secureNote: .secureNote
+		case .creditCard: .creditCard
+		case .identity: .identity
+		case .authenticator: .authenticator
+		}
+	}
+
 	var tags: [String] {
 		switch self {
 		case .login(let data): data.tags
@@ -158,7 +220,7 @@ extension Address {
 
 extension PhoneNumber {
 	/// The kinds are stored in English. Whatever somebody wrote themselves stays.
-	fileprivate var word: String {
+	var word: String {
 		switch label {
 		case "": String(localized: .itemValuePhone)
 		case "Mobile": String(localized: .vaultsDetailItemsFormIdentityPhoneTypeMobile)
