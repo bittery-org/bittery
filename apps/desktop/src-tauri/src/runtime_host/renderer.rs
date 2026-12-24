@@ -1,4 +1,4 @@
-//! Inactive until the Desktop cutover registers this plugin with its one native owner.
+//! The bridge between the page and the Runtime. Only the page of the app itself gets through.
 
 use super::{connection::RuntimeConnection, native::NativeRuntime};
 use crate::tauri_api::{
@@ -10,7 +10,11 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
-use tauri::{Emitter, Manager, State, Webview};
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    Emitter, Manager, State, Webview,
+};
+use zeroize::Zeroizing;
 
 struct Attached {
     descriptor: RuntimeBridgeAttachment,
@@ -101,7 +105,12 @@ fn failure(code: RuntimeErrorCode) -> RuntimeError {
 }
 
 fn is_trusted_caller(label: &str, url: &tauri::Url, development_url: Option<&tauri::Url>) -> bool {
-    if label != "main" || !url.username().is_empty() || url.password().is_some() {
+    label == "main" && is_app_url(url, development_url)
+}
+
+/// Whether this is a page that came with the app.
+pub(crate) fn is_app_url(url: &tauri::Url, development_url: Option<&tauri::Url>) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
         return false;
     }
     let bundled = url.port().is_none()
@@ -112,15 +121,18 @@ fn is_trusted_caller(label: &str, url: &tauri::Url, development_url: Option<&tau
     bundled || development_url.is_some_and(|allowed| url.origin() == allowed.origin())
 }
 
+/// Where Vite serves the page. A released app has no such address.
+pub(crate) fn development_url<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<tauri::Url> {
+    let url = app.config().build.dev_url.clone();
+    url.filter(|_| cfg!(debug_assertions))
+}
+
 fn trusted_caller<R: tauri::Runtime>(webview: &Webview<R>) -> Result<String, RuntimeError> {
     let url = webview
         .url()
         .map_err(|_| failure(RuntimeErrorCode::AccessDenied))?;
-    #[cfg(debug_assertions)]
-    let development_url = webview.app_handle().config().build.dev_url.as_ref();
-    #[cfg(not(debug_assertions))]
-    let development_url = None;
-    if !is_trusted_caller(webview.label(), &url, development_url) {
+    let development_url = development_url(webview.app_handle());
+    if !is_trusted_caller(webview.label(), &url, development_url.as_ref()) {
         return Err(failure(RuntimeErrorCode::AccessDenied));
     }
     Ok(webview.label().into())
@@ -142,6 +154,7 @@ impl<R: tauri::Runtime> ObservationSink for ProjectionDelivery<R> {
             call_id: self.observation_id.clone(),
             payload_json: projection_json,
             kind: RuntimeBridgeMessageKind::Projection,
+            has_file: false,
         };
         // Never broadcast plaintext projections to other Webviews or the application event target.
         let _ = self.webview.emit_to(
@@ -184,7 +197,7 @@ fn runtime_request<R: tauri::Runtime>(
         format!("runtime-message-{}", args.connection_id),
     );
     let request = args.payload_json;
-    let pending = connection.request(id, &request, move |payload_json| {
+    let pending = connection.request(id, &request, move |payload_json, has_file| {
         let target = tauri::EventTarget::Webview {
             label: webview.label().into(),
         };
@@ -193,11 +206,51 @@ fn runtime_request<R: tauri::Runtime>(
             call_id: args.call_id,
             payload_json,
             kind: RuntimeBridgeMessageKind::Response,
+            has_file,
         };
         let _ = webview.emit_to(target, &event, message);
     })?;
     tauri::async_runtime::spawn(pending);
     Ok(())
+}
+
+/// The bytes of an upload, before its request. They are the body, so nobody turns them into text.
+#[tauri::command]
+fn runtime_give_file<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, RendererBridge>,
+    request: Request<'_>,
+) -> Result<(), RuntimeError> {
+    let header = |name| {
+        let value = request.headers().get(name);
+        value.and_then(|value| value.to_str().ok())
+    };
+    let (Some(connection_id), Some(call_id), InvokeBody::Raw(bytes)) =
+        (header("connection-id"), header("call-id"), request.body())
+    else {
+        return Err(failure(RuntimeErrorCode::InvariantViolation));
+    };
+    state
+        .connection(&trusted_caller(&webview)?, connection_id)?
+        .give_file(call_id.into(), Zeroizing::new(bytes.clone()))
+}
+
+/// The bytes of a download, after its answer, once.
+#[tauri::command]
+fn runtime_take_file<R: tauri::Runtime>(
+    webview: Webview<R>,
+    state: State<'_, RendererBridge>,
+    connection_id: String,
+    call_id: String,
+) -> Result<Response, RuntimeError> {
+    let args = RuntimeBridgeCancelArgs {
+        connection_id,
+        call_id,
+    };
+    let connection = state.connection(&trusted_caller(&webview)?, &args.connection_id)?;
+    let file = connection.take_file(&args.call_id);
+    let mut file = file.ok_or_else(|| failure(RuntimeErrorCode::InvariantViolation))?;
+    Ok(Response::new(std::mem::take(&mut *file)))
 }
 
 #[tauri::command]
@@ -269,9 +322,8 @@ fn runtime_detach<R: tauri::Runtime>(
     state.detach(&trusted_caller(&webview)?, &args.connection_id)
 }
 
-/// Ticket 66 registers this once beside the existing plugins, after retiring the legacy owner.
-/// The app must await the same NativeRuntime's shutdown on application exit.
-pub(super) fn plugin<R: tauri::Runtime>(
+/// The app closes the same Runtime when it exits.
+pub(crate) fn plugin<R: tauri::Runtime>(
     owner: Arc<NativeRuntime>,
 ) -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("client-runtime")
@@ -284,6 +336,8 @@ pub(super) fn plugin<R: tauri::Runtime>(
         .invoke_handler(tauri::generate_handler![
             runtime_attach,
             runtime_request,
+            runtime_give_file,
+            runtime_take_file,
             runtime_observe,
             runtime_unobserve,
             runtime_cancel,
@@ -323,6 +377,7 @@ mod tests {
         let owner = Arc::new(
             NativeRuntime::open(
                 directory.path(),
+                "bridge-test",
                 AuthClientConfig::new(
                     "bridge-command-test".into(),
                     ClientPlatform::Desktop,
@@ -501,6 +556,7 @@ mod tests {
         let owner = Arc::new(
             NativeRuntime::open(
                 directory.path(),
+                "bridge-test",
                 AuthClientConfig::new("bridge-test".into(), ClientPlatform::Desktop, "test".into())
                     .unwrap(),
             )
@@ -517,7 +573,7 @@ mod tests {
         let replacement = bridge.attach("main");
         assert!(bridge.connection("main", &first.connection_id).is_err());
         assert_eq!(
-            old.request("request".into(), r#"{"type":"wipe"}"#, drop)
+            old.request("request".into(), r#"{"type":"wipe"}"#, |_, _| {})
                 .err()
                 .unwrap()
                 .code,

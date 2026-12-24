@@ -1,4 +1,4 @@
-//! Native assembly of the shared Core; production host cutover is a separate ticket.
+//! The shared Core with its native parts, and its life from the start of the app to its end.
 
 use super::{
     connection::RuntimeConnection,
@@ -8,7 +8,10 @@ use super::{
     object_storage::NativeObjectStorage,
     storage::{NativePlatformStorage, OpenedStorage},
 };
-use bittery_client_core::{AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode};
+use crate::keychain::KeychainVault;
+use bittery_client_core::{
+    AuthClientConfig, BiometricPort, Runtime, RuntimeError, RuntimeErrorCode,
+};
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
 
@@ -16,7 +19,7 @@ type RuntimeRunner = JoinHandle<Result<(), RuntimeError>>;
 
 /// Owns the process Runtime and drives its futures. Renderer attachments own only their callers.
 /// The application must await `shutdown` before retiring this owner.
-pub(super) struct NativeRuntime {
+pub(crate) struct NativeRuntime {
     core: Arc<Runtime>,
     runners: std::sync::Mutex<Option<Vec<RuntimeRunner>>>,
     shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
@@ -27,9 +30,11 @@ pub(super) struct NativeRuntime {
 impl NativeRuntime {
     pub(super) async fn open(
         directory: impl AsRef<Path>,
+        keychain_service: &str,
         config: AuthClientConfig,
     ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
+        let keychain = KeychainVault::new(keychain_service);
         let storage_directory = directory.clone();
         let (platform, device_lease) = tokio::task::spawn_blocking(move || {
             let directory = storage_directory;
@@ -37,7 +42,7 @@ impl NativeRuntime {
             let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
                 .ok_or_else(storage_unavailable)?;
             Ok::<_, RuntimeError>((
-                NativePlatformStorage::open(directory.join("platform.sqlite")),
+                NativePlatformStorage::open(directory.join("platform.sqlite"), keychain),
                 device_lease,
             ))
         })
@@ -75,11 +80,15 @@ impl NativeRuntime {
         })
     }
 
-    pub(super) fn connection(&self) -> RuntimeConnection {
-        RuntimeConnection::with_startup_error(self.core.clone(), self.startup_error.clone())
+    pub(super) fn use_biometrics(&self, port: Arc<dyn BiometricPort>) {
+        self.core.install_biometric_port(port);
     }
 
-    pub(super) async fn shutdown(&self) -> Result<(), RuntimeError> {
+    pub(super) fn connection(&self) -> RuntimeConnection {
+        RuntimeConnection::new(self.core.clone(), self.startup_error.clone())
+    }
+
+    pub(crate) async fn shutdown(&self) -> Result<(), RuntimeError> {
         let mut completion = self.shutdown_result.subscribe();
         self.start_shutdown();
         loop {
@@ -179,7 +188,7 @@ mod travel_loss_acceptance;
 
 #[cfg(test)]
 mod tests {
-    use super::super::files::{chosen, saved_at};
+    use super::super::files::{given, Opened};
     use super::*;
     use bittery_client_core::{
         AccountAccessState, AccountId, ClientPlatform, ItemProjectionStatus, ObservationRequest,
@@ -189,6 +198,8 @@ mod tests {
     };
     use std::sync::Mutex;
     use zeroize::Zeroizing;
+
+    const KEYCHAIN_SERVICE: &str = "com.bittery.desktop.test";
 
     /// More than Core reads at once.
     const ATTACHMENT_BYTES: usize = 256 * 1024 * 2 + 17;
@@ -512,12 +523,7 @@ mod tests {
             .iter()
             .find(|item| item.data.title() == title)
             .ok_or("Provisioned Item missing before Attachment upload")?;
-        let source_path = directory.join("selected-attachment");
         let expected = vec![0x59; ATTACHMENT_BYTES];
-        std::fs::write(&source_path, &expected)
-            .map_err(|_| "Cannot create selected attachment fixture")?;
-        let source = std::fs::File::open(&source_path)
-            .map_err(|_| "Cannot open selected attachment fixture")?;
         let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::UploadAttachment {
@@ -527,7 +533,7 @@ mod tests {
                 content_type: "application/octet-stream".into(),
                 file_size: expected.len() as u64,
             },
-            Some(chosen(source)),
+            Some(given(Zeroizing::new(expected.clone()))),
         )
         .await
         .map_err(|error| format!("Native Attachment upload: {error}"))?;
@@ -544,21 +550,19 @@ mod tests {
         )
         .await
         .map_err(|error| format!("Native Attachment rename: {error}"))?;
-        let destination = directory.join("saved-attachment");
-        let target = saved_at(destination.clone()).map_err(|_| "Cannot open save target")?;
+        let opened = Opened::default();
         let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
             },
-            Some(target),
+            Some(opened.target()),
         )
         .await
         .map_err(|error| format!("Native Attachment download: {error}"))?;
         if !matches!(response, RuntimeResponse::AttachmentDownloaded { .. })
-            || std::fs::read(&destination).map_err(|_| "Cannot read saved native attachment")?
-                != expected
+            || **opened.take().ok_or("The download brought no file")? != *expected
         {
             return Err("Native Attachment download differs from selected file".into());
         }
@@ -621,10 +625,6 @@ mod tests {
             .find(|item| item.data.title() == credentials.expected_item_title)
             .ok_or("Move source Item missing")?;
         let bytes = vec![0x31; ATTACHMENT_BYTES + 12];
-        let path = directory.join("move-attachment");
-        std::fs::write(&path, bytes).map_err(|_| "Cannot prepare selected Move attachment")?;
-        let source =
-            std::fs::File::open(path).map_err(|_| "Cannot open selected Move attachment")?;
         let RuntimeResponse::AttachmentUploaded { attachment_id, .. } = acceptance_file_request(
             &native.core,
             RuntimeRequest::UploadAttachment {
@@ -634,7 +634,7 @@ mod tests {
                 content_type: "application/octet-stream".into(),
                 file_size: (ATTACHMENT_BYTES + 12) as u64,
             },
-            Some(chosen(source)),
+            Some(given(Zeroizing::new(bytes))),
         )
         .await?
         else {
@@ -761,20 +761,19 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        let destination = directory.join("saved-moved-attachment");
-        let target = saved_at(destination.clone()).map_err(|_| "Cannot open Move save target")?;
+        let opened = Opened::default();
         let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
             },
-            Some(target),
+            Some(opened.target()),
         )
         .await
         .map_err(|error| format!("Reopened Move Attachment download: {error}"))?;
         if !matches!(response, RuntimeResponse::AttachmentDownloaded { .. })
-            || std::fs::read(destination).map_err(|_| "Cannot read verified moved Attachment")?
+            || **opened.take().ok_or("The moved file did not come")?
                 != vec![0x31; ATTACHMENT_BYTES + 12]
         {
             return Err("Moved Attachment did not decrypt to original selected bytes".into());
@@ -826,7 +825,9 @@ mod tests {
                 account_id: account_id.clone(),
                 vault_id: vault_id.clone(),
                 name: Some("Native Runtime renamed Vault".into()),
-                icon: bittery_client_core::VaultIconPatch::Unchanged,
+                icon: bittery_client_core::VaultTextPatch::Unchanged,
+                short_form: bittery_client_core::VaultTextPatch::Unchanged,
+                color: None,
             },
         )
         .await?;
@@ -1136,7 +1137,7 @@ mod tests {
             .map(std::path::PathBuf::from)
             .ok_or("Child acceptance phase requires its isolated Runtime directory")?;
         let credentials = acceptance_credentials()?;
-        let native = NativeRuntime::open(&directory, config())
+        let native = NativeRuntime::open(&directory, KEYCHAIN_SERVICE, config())
             .await
             .map_err(|error| format!("Runtime open failed: {:?}", error.code))?;
         if let Ok(RuntimeProjection::RuntimeStatus(status)) = snapshot(
@@ -1250,7 +1251,10 @@ mod tests {
         crate::keychain::require_linux_os_keychain_acceptance()
             .unwrap_or_else(|reason| panic!("{reason}"));
         let directory = tempfile::tempdir().unwrap();
-        let platform = NativePlatformStorage::open(directory.path().join("platform.sqlite"))?;
+        let platform = NativePlatformStorage::open(
+            directory.path().join("platform.sqlite"),
+            KeychainVault::new(KEYCHAIN_SERVICE),
+        )?;
         let key = format!(
             "bittery:runtime:acceptance:{}:secret",
             directory.path().file_name().unwrap().to_string_lossy()
@@ -1327,7 +1331,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("replica.sqlite");
         std::fs::write(&path, b"not a database").unwrap();
-        let native = NativeRuntime::open(directory.path(), config())
+        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .expect("a failed open still answers the renderer");
         let connection = native.connection();
@@ -1344,7 +1348,7 @@ mod tests {
         );
         let request = |request: &'static str| {
             let (heard, answer) = tokio::sync::oneshot::channel();
-            let deliver = move |answer: String| heard.send(answer).unwrap();
+            let deliver = move |answer: String, _| heard.send(answer).unwrap();
             let pending = connection
                 .request(request.into(), request, deliver)
                 .unwrap();
@@ -1370,7 +1374,7 @@ mod tests {
         ));
         native.shutdown().await.unwrap();
 
-        let reopened = NativeRuntime::open(directory.path(), config())
+        let reopened = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
         assert!(reopened.startup_error.is_none());
@@ -1380,7 +1384,7 @@ mod tests {
     #[tokio::test]
     async fn dropped_native_owner_retires_core_while_renderer_connection_survives() {
         let directory = tempfile::tempdir().unwrap();
-        let native = NativeRuntime::open(directory.path(), config())
+        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
         let connection = native.connection();
@@ -1420,7 +1424,11 @@ mod tests {
             .build()
             .unwrap();
         let native = executor
-            .block_on(NativeRuntime::open(directory.path(), config()))
+            .block_on(NativeRuntime::open(
+                directory.path(),
+                KEYCHAIN_SERVICE,
+                config(),
+            ))
             .unwrap();
         let connection = native.connection();
         let mut completion = native.shutdown_result.subscribe();
@@ -1473,7 +1481,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         assert!(matches!(
-            NativeRuntime::open(directory.path(), config()).await,
+            NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config()).await,
             Err(RuntimeError {
                 code: RuntimeErrorCode::StorageUnavailable,
                 ..
@@ -1481,7 +1489,7 @@ mod tests {
         ));
         assert!(!directory.path().join("replica.sqlite").exists());
         drop(maintenance);
-        let native = NativeRuntime::open(directory.path(), config())
+        let native = NativeRuntime::open(directory.path(), KEYCHAIN_SERVICE, config())
             .await
             .unwrap();
         assert!(
@@ -1501,7 +1509,9 @@ mod tests {
     async fn real_sqlite_owner_survives_renderer_detach_and_reopens_after_shutdown() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("runtime");
-        let native = NativeRuntime::open(&path, config()).await.unwrap();
+        let native = NativeRuntime::open(&path, KEYCHAIN_SERVICE, config())
+            .await
+            .unwrap();
         let first = native.connection();
         first.close();
 
@@ -1536,7 +1546,9 @@ mod tests {
         assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
         drop(native);
 
-        let reopened = NativeRuntime::open(&path, config()).await.unwrap();
+        let reopened = NativeRuntime::open(&path, KEYCHAIN_SERVICE, config())
+            .await
+            .unwrap();
         let projections = Arc::new(Projections::default());
         reopened
             .connection()

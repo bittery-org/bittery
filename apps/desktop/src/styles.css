@@ -1,17 +1,21 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../../../packages/ui/src/styles.css";
+@import "../../../packages/app/src/frame/frame.css";
 
 @source "../../../packages/ui/src";
 @source "../../../packages/app/src";
 
-/* Breathing glow segment on the auth "vault doors" seam */
-@keyframes auth-seam-breathe {
-	0%,
-	100% {
-		opacity: 0.55;
-	}
-	50% {
-		opacity: 1;
-	}
+/* On a Mac the header is the top of the window, so it leaves room for the three buttons. */
+.has-window-buttons {
+	--window-buttons: max(0rem, 6.25rem - var(--frame-gutter, 1rem));
+}
+
+/* A window is no page: nobody marks its buttons, and it does not bounce at its end. */
+:root {
+	overscroll-behavior: none;
+}
+.app-header {
+	user-select: none;
+	-webkit-user-select: none;
 }

@@ -1,0 +1,84 @@
+/**
+ * What the page may ask of the Tauri process: every command, once, with its types. The shapes come from
+ * `src-tauri/src/tauri_api.rs` (ADR 0012, `pnpm -F desktop generate:bindings`), and which window may
+ * call them stands in `src-tauri/capabilities/default.json`.
+ */
+
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type {
+	AskServerArgs,
+	CopyToClipboardArgs,
+	RuntimeBridgeAttachment,
+	RuntimeBridgeCallArgs,
+	RuntimeBridgeCancelArgs,
+	RuntimeBridgeConnectionArgs,
+	RuntimeBridgeMessage,
+	ServerAnswer,
+} from "../generated/tauri-commands";
+
+/** Only the questions that `ask_server.rs` names get through. */
+export const askServer = (args: AskServerArgs) =>
+	invoke<ServerAnswer>("ask_server", { ...args });
+
+/** The Tauri process clears a secret by itself, so nothing has to happen here afterwards. */
+export const copyToClipboard = (args: CopyToClipboardArgs) =>
+	invoke<void>("copy_to_clipboard", { ...args });
+
+/** Asks where the file goes. `false` means that the person changed their mind. */
+export async function saveFile(file: Blob, name: string): Promise<boolean> {
+	return invoke<boolean>("save_file", await file.arrayBuffer(), {
+		headers: { "file-name": encodeURIComponent(name) },
+	});
+}
+
+/** Whether the computer sleeps or its screen is dark or locked. Only a Mac says so. */
+export const listenAway = (listener: (isAway: boolean) => void) =>
+	getCurrentWebview().listen<boolean>("away", ({ payload }) =>
+		listener(payload),
+	);
+
+/** A new process, for what a new page cannot open again. */
+export const restart = () => invoke<void>("restart");
+
+const RUNTIME = "plugin:client-runtime|";
+
+export const runtimeAttach = () =>
+	invoke<RuntimeBridgeAttachment>(`${RUNTIME}runtime_attach`);
+
+/** Resolves as soon as the request is admitted. Its answer is a message. */
+export const runtimeRequest = (args: RuntimeBridgeCallArgs) =>
+	invoke<void>(`${RUNTIME}runtime_request`, { ...args });
+
+/** The bytes of an upload, before its request. */
+export const runtimeGiveFile = (
+	{ connectionId, callId }: RuntimeBridgeCancelArgs,
+	bytes: ArrayBuffer,
+) =>
+	invoke<void>(`${RUNTIME}runtime_give_file`, bytes, {
+		headers: { "connection-id": connectionId, "call-id": callId },
+	});
+
+/** The bytes of a download, after its answer, once. */
+export const runtimeTakeFile = (args: RuntimeBridgeCancelArgs) =>
+	invoke<ArrayBuffer>(`${RUNTIME}runtime_take_file`, { ...args });
+
+export const runtimeObserve = (args: RuntimeBridgeCallArgs) =>
+	invoke<void>(`${RUNTIME}runtime_observe`, { ...args });
+
+export const runtimeCancel = (args: RuntimeBridgeCancelArgs) =>
+	invoke<void>(`${RUNTIME}runtime_cancel`, { ...args });
+
+export const runtimeUnobserve = (args: RuntimeBridgeCancelArgs) =>
+	invoke<void>(`${RUNTIME}runtime_unobserve`, { ...args });
+
+export const runtimeDetach = (args: RuntimeBridgeConnectionArgs) =>
+	invoke<void>(`${RUNTIME}runtime_detach`, { ...args });
+
+export const listenRuntimeBridge = (
+	eventName: string,
+	listener: (message: RuntimeBridgeMessage) => void,
+) =>
+	getCurrentWebview().listen<RuntimeBridgeMessage>(eventName, ({ payload }) =>
+		listener(payload),
+	);

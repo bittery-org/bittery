@@ -25,14 +25,14 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-biometry = { version = "=0.2.8", path = "vendor/tauri-plugin-biometry" }
-tauri-plugin-store = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tempfile = "3"
-base64 = "0.23"
+percent-encoding = "2"
 
 # Native crypto
 bittery-crypto-core = { path = "../../../packages/crypto/core/crates/bittery-crypto-core" }
@@ -62,32 +62,33 @@ features = ["windows-native"]
 version = "3"
 features = ["linux-native"]
 
-# The marks that keep a copied secret out of histories and other devices. Tauri uses the same crates.
+# The marks that keep a copied secret out of histories and other devices, and the signs of sleep and of
+# a locked screen. Tauri uses the same crates.
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+	"std",
+	"block2",
+	"NSDistributedNotificationCenter",
+	"NSNotification",
+	"NSOperation",
+	"NSString",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 
-# Peer credentials on the local IPC socket (SO_PEERCRED / getpeereid,
-# LOCAL_PEERPID, proc_pidpath). Already in the dependency graph transitively, so
-# this only promotes it to a direct dependency rather than adding a new crate.
-[target.'cfg(unix)'.dependencies]
+# The tests of the databases look at the open files of the process.
+[target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.56"
-# Named pipe security descriptor (SDDL), peer process id and peer executable
-# lookup, and the clipboard. Also already in the graph via tauri/tokio.
+# The clipboard. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",
-	"Win32_Security",
-	"Win32_Security_Authorization",
 	"Win32_System_DataExchange",
 	"Win32_System_Memory",
 	"Win32_System_Ole",
-	"Win32_System_Pipes",
-	"Win32_System_Threading",
 ] }

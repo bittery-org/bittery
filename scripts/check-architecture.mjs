@@ -22,8 +22,12 @@ const forbiddenDependencies = new Map([
 	["core", new Set(["ui"])],
 	["sync", new Set(["core", "storage", "ui"])],
 	["shared", new Set(["core", "storage", "sync", "ui"])],
-	// Core owns Session, keys, cache and Sync of the Web app. The TypeScript owners stay out.
+	// Core owns Session, keys, cache and Sync of these apps. The TypeScript owners stay out.
 	["web", new Set(["core", "crypto-port", "storage", "sync"])],
+	[
+		"desktop",
+		new Set(["core", "crypto-port", "crypto-wasm", "storage", "sync"]),
+	],
 ]);
 
 function tokens(source, start = 0, stopAtClosingBrace = false) {

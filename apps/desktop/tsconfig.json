@@ -6,7 +6,7 @@
 		"lib": ["ES2022", "DOM", "DOM.Iterable"],
 		"useDefineForClassFields": true,
 		"jsx": "react-jsx",
-		"types": ["vite/client"],
+		"types": ["vite/client", "bun"],
 		"noEmit": true,
 
 		/* Path aliases */

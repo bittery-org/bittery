@@ -1,0 +1,182 @@
+//! What a page asks a Server before anybody has signed in to it. The Server does not know the address
+//! of a page inside an app, so it would not let the page read the answer. Only these questions get
+//! through, they carry nothing that belongs to an Account, and everything else goes through Core.
+
+use crate::{
+    runtime_host::{exact_http_client, exact_http_url},
+    tauri_api::{AskServerArgs, ServerAnswer},
+};
+use bittery_client_core::normalize_server_url;
+use std::time::Duration;
+use tauri::State;
+
+const QUESTIONS: [(&str, &str); 4] = [
+    ("GET", "/api/meta"),
+    ("GET", "/api/v1/auth/registration-status"),
+    ("POST", "/api/v1/auth/email-checks"),
+    ("POST", "/api/v1/auth/recovery-verifications"),
+];
+/// The answers are a few lines long.
+const MOST_BYTES: usize = 64 * 1024;
+const TIME: Duration = Duration::from_secs(30);
+
+pub(crate) struct PublicClient(reqwest::Client);
+
+impl PublicClient {
+    pub(crate) fn new() -> Result<Self, String> {
+        let client = exact_http_client().map_err(|error| error.message)?;
+        Ok(Self(client))
+    }
+
+    async fn ask(&self, args: AskServerArgs) -> Result<ServerAnswer, String> {
+        let question = QUESTIONS
+            .iter()
+            .find(|(method, path)| *method == args.method && *path == args.path);
+        let (method, path) = question.ok_or("This is no public question")?;
+        // The rules of Core: plain HTTP to another computer needs the yes of the person.
+        let server = normalize_server_url(&args.server_url, args.insecure_transport_confirmed)
+            .map_err(|_| "This is no address of a Server")?;
+        let url = format!("{}{path}", server.as_str().trim_end_matches('/'));
+        let url = exact_http_url(&url).map_err(|_| "This is no address of a Server")?;
+        let mut request = match *method {
+            "POST" => self.0.post(url).body(args.body.unwrap_or_default()),
+            _ => self.0.get(url),
+        };
+        for (name, value) in [
+            ("accept", "application/json"),
+            ("content-type", "application/json"),
+            ("bittery-client-platform", "desktop"),
+            ("bittery-client-version", env!("CARGO_PKG_VERSION")),
+        ] {
+            request = request.header(name, value);
+        }
+        let answer = tokio::time::timeout(TIME, read(request)).await;
+        answer.map_err(|_| "The Server took too long")?
+    }
+}
+
+async fn read(request: reqwest::RequestBuilder) -> Result<ServerAnswer, String> {
+    let unreachable = |_| "The Server could not be reached";
+    let mut response = request.send().await.map_err(unreachable)?;
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let content_type = content_type.unwrap_or_default().to_owned();
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        if body.len() + chunk.len() > MOST_BYTES {
+            return Err("The answer is too long".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(ServerAnswer {
+        status: response.status().as_u16(),
+        content_type,
+        body: String::from_utf8(body).map_err(|_| "The answer is no text")?,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn ask_server(
+    client: State<'_, PublicClient>,
+    server_url: String,
+    insecure_transport_confirmed: bool,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<ServerAnswer, String> {
+    let args = AskServerArgs {
+        server_url,
+        insecure_transport_confirmed,
+        method,
+        path,
+        body,
+    };
+    client.ask(args).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    fn question(server_url: &str, method: &str, path: &str) -> AskServerArgs {
+        AskServerArgs {
+            server_url: server_url.into(),
+            insecure_transport_confirmed: false,
+            method: method.into(),
+            path: path.into(),
+            body: None,
+        }
+    }
+
+    /// A Server that answers once, and says what it was asked.
+    async fn server(answer: String) -> (String, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut read = vec![0; 4096];
+            let length = socket.read(&mut read).await.unwrap();
+            // Whoever refuses a long answer hangs up in the middle of it.
+            let _ = socket.write_all(answer.as_bytes()).await;
+            String::from_utf8_lossy(&read[..length]).into_owned()
+        });
+        (url, asked)
+    }
+
+    fn json(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn a_public_question_reaches_the_server_below_its_path() {
+        let (url, asked) = server(json("{}")).await;
+        let client = PublicClient::new().unwrap();
+        let answer = client
+            .ask(question(&format!("{url}/bittery/"), "GET", "/api/meta"))
+            .await
+            .unwrap();
+        assert_eq!((answer.status, answer.body.as_str()), (200, "{}"));
+        let asked = asked.await.unwrap();
+        assert!(asked.starts_with("GET /bittery/api/meta "), "{asked}");
+        assert!(!asked.to_lowercase().contains("authorization"), "{asked}");
+    }
+
+    #[tokio::test]
+    async fn everything_else_is_refused_before_anybody_is_asked() {
+        let client = PublicClient::new().unwrap();
+        for (server_url, method, path) in [
+            ("http://127.0.0.1:1", "GET", "/api/v1/users/me"),
+            ("http://127.0.0.1:1", "DELETE", "/api/meta"),
+            ("http://127.0.0.1:1", "GET", "/api/meta/../v1/users/me"),
+            ("http://127.0.0.1:1", "GET", "/api/meta?x=1"),
+            ("file:///etc/passwd", "GET", "/api/meta"),
+            ("https://name:word@bittery.example", "GET", "/api/meta"),
+            ("http://bittery.example", "GET", "/api/meta"),
+        ] {
+            let refused = client.ask(question(server_url, method, path)).await;
+            let reason = refused.err().unwrap();
+            assert!(reason.starts_with("This is no"), "{path}: {reason}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_too_long_ends_and_a_redirect_leads_nowhere() {
+        let client = PublicClient::new().unwrap();
+        let (url, _asked) = server(json(&"x".repeat(MOST_BYTES + 1))).await;
+        let long = client.ask(question(&url, "GET", "/api/meta")).await;
+        assert_eq!(long.err().unwrap(), "The answer is too long");
+
+        let elsewhere =
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n";
+        let (url, _asked) = server(elsewhere.into()).await;
+        let answer = client.ask(question(&url, "GET", "/api/meta")).await;
+        assert_eq!(answer.unwrap().status, 302);
+    }
+}

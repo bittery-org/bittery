@@ -7,12 +7,14 @@ import {
 	validateRuntimeProjection,
 } from "@bittery/client-runtime/protocol-validation";
 import type { RuntimeBridgeMessage } from "../generated/tauri-commands";
-import * as native from "./tauri-commands";
+import * as native from "./native";
 
 export type DesktopRuntimeBridge = Pick<
 	typeof native,
 	| "runtimeAttach"
 	| "runtimeRequest"
+	| "runtimeGiveFile"
+	| "runtimeTakeFile"
 	| "runtimeObserve"
 	| "runtimeCancel"
 	| "runtimeUnobserve"
@@ -52,7 +54,7 @@ interface Caller {
 	kind: "response" | "projection";
 	admission: ReturnType<typeof deferred<void>>;
 	fail: (reason: unknown) => void;
-	deliver: (json: string) => void;
+	deliver: (json: string, hasFile: boolean) => void;
 	removeAbort: () => void;
 }
 
@@ -94,9 +96,9 @@ export async function connectDesktopRuntime(
 			remove(caller);
 			if (!validateRuntimeOutcome(payload))
 				caller.fail(error("INVARIANT_VIOLATION"));
-			else caller.deliver(message.payloadJson);
+			else caller.deliver(message.payloadJson, message.hasFile);
 		} else if (validateRuntimeProjection(payload)) {
-			caller.deliver(message.payloadJson);
+			caller.deliver(message.payloadJson, false);
 		}
 	}
 
@@ -133,6 +135,7 @@ export async function connectDesktopRuntime(
 		deliver: Caller["deliver"],
 		fail: Caller["fail"],
 		signal?: AbortSignal,
+		file?: Blob,
 	): Caller {
 		if (closed) throw error("RUNTIME_CLOSED");
 		if (signal?.aborted) throw error("CANCELLED");
@@ -165,7 +168,12 @@ export async function connectDesktopRuntime(
 		try {
 			const admission =
 				kind === "response"
-					? bridge.runtimeRequest(args)
+					? file
+						? file
+								.arrayBuffer()
+								.then((bytes) => bridge.runtimeGiveFile(args, bytes))
+								.then(() => bridge.runtimeRequest(args))
+						: bridge.runtimeRequest(args)
 					: bridge.runtimeObserve(args);
 			void admission.then(caller.admission.resolve, caller.admission.reject);
 		} catch (cause) {
@@ -180,15 +188,25 @@ export async function connectDesktopRuntime(
 
 	return {
 		request(id, json, options) {
-			const result = deferred<{ json: string }>();
+			const result = deferred<{ json: string; file?: Blob }>();
 			try {
-				start(
+				const { wireId: callId } = start(
 					"response",
 					id,
 					json,
-					(answer) => result.resolve({ json: answer }),
+					(answer, hasFile) => {
+						if (!hasFile) return result.resolve({ json: answer });
+						const { connectionId } = attachment;
+						bridge
+							.runtimeTakeFile({ connectionId, callId })
+							.then((bytes) =>
+								result.resolve({ json: answer, file: new Blob([bytes]) }),
+							)
+							.catch((cause) => result.reject(nativeError(cause)));
+					},
 					result.reject,
 					options?.signal,
+					options?.file,
 				);
 			} catch (cause) {
 				result.reject(cause);

@@ -4,7 +4,7 @@
 	"version": "0.5.2",
 	"identifier": "com.bittery.desktop",
 	"build": {
-		"beforeDevCommand": "pnpm build:native-host:dev && pnpm dev:vite",
+		"beforeDevCommand": "pnpm dev:vite",
 		"devUrl": "http://localhost:3002",
 		"beforeBuildCommand": "tsc && vite build && node scripts/prepare-native-host.mjs",
 		"frontendDist": "../dist"
@@ -12,7 +12,7 @@
 	"app": {
 		"windows": [
 			{
-				"title": "bittery",
+				"title": "Bittery",
 				"width": 1000,
 				"height": 700,
 				"minWidth": 850,
@@ -20,11 +20,32 @@
 				"center": true,
 				"hiddenTitle": true,
 				"titleBarStyle": "Overlay",
-				"acceptFirstMouse": true
+				"acceptFirstMouse": true,
+				"create": false,
+				"trafficLightPosition": {
+					"x": 20,
+					"y": 33
+				},
+				"dragDropEnabled": false
 			}
 		],
 		"security": {
-			"csp": null
+			"csp": {
+				"default-src": "'none'",
+				"script-src": "'self'",
+				"style-src": "'self' 'unsafe-inline'",
+				"font-src": "'self'",
+				"img-src": "'self' blob: data: https: http:",
+				"connect-src": "ipc: http://ipc.localhost",
+				"base-uri": "'none'",
+				"form-action": "'none'",
+				"frame-src": "'none'",
+				"object-src": "'none'"
+			},
+			"devCsp": null,
+			"dangerousDisableAssetCspModification": [
+				"style-src"
+			]
 		}
 	},
 	"bundle": {
