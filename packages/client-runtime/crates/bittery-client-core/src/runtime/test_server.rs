@@ -880,6 +880,22 @@ impl ServerState {
         completed(200, &outcome)
     }
 
+    fn share_link(&self, operation_id: &str, item: &str) -> Value {
+        let is_here = |it: &AuthorityItemRecord| item.ends_with(&format!("/{}", it.id));
+        let result = if self.items.iter().any(is_here) {
+            json!({
+                "status": "applied", "shareLinkId": "link",
+                "baseShareUrl": "https://share.example.test/", "expiresAt": "2099-01-01T00:00:00Z"
+            })
+        } else {
+            rejected("item_not_found")
+        };
+        completed(
+            200,
+            &json!({ "operationId": operation_id, "kind": "create_share", "result": result }),
+        )
+    }
+
     /// The online requests about files.
     fn file_request(&mut self, request: &Received) -> Option<Value> {
         let body = request.json();
@@ -1119,6 +1135,9 @@ impl ServerState {
         if let Some(operation_id) = request.header("idempotency-key").map(str::to_owned) {
             if self.writes_fail {
                 return network_failure();
+            }
+            if let Some(item) = request.path.strip_suffix("/share-links") {
+                return self.share_link(&operation_id, item);
             }
             let answer = self.operation(&operation_id, request);
             if self.lose_replies > 0 {
