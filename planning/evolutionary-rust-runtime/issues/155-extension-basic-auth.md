@@ -24,8 +24,8 @@ with this and every later request, and an extension sees it in none of them, als
 request itself worked at once. So Bittery asks first: its window has a field for user name and password and "Save" switched on, and answers the server with them. It
 saves only after the server has let the person in. Whoever wants the browser's window gets it with one click.
 
-This needs Chrome 127, because before that an extension could not open its window by itself. Bittery then asks for 127
-instead of 116.
+This needs Chrome 127, because before that an extension could not open its window by itself. Bittery asks for 127
+instead of 116; the maintainer agreed.
 
 ## Done when
 

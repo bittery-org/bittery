@@ -3,8 +3,8 @@
 Status: ready-for-agent
 Blocked by: 74
 
-Core creates and signs passkeys, matches the relying party and stores the counter locally before it
-releases an assertion. The Extension supplies the origin of the page and shows the choice. Private
+Core creates and signs passkeys and matches the relying party. The counter is always 0 (maintainer, 2026-12-24): several
+devices and people use one passkey, and WebAuthn allows it. The Extension supplies the origin of the page and shows the choice. Private
 keys never reach the background, popup or page.
 
 Background: `../desktop-extension/passkeys.md`.

@@ -24,7 +24,7 @@ Maintainer decisions, 2026-12-23:
 - The fields that a person showed once, and signing in without a question, stay in this browser for now.
 - After somebody typed a login into the browser's own window for Basic Auth, Bittery offers to save it. Found on
   2026-12-24: Chrome does not show that login to an extension. [155](155-extension-basic-auth.md) asks in Bittery's own
-  window first, and the maintainer still has to agree.
+  window first; the maintainer agreed.
 
 The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it
 only gets in the way; Auto-lock and the visible list of [152](152-extension-fills-in.md) do its work.
@@ -35,5 +35,5 @@ Background: `../desktop-extension/extension-cutover.md`, which lists every exist
 
 ## Done when
 
-The release package works in Chrome 116 and current Chrome, alone and connected to the migrated
+The release package works in Chrome 127 and current Chrome, alone and connected to the migrated
 Desktop: sign in, autofill for logins, cards and identities, capture, passkeys, offline write, lock.
