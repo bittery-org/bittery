@@ -48,10 +48,10 @@ function decode(path: string): string | null {
 	}
 }
 
-/** The search parameters of `/login` and `/signup`. Whoever reads `redirect` gets a safe path. */
+/**
+ * The search parameters of `/login` and `/signup`. Whoever reads `redirect` gets a safe path. It is
+ * always in the answer, because the router keeps what is missing in it as it came.
+ */
 export const returnPathSearch = (search: {
 	redirect?: unknown;
-}): { redirect?: string } => {
-	const redirect = returnPath(search.redirect);
-	return redirect === undefined ? {} : { redirect };
-};
+}): { redirect?: string } => ({ redirect: returnPath(search.redirect) });

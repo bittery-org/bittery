@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+} from "@tanstack/react-router";
 import { returnPath, returnPathSearch } from "./return-path";
 
 describe("the page to open after unlocking", () => {
@@ -46,9 +52,26 @@ describe("the page to open after unlocking", () => {
 			expect(returnPath(elsewhere)).toBeUndefined();
 		});
 
+	/** What a page reads, because the router keeps every parameter that a route does not replace. */
+	const seenByThePage = (requested: string) => {
+		const root = createRootRoute();
+		const login = createRoute({
+			getParentRoute: () => root,
+			path: "/login",
+			validateSearch: returnPathSearch,
+		});
+		const router = createRouter({
+			routeTree: root.addChildren([login]),
+			history: createMemoryHistory({
+				initialEntries: [`/login?redirect=${encodeURIComponent(requested)}`],
+			}),
+		});
+		return router.matchRoutes(router.latestLocation).at(-1)?.search;
+	};
+
 	test("the login page never sees an unsafe or malformed parameter", () => {
-		for (const search of [{ redirect: "//evil.example" }, { redirect: 7 }, {}])
-			expect(returnPathSearch(search).redirect).toBeUndefined();
-		expect(returnPathSearch({ redirect: "/team" }).redirect).toBe("/team");
+		for (const requested of ["//evil.example", "https://evil.example", "7"])
+			expect(seenByThePage(requested)).toEqual({ redirect: undefined });
+		expect(seenByThePage("/team")).toEqual({ redirect: "/team" });
 	});
 });

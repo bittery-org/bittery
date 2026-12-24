@@ -13,8 +13,9 @@ import { restart } from "@/lib/native";
 
 export const Route = createFileRoute("/_app")({
 	// The open Item, on every page: a search shows Items everywhere.
-	validateSearch: ({ itemId }: { itemId?: unknown }): { itemId?: string } =>
-		typeof itemId === "string" ? { itemId } : {},
+	validateSearch: ({ itemId }: { itemId?: unknown }): { itemId?: string } => ({
+		itemId: typeof itemId === "string" ? itemId : undefined,
+	}),
 	beforeLoad: ({ context, location }) =>
 		requireUnlocked(context.runtimeClient, location),
 	component: AppLayout,
