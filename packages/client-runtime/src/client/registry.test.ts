@@ -19,6 +19,7 @@ function itemsProjection(accountId: string, title: string) {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 				},
 			],
 		},
@@ -101,6 +102,60 @@ describe("observation registry", () => {
 		expect(ready.state).toBe("ready");
 		expect(store.getSnapshot()).toBe(ready);
 		expect(Object.isFrozen(ready)).toBe(true);
+	});
+
+	test("keeps the Vaults that an update leaves out", async () => {
+		const transport = createFakeRuntimeTransport({ deferUnobserve: true });
+		const clock = createManualClock();
+		const client = createRuntimeClient({ transport, schedule: clock.schedule });
+		const store = client.items("account-1");
+		const shown = () => {
+			const snapshot = store.getSnapshot();
+			return snapshot.state === "ready"
+				? {
+						titles: snapshot.value.items.map((item) => item.data.data.title),
+						vaults: snapshot.value.vaults.map((vault) => vault.name),
+					}
+				: snapshot.state;
+		};
+		const vault = {
+			vaultId: "vault-1",
+			name: "Customers",
+			vaultType: "team" as const,
+			role: "owner" as const,
+			keyRotationDue: false,
+			members: [],
+		};
+		const frame = (title: string) => itemsProjection("account-1", title).value;
+		const update = (title: string) => {
+			const { accountId, replicaRevision, items } = frame(title);
+			const value = { accountId, replicaRevision, items };
+			transport.publish({
+				type: "itemsUpdate",
+				value: { ...value, unreadable: [], unsaved: [] },
+			});
+		};
+
+		const stop = store.subscribe(() => undefined);
+		await transport.settled();
+		// Nothing is known about the Vaults yet.
+		update("too early");
+		expect(shown()).toBe("loading");
+		transport.publish({
+			type: "items",
+			value: { ...frame("first"), vaults: [vault] },
+		});
+		update("second");
+		expect(shown()).toEqual({ titles: ["second"], vaults: ["Customers"] });
+
+		// Somebody looks again before the observation was closed, and it goes on.
+		stop();
+		clock.runPending();
+		store.subscribe(() => undefined);
+		expect(shown()).toEqual({ titles: ["second"], vaults: ["Customers"] });
+		await transport.settled();
+		update("third");
+		expect(shown()).toEqual({ titles: ["third"], vaults: ["Customers"] });
 	});
 
 	test("keeps subscribe and getSnapshot stable across publishes", async () => {

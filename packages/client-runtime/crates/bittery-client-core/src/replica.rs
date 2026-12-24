@@ -23,7 +23,7 @@ mod work;
 use account::invariant;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
-    AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, SyncCursor,
+    AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, SyncCursor, VaultMember,
 };
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]

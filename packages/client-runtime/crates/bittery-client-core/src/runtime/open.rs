@@ -5,7 +5,7 @@ use crate::Incarnation;
 
 impl Runtime {
     pub async fn open(&self) -> Result<(), RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         self.ensure_not_closed()?;
         if self.ready.load(Ordering::SeqCst) {
             return Ok(());

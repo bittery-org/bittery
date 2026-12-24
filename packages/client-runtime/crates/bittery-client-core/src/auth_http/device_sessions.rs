@@ -70,14 +70,14 @@ impl AuthHttpClient<'_> {
         token: &str,
         cancellation: RequestCancellation,
     ) -> Result<(), RuntimeError> {
-        let command = SuccessCommand {
-            method: HttpMethod::Delete,
-            url: self.endpoint(&["api", "v1", "sessions", "current"])?,
-            body: None,
-            response_bytes: DEVICE_SESSION_RESPONSE_BYTES,
-            wording: &DEVICE_SESSION_WORDING,
-        };
-        let ended = self.success_command(token, &command, cancellation);
+        let url = self.endpoint(&["api", "v1", "sessions", "current"])?;
+        let headers = self.headers(Some(token))?;
+        let limit = DEVICE_SESSION_RESPONSE_BYTES;
+        let request = HttpDispatch::new(HttpMethod::Delete, url.into(), headers, Vec::new(), limit);
+        // Whoever signs out in one tab makes the others load again.
+        let ended = self
+            .transport
+            .execute(request.outliving_the_page(), cancellation);
         ended.await.map(|_| ())
     }
 }

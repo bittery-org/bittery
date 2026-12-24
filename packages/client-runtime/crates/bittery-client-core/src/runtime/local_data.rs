@@ -19,9 +19,9 @@ pub trait LocalDatabases: HostPort {
     async fn claim(&self) -> Result<(), RuntimeError>;
     /// Replaces every claimed database with an empty one, also when it cannot be opened.
     async fn recreate(&self) -> Result<(), RuntimeError>;
-    /// Waits until no other tab talks to the Server for this Account. It must not wait forever:
-    /// a turn saves requests, and what is stored stays right without it.
-    async fn turn(&self, _account_id: &AccountId) -> Option<Turn> {
+    /// Waits until no other tab does the same thing, such as talking to the Server for one Account. It
+    /// must not wait forever, because the other tab may sleep.
+    async fn turn(&self, _at: &str) -> Option<Turn> {
         None
     }
 }
@@ -80,7 +80,7 @@ impl Runtime {
 
     /// Names what a reset would cost. An unreadable count stays unknown.
     pub(super) async fn inspect_local_data(&self) -> Result<RuntimeResponse, RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         self.ensure_not_closed()?;
         let catalog = self.platform_storage.load_device_catalog().await?;
         let mut accounts = Vec::new();
@@ -110,7 +110,7 @@ impl Runtime {
 
     /// Only a Runtime that could not open may reset, so no Session, key or worker exists here.
     pub(super) async fn reset_local_data(&self) -> Result<RuntimeResponse, RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         self.ensure_not_closed()?;
         if self.ready.load(Ordering::SeqCst) {
             return Err(RuntimeError::new(

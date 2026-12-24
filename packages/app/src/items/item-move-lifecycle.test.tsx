@@ -88,6 +88,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 				vaultType: "personal",
 				role: "owner",
 				keyRotationDue: false,
+				members: [],
 			})),
 			items: [
 				{
@@ -96,6 +97,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 					vaultId,
 					data: { category: "login", data: { title: "Moving" } },
 					favorite: false,
+					changedBy: { type: "you" },
 					status: "authoritative",
 					createdAt: "2026-01-01",
 					updatedAt: "2026-01-01",

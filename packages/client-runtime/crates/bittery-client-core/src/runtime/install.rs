@@ -73,7 +73,7 @@ impl Runtime {
     ) -> Result<AccountId, RuntimeError> {
         let alive;
         let account_id = {
-            let _catalog = self.catalog.lock().await;
+            let _catalog = self.catalog().await;
             self.ensure_open()?;
             let catalog = self.installed_accounts().await?;
             let previous = self.installed_before(catalog.as_ref(), &verified).await?;
@@ -83,7 +83,7 @@ impl Runtime {
             let ended;
             (alive, ended) = self.sign_in_to(sign_in, &account_id)?;
             ended.gone().await;
-            let _storage = self.storage_of(&account_id).await?;
+            let _sign_in = self.sign_in_of(&account_id).await?;
 
             let before = previous
                 .as_ref()
@@ -278,7 +278,7 @@ impl Runtime {
         normalized_server_url: &str,
         normalized_email: &str,
     ) -> Result<Option<KdfProfile>, RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         let catalog = self.installed_accounts().await?;
         let mut known = None;
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
@@ -305,7 +305,7 @@ impl Runtime {
         user_id: String,
         incarnation: Incarnation,
     ) -> Result<(), RuntimeError> {
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         self.ensure_open()?;
         let ended = self
             .access()

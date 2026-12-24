@@ -30,12 +30,13 @@ impl Runtime {
         self.wake_workers();
         ended.gone().await;
         let failures = {
-            let _catalog = self.catalog.lock().await;
+            let _catalog = self.catalog().await;
             // Whatever still changed the storage is done.
             let mut storage = Vec::new();
             for state in self.replica.snapshots() {
                 if scope.covers(&state.account_id) {
-                    storage.push(self.storage.lock(&state.account_id).await);
+                    let here = self.storage.lock(&state.account_id).await;
+                    storage.push(self.in_every_tab(&state.account_id, here).await);
                 }
             }
             self.ensure_not_closed()?;

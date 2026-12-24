@@ -137,7 +137,7 @@ impl Runtime {
         verified: VerifiedAuthentication,
     ) -> Result<(), RuntimeError> {
         let (account_id, incarnation) = (&scope.account_id, &scope.incarnation);
-        let _storage = self.storage_of(account_id).await?;
+        let _sign_in = self.sign_in_of(account_id).await?;
         if alive.is_over() {
             return Err(ended_meanwhile());
         }

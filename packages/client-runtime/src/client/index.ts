@@ -42,6 +42,7 @@ export type {
 	EditableLoginItemData,
 	IdentityItemData,
 	ImportItemDraft,
+	ItemAuthor,
 	ItemDraft,
 	ItemDuplicateGuard,
 	ItemEditGuard,
@@ -65,6 +66,7 @@ export type {
 	TotpDigits,
 	VaultExport,
 	VaultExportItem,
+	VaultMemberProjection,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";

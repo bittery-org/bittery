@@ -12,9 +12,9 @@ export type RuntimeSnapshot<T> =
 	| { readonly state: "failed"; readonly code: RuntimeErrorCode };
 
 /**
- * A `useSyncExternalStore`-shaped handle, not a callback and not an `AsyncIterable`. The
- * protocol publishes full coalescible snapshots, so the newest value is the whole truth and
- * a late consumer misses nothing by skipping the ones before it.
+ * A `useSyncExternalStore`-shaped handle, not a callback and not an `AsyncIterable`. A snapshot
+ * is always complete, so the newest value is the whole truth and a late consumer misses nothing
+ * by skipping the ones before it. What an update left out is the same object as before.
  *
  * `getSnapshot` returns the same frozen object until the next publish. React 19 warns and
  * can re-render forever if a snapshot getter allocates.

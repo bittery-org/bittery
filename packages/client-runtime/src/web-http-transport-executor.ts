@@ -28,12 +28,23 @@ export class WebHttpTransportExecutor {
 	readonly #active = new Map<string, AbortController>();
 	readonly #streams = new Map<string, StreamState>();
 
+	/**
+	 * In a Worker, `fromPage` hands a request to the page. A browser ends every request of a Worker
+	 * together with its page, whatever the request asks for.
+	 */
 	constructor(
 		private readonly fetch: Fetch = globalThis.fetch.bind(globalThis),
+		private readonly fromPage?: (requestJson: string) => Promise<string>,
 	) {}
 
 	async invoke(requestJson: string): Promise<string> {
 		const request = parseRequest(requestJson);
+		if (
+			this.fromPage !== undefined &&
+			!("type" in request) &&
+			request.outlivesPage
+		)
+			return this.fromPage(requestJson);
 		try {
 			return await this.#invoke(request);
 		} finally {
@@ -216,6 +227,7 @@ function prepareRequest(
 			cache: "no-store",
 			referrerPolicy: "no-referrer",
 			mode: "cors",
+			keepalive: request.outlivesPage,
 		});
 		assertHeadersPreserved(browserHeaders, browserRequest.headers);
 		return browserRequest;

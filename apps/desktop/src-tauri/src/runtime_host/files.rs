@@ -5,13 +5,16 @@ use bittery_client_core::{FileSource, FileTarget, RequestFile, RuntimeError, Run
 use std::{
     fs::File,
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
 /// The file of an upload.
 struct Chosen(File);
+
+/// What a download is called until it is complete.
+const UNFINISHED: &str = ".bittery-download-";
 
 /// Where a download goes. The person sees the file only when it is complete.
 struct Saved {
@@ -25,8 +28,30 @@ pub(super) fn chosen(file: File) -> RequestFile {
 
 pub(super) fn saved_at(destination: PathBuf) -> Result<RequestFile, RuntimeError> {
     let folder = destination.parent().ok_or_else(not_saved)?;
-    let file = NamedTempFile::new_in(folder).map_err(|_| not_saved())?;
+    remove_unfinished(folder);
+    let file = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .tempfile_in(folder);
+    let file = file.map_err(|_| not_saved())?;
+    // It says that somebody still writes this file, and ends with the process.
+    file.as_file().lock().map_err(|_| not_saved())?;
     Ok(RequestFile::Target(Box::new(Saved { file, destination })))
+}
+
+/// Deletes what is left of downloads whose app ended before they did. It is readable for everybody who
+/// can open the folder.
+fn remove_unfinished(folder: &Path) {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    for entry in entries {
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with(UNFINISHED) {
+            continue;
+        }
+        let file = File::open(entry.path());
+        if file.is_ok_and(|file| file.try_lock().is_ok()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[async_trait]
@@ -49,6 +74,10 @@ impl FileSource for Chosen {
 impl FileTarget for Saved {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), RuntimeError> {
         self.file.write_all(bytes).map_err(|_| not_saved())
+    }
+
+    async fn complete(&mut self) -> Result<(), RuntimeError> {
+        self.file.as_file().sync_all().map_err(|_| not_saved())
     }
 
     fn finish(self: Box<Self>) -> Result<(), RuntimeError> {
@@ -96,6 +125,7 @@ mod tests {
                 panic!("a place to save is a target")
             };
             target.write(b"opened").await.unwrap();
+            target.complete().await.unwrap();
             assert_eq!(std::fs::read(&destination).unwrap(), b"before");
             if is_complete {
                 target.finish().unwrap();
@@ -103,5 +133,27 @@ mod tests {
         }
         assert_eq!(std::fs::read(&destination).unwrap(), b"opened");
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_next_download_deletes_what_an_interrupted_one_left() {
+        let folder = tempfile::tempdir().unwrap();
+        let left = folder.path().join(".bittery-download-abc");
+        std::fs::write(&left, b"half of a passport").unwrap();
+        std::fs::write(folder.path().join(".something"), b"").unwrap();
+
+        let running = saved_at(folder.path().join("one.pdf")).unwrap();
+        assert!(!left.exists());
+        let _second = saved_at(folder.path().join("two.pdf")).unwrap();
+        let RequestFile::Target(mut running) = running else {
+            panic!("a place to save is a target")
+        };
+        running.write(b"opened").await.unwrap();
+        running.finish().unwrap();
+        assert_eq!(
+            std::fs::read(folder.path().join("one.pdf")).unwrap(),
+            b"opened"
+        );
+        assert!(folder.path().join(".something").exists());
     }
 }

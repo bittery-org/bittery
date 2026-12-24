@@ -215,6 +215,30 @@ async fn nothing_stays_open_for_a_request_that_the_server_never_answers() {
     }
 }
 
+/// The first one waits for work that still has to notice. The second one must not be faster.
+#[tokio::test]
+async fn whoever_locks_or_signs_out_a_second_time_waits_as_well() {
+    for ending in [lock, sign_out] {
+        let device = device().await;
+        let session = device.runtime.opened(&account()).unwrap();
+        let mut first = device.begin(ending(), None);
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        let mut second = device.begin(ending(), None);
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!first.is_finished());
+        assert!(!second.is_finished(), "{:?}", ending());
+
+        drop(session);
+        for ended in [&mut first, &mut second] {
+            soon("ending", ended).await.unwrap().unwrap();
+        }
+    }
+}
+
 /// Locks at every place where the request waits, one after the other. Whatever only needs this Device
 /// goes on then, and the network never answers.
 async fn end_at_every_step(

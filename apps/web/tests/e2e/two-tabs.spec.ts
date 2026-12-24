@@ -9,6 +9,7 @@ import {
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
+import { createSyncTransportProxy } from "../fixtures/sync-transport-proxy";
 import {
 	createItem,
 	createVault,
@@ -416,4 +417,40 @@ test("a tab that slept through a log out starts again without the Account", asyn
 		),
 	).toEqual([]);
 	await expect.poll(sessions).toBe("0");
+});
+
+test("a log out ends the Session of every tab, also when the Server is slow", async ({
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const connection = await createSyncTransportProxy();
+	const context = await browser.newContext({
+		proxy: { server: connection.url },
+	});
+	try {
+		const first = await signedInTab(context);
+		const second = await openTab(context);
+		const browserId = await first.evaluate(() =>
+			localStorage.getItem("bittery_browser_id"),
+		);
+		const sessions = () =>
+			runE2eSql(
+				`COPY (SELECT count(*) FROM session WHERE client_id = '${sqlString(browserId ?? "")}') TO STDOUT`,
+			);
+		expect(sessions()).toBe("2");
+
+		// The other tab hears of it and loads again long before this has passed.
+		connection.setDelay(1_500);
+		await first.getByTestId("user-menu").click();
+		await first.getByTestId("sign-out-button").click();
+		await first.getByTestId("log-out-confirm").click();
+		for (const tab of [first, second])
+			await expect(tab.locator("#secretKey")).toBeVisible({
+				timeout: VAULT_READY_TIMEOUT_MS,
+			});
+		await expect.poll(sessions).toBe("0");
+	} finally {
+		await context.close();
+		await connection.close();
+	}
 });

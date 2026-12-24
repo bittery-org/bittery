@@ -98,7 +98,7 @@ impl Runtime {
                 pending_install: None,
             });
         }
-        let _catalog = self.catalog.lock().await;
+        let _catalog = self.catalog().await;
         let catalog = DeviceCatalogDocument::new(installed)?;
         self.platform_storage.store_device_catalog(&catalog).await
     }

@@ -178,6 +178,12 @@ function matches(
 	request: ObservationRequest,
 	projection: RuntimeProjection,
 ): boolean {
+	if (projection.type === "itemsUpdate") {
+		return (
+			request.type === "items" &&
+			request.accountId === projection.value.accountId
+		);
+	}
 	if (request.type !== projection.type) return false;
 	if (projection.type === "operations") {
 		return (
