@@ -63,7 +63,7 @@ pub(super) async fn exercise(
             true,
         ),
     ] {
-        let response = tests::acceptance_request(&native.core, request).await?;
+        let response = tests::acceptance_request(native.core(), request).await?;
         if !matches!(response, RuntimeResponse::TravelMode {
             account_id, result: TravelModeCommandResult::Confirmed { policy, .. }
         } if account_id == *account && policy.enabled == enabled && policy.hidden_vault_ids == selection)
@@ -89,7 +89,7 @@ pub(super) async fn exercise(
         )
         .await?;
         let projection = tests::snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::TravelMode {
                 account_id: account.clone(),
             },
@@ -121,7 +121,7 @@ pub(super) async fn exercise(
     .await?;
     if matches!(scenario, Scenario::WrongPassword) {
         let rejected = native
-            .core
+            .core()
             .request(
                 RuntimeRequest::DisableTravelMode {
                     account_id: account.clone(),
@@ -147,7 +147,7 @@ pub(super) async fn exercise(
         tests::acceptance_network(credentials, "travel-disable-password-retry").await?;
     }
     let mut response = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::DisableTravelMode {
             account_id: account.clone(),
             master_password: password.as_ref().to_owned().into(),
@@ -172,7 +172,7 @@ pub(super) async fn exercise(
         // A separate user gesture supplies password input again. The Runtime holds no retry proof.
         tests::acceptance_network(credentials, "travel-disable-retry").await?;
         response = tests::acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::DisableTravelMode {
                 account_id: account.clone(),
                 master_password: password.as_ref().to_owned().into(),
@@ -191,7 +191,7 @@ pub(super) async fn exercise(
             );
         }
         let projection = tests::snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::TravelMode {
                 account_id: account.clone(),
             },
@@ -205,7 +205,7 @@ pub(super) async fn exercise(
         }
         tests::acceptance_network(credentials, "travel-disable-reconcile").await?;
         response = tests::acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::RefreshTravelMode {
                 account_id: account.clone(),
             },
@@ -268,7 +268,7 @@ async fn exercise_selection_bounds(
     }
     for selection in [visible_ids, Vec::new()] {
         let response = tests::acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::SetTravelModeHiddenVaults {
                 account_id: account.clone(),
                 hidden_vault_ids: selection.clone(),
@@ -308,7 +308,7 @@ async fn require_selection_refused(
     native: &NativeRuntime,
     request: RuntimeRequest,
 ) -> Result<(), String> {
-    if !matches!(native.core.request(request, RequestCancellation::new()).await,
+    if !matches!(native.core().request(request, RequestCancellation::new()).await,
         Err(error) if error.code == bittery_client_core::RuntimeErrorCode::AccessDenied)
     {
         return Err("Invalid native foreground Travel selection was not refused".into());

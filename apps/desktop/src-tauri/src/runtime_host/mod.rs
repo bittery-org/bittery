@@ -3,23 +3,15 @@
 
 mod biometry;
 mod connection;
-mod device_lease;
 mod files;
-mod http;
-mod local_databases;
 mod native;
-mod object_storage;
 mod renderer;
-mod storage;
-#[cfg(all(test, unix))]
-mod test_open_files;
 
-pub(crate) use http::{exact_http_client, exact_http_url};
-pub(crate) use native::NativeRuntime;
 pub(crate) use renderer::{development_url, is_app_url, plugin};
 
 use biometry::NativeBiometricPort;
 use bittery_client_core::{AuthClientConfig, ClientPlatform};
+use bittery_client_native::NativeRuntime;
 use std::{path::Path, sync::Arc};
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -37,9 +29,10 @@ pub(crate) async fn open<R: Runtime>(
     )
     .map_err(|error| error.message)?;
     let service = &app.config().identifier;
-    let runtime = NativeRuntime::open(directory.join("runtime"), service, config).await;
+    let runtime = native::open(directory.join("runtime"), service, config).await;
     let runtime = runtime.map_err(|error| error.message)?;
-    runtime.use_biometrics(Arc::new(NativeBiometricPort::new(app.clone())));
+    let biometrics = Arc::new(NativeBiometricPort::new(app.clone()));
+    runtime.core().install_biometric_port(biometrics);
     Ok(Arc::new(runtime))
 }
 

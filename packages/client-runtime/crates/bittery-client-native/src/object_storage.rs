@@ -1,6 +1,6 @@
 //! The storage for the encrypted content of files.
 
-use super::http::{exact_http_client, exact_http_url};
+use crate::http::{exact_http_client, exact_http_url};
 use async_trait::async_trait;
 use bittery_client_core::{
     ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, RuntimeError, TransferFailed,
@@ -12,10 +12,10 @@ use tokio::{
 };
 use tokio_util::io::ReaderStream;
 
-pub(super) struct NativeObjectStorage(reqwest::Client);
+pub(crate) struct NativeObjectStorage(reqwest::Client);
 
 impl NativeObjectStorage {
-    pub(super) fn new() -> Result<Self, RuntimeError> {
+    pub(crate) fn new() -> Result<Self, RuntimeError> {
         Ok(Self(exact_http_client()?))
     }
 }

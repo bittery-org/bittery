@@ -1799,5 +1799,15 @@
 	"window_sign_in_title": "Melde dich an",
 	"window_steps": "Schritt {step} von 3",
 	"window_stopped": "Bittery antwortet nicht. Schließ das Fenster und öffne es noch einmal.",
-	"window_open_in_bittery": "In Bittery öffnen"
+	"window_open_in_bittery": "In Bittery öffnen",
+	"mobile_app_name": "Bittery",
+	"mobile_error_stopped": "Bittery wurde angehalten. Schließe die App und öffne sie wieder.",
+	"mobile_error_unexpected": "Etwas Unerwartetes ist passiert. Prüfe den aktuellen Stand, bevor du es erneut versuchst.",
+	"mobile_error_account_unavailable": "Dieses Konto lässt sich auf diesem Gerät gerade nicht nutzen. Entsperre es oder melde dich erneut an.",
+	"mobile_error_storage": "Bittery konnte seine Daten auf diesem Gerät nicht lesen oder speichern. Prüfe den freien Speicherplatz und öffne die App wieder.",
+	"mobile_error_gone": "Das gibt es nicht mehr, oder du hast keinen Zugriff mehr.",
+	"mobile_storage_title": "Deine gespeicherten Daten lassen sich nicht öffnen",
+	"mobile_storage_text": "Versuch es zuerst noch einmal. Wenn das nicht hilft, setze die lokalen Daten zurück. Bittery lädt dann alles neu von deinem Server.",
+	"mobile_storage_reset_text": "Bittery löscht die auf diesem Gerät gespeicherten Tresore und Einträge und lädt sie nach dem Entsperren neu. Dein Secret Key und das schnelle Entsperren bleiben.",
+	"mobile_storage_reset_failed": "Das Zurücksetzen ist nicht abgeschlossen. Versuche es erneut."
 }

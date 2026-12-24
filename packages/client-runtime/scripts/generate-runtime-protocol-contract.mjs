@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import Ajv2020 from "ajv/dist/2020.js";
 import { compile } from "json-schema-to-typescript";
 import { generateStandaloneValidator } from "./generate-standalone-validator.mjs";
+import { androidSurface, kotlinProtocol } from "./kotlin-protocol.mjs";
 
 const run = promisify(execFile);
 const packageRoot = path.resolve(
@@ -17,6 +18,7 @@ const schemaPath = path.join(outputRoot, "contract.schema.json");
 const typesPath = path.join(outputRoot, "contract.ts");
 const validatorPath = path.join(outputRoot, "validator.js");
 const declarationsPath = path.join(outputRoot, "validator.d.ts");
+const kotlinPath = path.join(outputRoot, "kotlin/Protocol.kt");
 const check = process.argv.includes("--check");
 const schemaId = "urn:bittery:client-runtime:runtime-protocol";
 
@@ -89,6 +91,7 @@ const outputs = [
 	[typesPath, typesText],
 	[validatorPath, validatorText],
 	[declarationsPath, declarationsText],
+	[kotlinPath, kotlinProtocol(schema, androidSurface)],
 ];
 if (check) {
 	const stale = [];
@@ -102,7 +105,7 @@ if (check) {
 		);
 	}
 } else {
-	await mkdir(outputRoot, { recursive: true });
+	await mkdir(path.dirname(kotlinPath), { recursive: true });
 	await Promise.all(
 		outputs.map(([file, contents]) => writeFile(file, contents)),
 	);

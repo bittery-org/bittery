@@ -4,17 +4,17 @@ use bittery_client_core::{RuntimeError, RuntimeErrorCode};
 use std::{fs::File, path::Path};
 
 #[derive(Clone, Copy)]
-pub(super) enum DeviceLeaseMode {
+pub enum DeviceLeaseMode {
     Shared,
     Exclusive,
 }
 
-pub(super) struct NativeDeviceLease {
+pub struct NativeDeviceLease {
     _file: File,
 }
 
 impl NativeDeviceLease {
-    pub(super) fn try_acquire(
+    pub fn try_acquire(
         directory: impl AsRef<Path>,
         mode: DeviceLeaseMode,
     ) -> Result<Option<Self>, RuntimeError> {
@@ -74,7 +74,7 @@ mod tests {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args([
-                "runtime_host::device_lease::tests::child_process_probes_device_lease",
+                "device_lease::tests::child_process_probes_device_lease",
                 "--ignored",
                 "--exact",
                 "--nocapture",
