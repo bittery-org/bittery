@@ -1,20 +1,24 @@
 # 128 — Native Android app
 
-Status: ready-for-agent
-Blocked by: 124
+Status: claimed
+Blocked by: 66 for the native crate, 146 for unlocking without a connection
 
-Kotlin and Jetpack Compose on the shared Runtime. The first version only reads: sign in, unlock with
-password or biometrics, browse and search offline, copy fields and codes, Lock, Sign out and Remove.
-Then editing, attachments, sharing and settings; then autofill and passkeys.
+The whole app in Kotlin and Jetpack Compose on the shared Runtime: the phone version of the new design with Android's own
+behaviour. Design, security, additions to Core and the tests: [android-design.md](../android-design.md).
 
-Design, additions to Core and order of work: [android-design.md](../android-design.md). Steps 1 to 3
-need nothing from Core. The defaults in its section 8 apply until the maintainer answers.
+1. Foundation. Steps that need no native crate come first, because 66 still changes the adapters it takes over.
+2. Reading
+3. Writing
+4. Autofill and passkeys as system services
+5. Leaving the workshop: smoke test, signing, version, CI
 
-The app also reads the device-setup QR code, and Web and Desktop show that entry again (revert `4739d61b`).
-The tag `tauri-mobile-final` has the NDK build script, the linker flags for 16 KB pages and the old
-credential provider. Do not reuse the provider without a security review.
+Sign-in reads the code of the Emergency Kit with the camera. Importing from other managers and the administration stay on
+the Web, and the app says so.
+
+The tag `tauri-mobile-final` has the linker flags for 16 KB pages and the script that checks them. Its credential provider is
+not reused.
 
 ## Done when
 
-The smoke test of the design passes on an emulator against the real Server, and the checks by hand on a
-phone are listed for the maintainer.
+The smoke test of the design passes on an emulator against the real Server, and the checks by hand on a phone are listed
+for the maintainer.
