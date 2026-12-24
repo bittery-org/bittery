@@ -1,5 +1,7 @@
+import { isServerClosed } from "@bittery/api-contract";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 import { useAccountServer } from "./account-server";
 
 /**
@@ -8,7 +10,7 @@ import { useAccountServer } from "./account-server";
  */
 export function useSignUpIsOpen() {
 	const { api, url } = useAccountServer();
-	const { data, isError, isFetching, refetch } = useQuery({
+	const { data, error, isError, isFetching, refetch } = useQuery({
 		queryKey: [...apiQueryKeys.auth.registrationStatus, url],
 		queryFn: async () =>
 			(await api.auth.registrationStatus()).data.allowPublicSignup,
@@ -17,10 +19,22 @@ export function useSignUpIsOpen() {
 		networkMode: "always",
 		meta: { showsOwnError: true },
 	});
+	const isClosed = useLeaveClosedServer(error);
 	return {
 		isOpen: data,
-		isSilent: isError && data === undefined,
+		isSilent: isError && data === undefined && !isClosed,
 		isAsking: isFetching,
 		askAgain: () => void refetch(),
 	};
+}
+
+/** Leads to the question for the whole address when that is why a request failed. */
+export function useLeaveClosedServer(error: unknown): boolean {
+	const { onClosed } = useAccountServer();
+	const isClosed = isServerClosed(error);
+	const leave = useEffectEvent(onClosed);
+	useEffect(() => {
+		if (isClosed) leave();
+	}, [isClosed]);
+	return isClosed;
 }

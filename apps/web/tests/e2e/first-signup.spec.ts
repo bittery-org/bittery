@@ -1,4 +1,5 @@
 import { expect, finishSignup, test, waitForAppReady } from "../fixtures/auth";
+import { E2E_DOOR_KEY } from "../fixtures/door";
 import { EMPTY_E2E_DATABASE, runE2eSql } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import { openShareForm } from "../fixtures/sharing";
@@ -20,7 +21,7 @@ import {
  * and its requests go to the second API server of `playwright.config.ts`.
  */
 
-const API_ORIGIN = "http://localhost:3010";
+const WEB_ORIGIN = "http://localhost:3011";
 const EMPTY_API_ORIGIN = "http://localhost:3020";
 
 /** Key generation, SRP and PBKDF2 run before any assertion. */
@@ -52,9 +53,11 @@ test("the first person becomes the administrator and closes the signup", async (
 	test.setTimeout(SIGNUP_BUDGET_MS);
 	emptyServer();
 	const useEmptyServer = (context: ReturnType<typeof page.context>) =>
-		context.route(`${API_ORIGIN}/**`, (route) =>
+		context.route(`${WEB_ORIGIN}/api/**`, (route) =>
 			route.continue({
-				url: route.request().url().replace(API_ORIGIN, EMPTY_API_ORIGIN),
+				url: route.request().url().replace(WEB_ORIGIN, EMPTY_API_ORIGIN),
+				// The cookie belongs to the other port.
+				headers: { ...route.request().headers(), "bittery-door": E2E_DOOR_KEY },
 			}),
 		);
 	await useEmptyServer(page.context());

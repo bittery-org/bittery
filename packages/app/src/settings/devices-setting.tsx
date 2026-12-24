@@ -28,6 +28,7 @@ import {
 } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { AnotherDevice } from "../door/another-device";
 import {
 	type Device,
 	lastUsed,
@@ -160,6 +161,7 @@ function Devices() {
 					{m.devices_nowhere_else()}
 				</SettingText>
 			)}
+			<AnotherDevice />
 			<Question
 				open={doomed !== null}
 				onOpenChange={(isOpen) => !isOpen && setDoomed(null)}

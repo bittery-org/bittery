@@ -1,13 +1,16 @@
+import { isServerClosed } from "@bittery/api-contract";
 import { useI18n } from "@bittery/i18n/react";
+import {
+	readServerAddress,
+	wholeAddress,
+} from "@bittery/shared/server-address";
 import {
 	InsecureTransportError,
 	isRemoteHttpServer,
 } from "@bittery/shared/server-transport-policy";
-import { normalizeServerUrl } from "@bittery/shared/server-url";
 import { Button, Field, Input, Switch } from "@bittery/ui";
 import { useState } from "react";
-import type { AccountServer } from "./account-server";
-import type { ConnectToServer } from "./account-server-provider";
+import type { ConnectToServer, FoundServer } from "./account-server-provider";
 import {
 	OutsideForm,
 	OutsidePage,
@@ -17,41 +20,50 @@ import {
 } from "./outside-page";
 import { useAttempt } from "./use-attempt";
 
-/** Whatever somebody writes for an address, as one that requests can go to. */
-const readAddress = (address: string) =>
-	normalizeServerUrl(address, {
-		operatorEnabled: true,
-		accountConfirmed: true,
-	});
-
 /** The first question of an app that did not come from a Server: where is it? */
 export function ServerStep({
 	address,
 	onAddressChange,
 	connect,
+	isClosed = false,
 	onFound,
 	onBack,
 }: {
 	address: string;
 	onAddressChange: (address: string) => void;
 	connect: ConnectToServer;
-	onFound: (server: Omit<AccountServer, "askAgain">) => void;
+	/** The address that this Device knows does not open the Server any more. */
+	isClosed?: boolean;
+	onFound: (server: FoundServer) => void;
 	onBack?: () => void;
 }) {
 	const { m } = useI18n();
 	const search = useAttempt();
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<string | undefined>(
+		isClosed ? m.closed_refused() : undefined,
+	);
 	const [allowsHttp, setAllowsHttp] = useState(false);
-	const url = readAddress(address);
-	const needsConsent = url !== null && isRemoteHttpServer(url);
+	const typed = readServerAddress(address);
+	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
 
 	const look = () =>
 		search.run(async () => {
-			if (url === null) return setError(m.server_step_nobody());
-			const server = connect(url, allowsHttp);
+			if (typed === null) return setError(m.server_step_nobody());
+			const server = connect(wholeAddress(typed.url, typed.secret), allowsHttp);
 			try {
+				// Everybody may ask this, so it says whether a Bittery is there. The next one opens only
+				// with the whole address.
 				await server.api.meta.get();
+				await server.api.auth.registrationStatus();
 			} catch (cause) {
+				if (isServerClosed(cause))
+					return setError(
+						typed.secret !== null
+							? m.closed_refused()
+							: typed.hasSecondPart
+								? m.closed_cut_off()
+								: m.closed_part_missing(),
+					);
 				return setError(
 					cause instanceof InsecureTransportError &&
 						cause.reason === "OPERATOR_DISABLED"

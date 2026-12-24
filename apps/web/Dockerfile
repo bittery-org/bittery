@@ -52,10 +52,6 @@ RUN pnpm run i18n:check
 
 RUN pnpm run i18n:generate
 
-# Accept VITE_SERVER_URL from Railway build-time variables
-ARG VITE_SERVER_URL
-ENV VITE_SERVER_URL=$VITE_SERVER_URL
-
 # Build the web app (Vite inlines VITE_* env vars at build time)
 RUN cd apps/web && pnpm run build
 

@@ -919,7 +919,7 @@ test("a stranger sees who sent the link, before and after opening it", async ({
 	try {
 		const view = recipient.page;
 		// Everybody chooses their own name. What cannot be chosen is the Server it comes from.
-		await expect(view.locator("footer")).toContainText("localhost:3010");
+		await expect(view.locator("footer")).toContainText("localhost:3011");
 		await view.getByTestId("share-reveal-button").click();
 		const shared = view.getByTestId("shared-item");
 		await expect(shared).toContainText(item.title, {

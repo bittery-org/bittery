@@ -37,6 +37,7 @@ import { SIGN_IN_STEPS, SignInSteps } from "./sign-in-steps";
 import { INVITED_SIGN_UP_STEPS, InvitedSignUp } from "./sign-up-steps";
 import { SilentServerPage } from "./silent-server-page";
 import { UnlockPage } from "./unlock-page";
+import { useLeaveClosedServer } from "./use-sign-up-is-open";
 import { useStep } from "./use-step";
 
 const isSameEmail = (left: string, right: string) =>
@@ -76,6 +77,7 @@ export function InvitationPage({ token }: { token: string }) {
 		meta: { showsOwnError: true },
 	});
 	const invitation = query.data;
+	const isClosed = useLeaveClosedServer(query.error);
 	const answer = useAnswerInvitation((given) => {
 		if (given === null) void query.refetch();
 		else void navigate({ to: given === "accepted" ? "/team" : "/vaults" });
@@ -101,7 +103,8 @@ export function InvitationPage({ token }: { token: string }) {
 				onSignIn={() => goTo("email")}
 			/>
 		);
-	if (session.state === "loading" || query.isLoading) return <WaitingPage />;
+	if (session.state === "loading" || query.isLoading || isClosed)
+		return <WaitingPage />;
 	if (!invitation)
 		return isApiErrorStatus(query.error, 404) ||
 			isApiErrorStatus(query.error, 400) ? (
