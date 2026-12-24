@@ -154,6 +154,13 @@ and the frame after it is complete again.
 A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
 names no version and raises none, so the edits before and after it do not notice it.
 
+The Extension has one Runtime for the whole browser, in an offscreen document (`apps/extension/src/runtime`).
+It is the host of the Web without tabs: `offscreen.ts` owns the Worker, `service-worker.ts` only opens the
+document, and whoever asks connects to the document itself. So no answer passes the service worker, and
+its restart interrupts nobody. `callers.ts` is the one place that decides who may ask what. It believes
+only what the browser says about a sender. When the document is gone, everything is locked. The browser
+tests build it with a manifest of their own until the Extension moves over.
+
 `runtime/last_used.rs` remembers when this person used an Item or a Vault here. Each Vault has one row of
 its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
 locked, and new credentials start again without them. Nothing of it is ever sent.

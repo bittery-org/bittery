@@ -27,7 +27,12 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-const TEST_DIRS = ["tests/background", "tests/content-script", "tests/lib"];
+const TEST_DIRS = [
+	"tests/background",
+	"tests/content-script",
+	"tests/lib",
+	"tests/runtime",
+];
 
 const files = TEST_DIRS.flatMap((dir) =>
 	readdirSync(dir)

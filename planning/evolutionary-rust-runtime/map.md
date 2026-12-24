@@ -52,7 +52,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
 4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
-5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md),
+5. Extension: it can host the Runtime. Next are [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md),
    then 152 to 156 below
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
@@ -91,7 +91,7 @@ change the same files. Every lane changes the Core protocol and the WASM files, 
 3. Access to the device: 147, 146, 149. 147 comes first, because it goes on where step 11 ends.
 4. On its own: 139
 
-**The Extension** follows 74 and 76: 153, then 152, 154 and 155 side by side, then 156. 76 then moves only what the
+**The Extension** follows 76: 153, then 152, 154 and 155 side by side, then 156. 76 then moves only what the
 Extension can do today; filling in over several steps, the suggested Vault and Basic Auth are in these tickets.
 
 **Before the pages of 136**
@@ -102,7 +102,7 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 | Before the app | 146 and 149 |
 | Around it | 137, 143, 144, 146, 147, 149 |
 | Desktop | 66 and 151 |
-| Extension | 74 to 76, 152 to 156 |
+| Extension | 75, 76, 152 to 156 |
 
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 

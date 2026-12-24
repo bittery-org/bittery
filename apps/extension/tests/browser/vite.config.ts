@@ -1,0 +1,60 @@
+/**
+ * Builds the Extension on the Runtime for the browser tests: the released pages and the new host, without
+ * the old background and its content scripts. It is never released. Ticket 76 replaces it with the
+ * ordinary build.
+ */
+
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { crx } from "@crxjs/vite-plugin";
+import { defineConfig } from "vite";
+import manifest from "../../manifest.config.js";
+
+const root = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"../..",
+);
+
+export const BUILT_EXTENSION = path.join(
+	root,
+	"node_modules/.cache/runtime-extension",
+);
+
+export default defineConfig({
+	root,
+	plugins: [
+		{
+			name: "window-for-tests",
+			transformIndexHtml: {
+				order: "pre",
+				handler: (html) =>
+					html.replace("/src/popup.tsx", "/tests/browser/window.ts"),
+			},
+		},
+		crx({
+			manifest: {
+				...manifest,
+				minimum_chrome_version: "127",
+				permissions: ["offscreen"],
+				background: {
+					service_worker: "src/runtime/service-worker.ts",
+					type: "module",
+				},
+				content_scripts: [
+					{
+						matches: ["http://localhost/*"],
+						js: ["tests/browser/content.ts"],
+						all_frames: true,
+					},
+				],
+				web_accessible_resources: [],
+			},
+		}),
+	],
+	resolve: { alias: { "@": path.join(root, "src") } },
+	build: {
+		outDir: BUILT_EXTENSION,
+		emptyOutDir: true,
+		rolldownOptions: { input: [path.join(root, "offscreen.html")] },
+	},
+});
