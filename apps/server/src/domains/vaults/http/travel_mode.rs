@@ -167,7 +167,7 @@ async fn disable_travel_mode(
 ) -> Result<Json<TravelModeResponse>, ApiError> {
     let pool = &state.db_pool;
     let proved_verifier = auth::verify_login_proof_for_user(
-        pool,
+        &state,
         &request.session.user_id,
         &FinishLoginInput {
             attempt_id: body.attempt_id,

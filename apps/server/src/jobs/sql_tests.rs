@@ -5,13 +5,54 @@ use time::{Duration, OffsetDateTime};
 
 use super::{
     cleanup_expired_sessions, cleanup_pending_attachment_uploads, cleanup_tombstones,
-    cleanup_verification_codes, prune_rate_limit_state, prune_sync_events,
+    cleanup_verification_codes, prune_events, prune_rate_limit_state, prune_sync_events,
 };
 use crate::domains::{stored_objects::delete_unused, vaults::rotation::cleanup_rotation_plans};
 use crate::test_support::{
     overtaken_by, seed_item, seed_team, seed_user, seed_vault, with_api_test_app,
     RecordingObjectStorage,
 };
+
+#[tokio::test]
+async fn events_go_after_a_year_and_the_id_of_a_deleted_user_stays_taken() {
+    with_api_test_app("jobs_events", |app| async move {
+        seed_user(&app.pool, "alice", "Alice", "alice@example.com").await;
+        seed_vault(&app.pool, "vault", "Vault", "personal", "alice", None).await;
+        seed_item(&app.pool, "item", "vault", "login", "data", "iv", "alice").await;
+        query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, encrypted_item_data, encryption_iv, expires_at) VALUES ('link', 'item', 'alice', 'hash', 'anyone', 'data', 'iv', now())")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (id, action, days) in [
+            ("old", "sign_in", 366),
+            ("new", "sign_in", 364),
+            ("deleted", "account_deleted", 4000),
+        ] {
+            query("INSERT INTO audit_log (id, user_id, action, created_at) VALUES ($1, 'alice', $2, now() - make_interval(days => $3))")
+                .bind(id)
+                .bind(action)
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            query("INSERT INTO share_access_log (id, share_link_id, success, accessed_at) VALUES ($1, 'link', true, now() - make_interval(days => $2))")
+                .bind(id)
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(prune_events(&app.pool).await.unwrap(), 3);
+
+        let left = query_scalar::<_, String>("SELECT id FROM audit_log UNION ALL SELECT 'link ' || id FROM share_access_log ORDER BY 1")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, ["deleted", "link new", "new"]);
+    })
+    .await;
+}
 
 #[tokio::test]
 async fn time_based_pruning_deletes_only_expired_database_rows() {
