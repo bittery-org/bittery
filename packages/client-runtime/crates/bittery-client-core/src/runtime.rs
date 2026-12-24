@@ -22,6 +22,7 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod last_used;
 mod local_access;
 mod local_data;
 mod lock;
@@ -51,6 +52,8 @@ mod vault_mutation;
 mod worker;
 
 #[cfg(test)]
+mod account_page_tests;
+#[cfg(test)]
 mod account_setup_tests;
 #[cfg(test)]
 mod attachment_tests;
@@ -76,6 +79,8 @@ mod import_tests;
 mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
+#[cfg(test)]
+mod last_used_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -440,6 +445,15 @@ impl Runtime {
             request @ (Request::LocalSecuritySettings { .. }
             | Request::SetInactivityTimeout { .. }
             | Request::RecordActivity { .. }) => self.request_local_security(request).await,
+            Request::WriteEmergencyKit { kit } => match crate::emergency_kit::write(&kit) {
+                Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
+                    text: text.as_str().into(),
+                }),
+                None => Err(startup_invariant("this is no Emergency Kit")),
+            },
+            Request::ReadEmergencyKit { text } => Ok(RuntimeResponse::EmergencyKitRead {
+                kit: crate::emergency_kit::read(&text),
+            }),
             Request::RecheckDevice => self.recheck_device().await,
             Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
@@ -547,6 +561,22 @@ impl Runtime {
                 )
                 .await
             }
+            Request::SetItemFavorite {
+                account_id,
+                item_id,
+                favorite,
+            } => {
+                self.accept_favorite(account_id, item_id, favorite, cancelled())
+                    .await
+            }
+            Request::NoteItemUsed {
+                account_id,
+                item_id,
+            } => self.note_item_used(account_id, &item_id).await,
+            Request::NoteVaultOpened {
+                account_id,
+                vault_id,
+            } => self.note_vault_opened(account_id, &vault_id).await,
             request => match create::ItemChange::of(request) {
                 Ok(change) => self.accept_item_change(change, cancelled()).await,
                 Err(request) => return self.while_unlocked(*request, file, cancellation).await,
@@ -700,6 +730,16 @@ impl Runtime {
             }
             Request::ReadCurrentUser { account_id } => {
                 self.read_current_user(account_id, cancelled()).await
+            }
+            Request::ChangeName { account_id, name } => {
+                self.change_name(account_id, &name, cancelled()).await
+            }
+            Request::CheckEmergencyKit {
+                account_id,
+                last_characters,
+            } => {
+                self.check_emergency_kit(account_id, &last_characters, cancelled())
+                    .await
             }
             request @ (Request::ReadDeviceSessions { .. }
             | Request::RenameDeviceSession { .. }

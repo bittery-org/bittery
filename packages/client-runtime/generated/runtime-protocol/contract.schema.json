@@ -1007,6 +1007,23 @@
         "hasRecoveryKey": {
           "type": "boolean"
         },
+        "kitCheckedAt": {
+          "description": "When the person last showed that they have their Emergency Kit. A new key removes it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passwordChangedAt": {
+          "type": "string"
+        },
+        "recoveryKeyCreatedAt": {
+          "description": "Absent without a Recovery Key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "role": {
           "$ref": "#/$defs/TeamPageRole"
         }
@@ -1014,7 +1031,8 @@
       "additionalProperties": false,
       "required": [
         "role",
-        "hasRecoveryKey"
+        "hasRecoveryKey",
+        "passwordChangedAt"
       ]
     },
     "CurrentVaultMember": {
@@ -1421,6 +1439,35 @@
         "title"
       ]
     },
+    "EmergencyKit": {
+      "description": "What stands on an Emergency Kit. A sheet for one new key has only that one.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "recoveryKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secretKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serverUrl": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "serverUrl",
+        "email"
+      ]
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -1810,9 +1857,6 @@
         "lockEpoch": {
           "type": "string"
         },
-        "replicaRevision": {
-          "type": "string"
-        },
         "source": {
           "$ref": "#/$defs/DuplicateSourceGuard"
         },
@@ -1830,7 +1874,6 @@
         "lockEpoch",
         "sourceItemId",
         "vaultId",
-        "replicaRevision",
         "source"
       ]
     },
@@ -1962,6 +2005,9 @@
             "$ref": "#/$defs/ItemProjection"
           }
         },
+        "lastUsed": {
+          "$ref": "#/$defs/LastUsed"
+        },
         "nextVaultColor": {
           "description": "The colour that a new Vault gets when nobody chooses one: the one that is used least.",
           "$ref": "#/$defs/VaultColor"
@@ -1997,45 +2043,106 @@
         "replicaRevision",
         "items",
         "vaults",
-        "nextVaultColor"
+        "nextVaultColor",
+        "lastUsed"
       ]
     },
     "ItemsUpdate": {
-      "description": "The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults\nand people they are large, and an edited Item changes none of them.",
+      "description": "Any later frame of an `Items` observation. It names only what is different from the frame before:\nwith many Vaults and people those are large, and a copied password changes no Item.",
       "type": "object",
       "properties": {
         "accountId": {
           "type": "string"
         },
         "items": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "$ref": "#/$defs/ItemProjection"
           }
+        },
+        "lastUsed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastUsed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nextVaultColor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VaultColor"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "replicaRevision": {
           "type": "string",
           "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
         },
         "unreadable": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "$ref": "#/$defs/UnreadableItem"
           }
         },
         "unsaved": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "$ref": "#/$defs/UnsavedChange"
+          }
+        },
+        "vaults": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/VaultProjection"
           }
         }
       },
       "required": [
         "accountId",
-        "replicaRevision",
+        "replicaRevision"
+      ]
+    },
+    "LastUsed": {
+      "description": "When this person used something on this Device, in the spelling of the other dates. Nobody else\nlearns it, and another Device has its own.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "By Item. One that was never used here is not in it.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "vaults": {
+          "description": "By Vault: when it was opened, or when an Item in it was used, whichever is later.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
         "items",
-        "unreadable",
-        "unsaved"
+        "vaults"
       ]
     },
     "LocalDataAccount": {
@@ -3534,6 +3641,85 @@
           ]
         },
         {
+          "description": "1 to 100 characters. Others see it with their next Sync.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "changeName"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "name"
+          ]
+        },
+        {
+          "description": "The person types the last five characters of the Secret Key from their Emergency Kit. After a\nright answer the Server stores the date.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "lastCharacters": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "checkEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "lastCharacters"
+          ]
+        },
+        {
+          "description": "The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.",
+          "type": "object",
+          "properties": {
+            "kit": {
+              "$ref": "#/$defs/EmergencyKit"
+            },
+            "type": {
+              "type": "string",
+              "const": "writeEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readEmergencyKit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -4993,6 +5179,49 @@
           ]
         },
         {
+          "description": "Somebody copied a secret of this Item, filled it in, signed in with it or opened its website.\nLooking at it does not count. Only this Device remembers it.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteItemUsed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteVaultOpened"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -5883,6 +6112,78 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "nameChanged"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "isRight": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitChecked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "isRight"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitWritten"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "description": "`None` when the text is no Emergency Kit.",
+          "type": "object",
+          "properties": {
+            "kit": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmergencyKit"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "emergencyKitRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "sessions": {
               "type": "array",
               "items": {
@@ -6598,6 +6899,10 @@
             "key": {
               "type": "string"
             },
+            "kit": {
+              "description": "The whole sheet. A new Recovery Key stands on it beside the Secret Key that stays.",
+              "$ref": "#/$defs/EmergencyKit"
+            },
             "type": {
               "type": "string",
               "const": "accountKeyPrepared"
@@ -6606,7 +6911,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "key"
+            "key",
+            "kit"
           ]
         },
         {
@@ -6916,6 +7222,19 @@
             "itemId",
             "links",
             "baseShareUrl"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "useNoted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {

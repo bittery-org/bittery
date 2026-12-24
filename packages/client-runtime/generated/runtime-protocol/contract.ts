@@ -125,6 +125,17 @@ type: "teamPage"
 type: "currentUser"
 user: CurrentUserData
 } | {
+type: "nameChanged"
+} | {
+isRight: boolean
+type: "emergencyKitChecked"
+} | {
+text: string
+type: "emergencyKitWritten"
+} | {
+kit: (EmergencyKit | null)
+type: "emergencyKitRead"
+} | {
 sessions: DeviceSession[]
 type: "deviceSessions"
 } | {
@@ -252,6 +263,7 @@ type: "accountRecovered"
 type: "accountSetupDiscarded"
 } | {
 key: string
+kit: EmergencyKit1
 type: "accountKeyPrepared"
 } | {
 codeRequired: boolean
@@ -310,6 +322,8 @@ baseShareUrl: string
 itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
+} | {
+type: "useNoted"
 } | {
 links: OwnShareLink[]
 type: "ownShareLinks"
@@ -576,6 +590,20 @@ type: "readTeamPage"
 } | {
 accountId: string
 type: "readCurrentUser"
+} | {
+accountId: string
+name: string
+type: "changeName"
+} | {
+accountId: string
+lastCharacters: string
+type: "checkEmergencyKit"
+} | {
+kit: EmergencyKit
+type: "writeEmergencyKit"
+} | {
+text: string
+type: "readEmergencyKit"
 } | {
 accountId: string
 type: "readDeviceSessions"
@@ -867,6 +895,14 @@ type: "setItemFavorite"
 } | {
 accountId: string
 itemId: string
+type: "noteItemUsed"
+} | {
+accountId: string
+type: "noteVaultOpened"
+vaultId: string
+} | {
+accountId: string
+itemId: string
 type: "trashItem"
 } | {
 accountId: string
@@ -1071,7 +1107,25 @@ name: string
  */
 export interface CurrentUserData {
 hasRecoveryKey: boolean
+/**
+ * When the person last showed that they have their Emergency Kit. A new key removes it.
+ */
+kitCheckedAt?: (string | null)
+passwordChangedAt: string
+/**
+ * Absent without a Recovery Key.
+ */
+recoveryKeyCreatedAt?: (string | null)
 role: TeamPageRole
+}
+/**
+ * What stands on an Emergency Kit. A sheet for one new key has only that one.
+ */
+export interface EmergencyKit {
+email: string
+recoveryKey?: (string | null)
+secretKey?: (string | null)
+serverUrl: string
 }
 /**
  * One signed-in Session of this User, as the Server lists it. Never carries a credential.
@@ -1429,6 +1483,15 @@ teamAvatarUrl: (string | null)
 teamName: (string | null)
 }
 /**
+ * What stands on an Emergency Kit. A sheet for one new key has only that one.
+ */
+export interface EmergencyKit1 {
+email: string
+recoveryKey?: (string | null)
+secretKey?: (string | null)
+serverUrl: string
+}
+/**
  * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
  */
 export interface CreatedShareLink {
@@ -1523,6 +1586,7 @@ vaultType: VaultProjectionType
 export interface ItemsProjection {
 accountId: string
 items: ItemProjection[]
+lastUsed: LastUsed
 /**
  * The colour that a new Vault gets when nobody chooses one: the one that is used least.
  */
@@ -1615,7 +1679,6 @@ export interface ItemDuplicateGuard {
 accountId: string
 incarnationId: string
 lockEpoch: string
-replicaRevision: string
 source: DuplicateSourceGuard
 sourceItemId: string
 vaultId: string
@@ -1641,6 +1704,24 @@ export interface UnsavedMark {
 itemCount: number
 operationId: string
 rejectionCode: string
+}
+/**
+ * When this person used something on this Device, in the spelling of the other dates. Nobody else
+ * learns it, and another Device has its own.
+ */
+export interface LastUsed {
+/**
+ * By Item. One that was never used here is not in it.
+ */
+items: {
+[k: string]: string
+}
+/**
+ * By Vault: when it was opened, or when an Item in it was used, whichever is later.
+ */
+vaults: {
+[k: string]: string
+}
 }
 /**
  * An Item of which nothing can be shown.
@@ -1675,15 +1756,18 @@ itemId: string
 title: (string | null)
 }
 /**
- * The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults
- * and people they are large, and an edited Item changes none of them.
+ * Any later frame of an `Items` observation. It names only what is different from the frame before:
+ * with many Vaults and people those are large, and a copied password changes no Item.
  */
 export interface ItemsUpdate {
 accountId: string
-items: ItemProjection[]
+items?: (ItemProjection[] | null)
+lastUsed?: (LastUsed | null)
+nextVaultColor?: (VaultColor | null)
 replicaRevision: string
-unreadable: UnreadableItem[]
-unsaved: UnsavedChange[]
+unreadable?: (UnreadableItem[] | null)
+unsaved?: (UnsavedChange[] | null)
+vaults?: (VaultProjection[] | null)
 }
 /**
  * Non-secret progress of accepted Operations. An applied one is named until the Runtime ends.

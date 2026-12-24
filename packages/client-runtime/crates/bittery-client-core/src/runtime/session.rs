@@ -9,7 +9,7 @@
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
 use super::invitations::InvitationContinuation;
-use super::projections::SeenVaults;
+use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
@@ -224,7 +224,7 @@ struct Observer {
     sink: Arc<dyn ObservationSink>,
     /// The revision it saw last.
     seen: Option<u64>,
-    vaults: SeenVaults,
+    parts: SeenParts,
 }
 
 #[derive(Default)]
@@ -292,7 +292,7 @@ impl Access {
             if of_the_account(&observer.request) {
                 observer.sink.retract();
                 observer.seen = None;
-                observer.vaults = SeenVaults::default();
+                observer.parts = SeenParts::default();
             }
         }
     }
@@ -549,13 +549,15 @@ impl Runtime {
                 continue;
             }
             if observer.request == ObservationRequest::WritableVaultCatalog
-                && observer.vaults.has(&self.open_vaults(access))
+                && observer.parts.has(&self.open_vaults(access))
             {
                 continue;
             }
-            let vaults = &mut observer.vaults;
-            if let Ok(projection) = self.projection(access, &observer.request, vaults) {
-                observer.sink.publish(projection);
+            let parts = &mut observer.parts;
+            if let Ok(projection) = self.projection(access, &observer.request, parts) {
+                if !is_empty_update(&projection) {
+                    observer.sink.publish(projection);
+                }
                 observer.seen = revision;
             }
         }
@@ -588,15 +590,15 @@ impl Runtime {
         let mut access = self.access();
         require_staying(&access, request.account_id())?;
         let seen = self.revision_of(&access, &request);
-        let mut vaults = SeenVaults::default();
-        sink.publish(self.projection(&access, &request, &mut vaults)?);
+        let mut parts = SeenParts::default();
+        sink.publish(self.projection(&access, &request, &mut parts)?);
         access.next_observer += 1;
         let id = access.next_observer;
         let observer = Observer {
             request,
             sink,
             seen,
-            vaults,
+            parts,
         };
         access.observers.insert(id, observer);
         Ok(Arc::new(ObservationHandle {

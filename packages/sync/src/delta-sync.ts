@@ -136,7 +136,8 @@ export async function performDeltaSync(
 		case "item_created":
 		case "item_updated":
 		case "item_restored":
-		case "item_moved": {
+		case "item_moved":
+		case "item_favorite_updated": {
 			await reconcileCurrentItem(event.entityId);
 			break;
 		}

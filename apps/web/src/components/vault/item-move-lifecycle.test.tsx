@@ -143,6 +143,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 			accountId: "account",
 			replicaRevision: "1",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: ["source", "target"].map((vaultId) => ({
 				vaultId,
 				name: vaultId,

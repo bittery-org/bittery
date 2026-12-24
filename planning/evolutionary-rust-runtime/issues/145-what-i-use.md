@@ -2,6 +2,10 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Server: done. `item_favorite` holds the stars of each User, and `setItemFavorite` names no version. The event
+`item_favorite_updated` goes to the devices of this User only.
+Core: done. A page calls `noteItemUsed` and `noteVaultOpened`; Items and Vaults have `lastUsedAt`. A Vault counts as used
+when it was opened or an Item in it was used, whichever is later.
 
 With 60 Vaults the last customer is the most useful thing on the first page, and at a website the login from yesterday
 comes first. Nothing records this today. A Favorite is stored at the Item, so in a shared Vault one person's star is

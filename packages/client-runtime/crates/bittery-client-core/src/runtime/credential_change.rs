@@ -27,7 +27,7 @@ use crate::{
         AuthVaultKeyResponse, EmailChangeRequest, ErrorCode, PasswordChangeRequest,
         RecoveryKeyRequest, SecretKeyRotationRequest,
     },
-    AccountKeyKind, CredentialChange, SecretString,
+    AccountKeyKind, CredentialChange, EmergencyKit, SecretString,
 };
 use bittery_crypto_core::{
     derive_keys, generate_recovery_key, generate_secret_key, get_secret_key_hint, normalize_email,
@@ -164,9 +164,18 @@ impl Runtime {
             AccountKeyKind::SecretKey => generate_secret_key(),
             AccountKeyKind::RecoveryKey => generate_recovery_key(),
         });
-        let response = RuntimeResponse::AccountKeyPrepared {
-            key: SecretString::from(key.as_str()),
+        let new_key = SecretString::from(key.as_str());
+        let kit = EmergencyKit {
+            server_url: installed.metadata.normalized_server_url.clone(),
+            email: normalize_email(&installed.metadata.email),
+            // A new Secret Key ends the Recovery Key.
+            secret_key: Some(match kind {
+                AccountKeyKind::SecretKey => new_key.clone(),
+                AccountKeyKind::RecoveryKey => installed.quick_unlock.secret_key.clone(),
+            }),
+            recovery_key: (kind == AccountKeyKind::RecoveryKey).then(|| new_key.clone()),
         };
+        let response = RuntimeResponse::AccountKeyPrepared { key: new_key, kit };
         let mut access = self.access();
         if session.alive.is_over() {
             return Err(ended_meanwhile());
@@ -370,17 +379,21 @@ impl Runtime {
         sealed: &AccountCredentials,
     ) -> Result<bool, RuntimeError> {
         let (account_id, incarnation) = (&installed.state.account_id, &installed.state.incarnation);
-        let mut metadata = installed.metadata.clone();
-        metadata.email = next.email.clone();
-        metadata.secret_key_hint = get_secret_key_hint(&next.secret_key);
-        metadata.pinned_kdf_profile = next.kdf_profile.clone();
-        let mut quick_unlock = installed.quick_unlock.clone();
-        quick_unlock.secret_key = next.secret_key.clone();
         let _sign_in = self.sign_in_of(account_id).await?;
         if !self.is_still_signed_in(installed).await? {
             return Ok(false);
         }
         let storage = &self.platform_storage;
+        // The person may have changed their name meanwhile.
+        let metadata = storage.load_account_metadata(account_id, incarnation);
+        let Some(mut metadata) = metadata.await? else {
+            return Ok(false);
+        };
+        metadata.email = next.email.clone();
+        metadata.secret_key_hint = get_secret_key_hint(&next.secret_key);
+        metadata.pinned_kdf_profile = next.kdf_profile.clone();
+        let mut quick_unlock = installed.quick_unlock.clone();
+        quick_unlock.secret_key = next.secret_key.clone();
         storage.store_account_metadata(&metadata).await?;
         storage.store_quick_unlock(&quick_unlock).await?;
         let biometric_unlock = storage.load_biometric_unlock(account_id, incarnation).await;

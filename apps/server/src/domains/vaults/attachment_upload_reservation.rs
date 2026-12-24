@@ -32,7 +32,7 @@ async fn authority<'a>(
     crate::db::events::lock_sync_event_order(&mut transaction)
         .await
         .map_err(|e| database_error(e, "Failed to lock Attachment Sync order"))?;
-    let item = load_item_row(&mut *transaction, item_id).await?;
+    let item = load_item_row(&mut *transaction, item_id, user_id).await?;
     let role = query_scalar::<_, VaultRole>(
         "SELECT vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
     )
@@ -59,7 +59,7 @@ async fn authority<'a>(
         return Err(AppError::conflict("Item authority changed"));
     }
     require_current_vault_key(&mut transaction, vault_id, vault_key_version).await?;
-    let item = load_item_row(&mut *transaction, item_id).await?;
+    let item = load_item_row(&mut *transaction, item_id, user_id).await?;
     Ok(UploadAuthority { transaction, item })
 }
 

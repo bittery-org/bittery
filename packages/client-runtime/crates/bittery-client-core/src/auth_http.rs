@@ -31,6 +31,7 @@ pub(crate) use failure::Failure;
 pub(crate) use invitations::InvitationMutationAnswer;
 pub(crate) use my_invitations::{InvitationAccess, MyInvitationMutationAnswer};
 pub(crate) use rotation::RotationRoute;
+pub(crate) use success_command::AccountPageCommand;
 pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
 use team_page::{refused_server_answer, server_problem};
 pub(crate) use team_page::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};

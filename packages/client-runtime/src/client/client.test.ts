@@ -369,14 +369,19 @@ describe("Runtime client requests", () => {
 		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
 			{ type: "readCurrentUser", accountId: "account-2" },
 		]);
+		const user = {
+			role: "admin" as const,
+			hasRecoveryKey: true,
+			passwordChangedAt: "2026-01-01T00:00:00Z",
+		};
 		transport.answer({
 			type: "succeeded",
 			value: {
 				type: "currentUser",
-				user: { role: "admin", hasRecoveryKey: true },
+				user,
 			},
 		});
-		expect(await pending).toEqual({ role: "admin", hasRecoveryKey: true });
+		expect(await pending).toEqual(user);
 
 		const offline = client.readCurrentUser({ accountId: "account-2" });
 		await transport.settled();

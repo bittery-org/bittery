@@ -36,6 +36,8 @@ export type RuntimeVaultOption = VaultOption & {
 	 * here. The person has to confirm it first.
 	 */
 	readonly unconfirmedKeyId: string | null;
+	/** When this person used it last on this Device, or `null`. */
+	readonly lastUsedAt: string | null;
 	/** Everybody who can open it, this person included, in the order they joined. */
 	readonly members: readonly VaultMemberProjection[];
 	/** The Account the Vault belongs to, as the Runtime names it. */
@@ -174,6 +176,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 		updatedAt: item.updatedAt,
 		/** Who made the change of `updatedAt`. */
 		changedBy: item.changedBy,
+		/** When this person used it last on this Device, or `null`. */
+		lastUsedAt: projection.lastUsed.items[item.itemId] ?? null,
 		runtimeStatus: item.status,
 		/** What an edit of this entry builds on. */
 		projection: item,
@@ -261,6 +265,7 @@ export function mapRuntimeVaults(
 			(vault.role === "owner" || vault.role === "admin"),
 		unconfirmedKeyId:
 			vault.role === "read-only" ? null : (vault.unconfirmedKeyId ?? null),
+		lastUsedAt: projection.lastUsed.vaults[vault.vaultId] ?? null,
 		members: vault.members,
 		accountId: projection.accountId,
 	}));

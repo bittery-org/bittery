@@ -23,6 +23,23 @@ pub(crate) struct SuccessCommandWording {
     pub too_large: &'static str,
 }
 
+const ACCOUNT_PAGE_WORDING: SuccessCommandWording = SuccessCommandWording {
+    invalid: "Account response is invalid",
+    not_applied: "Account change was not applied",
+    refused: "Account change was refused",
+    cancelled: "Account change cancelled",
+    unreachable: "Server is unreachable",
+    too_large: "Account change answer is unavailable",
+};
+
+/// The small things on the page of an Account that need no new credentials.
+#[derive(Clone, Copy)]
+pub(crate) enum AccountPageCommand<'a> {
+    ChangeName(&'a str),
+    /// The person has shown that they have their Emergency Kit. The Server learns only that.
+    RecordKitCheck,
+}
+
 pub(crate) const MERGE_PATCH: &str = "application/merge-patch+json";
 
 pub(crate) struct SuccessCommand<'w> {
@@ -35,6 +52,35 @@ pub(crate) struct SuccessCommand<'w> {
 }
 
 impl AuthHttpClient<'_> {
+    pub(crate) async fn account_page_command(
+        &self,
+        token: &str,
+        command: AccountPageCommand<'_>,
+        cancellation: RequestCancellation,
+    ) -> Result<TeamPageHttpAnswer<()>, RuntimeError> {
+        let me = ["api", "v1", "users", "me", "kit-check"];
+        let command = match command {
+            AccountPageCommand::ChangeName(name) => SuccessCommand {
+                method: HttpMethod::Patch,
+                url: self.endpoint(&me[..4])?,
+                body: Some((
+                    MERGE_PATCH,
+                    serde_json::json!({ "name": name }).to_string().into_bytes(),
+                )),
+                response_bytes: 64 * 1024,
+                wording: &ACCOUNT_PAGE_WORDING,
+            },
+            AccountPageCommand::RecordKitCheck => SuccessCommand {
+                method: HttpMethod::Put,
+                url: self.endpoint(&me)?,
+                body: None,
+                response_bytes: 64 * 1024,
+                wording: &ACCOUNT_PAGE_WORDING,
+            },
+        };
+        self.success_command(token, &command, cancellation).await
+    }
+
     /// `Present(())` is a confirmed success; `ReauthenticationRequired` a 401 that applied
     /// nothing. Every other answer is an error carrying the Server's typed problem.
     pub(crate) async fn success_command(

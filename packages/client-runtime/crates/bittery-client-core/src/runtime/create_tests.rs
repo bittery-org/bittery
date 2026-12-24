@@ -1427,7 +1427,7 @@ async fn a_read_only_vault_is_projected_as_one() {
     );
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum RemainingKindCase {
     Update,
     Favorite,
@@ -1758,17 +1758,19 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
         assert_eq!(snapshot.revision, revision);
         assert_eq!(snapshot.operations.len(), 1);
         let operation = snapshot.operations.values().next().unwrap().clone();
-        let overlay = pending_overlay(&snapshot, &item_id);
         assert_eq!(operation.kind, case.operation_kind());
         assert_eq!(operation.target.item_id(), Some("item-existing"));
         assert_eq!(operation.request.method, case.method());
         assert_eq!(operation.request.path, case.path());
-        assert_eq!(overlay.version, 2);
-        assert!(operation
-            .request
-            .headers
-            .iter()
-            .any(|header| header.name == "If-Match" && header.value == "\"1\""));
+        // A star changes nothing about the Item, so it has no version either.
+        let is_star = case == RemainingKindCase::Favorite;
+        let overlay = || pending_overlay(&snapshot, &item_id);
+        assert_eq!(operation.overlay.is_none(), is_star);
+        assert!(is_star || overlay().version == 2);
+        let mut headers = operation.request.headers.iter();
+        let names_version =
+            headers.any(|header| header.name == "If-Match" && header.value == "\"1\"");
+        assert_eq!(names_version, !is_star);
         match case {
             RemainingKindCase::Update => {
                 assert_eq!(operation.request.headers.len(), 2);
@@ -1780,9 +1782,9 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                 assert_eq!(
                     operation.request.body,
                     serde_json::to_vec(&ExpectedUpdateBody {
-                        encrypted_data: &overlay.encrypted_data,
-                        encryption_algorithm: &overlay.encryption_algorithm,
-                        encryption_iv: &overlay.encryption_iv,
+                        encrypted_data: &overlay().encrypted_data,
+                        encryption_algorithm: &overlay().encryption_algorithm,
+                        encryption_iv: &overlay().encryption_iv,
                         vault_id: operation.vault_id(),
                         vault_key_version: 1,
                     })
@@ -1790,7 +1792,7 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                 );
             }
             RemainingKindCase::Favorite => {
-                assert_eq!(operation.request.headers.len(), 2);
+                assert_eq!(operation.request.headers.len(), 1);
                 assert_eq!(operation.request.headers[0].name, "Content-Type");
                 assert_eq!(
                     operation.request.headers[0].value,
@@ -1806,9 +1808,9 @@ async fn remaining_item_kinds_are_durably_accepted_under_explicit_account_scope(
                     operation.request.body,
                     serde_json::to_vec(&ExpectedMoveBody {
                         attachments: &[],
-                        encrypted_data: &overlay.encrypted_data,
-                        encryption_algorithm: &overlay.encryption_algorithm,
-                        encryption_iv: &overlay.encryption_iv,
+                        encrypted_data: &overlay().encrypted_data,
+                        encryption_algorithm: &overlay().encryption_algorithm,
+                        encryption_iv: &overlay().encryption_iv,
                         source_vault_id: TEST_VAULT_ID,
                         target_vault_id: "vault-2",
                         target_vault_key_version: 1,

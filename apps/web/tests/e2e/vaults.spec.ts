@@ -9,6 +9,7 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
+import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
 	GIF_PICTURE,
@@ -22,7 +23,10 @@ import {
 	readOwnFingerprint,
 } from "../fixtures/team";
 import {
+	createItem,
 	createVault,
+	openItem,
+	openItemMenu,
 	openVault,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
@@ -377,4 +381,42 @@ test("a shared vault with a second member cannot be made private", async ({
 		),
 	).toBeVisible();
 	await expect(page.getByTestId("make-private-button-disabled")).toBeDisabled();
+	await page.keyboard.press("Escape");
+
+	// A star belongs to whoever set it.
+	const title = `Starred ${nanoid(6)}`;
+	const itemId = await createItem(page, "login", (sheet) =>
+		sheet.locator("#title").fill(title),
+	);
+	const star = (from: Page) =>
+		from.getByRole("menuitem", {
+			name: uiText("vaults_detail_items_list_item_action_add_favorite"),
+		});
+	const unstar = (from: Page) =>
+		from.getByRole("menuitem", {
+			name: uiText("vaults_detail_items_list_item_action_remove_favorite"),
+		});
+	await openItemMenu(page);
+	await star(page).click();
+	await openItemMenu(page);
+	await expect(unstar(page)).toBeVisible();
+	await expect
+		.poll(() =>
+			runE2eSql(
+				`COPY (SELECT count(*) FROM item_favorite WHERE item_id = '${sqlString(itemId)}') TO STDOUT`,
+			),
+		)
+		.toBe("1");
+
+	const other = await browser.newContext();
+	try {
+		const inviteePage = await other.newPage();
+		await signIn(inviteePage, invitee);
+		await openVault(inviteePage, vaultId);
+		await openItem(inviteePage, title);
+		await openItemMenu(inviteePage);
+		await expect(star(inviteePage)).toBeVisible();
+	} finally {
+		await other.close();
+	}
 });

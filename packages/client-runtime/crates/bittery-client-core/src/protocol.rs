@@ -2,11 +2,11 @@ use crate::server_contract::VaultColor;
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
-use std::fmt;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+use std::{collections::BTreeMap, fmt};
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 mod current_user;
@@ -17,7 +17,7 @@ mod rotation;
 mod team_admin;
 mod team_page;
 mod vault_members;
-pub use current_user::CurrentUserData;
+pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use invitations::{
     InvitationAdminAction, InvitationCandidate, InvitationToken, InvitationUncertainPhase,
@@ -189,6 +189,26 @@ pub enum RuntimeRequest {
     ReadCurrentUser {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
+    },
+    /// 1 to 100 characters. Others see it with their next Sync.
+    ChangeName {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        name: String,
+    },
+    /// The person types the last five characters of the Secret Key from their Emergency Kit. After a
+    /// right answer the Server stores the date.
+    CheckEmergencyKit {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        last_characters: crate::SecretString,
+    },
+    /// The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.
+    WriteEmergencyKit { kit: EmergencyKit },
+    ReadEmergencyKit {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        text: crate::SecretString,
     },
     ReadDeviceSessions {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -584,6 +604,18 @@ pub enum RuntimeRequest {
         item_id: String,
         favorite: bool,
     },
+    /// Somebody copied a secret of this Item, filled it in, signed in with it or opened its website.
+    /// Looking at it does not count. Only this Device remembers it.
+    NoteItemUsed {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+    },
+    NoteVaultOpened {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+    },
     TrashItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -794,6 +826,10 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadTeamPage")
                 .field("account_id", account_id)
                 .finish(),
+            Self::ChangeName { .. } => formatter.write_str("ChangeName([redacted])"),
+            Self::CheckEmergencyKit { .. } => formatter.write_str("CheckEmergencyKit([redacted])"),
+            Self::WriteEmergencyKit { .. } => formatter.write_str("WriteEmergencyKit([redacted])"),
+            Self::ReadEmergencyKit { .. } => formatter.write_str("ReadEmergencyKit([redacted])"),
             Self::ReadCurrentUser { account_id } => formatter
                 .debug_struct("ReadCurrentUser")
                 .field("account_id", account_id)
@@ -1032,6 +1068,8 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("favorite", favorite)
                 .finish(),
+            Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
+            Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::TrashItem {
                 account_id,
                 item_id,
@@ -1172,7 +1210,9 @@ impl RuntimeRequest {
             Self::CancelTeamInvitation { account_id, .. }
             | Self::ResendTeamInvitation { account_id, .. } => Some(account_id),
             Self::ReadTeamPage { account_id } => Some(account_id),
-            Self::ReadCurrentUser { account_id } => Some(account_id),
+            Self::ReadCurrentUser { account_id }
+            | Self::ChangeName { account_id, .. }
+            | Self::CheckEmergencyKit { account_id, .. } => Some(account_id),
             Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
@@ -1206,6 +1246,8 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::PrepareSignup
+            | Self::WriteEmergencyKit { .. }
+            | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
             | Self::VerifyRecovery { .. }
             | Self::RecoverAccount { .. }
@@ -1236,6 +1278,8 @@ impl RuntimeRequest {
             | Self::RemovePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
             | Self::SetItemFavorite { account_id, .. }
+            | Self::NoteItemUsed { account_id, .. }
+            | Self::NoteVaultOpened { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2234,6 +2278,18 @@ pub enum RuntimeResponse {
     CurrentUser {
         user: CurrentUserData,
     },
+    NameChanged,
+    EmergencyKitChecked {
+        is_right: bool,
+    },
+    EmergencyKitWritten {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        text: crate::SecretString,
+    },
+    /// `None` when the text is no Emergency Kit.
+    EmergencyKitRead {
+        kit: Option<EmergencyKit>,
+    },
     DeviceSessions {
         sessions: Vec<DeviceSession>,
     },
@@ -2395,6 +2451,8 @@ pub enum RuntimeResponse {
     AccountKeyPrepared {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
+        /// The whole sheet. A new Recovery Key stands on it beside the Secret Key that stays.
+        kit: EmergencyKit,
     },
     /// Without `code_required` the Server sends no mail, and the change needs no code. The answer never
     /// tells whether another Account has the address.
@@ -2490,6 +2548,7 @@ pub enum RuntimeResponse {
         links: Vec<ShareLinkSummary>,
         base_share_url: String,
     },
+    UseNoted,
     /// The newest first.
     OwnShareLinks {
         links: Vec<OwnShareLink>,
@@ -2749,7 +2808,7 @@ impl RuntimeProjection {
             Self::TravelMode(_) => 0,
             Self::WritableVaultCatalog(_) => 0,
             Self::Items(value) => value.items.len(),
-            Self::ItemsUpdate(value) => value.items.len(),
+            Self::ItemsUpdate(value) => value.items.as_ref().map_or(0, Vec::len),
             Self::Operations(_) => 0,
             Self::RuntimeStatus(_) => 0,
         }
@@ -2845,10 +2904,11 @@ pub struct ItemsProjection {
     pub vaults: Vec<VaultProjection>,
     /// The colour that a new Vault gets when nobody chooses one: the one that is used least.
     pub next_vault_color: VaultColor,
+    pub last_used: LastUsed,
 }
 
-/// The next frame of an `Items` observation when its Vaults are the same as before. With many Vaults
-/// and people they are large, and an edited Item changes none of them.
+/// Any later frame of an `Items` observation. It names only what is different from the frame before:
+/// with many Vaults and people those are large, and a copied password changes no Item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -2861,9 +2921,30 @@ pub struct ItemsUpdate {
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub replica_revision: u64,
-    pub items: Vec<ItemProjection>,
-    pub unreadable: Vec<UnreadableItem>,
-    pub unsaved: Vec<UnsavedChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<ItemProjection>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<Vec<UnreadableItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<Vec<UnsavedChange>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vaults: Option<Vec<VaultProjection>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_vault_color: Option<VaultColor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used: Option<LastUsed>,
+}
+
+/// When this person used something on this Device, in the spelling of the other dates. Nobody else
+/// learns it, and another Device has its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LastUsed {
+    /// By Item. One that was never used here is not in it.
+    pub items: BTreeMap<String, String>,
+    /// By Vault: when it was opened, or when an Item in it was used, whichever is later.
+    pub vaults: BTreeMap<String, String>,
 }
 
 /// Everything in some Vaults in the clear.
@@ -3061,9 +3142,6 @@ pub struct ItemDuplicateGuard {
     pub lock_epoch: u64,
     pub source_item_id: String,
     pub vault_id: String,
-    #[serde(with = "decimal_u64")]
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub replica_revision: u64,
     pub source: DuplicateSourceGuard,
 }
 

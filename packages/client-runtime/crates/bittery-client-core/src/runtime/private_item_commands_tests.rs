@@ -368,16 +368,16 @@ async fn duplicate_uses_exact_readable_overlay_owner_and_refuses_stale_source() 
     assert_eq!(copy.title, "Pending copy");
     assert!(copy.passkeys == vec![credential]);
 
-    // Any intervening Replica revision or overlay owner substitution invalidates the old guard.
-    let current = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(runtime
-        .request(
-            duplicate_request(account_id.clone(), &pending, "Stale copy"),
-            RequestCancellation::new(),
-        )
-        .await
-        .is_err());
-    assert_eq!(runtime.replica().snapshot(&account_id).unwrap(), current);
+    // Something else that changed meanwhile, such as the copy, does not matter.
+    accepted(
+        runtime
+            .request(
+                duplicate_request(account_id.clone(), &pending, "Another copy"),
+                RequestCancellation::new(),
+            )
+            .await
+            .unwrap(),
+    );
 }
 
 #[tokio::test]

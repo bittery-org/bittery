@@ -162,6 +162,9 @@ pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
 
 pub(super) struct ServerState {
     pub(super) credentials: Credentials,
+    /// What this User is called, and when they showed that they have their Emergency Kit.
+    pub(super) name: String,
+    pub(super) kit_checked_at: Option<&'static str>,
     login_attempts: BTreeMap<String, Ephemeral>,
     /// Asks for this many instead of what the Account has.
     pub(super) kdf_iterations: Option<u32>,
@@ -538,7 +541,7 @@ impl ServerState {
                 "expiresAt": super::create::rfc3339(ends_at_ms).unwrap(),
                 "serverProof": proof, "sessionId": format!("session-of-{token}"), "token": token,
                 "user": {
-                    "id": USER, "email": EMAIL, "name": "User One",
+                    "id": USER, "email": EMAIL, "name": self.name,
                     "publicKey": rsa_identity().public_key,
                     "encryptedPrivateKey": self.credentials.encrypted_private_key,
                     "secretKeyHint": &SECRET_KEY[..9]
@@ -546,6 +549,17 @@ impl ServerState {
                 "vaultKeys": { "hasMore": false, "items": keys, "nextCursor": null }
             }),
         ))
+    }
+
+    fn me(&self) -> Value {
+        json!({
+            "id": USER, "email": EMAIL, "name": self.name, "role": "owner",
+            "publicKey": rsa_identity().public_key,
+            "encryptedPrivateKey": self.credentials.encrypted_private_key,
+            "secretKeyHint": &SECRET_KEY[..9], "hasRecoveryKey": true,
+            "createdAt": CREATED_AT, "passwordChangedAt": CREATED_AT,
+            "recoveryKeyCreatedAt": CREATED_AT, "kitCheckedAt": self.kit_checked_at
+        })
     }
 
     fn session(&mut self, request: &Received) -> Option<&mut Session> {
@@ -691,6 +705,9 @@ impl ServerState {
                     "vault_deleted"
                 }),
             ),
+            ("PATCH", ["items", item_id, "favorite"]) => {
+                ("set_item_favorite", self.star(item_id, &body))
+            }
             (method, ["items", item_id, action @ ..]) => {
                 let if_match = request
                     .header("if-match")
@@ -760,6 +777,20 @@ impl ServerState {
         json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
     }
 
+    /// Nothing about the Item changes for anybody else, so there is no version to compare or to raise.
+    fn star(&mut self, item_id: &str, body: &Value) -> Value {
+        let Some(item) = self.items.iter().find(|item| item.id == item_id).cloned() else {
+            return rejected("item_not_found");
+        };
+        if self.vault(&item.vault_id).is_none() {
+            return rejected("vault_access_denied");
+        }
+        self.item_mut(item_id).unwrap().favorite = body["favorite"] == true;
+        let vault_id = Some(item.vault_id.as_str());
+        self.event("item_favorite_updated", "item", item_id, vault_id);
+        applied(&item)
+    }
+
     fn change_item(
         &mut self,
         method: &str,
@@ -770,7 +801,6 @@ impl ServerState {
     ) -> (&'static str, Value) {
         let (kind, event) = match (method, action) {
             ("PATCH", []) => ("update_item", "item_updated"),
-            ("PATCH", ["favorite"]) => ("set_item_favorite", "item_updated"),
             ("DELETE", []) => ("trash_item", "item_deleted"),
             ("POST", ["restore"]) => ("restore_item", "item_restored"),
             ("POST", ["moves"]) => ("move_item", "item_moved"),
@@ -809,7 +839,6 @@ impl ServerState {
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
         match kind {
-            "set_item_favorite" => item.favorite = body["favorite"] == true,
             "trash_item" => item.deleted_at = Some(CREATED_AT.into()),
             "restore_item" => item.deleted_at = None,
             "move_item" => {
@@ -1106,7 +1135,16 @@ impl ServerState {
             return answer;
         }
         let path = request.path.as_str();
-        if path == "/api/v1/users/me/password-changes" {
+        if path == "/api/v1/users/me" {
+            if request.method == "PATCH" {
+                self.name = text(&request.json(), "name");
+                return completed(200, &json!({ "success": true }));
+            }
+            completed(200, &self.me())
+        } else if path == "/api/v1/users/me/kit-check" {
+            self.kit_checked_at = Some(CREATED_AT);
+            completed(200, &json!({ "success": true }))
+        } else if path == "/api/v1/users/me/password-changes" {
             self.take_credentials(&request.json());
             completed(200, &json!({ "success": true }))
         } else if let Some(operation_id) = path.strip_prefix("/api/v1/operations/") {
@@ -1217,6 +1255,8 @@ impl TestServer {
             steps: Arc::default(),
             state: Mutex::new(ServerState {
                 credentials: Credentials::first().clone(),
+                name: "User One".into(),
+                kit_checked_at: None,
                 login_attempts: BTreeMap::new(),
                 kdf_iterations: None,
                 signed_out: Vec::new(),

@@ -2308,20 +2308,12 @@
         "tags": [
           "items"
         ],
+        "description": "Stars an Item for the signed-in User. It changes neither the version nor the date of the Item, and only the devices of this User hear of it.",
         "operationId": "setItemFavorite",
         "parameters": [
           {
             "name": "itemId",
             "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "description": "Strong item version ETag",
             "required": true,
             "schema": {
               "type": "string"
@@ -17196,6 +17188,7 @@
           "item_restored",
           "item_permanently_deleted",
           "item_moved",
+          "item_favorite_updated",
           "vault_created",
           "vault_updated",
           "vault_deleted",

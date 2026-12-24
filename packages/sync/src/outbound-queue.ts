@@ -994,7 +994,7 @@ export class ItemSyncEngine {
 				const response = await client.items.setFavorite(
 					mutation.entityId,
 					{ favorite: mutation.favorite ?? false },
-					writeOptions(mutation),
+					{ idempotencyKey: writeOptions(mutation).idempotencyKey },
 				);
 				return {
 					etag: response.etag,

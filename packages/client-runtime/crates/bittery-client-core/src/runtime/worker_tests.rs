@@ -653,7 +653,7 @@ async fn a_change_is_not_skipped_because_another_tab_stored_an_older_one() {
     stall(&first, "/sync/changes");
     first.server.state().on_the_way = Some("/items/mail/authority".into());
     // Both tabs know version 1. Version 2 is on its way to the second one.
-    second.accept(favorite("mail")).await;
+    second.accept(second.edit("mail", "Version 2")).await;
     second.settle().await;
     // Then version 3 is on its way to the first one, together with the news about both.
     first.server.edit_item("mail", &login("Version 3"));
@@ -1011,7 +1011,7 @@ async fn a_conflict_ends_every_later_change_of_the_item_and_keeps_the_last_conte
     device.server.state().offline = true;
     let first = device.accept(device.edit("mail", "Mine, first")).await;
     let second = device.accept(device.edit("mail", "Mine, second")).await;
-    let third = device.accept(favorite("mail")).await;
+    let third = device.accept(trash("mail")).await;
     device.server.edit_item("mail", &login("Theirs"));
     device.server.state().offline = false;
     device.wait_a_while().await;

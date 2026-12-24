@@ -16,7 +16,7 @@ type: "deleteAccount"
 } | {
 type: "wipeDevice"
 })
-export type RowKind = ("vault" | "item" | "operation")
+export type RowKind = ("vault" | "item" | "operation" | "lastUsed")
 export type ReplicaPersistenceResponse = ({
 head: (StoredHead | null)
 rows: StoredRow[]

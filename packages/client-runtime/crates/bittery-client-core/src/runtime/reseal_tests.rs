@@ -124,10 +124,10 @@ impl ServerState {
                     .iter_mut()
                     .find(|item| item.id == item_id)
                     .unwrap();
-                if Some(item.version) != if_match {
+                if kind != "set_item_favorite" && Some(item.version) != if_match {
                     return (kind, rejected("item_version_conflict"));
                 }
-                item.version += 1;
+                item.version += i32::from(kind != "set_item_favorite");
                 match kind {
                     "set_item_favorite" => item.favorite = body["favorite"] == true,
                     "move_item" => {
