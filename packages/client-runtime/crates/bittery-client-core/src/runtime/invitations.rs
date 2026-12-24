@@ -113,15 +113,8 @@ impl ForegroundServerFlow<'_> {
         self.require_team_role(team_id).await?;
         let invitations: Vec<server_contract::InvitationListResponse> =
             self.pages(team_id, TeamPageListKind::Invitations).await?;
-        if invitations
-            .iter()
-            .filter(|invitation| {
-                invitation.id == invitation_id
-                    && invitation.status == server_contract::InvitationStatus::Pending
-            })
-            .count()
-            != 1
-        {
+        // What may still be done with one that was answered, the Server says.
+        if !invitations.iter().any(|it| it.id == invitation_id) {
             return Err(invitation_authority_missing());
         }
         Ok(())

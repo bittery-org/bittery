@@ -455,6 +455,7 @@ mod tests {
             "getPublicShareInfo",
             "accessPublicShare",
             "getTeamInvitation",
+            "declineTeamInvitation",
         ] {
             let operation = operations
                 .iter()
@@ -468,7 +469,6 @@ mod tests {
             "streamSyncEvents",
             "getItemAuthority",
             "acceptTeamInvitation",
-            "declineTeamInvitation",
         ] {
             let operation = operations
                 .iter()
