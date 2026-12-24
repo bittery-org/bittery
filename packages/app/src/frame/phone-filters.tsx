@@ -8,7 +8,7 @@ import { MOST_RECENT, VaultSign, vaultChoices } from "../vaults/vault-look";
 import { useFrame } from "./frame-context";
 
 const pill =
-	"inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:text-ink aria-[current]:bg-key aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-key phone:h-9 phone:px-3 [&>.lucide]:-mr-0.5 [&>.lucide]:size-3.5";
+	"inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink aria-[current]:bg-key aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-key phone:h-9 phone:px-3 [&>.lucide]:-mr-0.5 [&>.lucide]:size-3.5";
 
 /** What the left column is for, where there is no room for one. */
 export function PhoneFilters() {

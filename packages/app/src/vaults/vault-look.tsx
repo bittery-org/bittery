@@ -21,8 +21,9 @@ export function VaultSign({
 	look?: "line" | "tile";
 	className?: string;
 }) {
+	const icon = vault.icon === FIRST_VAULT ? "person" : vault.icon;
 	const Icon =
-		vaultIcons.find(({ value }) => value === vault.icon)?.Icon ?? IconFolder;
+		vaultIcons.find(({ value }) => value === icon)?.Icon ?? IconFolder;
 	return (
 		<ColorSign
 			color={vault.color}
@@ -34,13 +35,19 @@ export function VaultSign({
 	);
 }
 
-/** One's own Vaults first, then the shared ones, each by name. */
+/** The Vault that comes with every Account. The Server gives it this sign, and nobody can choose it. */
+const FIRST_VAULT = "lock";
+const isFirstVault = ({ type, icon }: RuntimeVaultOption) =>
+	type !== "team" && (icon === FIRST_VAULT || icon === "person");
+
+/** One's own Vaults first, the very first on top, then the shared ones, each by name. */
 export function sortedVaults(
 	vaults: readonly RuntimeVaultOption[],
 ): RuntimeVaultOption[] {
 	const { compare } = new Intl.Collator(undefined, { numeric: true });
 	return [...vaults].sort(
 		(a, b) =>
+			Number(isFirstVault(b)) - Number(isFirstVault(a)) ||
 			Number(a.type === "team") - Number(b.type === "team") ||
 			compare(a.name, b.name),
 	);

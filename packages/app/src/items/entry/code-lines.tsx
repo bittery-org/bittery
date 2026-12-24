@@ -37,7 +37,7 @@ export function CodeKeyLine({ isOptional = false }: { isOptional?: boolean }) {
 	const isStored = start.text.totpSecret !== "";
 	const field = {
 		label: isOptional ? m.form_code_key() : m.form_key(),
-		hint: isStored ? undefined : m.form_key_hint(),
+		hint: isStored && isOptional ? undefined : m.form_key_hint(),
 		error,
 		children: isStored ? (
 			<SecretInput {...text} />

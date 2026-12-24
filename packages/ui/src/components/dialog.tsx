@@ -117,7 +117,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="dialog-footer"
 			className={cn(
-				"-mx-(--sheet-inset) sticky bottom-0 rounded-b-box phone:rounded-none z-2 mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 bg-linear-to-b from-transparent to-[0.75rem] to-sheet-end px-(--sheet-inset) pt-3.5 pb-5 phone:pb-[calc(0.75rem+env(safe-area-inset-bottom))] phone:*:h-12 phone:*:flex-1 phone:*:text-row phone:[&>.mr-auto]:order-last phone:[&>.mr-auto]:m-0 phone:[&>.mr-auto]:basis-full",
+				"-mx-(--sheet-inset) sticky bottom-0 rounded-b-box phone:rounded-none z-2 mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 bg-linear-to-b from-transparent to-[0.75rem] to-sheet-end px-(--sheet-inset) pt-3.5 pb-5 phone:pb-[calc(0.75rem+env(safe-area-inset-bottom))] phone:bg-sheet-end phone:bg-none phone:before:pointer-events-none phone:before:absolute phone:before:inset-x-0 phone:before:bottom-full phone:before:h-5 phone:before:bg-linear-to-t phone:before:from-sheet-end phone:before:to-transparent phone:*:h-12 phone:*:flex-1 phone:*:text-row phone:[&>.mr-auto]:order-last phone:[&>.mr-auto]:m-0 phone:[&>.mr-auto]:basis-full",
 				className,
 			)}
 			{...props}

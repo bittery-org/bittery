@@ -1,27 +1,13 @@
-# 138 — A short form and a colour for a Vault, and an import that finds the short form
+# 138 — An import that finds the short form of a Vault
 
 Status: ready-for-agent
-Blocked by: 124 (steps 10 and 11)
-Server: done. Core sends `shortForm` and `color` with `createVault` and `updateVaultMetadata` (`null` clears) and reads
-both in `bootstrapSync`. The colours are in `VaultColor`; the client chooses the one used least for a new Vault.
-Core: done, except for the import. `createVault` and `updateVault` take `shortForm` and `color`, and each Vault in the
-`Items` observation has both. `nextVaultColor` is what a new Vault gets without a choice.
+Blocked by: none
+
+Done: the short form and the colour of a Vault, and an import of many Vaults that shows its progress and can be held.
+Missing: the suggested short form, going on after the page was closed, and the export of a Bitwarden organisation.
 
 Companies often begin every title with a short form of the customer: "AB · Lindenhof - Basic Auth". The maintainer
 wants it at the Vault instead (2026-12-23), so that titles stay clean and the short form still finds everything.
-
-**The short form**
-
-- One optional field of two to five characters at the Vault. Everybody who sees the Vault sees it, and whoever may
-  rename the Vault may change it. The Server stores it like the name of the Vault, so it can read it.
-- The search offers the Vault with exactly this short form first and combines it with other words: "ab basic".
-- Two Vaults may have the same one. Bittery says so and allows it.
-
-**The colour**
-
-- The form of the prototype also lets people choose one of eight colours and more symbols. The colour is a field of the
-  Vault like the symbol, from a fixed list, and everybody sees the same one. A new Vault gets the colour used least. A
-  picture still replaces both. The Server can read it like the symbol.
 
 **The import**
 

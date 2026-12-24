@@ -59,7 +59,9 @@ function Team({ team, members, invitations, user }: TeamPageData) {
 		return [...members].sort(
 			(a, b) =>
 				isMe(b) - isMe(a) ||
-				(members.length > MANY ? a.name.localeCompare(b.name) : 0),
+				(members.length > MANY
+					? a.name.localeCompare(b.name)
+					: Date.parse(a.joinedAt) - Date.parse(b.joinedAt)),
 		);
 	}, [members, user.id]);
 	const [leaving, setLeaving] = useState<TeamPerson | null>(null);
@@ -201,9 +203,10 @@ function PersonRow({
 			testId="person-row"
 			picture={<Avatar name={name} />}
 			title={
-				isMe && !card ? (
+				isMe ? (
 					<>
-						{name} <span className="text-ink-quiet">{m.members_me()}</span>
+						{name}{" "}
+						<span className="font-normal text-ink-quiet">{m.members_me()}</span>
 					</>
 				) : (
 					name

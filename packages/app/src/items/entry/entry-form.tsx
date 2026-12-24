@@ -127,10 +127,18 @@ export function EntryForm({
 	);
 }
 
-function Name() {
+/** An identity has a name of its own, and that is the one of a person. */
+function useNameLabel() {
 	const { m } = useI18n();
+	return useEntry().draft.category === "identity"
+		? m.item_value_entry_name()
+		: m.item_value_name();
+}
+
+function Name() {
+	const label = useNameLabel();
 	return (
-		<Field label={m.item_value_name()} error={useProblem("title")}>
+		<Field label={label} error={useProblem("title")}>
 			<Input {...useText("title")} data-first-focus="" />
 		</Field>
 	);
@@ -154,7 +162,7 @@ function NewName() {
 			key={draft.category}
 			autoFocus
 			onBlur={finishName}
-			label={m.item_value_name()}
+			label={useNameLabel()}
 			placeholder={examples[draft.category]}
 			picture={<EntryPicture draft={draft} />}
 			error={useProblem("title")}

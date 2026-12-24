@@ -19,6 +19,7 @@ import type {
 	TotpAlgorithm,
 	TotpDigits,
 } from "@bittery/shared/types";
+import { storedBirthday, writtenBirthday } from "../birthday";
 import { isWebsite } from "./naming";
 
 const TEXTS = [
@@ -105,12 +106,14 @@ const shown: Partial<Record<TextName, (stored: string) => string>> = {
 	url: (url) => url.replace(/^https:\/\/([^/]+)\/?$/, "$1"),
 	cardNumber: (number) => formatCardNumber(number, detectCardBrand(number)),
 	expiryDate: (date) => formatExpiryDate(date).replace("/", " / "),
+	dateOfBirth: writtenBirthday,
 	totpSecret: formatSecretForDisplay,
 };
 const stored: Partial<Record<TextName, (text: string) => string>> = {
 	url: storedWebsite,
 	cardNumber: (text) => text.replace(/\D/g, ""),
 	expiryDate: (text) => text.replace(/\s/g, ""),
+	dateOfBirth: (text) => storedBirthday(text) ?? text,
 	totpSecret: (text) => text.replace(/\s/g, "").toUpperCase(),
 	title: (text) => text.trim(),
 };
@@ -485,7 +488,12 @@ export function isChanged(
 }
 
 export type Problem =
-	"title" | "cardNumber" | "expiryDate" | "totpSecret" | "vault";
+	| "title"
+	| "cardNumber"
+	| "expiryDate"
+	| "dateOfBirth"
+	| "totpSecret"
+	| "vault";
 
 /** The first line that cannot be saved like this. What was imported and nobody has touched may stay. */
 export function problemIn(draft: Draft, start: Draft | null): Problem | null {
@@ -498,6 +506,14 @@ export function problemIn(draft: Draft, start: Draft | null): Problem | null {
 		if (isNew("expiryDate") && !parseExpiryDate(text.expiryDate))
 			return "expiryDate";
 	}
+	if (
+		category === "identity" &&
+		isNew("dateOfBirth") &&
+		text.dateOfBirth.trim() !== "" &&
+		!removed.includes("dateOfBirth") &&
+		!storedBirthday(text.dateOfBirth)
+	)
+		return "dateOfBirth";
 	const needsKey =
 		category === "totp" ||
 		(category === "login" &&

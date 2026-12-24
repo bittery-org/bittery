@@ -168,6 +168,14 @@ test("an invited person gets two Vaults with one click", async ({
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		for (const { id } of vaults)
 			await expect(member.locator(`a[href="/vaults/${id}"]`)).toHaveCount(0);
+		await expect(
+			member.getByText(
+				uiText("own_wait", {
+					name: owner.name.split(" ")[0] ?? "",
+					count: vaults.length,
+				}),
+			),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
 		// Whoever gives access can look at the same eight words as the person in their settings.
 		await returnToTab(page);

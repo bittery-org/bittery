@@ -181,15 +181,6 @@ export function InvitationPage({ token }: { token: string }) {
 				{m.invite_accept()}
 			</Button>
 			<QuietLinks>
-				{!isSignedIn && (
-					<button
-						type="button"
-						onClick={() => goTo("email")}
-						className={quietLink}
-					>
-						{m.invite_have_account()}
-					</button>
-				)}
 				<button
 					type="button"
 					disabled={answer.isPending || refusal.isPending}
@@ -200,6 +191,15 @@ export function InvitationPage({ token }: { token: string }) {
 				>
 					{m.invite_decline()}
 				</button>
+				{!isSignedIn && (
+					<button
+						type="button"
+						onClick={() => goTo("email")}
+						className={quietLink}
+					>
+						{m.invite_have_account()}
+					</button>
+				)}
 			</QuietLinks>
 			<SmallPrint>
 				{m.invite_until({

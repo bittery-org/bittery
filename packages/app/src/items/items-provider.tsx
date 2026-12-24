@@ -4,17 +4,11 @@ import type {
 	RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeItemsView } from "@bittery/client-runtime/react";
-import {
-	createContext,
-	type ReactNode,
-	useContext,
-	useMemo,
-	useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { sortedVaults } from "../vaults/vault-look";
 import { latestFirst } from "./arrange";
 import { ItemNames } from "./item-names";
-import { rankTags, TagColors } from "./tags";
+import { rankTags, tagColor } from "./tags";
 
 export type Item = RuntimeListItem;
 
@@ -39,10 +33,8 @@ const ItemsContext = createContext<Items | null>(null);
  */
 export function ItemsProvider({ children }: { children: ReactNode }) {
 	const view = useRuntimeItemsView();
-	const [colors] = useState(() => new TagColors());
 	const items = useMemo((): Items => {
 		const tags = rankTags(view.items);
-		colors.add(tags);
 		return {
 			...view,
 			vaultById: new Map(view.vaults.map((vault) => [vault.id, vault])),
@@ -52,10 +44,10 @@ export function ItemsProvider({ children }: { children: ReactNode }) {
 				.sort((a, b) => latestFirst(a.lastUsedAt, b.lastUsedAt))
 				.map(({ id }) => id),
 			tags,
-			tagColor: (tag) => colors.of(tag),
+			tagColor,
 			names: new ItemNames(view.items),
 		};
-	}, [view, colors]);
+	}, [view]);
 	return (
 		<ItemsContext.Provider value={items}>{children}</ItemsContext.Provider>
 	);

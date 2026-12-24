@@ -122,14 +122,14 @@ function TrashRow({ item, onDelete }: { item: Item; onDelete: () => void }) {
 				</>
 			}
 			actions={
-				<span className="relative flex items-center gap-1">
+				<span className="relative flex items-center gap-1 phone:-mr-2 phone:gap-2">
 					<Button
 						variant="quiet"
 						aria-label={m.trash_restore_named({ title })}
 						data-testid="trash-restore-button"
 						data-item-id={item.id}
 						onClick={() => void restore(item)}
-						className="phone:h-11"
+						className="phone:h-11 phone:px-2"
 					>
 						{m.restore()}
 					</Button>
