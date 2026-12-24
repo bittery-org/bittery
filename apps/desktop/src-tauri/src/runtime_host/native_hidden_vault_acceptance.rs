@@ -76,7 +76,7 @@ async fn wait_for_vault(
     tokio::time::timeout(Duration::from_secs(90), async {
         loop {
             let RuntimeProjection::Operations(operations) = tests::snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::Operations {
                     account_id: account.clone(),
                 },
@@ -114,7 +114,7 @@ pub(super) async fn create_target(
         vault_id,
         ..
     } = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::CreateVault {
             account_id: account.clone(),
             name: ORIGINAL_NAME.into(),
@@ -140,7 +140,7 @@ pub(super) async fn accept(
     let vault_id = std::fs::read_to_string(directory.join(TARGET))
         .map_err(|_| "Missing pending edit target")?;
     let RuntimeResponse::VaultUpdateAccepted { operation_id, .. } = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::UpdateVault {
             account_id: account.clone(),
             vault_id: vault_id.clone(),
@@ -222,7 +222,7 @@ fn diagnose_hidden(
     unrelated: &str,
 ) {
     if let Ok(RuntimeProjection::Items(items)) = tests::snapshot(
-        &native.core,
+        native.core(),
         ObservationRequest::Items {
             account_id: account.clone(),
         },
@@ -347,7 +347,7 @@ pub(super) async fn exercise_hidden(
         "Incoming hidden policy did not erase the stored Vault"
     })??;
     let refusal = native
-        .core
+        .core()
         .request(
             RuntimeRequest::UpdateVault {
                 account_id: account.clone(),

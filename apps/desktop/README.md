@@ -7,7 +7,7 @@ A window around the pages of `packages/app`, and the shared Rust Runtime (`packa
 | `src/main.tsx` | Attaches the page to the Runtime of the Tauri process and starts the pages. |
 | `src/routes` | One small file for each page. The pages themselves are in `packages/app`. |
 | `src/lib/native.ts` | Every command the page may call. `src-tauri/capabilities/default.json` allows them. |
-| `src-tauri/src/runtime_host` | What the Runtime needs from the system: database, keychain, HTTP, Touch ID. |
+| `src-tauri/src/runtime_host` | What only this app hands to the Runtime: the page, the keychain, Touch ID. The rest is in `bittery-client-native`. |
 | `src-tauri/src/native_host.rs` | The native messaging host. It refuses everything until ticket 76. |
 
 ## Working on it

@@ -31,7 +31,7 @@ pub(super) async fn exercise(
                 hidden_vault_ids: selection.clone(),
             }
         };
-        let response = tests::acceptance_request(&native.core, request).await?;
+        let response = tests::acceptance_request(native.core(), request).await?;
         let expected = if after_commit {
             matches!(response, RuntimeResponse::TravelMode {
                 account_id, result: TravelModeCommandResult::Confirmed { policy, .. }
@@ -59,7 +59,7 @@ pub(super) async fn exercise(
     if !after_commit {
         // A separate explicit gesture may retry; reconciliation above never repeats a mutation.
         let response = tests::acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::EnableTravelMode {
                 account_id: account.clone(),
                 hidden_vault_ids: selection.clone(),
@@ -74,7 +74,7 @@ pub(super) async fn exercise(
         }
     }
     let response = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::DisableTravelMode {
             account_id: account.clone(),
             master_password: password.as_ref().to_owned().into(),

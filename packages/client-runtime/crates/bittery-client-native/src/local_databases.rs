@@ -1,7 +1,7 @@
 //! The SQLite files of the Runtime. Core decides when they open, when nobody else may use them and
 //! when they are replaced.
 
-use super::device_lease::{DeviceLeaseMode, NativeDeviceLease};
+use crate::device_lease::{DeviceLeaseMode, NativeDeviceLease};
 use async_trait::async_trait;
 use bittery_client_core::{LocalDatabases, RuntimeError, RuntimeErrorCode, SqliteReplica};
 use std::{
@@ -9,15 +9,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-pub(super) struct NativeLocalDatabases {
+pub(crate) struct NativeLocalDatabases {
     directory: PathBuf,
     /// Shared with other processes while the Runtime lives, exclusive during a reset.
     lease: Mutex<Option<NativeDeviceLease>>,
-    pub(super) replica: Arc<SqliteReplica>,
+    pub(crate) replica: Arc<SqliteReplica>,
 }
 
 impl NativeLocalDatabases {
-    pub(super) fn new(directory: &Path, lease: NativeDeviceLease) -> Self {
+    pub(crate) fn new(directory: &Path, lease: NativeDeviceLease) -> Self {
         Self {
             directory: directory.to_path_buf(),
             lease: Mutex::new(Some(lease)),
@@ -26,7 +26,7 @@ impl NativeLocalDatabases {
     }
 
     /// Lets other processes in again. Only after Core has stopped using the databases.
-    pub(super) fn release(&self) -> Result<(), RuntimeError> {
+    pub(crate) fn release(&self) -> Result<(), RuntimeError> {
         self.lease.lock().map_err(|_| unavailable())?.take();
         Ok(())
     }

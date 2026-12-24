@@ -74,7 +74,7 @@ pub(super) async fn create(
         operation_id,
         ..
     } = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::CreateVault {
             account_id: account.clone(),
             name: "Native deletion race".into(),
@@ -100,7 +100,7 @@ pub(super) async fn create(
                 continue;
             };
             let RuntimeProjection::Operations(operations) = tests::snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::Operations {
                     account_id: account.clone(),
                 },
@@ -158,7 +158,7 @@ pub(super) async fn accept(
         let draft: ItemDraft = serde_json::from_value(json!({"category":category,"data":data}))
             .map_err(|_| "Invalid native category fixture")?;
         let RuntimeResponse::Accepted { operation_id, .. } = tests::acceptance_request(
-            &native.core,
+            native.core(),
             RuntimeRequest::CreateItem {
                 account_id: account.clone(),
                 vault_id: vault_id.clone(),
@@ -178,7 +178,7 @@ pub(super) async fn accept(
         operation_id: delete_id,
         ..
     } = tests::acceptance_request(
-        &native.core,
+        native.core(),
         RuntimeRequest::DeleteVault {
             account_id: account.clone(),
             vault_id: vault_id.clone(),
@@ -275,7 +275,7 @@ pub(super) async fn converge(
     tokio::time::timeout(Duration::from_secs(90), async {
         loop {
             let RuntimeProjection::Operations(operations) = tests::snapshot(
-                &native.core,
+                native.core(),
                 ObservationRequest::Operations {
                     account_id: account.clone(),
                 },
@@ -305,7 +305,7 @@ pub(super) async fn converge(
     .await
     .map_err(|_| {
         if let Ok(RuntimeProjection::Operations(operations)) = tests::snapshot(
-            &native.core,
+            native.core(),
             ObservationRequest::Operations { account_id: account.clone() },
         ) {
             for (index, accepted) in witness.accepted.iter().enumerate() {
@@ -357,7 +357,7 @@ pub(super) fn verify_final(
         }
     }
     let RuntimeProjection::Items(items) = tests::snapshot(
-        &native.core,
+        native.core(),
         ObservationRequest::Items {
             account_id: account.clone(),
         },

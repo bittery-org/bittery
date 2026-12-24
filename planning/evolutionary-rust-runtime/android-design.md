@@ -24,8 +24,7 @@ Compose Foundation and Material parts lie underneath where they give behaviour f
 ## 2. Native interface
 
 The crate `packages/client-runtime/crates/bittery-client-native` holds the native adapters (HTTP, storage, files) and the
-UniFFI layer behind the feature `mobile`. The adapters come from `apps/desktop/src-tauri/src/runtime_host`, so that Desktop,
-Android and iOS share one copy. That move waits for [66](issues/66-desktop-cutover.md).
+life of the Runtime, and Desktop, Android and iOS share it. The UniFFI layer comes into it behind the feature `mobile`.
 
 ```rust
 impl BitteryCore {                                  // one per process
@@ -66,12 +65,11 @@ switch to.
 | C1 | A biometric port that seals and opens bytes | Android binds the key itself to the fingerprint |
 | C2 | The list of Items with its search, sections and order | The list needs no passwords, and the JVM cannot wipe strings |
 | C3 | One open Item | Only the opened one crosses |
-| C4 | The current one-time code of an Item | No second copy of the algorithm, and the secret stays in Core |
 | C6 | Foreground and background as signals | Core cannot see them on a phone; `networkReturned` exists |
 | C8 | How fresh an Account is | "Empty", "offline" and "first sync" look different. Comes with [146](issues/146-open-without-a-connection.md) |
 | C9 | Biometric unlock without a usable Session | ADR 0015 says so; today an expired Session asks for the password |
 
-Auto-lock, the Emergency Kit, the generator, `findLogins` and passkeys are in Core already.
+One-time codes, Auto-lock, the Emergency Kit, the generator, `findLogins` and passkeys are in Core already.
 
 ## 3. What the host supplies
 
