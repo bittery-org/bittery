@@ -1,7 +1,7 @@
 # 76 — The Extension runs on the Runtime
 
 Status: ready-for-agent
-Blocked by: 66, 74, 75
+Blocked by: 74, 75
 
 Move autofill, capture, TOTP, popup, content scripts and the Desktop connection to the Runtime in one
 switch and delete the old background. Connected to Desktop, the Extension follows its lock state and

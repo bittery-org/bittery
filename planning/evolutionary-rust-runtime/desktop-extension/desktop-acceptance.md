@@ -3,8 +3,7 @@
 > Background only. The ticket decides the scope; where this document asks for more, take the simpler
 > design. Existing-profile upgrades and compatibility with the released Extension no longer apply.
 
-Concrete matrix for 73, following the accepted
-[66/72 caller closure](desktop-cutover.md) and production inventory.
+Concrete matrix for 73.
 This records the reviewed acceptance allocation, not a completed run.72 must complete before73
 executes the migrated application matrix.73 is ready after independent source/spec review;
 its incomplete72 dependency still blocks execution.

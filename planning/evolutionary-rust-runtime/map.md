@@ -51,7 +51,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 3. Web: done. Then [136](issues/136-new-design.md), the new look, before the other clients take over the shared components, and
    [137](issues/137-data-leaks.md), the check for data leaks, and [138](issues/138-vault-short-form.md), a short form for
    Vaults that the import finds, and [139](issues/139-share-links-say-who-sends.md), share links that say who sends them.
-4. Desktop: [66](issues/66-desktop-cutover.md), [73](issues/73-desktop-acceptance.md)
+4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
 5. Extension: [74](issues/74-extension-runtime.md), [75](issues/75-extension-passkeys.md), [76](issues/76-extension-cutover.md),
    then 152 to 156 below
 6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
@@ -79,7 +79,7 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
-**Can start now**, because it touches neither Core nor the WASM files: 151 for Desktop, and the function in 152 that says
+**Can start now**, because it touches neither Core nor the WASM files: the function in 152 that says
 what a field is for, with its test pages. The Server parts of 138, 139, 142, 143, 144 and 149 are done. The
 trial of 155 in Chrome is done too.
 
@@ -101,7 +101,6 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 | Items, Vaults, share links | 138, 139, 142, 143, 145, 148, 150 |
 | Before the app | 146 and 149 |
 | Around it | 137, 143, 144, 146, 147, 149 |
-| Desktop | 66 and 151 |
 | Extension | 74 to 76, 152 to 156 |
 
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.

@@ -16,7 +16,7 @@ The maintainer's company has about 50 Vaults, one per customer, and more to come
 person has to work with 60 Vaults and 1,500 Items as well as with five Vaults, also in the code: a list of that size
 must stay quick.
 
-It comes before 66, because Web, Desktop and Extension share `packages/ui`. It changes views, tokens and texts, not Core.
+It came before Desktop, because Web, Desktop and Extension share `packages/ui`. It changes views, tokens and texts, not Core.
 
 The maintainer is happy with both prototypes and wants them translated one to one into clean components (2026-12-24). The
 design lives on `pivot/rust-client-core` with everything else. The maintainer wants one pull request for all of it.
@@ -43,8 +43,8 @@ Bittery yet, so Desktop and Extension may look half new until their turn, but th
    - Items: new, edit, search, favourites, tags, Trash, share links, Vaults and their members.
    - Before the app: unlock, sign-in, sign-up, Emergency Kit, Invitation, recovery, the page behind a share link.
    - Around it: security, Team, settings, import and export, administration.
-5. **Desktop** with 66 and 73, **Extension** with 74 to 76 and its own prototype. The marketing site and the native apps
-   follow later.
+5. **Desktop** is on the new pages, 73 tries them. **Extension** with 74 to 76 and its own prototype. The marketing site
+   and the native apps follow later.
 
 What the prototypes show and Bittery cannot do yet is built as well (maintainer, 2026-12-24), except for what they put
 off themselves ([140](140-for-developers.md)). Each missing function gets a small ticket: first find out how others
