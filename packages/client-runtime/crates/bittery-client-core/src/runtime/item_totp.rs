@@ -9,22 +9,9 @@ impl Runtime {
         session: &Session,
         item_id: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let now = self.clock.now_ms()? / 1_000;
-        with_totp(session, item_id, |totp| {
-            let algorithm = match totp.algorithm {
-                TotpAlgorithm::Sha1 => "SHA1",
-                TotpAlgorithm::Sha256 => "SHA256",
-                TotpAlgorithm::Sha512 => "SHA512",
-            };
-            let digits = match totp.digits {
-                TotpDigits::Six => 6,
-                TotpDigits::Seven => 7,
-                TotpDigits::Eight => 8,
-            };
-            let period = u64::from(totp.period);
-            let code =
-                bittery_crypto_core::generate_totp_at(totp.key, algorithm, digits, period, now);
-            let code = code.map_err(|_| no_code())?;
+        let now_ms = self.clock.now_ms()?;
+        with_item(session, item_id, |state, item| {
+            let code = code_of(state, session, item, now_ms)?;
             Ok(RuntimeResponse::ItemTotp { code: code.into() })
         })
     }
@@ -34,23 +21,59 @@ impl Runtime {
         session: &Session,
         item_id: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        with_totp(session, item_id, |totp| {
-            Ok(RuntimeResponse::ItemTotpKey {
-                key: totp.key.into(),
+        with_item(session, item_id, |state, item| {
+            with_totp(state, session, item, |totp| {
+                Ok(RuntimeResponse::ItemTotpKey {
+                    key: totp.key.into(),
+                })
             })
         })
     }
 }
 
-fn with_totp(
+/// The code of this moment.
+pub(super) fn code_of(
+    state: &AccountState,
+    session: &Session,
+    item: &ItemProjection,
+    now_ms: u64,
+) -> Result<String, RuntimeError> {
+    with_totp(state, session, item, |totp| {
+        let algorithm = match totp.algorithm {
+            TotpAlgorithm::Sha1 => "SHA1",
+            TotpAlgorithm::Sha256 => "SHA256",
+            TotpAlgorithm::Sha512 => "SHA512",
+        };
+        let digits = match totp.digits {
+            TotpDigits::Six => 6,
+            TotpDigits::Seven => 7,
+            TotpDigits::Eight => 8,
+        };
+        let period = u64::from(totp.period);
+        let now = now_ms / 1_000;
+        bittery_crypto_core::generate_totp_at(totp.key, algorithm, digits, period, now)
+            .map_err(|_| no_code())
+    })
+}
+
+fn with_item(
     session: &Session,
     item_id: &str,
-    answer: impl FnOnce(TotpSettings<'_>) -> Result<RuntimeResponse, RuntimeError>,
+    answer: impl FnOnce(&AccountState, &ItemProjection) -> Result<RuntimeResponse, RuntimeError>,
 ) -> Result<RuntimeResponse, RuntimeError> {
     let shown = session.shown();
     let state = shown.state.as_ref().ok_or_else(no_code)?;
     let item = shown.items.iter().find(|item| item.item_id == item_id);
-    let mut content = open_whole(state, session, item.ok_or_else(no_code)?)?;
+    answer(state, item.ok_or_else(no_code)?)
+}
+
+fn with_totp<T>(
+    state: &AccountState,
+    session: &Session,
+    item: &ItemProjection,
+    answer: impl FnOnce(TotpSettings<'_>) -> Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
+    let mut content = open_whole(state, session, item)?;
     let answered = content.totp().ok_or_else(no_code).and_then(answer);
     wipe(&mut content);
     answered

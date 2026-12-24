@@ -323,6 +323,9 @@ type: "itemShareLinks"
 } | {
 type: "noted"
 } | {
+type: "filledIn"
+values: LoginValues
+} | {
 logins: LoginsForPage
 type: "loginsFound"
 } | {
@@ -907,6 +910,13 @@ type: "findLogins"
 } | {
 accountId: string
 address: string
+isForeign: boolean
+itemId: string
+type: "fillIn"
+wanted: LoginValue[]
+} | {
+accountId: string
+address: string
 belongs: boolean
 itemId: string
 type: "setLoginAddress"
@@ -1098,6 +1108,10 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
+/**
+ * What a page has a field for.
+ */
+export type LoginValue = ("userName" | "password" | "oneTimeCode")
 export type PasskeyPlace = ({
 itemId: string
 type: "login"
@@ -1642,6 +1656,14 @@ maxAccessCount: (number | null)
 status: ShareLinkStatus
 }
 /**
+ * Values that go into a page. Only what was asked for and what the Login has.
+ */
+export interface LoginValues {
+oneTimeCode?: (string | null)
+password?: (string | null)
+userName?: (string | null)
+}
+/**
  * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
  */
 export interface LoginsForPage {
@@ -1682,7 +1704,7 @@ vaultName: string
 }
 export interface SimilarLogin {
 /**
- * Perhaps the page is a fake. Otherwise it only has the same name under another ending.
+ * Perhaps the page is a fake. Otherwise it only has the same name somewhere else.
  */
 isSuspicious: boolean
 login: LoginForPage
