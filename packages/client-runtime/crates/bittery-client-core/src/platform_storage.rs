@@ -2,6 +2,7 @@ use crate::{
     protocol::Incarnation, wire::map_only_serde, AccountId, RuntimeError, RuntimeErrorCode,
 };
 use async_trait::async_trait;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -574,7 +575,8 @@ impl AccountMetadataDocument {
 }
 
 /// The master unlock key, wrapped, and the Device key that opens it. Both exist only while biometric
-/// unlock is on for the Account.
+/// unlock is on for the Account. Where the system binds a key to biometrics, the Device key is here only
+/// as that key sealed it.
 #[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct BiometricUnlockDocument {
@@ -587,7 +589,17 @@ pub(crate) struct BiometricUnlockDocument {
     #[zeroize(skip)]
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) encrypted_master_unlock_key: bittery_crypto_core::EncryptedData,
-    pub(crate) device_key: SecretBytes32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_key: Option<SecretBytes32>,
+    #[zeroize(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sealed_device_key: Option<String>,
+}
+
+/// The Device key as it is stored.
+pub(crate) enum StoredDeviceKey<'a> {
+    Plain(&'a [u8; 32]),
+    Sealed(Vec<u8>),
 }
 
 impl BiometricUnlockDocument {
@@ -602,10 +614,34 @@ impl BiometricUnlockDocument {
             account_id,
             incarnation,
             encrypted_master_unlock_key,
-            device_key: SecretBytes32::new(device_key),
+            device_key: Some(SecretBytes32::new(device_key)),
+            sealed_device_key: None,
         };
         document.validate()?;
         Ok(document)
+    }
+
+    pub(crate) fn device_key(&self) -> Result<StoredDeviceKey<'_>, RuntimeError> {
+        match (&self.device_key, &self.sealed_device_key) {
+            (Some(key), None) => Ok(StoredDeviceKey::Plain(key)),
+            (None, Some(sealed)) => BASE64
+                .decode(sealed)
+                .ok()
+                .filter(|sealed| !sealed.is_empty())
+                .map(StoredDeviceKey::Sealed)
+                .ok_or_else(|| platform_storage_invariant("sealed Device key is invalid")),
+            _ => Err(platform_storage_invariant(
+                "biometric unlock needs exactly one Device key",
+            )),
+        }
+    }
+
+    /// The same with its Device key as the system sealed it.
+    pub(crate) fn with_sealed_device_key(&self, sealed: &[u8]) -> Self {
+        let mut document = self.clone();
+        document.device_key = None;
+        document.sealed_device_key = Some(BASE64.encode(sealed));
+        document
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
@@ -625,7 +661,7 @@ impl BiometricUnlockDocument {
                 "encrypted master unlock key algorithm is unsupported",
             ));
         }
-        Ok(())
+        self.device_key().map(|_| ())
     }
 }
 
@@ -2070,6 +2106,20 @@ mod tests {
         );
         assert!(serde_json::from_value::<AccountMetadataDocument>(positional_kdf).is_err());
 
+        // Exactly one Device key: as it is, or as the system sealed it.
+        let sealed = biometric_unlock_document().with_sealed_device_key(b"sealed");
+        sealed.validate().unwrap();
+        let sealed = serde_json::to_value(sealed).unwrap();
+        assert!(sealed.get("deviceKey").is_none());
+        let mut both = sealed.clone();
+        both["deviceKey"] = biometric_unlock["deviceKey"].clone();
+        let mut none = sealed;
+        none.as_object_mut().unwrap().remove("sealedDeviceKey");
+        for invalid in [both, none] {
+            let document: BiometricUnlockDocument = serde_json::from_value(invalid).unwrap();
+            assert!(document.validate().is_err());
+        }
+
         // The array itself remains the intended representation for fixed key bytes.
         assert!(serde_json::from_value::<BiometricUnlockDocument>(biometric_unlock).is_ok());
     }
@@ -2156,7 +2206,7 @@ mod tests {
 
         let mut biometric_unlock = biometric_unlock_document();
         biometric_unlock.zeroize();
-        assert_eq!(*biometric_unlock.device_key, [0; 32]);
+        assert!(biometric_unlock.device_key.is_none());
         assert_eq!(biometric_unlock.account_id, account("account"));
 
         let mut quick_unlock = quick_unlock_document().clone();
