@@ -1,6 +1,6 @@
 /**
  * Vault and item helpers for the vault E2E specs: they drive the real column,
- * the create-item sheet and the open card, so a spec spells out only what it
+ * the form of a new Item and the open card, so a spec spells out only what it
  * actually asserts.
  */
 import {
@@ -12,9 +12,15 @@ import {
 } from "@playwright/test";
 import { uiText } from "./messages";
 
-/** The categories the create-item sheet offers, spelled as their testid suffix. */
-export type ItemCategory =
-	"login" | "totp" | "secure-note" | "credit-card" | "identity";
+/** The kinds of a new Item, and what the title of its form calls them. */
+const KIND_NAMES = {
+	login: "item_kind_login",
+	totp: "item_kind_authenticator",
+	"secure-note": "item_kind_note",
+	"credit-card": "item_kind_card",
+	identity: "item_kind_identity",
+} as const;
+export type ItemCategory = keyof typeof KIND_NAMES;
 
 /**
  * Bootstrapping a vault after a sign-in means fetching and decrypting every
@@ -106,6 +112,7 @@ export async function createVault(
 	name: string,
 	options: {
 		iconLabel?: string;
+		shortForm?: string;
 		type?: "personal" | "team";
 		picture?: { name: string; mimeType: string; buffer: Buffer };
 	} = {},
@@ -113,24 +120,19 @@ export async function createVault(
 	const createButton = page.getByTestId("new-vault-button");
 	await expect(createButton).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await createButton.click();
-	const dialog = page.getByTestId("create-vault-dialog");
+	const dialog = page.getByTestId("new-vault-dialog");
 	await expect(dialog).toBeVisible();
-	await dialog.locator("#name").fill(name);
-	await expect(dialog.locator("#name")).toHaveValue(name);
-	if (options.iconLabel) {
-		await dialog.getByRole("button", { name: options.iconLabel }).click();
-	}
+	await dialog.locator("#vault-name").fill(name);
+	await expect(dialog.locator("#vault-name")).toHaveValue(name);
+	if (options.iconLabel || options.picture)
+		await dialog.getByTestId("vault-look-button").click();
+	if (options.iconLabel)
+		await dialog.getByRole("radio", { name: options.iconLabel }).click();
 	if (options.picture)
 		await dialog.locator('input[type="file"]').setInputFiles(options.picture);
-	if (options.type === "team") {
-		await dialog
-			.getByRole("button", {
-				name: uiText("vaults_create_dialog_type_team"),
-				exact: true,
-			})
-			.click();
-	}
-	await page.getByTestId("create-vault-submit-button").click();
+	if (options.shortForm)
+		await dialog.locator("#vault-short-form").fill(options.shortForm);
+	await dialog.getByTestId("vault-save-button").click();
 	await expect(dialog).toBeHidden();
 
 	// Creating navigates to the new Vault.
@@ -139,7 +141,38 @@ export async function createVault(
 	).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
+	if (options.type === "team") await makeVaultShared(page);
 	return vaultIdFromUrl(page);
+}
+
+/** Let others into the Vault on the page. The dialog with its members opens next, and closes again here. */
+export async function makeVaultShared(page: Page): Promise<void> {
+	await page.getByTestId("vault-menu-button").click();
+	await page.getByTestId("make-shared-button").click();
+	await page.getByTestId("make-shared-confirm-button").click();
+	await expect(page.getByTestId("members-dialog")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await closeVaultMembers(page);
+}
+
+/** Open the members of the Vault on the page. */
+export async function openVaultMembers(page: Page): Promise<Locator> {
+	await page.getByTestId("vault-menu-button").click();
+	await page.getByTestId("vault-members-button").click();
+	const dialog = page.getByTestId("members-dialog");
+	await expect(dialog).toBeVisible();
+	return dialog;
+}
+
+/** A list that is still closing inside the dialog takes the first Escape. */
+export async function closeVaultMembers(page: Page): Promise<void> {
+	await expect(async () => {
+		await page.keyboard.press("Escape");
+		await expect(page.getByTestId("members-dialog")).toHaveCount(0, {
+			timeout: 1000,
+		});
+	}).toPass();
 }
 
 /**
@@ -319,25 +352,58 @@ export async function openAllItems(page: Page): Promise<void> {
 	await page.waitForURL((url) => url.pathname === "/vaults" && !url.search);
 }
 
+/** Open the form of a new Item, for one kind of it. */
+export async function openNewItem(
+	page: Page,
+	category: ItemCategory,
+): Promise<Locator> {
+	await page.getByTestId("new-item-button").click();
+	const dialog = page.getByTestId("new-item-dialog");
+	await expect(dialog).toBeVisible();
+	if (category !== "login") {
+		await dialog.getByTestId("kind-choice").click();
+		await page
+			.getByRole("menuitemradio", { name: uiText(KIND_NAMES[category]) })
+			.click();
+	}
+	return dialog;
+}
+
+/** Add a line to the open form, like a note or an own field. The new line has the focus. */
+export async function addLine(page: Page, name: string): Promise<void> {
+	await page.getByTestId("form-more").click();
+	await page.getByRole("menuitem", { name, exact: true }).click();
+	await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Turn the open card into its form, change something, and save it. */
+export async function editItem(
+	page: Page,
+	change: (form: Locator) => Promise<void>,
+): Promise<void> {
+	await page.getByTestId("item-edit-button").click();
+	const form = page.getByTestId("edit-item-form");
+	await expect(form).toBeVisible();
+	await change(form);
+	await form.getByTestId("item-form-submit-button").click();
+	await expect(form).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
+}
+
 /**
  * Create one item in the vault the page is showing and return its id.
  *
- * `fill` receives the open sheet, already switched to the chosen category's
- * form.
+ * `fill` receives the open form, already switched to the chosen category.
  */
 export async function createItem(
 	page: Page,
 	category: ItemCategory,
 	fill: (sheet: Locator) => Promise<void>,
 ): Promise<string> {
-	await page.getByTestId("new-item-button").click();
-	const sheet = page.getByTestId("create-item-sheet");
-	await expect(sheet).toBeVisible();
-	await sheet.getByTestId(`item-category-${category}`).click();
+	const sheet = await openNewItem(page, category);
 	await fill(sheet);
 	const title = await sheet.locator("#title").inputValue();
 	await sheet.getByTestId("item-form-submit-button").click();
-	await expect(sheet).toBeHidden();
+	await expect(sheet).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
 
 	// Creating opens the new item, and that is the proof that it exists and decrypts.
 	await expect(
@@ -368,15 +434,11 @@ export async function renameItem(
 	to: string,
 ): Promise<void> {
 	await openItem(page, from);
-	await page.getByTestId("item-edit-button").click();
-	const sheet = page.getByTestId("edit-item-dialog");
-	await sheet.locator("#title").fill(to);
-	await sheet.getByTestId("item-form-submit-button").click();
-	await expect(sheet).toBeHidden();
+	await editItem(page, (form) => form.locator("#title").fill(to));
 	await expect(itemRow(page, to)).toBeVisible();
 }
 
-/** Open the `...` menu of the open Item, which holds move, files, links and delete. */
+/** Open the `...` menu of the open Item, which holds move, duplicate, links and delete. */
 export async function openItemMenu(page: Page): Promise<void> {
 	// Clicked while the previous menu is still closing, the trigger leaves it closed.
 	const menu = page.getByRole("menu");
@@ -403,64 +465,33 @@ export async function moveItem(
 ): Promise<void> {
 	await openItemMenu(page);
 	await page.getByTestId("item-move-button").click();
-	const dialog = page.getByRole("dialog", {
-		name: uiText("item_move_title", { title }),
-	});
-	await dialog
-		.getByRole("button", { name: uiText("item_move_target"), exact: true })
-		.click();
 	await page.getByRole("option", { name: target.name }).click();
-	await dialog
-		.getByRole("button", { name: uiText("item_move_action"), exact: true })
-		.click();
 	await page.waitForURL(`**/vaults/${target.id}**`);
 	await expect(itemRow(page, title)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 }
 
-/** The dialog that adds, renames and removes the files of the open Item. */
-export async function openFiles(page: Page): Promise<Locator> {
-	await openItemMenu(page);
-	await page.getByTestId("item-files-button").click();
-	const dialog = page.getByTestId("item-files-dialog");
-	await expect(dialog).toBeVisible();
-	return dialog;
-}
-
-/** Add a file to the open Item and return the id of the stored file. */
+/** Add a file to the open Item, in its form, and return the id of the stored file. */
 export async function attachFile(
 	page: Page,
 	name: string,
 	contents: Buffer,
 ): Promise<string> {
-	const dialog = await openFiles(page);
-	const choosing = page.waitForEvent("filechooser");
-	await dialog
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_attach_file"),
-			exact: true,
-		})
-		.click();
-	await (await choosing).setFiles({
-		name,
-		mimeType: "text/plain",
-		buffer: contents,
+	await editItem(page, async (form) => {
+		const choosing = page.waitForEvent("filechooser");
+		await addLine(page, uiText("item_value_file"));
+		await (await choosing).setFiles({
+			name,
+			mimeType: "text/plain",
+			buffer: contents,
+		});
+		await expect(form.getByTestId("file-line").getByText(name)).toBeVisible();
 	});
-	await dialog
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_upload"),
-			exact: true,
-		})
-		.click();
-	const row = dialog
-		.getByTestId("attachment-row")
-		.filter({ has: page.getByText(name, { exact: true }) });
-	await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	const id = await row.getAttribute("data-attachment-id");
+	const file = page.getByTestId("card-file").filter({ hasText: name });
+	await expect(file).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	const id = await file.getAttribute("data-attachment-id");
 	if (!id) throw new Error("The stored file has no identity.");
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
 	return id;
 }
 

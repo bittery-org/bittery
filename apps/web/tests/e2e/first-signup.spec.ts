@@ -1,7 +1,7 @@
 import { expect, finishSignup, test, waitForAppReady } from "../fixtures/auth";
 import { EMPTY_E2E_DATABASE, runE2eSql } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { openShareDialog } from "../fixtures/sharing";
+import { openShareForm } from "../fixtures/sharing";
 import { memberRow, openTeamPage } from "../fixtures/team";
 import {
 	createItem,
@@ -96,15 +96,12 @@ test("the first person becomes the administrator and closes the signup", async (
 	await createItem(page, "login", async (sheet) => {
 		await sheet.locator("#title").fill("Shared without mail");
 	});
-	const dialog = await openShareDialog(page);
-	await dialog.getByRole("combobox").first().click();
-	const limited = page.getByRole("option").filter({
-		hasText: uiText("sharing_item_dialog_access_mode_email_restricted"),
-	});
-	await expect(limited).toContainText(
-		uiText("sharing_item_dialog_access_mode_no_mail"),
-	);
-	await expect(limited).toBeDisabled();
+	// Without mail nobody can get a code, so the choice is not there and the form says why.
+	const form = await openShareForm(page);
+	await expect(form).toContainText(uiText("share_no_mail"));
+	await expect(
+		form.getByRole("radio", { name: uiText("share_one_person") }),
+	).toHaveCount(0);
 
 	const second = await browser.newContext();
 	try {

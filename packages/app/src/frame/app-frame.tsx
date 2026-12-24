@@ -9,18 +9,22 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ItemActionsProvider } from "../items/item-actions";
+import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
 import { SettingsColumn } from "../settings/settings-column";
 import { NewVaultDialog } from "../vaults/new-vault-dialog";
 import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
+import { VaultKeyTalkProvider } from "../vaults/vault-key-talk";
 import { FrameContext } from "./frame-context";
 import { Dock, Header } from "./header";
+import { LeavingProvider, useBackStep, useLeave } from "./leaving";
+import { isAside } from "./places";
 import { type Query, SearchLine } from "./search-line";
 import { Shelf } from "./shelf";
 import { useCopyKeys } from "./use-copy-keys";
+import { useKeyboardHeight } from "./use-keyboard-height";
 import { VaultColumn } from "./vault-column";
 
 interface AppFrameProps {
@@ -35,11 +39,15 @@ export function AppFrame(props: AppFrameProps) {
 	return (
 		// Another Account starts with nothing of the one before.
 		<ItemsProvider key={accountId}>
-			<RecipientKeyVerificationProvider>
-				<ItemActionsProvider>
-					<Frame {...props} />
-				</ItemActionsProvider>
-			</RecipientKeyVerificationProvider>
+			<LeavingProvider>
+				<RecipientKeyVerificationProvider>
+					<VaultKeyTalkProvider>
+						<ItemActionsProvider>
+							<Frame {...props} />
+						</ItemActionsProvider>
+					</VaultKeyTalkProvider>
+				</RecipientKeyVerificationProvider>
+			</LeavingProvider>
 		</ItemsProvider>
 	);
 }
@@ -54,8 +62,13 @@ function Frame({ notices, children }: AppFrameProps) {
 	const input = useRef<HTMLInputElement>(null);
 	const page = useRef<HTMLElement>(null);
 	const keys = useRef<ResultKeys | null>(null);
+	const leave = useLeave();
+	const { view } = useItemActions();
 	useScrolledMark();
-	useCopyKeys(openId);
+	useKeyboardHeight();
+	// In a form ⌘C copies what is marked, as everywhere else.
+	useCopyKeys(view ? null : openId);
+	useBackStep(query !== null && openId === null, () => setQuery(null));
 
 	const frame = useMemo(
 		() => ({
@@ -64,12 +77,13 @@ function Frame({ notices, children }: AppFrameProps) {
 		}),
 		[],
 	);
-	const changeQuery = (next: Query) => {
-		// The results take the place of the page, and of the card on it.
-		if (openId !== null) close();
-		setQuery(next);
-		scrollTo({ top: 0, behavior: "instant" });
-	};
+	const changeQuery = (next: Query) =>
+		leave(() => {
+			// The results take the place of the page, and of the card on it.
+			if (openId !== null) close();
+			setQuery(next);
+			scrollTo({ top: 0, behavior: "instant" });
+		});
 
 	return (
 		<FrameContext.Provider value={frame}>
@@ -104,7 +118,7 @@ function Frame({ notices, children }: AppFrameProps) {
 						/>
 					)}
 				</main>
-				{pathname.startsWith("/vaults") ? <Shelf /> : null}
+				{pathname.startsWith("/vaults") && !isAside(pathname) && <Shelf />}
 				<Dock isHidden={query !== null && query !== ""} />
 			</div>
 			<NewVaultDialog open={isMakingVault} onOpenChange={setIsMakingVault} />

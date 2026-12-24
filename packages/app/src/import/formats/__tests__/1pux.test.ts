@@ -154,6 +154,7 @@ describe("onePassword1puxImportProvider", () => {
 											{ id: "ccnum", value: "4111111111111111" },
 											{ id: "expiry", value: "08/2032" },
 											{ id: "cvv", value: "123" },
+											{ id: "pin", value: "0815" },
 										],
 									},
 								},
@@ -273,6 +274,7 @@ describe("onePassword1puxImportProvider", () => {
 		expect(cardItem?.data.cardholderName).toBe("Jane Doe");
 		expect(cardItem?.data.cardNumber).toBe("4111111111111111");
 		expect(cardItem?.data.cvv).toBe("123");
+		expect(cardItem?.data.pin).toBe("0815");
 		expect(cardItem?.data.expiryDate).toBe("08/2032");
 
 		const identityItem = preview.sourceItems.find(

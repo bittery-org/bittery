@@ -22,6 +22,7 @@ import { PhoneFilters } from "../frame/phone-filters";
 import { useItemActions } from "../items/item-actions";
 import { ItemList } from "../items/item-list";
 import { type Item, useItems } from "../items/items-provider";
+import { useNoteVaultOpened } from "../items/note-use";
 import { InvitationNotices } from "../team/invitation-notices";
 import { VaultHead } from "../vaults/vault-head";
 
@@ -102,14 +103,19 @@ export function VaultPage({ vaultId }: { vaultId: string }) {
 	const { vaultById, unreadable: allUnreadable } = useItems();
 	const { create } = useItemActions();
 	const vault = vaultById.get(vaultId);
+	useNoteVaultOpened(vault);
 	const items = useFiltered((item) => item.vaultId === vaultId, vaultId);
 	const unreadable = allUnreadable.filter((item) => item.vaultId === vaultId);
+	// Not one Item of it opens, so it is the key that is missing here.
+	const isClosed = items.length === 0 && unreadable.length > 0;
 	return (
 		<ItemPage
 			title={vault?.name ?? m.vault()}
-			notices={vault && <VaultHead key={vaultId} vault={vault} />}
+			notices={
+				vault && <VaultHead key={vaultId} vault={vault} isClosed={isClosed} />
+			}
 			nothing={
-				vault ? (
+				isClosed ? null : vault ? (
 					<EmptyPlace
 						title={m.vault_empty()}
 						sign={vault.writable && <IconPlus />}
@@ -127,16 +133,13 @@ export function VaultPage({ vaultId }: { vaultId: string }) {
 							: m.vault_empty_shared()}
 					</EmptyPlace>
 				) : (
-					<Problem
-						sign={<IconLock />}
-						title={m.vaults_detail_empty_not_found()}
-					>
+					<Problem sign={<IconLock />} title={m.vault_missing()}>
 						{m.vault_missing_text()}
 					</Problem>
 				)
 			}
 		>
-			{items.length + unreadable.length > 0 && (
+			{items.length > 0 && (
 				<ItemList items={items} unreadable={unreadable} where="vault" />
 			)}
 		</ItemPage>

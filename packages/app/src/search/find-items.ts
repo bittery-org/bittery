@@ -1,5 +1,6 @@
 import { getDomainFromUrl } from "@bittery/shared/favicon";
 import { fits, lettersApart, plain, queryWords, wordsOf } from "@bittery/ui";
+import { latestFirst } from "../items/arrange";
 import type { Item } from "../items/items-provider";
 import { hideNumbers } from "../items/steps";
 
@@ -26,6 +27,7 @@ interface Index {
 }
 
 export type Context = {
+	usedAt: (item: Item) => string | null;
 	vaultName: (item: Item) => string;
 	kindName: (item: Item) => string;
 };
@@ -39,22 +41,21 @@ export class ItemSearch {
 		private readonly context: Context,
 	) {}
 
-	/** The best first: a name that begins with it, then a word in the name, then everything else. */
-	find(query: string): ItemHit[] {
+	/**
+	 * The best first: a name that begins with it, then a word in the name, then everything else. Among equals what was used last. With
+	 * `vaultIds` it looks only there, and without a word everything in them is a hit.
+	 */
+	find(query: string, vaultIds?: ReadonlySet<string>): ItemHit[] {
 		const words = queryWords(query).filter((word) => /[a-z0-9]/.test(word));
-		if (words.length === 0) return [];
+		if (words.length === 0 && !vaultIds) return [];
 		const scored: { item: Item; score: number }[] = [];
 		for (const item of this.items) {
-			const score = scoreOf(this.indexOf(item), words);
+			if (vaultIds && !vaultIds.has(item.vaultId)) continue;
+			const score = words.length === 0 ? 1 : scoreOf(this.indexOf(item), words);
 			if (score > 0) scored.push({ item, score });
 		}
 		return scored
-			.sort(
-				(a, b) =>
-					b.score - a.score ||
-					Number(b.item.favorite) - Number(a.item.favorite) ||
-					this.byName.compare(a.item.title, b.item.title),
-			)
+			.sort((a, b) => b.score - a.score || this.byUse(a.item, b.item))
 			.map(({ item, score }) => ({
 				item,
 				...(score < 2 &&
@@ -92,17 +93,20 @@ export class ItemSearch {
 				return { item, distance };
 			})
 			.filter(({ distance }) => distance <= most)
-			.sort(
-				(a, b) =>
-					a.distance - b.distance ||
-					this.byName.compare(a.item.title, b.item.title),
-			)
+			.sort((a, b) => a.distance - b.distance || this.byUse(a.item, b.item))
 			.flatMap(({ item }) => {
 				if (seen.has(item.title)) return [];
 				seen.add(item.title);
 				return [item];
 			})
 			.slice(0, 3);
+	}
+
+	private byUse(a: Item, b: Item): number {
+		const { usedAt } = this.context;
+		return (
+			latestFirst(usedAt(a), usedAt(b)) || this.byName.compare(a.title, b.title)
+		);
 	}
 
 	private indexOf(item: Item): Index {
@@ -130,6 +134,27 @@ export class ItemSearch {
 		}
 		return index;
 	}
+}
+
+/** "ab basic": the Vaults that have one of the words as their short form, and what else was typed. */
+export function readShortForm<
+	Vault extends { id: string; shortForm: string | null },
+>(
+	query: string,
+	vaults: readonly Vault[],
+): { vaultIds: ReadonlySet<string>; rest: string } {
+	const words = queryWords(query);
+	for (const word of words) {
+		const found = vaults.filter(
+			({ shortForm }) => shortForm && plain(shortForm) === word,
+		);
+		if (found.length > 0)
+			return {
+				vaultIds: new Set(found.map(({ id }) => id)),
+				rest: words.filter((other) => other !== word).join(" "),
+			};
+	}
+	return { vaultIds: new Set(), rest: query };
 }
 
 function readableText(item: Item): string {

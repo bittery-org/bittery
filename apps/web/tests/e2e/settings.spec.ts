@@ -340,30 +340,21 @@ test("colours and language count at once, and both survive a reload", async ({
 		.filter({ hasText: "Personal" })
 		.click();
 	await page.getByTestId("new-item-button").click();
-	const sheet = page.getByTestId("create-item-sheet");
-	await sheet.getByTestId("item-category-login").click();
-	await sheet
-		.getByRole("button", {
-			name: uiTextIn(
-				"de",
-				"vaults_detail_items_form_login_action_generate_password",
-			),
-		})
+	const form = page.getByTestId("new-item-dialog");
+	const german = (key: string) => uiTextIn("de", key);
+	await form
+		.getByRole("button", { name: german("form_password_make") })
 		.click();
-	for (const key of [
-		"password_generator_title",
-		"password_generator_strength_strong",
-		"password_generator_symbols",
-	])
-		await expect(
-			page.getByText(uiTextIn("de", key), { exact: true }),
-		).toBeVisible();
-	await page
-		.getByRole("button", {
-			name: uiTextIn("de", "password_generator_action_use"),
-		})
+	await expect(form).toContainText(german("form_password_strong"));
+	await form
+		.getByRole("button", { name: german("form_password_adjust") })
 		.click();
-	await expect(sheet.locator("#password")).not.toHaveValue("");
+	// Words come from the list of the language.
+	await form
+		.getByRole("radio", { name: german("form_password_words") })
+		.click();
+	await expect(form).toContainText(german("form_password_fair_words"));
+	await expect(form.locator("#password")).toHaveValue(/^[a-zäöüß-]+-\d\d$/);
 });
 
 test("whoever has their kit shows it once, and the time until the lock is kept", async ({

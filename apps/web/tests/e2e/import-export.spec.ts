@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
+import type { VaultExportPayload } from "@bittery/app";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import JSZip from "jszip";
 import { nanoid } from "nanoid";
-import type { VaultExportPayload } from "../../../../packages/app/src/export/archive-format";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import {
 	buildOnePasswordArchive,
@@ -15,6 +15,7 @@ import { uiText } from "../fixtures/messages";
 import {
 	createItem,
 	createVault,
+	editItem,
 	itemRow,
 	itemRowTitles,
 	openItem,
@@ -611,12 +612,9 @@ test("optional imported fields and favorites survive UI edits and a real export 
 	);
 	for (const item of inputs) {
 		await openItem(page, item.data.title);
-		await page.getByTestId("item-edit-button").click();
-		const edit = page.getByTestId("edit-item-dialog");
-		await expect(edit).toBeVisible();
-		await edit.locator("#title").fill(`${item.data.title} edited`);
-		await edit.getByTestId("item-form-submit-button").click();
-		await expect(edit).toBeHidden();
+		await editItem(page, (form) =>
+			form.locator("#title").fill(`${item.data.title} edited`),
+		);
 		await expect(itemRow(page, `${item.data.title} edited`)).toBeVisible();
 	}
 	const exportedPath = await downloadExport("edited-fields");

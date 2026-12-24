@@ -93,6 +93,9 @@ rotating them hands out a fresh per-IP budget per request, defeating the limits
 below. Conversely, leaving it at `none` behind a proxy makes every request appear
 to come from the proxy, collapsing all clients onto one shared budget.
 
+The included Compose file sets `forwarded`: its server is only reachable through Caddy, and Caddy
+replaces the header.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `RATE_LIMIT_ADAPTER` | `auto` | Rate limiter backend: `auto`, `postgres`, or `redis`. `auto` uses Redis when `RATE_LIMIT_REDIS_URL` is set, otherwise Postgres. `redis` requires `RATE_LIMIT_REDIS_URL` (fails at startup if unset). There is no in-memory backend |

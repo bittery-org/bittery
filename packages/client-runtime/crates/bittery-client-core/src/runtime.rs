@@ -102,6 +102,8 @@ mod session_tests;
 #[cfg(test)]
 mod share_management_tests;
 #[cfg(test)]
+mod share_unsent_tests;
+#[cfg(test)]
 mod sign_in_tests;
 #[cfg(test)]
 mod startup_tests;

@@ -50,11 +50,21 @@ const drafts: ItemDraft[] = [
 	},
 	{
 		category: "credit-card",
-		data: { title: "Card", cardNumber: "4111111111111111", notes: "Card note" },
+		data: {
+			title: "Card",
+			cardNumber: "4111111111111111",
+			pin: "0815",
+			notes: "Card note",
+		},
 	},
 	{
 		category: "identity",
-		data: { title: "Identity", firstName: "Alice", lastName: "Example" },
+		data: {
+			title: "Identity",
+			firstName: "Alice",
+			lastName: "Example",
+			identityCardNumber: "L01X00T47",
+		},
 	},
 	{
 		category: "authenticator",
@@ -238,12 +248,12 @@ test("archives all categories, favorites and fields from Runtime without a beare
 		const imported = await bitteryBttrxImportProvider.parse(
 			new File([bytes], "round-trip.bttrx"),
 		);
-		const importedItem = imported.sourceItems[0];
-		if (!importedItem) throw new Error("Imported Login is unavailable");
+		// What went out comes back, also what only one kind of Item has.
 		expect(
-			bitteryBttrxImportProvider.toDecryptedItemData(importedItem).data
-				.passkeys?.[0]?.privateKey,
-		).toBe(credential.privateKey);
+			imported.sourceItems.map(
+				(item) => bitteryBttrxImportProvider.toDecryptedItemData(item).data,
+			),
+		).toEqual(JSON.parse(JSON.stringify(drafts.map(({ data }) => data))));
 		expect(payload.items.map((item) => item.favorite)).toEqual([
 			true,
 			false,

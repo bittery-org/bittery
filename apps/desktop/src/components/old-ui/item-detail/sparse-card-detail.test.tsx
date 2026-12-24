@@ -1,5 +1,4 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import type { CreditCardFormData } from "@bittery/app/dialogs";
 import {
 	act,
 	cleanup,
@@ -7,6 +6,7 @@ import {
 	render,
 	screen,
 } from "@testing-library/react";
+import type { CreditCardFormData } from "../item-form/credit-card-form";
 
 mock.module("@bittery/i18n/react", () => ({
 	useI18n: () => ({
@@ -39,7 +39,8 @@ test("an imported Card with no optional card fields renders without inventing va
 	expect(screen.queryByText("Invalid Date")).toBeNull();
 });
 
-const { CreditCardForm, EditItemSheet } = await import("@bittery/app/dialogs");
+const { CreditCardForm } = await import("../item-form/credit-card-form");
+const { EditItemSheet } = await import("../item-form/edit-item-sheet");
 
 test("a sparse imported Card can save a title edit without requiring absent optional fields", async () => {
 	const onSubmit = mock(async (_data: CreditCardFormData) => {});

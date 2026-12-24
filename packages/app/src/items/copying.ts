@@ -1,9 +1,11 @@
 import { errorText } from "@bittery/client-runtime/presentation";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { generateTotp } from "@bittery/shared/totp";
 import { copyText, toast } from "@bittery/ui";
 import { useSyncExternalStore } from "react";
 import type { Item } from "./items-provider";
+import { noteItemUsed } from "./note-use";
 import { codeOptions } from "./one-time-code";
 import { type Step, type StepName, stepLabel, stepsOf } from "./steps";
 
@@ -43,8 +45,10 @@ export const placeOf = (item: Item, name: string) => `${item.id}:${name}`;
 /** Copies a step, or any other value of an Item, and says so. */
 export function useCopy() {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
 
 	const copyValue = async (
+		item: Item,
 		text: string,
 		label: string,
 		place: string,
@@ -58,6 +62,7 @@ export function useCopy() {
 					? m.item_copied_secret({ label })
 					: m.item_copied({ label }),
 			});
+			noteItemUsed(runtime, item);
 			return true;
 		} catch {
 			toast.error(m.vaults_detail_items_copy_toast_failed());
@@ -73,6 +78,7 @@ export function useCopy() {
 		try {
 			const text = step.value ?? (await generateTotp(codeOptions(item))).code;
 			const isCopied = await copyValue(
+				item,
 				text,
 				stepLabel(step.name),
 				place,

@@ -4,7 +4,8 @@ import { IconChevronDown } from "@bittery/ui/icons";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useItems } from "../items/items-provider";
 import { tagChoices } from "../items/tag-choices";
-import { VaultSign, vaultChoices } from "../vaults/vault-look";
+import { MOST_RECENT, VaultSign, vaultChoices } from "../vaults/vault-look";
+import { useFrame } from "./frame-context";
 
 const pill =
 	"inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:text-ink aria-[current]:bg-key aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-key phone:h-9 phone:px-3 [&>.lucide]:-mr-0.5 [&>.lucide]:size-3.5";
@@ -13,7 +14,9 @@ const pill =
 export function PhoneFilters() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const { sortedVaults, tags, tagColor, vaultById } = useItems();
+	const { newVault } = useFrame();
+	const { sortedVaults, recentVaultIds, tags, tagColor, vaultById } =
+		useItems();
 	const { vaultId, tagName } = useParams({ strict: false }) as {
 		vaultId?: string;
 		tagName?: string;
@@ -45,10 +48,12 @@ export function PhoneFilters() {
 				title={m.vault_open()}
 				ask={m.vault_find()}
 				options={vaultChoices(sortedVaults)}
+				first={recentVaultIds.slice(0, MOST_RECENT)}
 				value={vaultId ?? null}
 				onChoose={(id) =>
 					navigate({ to: "/vaults/$vaultId", params: { vaultId: id } })
 				}
+				more={{ label: m.vault_new(), onClick: newVault }}
 				trigger={
 					<button
 						type="button"

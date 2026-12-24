@@ -428,6 +428,7 @@ function buildCreditCardData(
 		isCardNumberField,
 	);
 	const cvv = consumeFieldValue(fields, usedFieldIndexes, isCvvField);
+	const pin = consumeFieldValue(fields, usedFieldIndexes, isPinField);
 	const expiryRaw = consumeFieldValue(fields, usedFieldIndexes, isExpiryField);
 	const expiryDate = normalizeExpiryDate(expiryRaw ?? "");
 	const billingAddress = extractBillingAddress(fields, usedFieldIndexes);
@@ -438,6 +439,7 @@ function buildCreditCardData(
 		cardholderName: cardholderName ?? "",
 		cardNumber: cardNumber ?? "",
 		cvv: cvv ?? "",
+		...(pin ? { pin } : {}),
 		expiryDate: expiryDate ?? "",
 		...(billingAddress ? { billingAddress } : {}),
 		...(notes ? { notes } : {}),
@@ -1421,6 +1423,11 @@ function isCardNumberField(field: ParsedField): boolean {
 
 function isCvvField(field: ParsedField): boolean {
 	return fieldMatches(field, ["cvv", "cvc", "securitycode"]);
+}
+
+/** Not `fieldMatches`, because "shipping" has a "pin" in it too. */
+function isPinField(field: ParsedField): boolean {
+	return field.key === "pin" || normalizeKey(field.label) === "pin";
 }
 
 function isExpiryField(field: ParsedField): boolean {

@@ -65,8 +65,8 @@ for (const departure of [
 			changeItem = () => setItemId("other-item");
 			const attachments = useRuntimeItemAttachments({
 				id: itemId,
-				vaultId: "vault",
 				accountId: "account",
+				attachments: [],
 			});
 			download = attachments.download;
 			upload = attachments.upload;
@@ -93,13 +93,19 @@ for (const departure of [
 			}
 			const downloading =
 				departure === "upload"
-					? upload?.mutateAsync(new File(["private file bytes"], "private.txt"))
+					? upload?.mutateAsync({
+							accountId: "account",
+							itemId: "item",
+							name: "private.txt",
+							file: new File(["private file bytes"], "private.txt"),
+						})
 					: download?.mutateAsync({
 							id: "attachment",
 							accountId: "account",
 							itemId: "item",
 							vaultId: "vault",
 							name: "private.txt",
+							contentType: "text/plain",
 							fileSize: 3,
 							uploadedBy: "user",
 							createdAt: "2026-01-01",
@@ -182,60 +188,3 @@ for (const departure of [
 			await runtime.close();
 		}
 	});
-
-test("a new Item takes no file before the Server has the Item", async () => {
-	const transport = createFakeRuntimeTransport();
-	const runtime = createRuntimeClient({ transport });
-	const release = runtime.session().subscribe(() => {});
-	await transport.settled();
-	transport.publish({
-		type: "runtimeStatus",
-		value: {
-			accountId: null,
-			closed: false,
-			revision: "1",
-			accounts: [
-				{
-					accountId: "account",
-					access: "unlocked",
-					replicaRevision: "1",
-				},
-			],
-		},
-	});
-	runtime.selectAccount("account");
-	const query = new QueryClient();
-	const root = createRoot(document.createElement("div"));
-	let available: boolean | undefined;
-	function Host({ status }: { status: "pending" | "authoritative" }) {
-		available = useRuntimeItemAttachments({
-			id: "item",
-			vaultId: "vault",
-			accountId: "account",
-			runtimeStatus: status,
-		}).attachmentUploadAvailable;
-		return null;
-	}
-	const show = (status: "pending" | "authoritative") =>
-		act(async () => {
-			root.render(
-				<QueryClientProvider client={query}>
-					<RuntimeProvider client={runtime}>
-						<Host status={status} />
-					</RuntimeProvider>
-				</QueryClientProvider>,
-			);
-			await transport.settled();
-		});
-	try {
-		await show("pending");
-		expect(available).toBe(false);
-		await show("authoritative");
-		expect(available).toBe(true);
-	} finally {
-		await act(async () => root.unmount());
-		query.clear();
-		release();
-		await runtime.close();
-	}
-});

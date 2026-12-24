@@ -21,10 +21,12 @@ import {
 	type NetworkSimulator,
 } from "../fixtures/network-helpers";
 import {
+	closeVaultMembers,
 	createItem,
 	createVault,
 	gotoRoute,
 	itemRow,
+	openVaultMembers,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -33,7 +35,7 @@ import {
  * answering 500 / 503 / 429, and never answering at all.
  *
  * A Vault opens from the data on this Device, so none of that takes its Items
- * away. What still needs the Server on that page is its member list.
+ * away. What still needs the Server on that page is who could be added to it.
  *
  * ONE signup for the whole file, on a throwaway context, and one context every
  * test then shares. Nothing here changes a credential, and the route
@@ -109,7 +111,9 @@ test.beforeAll(async ({ browser }) => {
 	try {
 		const setupPage = await setupContext.newPage();
 		user = await signUp(setupPage, generateTestUser());
-		vaultId = await createVault(setupPage, `Network Vault ${suffix}`);
+		vaultId = await createVault(setupPage, `Network Vault ${suffix}`, {
+			type: "team",
+		});
 		await createItem(setupPage, "login", async (sheet) => {
 			await sheet.locator("#title").fill(seedTitle);
 			await sheet.locator("#username").fill(`network_${suffix}`);
@@ -132,6 +136,7 @@ test.beforeAll(async ({ browser }) => {
 // Every test comes to the Vault page from another one, without the toast of the test before.
 test.beforeEach(async () => {
 	await page.mouse.move(0, 0);
+	await closeVaultMembers(page);
 	await expect(errorToast(page)).toHaveCount(0);
 	await gotoRoute(page, "/vaults", page.getByTestId("item-row").first());
 });
@@ -145,32 +150,22 @@ test.afterAll(async () => {
 	await context?.close();
 });
 
-/** The one request the Vault page needs the Server for. */
+/** The one request the Vault page needs the Server for: who could still be let into the Vault. */
 function membersEndpoint(): string {
-	return `/api/v1/vaults/${vaultId}/members`;
+	return `/api/v1/vaults/${vaultId}/available-team-members`;
 }
 
-/** Ask for the members, as opening their dialog does, and close the dialog again. */
+/** Open the members, whom this Device knows, with the ones that only the Server knows. */
 async function askForMembers(): Promise<void> {
-	await page.getByTestId("vault-menu-button").click();
-	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_detail_tab_members"),
-			exact: true,
-		})
-		.click();
-	const dialog = page.getByRole("dialog", {
-		name: uiText("vaults_nav_members_dialog_title"),
-	});
-	await expect(dialog).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
+	const dialog = await openVaultMembers(page);
+	await expect(dialog.getByTestId("member-row")).toHaveCount(1);
 }
 
 /** Prove the vault route works right now, which also clears any stale toast. */
 async function expectVaultRouteHealthy(): Promise<void> {
 	// A toast stays as long as the pointer is over it.
 	await page.mouse.move(0, 0);
+	await closeVaultMembers(page);
 	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
 	await expect(itemRow(page, seedTitle)).toBeVisible();
 	await expect(errorToast(page)).toHaveCount(0);
@@ -249,7 +244,7 @@ test("an intermittent drop is reported but does not cost the route its data, and
 	test.setTimeout(SETUP_BUDGET_MS);
 
 	// `simulateIntermittentConnectivity` picks its victims with `Math.random`, so
-	// the drop is placed by hand. The vault's member list is read by a component of
+	// the drop is placed by hand. Who could be added is read by a component of
 	// the route rather than by its loader, which leaves the item list to be served
 	// from the local cache.
 	const droppedEndpoint = membersEndpoint();

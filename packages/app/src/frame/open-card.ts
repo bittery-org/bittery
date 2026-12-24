@@ -42,6 +42,8 @@ export function useOpenCard(name: keyof OpenCardSearch) {
 				},
 				replace: isNext,
 				resetScroll: false,
+				// An import goes on behind the other settings.
+				ignoreBlocker: name === "setting",
 			});
 		},
 		[navigate, history, name],

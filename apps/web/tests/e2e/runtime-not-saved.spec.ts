@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
 	expect,
 	generateTestUser,
@@ -19,6 +20,18 @@ import {
 } from "../fixtures/vault";
 
 /** One person with two devices. Both change the same Item while the first one is offline. */
+/** What Core has, whether a page shows it or not. */
+const titlesInCore = (page: Page): Promise<string[]> =>
+	page.evaluate(async (module) => {
+		const { runtimeClient } = await import(module);
+		const items = runtimeClient.items(runtimeClient.resolveAccount());
+		return items
+			.getSnapshot()
+			.value.items.map(
+				(item: { data: { data: { title: string } } }) => item.data.data.title,
+			);
+	}, "/src/lib/runtime.ts");
+
 test("a change that another device was faster with is shown, and can be saved or discarded", async ({
 	page,
 	context,
@@ -97,17 +110,14 @@ test("a change that another device was faster with is shown, and can be saved or
 		// The form is open while the other device saves. Nothing is overwritten, and nothing is lost.
 		await openItem(page, "Theirs again");
 		await page.getByTestId("item-edit-button").click();
-		const form = page.getByTestId("edit-item-dialog");
+		const form = page.getByTestId("edit-item-form");
 		await form.locator("#title").fill("Typed meanwhile");
 		await renameItem(other, "Theirs again", "Theirs at last");
-		await expect(page.getByText("Theirs at last").first()).toBeAttached({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
-		await form
-			.getByRole("button", {
-				name: uiText("vaults_detail_edit_item_dialog_action_submit"),
-			})
-			.click();
+		// The list leaves the Item in the form as it was. This Device has the other title already.
+		await expect
+			.poll(() => titlesInCore(page), { timeout: VAULT_READY_TIMEOUT_MS })
+			.toContain("Theirs at last");
+		await form.getByTestId("item-form-submit-button").click();
 		await expect(form).toBeHidden();
 		await expect(notice).toContainText(uiText("unsaved_notice"));
 		await expect(itemRow(page, "Typed meanwhile")).toBeVisible();

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Item } from "../items/items-provider";
-import { ItemSearch } from "./find-items";
+import { ItemSearch, readShortForm } from "./find-items";
 
 let made = 0;
 const item = (title: string, more: Partial<Item> = {}) =>
@@ -16,6 +16,7 @@ const item = (title: string, more: Partial<Item> = {}) =>
 
 const search = (...items: Item[]) =>
 	new ItemSearch(items, {
+		usedAt: ({ lastUsedAt }) => lastUsedAt ?? null,
 		vaultName: (each) => each.vaultId,
 		kindName: () => "Login",
 	});
@@ -48,6 +49,16 @@ test("the name of the Vault finds what lies in it", () => {
 	).toEqual(["Netflix"]);
 });
 
+test("of two that fit equally well the one that was used last comes first", () => {
+	expect(
+		titles(
+			"word",
+			item("WordPress A"),
+			item("WordPress B", { lastUsedAt: "2026-01-02" }),
+		),
+	).toEqual(["WordPress B", "WordPress A"]);
+});
+
 test("a hit in a note shows the place, and longer numbers in it as dots", () => {
 	const [hit] = search(
 		item("Alarmanlage", {
@@ -72,4 +83,28 @@ test("a slip of the finger still leads to the name", () => {
 	expect(found.near("netflux").map(({ title }) => title)).toEqual(["Netflix"]);
 	expect(found.near("qqqq")).toEqual([]);
 	expect(found.near("ne")).toEqual([]);
+});
+
+test("the short form of a Vault finds what lies in it, alone and with another word", () => {
+	const vaults = [
+		{ id: "lindenhof", shortForm: "AB" },
+		{ id: "privat", shortForm: null },
+	];
+	const items = search(
+		item("Basic Auth", { vaultId: "lindenhof" }),
+		item("Hosting", { vaultId: "lindenhof" }),
+		item("Basic Fit", { vaultId: "privat" }),
+	);
+	const find = (query: string) => {
+		const { vaultIds, rest } = readShortForm(query, vaults);
+		return items.find(rest, vaultIds).map((hit) => hit.item.title);
+	};
+	expect(find("ab")).toEqual(["Basic Auth", "Hosting"]);
+	expect(find("ab basic")).toEqual(["Basic Auth"]);
+	expect(find("basic AB")).toEqual(["Basic Auth"]);
+	// Half a short form is a word like any other.
+	expect(readShortForm("a basic", vaults)).toEqual({
+		vaultIds: new Set(),
+		rest: "a basic",
+	});
 });

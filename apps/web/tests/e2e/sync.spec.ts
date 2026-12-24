@@ -359,7 +359,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 			.click();
 		await writer.waitForURL("**/vaults/trash");
 		const deleteForever = writer.locator(
-			`[data-testid="trash-delete-forever-button"][data-item-id="${itemId}"]`,
+			`[data-testid="trash-delete-button"][data-item-id="${itemId}"]`,
 		);
 		await expect(deleteForever).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
@@ -373,7 +373,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 		await expect(reader).toHaveURL(/\/vaults\/trash$/);
 		await expect(
 			reader.locator(
-				`[data-testid="trash-delete-forever-button"][data-item-id="${itemId}"]`,
+				`[data-testid="trash-delete-button"][data-item-id="${itemId}"]`,
 			),
 		).toBeVisible({ timeout: SYNC_BUDGET_MS });
 
@@ -381,7 +381,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 		await writer
 			.getByRole("alertdialog")
 			.getByRole("button", {
-				name: uiText("vaults_trash_delete_dialog_action_confirm"),
+				name: uiText("delete_for_good"),
 			})
 			.click();
 
@@ -405,7 +405,7 @@ test("Trash acknowledgement advances Delete Forever's If-Match and converges bot
 
 		await expect(
 			reader.locator(
-				`[data-testid="trash-delete-forever-button"][data-item-id="${itemId}"]`,
+				`[data-testid="trash-delete-button"][data-item-id="${itemId}"]`,
 			),
 		).toHaveCount(0, { timeout: SYNC_BUDGET_MS });
 	} finally {

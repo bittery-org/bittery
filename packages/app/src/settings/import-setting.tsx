@@ -1,9 +1,8 @@
 import { useRuntimeOperations } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question } from "@bittery/ui";
 import { IconImport } from "@bittery/ui/icons";
-import { useBlocker } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { useLoss } from "../frame/leaving";
 import {
 	ChooseFile,
 	ChooseProvider,
@@ -30,12 +29,16 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	}, [isOpen, state.at, reset]);
 
 	const isRunning = state.at === "running";
-	const leaving = useBlocker({
-		shouldBlockFn: ({ current, next }) =>
-			isRunning && current.pathname !== next.pathname,
-		enableBeforeUnload: isRunning,
-		withResolver: true,
-	});
+	useLoss(
+		isRunning
+			? {
+					title: m.import_leave_question(),
+					text: m.import_leave_text(),
+					leave: m.import_leave(),
+					stay: m.import_stay(),
+				}
+			: null,
+	);
 	const isSending =
 		operations.state === "ready" &&
 		operations.value.operations.some(
@@ -43,52 +46,40 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 				kind === "importItems" && resolution === "pending",
 		);
 	return (
-		<>
-			<SettingRow
-				id="import"
-				sign={<IconImport />}
-				name={m.import_name()}
-				state={
-					isRunning && state.isHeld
-						? m.import_is_held()
-						: isRunning || isSending
-							? m.import_is_running()
-							: m.import_what()
-				}
-			>
-				{state.at === "provider" && (
-					<ChooseProvider onChoose={importing.choose} />
-				)}
-				{state.at === "file" && (
-					<ChooseFile
-						{...state}
-						onFile={(file) => void importing.read(file, state.providerId)}
-						onBack={importing.back}
-					/>
-				)}
-				{state.at === "found" && (
-					<Found
-						{...state}
-						onTarget={importing.setTarget}
-						onStart={importing.start}
-						onBack={importing.back}
-					/>
-				)}
-				{state.at === "running" && (
-					<Running {...state} onHold={importing.hold} onGoOn={importing.goOn} />
-				)}
-				{state.at === "done" && <Done report={state.report} />}
-			</SettingRow>
-			<Question
-				open={leaving.status === "blocked"}
-				onOpenChange={(open) => !open && leaving.reset?.()}
-				testId="leave-import-question"
-				title={m.import_leave_question()}
-				description={m.import_leave_text()}
-				cancelLabel={m.import_stay()}
-				confirmLabel={m.import_leave()}
-				onConfirm={() => leaving.proceed?.()}
-			/>
-		</>
+		<SettingRow
+			id="import"
+			sign={<IconImport />}
+			name={m.import_name()}
+			state={
+				isRunning && state.isHeld
+					? m.import_is_held()
+					: isRunning || isSending
+						? m.import_is_running()
+						: m.import_what()
+			}
+		>
+			{state.at === "provider" && (
+				<ChooseProvider onChoose={importing.choose} />
+			)}
+			{state.at === "file" && (
+				<ChooseFile
+					{...state}
+					onFile={(file) => void importing.read(file, state.providerId)}
+					onBack={importing.back}
+				/>
+			)}
+			{state.at === "found" && (
+				<Found
+					{...state}
+					onTarget={importing.setTarget}
+					onStart={importing.start}
+					onBack={importing.back}
+				/>
+			)}
+			{state.at === "running" && (
+				<Running {...state} onHold={importing.hold} onGoOn={importing.goOn} />
+			)}
+			{state.at === "done" && <Done report={state.report} />}
+		</SettingRow>
 	);
 }

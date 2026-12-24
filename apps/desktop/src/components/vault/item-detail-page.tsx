@@ -1,9 +1,4 @@
 import {
-	EditItemSheet,
-	ItemAttachments,
-	ShareHistoryDialog,
-} from "@bittery/app/dialogs";
-import {
 	useCreateItem,
 	useDeleteItem,
 	useItem,
@@ -47,7 +42,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useState } from "react";
 import ItemDetail from "@/components/old-ui/item-detail";
+import { EditItemSheet } from "@/components/old-ui/item-form/edit-item-sheet";
+import { ItemAttachments } from "@/components/old-ui/item-form/item-attachments";
 import { PasswordHistoryDialog } from "@/components/old-ui/password-history-dialog";
+import { ShareHistoryDialog } from "@/components/old-ui/sharing/share-history-dialog";
 import { resolveAttachmentMetadata } from "@/lib/attachment-metadata";
 import { useI18n } from "../../providers/i18n-provider";
 import Loader from "../loader";

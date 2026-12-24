@@ -55,6 +55,21 @@ export function DialogContent({
 	);
 }
 
+/** Another page in front of this one, like what somebody else sees. It fills the window. */
+export function DialogPage({ children, ...props }: BaseDialog.Popup.Props) {
+	return (
+		<BaseDialog.Portal className="relative z-dialog">
+			<BaseDialog.Popup
+				data-layer
+				className="fixed inset-0 overflow-y-auto overscroll-contain bg-page text-ink outline-none transition-opacity duration-160 data-starting-style:opacity-0 data-ending-style:opacity-0"
+				{...props}
+			>
+				{children}
+			</BaseDialog.Popup>
+		</BaseDialog.Portal>
+	);
+}
+
 /** It stays above the content. Its ground is the upper end of the dialog, without the light on the edge. */
 export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
 	return (

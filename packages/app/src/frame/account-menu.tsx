@@ -17,6 +17,7 @@ import {
 import {
 	IconChevronDown,
 	IconHistory,
+	IconLink,
 	IconLock,
 	IconLogOut,
 	IconSettings,
@@ -24,18 +25,21 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { usePlatform } from "../platform";
+import { useLeave } from "./leaving";
 
 /** Locks every open Account of this Device. The app leaves the page as soon as Core says so. */
 export function useLock() {
 	const runtime = useRuntimeClient();
-	return () => {
-		for (const { accountId, access } of runtime.session().getSnapshot()
-			.accounts)
-			if (access === "unlocked")
-				void runtime
-					.lock(accountId)
-					.catch((error) => toast.error(errorText(error)));
-	};
+	const leave = useLeave();
+	return () =>
+		leave(() => {
+			for (const { accountId, access } of runtime.session().getSnapshot()
+				.accounts)
+				if (access === "unlocked")
+					void runtime
+						.lock(accountId)
+						.catch((error) => toast.error(errorText(error)));
+		});
 }
 
 /** The person: what belongs to them, and the way out. */
@@ -83,6 +87,13 @@ export function AccountMenu() {
 						{m.nav_item_admin()}
 					</MenuItem>
 				)}
+				<MenuItem
+					onClick={() => navigate({ to: "/vaults/links" })}
+					className="columns:hidden"
+				>
+					<IconLink />
+					{m.item_share_history()}
+				</MenuItem>
 				<MenuItem
 					onClick={() => navigate({ to: "/vaults/trash" })}
 					className="columns:hidden"

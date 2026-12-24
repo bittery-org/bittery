@@ -1,6 +1,8 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
+import { useI18n } from "@bittery/i18n/react";
 import { type Choice, ColorSign, cn, type SignColor } from "@bittery/ui";
 import { IconFolder } from "@bittery/ui/icons";
+import { peopleCount } from "./people";
 import { vaultIcons } from "./vault-icons";
 
 interface VaultFace {
@@ -44,9 +46,28 @@ export function sortedVaults(
 	);
 }
 
+/** So many of the Vaults used last stand on top where somebody chooses one. */
+export const MOST_RECENT = 6;
+
 export const vaultChoices = (vaults: readonly RuntimeVaultOption[]): Choice[] =>
 	vaults.map((vault) => ({
 		value: vault.id,
 		label: vault.name,
 		sign: <VaultSign vault={vault} />,
+		alias: vault.shortForm ?? undefined,
 	}));
+
+/** The same where somebody puts something into a Vault. Then it matters who sees it there. */
+export function useVaultChoices(
+	vaults: readonly RuntimeVaultOption[],
+): Choice[] {
+	const { m } = useI18n();
+	const noteOf = (vault: RuntimeVaultOption | undefined) => {
+		const count = vault ? peopleCount(vault) : 1;
+		return count === 1 ? m.vault_you_alone() : m.vault_people({ count });
+	};
+	return vaultChoices(vaults).map((choice, index) => ({
+		...choice,
+		note: noteOf(vaults[index]),
+	}));
+}
