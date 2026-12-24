@@ -1952,5 +1952,9 @@
 	"mobile_scan_refused_text": "Erlaub es in den Einstellungen von Android. Oder öffne das Kit als PDF, oder tipp den Schlüssel ab.",
 	"mobile_open_settings": "Einstellungen öffnen",
 	"mobile_open_website": "{website} im Browser öffnen",
-	"mobile_fingerprint_not_set_up": "Richte zuerst in den Einstellungen von Android einen Fingerabdruck ein."
+	"mobile_fingerprint_not_set_up": "Richte zuerst in den Einstellungen von Android einen Fingerabdruck ein.",
+	"mobile_local_network_title": "Steht dein Server bei dir zu Hause?",
+	"mobile_local_network_text": "Eine App erreicht Geräte in deinem Netz nur, wenn du es erlaubst. Bittery nutzt das nur für deinen Server.",
+	"mobile_local_network_allow": "Erlauben",
+	"mobile_local_network_refused": "Ohne diese Erlaubnis erreicht Bittery keinen Server in deinem Netz. Du kannst sie in den Einstellungen von Android geben."
 }
