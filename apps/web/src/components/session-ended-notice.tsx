@@ -6,6 +6,7 @@ import {
 } from "@bittery/client-runtime/react";
 import {
 	Button,
+	cn,
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -13,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 	Label,
+	noticeLook,
 	toast,
 } from "@bittery/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -65,11 +67,7 @@ export function SessionEndedNotice() {
 		<>
 			<div
 				data-testid="session-ended-notice"
-				className={
-					ended
-						? "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-warning/10 py-1.5 pr-3 pl-14 text-sm"
-						: undefined
-				}
+				className={cn(ended && noticeLook)}
 			>
 				{/* Always there and never hidden, so a screen reader announces the text when it comes. */}
 				<p role="status" className="min-w-0 flex-1 basis-56">
@@ -77,8 +75,6 @@ export function SessionEndedNotice() {
 				</p>
 				{ended && (
 					<Button
-						size="sm"
-						variant="outline"
 						onClick={() => {
 							unlock.reset();
 							setAsking(true);
@@ -130,7 +126,7 @@ export function SessionEndedNotice() {
 							)}
 						</div>
 						<DialogFooter>
-							<Button type="submit" disabled={unlock.isPending}>
+							<Button variant="main" type="submit" disabled={unlock.isPending}>
 								{unlock.isPending
 									? m.session_ended_dialog_busy()
 									: m.session_ended_dialog_submit()}

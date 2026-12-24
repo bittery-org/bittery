@@ -301,7 +301,12 @@ export function UnlockPage() {
 						</InputGroupAddon>
 					</InputGroup>
 
-					<Button type="submit" className="mt-3 w-full" disabled={loading}>
+					<Button
+						variant="main"
+						type="submit"
+						className="mt-3 w-full"
+						disabled={loading}
+					>
 						{loading && <IconLoaderCircle className="size-4 animate-spin" />}
 						{m.auth_unlock_action_unlock()}
 					</Button>
@@ -319,7 +324,6 @@ export function UnlockPage() {
 
 						<Button
 							type="button"
-							variant="outline"
 							className="w-full"
 							onClick={handleBiometricUnlockAll}
 							disabled={loading}

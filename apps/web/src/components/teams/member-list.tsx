@@ -1,19 +1,12 @@
+import { VAULT_MEMBER_KEYS } from "@bittery/app";
 import { errorText } from "@bittery/client-runtime/presentation";
 import type { TeamPageMember } from "@bittery/client-runtime/protocol";
 import { useRuntimeRemoveTeamMember } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { apiQueryKeys } from "@bittery/shared/api-query";
-import {
-	Avatar,
-	AvatarFallback,
-	Badge,
-	Button,
-	ConfirmDialog,
-	toast,
-} from "@bittery/ui";
+import { Avatar, Badge, Button, Question, toast } from "@bittery/ui";
 import { IconUser as UserMinus } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
-import { VAULT_MEMBER_KEYS } from "../vaults/vault-member-list";
 
 const REFRESHED_KEYS = [...VAULT_MEMBER_KEYS, apiQueryKeys.teams.all];
 
@@ -59,14 +52,6 @@ export function MemberList({
 		);
 	};
 
-	const getInitials = (name: string) =>
-		name
-			.split(" ")
-			.map((n) => n[0])
-			.join("")
-			.toUpperCase()
-			.slice(0, 2);
-
 	const getRoleLabel = (role: TeamPageMember["role"]) => {
 		switch (role) {
 			case "owner":
@@ -108,11 +93,7 @@ export function MemberList({
 						data-member-email={member.email}
 					>
 						<div className="flex items-start gap-3.5">
-							<Avatar className="h-10 w-10 border shadow-sm">
-								<AvatarFallback className="font-medium text-xs">
-									{getInitials(member.name)}
-								</AvatarFallback>
-							</Avatar>
+							<Avatar name={member.name} className="size-10" />
 							<div className="min-w-0 flex-1">
 								<div className="flex items-center gap-2">
 									<span className="truncate font-medium text-sm">
@@ -162,11 +143,10 @@ export function MemberList({
 
 							{canRemove && (
 								<div className="flex items-center gap-1">
-									<ConfirmDialog
+									<Question
 										trigger={
 											<Button
-												variant="ghost"
-												size="sm"
+												variant="quiet"
 												disabled={removal.isPending}
 												className="h-7 gap-1.5 px-2 text-muted-foreground text-xs hover:text-foreground"
 											>
@@ -179,13 +159,12 @@ export function MemberList({
 											name: member.name,
 										})}
 										cancelLabel={m.team_common_action_cancel()}
-										confirmLabel={
-											removal.isPendingFor(member.userId)
-												? m.team_members_remove_dialog_action_removing()
-												: m.team_members_remove_dialog_action_confirm()
-										}
+										confirmLabel={m.team_members_remove_dialog_action_confirm()}
 										onConfirm={() => handleRemoveMember(member.userId)}
-										busy={removal.isPending}
+										busy={
+											removal.isPending &&
+											m.team_members_remove_dialog_action_removing()
+										}
 									/>
 								</div>
 							)}

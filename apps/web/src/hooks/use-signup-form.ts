@@ -166,7 +166,7 @@ export function useSignupForm({
 		toast.success(m.auth_signup_toast_quick_unlock());
 		// The Server accepts the invitation during the signup.
 		await navigate({
-			href: isInvitationSignup ? "/team" : (redirectTo ?? "/home"),
+			href: isInvitationSignup ? "/team" : (redirectTo ?? "/vaults"),
 		});
 	};
 

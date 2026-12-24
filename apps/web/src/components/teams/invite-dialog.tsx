@@ -1,3 +1,4 @@
+import { useRecipientKeyVerification } from "@bittery/app";
 import { errorText } from "@bittery/client-runtime/presentation";
 import {
 	useRuntimeClient,
@@ -27,7 +28,6 @@ import { IconCopy as Copy, IconUsers as UserPlus } from "@bittery/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
 
 interface InviteDialogProps {
 	teamId: string;
@@ -217,7 +217,9 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger render={<Button size="sm" className="h-8 px-2 sm:px-3" />}>
+			<DialogTrigger
+				render={<Button variant="main" className="h-8 px-2 sm:px-3" />}
+			>
 				<UserPlus className="mr-1.5 h-3.5 w-3.5" />
 				<span className="text-xs">{m.team_invite_dialog_trigger()}</span>
 			</DialogTrigger>
@@ -277,14 +279,13 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 								</p>
 								<Button
 									type="button"
-									variant="outline"
-									size="sm"
 									className="mt-3"
 									onClick={() =>
 										copyWithToast(
 											inviteLink,
 											m.team_invite_dialog_invite_link_copy_label(),
 											m,
+											{ isSecret: true },
 										)
 									}
 								>
@@ -300,14 +301,11 @@ export function InviteDialog({ teamId }: InviteDialogProps) {
 						)}
 					</div>
 					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => handleOpenChange(false)}
-						>
+						<Button type="button" onClick={() => handleOpenChange(false)}>
 							{m.team_common_action_cancel()}
 						</Button>
 						<Button
+							variant="main"
 							type="submit"
 							disabled={inviteMutation.isPending}
 							data-testid="invite-submit-button"

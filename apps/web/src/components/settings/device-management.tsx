@@ -6,14 +6,6 @@ import {
 	useRuntimeDeviceSessions,
 } from "@bittery/client-runtime/react";
 import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
 	Badge,
 	Button,
 	Dialog,
@@ -23,8 +15,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
+	IconButton,
 	Input,
 	Label,
+	Question,
 	Skeleton,
 	toast,
 } from "@bittery/ui";
@@ -170,7 +164,7 @@ function RenameDeviceDialog({
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogTrigger
-				render={<Button variant="ghost" size="icon" className="h-8 w-8" />}
+				render={<Button variant="quiet" className="size-tap px-0 h-8 w-8" />}
 			>
 				<Edit2 className="h-4 w-4" />
 			</DialogTrigger>
@@ -198,14 +192,14 @@ function RenameDeviceDialog({
 						/>
 					</div>
 					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => setOpen(false)}
-						>
+						<Button type="button" onClick={() => setOpen(false)}>
 							{m.settings_common_action_cancel()}
 						</Button>
-						<Button type="submit" disabled={commands.isPending(session.id)}>
+						<Button
+							variant="main"
+							type="submit"
+							disabled={commands.isPending(session.id)}
+						>
 							{commands.isPending(session.id)
 								? m.settings_devices_rename_dialog_action_saving()
 								: m.settings_devices_rename_dialog_action_submit()}
@@ -245,47 +239,37 @@ function RevokeDeviceDialog({
 	const { title } = formatDeviceDisplayLocalized(session, m);
 
 	return (
-		<AlertDialog open={open} onOpenChange={setOpen}>
-			<AlertDialogTrigger
-				render={
-					<Button
-						variant="ghost"
-						size="icon"
-						className="h-8 w-8 text-destructive hover:text-destructive"
-						data-testid="revoke-device-button"
-						data-device-id={session.id}
-					/>
-				}
-			>
-				<LogOut className="h-4 w-4" />
-			</AlertDialogTrigger>
-			<AlertDialogContent>
-				<AlertDialogHeader>
-					<AlertDialogTitle>
-						{m.settings_devices_revoke_dialog_title()}
-					</AlertDialogTitle>
-					<AlertDialogDescription>
-						{m.settings_devices_revoke_dialog_description_prefix()}{" "}
-						<strong>{title}</strong>{" "}
-						{m.settings_devices_revoke_dialog_description_suffix()}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<AlertDialogFooter>
-					<AlertDialogCancel>
-						{m.settings_common_action_cancel()}
-					</AlertDialogCancel>
-					<Button
-						variant="destructive"
-						onClick={revoke}
-						disabled={commands.isPending(session.id)}
-					>
-						{commands.isPending(session.id)
-							? m.settings_devices_revoke_dialog_action_revoking()
-							: m.settings_devices_revoke_dialog_action_submit()}
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<Question
+			open={open}
+			onOpenChange={setOpen}
+			trigger={
+				<IconButton
+					label={m.settings_devices_revoke_dialog_action_submit()}
+					className="text-danger-ink hover:text-danger-ink"
+					data-testid="revoke-device-button"
+					data-device-id={session.id}
+				>
+					<LogOut />
+				</IconButton>
+			}
+			title={m.settings_devices_revoke_dialog_title()}
+			description={
+				<>
+					{m.settings_devices_revoke_dialog_description_prefix()}{" "}
+					<strong>{title}</strong>{" "}
+					{m.settings_devices_revoke_dialog_description_suffix()}
+				</>
+			}
+			cancelLabel={m.settings_common_action_cancel()}
+			confirmLabel={m.settings_devices_revoke_dialog_action_submit()}
+			isDangerous
+			staysOpen
+			busy={
+				commands.isPending(session.id) &&
+				m.settings_devices_revoke_dialog_action_revoking()
+			}
+			onConfirm={revoke}
+		/>
 	);
 }
 

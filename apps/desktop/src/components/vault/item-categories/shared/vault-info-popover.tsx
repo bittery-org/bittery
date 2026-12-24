@@ -5,9 +5,9 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 	Separator,
-	VaultAvatar,
 } from "@bittery/ui";
 import { IconChevronDown } from "@bittery/ui/icons";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 
 interface VaultInfoPopoverProps {
 	vaultName: string;
@@ -37,8 +37,7 @@ export function VaultInfoPopover({
 			<PopoverTrigger
 				render={
 					<Button
-						variant="ghost"
-						size="sm"
+						variant="quiet"
 						className="min-w-0 max-w-full gap-1.5 px-2 py-1.5 text-muted-foreground hover:text-foreground"
 					/>
 				}

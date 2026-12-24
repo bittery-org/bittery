@@ -4,7 +4,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { apiQueryKeys } from "@bittery/shared/api-query";
-import { Button, ConfirmDialog, toast } from "@bittery/ui";
+import { Button, Question, toast } from "@bittery/ui";
 import { IconLogOut as LogOut } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -39,9 +39,9 @@ export function LeaveTeamDialog({ teamId, teamName }: LeaveTeamDialogProps) {
 	};
 
 	return (
-		<ConfirmDialog
+		<Question
 			trigger={
-				<Button variant="outline">
+				<Button>
 					<LogOut className="mr-2 h-4 w-4" />
 					{m.team_leave_dialog_trigger()}
 				</Button>
@@ -49,14 +49,10 @@ export function LeaveTeamDialog({ teamId, teamName }: LeaveTeamDialogProps) {
 			title={m.team_leave_dialog_title()}
 			description={m.team_leave_dialog_description({ teamName })}
 			cancelLabel={m.team_common_action_cancel()}
-			confirmLabel={
-				isLeaving
-					? m.team_leave_dialog_action_leaving()
-					: m.team_leave_dialog_action_confirm()
-			}
+			confirmLabel={m.team_leave_dialog_action_confirm()}
 			onConfirm={handleLeave}
-			busy={isLeaving}
-			destructive
+			busy={isLeaving && m.team_leave_dialog_action_leaving()}
+			isDangerous
 		/>
 	);
 }

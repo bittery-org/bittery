@@ -6,6 +6,6 @@ export const Route = createFileRoute("/")({
 	beforeLoad: async () => {
 		// A prerender has no Worker.
 		if (typeof window === "undefined") throw redirect({ to: "/login" });
-		throw redirect({ to: (await isUnlocked()) ? "/home" : "/login" });
+		throw redirect({ to: (await isUnlocked()) ? "/vaults" : "/login" });
 	},
 });

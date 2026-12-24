@@ -29,19 +29,21 @@ const client = {
 			answer = () => resolve({ userId: "user-a", fingerprint: "BVK1-A" });
 		}),
 };
+const runtimeReact = await import("@bittery/client-runtime/react");
 mock.module("@bittery/client-runtime/react", () => ({
+	...runtimeReact,
 	useRuntimeClient: () => client,
 	useRuntimeSession: () =>
 		useSyncExternalStore(session.subscribe, session.getSnapshot),
 }));
-mock.module("@/providers/i18n-provider", () => ({
+const i18n = {
 	useI18n: () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
-}));
-const { RecipientKeyVerificationProvider } = await import(
-	"@/providers/recipient-key-verification-provider"
-);
+};
+mock.module("@/providers/i18n-provider", () => i18n);
+mock.module("@bittery/i18n/react", () => i18n);
+const { RecipientKeyVerificationProvider } = await import("@bittery/app");
 const { KeyFingerprint } = await import("./key-fingerprint");
 
 afterEach(() => {

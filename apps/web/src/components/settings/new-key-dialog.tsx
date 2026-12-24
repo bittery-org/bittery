@@ -127,7 +127,7 @@ export function NewKeyDialog({
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			{!onClose && (
-				<DialogTrigger render={<Button variant="outline" />}>
+				<DialogTrigger render={<Button />}>
 					{icon}
 					{texts.trigger}
 				</DialogTrigger>
@@ -163,16 +163,12 @@ export function NewKeyDialog({
 							</div>
 						</div>
 						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => handleOpenChange(false)}
-							>
+							<Button type="button" onClick={() => handleOpenChange(false)}>
 								{texts.later ?? m.settings_common_action_cancel()}
 							</Button>
 							<Button
 								type="submit"
-								variant={destructive ? "destructive" : "default"}
+								variant={destructive ? "danger" : "main"}
 								disabled={isPreparing}
 							>
 								{isPreparing
@@ -203,17 +199,16 @@ export function NewKeyDialog({
 							<div className="grid grid-cols-2 gap-3">
 								<Button
 									type="button"
-									variant="outline"
-									onClick={() => copyWithToast(newKey, texts.copyLabel, m)}
+									onClick={() =>
+										copyWithToast(newKey, texts.copyLabel, m, {
+											isSecret: true,
+										})
+									}
 								>
 									<Copy size={16} className="mr-2" />
 									{m.settings_common_action_copy()}
 								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => downloadKit(newKey)}
-								>
+								<Button type="button" onClick={() => downloadKit(newKey)}>
 									<Download size={16} className="mr-2" />
 									{m.settings_common_action_download_kit()}
 								</Button>
@@ -239,14 +234,11 @@ export function NewKeyDialog({
 							{notice && <AuthNotice>{notice}</AuthNotice>}
 						</div>
 						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => handleOpenChange(false)}
-							>
+							<Button type="button" onClick={() => handleOpenChange(false)}>
 								{m.settings_common_action_cancel()}
 							</Button>
 							<Button
+								variant="main"
 								type="button"
 								onClick={handleConfirm}
 								disabled={!hasAcknowledged || isChanging}

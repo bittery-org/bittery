@@ -1,4 +1,5 @@
 import { isApiErrorStatus } from "@bittery/api-contract";
+import { useServerSendsMail } from "@bittery/app";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { formatDate, formatDateTime } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
@@ -33,7 +34,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { SharedItemDisplay } from "@/components/shared-item-display";
-import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
 import {
 	isOneTimeShareLink,
 	resolveShareAccessStage,
@@ -61,7 +61,7 @@ function ShareAccessPage() {
 	const { token } = Route.useParams();
 	const [api] = useState(shareLinkApi);
 	const { m } = useI18n();
-	const sendsMail = useServerSendsMail();
+	const sendsMail = useServerSendsMail(shareLinkApi);
 
 	const [email, setEmail] = useState("");
 	const [verificationCode, setVerificationCode] = useState("");
@@ -196,15 +196,10 @@ function ShareAccessPage() {
 					<CardFooter className="justify-center">
 						{isMissing ? (
 							<Link to="/">
-								<Button variant="outline">
-									{m.share_access_action_home()}
-								</Button>
+								<Button>{m.share_access_action_home()}</Button>
 							</Link>
 						) : (
-							<Button
-								variant="outline"
-								onClick={() => void linkInfoQuery.refetch()}
-							>
+							<Button onClick={() => void linkInfoQuery.refetch()}>
 								{m.server_read_retry()}
 							</Button>
 						)}
@@ -251,7 +246,7 @@ function ShareAccessPage() {
 					</CardHeader>
 					<CardFooter className="justify-center">
 						<Link to="/">
-							<Button variant="outline">{m.share_access_action_home()}</Button>
+							<Button>{m.share_access_action_home()}</Button>
 						</Link>
 					</CardFooter>
 				</Card>
@@ -279,7 +274,7 @@ function ShareAccessPage() {
 					</CardHeader>
 					<CardFooter className="justify-center">
 						<Link to="/">
-							<Button variant="outline">{m.share_access_action_home()}</Button>
+							<Button>{m.share_access_action_home()}</Button>
 						</Link>
 					</CardFooter>
 				</Card>
@@ -373,6 +368,7 @@ function ShareAccessPage() {
 									/>
 								</div>
 								<Button
+									variant="main"
 									type="submit"
 									className="w-full"
 									disabled={requestVerificationMutation.isPending || !email}
@@ -419,6 +415,7 @@ function ShareAccessPage() {
 									/>
 								)}
 								<Button
+									variant="main"
 									type="submit"
 									className="w-full"
 									disabled={
@@ -435,7 +432,7 @@ function ShareAccessPage() {
 								</Button>
 								<Button
 									type="button"
-									variant="ghost"
+									variant="quiet"
 									className="w-full"
 									onClick={() => {
 										setEmailSent(false);
@@ -536,6 +533,7 @@ function ShareAccessPage() {
 				</CardContent>
 				<CardFooter className="flex-col gap-3">
 					<Button
+						variant="main"
 						type="button"
 						className="w-full"
 						onClick={() => revealMutation.mutate()}

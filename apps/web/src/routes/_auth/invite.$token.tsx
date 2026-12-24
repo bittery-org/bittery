@@ -1,4 +1,5 @@
 import { isApiErrorStatus } from "@bittery/api-contract";
+import { useAnswerInvitation } from "@bittery/app";
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import {
@@ -30,7 +31,6 @@ import {
 } from "react";
 import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
-import { useAnswerInvitation } from "@/hooks/use-answer-invitation";
 import { SIGNUP_MUTATION_KEY } from "@/hooks/use-signup-form";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -140,7 +140,7 @@ function InvitationPage() {
 
 	const answer = useAnswerInvitation((answered) => {
 		if (answered === null) void invitationQuery.refetch();
-		else navigate({ to: answered === "accepted" ? "/team" : "/home" });
+		else navigate({ to: answered === "accepted" ? "/team" : "/vaults" });
 	}, token);
 
 	const switchAccount = useMutation({
@@ -198,10 +198,7 @@ function InvitationPage() {
 				title={m.server_read_failed_title()}
 				description={errorText(invitationQuery.error)}
 			>
-				<Button
-					variant="outline"
-					onClick={() => void invitationQuery.refetch()}
-				>
+				<Button onClick={() => void invitationQuery.refetch()}>
 					{m.server_read_retry()}
 				</Button>
 			</Notice>
@@ -210,7 +207,6 @@ function InvitationPage() {
 
 	const wayOut = (
 		<Button
-			variant="outline"
 			render={<Link to={sessionMode === "signedIn" ? "/team" : "/login"} />}
 		>
 			{sessionMode === "signedIn"
@@ -271,10 +267,11 @@ function InvitationPage() {
 					currentEmail,
 				})}
 			>
-				<Button variant="outline" render={<Link to="/home" />}>
+				<Button render={<Link to="/vaults" />}>
 					{m.auth_invite_action_go_to_dashboard()}
 				</Button>
 				<Button
+					variant="main"
 					onClick={() => switchAccount.mutate(invitation.email)}
 					disabled={switchAccount.isPending}
 				>
@@ -310,7 +307,6 @@ function InvitationPage() {
 			}
 		>
 			<Button
-				variant="outline"
 				className="h-10 flex-1"
 				onClick={() => answer.decline(invitation.id)}
 				disabled={answer.isPending}
@@ -319,6 +315,7 @@ function InvitationPage() {
 				{m.auth_invite_action_decline()}
 			</Button>
 			<Button
+				variant="main"
 				className="h-10 flex-1"
 				onClick={() => answer.accept(invitation.id)}
 				disabled={answer.isPending}

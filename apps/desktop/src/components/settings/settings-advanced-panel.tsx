@@ -1,6 +1,5 @@
 import { useCoreContext } from "@bittery/core/hooks";
-import { Button, ConfirmDialog, toast } from "@bittery/ui";
-import { IconLoaderCircle } from "@bittery/ui/icons";
+import { Button, Question, toast } from "@bittery/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { SettingsField } from "@/components/settings/settings-field";
@@ -70,8 +69,7 @@ export function SettingsAdvancedPanel({
 					description={m.settings_dialog_local_cache_description()}
 				>
 					<Button
-						variant="destructive"
-						size="sm"
+						variant="danger"
 						onClick={() => setIsClearCacheConfirmOpen(true)}
 						disabled={isBusy}
 					>
@@ -80,25 +78,19 @@ export function SettingsAdvancedPanel({
 				</SettingsField>
 			</div>
 
-			<ConfirmDialog
+			<Question
 				open={isClearCacheConfirmOpen}
 				onOpenChange={setIsClearCacheConfirmOpen}
 				title={m.settings_dialog_clear_cache_confirm_title()}
 				description={m.settings_dialog_clear_cache_confirm_description()}
 				cancelLabel={m.settings_common_action_cancel()}
-				confirmLabel={
-					clearCacheMutation.isPending ? (
-						<>
-							<IconLoaderCircle className="h-4 w-4 animate-spin" />
-							{m.settings_dialog_clear_cache_confirm_action_clearing()}
-						</>
-					) : (
-						m.settings_dialog_clear_cache_confirm_action_confirm()
-					)
-				}
+				confirmLabel={m.settings_dialog_clear_cache_confirm_action_confirm()}
 				onConfirm={() => clearCacheMutation.mutate()}
-				busy={clearCacheMutation.isPending}
-				destructive
+				busy={
+					clearCacheMutation.isPending &&
+					m.settings_dialog_clear_cache_confirm_action_clearing()
+				}
+				isDangerous
 			/>
 		</>
 	);

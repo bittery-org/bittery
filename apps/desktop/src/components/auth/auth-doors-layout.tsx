@@ -175,8 +175,7 @@ export function AuthDoorsLayout({
 										render={
 											<Button
 												type="button"
-												variant="ghost"
-												size="sm"
+												variant="quiet"
 												className="h-7 gap-1 px-3 text-muted-foreground/70 text-xs hover:text-muted-foreground sm:px-4"
 											/>
 										}
@@ -196,8 +195,7 @@ export function AuthDoorsLayout({
 												<Button
 													key={serverUrl}
 													type="button"
-													variant="ghost"
-													size="sm"
+													variant="quiet"
 													onClick={() => {
 														void handleSelectServer(serverUrl);
 													}}
@@ -228,7 +226,7 @@ export function AuthDoorsLayout({
 												}
 												className="h-8 text-xs"
 											/>
-											<Button type="submit" size="sm" className="h-8 px-3">
+											<Button variant="main" type="submit" className="h-8 px-3">
 												<Plus size={12} />
 											</Button>
 										</form>

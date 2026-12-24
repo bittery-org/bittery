@@ -20,7 +20,6 @@ import { formatDate, formatDateTime } from "@bittery/i18n/format/browser";
 import { m as messages } from "@bittery/i18n/paraglide/messages";
 import {
 	Avatar,
-	AvatarFallback,
 	Badge,
 	Button,
 	cn,
@@ -446,7 +445,7 @@ function PeopleTab({
 					<div className="relative">
 						<Search className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
 						<Input
-							className="h-8 pl-8"
+							className="pl-8 phone:pl-10"
 							onChange={(event) => setSearch(event.target.value)}
 							placeholder={m.admin_console_search_members()}
 							value={search}
@@ -823,20 +822,7 @@ function MemberAvatar({
 	className?: string;
 	member: TeamMember;
 }) {
-	const initials = member.name
-		.split(" ")
-		.map((part) => part[0])
-		.filter(Boolean)
-		.slice(0, 2)
-		.join("")
-		.toUpperCase();
-	return (
-		<Avatar className={cn("size-8 rounded-md", className)}>
-			<AvatarFallback className="rounded-md bg-linear-to-br from-primary to-primary-deep font-semibold text-[10px] text-white shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]">
-				{initials}
-			</AvatarFallback>
-		</Avatar>
-	);
+	return <Avatar name={member.name} className={cn("size-8", className)} />;
 }
 
 function MemberRow({
@@ -1058,12 +1044,7 @@ function ActivityTab({
 						</div>
 						{hasNextPage && (
 							<div className="border-t p-3 text-center">
-								<Button
-									disabled={isFetchingNextPage}
-									onClick={onLoadMore}
-									size="sm"
-									variant="outline"
-								>
+								<Button disabled={isFetchingNextPage} onClick={onLoadMore}>
 									{isFetchingNextPage && (
 										<Loader2 className="size-3.5 animate-spin" />
 									)}
@@ -1128,7 +1109,7 @@ function FilterBar({
 			<div className="relative min-w-52 flex-1">
 				<Search className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<Input
-					className="h-8 pl-8"
+					className="pl-8 phone:pl-10"
 					onChange={(event) => onUpdate({ search: event.target.value })}
 					placeholder={m.admin_page_filter_search_placeholder()}
 					value={filters.search}
@@ -1182,7 +1163,7 @@ function FilterBar({
 					))}
 				</SelectContent>
 			</Select>
-			<Button onClick={onReset} size="sm" variant="ghost">
+			<Button onClick={onReset} variant="quiet">
 				{m.admin_page_filter_reset()}
 			</Button>
 		</div>
@@ -1322,7 +1303,7 @@ function EvidencePanel({
 					value={event.network.maskedUserAgent || m.admin_page_fallback_empty()}
 				/>
 			</div>
-			<Button className="mt-5 w-full" onClick={onOpen} variant="outline">
+			<Button className="mt-5 w-full" onClick={onOpen}>
 				<Eye className="size-3.5" />
 				{m.admin_page_table_action_view()}
 			</Button>

@@ -1,33 +1,33 @@
+import { AppFrame, UnsavedChangesNotice } from "@bittery/app";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
-import { cn, SidebarInset, SidebarProvider, SidebarTrigger } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Outlet,
 	redirect,
-	useMatch,
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { AppSidebar } from "@/components/layout/sidebar";
+import { z } from "zod";
 import { RevealLoader } from "@/components/loader";
 import { SessionEndedNotice } from "@/components/session-ended-notice";
 import { StorageAvailabilityBoundary } from "@/components/storage-availability-boundary";
-import { UnsavedChangesNotice } from "@/components/unsaved-changes-notice";
 import { isUnlocked } from "@/lib/runtime-session";
-import { RecipientKeyVerificationProvider } from "@/providers/recipient-key-verification-provider";
+import { WebPlatform } from "@/providers/web-platform";
 
 export const Route = createFileRoute("/_app")({
+	// The open Item, on every page: a search shows Items everywhere.
+	validateSearch: z.object({ itemId: z.string().optional() }),
 	component: AppLayout,
 	beforeLoad: async ({ location }) => {
 		// A prerender has no Worker and renders nothing account-scoped.
 		if (typeof window === "undefined" || (await isUnlocked())) return;
 		throw redirect({
 			to: "/login",
-			// Unlocking leads back to the requested page. `/home` is where it leads anyway.
+			// Unlocking leads back to the requested page. `/vaults` is where it leads anyway.
 			search:
-				location.pathname === "/home" ? undefined : { redirect: location.href },
+				location.href === "/vaults" ? undefined : { redirect: location.href },
 		});
 	},
 });
@@ -55,37 +55,19 @@ function LeaveLockedApp() {
 
 function OpenApp() {
 	const isLoading = useRouterState({ select: (s) => s.isLoading });
-	const isVaultsRoute = !!useMatch({
-		from: "/_app/vaults",
-		shouldThrow: false,
-	});
-
 	return (
-		<RecipientKeyVerificationProvider>
-			<SidebarProvider className="h-svh overflow-hidden">
-				<AppSidebar />
-				<SidebarInset className="min-h-0 overflow-hidden">
-					<header className="absolute top-0 z-[50] flex h-11 shrink-0 items-center gap-2 xl:h-12">
-						<div className="flex items-center gap-2 px-4">
-							<SidebarTrigger className="-ml-1" />
-						</div>
-					</header>
-					<SessionEndedNotice />
-					<UnsavedChangesNotice />
-					<div
-						id="app-scroll-area"
-						className={cn(
-							"flex min-h-0 flex-1 flex-col",
-							isVaultsRoute
-								? "overflow-hidden"
-								: "gap-4 overflow-y-auto px-5 pt-11 pb-4 lg:pl-13 xl:pt-12",
-						)}
-					>
-						<Outlet />
-					</div>
-				</SidebarInset>
-				<RevealLoader isLoading={isLoading} />
-			</SidebarProvider>
-		</RecipientKeyVerificationProvider>
+		<WebPlatform>
+			<AppFrame
+				notices={
+					<>
+						<SessionEndedNotice />
+						<UnsavedChangesNotice />
+					</>
+				}
+			>
+				<Outlet />
+			</AppFrame>
+			<RevealLoader isLoading={isLoading} />
+		</WebPlatform>
 	);
 }

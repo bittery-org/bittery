@@ -175,6 +175,11 @@ function analyzePassword(password: string): PasswordAnalysis {
 /**
  * Generate security recommendations based on the analysis
  */
+/** Whether somebody could guess this password. */
+export function isWeakPassword(password: string): boolean {
+	return zxcvbn(password).score < WEAK_PASSWORD_THRESHOLD;
+}
+
 function generateRecommendations(
 	weakCount: number,
 	reusedCount: number,

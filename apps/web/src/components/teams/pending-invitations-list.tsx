@@ -222,8 +222,7 @@ export function PendingInvitationsList({
 
 							<div className="flex items-center gap-1">
 								<Button
-									variant="ghost"
-									size="sm"
+									variant="quiet"
 									className="h-7 gap-1.5 px-2 text-muted-foreground text-xs hover:text-foreground"
 									onClick={() =>
 										resendMutation.mutate({ invitationId: invitation.id })
@@ -237,8 +236,7 @@ export function PendingInvitationsList({
 									{m.team_invitations_action_resend()}
 								</Button>
 								<Button
-									variant="ghost"
-									size="sm"
+									variant="quiet"
 									className="h-7 gap-1.5 px-2 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
 									onClick={() =>
 										cancelMutation.mutate({ invitationId: invitation.id })
@@ -267,14 +265,13 @@ export function PendingInvitationsList({
 								</p>
 								<Button
 									type="button"
-									variant="outline"
-									size="sm"
 									className="mt-3"
 									onClick={() =>
 										copyWithToast(
 											resentLink.url,
 											m.team_invitations_copy_label(),
 											m,
+											{ isSecret: true },
 										)
 									}
 								>

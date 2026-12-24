@@ -12,9 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
-import { Route as AppHomeRouteImport } from './routes/_app/home'
 import { Route as AppSecurityRouteImport } from './routes/_app/security'
-import { Route as AppVaultsRouteRouteImport } from './routes/_app/vaults/route'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthRecoverRouteImport } from './routes/_auth/recover'
 import { Route as AuthSignupRouteImport } from './routes/_auth/signup'
@@ -42,21 +40,11 @@ const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppHomeRoute = AppHomeRouteImport.update({
-  id: '/home',
-  path: '/home',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppSecurityRoute = AppSecurityRouteImport.update({
   id: '/security',
   path: '/security',
   getParentRoute: () => AppRoute,
 } as any).lazy(() => import('./routes/_app/security.lazy').then((d) => d.Route))
-const AppVaultsRouteRoute = AppVaultsRouteRouteImport.update({
-  id: '/vaults',
-  path: '/vaults',
-  getParentRoute: () => AppRoute,
-} as any)
 const AuthLoginRoute = AuthLoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -93,19 +81,19 @@ const AppTeamIndexRoute = AppTeamIndexRouteImport.update({
   getParentRoute: () => AppRoute,
 } as any)
 const AppVaultsIndexRoute = AppVaultsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppVaultsRouteRoute,
+  id: '/vaults/',
+  path: '/vaults/',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppVaultsFavoritesRoute = AppVaultsFavoritesRouteImport.update({
-  id: '/favorites',
-  path: '/favorites',
-  getParentRoute: () => AppVaultsRouteRoute,
+  id: '/vaults/favorites',
+  path: '/vaults/favorites',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppVaultsTrashRoute = AppVaultsTrashRouteImport.update({
-  id: '/trash',
-  path: '/trash',
-  getParentRoute: () => AppVaultsRouteRoute,
+  id: '/vaults/trash',
+  path: '/vaults/trash',
+  getParentRoute: () => AppRoute,
 } as any)
 const AuthInviteTokenRoute = AuthInviteTokenRouteImport.update({
   id: '/invite/$token',
@@ -113,20 +101,18 @@ const AuthInviteTokenRoute = AuthInviteTokenRouteImport.update({
   getParentRoute: () => AuthRoute,
 } as any)
 const AppVaultsVaultIdIndexRoute = AppVaultsVaultIdIndexRouteImport.update({
-  id: '/$vaultId/',
-  path: '/$vaultId/',
-  getParentRoute: () => AppVaultsRouteRoute,
+  id: '/vaults/$vaultId/',
+  path: '/vaults/$vaultId/',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppVaultsTagTagNameRoute = AppVaultsTagTagNameRouteImport.update({
-  id: '/tag/$tagName',
-  path: '/tag/$tagName',
-  getParentRoute: () => AppVaultsRouteRoute,
+  id: '/vaults/tag/$tagName',
+  path: '/vaults/tag/$tagName',
+  getParentRoute: () => AppRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/vaults': typeof AppVaultsRouteRouteWithChildren
-  '/home': typeof AppHomeRoute
   '/security': typeof AppSecurityRoute
   '/login': typeof AuthLoginRoute
   '/recover': typeof AuthRecoverRoute
@@ -144,7 +130,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/home': typeof AppHomeRoute
   '/security': typeof AppSecurityRoute
   '/login': typeof AuthLoginRoute
   '/recover': typeof AuthRecoverRoute
@@ -165,8 +150,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
-  '/_app/vaults': typeof AppVaultsRouteRouteWithChildren
-  '/_app/home': typeof AppHomeRoute
   '/_app/security': typeof AppSecurityRoute
   '/_auth/login': typeof AuthLoginRoute
   '/_auth/recover': typeof AuthRecoverRoute
@@ -186,8 +169,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/vaults'
-    | '/home'
     | '/security'
     | '/login'
     | '/recover'
@@ -205,7 +186,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/home'
     | '/security'
     | '/login'
     | '/recover'
@@ -225,8 +205,6 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/_auth'
-    | '/_app/vaults'
-    | '/_app/home'
     | '/_app/security'
     | '/_auth/login'
     | '/_auth/recover'
@@ -273,25 +251,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/home': {
-      id: '/_app/home'
-      path: '/home'
-      fullPath: '/home'
-      preLoaderRoute: typeof AppHomeRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/security': {
       id: '/_app/security'
       path: '/security'
       fullPath: '/security'
       preLoaderRoute: typeof AppSecurityRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/vaults': {
-      id: '/_app/vaults'
-      path: '/vaults'
-      fullPath: '/vaults'
-      preLoaderRoute: typeof AppVaultsRouteRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/login': {
@@ -345,24 +309,24 @@ declare module '@tanstack/react-router' {
     }
     '/_app/vaults/': {
       id: '/_app/vaults/'
-      path: '/'
+      path: '/vaults'
       fullPath: '/vaults/'
       preLoaderRoute: typeof AppVaultsIndexRouteImport
-      parentRoute: typeof AppVaultsRouteRoute
+      parentRoute: typeof AppRoute
     }
     '/_app/vaults/favorites': {
       id: '/_app/vaults/favorites'
-      path: '/favorites'
+      path: '/vaults/favorites'
       fullPath: '/vaults/favorites'
       preLoaderRoute: typeof AppVaultsFavoritesRouteImport
-      parentRoute: typeof AppVaultsRouteRoute
+      parentRoute: typeof AppRoute
     }
     '/_app/vaults/trash': {
       id: '/_app/vaults/trash'
-      path: '/trash'
+      path: '/vaults/trash'
       fullPath: '/vaults/trash'
       preLoaderRoute: typeof AppVaultsTrashRouteImport
-      parentRoute: typeof AppVaultsRouteRoute
+      parentRoute: typeof AppRoute
     }
     '/_auth/invite/$token': {
       id: '/_auth/invite/$token'
@@ -373,57 +337,43 @@ declare module '@tanstack/react-router' {
     }
     '/_app/vaults/$vaultId/': {
       id: '/_app/vaults/$vaultId/'
-      path: '/$vaultId'
+      path: '/vaults/$vaultId'
       fullPath: '/vaults/$vaultId/'
       preLoaderRoute: typeof AppVaultsVaultIdIndexRouteImport
-      parentRoute: typeof AppVaultsRouteRoute
+      parentRoute: typeof AppRoute
     }
     '/_app/vaults/tag/$tagName': {
       id: '/_app/vaults/tag/$tagName'
-      path: '/tag/$tagName'
+      path: '/vaults/tag/$tagName'
       fullPath: '/vaults/tag/$tagName'
       preLoaderRoute: typeof AppVaultsTagTagNameRouteImport
-      parentRoute: typeof AppVaultsRouteRoute
+      parentRoute: typeof AppRoute
     }
   }
 }
 
-interface AppVaultsRouteRouteChildren {
+interface AppRouteChildren {
+  AppSecurityRoute: typeof AppSecurityRoute
   AppVaultsFavoritesRoute: typeof AppVaultsFavoritesRoute
   AppVaultsTrashRoute: typeof AppVaultsTrashRoute
+  AppAdminIndexRoute: typeof AppAdminIndexRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+  AppTeamIndexRoute: typeof AppTeamIndexRoute
   AppVaultsIndexRoute: typeof AppVaultsIndexRoute
   AppVaultsTagTagNameRoute: typeof AppVaultsTagTagNameRoute
   AppVaultsVaultIdIndexRoute: typeof AppVaultsVaultIdIndexRoute
 }
 
-const AppVaultsRouteRouteChildren: AppVaultsRouteRouteChildren = {
+const AppRouteChildren: AppRouteChildren = {
+  AppSecurityRoute: AppSecurityRoute,
   AppVaultsFavoritesRoute: AppVaultsFavoritesRoute,
   AppVaultsTrashRoute: AppVaultsTrashRoute,
-  AppVaultsIndexRoute: AppVaultsIndexRoute,
-  AppVaultsTagTagNameRoute: AppVaultsTagTagNameRoute,
-  AppVaultsVaultIdIndexRoute: AppVaultsVaultIdIndexRoute,
-}
-
-const AppVaultsRouteRouteWithChildren = AppVaultsRouteRoute._addFileChildren(
-  AppVaultsRouteRouteChildren,
-)
-
-interface AppRouteChildren {
-  AppVaultsRouteRoute: typeof AppVaultsRouteRouteWithChildren
-  AppHomeRoute: typeof AppHomeRoute
-  AppSecurityRoute: typeof AppSecurityRoute
-  AppAdminIndexRoute: typeof AppAdminIndexRoute
-  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
-  AppTeamIndexRoute: typeof AppTeamIndexRoute
-}
-
-const AppRouteChildren: AppRouteChildren = {
-  AppVaultsRouteRoute: AppVaultsRouteRouteWithChildren,
-  AppHomeRoute: AppHomeRoute,
-  AppSecurityRoute: AppSecurityRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppTeamIndexRoute: AppTeamIndexRoute,
+  AppVaultsIndexRoute: AppVaultsIndexRoute,
+  AppVaultsTagTagNameRoute: AppVaultsTagTagNameRoute,
+  AppVaultsVaultIdIndexRoute: AppVaultsVaultIdIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

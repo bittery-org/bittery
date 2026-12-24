@@ -295,9 +295,15 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@base-ui/react':
+        specifier: 'catalog:'
+        version: 1.9.0(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@bittery/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
+      '@bittery/app':
+        specifier: workspace:*
+        version: link:../../packages/app
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
@@ -377,6 +383,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ~2.13.1
         version: 2.13.1
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
@@ -606,6 +615,9 @@ importers:
       '@bittery/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
+      '@bittery/app':
+        specifier: workspace:*
+        version: link:../../packages/app
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
@@ -621,9 +633,6 @@ importers:
       '@bittery/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@dnd-kit/core':
-        specifier: 'catalog:'
-        version: 6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
@@ -725,6 +734,64 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  packages/app:
+    dependencies:
+      '@bittery/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
+      '@bittery/client-runtime':
+        specifier: workspace:*
+        version: link:../client-runtime
+      '@bittery/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@bittery/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@bittery/types':
+        specifier: workspace:*
+        version: link:../types
+      '@bittery/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@tanstack/react-form':
+        specifier: 'catalog:'
+        version: 1.33.6(@tanstack/react-start@1.170.1(@rspack/core@2.3.0(@swc/helpers@0.5.24))(@types/react@19.3.4)(esbuild@0.28.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.5.0)(rollup@2.80.0)(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.105.0(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.35)))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tanstack/react-query':
+        specifier: 'catalog:'
+        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
+      '@tanstack/react-router':
+        specifier: 'catalog:'
+        version: 1.171.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      nanoid:
+        specifier: 'catalog:'
+        version: 6.0.2
+      next-themes:
+        specifier: 'catalog:'
+        version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    devDependencies:
+      '@bittery/config':
+        specifier: workspace:*
+        version: link:../config
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
 
   packages/client-runtime:
     dependencies:
@@ -983,21 +1050,12 @@ importers:
       '@base-ui/react':
         specifier: 'catalog:'
         version: 1.9.0(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@bittery/client-runtime':
-        specifier: workspace:*
-        version: link:../client-runtime
       '@bittery/i18n':
         specifier: workspace:*
         version: link:../i18n
       '@bittery/shared':
         specifier: workspace:*
         version: link:../shared
-      '@tanstack/react-form':
-        specifier: 'catalog:'
-        version: 1.33.6(@tanstack/react-start@1.170.1(@rspack/core@2.3.0(@swc/helpers@0.5.24))(@types/react@19.3.4)(esbuild@0.28.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.5.0)(rollup@2.80.0)(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.105.0(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.35)))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@tanstack/react-query':
-        specifier: 'catalog:'
-        version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -1010,9 +1068,6 @@ importers:
       lucide-react:
         specifier: 'catalog:'
         version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
-      nanoid:
-        specifier: 'catalog:'
-        version: 6.0.2
       next-themes:
         specifier: 'catalog:'
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1026,6 +1081,9 @@ importers:
       '@bittery/config':
         specifier: workspace:*
         version: link:../config
+      '@tanstack/react-form':
+        specifier: 'catalog:'
+        version: 1.33.6(@tanstack/react-start@1.170.1(@rspack/core@2.3.0(@swc/helpers@0.5.24))(@types/react@19.3.4)(esbuild@0.28.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.5.0)(rollup@2.80.0)(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.105.0(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.35)))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

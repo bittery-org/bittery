@@ -1,6 +1,6 @@
-import { getTagColorFromName } from "@bittery/ui";
 import { IconTag } from "@bittery/ui/icons";
 import { createFileRoute } from "@tanstack/react-router";
+import { getTagColorFromName } from "@/components/old-ui/tag-badge";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/vault/tag/$tagName/")({

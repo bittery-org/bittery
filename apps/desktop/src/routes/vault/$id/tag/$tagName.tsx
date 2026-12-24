@@ -1,6 +1,6 @@
 import { useToggleFavorite, useVaultItems } from "@bittery/core/hooks";
 import { maskCardNumber } from "@bittery/shared/credit-card";
-import { Button, cn, getTagColorFromName } from "@bittery/ui";
+import { Button, cn } from "@bittery/ui";
 import {
 	IconArrowLeft,
 	IconSmartphone,
@@ -8,6 +8,7 @@ import {
 	IconTag,
 } from "@bittery/ui/icons";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { getTagColorFromName } from "@/components/old-ui/tag-badge";
 import { useI18n } from "@/providers/i18n-provider";
 import { Favicon } from "../../../../components/vault/favicon";
 
@@ -68,8 +69,8 @@ function TagRouteComponent() {
 			{/* Header */}
 			<div className="flex items-center gap-4 border-b bg-background px-8 py-4">
 				<Button
-					variant="ghost"
-					size="icon"
+					className="size-tap px-0"
+					variant="quiet"
 					onClick={() =>
 						navigate({ to: "/vault/$id", params: { id: vaultId } })
 					}

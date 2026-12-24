@@ -20,9 +20,8 @@ export function SecretInput({
 			/>
 			<Button
 				type="button"
-				variant="ghost"
-				size="icon"
-				className="absolute top-0 right-0 h-full w-10 text-muted-foreground hover:text-foreground"
+				variant="quiet"
+				className="size-tap px-0 absolute top-0 right-0 h-full w-10 text-muted-foreground hover:text-foreground"
 				onClick={() => setVisible(!visible)}
 				aria-label={
 					visible

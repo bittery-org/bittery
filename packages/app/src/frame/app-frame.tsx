@@ -1,0 +1,136 @@
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { TipLayer } from "@bittery/ui";
+import { useLocation, useParams } from "@tanstack/react-router";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { ItemActionsProvider } from "../items/item-actions";
+import { ItemsProvider, useItems } from "../items/items-provider";
+import { useOpenItem } from "../items/open-item";
+import { type ResultKeys, SearchResults } from "../search/search-results";
+import { NewVaultDialog } from "../vaults/new-vault-dialog";
+import { RecipientKeyVerificationProvider } from "../vaults/recipient-key-verification-provider";
+import { FrameContext } from "./frame-context";
+import { Dock, Header } from "./header";
+import { type Query, SearchLine } from "./search-line";
+import { Shelf } from "./shelf";
+import { useCopyKeys } from "./use-copy-keys";
+import { VaultColumn } from "./vault-column";
+
+interface AppFrameProps {
+	/** What concerns the whole app and stands above every page. */
+	notices?: ReactNode;
+	children: ReactNode;
+}
+
+/** The frame around every page of the unlocked app: header, columns, search, and the bar of the phone. */
+export function AppFrame(props: AppFrameProps) {
+	const { accountId } = useRuntimeSession();
+	return (
+		// Another Account starts with nothing of the one before.
+		<ItemsProvider key={accountId}>
+			<RecipientKeyVerificationProvider>
+				<ItemActionsProvider>
+					<Frame {...props} />
+				</ItemActionsProvider>
+			</RecipientKeyVerificationProvider>
+		</ItemsProvider>
+	);
+}
+
+function Frame({ notices, children }: AppFrameProps) {
+	const pathname = useLocation({ select: (location) => location.pathname });
+	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
+	const { vaultById } = useItems();
+	const { openId, close } = useOpenItem();
+	const [query, setQuery] = useQuery(pathname);
+	const [isMakingVault, setIsMakingVault] = useState(false);
+	const input = useRef<HTMLInputElement>(null);
+	const page = useRef<HTMLElement>(null);
+	const keys = useRef<ResultKeys | null>(null);
+	useScrolledMark();
+	useCopyKeys(openId);
+
+	const frame = useMemo(
+		() => ({
+			focusSearch: () => input.current?.focus(),
+			newVault: () => setIsMakingVault(true),
+		}),
+		[],
+	);
+	const changeQuery = (next: Query) => {
+		// The results take the place of the page, and of the card on it.
+		if (openId !== null) close();
+		setQuery(next);
+		scrollTo({ top: 0, behavior: "instant" });
+	};
+
+	return (
+		<FrameContext.Provider value={frame}>
+			<div className="app-frame">
+				<Header />
+				<SearchLine
+					input={input}
+					query={query}
+					onChange={changeQuery}
+					keys={keys}
+					vaultName={vaultId && vaultById.get(vaultId)?.name}
+					onDown={() =>
+						page.current?.querySelector<HTMLElement>("[data-row-hit]")?.focus()
+					}
+				/>
+				<VaultColumn isSearching={query !== null && !vaultId} />
+				<main ref={page} id="results" className="app-page">
+					{notices}
+					{query === null ? (
+						children
+					) : (
+						<SearchResults
+							query={query}
+							vaultId={vaultId}
+							keys={keys}
+							onLeave={() => setQuery(null)}
+							onLeaveTop={frame.focusSearch}
+						/>
+					)}
+				</main>
+				{pathname.startsWith("/vaults") ? <Shelf /> : null}
+				<Dock isHidden={query !== null && query !== ""} />
+			</div>
+			<NewVaultDialog open={isMakingVault} onOpenChange={setIsMakingVault} />
+			<TipLayer />
+		</FrameContext.Provider>
+	);
+}
+
+/** The search ends as soon as somebody goes to another page. */
+function useQuery(pathname: string): [Query, (query: Query) => void] {
+	const [search, setSearch] = useState<{ pathname: string; query: Query }>({
+		pathname,
+		query: null,
+	});
+	const setQuery = useCallback(
+		(query: Query) => setSearch({ pathname, query }),
+		[pathname],
+	);
+	return [search.pathname === pathname ? search.query : null, setQuery];
+}
+
+/** The ground behind the header only appears once something lies below it. */
+function useScrolledMark() {
+	useEffect(() => {
+		const root = document.documentElement;
+		const mark = () => root.toggleAttribute("data-scrolled", scrollY > 4);
+		mark();
+		addEventListener("scroll", mark, { passive: true });
+		return () => {
+			removeEventListener("scroll", mark);
+			root.removeAttribute("data-scrolled");
+		};
+	}, []);
+}

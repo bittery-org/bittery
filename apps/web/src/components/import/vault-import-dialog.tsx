@@ -34,7 +34,6 @@ import {
 } from "react";
 import {
 	type ImportExecutionProgress,
-	type ImportExecutionSummary,
 	type ImportMessageDescriptor,
 	useVaultImport,
 	type VaultImportErrorCode,
@@ -55,7 +54,6 @@ type ImportMessageCatalog = ReturnType<typeof useI18n>["m"];
 interface VaultImportDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onImportCompleted?: (summary: ImportExecutionSummary) => void;
 }
 
 interface ImportErrorLike {
@@ -408,7 +406,6 @@ function ImportProviderLogo({
 export function VaultImportDialog({
 	open,
 	onOpenChange,
-	onImportCompleted,
 }: VaultImportDialogProps) {
 	const navigate = useNavigate();
 	const { m } = useI18n();
@@ -581,7 +578,6 @@ export function VaultImportDialog({
 		try {
 			const result = await executeImport();
 			if (result === null) return;
-			onImportCompleted?.(result);
 
 			if (result.failedVaultCount > 0) {
 				toast.warning(
@@ -604,7 +600,7 @@ export function VaultImportDialog({
 			);
 			toast.error(getImportErrorMessage(descriptor, m));
 		}
-	}, [executeImport, m, onImportCompleted]);
+	}, [executeImport, m]);
 
 	const handleDialogOpenChange = useCallback(
 		(nextOpen: boolean) => {
@@ -832,8 +828,7 @@ export function VaultImportDialog({
 								</div>
 								<Button
 									type="button"
-									variant="ghost"
-									size="sm"
+									variant="quiet"
 									onClick={() => setDialogStep("manager")}
 									disabled={isBusy}
 								>
@@ -934,8 +929,7 @@ export function VaultImportDialog({
 									)}
 									<Button
 										type="button"
-										variant="ghost"
-										size="sm"
+										variant="quiet"
 										onClick={handleChooseAnotherFile}
 										disabled={isBusy}
 									>
@@ -1239,6 +1233,7 @@ export function VaultImportDialog({
 
 							<div className="flex flex-wrap gap-2">
 								<Button
+									variant="main"
 									type="button"
 									onClick={() => {
 										onOpenChange(false);
@@ -1247,11 +1242,7 @@ export function VaultImportDialog({
 								>
 									{m.vaults_import_summary_action_open_vaults()}
 								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => onOpenChange(false)}
-								>
+								<Button type="button" onClick={() => onOpenChange(false)}>
 									{m.vaults_import_summary_action_close()}
 								</Button>
 							</div>
@@ -1271,7 +1262,7 @@ export function VaultImportDialog({
 							{showUploadStep && (
 								<Button
 									type="button"
-									variant="ghost"
+									variant="quiet"
 									onClick={() => setDialogStep("manager")}
 									disabled={isBusy}
 								>
@@ -1283,7 +1274,6 @@ export function VaultImportDialog({
 						<div className="flex flex-col-reverse gap-2 sm:flex-row">
 							<Button
 								type="button"
-								variant="outline"
 								onClick={() => handleDialogOpenChange(false)}
 								disabled={isBusy}
 							>
@@ -1292,6 +1282,7 @@ export function VaultImportDialog({
 
 							{showManagerStep && (
 								<Button
+									variant="main"
 									type="button"
 									onClick={handleContinueToUpload}
 									disabled={
@@ -1306,6 +1297,7 @@ export function VaultImportDialog({
 
 							{showPreviewStep && (
 								<Button
+									variant="main"
 									type="button"
 									onClick={handleStartImport}
 									disabled={!canStartImport || isBusy}

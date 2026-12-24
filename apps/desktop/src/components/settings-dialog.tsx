@@ -44,10 +44,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			{open ? (
 				settingsQuery.isLoading ? (
-					<DialogContent
-						className={FULL_SCREEN_DIALOG_CLASS}
-						showCloseButton={true}
-					>
+					<DialogContent className={FULL_SCREEN_DIALOG_CLASS}>
 						<div className="flex flex-1 items-center justify-center">
 							<IconLoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
 						</div>
@@ -178,7 +175,7 @@ function SettingsDialogContent({
 				: m.settings_desktop_section_advanced_description();
 
 	return (
-		<DialogContent className={FULL_SCREEN_DIALOG_CLASS} showCloseButton={true}>
+		<DialogContent className={FULL_SCREEN_DIALOG_CLASS}>
 			<div className="flex min-h-0 flex-1">
 				<aside className="w-56 shrink-0 border-r bg-muted/20 p-3">
 					<nav className="space-y-1 pt-10">
@@ -236,11 +233,11 @@ function SettingsDialogContent({
 							{showSaveButton ? m.settings_desktop_unsaved_changes() : null}
 						</div>
 						<div className="flex items-center gap-2">
-							<Button variant="outline" onClick={handleClose} disabled={isBusy}>
+							<Button onClick={handleClose} disabled={isBusy}>
 								{m.settings_common_action_cancel()}
 							</Button>
 							{showSaveButton ? (
-								<Button onClick={handleSave} disabled={isBusy}>
+								<Button variant="main" onClick={handleSave} disabled={isBusy}>
 									{saveMutation.isPending ? (
 										<>
 											<IconLoaderCircle className="h-4 w-4 animate-spin" />

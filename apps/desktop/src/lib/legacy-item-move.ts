@@ -4,7 +4,7 @@ import type {
 	DecryptedItemData,
 	DecryptedItemWithContext,
 } from "@bittery/shared/types";
-import type { DragItemData } from "@bittery/ui";
+import type { DragItemData } from "@/components/old-ui/types";
 
 /** Desktop's current drag producer reads the full legacy repository Item. */
 export type DesktopPrivateDragItemData = Omit<DragItemData, "item"> & {

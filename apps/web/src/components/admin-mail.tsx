@@ -1,3 +1,4 @@
+import { useServerSendsMail } from "@bittery/app";
 import type { RuntimeTestMailOutcome } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import {
@@ -6,7 +7,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { Button, toast } from "@bittery/ui";
-import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
+import { shareLinkApi } from "@/lib/share-link";
 import { useI18n } from "@/providers/i18n-provider";
 
 const GUIDE = "https://bittery.com/docs/self-hosting/configuration#email";
@@ -17,7 +18,7 @@ export function AdminMail() {
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const accountId = session.state === "unlocked" ? session.accountId : null;
-	const sendsMail = useServerSendsMail();
+	const sendsMail = useServerSendsMail(shareLinkApi);
 	const test = useRuntimeMutation({
 		accountId: (input: string) => input,
 		mutationFn: (input: string, signal) =>
@@ -54,19 +55,11 @@ export function AdminMail() {
 				</p>
 			</div>
 			{sendsMail ? (
-				<Button
-					type="button"
-					size="sm"
-					variant="outline"
-					disabled={test.isPending}
-					onClick={send}
-				>
+				<Button type="button" disabled={test.isPending} onClick={send}>
 					{test.isPending ? m.admin_mail_sending() : m.admin_mail_send_test()}
 				</Button>
 			) : (
 				<Button
-					size="sm"
-					variant="outline"
 					render={<a href={GUIDE} target="_blank" rel="noopener noreferrer" />}
 				>
 					{m.admin_mail_guide()}
