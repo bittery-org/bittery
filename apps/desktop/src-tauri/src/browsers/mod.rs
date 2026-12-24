@@ -1,0 +1,257 @@
+//! The connection to the browser extension (ADR 0004). The browser starts the native host, which meets
+//! the app at `endpoint`. The app then says which Accounts are open, and hands the key of an open one
+//! over as Core has sealed it.
+//!
+//! While it is switched off, no browser has an entry and nothing listens.
+
+mod endpoint;
+mod entries;
+mod extension;
+mod frames;
+mod link;
+mod peer;
+
+use bittery_client_core::{
+    AccountAccessState, AccountId, AppColors, BiometricFailure, BiometricHardware,
+    ObservationHandle, ObservationRequest, ObservationSink, RequestCancellation, Runtime,
+    RuntimeProjection, RuntimeRequest, RuntimeResponse,
+};
+use link::State;
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tauri::{async_runtime::JoinHandle, AppHandle, Manager};
+use tokio::{sync::watch, task::JoinSet};
+
+/// Several browsers and profiles. Nobody has more.
+const MOST_CONNECTIONS: usize = 8;
+/// After a connection that failed, so that nobody keeps the app busy.
+const PAUSE: Duration = Duration::from_millis(200);
+/// Lies in the folder of the app while the person has switched the connection off.
+const OFF: &str = "browsers-off";
+
+pub(crate) struct Browsers {
+    app: AppHandle,
+    core: Arc<Runtime>,
+    state: watch::Sender<State>,
+    locked: Arc<Locked>,
+    /// What the prompt of the system says, in the language of the page.
+    prompt_message: Mutex<Option<String>>,
+    /// The person sees one question at a time.
+    asking: tokio::sync::Mutex<()>,
+    listening: Mutex<Option<JoinHandle<()>>>,
+    _observation: Arc<ObservationHandle>,
+}
+
+/// The Accounts that wait for an unlock, from the last thing the Runtime said.
+#[derive(Default)]
+struct Locked {
+    accounts: Mutex<Vec<AccountId>>,
+    changed: tokio::sync::Notify,
+}
+
+impl ObservationSink for Locked {
+    fn publish(&self, projection: RuntimeProjection) {
+        let RuntimeProjection::RuntimeStatus(status) = projection else {
+            return;
+        };
+        let accounts = status.accounts.into_iter();
+        let locked = accounts.filter(|account| account.access == AccountAccessState::Locked);
+        let locked = locked.map(|account| account.account_id).collect();
+        *self.accounts.lock().expect("locked Accounts poisoned") = locked;
+        self.changed.notify_one();
+    }
+
+    fn retract(&self) {}
+}
+
+impl Browsers {
+    pub(crate) fn start(app: &AppHandle, core: Arc<Runtime>) -> Result<Arc<Self>, String> {
+        let locked = Arc::new(Locked::default());
+        let request = ObservationRequest::RuntimeStatus { account_id: None };
+        let observation = core.observe(request, locked.clone());
+        let browsers = Arc::new(Self {
+            app: app.clone(),
+            core,
+            state: watch::Sender::default(),
+            locked,
+            prompt_message: Mutex::default(),
+            asking: tokio::sync::Mutex::default(),
+            listening: Mutex::default(),
+            _observation: observation.map_err(|error| error.message)?,
+        });
+        tauri::async_runtime::spawn(browsers.clone().follow_core());
+        if browsers.is_on() {
+            browsers.listen();
+        }
+        Ok(browsers)
+    }
+
+    pub(crate) fn is_on(&self) -> bool {
+        self.off().is_ok_and(|off| !off.exists())
+    }
+
+    pub(crate) fn turn(self: &Arc<Self>, is_on: bool) -> io::Result<()> {
+        let off = self.off()?;
+        if is_on {
+            match std::fs::remove_file(off) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => self.listen(),
+            }
+        } else {
+            std::fs::write(off, [])?;
+            // Every connection ends with it, and the extension locks what the app has opened there.
+            let listening = self.listening.lock().expect("listener poisoned").take();
+            if let Some(listening) = listening {
+                listening.abort();
+            }
+            entries::remove(&self.home()?);
+        }
+        Ok(())
+    }
+
+    /// What only the page knows.
+    pub(crate) fn tell(&self, colors: AppColors, prompt_message: String) {
+        *self.prompt_message.lock().expect("prompt poisoned") = Some(prompt_message);
+        self.state.send_if_modified(|state| {
+            let is_new = state.colors != colors;
+            state.colors = colors;
+            is_new
+        });
+    }
+
+    fn off(&self) -> io::Result<PathBuf> {
+        let folder = self.app.path().app_data_dir().map_err(io::Error::other)?;
+        Ok(folder.join(OFF))
+    }
+
+    /// Where the entries of the browsers lie.
+    fn home(&self) -> io::Result<PathBuf> {
+        let paths = self.app.path();
+        let home = match cfg!(windows) {
+            true => paths.app_data_dir(),
+            false => paths.home_dir(),
+        };
+        home.map_err(io::Error::other)
+    }
+
+    /// Beside the app, or among the files of its bundle.
+    fn native_host(&self) -> io::Result<PathBuf> {
+        let name = format!("bittery-native-host{}", std::env::consts::EXE_SUFFIX);
+        let beside = std::env::current_exe()?.with_file_name(&name);
+        let resources = self.app.path().resource_dir().map_err(io::Error::other)?;
+        beside
+            .canonicalize()
+            .or_else(|_| resources.join(name).canonicalize())
+    }
+
+    fn listen(self: &Arc<Self>) {
+        let mut listening = self.listening.lock().expect("listener poisoned");
+        if listening.is_some() {
+            return;
+        }
+        let browsers = self.clone();
+        *listening = Some(tauri::async_runtime::spawn(async move {
+            if let Err(error) = browsers.serve().await {
+                // Without it everything but the extension works.
+                eprintln!("[browsers] there is no connection: {error}");
+            }
+        }));
+    }
+
+    async fn serve(self: Arc<Self>) -> io::Result<()> {
+        let native_host = self.native_host()?;
+        let mut listener = endpoint::Listener::open(&native_host)?;
+        entries::write(&self.home()?, &native_host)?;
+        // They end together with this task.
+        let mut connections = JoinSet::new();
+        loop {
+            let stream = listener.accept().await;
+            while connections.try_join_next().is_some() {}
+            match stream {
+                Ok(stream) if connections.len() < MOST_CONNECTIONS => {
+                    let browsers = self.clone();
+                    connections.spawn(async move {
+                        let state = browsers.state.subscribe();
+                        let ask = |with_biometrics| browsers.ask_to_unlock(with_biometrics);
+                        let _ = link::serve(stream, &browsers.core, state, ask).await;
+                    });
+                }
+                _ => tokio::time::sleep(PAUSE).await,
+            }
+        }
+    }
+
+    /// Every browser hears of a change as soon as Core has it.
+    async fn follow_core(self: Arc<Self>) {
+        let mut heard = None;
+        loop {
+            let accounts = self.core.accounts_for_extension();
+            // Core says something new for every changed Item as well.
+            if heard.as_ref() != Some(&accounts) {
+                let biometrics = match accounts.iter().all(|account| account.is_open) {
+                    true => None,
+                    false => self.biometrics().await.map(|(hardware, _)| hardware),
+                };
+                heard = Some(accounts.clone());
+                self.state.send_modify(|state| {
+                    state.accounts = accounts;
+                    state.biometrics = biometrics;
+                });
+            }
+            self.locked.changed.notified().await;
+        }
+    }
+
+    /// The sensor and the locked Accounts that it opens now, if there are any.
+    async fn biometrics(&self) -> Option<(BiometricHardware, Vec<AccountId>)> {
+        let locked = self.locked.accounts.lock();
+        let account_ids = locked.expect("locked Accounts poisoned").clone();
+        let request = RuntimeRequest::BiometricAvailability { account_ids };
+        let answer = self.core.request(request, RequestCancellation::new()).await;
+        let Ok(RuntimeResponse::BiometricAvailability {
+            hardware, accounts, ..
+        }) = answer
+        else {
+            return None;
+        };
+        let accounts = accounts.into_iter().filter(|it| it.failure.is_none());
+        let accounts: Vec<_> = accounts.map(|account| account.account_id).collect();
+        (!accounts.is_empty()).then_some((hardware, accounts))
+    }
+
+    fn ask_to_unlock(self: &Arc<Self>, with_biometrics: bool) {
+        let browsers = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(_only_one) = browsers.asking.try_lock() else {
+                return;
+            };
+            if !with_biometrics || !browsers.prompt().await {
+                crate::show_window(&browsers.app);
+            }
+        });
+    }
+
+    /// Answers whether that was enough. Somebody who takes their finger away does not want the window.
+    async fn prompt(&self) -> bool {
+        let prompt_message = self.prompt_message.lock().expect("prompt poisoned").clone();
+        let (Some(prompt_message), Some((_, account_ids))) =
+            (prompt_message, self.biometrics().await)
+        else {
+            return false;
+        };
+        let request = RuntimeRequest::BiometricUnlockAccounts {
+            account_ids,
+            prompt_message,
+        };
+        let answer = self.core.request(request, RequestCancellation::new()).await;
+        let Ok(RuntimeResponse::BiometricUnlock { accounts }) = answer else {
+            return false;
+        };
+        let is_done = |failure| matches!(failure, None | Some(BiometricFailure::Cancelled));
+        accounts.iter().any(|account| is_done(account.failure))
+    }
+}

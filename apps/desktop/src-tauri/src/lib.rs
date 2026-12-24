@@ -3,13 +3,16 @@
 mod ask_server;
 #[cfg(target_os = "macos")]
 mod away;
+mod browsers;
 mod clipboard;
 mod keychain;
 mod runtime_host;
 mod save_file;
 mod tauri_api;
 
+use bittery_client_core::AppColors;
 use bittery_client_native::NativeRuntime;
+use browsers::Browsers;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -30,15 +33,21 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             ask_server::ask_server,
+            browsers_connected,
             clipboard::copy_to_clipboard,
+            connect_browsers,
             save_file::save_file,
             restart,
+            tell_browsers,
         ])
         .manage(clipboard::LastSecret::default())
         .manage(ask_server::PublicClient::new().expect("the HTTP client has a fixed configuration"))
         .setup(|app| {
             let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle()))?;
             app.manage(runtime.clone());
+            if runtime.startup_error().is_none() {
+                app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+            }
             app.handle().plugin(runtime_host::plugin(runtime))?;
             // Only now, so that a page never asks for a Runtime that is not there yet.
             open_window(app)?;
@@ -77,8 +86,7 @@ fn open_window(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Somebody has started Bittery once more and expects to see it.
-#[cfg(any(windows, target_os = "linux"))]
+/// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
 fn show_window(app: &tauri::AppHandle) {
     for window in app.webview_windows().values() {
         let _ = window.unminimize();
@@ -98,6 +106,30 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
 #[tauri::command]
 fn restart(app: tauri::AppHandle) {
     app.request_restart();
+}
+
+/// Without its storage the app has no connection to a browser either.
+#[tauri::command]
+fn browsers_connected(app: tauri::AppHandle) -> bool {
+    let browsers = app.try_state::<Arc<Browsers>>();
+    browsers.is_some_and(|browsers| browsers.is_on())
+}
+
+#[tauri::command(async)]
+fn connect_browsers(browsers: tauri::State<Arc<Browsers>>, is_on: bool) -> Result<(), String> {
+    let _shape = tauri_api::ConnectBrowsersArgs { is_on };
+    browsers.turn(is_on).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn tell_browsers(app: tauri::AppHandle, colors: AppColors, prompt_message: String) {
+    let told = tauri_api::TellBrowsersArgs {
+        colors,
+        prompt_message,
+    };
+    if let Some(browsers) = app.try_state::<Arc<Browsers>>() {
+        browsers.tell(told.colors, told.prompt_message);
+    }
 }
 
 fn close_runtime(app: &tauri::AppHandle) {

@@ -13,6 +13,7 @@ dependencies = [
  "block2",
  "gtk",
  "keyring",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -31,6 +32,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "windows-sys 0.61.2",
+ "winreg",
  "zeroize",
 ]
 

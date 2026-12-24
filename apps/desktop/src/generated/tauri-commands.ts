@@ -10,6 +10,11 @@ export type AskServerArgs = { serverUrl: string,
 insecureTransportConfirmed: boolean, method: string, path: string, body: string | null, };
 
 /**
+ * `connect_browsers(isOn)`
+ */
+export type ConnectBrowsersArgs = { isOn: boolean, };
+
+/**
  * `copy_to_clipboard(text, isSecret)`
  */
 export type CopyToClipboardArgs = { text: string, 
@@ -38,3 +43,12 @@ hasFile: boolean, };
 export type RuntimeBridgeMessageKind = "projection" | "response";
 
 export type ServerAnswer = { status: number, contentType: string, body: string, };
+
+/**
+ * `tell_browsers(colors, promptMessage)`
+ */
+export type TellBrowsersArgs = { colors: "light" | "dark" | "system", 
+/**
+ * What the system says when somebody in a browser wants to unlock with a finger.
+ */
+promptMessage: string, };

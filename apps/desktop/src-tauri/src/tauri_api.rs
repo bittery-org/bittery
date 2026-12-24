@@ -16,7 +16,7 @@
 //! `invalid args` from the other side of the bridge.
 //!
 //! `export_to` is relative to ts-rs's default export directory,
-//! `<crate root>/bindings` — see the note in `desktop_ipc.rs`.
+//! `<crate root>/bindings`.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -104,4 +104,23 @@ pub struct ServerAnswer {
     pub status: u16,
     pub content_type: String,
     pub body: String,
+}
+
+/// `connect_browsers(isOn)`
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct ConnectBrowsersArgs {
+    pub is_on: bool,
+}
+
+/// `tell_browsers(colors, promptMessage)`
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct TellBrowsersArgs {
+    #[ts(type = "\"light\" | \"dark\" | \"system\"")]
+    pub colors: bittery_client_core::AppColors,
+    /// What the system says when somebody in a browser wants to unlock with a finger.
+    pub prompt_message: String,
 }

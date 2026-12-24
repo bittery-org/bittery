@@ -40,13 +40,12 @@ error codes — are Rust enums that reach OpenAPI as string enums, so the
 client unions are generated rather than typed twice; `apps/server/src/db/enums.rs` is their
 single home.
 
-ts-rs returns for the Tauri and desktop-IPC seams only. [ADR 0011](0011-axum-rest-openapi-replaces-qubit.md)
+ts-rs returns for the Tauri seam only. [ADR 0011](0011-axum-rest-openapi-replaces-qubit.md)
 removed ts-rs along with Qubit because it was generating the *API* client, where OpenAPI is
 the better contract: it is language-neutral, versioned and publishable, and self-hosted
-operators consume it. None of that applies to a command surface and an IPC protocol that are
-private to two binaries shipped together. There the choice is ts-rs or a hand-mirrored
-discriminated union pinned by an integer version constant, which is what
-`desktop_ipc.rs` and `desktop-protocol.ts` were. OpenAPI remains the only contract for
+operators consume it. None of that applies to a command surface that is private to one app. What
+the desktop app and the browser extension send each other is part of the Runtime protocol
+(`FromDesktopApp`, `ToDesktopApp`), and is generated with it. OpenAPI remains the only contract for
 `/api/v1`, and ts-rs is confined to seams that never leave the machine.
 
 The cost is real: a schema change now fails the build in more places, and adding a route

@@ -293,7 +293,12 @@ The app has two halves. The page in its window shows what you see. The process b
 
 ### The Browser Extension
 
-The app and the extension are not connected at the moment. The app opens no local endpoint and registers nothing in a browser. The native messaging host (`bittery-native-host`) is still part of the package: it answers every question of the extension with "not available", knows nothing about accounts and connects to nothing.
+While both run, the extension follows the app: what is locked in one is locked in the other, and whoever unlocks the app has unlocked the extension. "Connect to the browser" in the settings of the app turns this off. Then no browser has an entry for the app and nothing listens.
+
+- **What goes over** is which accounts the app has, whether each is open, the look of the app, and, for an account that is open there and signed in to in the extension, its Master Unlock Key. No session token, no password and no Secret Key does.
+- **The key is sealed from one Rust core to the other.** Each request has a new P-256 key pair. HKDF-SHA256 over the shared secret and the Secret Key of the account gives the key for AES-256-GCM. The browser, the service worker of the extension and the native messaging host pass on what they cannot open. An answer counts once, for 30 seconds, and is never stored.
+- **Who may connect:** the browser starts the native messaging host (`bittery-native-host`) only for the extension of Bittery. The app and the host meet at a socket in a private folder, or at a named pipe that only the person can open, and each checks that the other end is the program that was installed with it.
+- **What this does not stop** is another program that runs with your rights and reads the memory of the app or the browser, or replaces their files. Such a program can already read what you see.
 
 ## Data Storage
 

@@ -1,5 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
 import { CardList } from "@bittery/ui";
+import type { ReactNode } from "react";
 import { useFrame } from "../frame/frame-context";
 import { useImport } from "../import/use-import";
 import { usePlatform } from "../platform";
@@ -23,15 +24,20 @@ import { TravelSetting } from "./travel-setting";
 import { WordsSetting } from "./words-setting";
 
 /** The person, what gives access, what is set in its line, the data, the end. */
-export function SettingsPage() {
+export function SettingsPage({
+	deviceLines,
+}: {
+	/** What only this app can do on this Device. */
+	deviceLines?: ReactNode;
+}) {
 	return (
 		<SettingsProvider>
-			<Page />
+			<Page deviceLines={deviceLines} />
 		</SettingsProvider>
 	);
 }
 
-function Page() {
+function Page({ deviceLines }: { deviceLines: ReactNode }) {
 	const { m } = useI18n();
 	const { openId, view, close } = useSettings();
 	const { focusSearch } = useFrame();
@@ -61,6 +67,7 @@ function Page() {
 				<LanguageLine />
 				<LockLine />
 				<BiometricLines />
+				{deviceLines}
 			</SettingGroup>
 			<SettingGroup id={settingParts.data} heading={m.settings_data()}>
 				<ImportSetting importing={importing} />

@@ -1749,5 +1749,16 @@
 	"mobile_local_network_allow": "Allow",
 	"mobile_local_network_refused": "Without this permission Bittery reaches no server in your network. You can give it in the settings of Android.",
 	"mobile_camera_refused_text": "Allow it in the settings of your iPhone. Or open the kit as a PDF, or type the key.",
-	"mobile_biometric_not_set_up": "Set up {way} in the settings of your iPhone first."
+	"mobile_biometric_not_set_up": "Set up {way} in the settings of your iPhone first.",
+	"browsers_connect": "Connect to the browser",
+	"browsers_are_on": "Connected to the browser",
+	"browsers_are_off": "No longer connected to the browser",
+	"browsers_failed": "That did not work. Restart the app.",
+	"window_app_text_touch": "Use your finger, and the desktop app opens too.",
+	"window_app_text_way": "Use {way}, and the desktop app opens too.",
+	"window_app_text_password": "Bittery opens together with the desktop app.",
+	"window_app_password": "Enter the password in the desktop app",
+	"window_app_connected": "Connected to the desktop app",
+	"window_app_connected_text": "Both lock and open together",
+	"window_app_lock": "Like the desktop app"
 }
