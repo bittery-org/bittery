@@ -1,19 +1,14 @@
 //! Native assembly of the shared Core; production host cutover is a separate ticket.
 
 use super::{
-    binary_transfer::NativeBinaryTransfer,
     connection::RuntimeConnection,
     device_lease::{DeviceLeaseMode, NativeDeviceLease},
-    file_capabilities::NativeFileCapabilities,
-    files::NativeFiles,
     http::NativeHttpExecutor,
     local_databases::NativeLocalDatabases,
+    object_storage::NativeObjectStorage,
     storage::{NativePlatformStorage, OpenedStorage},
 };
-use bittery_client_core::{
-    AttachmentDownloadFacade, AttachmentUploadFacade, AuthClientConfig, Runtime, RuntimeError,
-    RuntimeErrorCode,
-};
+use bittery_client_core::{AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode};
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
 
@@ -25,7 +20,6 @@ pub(super) struct NativeRuntime {
     core: Arc<Runtime>,
     runners: std::sync::Mutex<Option<Vec<RuntimeRunner>>>,
     shutdown_result: watch::Sender<Option<Result<(), RuntimeError>>>,
-    file_capabilities: Arc<NativeFileCapabilities>,
     startup_error: Option<RuntimeError>,
     databases: Arc<NativeLocalDatabases>,
 }
@@ -37,33 +31,22 @@ impl NativeRuntime {
     ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
         let storage_directory = directory.clone();
-        let (platform, files, device_lease) = tokio::task::spawn_blocking(move || {
+        let (platform, device_lease) = tokio::task::spawn_blocking(move || {
             let directory = storage_directory;
             std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
             let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
                 .ok_or_else(storage_unavailable)?;
             Ok::<_, RuntimeError>((
                 NativePlatformStorage::open(directory.join("platform.sqlite")),
-                NativeFiles::open(directory.join("host-files")),
                 device_lease,
             ))
         })
         .await
         .map_err(|_| storage_unavailable())??;
-        let mut startup_error = [platform.as_ref().err(), files.as_ref().err()]
-            .into_iter()
-            .flatten()
-            .next()
-            .cloned();
+        let mut startup_error = platform.as_ref().err().cloned();
         let databases = Arc::new(NativeLocalDatabases::new(&directory, device_lease));
         let platform = Arc::new(OpenedStorage(platform));
-        let files = files.ok().map(Arc::new);
-        let transfer = files
-            .as_ref()
-            .map(|files| NativeBinaryTransfer::new(files.clone()).map(Arc::new))
-            .transpose()?;
         let http = Arc::new(NativeHttpExecutor::new()?);
-        let file_capabilities = Arc::new(NativeFileCapabilities::default());
         let core = Runtime::with_configured_serialized_executors(
             databases.replica.clone(),
             platform,
@@ -71,19 +54,7 @@ impl NativeRuntime {
             config,
         );
         core.install_local_databases(databases.clone());
-        if let Some(transfer) = transfer {
-            core.install_attachment_upload(AttachmentUploadFacade::new(
-                file_capabilities.clone(),
-                transfer.clone(),
-            ));
-            core.install_attachment_download(AttachmentDownloadFacade::new(
-                transfer,
-                file_capabilities.clone(),
-            ));
-        }
-        if let Some(files) = files {
-            core.install_teardown_host_cleanup(files);
-        }
+        core.install_object_storage(Arc::new(NativeObjectStorage::new()?));
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }
@@ -99,20 +70,9 @@ impl NativeRuntime {
             core,
             runners: std::sync::Mutex::new(Some(runners)),
             shutdown_result: watch::channel(None).0,
-            file_capabilities,
             startup_error,
             databases,
         })
-    }
-
-    pub(super) fn attach_native_source(
-        &self,
-        extension_id: String,
-        transport_id: String,
-    ) -> Result<bittery_client_core::NativeSourceAttachment, RuntimeError> {
-        self.core
-            .native_authority()
-            .attach_source_scoped(extension_id, transport_id)
     }
 
     pub(super) fn connection(&self) -> RuntimeConnection {
@@ -218,24 +178,20 @@ mod travel_settings_acceptance;
 mod travel_loss_acceptance;
 
 #[cfg(test)]
-#[path = "native_source_acceptance.rs"]
-pub(super) mod source_acceptance;
-
-#[cfg(all(test, unix))]
-#[path = "native_source_cancellation_tests.rs"]
-mod source_cancellation_tests;
-
-#[cfg(test)]
 mod tests {
+    use super::super::files::{chosen, saved_at};
     use super::*;
     use bittery_client_core::{
         AccountAccessState, AccountId, ClientPlatform, ItemProjectionStatus, ObservationRequest,
         ObservationSink, PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse,
-        RequestCancellation, RuntimeProjection, RuntimeRequest, RuntimeResponse, SecretString,
-        SerializedPlatformStorageExecutor, TeardownStatus,
+        RequestCancellation, RequestFile, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+        SecretString, SerializedPlatformStorageExecutor, TeardownStatus,
     };
     use std::sync::Mutex;
     use zeroize::Zeroizing;
+
+    /// More than Core reads at once.
+    const ATTACHMENT_BYTES: usize = 256 * 1024 * 2 + 17;
 
     #[derive(Default)]
     struct Projections(Mutex<Vec<RuntimeProjection>>);
@@ -244,6 +200,8 @@ mod tests {
         fn publish(&self, projection: RuntimeProjection) {
             self.0.lock().unwrap().push(projection);
         }
+
+        fn retract(&self) {}
     }
 
     fn config() -> AuthClientConfig {
@@ -366,7 +324,15 @@ mod tests {
         core: &Runtime,
         request: RuntimeRequest,
     ) -> Result<RuntimeResponse, String> {
-        core.request(request, RequestCancellation::new())
+        acceptance_file_request(core, request, None).await
+    }
+
+    async fn acceptance_file_request(
+        core: &Runtime,
+        request: RuntimeRequest,
+        file: Option<RequestFile>,
+    ) -> Result<RuntimeResponse, String> {
+        core.answer(request, file, RequestCancellation::new(), |answer| answer)
             .await
             .map_err(|error| {
                 // Only closed, static authentication classifications are diagnostic output;
@@ -532,7 +498,6 @@ mod tests {
         title: &str,
         directory: &Path,
     ) -> Result<(), String> {
-        use super::super::file_capabilities::UploadSelection;
         let RuntimeProjection::Items(items) = snapshot(
             &native.core,
             ObservationRequest::Items {
@@ -548,43 +513,21 @@ mod tests {
             .find(|item| item.data.title() == title)
             .ok_or("Provisioned Item missing before Attachment upload")?;
         let source_path = directory.join("selected-attachment");
-        let expected = vec![0x59; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 17];
+        let expected = vec![0x59; ATTACHMENT_BYTES];
         std::fs::write(&source_path, &expected)
             .map_err(|_| "Cannot create selected attachment fixture")?;
-        let caller = native
-            .file_capabilities
-            .caller()
-            .map_err(|_| "Cannot open native file caller")?;
-        let scope = native
-            .file_capabilities
-            .scope(&caller, account_id.clone(), &item.vault_id)
-            .map_err(|_| "Cannot scope native selected file")?;
-        let selection = UploadSelection {
-            account_id: account_id.clone(),
-            item_id: item.item_id.clone(),
-            name: "native-attachment.bin".into(),
-            content_type: "application/octet-stream".into(),
-            expected_bytes: expected.len() as u64,
-        };
-        let source_capability_id = native
-            .file_capabilities
-            .grant_upload(
-                scope,
-                selection.clone(),
-                std::fs::File::open(&source_path)
-                    .map_err(|_| "Cannot open selected attachment fixture")?,
-            )
-            .map_err(|_| "Cannot grant selected file")?;
-        let response = acceptance_request(
+        let source = std::fs::File::open(&source_path)
+            .map_err(|_| "Cannot open selected attachment fixture")?;
+        let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::UploadAttachment {
                 account_id: account_id.clone(),
                 item_id: item.item_id.clone(),
-                name: selection.name,
-                content_type: selection.content_type,
-                file_size: selection.expected_bytes,
-                source_capability_id,
+                name: "native-attachment.bin".into(),
+                content_type: "application/octet-stream".into(),
+                file_size: expected.len() as u64,
             },
+            Some(chosen(source)),
         )
         .await
         .map_err(|error| format!("Native Attachment upload: {error}"))?;
@@ -602,27 +545,14 @@ mod tests {
         .await
         .map_err(|error| format!("Native Attachment rename: {error}"))?;
         let destination = directory.join("saved-attachment");
-        let scope = native
-            .file_capabilities
-            .scope(&caller, account_id.clone(), &item.vault_id)
-            .map_err(|_| "Cannot scope native save target")?;
-        let sink_capability_id = native
-            .file_capabilities
-            .grant_download(
-                scope,
-                attachment_id.clone(),
-                tempfile::tempfile_in(directory)
-                    .map_err(|_| "Cannot create private output staging")?,
-                destination.clone(),
-            )
-            .map_err(|_| "Cannot grant save target")?;
-        let response = acceptance_request(
+        let target = saved_at(destination.clone()).map_err(|_| "Cannot open save target")?;
+        let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
-                sink_capability_id,
             },
+            Some(target),
         )
         .await
         .map_err(|error| format!("Native Attachment download: {error}"))?;
@@ -676,7 +606,6 @@ mod tests {
         credentials: &AcceptanceCredentials,
         directory: &Path,
     ) -> Result<(), String> {
-        use super::super::file_capabilities::UploadSelection;
         let RuntimeProjection::Items(items) = snapshot(
             &native.core,
             ObservationRequest::Items {
@@ -691,42 +620,21 @@ mod tests {
             .iter()
             .find(|item| item.data.title() == credentials.expected_item_title)
             .ok_or("Move source Item missing")?;
-        let bytes = vec![0x31; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29];
+        let bytes = vec![0x31; ATTACHMENT_BYTES + 12];
         let path = directory.join("move-attachment");
         std::fs::write(&path, bytes).map_err(|_| "Cannot prepare selected Move attachment")?;
-        let caller = native
-            .file_capabilities
-            .caller()
-            .map_err(|_| "Cannot open Move file caller")?;
-        let scope = native
-            .file_capabilities
-            .scope(&caller, account_id.clone(), &item.vault_id)
-            .map_err(|_| "Cannot scope Move file")?;
-        let selection = UploadSelection {
-            account_id: account_id.clone(),
-            item_id: item.item_id.clone(),
-            name: "move-attachment.bin".into(),
-            content_type: "application/octet-stream".into(),
-            expected_bytes: (bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29) as u64,
-        };
-        let source_capability_id = native
-            .file_capabilities
-            .grant_upload(
-                scope,
-                selection.clone(),
-                std::fs::File::open(path).map_err(|_| "Cannot open selected Move attachment")?,
-            )
-            .map_err(|_| "Cannot grant Move file")?;
-        let RuntimeResponse::AttachmentUploaded { attachment_id, .. } = acceptance_request(
+        let source =
+            std::fs::File::open(path).map_err(|_| "Cannot open selected Move attachment")?;
+        let RuntimeResponse::AttachmentUploaded { attachment_id, .. } = acceptance_file_request(
             &native.core,
             RuntimeRequest::UploadAttachment {
                 account_id: account_id.clone(),
-                item_id: selection.item_id.clone(),
-                name: selection.name,
-                content_type: selection.content_type,
-                file_size: selection.expected_bytes,
-                source_capability_id,
+                item_id: item.item_id.clone(),
+                name: "move-attachment.bin".into(),
+                content_type: "application/octet-stream".into(),
+                file_size: (ATTACHMENT_BYTES + 12) as u64,
             },
+            Some(chosen(source)),
         )
         .await?
         else {
@@ -853,38 +761,21 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        let caller = native
-            .file_capabilities
-            .caller()
-            .map_err(|_| "Cannot open verified Move download caller")?;
-        let scope = native
-            .file_capabilities
-            .scope(&caller, account_id.clone(), &credentials.target_vault_id)
-            .map_err(|_| "Cannot scope Move download")?;
         let destination = directory.join("saved-moved-attachment");
-        let sink_capability_id = native
-            .file_capabilities
-            .grant_download(
-                scope,
-                attachment_id.clone(),
-                tempfile::tempfile_in(directory)
-                    .map_err(|_| "Cannot create Move download staging")?,
-                destination.clone(),
-            )
-            .map_err(|_| "Cannot grant Move download")?;
-        let response = acceptance_request(
+        let target = saved_at(destination.clone()).map_err(|_| "Cannot open Move save target")?;
+        let response = acceptance_file_request(
             &native.core,
             RuntimeRequest::DownloadAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
-                sink_capability_id,
             },
+            Some(target),
         )
         .await
         .map_err(|error| format!("Reopened Move Attachment download: {error}"))?;
         if !matches!(response, RuntimeResponse::AttachmentDownloaded { .. })
             || std::fs::read(destination).map_err(|_| "Cannot read verified moved Attachment")?
-                != vec![0x31; bittery_client_core::BINARY_TRANSFER_CHUNK_BYTES * 2 + 29]
+                != vec![0x31; ATTACHMENT_BYTES + 12]
         {
             return Err("Moved Attachment did not decrypt to original selected bytes".into());
         }
@@ -1452,8 +1343,13 @@ mod tests {
             RuntimeErrorCode::StorageUnavailable
         );
         let request = |request: &'static str| {
-            let answer = connection.request(request.into(), request);
+            let (heard, answer) = tokio::sync::oneshot::channel();
+            let deliver = move |answer: String| heard.send(answer).unwrap();
+            let pending = connection
+                .request(request.into(), request, deliver)
+                .unwrap();
             async move {
+                pending.await;
                 serde_json::from_str::<bittery_client_core::RuntimeOutcome>(&answer.await.unwrap())
                     .unwrap()
             }

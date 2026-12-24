@@ -5,21 +5,11 @@ import { join } from "node:path";
 
 const allSuites = [
 	"tests/web-device-timer.chromium.test.ts",
-	"tests/web-binary-transfer.chromium.test.ts",
-	"tests/web-attachment-download-sink.chromium.test.ts",
-	"tests/web-attachment-upload.chromium.test.ts",
-	"tests/opfs-upload-spool.chromium.test.ts",
 	"tests/web-create-vault.chromium.test.ts",
 	"../../apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
 ];
 const selectors = new Map([
 	["device-timer", ["tests/web-device-timer.chromium.test.ts"]],
-	["binary-transfer", ["tests/web-binary-transfer.chromium.test.ts"]],
-	[
-		"attachment-download-sink",
-		["tests/web-attachment-download-sink.chromium.test.ts"],
-	],
-	["attachment-upload", ["tests/web-attachment-upload.chromium.test.ts"]],
 	["create-vault", ["tests/web-create-vault.chromium.test.ts"]],
 ]);
 const requestedSelector = process.argv.slice(2);
@@ -32,35 +22,23 @@ const suites =
 
 if (suites === undefined) {
 	console.error(
-		"Usage: node ./scripts/test-chromium.mjs [device-timer|binary-transfer|attachment-download-sink|attachment-upload|create-vault]",
+		"Usage: node ./scripts/test-chromium.mjs [device-timer|create-vault]",
 	);
 	process.exit(2);
 }
 
-let joinedUploadBindingsRoot;
-if (
-	suites.some((suite) =>
-		[
-			"tests/web-device-timer.chromium.test.ts",
-			"tests/web-attachment-upload.chromium.test.ts",
-			"tests/web-create-vault.chromium.test.ts",
-		].includes(suite),
-	)
-) {
-	joinedUploadBindingsRoot = mkdtempSync(
-		join(process.env.TMPDIR ?? tmpdir(), "bittery-joined-upload-bindings."),
+let bindingsRoot;
+if (suites.some((suite) => suite.startsWith("tests/"))) {
+	bindingsRoot = mkdtempSync(
+		join(process.env.TMPDIR ?? tmpdir(), "bittery-test-bindings."),
 	);
-	const built = spawnSync(
-		"./scripts/build-web-bindings.sh",
-		[joinedUploadBindingsRoot],
-		{
-			stdio: "inherit",
-			env: { ...process.env, BITTERY_BINDING_TEST_HARNESS: "1" },
-		},
-	);
+	const built = spawnSync("./scripts/build-web-bindings.sh", [bindingsRoot], {
+		stdio: "inherit",
+		env: { ...process.env, BITTERY_BINDING_TEST_HARNESS: "1" },
+	});
 	if (built.error) throw built.error;
 	if (built.status !== 0) {
-		rmSync(joinedUploadBindingsRoot, { recursive: true, force: true });
+		rmSync(bindingsRoot, { recursive: true, force: true });
 		process.exit(built.status ?? 1);
 	}
 }
@@ -83,20 +61,20 @@ for (const suite of suites) {
 		stdio: "inherit",
 		env: {
 			...suiteEnvironment,
-			...(joinedUploadBindingsRoot === undefined
+			...(bindingsRoot === undefined
 				? {}
 				: {
-						BITTERY_JOINED_UPLOAD_BINDINGS_ROOT: joinedUploadBindingsRoot,
+						BITTERY_TEST_BINDINGS_ROOT: bindingsRoot,
 					}),
 		},
 	});
 	if (result.error) throw result.error;
 	if (result.status !== 0) {
-		if (joinedUploadBindingsRoot !== undefined)
-			rmSync(joinedUploadBindingsRoot, { recursive: true, force: true });
+		if (bindingsRoot !== undefined)
+			rmSync(bindingsRoot, { recursive: true, force: true });
 		process.exit(result.status ?? 1);
 	}
 }
 
-if (joinedUploadBindingsRoot !== undefined)
-	rmSync(joinedUploadBindingsRoot, { recursive: true, force: true });
+if (bindingsRoot !== undefined)
+	rmSync(bindingsRoot, { recursive: true, force: true });

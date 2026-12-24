@@ -172,6 +172,7 @@ pub(crate) async fn delete_server_account(
     tracing::info!(request_id, ?outcome, "Account deletion decided");
     if outcome == AccountDeletionOutcome::Deleted {
         state.notify_sync();
+        state.notify_sessions_ended(&authority.user_id);
     }
     Ok(AccountDeletionAnswer {
         request_id: request_uuid.to_string(),

@@ -1,48 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { createRuntimeClient } from "./client";
 import {
+	type FileSource,
+	type FileTarget,
+	WebObjectStorage,
+} from "./web-files";
+import {
 	createRuntimeWorkerService,
 	createWorkerRuntime,
+	type RuntimeAnswer,
 	type RuntimeWasm,
 	type RuntimeWorkerServiceDeps,
 } from "./worker-runtime";
 
 /** Lets every pending microtask run, so anything that was going to start has started. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-const authenticatedDownloadSinkPorts = {
-	prepareAttachmentDownloadSinkRuntimeIncarnation: async () => undefined,
-	attachmentDownloadSinkExecutorFactory: () => ({
-		invoke: async (request: string) =>
-			JSON.stringify({
-				type:
-					JSON.parse(request).type === "retireRuntime"
-						? "retired"
-						: "discarded",
-			}),
-	}),
-	commitAttachmentDownloadSinkRuntimeIncarnation: async () => undefined,
-	attachmentUploadSourceExecutorFactory: () => ({
-		invoke: async (request: string) => ({
-			controlResponseJson: JSON.stringify({
-				type:
-					JSON.parse(request).type === "retireRuntime"
-						? "retired"
-						: "invariantViolation",
-			}),
-		}),
-	}),
-	deviceTimerLivenessProbe: async () => undefined,
-};
-
-const unavailableForegroundUploadBinary = {
-	beginForegroundUpload: () => {
-		throw new Error("foreground Upload is unavailable in this test");
-	},
-	writeForegroundUpload: async () => undefined,
-	finishForegroundUpload: async () => ({ type: "notDispatched" as const }),
-	abortForegroundUpload: async () => undefined,
-};
-
 /** Every port the Worker needs. A test names only the ones it is about. */
 function workerDeps(
 	overrides: Partial<RuntimeWorkerServiceDeps> &
@@ -52,12 +24,8 @@ function workerDeps(
 		executor: { invoke: async () => "{}" },
 		platformStorageExecutor: { invoke: async () => "{}" },
 		httpExecutor: { invoke: async () => "{}", cancel: () => undefined },
-		binaryTransferExecutorFactory: () => ({
-			...unavailableForegroundUploadBinary,
-			invoke: async () => ({ controlResponseJson: "{}" }),
-			close: () => undefined,
-		}),
-		...authenticatedDownloadSinkPorts,
+		objectStorage: new WebObjectStorage(),
+		deviceTimerLivenessProbe: async () => undefined,
 		authClient: { clientId: "client", platform: "web", version: "1" },
 		...overrides,
 	};
@@ -92,17 +60,16 @@ class RuntimeDouble {
 		callback('{"type":"initial"}');
 	}
 
-	request_json(requestId: string, requestJson: string): Promise<string> {
+	request_json(
+		requestId: string,
+		requestJson: string,
+		_source: FileSource | undefined,
+		_target: FileTarget,
+	): Promise<string> {
 		this.requests.push({ requestId, requestJson });
 		return this.requestResult;
 	}
 
-	begin_vault_export_output(): string {
-		throw new Error("Unexpected Export output admission");
-	}
-	finish_vault_export_output(): void {
-		throw new Error("Unexpected Export output cleanup");
-	}
 	unobserve(observationId: string): void {
 		this.observations.delete(observationId);
 	}
@@ -216,137 +183,44 @@ describe("Runtime worker service", () => {
 	});
 
 	test("authenticated production passes the fixed ports of its host", async () => {
-		const runtime = new RuntimeDouble();
-		const readiness: string[] = [];
-		runtime.open = async () => {
-			runtime.openCalls += 1;
-			readiness.push("open");
-		};
-		runtime.request_json = async () => {
-			readiness.push("request");
-			return "{}";
-		};
 		const configured: unknown[] = [];
-		let constructorThis: unknown;
-		const binaryExecutor = {
-			...unavailableForegroundUploadBinary,
-			invoke: async () => ({ controlResponseJson: "{}" }),
-			close: () => undefined,
-		};
-		let configuredDownloadSink: unknown;
-		let configuredUploadSource: unknown;
-		let configuredTakeUploadSourceBinary: unknown;
-		const configuredService = createRuntimeWorkerService(
+		const objectStorage = new WebObjectStorage();
+		const service = createRuntimeWorkerService(
 			workerDeps({
-				binaryTransferExecutorFactory: () => binaryExecutor,
-				runtimeIncarnationIdentity: () => "runtime-fixed",
-				prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-					expect(identity).toBe("runtime-fixed");
-					readiness.push("prepare");
-				},
-				commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-					expect(identity).toBe("runtime-fixed");
-					readiness.push("activate");
-				},
+				objectStorage,
 				authClient: {
 					clientId: "bittery-web",
 					platform: "web",
 					version: "0.5.2",
 				},
-				loadWasm: async () =>
-					({
-						WebClientRuntime: {
-							withConfiguredHost(
-								this: unknown,
-								_replica: unknown,
-								_platform: unknown,
-								_http: unknown,
-								_cancel: unknown,
-								binary: unknown,
-								clientId: string,
-								platform: string,
-								version: string,
-								downloadSink: unknown,
-								uploadSource: unknown,
-								takeUploadSourceBinary: unknown,
-							) {
-								readiness.push("construct");
-								constructorThis = this;
-								configured.push(binary, clientId, platform, version);
-								configuredDownloadSink = downloadSink;
-								configuredUploadSource = uploadSource;
-								configuredTakeUploadSourceBinary = takeUploadSourceBinary;
-								return runtime;
-							},
+				claimTab: async () => "2",
+				loadWasm: async () => ({
+					WebClientRuntime: {
+						withConfiguredHost(_replica, _platform, _http, _cancel, ...rest) {
+							configured.push(...rest);
+							return new RuntimeDouble();
 						},
-					}) as unknown as RuntimeWasm,
+					},
+				}),
 			}),
 		);
-		await configuredService.request(
+		await service.request(
 			{ type: "request", requestId: "auth", requestJson: "{}" },
 			new AbortController().signal,
 			() => undefined,
 		);
-		expect(configured).toEqual([binaryExecutor, "bittery-web", "web", "0.5.2"]);
-		expect(Reflect.ownKeys(configuredDownloadSink as object)).toEqual([
-			"invoke",
-		]);
-		expect(Reflect.ownKeys(configuredUploadSource as object)).toEqual([
-			"invoke",
-		]);
-		expect(configuredTakeUploadSourceBinary).toBeFunction();
-		let getterCalls = 0;
-		const hostile = new Uint8Array([9, 8]);
-		Object.defineProperty(hostile, "byteLength", {
-			get() {
-				getterCalls += 1;
-				throw new Error("hostile byteLength getter");
-			},
-		});
-		expect(
-			(
-				configuredTakeUploadSourceBinary as (
-					value: unknown,
-				) => ArrayBuffer | undefined
-			)(hostile),
-		).toBeUndefined();
-		expect(getterCalls).toBe(0);
-		expect(Uint8Array.prototype.slice.call(hostile)).toEqual(new Uint8Array(2));
-		expect(constructorThis).toBeDefined();
-		expect(readiness).toEqual([
-			"prepare",
-			"construct",
-			"open",
-			"activate",
-			"request",
+		expect(configured).toEqual([
+			objectStorage,
+			"bittery-web",
+			"web",
+			"0.5.2",
+			"2",
 		]);
 	});
 
-	test("authenticated constructor failure closes the created binary executor before any open or request", async () => {
-		const runtime = new RuntimeDouble();
-		let binaryCloses = 0;
-		let releaseBinaryClose!: () => void;
-		const binaryCloseHeld = new Promise<void>((resolve) => {
-			releaseBinaryClose = resolve;
-		});
-		let uploadRetirements = 0;
+	test("a constructor that fails is reported without its details", async () => {
 		const service = createRuntimeWorkerService(
 			workerDeps({
-				binaryTransferExecutorFactory: () => ({
-					...unavailableForegroundUploadBinary,
-					invoke: async () => ({ controlResponseJson: "{}" }),
-					close: async () => {
-						binaryCloses += 1;
-						await binaryCloseHeld;
-					},
-				}),
-				attachmentUploadSourceExecutorFactory: () => ({
-					invoke: async (request) => {
-						if (JSON.parse(request).type === "retireRuntime")
-							uploadRetirements += 1;
-						return { controlResponseJson: '{"type":"retired"}' };
-					},
-				}),
 				loadWasm: async () => ({
 					WebClientRuntime: {
 						withConfiguredHost: () => {
@@ -356,116 +230,47 @@ describe("Runtime worker service", () => {
 				}),
 			}),
 		);
-		let rejected = false;
-		const failedStartup = service
-			.request(
+		await expect(
+			service.request(
 				{ type: "request", requestId: "construction", requestJson: "{}" },
 				new AbortController().signal,
 				() => undefined,
-			)
-			.catch((error: unknown) => {
-				rejected = true;
-				throw error;
-			});
-		while (binaryCloses < 1)
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(rejected).toBe(false);
-		releaseBinaryClose();
-		await expect(failedStartup).rejects.toMatchObject({
-			code: "RUNTIME_START_FAILED",
-		});
-		expect(binaryCloses).toBe(1);
-		expect(uploadRetirements).toBe(1);
-		expect(runtime.openCalls).toBe(0);
-		expect(runtime.requests).toHaveLength(0);
+			),
+		).rejects.toMatchObject({ code: "RUNTIME_START_FAILED" });
 	});
 
-	test("failed sink activation closes the unexposed Runtime and retries cleanup with a fresh scope", async () => {
-		const runtimes = [new RuntimeDouble(), new RuntimeDouble()];
-		const activations: string[] = [];
-		const lifecycle: string[] = [];
-		const pending = new Set<string>();
-		let loads = 0;
-		let identities = 0;
-		const service = createRuntimeWorkerService(
-			workerDeps({
-				prepareAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-					pending.add(identity);
-					lifecycle.push(`prepare:${identity}`);
+	test("a file goes to Core with its request, and one comes back only when Core finished it", async () => {
+		const runtime = new RuntimeDouble();
+		const send = (requestId: string, file?: Blob) =>
+			runtimeService(runtime).service.request(
+				{
+					type: "request",
+					requestId,
+					requestJson: "{}",
+					...(file && { file }),
 				},
-				attachmentDownloadSinkExecutorFactory: (identity) => ({
-					invoke: async (request) => {
-						if (
-							JSON.parse(request).type !== "retireRuntime" ||
-							!pending.has(identity)
-						)
-							return '{"type":"invariantViolation"}';
-						pending.delete(identity);
-						lifecycle.push(`retire:${identity}`);
-						return '{"type":"retired"}';
-					},
-				}),
-				runtimeIncarnationIdentity: () => `scope-${++identities}`,
-				commitAttachmentDownloadSinkRuntimeIncarnation: async (identity) => {
-					activations.push(identity);
-					lifecycle.push(`commit:${identity}`);
-					if (activations.length === 1) throw new Error("discard failed");
-					pending.delete(identity);
-				},
-				loadWasm: async () => {
-					const runtime = runtimes[loads++];
-					if (runtime === undefined)
-						throw new Error("unexpected reconstruction");
-					return {
-						WebClientRuntime: {
-							withConfiguredHost(
-								_replica: unknown,
-								_platform: unknown,
-								_http: unknown,
-								_cancel: unknown,
-								_binary: unknown,
-								_client: unknown,
-								_platformName: unknown,
-								_version: unknown,
-								sink: { invoke(request: string): Promise<string> },
-							) {
-								runtime.close = async () => {
-									runtime.closeCalls += 1;
-									await sink.invoke('{"type":"retireRuntime"}');
-								};
-								return runtime;
-							},
-						},
-					} as unknown as RuntimeWasm;
-				},
-			}),
-		);
-		const command = {
-			type: "request" as const,
-			requestId: "download",
-			requestJson: "{}",
+				new AbortController().signal,
+				() => undefined,
+			);
+		const read: string[] = [];
+		runtime.request_json = async (requestId, _json, source, target) => {
+			for (let part = await source?.read(3); part?.byteLength; ) {
+				read.push(new TextDecoder().decode(part));
+				part = await source?.read(3);
+			}
+			target.write(new TextEncoder().encode("opened"));
+			if (requestId !== "refused") target.finish();
+			target.discard();
+			return "{}";
 		};
-		await expect(
-			service.request(command, new AbortController().signal, () => undefined),
-		).rejects.toMatchObject({ code: "RUNTIME_START_FAILED" });
-		expect(runtimes[0]?.requests).toHaveLength(0);
-		expect(runtimes[0]?.closeCalls).toBe(1);
-		await service.request(
-			command,
-			new AbortController().signal,
-			() => undefined,
-		);
-		expect(activations).toEqual(["scope-1", "scope-2"]);
-		expect(lifecycle).toEqual([
-			"prepare:scope-1",
-			"commit:scope-1",
-			"retire:scope-1",
-			"prepare:scope-2",
-			"commit:scope-2",
-		]);
-		expect(pending.size).toBe(0);
-		expect(identities).toBe(2);
-		expect(runtimes[1]?.requests).toHaveLength(1);
+
+		await send("upload", new Blob(["chosen"]));
+		const downloaded = (await send("download")) as { file: Blob };
+		const refused = await send("refused");
+
+		expect(read).toEqual(["cho", "sen"]);
+		expect(await downloaded.file.text()).toBe("opened");
+		expect(refused).toEqual({ json: "{}" });
 	});
 
 	test("authenticated open and cleanup rejection stays terminal and redacted", async () => {
@@ -479,12 +284,8 @@ describe("Runtime worker service", () => {
 			throw new Error("close leaked credential=close-secret");
 		};
 		let loads = 0;
-		let activations = 0;
 		const service = createRuntimeWorkerService(
 			workerDeps({
-				commitAttachmentDownloadSinkRuntimeIncarnation: async () => {
-					activations += 1;
-				},
 				loadWasm: async () => {
 					loads += 1;
 					return {
@@ -523,7 +324,6 @@ describe("Runtime worker service", () => {
 		expect(runtime.openCalls).toBe(1);
 		expect(runtime.closeCalls).toBe(1);
 		expect(loads).toBe(1);
-		expect(activations).toBe(0);
 	});
 
 	test("close racing authenticated open and cleanup rejection stays terminal and redacted", async () => {
@@ -660,7 +460,7 @@ describe("Runtime worker service", () => {
 				new AbortController().signal,
 				() => undefined,
 			),
-		).toBe('{"type":"AuthenticationUnavailable"}');
+		).toEqual({ json: '{"type":"AuthenticationUnavailable"}' });
 		expect(loads).toBe(2);
 		expect(recovered.openCalls).toBe(1);
 	});
@@ -719,9 +519,9 @@ describe("Runtime worker service", () => {
 			() => undefined,
 		);
 
-		expect(wiped).toBe(
-			'{"type":"teardown","scope":{"type":"device"},"status":"complete","failures":[]}',
-		);
+		expect(wiped).toEqual({
+			json: '{"type":"teardown","scope":{"type":"device"},"status":"complete","failures":[]}',
+		});
 		expect(wedged.requests).toEqual([
 			{ requestId: "wipe", requestJson: '{"type":"wipe"}' },
 		]);
@@ -761,7 +561,7 @@ describe("Runtime worker service", () => {
 				new AbortController().signal,
 				() => undefined,
 			),
-		).toBe('{"type":"AuthenticationUnavailable"}');
+		).toEqual({ json: '{"type":"AuthenticationUnavailable"}' });
 		expect(loads).toBe(2);
 		expect(recovered.openCalls).toBe(1);
 		expect(recovered.requests).toEqual([
@@ -856,7 +656,7 @@ describe("Runtime worker service", () => {
 			expect(contention.wedged.closeCalls).toBe(0);
 
 			contention.finishWipe();
-			expect(await contention.wiped).toBe(wipeOutcome);
+			expect(await contention.wiped).toEqual({ json: wipeOutcome });
 			expect(contention.wedged.closeCalls).toBe(1);
 			expect(contention.events).toEqual(["load#1", "close"]);
 			expect(contention.wedged.requests).toEqual([
@@ -877,7 +677,7 @@ describe("Runtime worker service", () => {
 			expect(contention.wedged.openCalls).toBe(1);
 
 			contention.finishWipe();
-			expect(await contention.wiped).toBe(wipeOutcome);
+			expect(await contention.wiped).toEqual({ json: wipeOutcome });
 			expect(contention.loads()).toBe(1);
 		});
 	}
@@ -997,7 +797,7 @@ describe("Runtime worker service", () => {
 		await expect(gated.retiring).rejects.toThrow(
 			"active Account has no durable Replica",
 		);
-		expect(await duringClose).toBe(wipeOutcome);
+		expect(await duringClose).toEqual({ json: wipeOutcome });
 		expect(gated.loads()).toBe(2);
 		expect(gated.second.openCalls).toBe(1);
 	});
@@ -1101,7 +901,7 @@ describe("Runtime worker service", () => {
 			() => undefined,
 		);
 
-		expect(wiped).toBe(wipeOutcome);
+		expect(wiped).toEqual({ json: wipeOutcome });
 		expect(wedged.requests).toEqual([
 			{ requestId: "wipe", requestJson: '{"type":"wipe"}' },
 		]);
@@ -1216,7 +1016,7 @@ describe("Runtime worker service", () => {
 				new AbortController().signal,
 				() => undefined,
 			),
-		).toBe('{"type":"AuthenticationUnavailable"}');
+		).toEqual({ json: '{"type":"AuthenticationUnavailable"}' });
 		expect(state.persistenceInvocations()).toBe(0);
 	});
 
@@ -1428,7 +1228,11 @@ test("a start that fails reports unavailable storage to the session", async () =
 	const client = createRuntimeClient({
 		transport: {
 			request: async (requestId, requestJson) =>
-				(await send({ type: "request", requestId, requestJson })) as string,
+				(await send({
+					type: "request",
+					requestId,
+					requestJson,
+				})) as RuntimeAnswer,
 			observe: async (observationId, requestJson) => {
 				await send({ type: "observe", observationId, requestJson });
 			},
@@ -1519,115 +1323,4 @@ test("the databases close only after the Runtime has drained", async () => {
 	);
 	await service.close();
 	expect(events).toEqual(["runtime", "databases"]);
-});
-
-test("a failed close retains control delivery until the same owner completes cleanup", async () => {
-	let subscriber: ((value: unknown) => void) | undefined;
-	let closeCalls = 0;
-	const channel = {
-		async request<T = unknown>(): Promise<T> {
-			return undefined as T;
-		},
-		subscribe(listener: (value: unknown) => void) {
-			subscriber = listener;
-			return () => {
-				subscriber = undefined;
-			};
-		},
-	};
-	const runtime = createWorkerRuntime(channel, async () => {
-		closeCalls += 1;
-		if (closeCalls === 1) throw new Error("host cleanup incomplete");
-	});
-	const controls: string[] = [];
-	await runtime.observe("export", "{}", () => undefined, {
-		onControl: (json) => controls.push(json),
-	});
-	await expect(runtime.close()).rejects.toThrow("host cleanup incomplete");
-	subscriber?.({
-		type: "observationControl",
-		observationId: "export",
-		controlJson: '{"type":"vaultExportRetired","reason":"runtimeClosed"}',
-	});
-	expect(controls).toEqual([
-		'{"type":"vaultExportRetired","reason":"runtimeClosed"}',
-	]);
-	await runtime.unobserve("export");
-	await runtime.close();
-	expect(closeCalls).toBe(2);
-	expect(subscriber).toBeUndefined();
-});
-
-test("Export output waits for successful host delivery and keeps admitted cleanup after retirement", async () => {
-	let notify: ((value: unknown) => void) | undefined;
-	let resolveAdmission: ((lease: string) => void) | undefined;
-	const admission = new Promise<string>((resolve) => {
-		resolveAdmission = resolve;
-	});
-	const requests: unknown[] = [];
-	const channel = {
-		async request<T = unknown>(payload: unknown): Promise<T> {
-			requests.push(payload);
-			if ((payload as { type: string }).type === "beginVaultExportOutput")
-				return (await admission) as T;
-			return undefined as T;
-		},
-		subscribe(listener: (value: unknown) => void) {
-			notify = listener;
-			return () => {
-				notify = undefined;
-			};
-		},
-	};
-	const runtime = createWorkerRuntime(channel, async () => undefined);
-	let reentrant: Promise<unknown> | undefined;
-	await runtime.observe(
-		"export",
-		JSON.stringify({ type: "vaultExport", accountId: "a", vaultIds: ["v"] }),
-		() => {
-			reentrant = runtime
-				.beginVaultExportOutput("export")
-				.catch((error) => error);
-		},
-	);
-	await expect(runtime.beginVaultExportOutput("export")).rejects.toThrow(
-		"not been delivered",
-	);
-	notify?.({
-		type: "observation",
-		observationId: "export",
-		projectionJson: "{}",
-	});
-	expect(await reentrant).toBeInstanceOf(Error);
-	expect(requests).toHaveLength(1);
-	const admitted = runtime.beginVaultExportOutput("export");
-	notify?.({
-		type: "observationControl",
-		observationId: "export",
-		controlJson: '{"type":"vaultExportRetired","reason":"scopeRetired"}',
-	});
-	resolveAdmission?.("original-lease");
-	expect(await admitted).toBe("original-lease");
-	await expect(runtime.beginVaultExportOutput("export")).rejects.toThrow(
-		"retired",
-	);
-	await runtime.finishVaultExportOutput("export", "original-lease");
-	expect(requests).toEqual([
-		{
-			type: "observe",
-			observationId: "export",
-			requestJson: JSON.stringify({
-				type: "vaultExport",
-				accountId: "a",
-				vaultIds: ["v"],
-			}),
-		},
-		{ type: "beginVaultExportOutput", observationId: "export" },
-		{
-			type: "finishVaultExportOutput",
-			observationId: "export",
-			outputLeaseId: "original-lease",
-		},
-	]);
-	await runtime.close();
 });

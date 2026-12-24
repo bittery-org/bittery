@@ -891,20 +891,8 @@ export const ubrn_uniffi_bittery_crypto_api_fn_method_srpserver_generate_ephemer
   b: number,
   c: number,
 ) => bigint;
-export const webclientruntime_begin_vault_export_output: (
-  a: number,
-  b: number,
-  c: number,
-) => [number, number, number, number];
 export const webclientruntime_cancel: (a: number, b: number, c: number) => void;
 export const webclientruntime_close: (a: number) => any;
-export const webclientruntime_finish_vault_export_output: (
-  a: number,
-  b: number,
-  c: number,
-  d: number,
-  e: number,
-) => [number, number];
 export const webclientruntime_installLocalDatabases: (
   a: number,
   b: any,
@@ -916,7 +904,6 @@ export const webclientruntime_observe_json: (
   d: number,
   e: number,
   f: any,
-  g: number,
 ) => [number, number];
 export const webclientruntime_open: (a: number) => any;
 export const webclientruntime_request_json: (
@@ -925,6 +912,8 @@ export const webclientruntime_request_json: (
   c: number,
   d: number,
   e: number,
+  f: number,
+  g: any,
 ) => any;
 export const webclientruntime_unobserve: (
   a: number,
@@ -943,11 +932,8 @@ export const webclientruntime_withConfiguredHost: (
   i: number,
   j: number,
   k: number,
-  l: any,
-  m: any,
-  n: any,
-  o: number,
-  p: number,
+  l: number,
+  m: number,
 ) => [number, number, number];
 export const ffi_bittery_crypto_api_rustbuffer_alloc: (
   a: number,
@@ -969,12 +955,27 @@ export const ffi_bittery_crypto_api_rustbuffer_reserve: (
   c: bigint,
   d: number,
 ) => void;
+export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___core_6a51abefd5362b2___option__Option_js_sys_e3907983d50e2742___Uint8Array___core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+  a: number,
+  b: number,
+  c: number,
+) => [number, number];
 export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined___js_sys_e3907983d50e2742___Function_fn_wasm_bindgen_5049909734251a57___JsValue_____wasm_bindgen_5049909734251a57___sys__Undefined_______true_: (
   a: number,
   b: number,
   c: any,
   d: any,
 ) => void;
+export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Uint8Array__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
+  a: number,
+  b: number,
+  c: any,
+) => [number, number];
+export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___js_sys_e3907983d50e2742___Uint8Array__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true__164: (
+  a: number,
+  b: number,
+  c: any,
+) => [number, number];
 export const wasm_bindgen_5049909734251a57___convert__closures_____invoke___wasm_bindgen_5049909734251a57___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_5049909734251a57___JsError___true_: (
   a: number,
   b: number,

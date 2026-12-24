@@ -10,19 +10,55 @@ use crate::{
         AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
         MAX_IMPORT_ITEMS as MAX_IMPORT,
     },
-    test_fixtures::{rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_KEY},
+    test_fixtures::{rsa_identity, TEST_VAULT_KEY},
     ItemDraft,
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{
     decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
-    rewrap_attachment_key, AadContext, EncryptedData, VaultKeyWrapContext,
+    rewrap_attachment_key,
+    srp6a::{Ephemeral, HashAlgorithm, PrimeGroup},
+    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
 const CREATED_AT: &str = "2026-08-23T00:00:00Z";
+
+pub(super) const EMAIL: &str = "user-1@example.com";
+pub(super) const PASSWORD: &str = "correct horse battery staple";
+pub(super) const SECRET_KEY: &str = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
+
+/// How the person signs in, and the private key that this opens.
+#[derive(Clone)]
+pub(super) struct Credentials {
+    srp_salt: String,
+    srp_verifier: String,
+    pub(super) master_unlock_key: [u8; 32],
+    pub(super) encrypted_private_key: String,
+}
+
+impl Credentials {
+    fn new(password: &str) -> Self {
+        let created = crate::account_keys::AccountCredentials::create(EMAIL, password, SECRET_KEY);
+        let created = created.unwrap();
+        let private_key = &rsa_identity().private_key;
+        let sealed = bittery_crypto_core::encrypt(private_key, &*created.master_unlock_key);
+        Self {
+            master_unlock_key: *created.master_unlock_key,
+            encrypted_private_key: serde_json::to_string(&sealed.unwrap()).unwrap(),
+            srp_salt: created.srp_salt,
+            srp_verifier: created.srp_verifier,
+        }
+    }
+
+    /// Those of every new Server.
+    pub(super) fn first() -> &'static Self {
+        static FIRST: std::sync::OnceLock<Credentials> = std::sync::OnceLock::new();
+        FIRST.get_or_init(|| Self::new(PASSWORD))
+    }
+}
 
 /// How this Account holds the key of a Vault.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +133,12 @@ pub(super) const NEIGHBOUR: &str = "https://other.example.test";
 pub(super) const SESSION_MS: u64 = 24 * 3_600_000;
 
 pub(super) struct ServerState {
+    pub(super) credentials: Credentials,
+    login_attempts: BTreeMap<String, Ephemeral>,
+    /// Asks for this many instead of what the Account has.
+    pub(super) kdf_iterations: Option<u32>,
+    /// Tokens of the Sessions that somebody signed out of.
+    pub(super) signed_out: Vec<String>,
     sessions: Vec<Session>,
     issued_tokens: usize,
     pub(super) now_ms: u64,
@@ -117,6 +159,8 @@ pub(super) struct ServerState {
     pub(super) writes_fail: bool,
     /// Decides, and drops the answer.
     pub(super) lose_replies: usize,
+    /// The same for a request about a file.
+    pub(super) lose_file_replies: usize,
     pub(super) page_size: usize,
     pub(super) refreshes: usize,
     pub(super) hidden_vaults: Vec<String>,
@@ -134,7 +178,92 @@ pub(super) struct ServerState {
     pub(super) never_ends: bool,
 }
 
+/// What a Device waits for: something on this Device, which always comes to an end, or the network.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Step {
+    Local,
+    Network,
+}
+
+/// Stops a Device at one of the places where it waits. A test does something there and then lets it
+/// go on. The network never answers after that.
+#[derive(Default)]
+pub(super) struct Steps {
+    state: Mutex<StepState>,
+    changed: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct StepState {
+    /// How many more go through.
+    left: Option<usize>,
+    is_reached: bool,
+    /// Whatever happens on the Device goes on.
+    only_network: bool,
+}
+
+impl Steps {
+    pub(super) fn stop_at_the_network(&self) {
+        *self.state.lock().unwrap() = StepState {
+            left: Some(0),
+            is_reached: false,
+            only_network: true,
+        };
+    }
+
+    pub(super) fn stop_after(&self, steps: usize) {
+        *self.state.lock().unwrap() = StepState {
+            left: Some(steps),
+            ..StepState::default()
+        };
+    }
+
+    pub(super) fn go_on(&self) {
+        self.state.lock().unwrap().left = None;
+        self.changed.notify_waiters();
+    }
+
+    pub(super) async fn reached(&self) {
+        self.until(|state| state.is_reached).await;
+    }
+
+    pub(super) async fn pass(&self, step: Step) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.only_network && step == Step::Local {
+                return;
+            }
+            match &mut state.left {
+                None => return,
+                Some(0) => {}
+                Some(left) => {
+                    *left -= 1;
+                    return;
+                }
+            }
+            state.is_reached = true;
+        }
+        self.changed.notify_waiters();
+        if step == Step::Network {
+            return std::future::pending().await;
+        }
+        self.until(|state| state.left.is_none()).await;
+    }
+
+    async fn until(&self, is_so: impl Fn(&StepState) -> bool) {
+        loop {
+            let mut changed = std::pin::pin!(self.changed.notified());
+            changed.as_mut().enable();
+            if is_so(&self.state.lock().unwrap()) {
+                return;
+            }
+            changed.await;
+        }
+    }
+}
+
 pub(super) struct TestServer {
+    pub(super) steps: Arc<Steps>,
     state: Mutex<ServerState>,
     /// The Server of another Account, under `NEIGHBOUR`.
     neighbour: Mutex<Option<Arc<TestServer>>>,
@@ -163,7 +292,7 @@ pub(super) fn wrapped_vault_key(
     match holds {
         Holds::AsOwner => encrypt_vault_key_with_muk(
             key,
-            &TEST_MASTER_UNLOCK_KEY,
+            &Credentials::first().master_unlock_key,
             &VaultKeyWrapContext::new(vault_id, USER, version as u64),
         ),
         Holds::AsMember => encrypt_vault_key_for_member(key, &rsa_identity().public_key),
@@ -276,6 +405,96 @@ impl ServerState {
 
     pub(super) fn end_sessions(&mut self) {
         self.sessions.clear();
+    }
+
+    pub(super) fn open_sessions(&self) -> usize {
+        self.sessions.len()
+    }
+
+    /// The person changes the master password on another device.
+    pub(super) fn change_password(&mut self, password: &str) {
+        let old = std::mem::replace(&mut self.credentials, Credentials::new(password));
+        let new = self.credentials.master_unlock_key;
+        for vault in &mut self.vaults {
+            if vault.holds == Holds::AsOwner {
+                let scope = VaultKeyWrapContext::new(&vault.id, USER, vault.key_version as u64);
+                let (key, _) = crate::account_keys::open_owner_vault_key(
+                    &vault.wrapped_key,
+                    &vault.id,
+                    USER,
+                    &old.master_unlock_key,
+                )
+                .unwrap();
+                vault.wrapped_key = encrypt_vault_key_with_muk(&key, &new, &scope).unwrap();
+            }
+        }
+        self.end_sessions();
+    }
+
+    /// Whoever proves the password gets what the Server returns for it.
+    fn prove(&mut self, attempt_id: &str, body: &Value) -> Option<String> {
+        let ephemeral = self.login_attempts.remove(attempt_id)?;
+        let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let session = srp.derive_session(
+            &ephemeral.secret,
+            body["clientPublicKey"].as_str()?,
+            &self.credentials.srp_salt,
+            "",
+            &self.credentials.srp_verifier,
+            body["clientProof"].as_str()?,
+        );
+        session.ok().map(|session| session.proof.clone())
+    }
+
+    /// The requests that need no Session.
+    fn login(&mut self, request: &Received) -> Option<Value> {
+        let steps = request.path.strip_prefix("/api/v1/auth/login-attempts")?;
+        let Some(attempt_id) = steps.strip_prefix('/') else {
+            let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+            let ephemeral = srp.generate_ephemeral(&self.credentials.srp_verifier);
+            let ephemeral = ephemeral.unwrap();
+            let id = format!("attempt-{}", self.received.len());
+            let kdf = bittery_crypto_core::current_kdf_profile();
+            let answer = json!({
+                "attemptId": id, "salt": self.credentials.srp_salt,
+                "serverPublicKey": ephemeral.public,
+                "kdfParams": {
+                    "algorithm": kdf.algorithm,
+                    "iterations": self.kdf_iterations.unwrap_or(kdf.iterations),
+                    "schemaVersion": kdf.schema_version
+                }
+            });
+            self.login_attempts.insert(id, ephemeral);
+            return Some(completed(201, &answer));
+        };
+        let attempt_id = attempt_id.trim_end_matches("/finish");
+        let Some(proof) = self.prove(attempt_id, &request.json()) else {
+            return Some(problem(401, "UNAUTHORIZED"));
+        };
+        let (token, ends_at_ms) = self.sign_in();
+        let keys = self.vaults.iter().map(|vault| {
+            json!({
+                "vaultId": vault.id, "vaultName": vault.name,
+                "vaultType": if vault.shared { "team" } else { "personal" },
+                "encryptedVaultKey": vault.wrapped_key, "role": vault.role,
+                "keyVersion": vault.key_version
+            })
+        });
+        let keys: Vec<_> = keys.collect();
+        Some(completed(
+            200,
+            &json!({
+                "expiresAt": super::create::rfc3339(ends_at_ms).unwrap(),
+                "serverProof": proof, "sessionId": format!("session-of-{token}"), "token": token,
+                "user": {
+                    "id": USER, "email": EMAIL, "name": "User One",
+                    "publicKey": rsa_identity().public_key,
+                    "encryptedPrivateKey": self.credentials.encrypted_private_key,
+                    "secretKeyHint": &SECRET_KEY[..9]
+                },
+                "vaultKeys": { "hasMore": false, "items": keys, "nextCursor": null }
+            }),
+        ))
     }
 
     fn session(&mut self, request: &Received) -> Option<&mut Session> {
@@ -426,7 +645,7 @@ impl ServerState {
             &wrapped_key,
             vault_id,
             USER,
-            &TEST_MASTER_UNLOCK_KEY,
+            &self.credentials.master_unlock_key,
         )
         .expect("a new Vault has a key that its owner opens")
         .0;
@@ -574,6 +793,32 @@ impl ServerState {
                     json!({ "items": item.attachments, "hasMore": false, "nextCursor": null });
                 return Some(completed(200, &page));
             }
+            ("POST", ["attachments", id, "download-urls"]) => {
+                let mut files = self.items.iter().flat_map(|item| &item.attachments);
+                let Some(file) = files.find(|file| file.id == *id) else {
+                    return Some(problem(404, "NOT_FOUND"));
+                };
+                return Some(completed(
+                    200,
+                    &json!({
+                        "attachmentId": id, "itemId": file.item_id, "vaultId": file.vault_id,
+                        "blobVaultId": file.blob_vault_id, "storageKey": file.storage_key,
+                        "envelopeVersion": file.envelope_version, "uploadedBy": file.uploaded_by,
+                        "downloadUrl": format!("https://objects.example.test/{id}"),
+                        "encryptedName": file.encrypted_name, "encryptionIv": file.encryption_iv,
+                        "encryptedContentType": file.encrypted_content_type,
+                        "encryptedContentTypeIv": file.encrypted_content_type_iv,
+                        "encryptionAlgorithm": file.encryption_algorithm,
+                        "fileSize": file.file_size
+                    }),
+                ));
+            }
+            ("DELETE", ["attachments", id]) => {
+                for item in &mut self.items {
+                    item.attachments.retain(|file| file.id != *id);
+                }
+                return Some(completed(200, &json!({ "success": true })));
+            }
             ("POST", ["items", _, "attachment-uploads"]) => "grant",
             ("POST", ["items", _, "attachments"]) => "register",
             ("PATCH", ["attachments", _]) => "rename",
@@ -584,10 +829,13 @@ impl ServerState {
             return Some(problem(409, "VAULT_KEY_SUPERSEDED"));
         }
         let answer = match step {
-            "grant" => json!({
-                "attachmentId": "uploaded", "key": "attachments/uploaded",
-                "uploadUrl": "https://objects.example.test/upload"
-            }),
+            "grant" => {
+                let id = format!("uploaded-{}", self.received.len());
+                json!({
+                    "attachmentId": id, "key": format!("attachments/{id}"),
+                    "uploadUrl": format!("https://objects.example.test/{id}")
+                })
+            }
             "register" => {
                 let item = self.item_mut(steps[1]).unwrap();
                 item.attachments.push(AuthorityAttachmentRecord {
@@ -711,7 +959,15 @@ impl ServerState {
         if self.travel_policy_unreadable {
             return problem(503, "UNAVAILABLE");
         }
-        if request.method != "GET" {
+        if request.path.ends_with("/disable") {
+            let body = request.json();
+            let attempt_id = body["attemptId"].as_str().unwrap().to_owned();
+            if self.prove(&attempt_id, &body).is_none() {
+                return problem(401, "UNAUTHORIZED");
+            }
+            self.hidden_vaults.clear();
+            self.event("travel_mode_updated", "user", USER, None);
+        } else if request.method != "GET" {
             let body = request.json();
             self.hidden_vaults = body["hiddenVaultIds"]
                 .as_array()
@@ -741,9 +997,18 @@ impl ServerState {
                 return answer.clone();
             }
         }
+        if let Some(answer) = self.login(request) {
+            return answer;
+        }
         if self.session(request).is_none() {
             self.refused_sessions += 1;
             return problem(401, "UNAUTHORIZED");
+        }
+        if request.path == "/api/v1/sessions/current" && request.method == "DELETE" {
+            let token = self.session(request).unwrap().token.clone();
+            self.sessions.retain(|session| session.token != token);
+            self.signed_out.push(token);
+            return completed(200, &json!({ "success": true }));
         }
         if request.path == "/api/v1/sessions/current/refresh" {
             let answer = self.renew(request);
@@ -765,6 +1030,10 @@ impl ServerState {
             return answer;
         }
         if let Some(answer) = self.file_request(request) {
+            if request.method != "GET" && self.lose_file_replies > 0 {
+                self.lose_file_replies -= 1;
+                return network_failure();
+            }
             return answer;
         }
         let path = request.path.as_str();
@@ -820,6 +1089,19 @@ fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]
     item.encryption_algorithm = sealed.algorithm;
 }
 
+/// What is stored for the file of `add_file`.
+pub(super) fn stored_file(vault_id: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let content = base64::engine::general_purpose::STANDARD.encode("text");
+    let scope = seal_scope(vault_id, "file", "attachment_blob", 1);
+    let sealed = encrypt_with_aad(&content, &[13; 32], &scope).unwrap();
+    serde_json::to_vec(&sealed).unwrap()
+}
+
+pub(super) fn json_network_failure() -> Value {
+    network_failure()
+}
+
 /// `notes.txt`, whose key is wrapped with the key of its Vault.
 fn sealed_file(item_id: &str, vault_id: &str, vault_key: &[u8; 32]) -> AuthorityAttachmentRecord {
     use base64::Engine as _;
@@ -860,7 +1142,12 @@ fn sealed_file(item_id: &str, vault_id: &str, vault_key: &[u8; 32]) -> Authority
 impl TestServer {
     pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
+            steps: Arc::default(),
             state: Mutex::new(ServerState {
+                credentials: Credentials::first().clone(),
+                login_attempts: BTreeMap::new(),
+                kdf_iterations: None,
+                signed_out: Vec::new(),
                 sessions: Vec::new(),
                 issued_tokens: 0,
                 now_ms: super::test_runtime::START_MS,
@@ -876,6 +1163,7 @@ impl TestServer {
                 offline: false,
                 writes_fail: false,
                 lose_replies: 0,
+                lose_file_replies: 0,
                 page_size: 500,
                 refreshes: 0,
                 hidden_vaults: Vec::new(),
@@ -1189,6 +1477,7 @@ impl SerializedHttpExecutor for TestServer {
         }
         let request = received(&request);
         self.state().received.push(request.clone());
+        self.steps.pass(Step::Network).await;
         loop {
             let mut changed = std::pin::pin!(self.changed.notified());
             changed.as_mut().enable();

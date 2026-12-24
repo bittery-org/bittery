@@ -8,7 +8,6 @@ use super::*;
 use crate::{auth_http::TeamPageHttpRoute, protocol::CurrentUserData, server_contract};
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled,
     authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
@@ -35,12 +34,8 @@ impl Runtime {
             role: role(user.role),
             has_recovery_key: user.has_recovery_key,
         };
-        flow.publish(RuntimeResponse::CurrentUser { user: result })
+        Ok(RuntimeResponse::CurrentUser { user: result })
     }
-}
-
-fn cancelled() -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::Cancelled, "Current User read cancelled")
 }
 
 fn authentication_required() -> RuntimeError {

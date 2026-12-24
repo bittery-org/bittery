@@ -22,7 +22,6 @@ impl Runtime {
         vault_type: CreateVaultType,
         icon: String,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         require_not_cancelled(&cancellation, "caller cancelled before durable acceptance")?;
@@ -34,22 +33,17 @@ impl Runtime {
             return Err(invalid_request("Vault icon is outside the shared bound"));
         }
         let work = self
-            .accept_work(
-                &account_id,
-                &cancellation,
-                accepted,
-                |state, material, now| {
-                    let vault_id = bittery_crypto_core::generate_uuid();
-                    let operation = prepare_vault(
-                        &state.user_id,
-                        material,
-                        &vault_id,
-                        (name, vault_type, icon),
-                        now,
-                    )?;
-                    Ok((operation, vault_id))
-                },
-            )
+            .accept_work(&account_id, &cancellation, |state, session, now| {
+                let vault_id = bittery_crypto_core::generate_uuid();
+                let operation = prepare_vault(
+                    &state.user_id,
+                    &session.keys,
+                    &vault_id,
+                    (name, vault_type, icon),
+                    now,
+                )?;
+                Ok((operation, vault_id))
+            })
             .await?;
         Ok(RuntimeResponse::VaultCreationAccepted {
             operation_id: work.operation_id,

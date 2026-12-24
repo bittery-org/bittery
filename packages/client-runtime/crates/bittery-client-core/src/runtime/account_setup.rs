@@ -46,14 +46,6 @@ pub(super) enum AccountSetup {
     },
 }
 
-/// One signup or recovery per Runtime. A request takes the setup out. The generation tells it whether
-/// somebody discarded the setup while it ran.
-#[derive(Default)]
-pub(super) struct AccountSetupSlot {
-    generation: u64,
-    setup: Option<AccountSetup>,
-}
-
 /// The credentials that the Server was asked to store.
 pub(super) struct SubmittedCredentials<'a> {
     pub(super) user_id: &'a str,
@@ -69,13 +61,11 @@ impl Runtime {
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let _admission = self.teardown_admission.read().await;
-        self.reject_request_during_pending_teardown(&request)?;
-        self.ensure_open()?;
+        let alive = self.until_any_lock()?;
         match request {
             RuntimeRequest::PrepareSignup => Ok(self.prepare_signup()),
             request @ RuntimeRequest::CompleteSignup { .. } => {
-                self.complete_signup(request, cancellation).await
+                self.complete_signup(alive, request, cancellation).await
             }
             RuntimeRequest::VerifyRecovery {
                 server_url,
@@ -84,48 +74,40 @@ impl Runtime {
                 insecure_transport_confirmed,
             } => {
                 let email = normalize_email(&email);
-                let token = self
-                    .sessionless_http(&server_url, insecure_transport_confirmed)?
-                    .verify_recovery(&email, code, cancellation)
-                    .await?;
+                let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+                let checked = http.verify_recovery(&email, code, cancellation.clone());
+                let token = alive.run(&cancellation, checked).await?;
                 let accepted = token.is_some();
-                self.replace_account_setup(token.map(|recovery_token| AccountSetup::Recovery {
-                    server_url,
-                    insecure_transport_confirmed,
-                    email,
-                    recovery_token,
-                }));
+                let mut access = self.access();
+                if !alive.is_over() {
+                    access.setup = token.map(|recovery_token| AccountSetup::Recovery {
+                        server_url,
+                        insecure_transport_confirmed,
+                        email,
+                        recovery_token,
+                    });
+                }
                 Ok(RuntimeResponse::RecoveryCodeChecked { accepted })
             }
             RuntimeRequest::RecoverAccount {
                 recovery_key,
                 new_master_password,
             } => {
-                self.recover_account(&recovery_key, &new_master_password, cancellation)
+                self.recover_account(alive, &recovery_key, &new_master_password, cancellation)
                     .await
             }
             RuntimeRequest::DiscardAccountSetup => {
-                self.discard_account_setup();
+                // Nobody waits here: what still runs has to notice by itself.
+                let _ = self.access().end_sign_ins();
                 Ok(RuntimeResponse::AccountSetupDiscarded)
             }
             _ => unreachable!("only signup and recovery requests enter this module"),
         }
     }
 
-    /// Lock, Wipe, close and leaving the page end here.
-    pub(super) fn discard_account_setup(&self) {
-        self.replace_account_setup(None);
-    }
-
     #[cfg(test)]
     pub(super) fn holds_account_setup(&self) -> bool {
-        self.account_setup_slot().setup.is_some()
-    }
-
-    pub(super) fn replace_account_setup(&self, setup: Option<AccountSetup>) {
-        let mut slot = self.account_setup_slot();
-        slot.generation += 1;
-        slot.setup = setup;
+        self.access().setup.is_some()
     }
 
     pub(super) fn prepared_account_key(
@@ -133,27 +115,13 @@ impl Runtime {
         account_id: &AccountId,
         kind: AccountKeyKind,
     ) -> Result<Zeroizing<String>, RuntimeError> {
-        match &self.account_setup_slot().setup {
+        match &self.access().setup {
             Some(AccountSetup::NewKey {
                 account_id: prepared_for,
                 kind: prepared_kind,
                 key,
             }) if prepared_for == account_id && *prepared_kind == kind => Ok(key.clone()),
             _ => Err(setup_missing()),
-        }
-    }
-
-    fn account_setup_slot(&self) -> std::sync::MutexGuard<'_, AccountSetupSlot> {
-        self.account_setup
-            .lock()
-            .expect("Account setup lock poisoned")
-    }
-
-    fn require_account_setup(&self, generation: u64) -> Result<(), RuntimeError> {
-        if self.account_setup_slot().generation == generation {
-            Ok(())
-        } else {
-            Err(setup_missing())
         }
     }
 
@@ -183,16 +151,17 @@ impl Runtime {
             secret_key: SecretString::from(secret_key.as_str()),
             recovery_key: SecretString::from(recovery_key.as_str()),
         };
-        self.replace_account_setup(Some(AccountSetup::Signup {
+        self.access().setup = Some(AccountSetup::Signup {
             secret_key,
             recovery_key,
-        }));
+        });
         response
     }
 
     /// Takes the prepared keys out for good: whatever comes of this request, they are not used again.
     async fn complete_signup(
         &self,
+        alive: Alive,
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -207,16 +176,12 @@ impl Runtime {
         else {
             unreachable!("the caller passes a signup")
         };
-        let (generation, secret_key, recovery_key) = {
-            let mut slot = self.account_setup_slot();
-            let Some(AccountSetup::Signup {
-                secret_key,
-                recovery_key,
-            }) = slot.setup.take()
-            else {
-                return Err(setup_missing());
-            };
-            (slot.generation, secret_key, recovery_key)
+        let Some(AccountSetup::Signup {
+            secret_key,
+            recovery_key,
+        }) = self.access().setup.take()
+        else {
+            return Err(setup_missing());
         };
         let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
         let email = normalize_email(&email);
@@ -241,66 +206,52 @@ impl Runtime {
             encrypted_vault_key: keys.encrypted_vault_key,
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
-        self.require_account_setup(generation)?;
-        require_not_cancelled(&cancellation)?;
-        let answer = http.sign_up(&request, cancellation.clone()).await;
-        request.invitation_token.zeroize();
-        let verified = settle_submission(
-            &http,
-            answer?,
-            SubmittedCredentials {
+        let verified = alive.run(&cancellation, async {
+            let answer = http.sign_up(&request, cancellation.clone()).await?;
+            let submitted = SubmittedCredentials {
                 user_id: &user_id,
                 email: &email,
                 master_password: &master_password,
                 secret_key: &secret_key,
                 kdf_profile: &credentials.kdf_profile,
-            },
-            cancellation,
-        )
-        .await?;
+            };
+            settle_submission(&http, answer, submitted, cancellation.clone()).await
+        });
+        let verified = verified.await;
+        request.invitation_token.zeroize();
+        let verified = verified?;
         let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
         );
         Ok(RuntimeResponse::SignupCompleted {
-            account_id: self.open_account(generation, verified, evidence).await,
+            account_id: self.open_account(alive, verified, evidence).await,
         })
     }
 
     async fn recover_account(
         &self,
+        alive: Alive,
         recovery_key: &str,
         new_master_password: &str,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let (generation, server_url, insecure_transport_confirmed, email, recovery_token) = {
-            let mut slot = self.account_setup_slot();
-            let Some(AccountSetup::Recovery {
-                server_url,
-                insecure_transport_confirmed,
-                email,
-                recovery_token,
-            }) = slot.setup.take()
-            else {
-                return Err(setup_missing());
-            };
-            (
-                slot.generation,
-                server_url,
-                insecure_transport_confirmed,
-                email,
-                recovery_token,
-            )
+        let Some(AccountSetup::Recovery {
+            server_url,
+            insecure_transport_confirmed,
+            email,
+            recovery_token,
+        }) = self.access().setup.take()
+        else {
+            return Err(setup_missing());
         };
         let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
-        let opened = open_recovery(
-            &http,
-            &recovery_token,
-            recovery_key,
-            &email,
-            cancellation.clone(),
-        )
-        .await;
+        let open = || {
+            let cancelled = cancellation.clone();
+            let opened = open_recovery(&http, &recovery_token, recovery_key, &email, cancelled);
+            alive.run(&cancellation, opened)
+        };
+        let opened = open().await;
         // Nothing was sent yet. A person who mistyped the Recovery Key or lost the connection tries
         // again with the same emailed code.
         if match &opened {
@@ -310,9 +261,9 @@ impl Runtime {
                 RuntimeErrorCode::ConnectionRequired | RuntimeErrorCode::RetryableTransport
             ),
         } {
-            let mut slot = self.account_setup_slot();
-            if slot.generation == generation {
-                slot.setup = Some(AccountSetup::Recovery {
+            let mut access = self.access();
+            if !alive.is_over() {
+                access.setup = Some(AccountSetup::Recovery {
                     server_url: server_url.clone(),
                     insecure_transport_confirmed,
                     email: email.clone(),
@@ -350,47 +301,34 @@ impl Runtime {
             )?;
             request.encrypted_private_key = keys.encrypted_private_key;
             request.encrypted_vault_keys = keys.encrypted_vault_keys;
-            self.require_account_setup(generation)?;
-            require_not_cancelled(&cancellation)?;
-            let answer = http.reset_password(&request, cancellation.clone()).await;
+            let submitted = http.reset_password(&request, cancellation.clone());
+            let answer = alive.run(&cancellation, submitted).await;
             if submission == MAX_SUBMISSIONS || !answer.as_ref().is_ok_and(vault_keys_were_outdated)
             {
                 break answer;
             }
             submission += 1;
-            let Some(current) = open_recovery(
-                &http,
-                &recovery_token,
-                recovery_key,
-                &email,
-                cancellation.clone(),
-            )
-            .await?
-            else {
+            let Some(current) = open().await? else {
                 return Ok(RuntimeResponse::RecoveryKeyRejected);
             };
             (data, old_master_unlock_key) = current;
         };
         request.recovery_token.zeroize();
-        let verified = settle_submission(
-            &http,
-            answer?,
-            SubmittedCredentials {
-                user_id: &data.user_id,
-                email: &email,
-                master_password: new_master_password,
-                secret_key: &secret_key,
-                kdf_profile: &credentials.kdf_profile,
-            },
-            cancellation,
-        )
-        .await?;
+        let submitted = SubmittedCredentials {
+            user_id: &data.user_id,
+            email: &email,
+            master_password: new_master_password,
+            secret_key: &secret_key,
+            kdf_profile: &credentials.kdf_profile,
+        };
+        let settled = settle_submission(&http, answer?, submitted, cancellation.clone());
+        let verified = alive.run(&cancellation, settled).await?;
         let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
         );
         Ok(RuntimeResponse::AccountRecovered {
-            account_id: self.open_account(generation, verified, evidence).await,
+            account_id: self.open_account(alive, verified, evidence).await,
             secret_key: SecretString::from(secret_key.as_str()),
         })
     }
@@ -399,20 +337,11 @@ impl Runtime {
     /// with them. That is no failure of the signup or the recovery: the person can sign in.
     async fn open_account(
         &self,
-        generation: u64,
+        alive: Alive,
         verified: Option<VerifiedAuthentication>,
         evidence: AuthenticationInstallationEvidence,
     ) -> Option<AccountId> {
-        let verified = verified?;
-        // Nothing opens after a Lock.
-        self.require_account_setup(generation).ok()?;
-        match self
-            .install_verified_authentication(verified, evidence)
-            .await
-        {
-            Ok(RuntimeResponse::SignedIn { account_id, .. }) => Some(account_id),
-            _ => None,
-        }
+        self.install(alive, verified?, evidence).await.ok()
     }
 }
 

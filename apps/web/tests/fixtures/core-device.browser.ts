@@ -25,9 +25,11 @@ const { runtime } = createWebClientRuntime({
 export async function request(
 	request: RuntimeRequest,
 ): Promise<RuntimeResponse> {
-	return decodeOutcome(
-		await runtime.request(crypto.randomUUID(), JSON.stringify(request)),
+	const answer = await runtime.request(
+		crypto.randomUUID(),
+		JSON.stringify(request),
 	);
+	return decodeOutcome(answer.json);
 }
 
 export async function signIn(user: TestUser): Promise<string> {

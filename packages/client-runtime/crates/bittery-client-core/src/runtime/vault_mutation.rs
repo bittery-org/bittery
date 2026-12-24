@@ -13,10 +13,9 @@ impl Runtime {
         account_id: AccountId,
         vault_id: String,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         let work = self
-            .accept_work(&account_id, &cancellation, accepted, |state, _, now| {
+            .accept_work(&account_id, &cancellation, |state, _, now| {
                 require_vault_manager(state, &vault_id, true)?;
                 let operation = vault_operation(
                     OperationKind::DeleteVault,
@@ -44,11 +43,10 @@ impl Runtime {
         name: Option<String>,
         icon: VaultIconPatch,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         let body = update_body(name.as_deref().map(str::trim), &icon)?;
         let work = self
-            .accept_work(&account_id, &cancellation, accepted, |state, _, now| {
+            .accept_work(&account_id, &cancellation, |state, _, now| {
                 require_vault_manager(state, &vault_id, false)?;
                 let operation = vault_operation(
                     OperationKind::UpdateVault,

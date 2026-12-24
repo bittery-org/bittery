@@ -1,42 +1,25 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use fred::clients::SubscriberClient;
 use fred::prelude::*;
-use serde::{Deserialize, Serialize};
 use tokio::{
-    sync::{broadcast, watch, RwLock},
+    sync::{broadcast, watch},
     task::JoinHandle,
 };
 use tracing::{info, warn};
 
-/// Channel capacity for local broadcast fanout.
+/// How many notices a slow connection may miss before it has to look for itself.
 const CHANNEL_CAPACITY: usize = 128;
+const SYNC_CHANNEL: &str = "sync:wake";
+const SESSIONS_CHANNEL: &str = "sessions:ended";
 
-/// Notification types sent over SSE.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum SyncNotification {
-    /// Something changed — client should call getEventsSince.
-    Sync,
-    /// A session was revoked — client should disconnect if it matches.
-    SessionRevoked {
-        session_id: String,
-        reason: Option<String>,
-    },
-}
-
-/// Unified pub/sub notification system.
-///
-/// Always provides in-memory broadcast for single-instance use.
-/// Optionally backed by Redis for cross-instance fan-out.
+/// Wakes every open stream, on this instance and with Redis on all others. A notice only says that it
+/// is time to look, and each stream looks for itself. Whoever hangs up drops what it subscribed to, so
+/// nobody has to count the connections.
 #[derive(Clone)]
 pub struct SyncPubSub {
-    /// Global sync broadcast — all SSE connections listen to this.
-    sync_sender: broadcast::Sender<()>,
-    /// Per-user control channels for session revocation.
-    control_channels: Arc<RwLock<HashMap<String, ControlEntry>>>,
-    /// Optional Redis backend for cross-instance fan-out.
+    changed: broadcast::Sender<()>,
+    ended: broadcast::Sender<String>,
     redis: Option<RedisBackend>,
 }
 
@@ -46,9 +29,11 @@ struct RedisBackend {
     subscriber: SubscriberClient,
 }
 
-struct ControlEntry {
-    sender: broadcast::Sender<SyncNotification>,
-    ref_count: usize,
+pub(crate) struct Notices {
+    /// Something changed, and clients fetch it with `/sync/changes`.
+    pub(crate) changed: broadcast::Receiver<()>,
+    /// The User of whom at least one Session ended.
+    pub(crate) ended: broadcast::Receiver<String>,
 }
 
 impl Default for SyncPubSub {
@@ -60,10 +45,9 @@ impl Default for SyncPubSub {
 impl SyncPubSub {
     /// Create an in-memory-only instance (no Redis).
     pub fn new() -> Self {
-        let (sync_sender, _) = broadcast::channel(CHANNEL_CAPACITY);
         Self {
-            sync_sender,
-            control_channels: Arc::new(RwLock::new(HashMap::new())),
+            changed: broadcast::channel(CHANNEL_CAPACITY).0,
+            ended: broadcast::channel(CHANNEL_CAPACITY).0,
             redis: None,
         }
     }
@@ -76,128 +60,42 @@ impl SyncPubSub {
         if let Err(error) = subscriber.init().await {
             warn!(error = %error, "failed to initialize Redis subscriber client");
         }
-
-        let (sync_sender, _) = broadcast::channel(CHANNEL_CAPACITY);
         Self {
-            sync_sender,
-            control_channels: Arc::new(RwLock::new(HashMap::new())),
             redis: Some(RedisBackend {
                 publish_pool: pool,
                 subscriber,
             }),
+            ..Self::new()
         }
     }
 
-    /// Notify all connected SSE clients that something changed.
-    /// Clients should call `getEventsSince` to fetch actual data.
     pub fn notify_sync(&self) {
-        // Local broadcast
-        let _ = self.sync_sender.send(());
-
-        // Cross-instance via Redis
-        if let Some(ref redis) = self.redis {
-            let pool = redis.publish_pool.clone();
-            tokio::spawn(async move {
-                if let Err(error) = pool.next().publish::<(), _, _>("sync:wake", "1").await {
-                    warn!(error = %error, "failed to publish sync wake to Redis");
-                }
-            });
-        }
+        let _ = self.changed.send(());
+        self.publish(SYNC_CHANNEL, "1".to_owned());
     }
 
-    /// Notify that a session was revoked.
-    /// The SSE endpoint checks if the revoked session matches its own.
-    pub fn notify_session_revoked(&self, user_id: &str, session_id: &str, reason: &str) {
-        let notification = SyncNotification::SessionRevoked {
-            session_id: session_id.to_string(),
-            reason: Some(reason.to_string()),
-        };
+    /// Call this once the end is committed, because every stream of the User looks at once.
+    pub fn notify_sessions_ended(&self, user_id: &str) {
+        let _ = self.ended.send(user_id.to_owned());
+        self.publish(SESSIONS_CHANNEL, user_id.to_owned());
+    }
 
-        // Local broadcast to user's channel
-        let rt = tokio::runtime::Handle::current();
-        let channels = self.control_channels.clone();
-        let user_id_owned = user_id.to_string();
-        let notification_clone = notification.clone();
-        rt.spawn(async move {
-            let channels = channels.read().await;
-            if let Some(entry) = channels.get(&user_id_owned) {
-                let _ = entry.sender.send(notification_clone);
+    fn publish(&self, channel: &'static str, message: String) {
+        let Some(redis) = &self.redis else {
+            return;
+        };
+        let pool = redis.publish_pool.clone();
+        tokio::spawn(async move {
+            if let Err(error) = pool.next().publish::<(), _, _>(channel, message).await {
+                warn!(channel, error = %error, "failed to publish to Redis");
             }
         });
-
-        // Cross-instance via Redis
-        if let Some(ref redis) = self.redis {
-            if let Ok(bytes) = serde_json::to_vec(&notification) {
-                let pool = redis.publish_pool.clone();
-                let channel = control_channel(user_id);
-                tokio::spawn(async move {
-                    if let Err(error) = pool.next().publish::<(), _, _>(&channel, bytes).await {
-                        warn!(error = %error, "failed to publish session revocation to Redis");
-                    }
-                });
-            }
-        }
     }
 
-    /// Subscribe to notifications for a user's SSE connection.
-    /// Returns receivers for global sync pings and per-user control messages.
-    pub async fn subscribe(
-        &self,
-        user_id: &str,
-    ) -> (
-        broadcast::Receiver<()>,
-        broadcast::Receiver<SyncNotification>,
-    ) {
-        let sync_rx = self.sync_sender.subscribe();
-
-        let mut channels = self.control_channels.write().await;
-        let control_rx = if let Some(entry) = channels.get_mut(user_id) {
-            entry.ref_count += 1;
-            entry.sender.subscribe()
-        } else {
-            let (tx, rx) = broadcast::channel(CHANNEL_CAPACITY);
-            channels.insert(
-                user_id.to_string(),
-                ControlEntry {
-                    sender: tx,
-                    ref_count: 1,
-                },
-            );
-            drop(channels);
-
-            // Subscribe in Redis for cross-instance control messages
-            if let Some(ref redis) = self.redis {
-                let ch = control_channel(user_id);
-                if let Err(error) = redis.subscriber.subscribe(&ch).await {
-                    warn!(channel = %ch, error = %error, "failed to subscribe to Redis channel");
-                }
-            }
-
-            rx
-        };
-
-        (sync_rx, control_rx)
-    }
-
-    /// Unsubscribe from a user's notifications (ref-counted).
-    pub async fn unsubscribe(&self, user_id: &str) {
-        let mut channels = self.control_channels.write().await;
-        if let Some(entry) = channels.get_mut(user_id) {
-            entry.ref_count = entry.ref_count.saturating_sub(1);
-            if entry.ref_count == 0 {
-                channels.remove(user_id);
-
-                // Unsubscribe from Redis
-                if let Some(ref redis) = self.redis {
-                    let subscriber = redis.subscriber.clone();
-                    let ch = control_channel(user_id);
-                    tokio::spawn(async move {
-                        if let Err(error) = subscriber.unsubscribe(&ch).await {
-                            warn!(channel = %ch, error = %error, "failed to unsubscribe from Redis");
-                        }
-                    });
-                }
-            }
+    pub(crate) fn subscribe(&self) -> Notices {
+        Notices {
+            changed: self.changed.subscribe(),
+            ended: self.ended.subscribe(),
         }
     }
 
@@ -211,8 +109,6 @@ impl SyncPubSub {
         let redis = self.redis.as_ref()?;
 
         let pubsub = Arc::clone(self);
-
-        // Subscribe to global sync wake channel
         let subscriber = redis.subscriber.clone();
         let mut message_rx = redis.subscriber.message_rx();
         Some(tokio::spawn(async move {
@@ -221,9 +117,9 @@ impl SyncPubSub {
                 return;
             }
             tokio::select! {
-                result = subscriber.subscribe("sync:wake") => {
+                result = subscriber.subscribe(vec![SYNC_CHANNEL, SESSIONS_CHANNEL]) => {
                     if let Err(error) = result {
-                        warn!(error = %error, "failed to subscribe to sync:wake");
+                        warn!(error = %error, "failed to subscribe to Redis channels");
                     }
                 }
                 changed = shutdown.changed() => {
@@ -246,25 +142,11 @@ impl SyncPubSub {
                         continue;
                     }
                 };
-                let channel = message.channel.to_string();
-
-                if channel == "sync:wake" {
-                    // Wake all local SSE connections
-                    let _ = pubsub.sync_sender.send(());
-                    continue;
-                }
-
-                if let Some(user_id) = channel.strip_prefix("control:") {
-                    // Decode and forward to per-user control channel
-                    let payload: Vec<u8> = match message.value.convert() {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    };
-                    if let Ok(notification) = serde_json::from_slice::<SyncNotification>(&payload) {
-                        let channels = pubsub.control_channels.read().await;
-                        if let Some(entry) = channels.get(user_id) {
-                            let _ = entry.sender.send(notification);
-                        }
+                if message.channel == SYNC_CHANNEL {
+                    let _ = pubsub.changed.send(());
+                } else if message.channel == SESSIONS_CHANNEL {
+                    if let Ok(user_id) = message.value.convert() {
+                        let _ = pubsub.ended.send(user_id);
                     }
                 }
             }
@@ -272,8 +154,4 @@ impl SyncPubSub {
             info!("Redis pub/sub dispatch loop ended");
         }))
     }
-}
-
-fn control_channel(user_id: &str) -> String {
-    format!("control:{user_id}")
 }

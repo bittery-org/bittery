@@ -245,11 +245,7 @@ async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
         let error = create_with(&harness, draft).await.unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
     }
-    harness
-        .runtime
-        .mark_account_locked(&harness.account_id)
-        .await
-        .unwrap();
+    harness.runtime.lock(&harness.account_id).await.unwrap();
     let error = create(&harness).await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::AuthenticationRequired);
     assert_eq!(harness.server.shares(), 0);

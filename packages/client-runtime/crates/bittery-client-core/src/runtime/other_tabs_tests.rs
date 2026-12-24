@@ -40,7 +40,7 @@ async fn a_tab_that_slept_through_several_locks_locks_and_leaves_the_open_tab_al
     let items = ObservationRequest::Items {
         account_id: account(),
     };
-    assert!(second.runtime.projection(&items).is_err());
+    assert!(second.runtime.shown(&items).is_err());
     assert!(!first.recheck().await);
     assert_eq!(access(&first), AccountAccessState::Unlocked);
 
@@ -70,8 +70,7 @@ async fn a_sign_out_a_removal_and_a_wipe_take_the_access_of_every_tab() {
             "only a new start shows what is left"
         );
         assert_ne!(access(&second), AccountAccessState::Unlocked);
-        let keys = second.runtime.live_master_unlock_keys.lock().unwrap().len();
-        assert_eq!(keys, 0);
+        assert!(second.runtime.opened(&account()).is_none());
         assert!(!second.has_session().await);
     }
 }
@@ -192,30 +191,6 @@ async fn activity_counts_while_a_tab_works_or_waits_for_its_turn() {
         assert_eq!(access(tab), AccountAccessState::Unlocked);
     }
     drop(turn);
-}
-
-/// A transfer may end after new credentials raised the lock number for the other tabs.
-#[tokio::test]
-async fn a_tab_does_not_take_its_own_lock_number_for_a_lock_of_another_tab() {
-    let (first, _second) = two_tabs().await;
-    let before = first.runtime.require_snapshot(&account()).unwrap();
-    let material = super::vault_key::VaultKeyMaterial {
-        master_unlock_key: zeroize::Zeroizing::new([9; 32]),
-        encrypted_private_key: None,
-    };
-    first
-        .runtime
-        .lock_other_tabs_for_a_new_key(before.clone(), &material, &HashMap::new())
-        .await
-        .unwrap();
-
-    let late = first
-        .runtime
-        .change_account(&before.as_ref().into(), |_| Ok(()))
-        .await;
-
-    assert!(late.is_err());
-    assert_eq!(access(&first), AccountAccessState::Unlocked);
 }
 
 #[tokio::test]

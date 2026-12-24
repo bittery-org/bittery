@@ -325,7 +325,6 @@ function FilesDialog({ item, onClose }: { item: Item; onClose: () => void }) {
 					isLoading={files.isLoading}
 					onDecryptMeta={files.decryptMeta}
 					onUpload={(file) => files.upload.mutateAsync(file)}
-					onPrepareUpload={files.prepareUpload}
 					onDownload={(file) => files.download.mutateAsync(file)}
 					onRename={(attachmentId, newName) =>
 						files.rename.mutateAsync({ attachmentId, newName })

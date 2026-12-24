@@ -1,88 +1,68 @@
-//! Inactivity is Device policy. Hosts report scoped input; the existing Runtime driver owns time.
+//! Locking after a time without activity. Hosts report what the person does, and Core owns the time.
 use super::*;
-use crate::Incarnation;
 
-/// A timer does not count the time a computer slept, so the clock is read again this often.
-const MAX_WAIT_MS: u64 = 5_000;
+/// No timer counts the time a computer slept. So nothing stays open for longer than this after it.
+const LOOK_MS: u64 = 1_000;
+/// Another tab may have shared its activity or changed the timeout.
+const READ_MS: u64 = 5_000;
+const DEFAULT_TIMEOUT_MS: i64 = 10 * 60 * 1_000;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Activity {
     account_id: AccountId,
-    incarnation: Incarnation,
-    received_at_ms: u64,
+    at_ms: u64,
 }
+
 #[derive(Default)]
 pub(super) struct InactivityState {
-    activity: Mutex<Option<Activity>>,
+    last: Mutex<Option<Activity>>,
     pub(super) wake: tokio::sync::Notify,
+}
+
+impl InactivityState {
+    fn last(&self) -> std::sync::MutexGuard<'_, Option<Activity>> {
+        self.last.lock().expect("activity lock poisoned")
+    }
 }
 
 impl Runtime {
     pub(super) async fn request_local_security(
         &self,
         request: RuntimeRequest,
-        cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = request
             .account_id()
             .expect("local security command is Account scoped")
             .clone();
         self.ensure_open()?;
-        let expected = self.require_snapshot(&account_id)?;
+        self.require_snapshot(&account_id)?;
         if matches!(&request, RuntimeRequest::RecordActivity { .. }) {
-            self.reject_request_during_pending_teardown(&request)?;
-            return self.record_activity(&expected).await;
+            return self.record_activity(&account_id).await;
         }
-        let _admission = self.teardown_admission.read().await;
-        let execution = self.account_execution_lock(&account_id)?;
-        let _execution = execution.lock().await;
-        self.ensure_open()?;
-        self.reject_request_during_pending_teardown(&request)?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        if expected.incarnation != snapshot.incarnation {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Local security input belongs to a retired Account generation",
-            ));
+        let _storage = self.storage_of(&account_id).await?;
+        if let RuntimeRequest::SetInactivityTimeout { timeout_ms, .. } = request {
+            self.platform_storage
+                .store_inactivity_timeout(&account_id, timeout_ms)
+                .await?;
+            self.inactivity.wake.notify_waiters();
         }
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "Local security input was cancelled",
-            ));
-        }
-        match request {
-            RuntimeRequest::SetInactivityTimeout { timeout_ms, .. } => {
-                self.platform_storage
-                    .store_inactivity_timeout(&account_id, timeout_ms)
-                    .await?;
-                self.inactivity.wake.notify_waiters();
-                self.local_security_settings(account_id).await
-            }
-            RuntimeRequest::LocalSecuritySettings { .. } => {
-                self.local_security_settings(account_id).await
-            }
-            _ => unreachable!("only local security commands are routed here"),
-        }
+        self.local_security_settings(account_id).await
     }
 
-    /// Waits for no other work on the Account. A Sync may take longer than the time after which the
-    /// Account locks, and somebody who works meanwhile must not be locked out.
-    async fn record_activity(&self, used: &AccountState) -> Result<RuntimeResponse, RuntimeError> {
+    async fn record_activity(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         // Input after the time was over must not extend it, for example after the computer slept.
         self.evaluate_inactivity().await?;
-        let received_at_ms = self.clock.now_ms()?;
-        *self
-            .inactivity
-            .activity
-            .lock()
-            .expect("activity lock poisoned") = Some(Activity {
-            account_id: used.account_id.clone(),
-            incarnation: used.incarnation.clone(),
-            received_at_ms,
+        let at_ms = self.clock.now_ms()?;
+        *self.inactivity.last() = Some(Activity {
+            account_id: account_id.clone(),
+            at_ms,
         });
-        self.share_activity(&used.account_id, received_at_ms)
-            .await?;
+        if self.is_unlocked(account_id) {
+            self.share_activity(at_ms).await?;
+        }
         self.inactivity.wake.notify_waiters();
         Ok(RuntimeResponse::ActivityRecorded)
     }
@@ -100,7 +80,7 @@ impl Runtime {
                 .platform_storage
                 .load_local_security()
                 .await?
-                .map_or(30 * 24 * 60 * 60 * 1000, |value| {
+                .map_or(super::biometric::DEFAULT_REENTRY_MS, |value| {
                     value.master_password_reentry_period_ms
                 }),
             account_id,
@@ -108,207 +88,116 @@ impl Runtime {
     }
 
     /// Activity in one tab counts for every tab.
-    async fn share_activity(
-        &self,
-        account_id: &AccountId,
-        received_at_ms: u64,
-    ) -> Result<(), RuntimeError> {
-        if !self.shares_stored_data()
-            || self
-                .account_access
-                .lock()
-                .expect("Account access lock poisoned")
-                .get(account_id)
-                != Some(&AccountAccessState::Unlocked)
-        {
+    async fn share_activity(&self, at_ms: u64) -> Result<(), RuntimeError> {
+        if !self.shares_stored_data() {
             return Ok(());
         }
-        self.platform_storage
-            .store_last_activity(received_at_ms)
-            .await
+        self.platform_storage.store_last_activity(at_ms).await
     }
 
-    pub(super) async fn reset_inactivity_after_unlock(&self, account_id: &AccountId) {
-        // The Extension still has its own activity owner and moves with its cutover.
-        if !self.auth_client_config.as_ref().is_some_and(|config| {
-            matches!(
-                config.platform,
-                crate::ClientPlatform::Desktop | crate::ClientPlatform::Web
-            )
-        }) {
-            return;
-        }
-        let Some(snapshot) = self.replica.snapshot(account_id) else {
-            return;
+    /// Whoever unlocks is there. This comes before the Account is open, or its old activity would lock
+    /// it at once.
+    pub(super) fn note_unlock(&self, account_id: &AccountId) {
+        // Without a clock nothing proves activity, so the Account locks.
+        let at_ms = self.now();
+        let mut last = self.inactivity.last();
+        let is_selected = last.as_ref().is_none_or(|last| {
+            last.account_id == *account_id || self.replica.snapshot(&last.account_id).is_none()
+        });
+        let account_id = if is_selected {
+            account_id.clone()
+        } else {
+            let selected = last.as_ref().map(|last| last.account_id.clone());
+            selected.unwrap_or_else(|| account_id.clone())
         };
-        // A clock error makes the next policy evaluation fail closed; it cannot grant grace.
-        let received_at_ms = self.clock.now_ms().unwrap_or(0);
-        {
-            let mut state = self
-                .inactivity
-                .activity
-                .lock()
-                .expect("activity lock poisoned");
-            let replace = state.as_ref().is_none_or(|activity| {
-                &activity.account_id == account_id
-                    || self.replica.snapshot(&activity.account_id).is_none()
-            });
-            if replace {
-                *state = Some(Activity {
-                    account_id: account_id.clone(),
-                    incarnation: snapshot.incarnation.clone(),
-                    received_at_ms,
-                });
-            }
-        }
-        // Not stored means that another tab may lock earlier, never later.
-        let _ = self.share_activity(account_id, received_at_ms).await;
-        self.inactivity.wake.notify_waiters();
+        *last = Some(Activity { account_id, at_ms });
     }
 
+    /// Not stored means that another tab may lock earlier, never later.
+    pub(super) async fn share_unlock(&self) {
+        let _ = self.share_activity(self.now()).await;
+    }
+
+    /// Locks everything when the time is over. Answers how long it lasts still, or `None` while it
+    /// does not count.
     pub(super) async fn evaluate_inactivity(&self) -> Result<Option<u64>, RuntimeError> {
         self.ensure_open()?;
-        let Some(expected) = self
-            .inactivity
-            .activity
-            .lock()
-            .expect("activity lock poisoned")
-            .clone()
-        else {
+        let Some(last) = self.inactivity.last().clone() else {
             return Ok(None);
         };
-        let selected_is_current = self
-            .replica
-            .snapshot(&expected.account_id)
-            .is_some_and(|snapshot| snapshot.incarnation == expected.incarnation)
-            && !self.account_teardown_is_pending(&expected.account_id);
-        if !self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .values()
-            .any(|access| *access == AccountAccessState::Unlocked)
-        {
+        if self.unlocked_accounts().is_empty() {
             return Ok(None);
         }
-        let timeout = if selected_is_current {
-            self.platform_storage
-                .load_inactivity_timeout(&expected.account_id)
-                .await
+        let remaining = self.remaining_time(&last).await;
+        if self.inactivity.last().as_ref() != Some(&last) {
+            return Ok(Some(0));
+        }
+        match remaining {
+            Ok(Some(0)) | Err(_) => {}
+            Ok(remaining) => return Ok(remaining),
+        }
+        // A setting or a clock that cannot be read must never count as "never".
+        let unlocked = self.unlocked_accounts();
+        self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await?;
+        remaining.map(|_| None)
+    }
+
+    async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
+        let is_here = self.replica.snapshot(&last.account_id).is_some();
+        let timeout_ms = if is_here && !self.is_leaving(&last.account_id) {
+            let storage = &self.platform_storage;
+            storage.load_inactivity_timeout(&last.account_id).await?
         } else {
-            // Preserve the existing default when the selected Account disappears. Other Accounts
-            // remain protected even when its renderer cannot report a new selection.
-            Ok(600_000)
+            // The others stay protected after the selected Account has gone.
+            DEFAULT_TIMEOUT_MS
         };
-        // Unreadable policy must never behave like Never. Retire access and return the error.
-        let now = self.clock.now_ms();
-        let failure = timeout
-            .as_ref()
-            .err()
-            .cloned()
-            .or_else(|| now.as_ref().err().cloned());
-        let timeout = if failure.is_some() {
-            0
-        } else {
-            timeout.unwrap_or(0)
-        };
-        if timeout < 0 {
+        let Ok(timeout_ms) = u64::try_from(timeout_ms) else {
             // Another tab may choose a time while this one waits for nothing.
-            return Ok(self.shares_stored_data().then_some(MAX_WAIT_MS));
-        }
-        let now = now.unwrap_or(expected.received_at_ms);
+            return Ok(self.shares_stored_data().then_some(READ_MS));
+        };
+        let now_ms = self.clock.now_ms()?;
         let shared = if self.shares_stored_data() {
             // A time from the future was written by another clock setting and proves nothing.
-            self.platform_storage
-                .load_last_activity()
-                .await
-                .ok()
-                .flatten()
-                .filter(|shared| *shared <= now)
+            let shared = self.platform_storage.load_last_activity().await;
+            shared.ok().flatten().filter(|shared| *shared <= now_ms)
         } else {
             None
         };
-        let last_activity_ms = expected.received_at_ms.max(shared.unwrap_or(0));
-        let elapsed = now.saturating_sub(last_activity_ms);
-        let remaining = (timeout as u64).saturating_sub(elapsed);
-        {
-            let state = self
-                .inactivity
-                .activity
-                .lock()
-                .expect("activity lock poisoned");
-            if state.as_ref() != Some(&expected) {
-                return Ok(Some(0));
-            }
-            if remaining > 0 {
-                return Ok(Some(remaining));
-            }
-        }
-        let targets: Vec<_> = self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .iter()
-            .filter(|(_, access)| **access == AccountAccessState::Unlocked)
-            .map(|(account, _)| account.clone())
-            .collect();
-        // Poll every existing retirement before waiting for one. A slow Account file drain cannot
-        // defer registering the other Accounts' retirement intents.
-        let mut retirements: Vec<_> = targets
-            .iter()
-            .map(|account| {
-                Some(Box::pin(
-                    self.retire_account_access(account, AccessRetirement::Lock),
-                ))
-            })
-            .collect();
-        let mut first_failure = failure;
-        std::future::poll_fn(|cx| {
-            let mut pending = false;
-            for retirement in &mut retirements {
-                let Some(future) = retirement else { continue };
-                match std::future::Future::poll(future.as_mut(), cx) {
-                    std::task::Poll::Ready(result) => {
-                        if let Err(error) = result {
-                            if first_failure.is_none() {
-                                first_failure = Some(error)
-                            }
-                        }
-                        *retirement = None;
-                    }
-                    std::task::Poll::Pending => pending = true,
-                }
-            }
-            if pending {
-                std::task::Poll::Pending
-            } else {
-                std::task::Poll::Ready(())
-            }
-        })
-        .await;
-        if let Some(error) = first_failure {
-            return Err(error);
-        }
-        Ok(None)
+        let last_ms = last.at_ms.max(shared.unwrap_or(0));
+        let elapsed_ms = now_ms.saturating_sub(last_ms);
+        Ok(Some(timeout_ms.saturating_sub(elapsed_ms)))
     }
 
     pub(super) async fn run_inactivity(&self) {
         loop {
-            if self.is_closed() {
-                return;
-            }
             let mut wake = std::pin::pin!(self.inactivity.wake.notified());
             wake.as_mut().enable();
-            let delay = self.evaluate_inactivity().await.ok().flatten();
             if self.is_closed() {
                 return;
             }
-            match delay {
-                Some(milliseconds) => {
-                    tokio::select! { () = wake => {}, () = self.device_timer.sleep_ms(milliseconds.min(MAX_WAIT_MS)) => {} }
+            let remaining = self.evaluate_inactivity().await.ok().flatten();
+            let time_is_over = async {
+                match remaining {
+                    Some(remaining) => self.until_the_clock_says(remaining.min(READ_MS)).await,
+                    None => std::future::pending().await,
                 }
-                None => wake.await,
+            };
+            tokio::select! {
+                () = wake => {}
+                () = time_is_over => {}
             }
+        }
+    }
+
+    async fn until_the_clock_says(&self, wait_ms: u64) {
+        let until_ms = self.now().saturating_add(wait_ms);
+        loop {
+            // A clock that stops working ends the wait as well.
+            let left_ms = until_ms.saturating_sub(self.clock.now_ms().unwrap_or(until_ms));
+            if left_ms == 0 {
+                return;
+            }
+            self.device_timer.sleep_ms(left_ms.min(LOOK_MS)).await;
         }
     }
 }

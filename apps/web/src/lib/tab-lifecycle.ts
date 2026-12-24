@@ -7,7 +7,6 @@ type Client = Pick<
 
 /** Core needs no more than this to tell use from no use. The shortest time is one minute. */
 const ACTIVITY_EVERY_MS = 5_000;
-const RETRY_MS = 1_000;
 
 /**
  * Lets Core decide again whenever this page may be out of date: another tab stored something, or
@@ -21,18 +20,13 @@ export function keepTabCurrent(
 ): void {
 	let running: Promise<void> | undefined;
 	let again = false;
-	let retry: ReturnType<typeof setTimeout> | undefined;
 	const recheck = (): Promise<void> => {
 		again = true;
 		running ??= (async () => {
 			while (again) {
 				again = false;
-				const { restartRequired, behind } = await client.recheckDevice();
+				const { restartRequired } = await client.recheckDevice();
 				if (restartRequired) restart();
-				else if (behind) {
-					clearTimeout(retry);
-					retry = setTimeout(recheckSoon, RETRY_MS);
-				}
 			}
 		})().finally(() => {
 			running = undefined;

@@ -139,6 +139,7 @@ pub(crate) async fn update_email(
     )
     .await
     .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
         &generate_resource_id("audit"),
@@ -230,6 +231,7 @@ pub(crate) async fn change_password(
     )
     .await
     .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
         &generate_resource_id("audit"),
@@ -271,6 +273,7 @@ pub(crate) async fn regenerate_secret_key(
     )
     .await
     .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
         &generate_resource_id("audit"),

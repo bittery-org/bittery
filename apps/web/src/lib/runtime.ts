@@ -54,9 +54,6 @@ const composition = createWebClientRuntime({
 		}),
 });
 
-/** Single-use grants for the plaintext of one upload or download. */
-export const { attachmentUploadSources, attachmentDownloadSinks } = composition;
-
 export const runtimeClient = createRuntimeClient({
 	transport: composition.runtime,
 	activeAccount: storage

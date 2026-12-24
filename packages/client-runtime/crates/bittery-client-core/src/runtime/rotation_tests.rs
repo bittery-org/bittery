@@ -490,8 +490,9 @@ async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
         assert!(open(&state.attachments[0], FILE, &new_key, &file).is_some());
     }
     // What the Account already held opens under the new key without another sign-in.
-    let items = setup.runtime.unlocked_items.lock().unwrap()[&setup.account_id].clone();
-    assert_eq!(items.items.len(), 1);
+    let session = setup.runtime.opened(&setup.account_id).unwrap();
+    assert_eq!(session.shown().items.len(), 1);
+    drop(session);
     setup.runtime.close().await;
 }
 
@@ -665,9 +666,8 @@ async fn leaving_names_only_the_team_and_is_sent_once() {
                 assert!(!unreachable);
                 assert_eq!(team_id, "team-1");
                 // The Session ended with the membership, so the keys are gone as well.
-                let access = setup.runtime.account_access.lock().unwrap();
-                assert_eq!(access[&setup.account_id], AccountAccessState::Locked);
-                drop(access);
+                let access = setup.runtime.account_access_state(&setup.account_id);
+                assert_eq!(access, Some(AccountAccessState::Locked));
             }
             Err(error) => {
                 assert!(unreachable);
@@ -703,8 +703,7 @@ async fn work_that_waits_does_not_hold_up_a_new_key() {
     let request = ObservationRequest::Items {
         account_id: setup.account_id.clone(),
     };
-    let RuntimeProjection::Items(shown) = setup.runtime.projection(&request).unwrap().projection
-    else {
+    let RuntimeProjection::Items(shown) = setup.runtime.shown(&request).unwrap() else {
         panic!("expected Items")
     };
     let waiting = shown.items.iter().find(|item| item.item_id == item_id);
@@ -868,36 +867,6 @@ async fn the_removed_person_never_gets_the_new_key() {
     assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
     assert_eq!(setup.server.calls("PUT"), 0);
     assert_eq!(setup.server_version(), 1);
-    setup.runtime.close().await;
-}
-
-/// The Server has confirmed the removal. Locking the app does not undo it.
-#[tokio::test]
-async fn a_confirmed_removal_is_reported_although_the_app_locks_afterwards() {
-    let setup = Arc::new(
-        setup(Behaviour {
-            hold_stage: true,
-            ..Behaviour::default()
-        })
-        .await,
-    );
-    setup.verify("member-3", other_rsa_identity()).await;
-    let removing = setup.clone();
-    let removal = tokio::spawn(async move { removing.remove_from_team().await });
-    setup.server.entered.acquire().await.unwrap().forget();
-    let account_id = setup.account_id.clone();
-    let lock = setup.request(RuntimeRequest::Lock { account_id });
-    let (removal, lock) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(removal, lock)
-    })
-    .await
-    .expect("Lock does not wait for the network");
-
-    lock.unwrap();
-    let RuntimeResponse::MemberRemoved { vault_ids_due, .. } = removal.unwrap().unwrap() else {
-        panic!("expected a removal")
-    };
-    assert_eq!(vault_ids_due, [TEST_VAULT_ID]);
     setup.runtime.close().await;
 }
 

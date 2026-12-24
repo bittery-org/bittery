@@ -771,6 +771,8 @@ describe("Runtime client requests", () => {
 	test("routes foreground Attachment work through the closed Runtime requests", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
+		const chosen = new Blob(["twelve bytes"]);
+		const opened = new Blob(["opened"]);
 		const requests = [
 			client.renameAttachment({
 				accountId: "account-1",
@@ -784,16 +786,16 @@ describe("Runtime client requests", () => {
 			client.downloadAttachment({
 				accountId: "account-1",
 				attachmentId: "attachment-1",
-				sinkCapabilityId: "sink-1",
 			}),
-			client.uploadAttachment({
-				accountId: "account-1",
-				itemId: "item-1",
-				name: "upload.txt",
-				contentType: "text/plain",
-				fileSize: "12",
-				sourceCapabilityId: "source-1",
-			}),
+			client.uploadAttachment(
+				{
+					accountId: "account-1",
+					itemId: "item-1",
+					name: "upload.txt",
+					contentType: "text/plain",
+				},
+				chosen,
+			),
 		];
 		await transport.settled();
 
@@ -813,7 +815,6 @@ describe("Runtime client requests", () => {
 				type: "downloadAttachment",
 				accountId: "account-1",
 				attachmentId: "attachment-1",
-				sinkCapabilityId: "sink-1",
 			},
 			{
 				type: "uploadAttachment",
@@ -822,7 +823,6 @@ describe("Runtime client requests", () => {
 				name: "upload.txt",
 				contentType: "text/plain",
 				fileSize: "12",
-				sourceCapabilityId: "source-1",
 			},
 		]);
 
@@ -842,14 +842,17 @@ describe("Runtime client requests", () => {
 				attachmentId: "attachment-1",
 			},
 		});
-		transport.answer({
-			type: "succeeded",
-			value: {
-				type: "attachmentDownloaded",
-				accountId: "account-1",
-				attachmentId: "attachment-1",
+		transport.answer(
+			{
+				type: "succeeded",
+				value: {
+					type: "attachmentDownloaded",
+					accountId: "account-1",
+					attachmentId: "attachment-1",
+				},
 			},
-		});
+			opened,
+		);
 		transport.answer({
 			type: "succeeded",
 			value: {
@@ -859,10 +862,17 @@ describe("Runtime client requests", () => {
 			},
 		});
 
+		const sent = transport.calls.filter((call) => call.type === "request");
+		expect(sent.map(({ file }) => file)).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			chosen,
+		]);
 		expect(await Promise.all(requests)).toEqual([
 			{ accountId: "account-1", attachmentId: "attachment-1" },
 			{ accountId: "account-1", attachmentId: "attachment-1" },
-			{ accountId: "account-1", attachmentId: "attachment-1" },
+			opened,
 			{ attachmentId: "attachment-2", replicaRevision: "9" },
 		]);
 	});
@@ -1190,12 +1200,12 @@ describe("Runtime client requests", () => {
 			type: "succeeded",
 			value: {
 				type: "accountDeletion",
-				outcome: { type: "deleted", failures: ["hostCleanup"] },
+				outcome: { type: "deleted", failures: ["platformStorage"] },
 			},
 		});
 		expect(await deleting).toEqual({
 			type: "deleted",
-			failures: ["hostCleanup"],
+			failures: ["platformStorage"],
 		});
 	});
 
@@ -1213,13 +1223,13 @@ describe("Runtime client requests", () => {
 				type: "teardown",
 				scope: { type: "device" },
 				status: "incomplete",
-				failures: ["hostCleanup", "replica"],
+				failures: ["platformStorage", "replica"],
 			},
 		});
 		expect(await wiping).toEqual({
 			scope: { type: "device" },
 			status: "incomplete",
-			failures: ["hostCleanup", "replica"],
+			failures: ["platformStorage", "replica"],
 		});
 	});
 

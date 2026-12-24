@@ -10,7 +10,6 @@ use crate::{
 use std::collections::HashSet;
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    cancelled: my_invitation_cancelled,
     authentication_required: my_invitation_authentication_required,
     unreachable: RuntimeErrorCode::RetryableTransport,
 };
@@ -34,7 +33,7 @@ impl Runtime {
         match request {
             RuntimeRequest::ListMyTeamInvitations { .. } => {
                 let invitations = flow.pending().await?;
-                flow.publish(RuntimeResponse::MyTeamInvitations { invitations })
+                Ok(RuntimeResponse::MyTeamInvitations { invitations })
             }
             RuntimeRequest::AcceptMyTeamInvitation {
                 invitation_id,
@@ -116,7 +115,6 @@ impl ForegroundServerFlow<'_> {
             let account_id = &self.expected.account_id;
             self.runtime.require_authority_refresh(account_id).await?;
         }
-        self.require_current()?;
         let token = self.token().await?;
         let cancellation = self.cancellation.clone();
         let answer = match action {
@@ -131,7 +129,6 @@ impl ForegroundServerFlow<'_> {
                 .await
                 .map(|answer| answer.map(ConfirmedMutation::Declined)),
         };
-        self.require_current()?;
         match answer? {
             MyInvitationMutationAnswer::Confirmed(ConfirmedMutation::Accepted(response)) => {
                 let is_another_team = listed_team_id.is_some_and(|id| id != response.team_id);
@@ -139,7 +136,7 @@ impl ForegroundServerFlow<'_> {
                     return self.uncertain(invitation_id, is_listed, action).await;
                 }
                 let refreshed = self.refresh_authority().await;
-                self.publish(if refreshed {
+                Ok(if refreshed {
                     RuntimeResponse::MyTeamInvitationAccepted {
                         team_id: response.team_id,
                         team_name: response.team_name,
@@ -153,7 +150,7 @@ impl ForegroundServerFlow<'_> {
             }
             MyInvitationMutationAnswer::Confirmed(ConfirmedMutation::Declined(response)) => {
                 if response.success {
-                    self.publish(RuntimeResponse::MyTeamInvitationDeclined)
+                    Ok(RuntimeResponse::MyTeamInvitationDeclined)
                 } else {
                     self.uncertain(invitation_id, is_listed, action).await
                 }
@@ -191,20 +188,13 @@ impl ForegroundServerFlow<'_> {
         if action == MyInvitationAction::Accept {
             let _ = self.refresh_authority().await;
         }
-        self.publish(RuntimeResponse::MyTeamInvitationUncertain {
+        Ok(RuntimeResponse::MyTeamInvitationUncertain {
             action,
             invitation_id: invitation_id.to_owned(),
             pending,
             current_team_id,
         })
     }
-}
-
-fn my_invitation_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Invitation request was cancelled",
-    )
 }
 
 fn my_invitation_authentication_required() -> RuntimeError {

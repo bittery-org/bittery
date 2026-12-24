@@ -1,6 +1,7 @@
 //! What happens between a Device and its Server, told as situations a person can be in: a lost
 //! connection, a Server that hangs or answers strangely, a Session that comes to its end, and a second
 //! tab that was faster.
+use super::test_files::{chosen, Objects};
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
@@ -1120,70 +1121,20 @@ async fn a_form_stays_valid_when_the_vault_gets_a_new_key_or_somebody_marks_the_
     assert!(device.item("mail").unwrap().favorite);
 }
 
-/// A storage that takes its time with a file.
-struct SlowStorage(Arc<tokio::sync::Semaphore>);
-
-#[async_trait::async_trait]
-impl AttachmentUploadTransferPort for SlowStorage {
-    async fn open(
-        &self,
-        _: &AccountId,
-        _: &str,
-        _: &str,
-        _: u64,
-        _: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
-        Ok(Box::new(SlowStorage(self.0.clone())))
-    }
-}
-
-#[async_trait::async_trait]
-impl AttachmentUploadBinary for SlowStorage {
-    async fn write(
-        &mut self,
-        _: &[u8],
-        _: RequestCancellation,
-    ) -> Result<(), AttachmentTransferError> {
-        Ok(())
-    }
-    async fn finish(
-        &mut self,
-        digest: &str,
-        _: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
-        self.0.acquire().await.unwrap().forget();
-        Ok(AttachmentUploadBinaryOutcome::Uploaded {
-            ciphertext_sha256: digest.into(),
-        })
-    }
-    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn an_item_can_be_edited_while_a_file_is_added_to_it() {
     let device = device().await;
     let transfer = Arc::new(tokio::sync::Semaphore::new(0));
-    device
-        .runtime
-        .install_attachment_upload(AttachmentUploadFacade::new(
-            Arc::new(super::attachment_tests::TestUploadSourcePort {
-                bytes: b"what the file says".to_vec(),
-                claims: Arc::default(),
-                closed: Arc::default(),
-            }),
-            Arc::new(SlowStorage(transfer.clone())),
-        ));
-    let upload = RuntimeRequest::UploadAttachment {
-        account_id: account(),
-        item_id: "mail".into(),
-        name: "report.txt".into(),
-        content_type: "text/plain".into(),
-        file_size: 18,
-        source_capability_id: "source".into(),
-    };
-    let upload = in_background(&device, upload);
+    let storage = Objects::waiting(&transfer);
+    device.runtime.install_object_storage(Arc::new(storage));
+    let runtime = device.runtime.clone();
+    let content = b"what the file says";
+    let upload = tokio::spawn(async move {
+        let (request, cancellation) = (upload("mail", content), RequestCancellation::new());
+        runtime
+            .answer(request, chosen(content), cancellation, |outcome| outcome)
+            .await
+    });
     device.settle().await;
     let edit = device.accept(device.edit("mail", "Edited meanwhile")).await;
     device.deliver().await;

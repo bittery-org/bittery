@@ -14,6 +14,7 @@ use super::vault_key::{
 use super::*;
 use crate::account_keys::{is_owner_vault_key, open_owner_vault_key};
 use crate::authentication_installation::KeysOnServer;
+use crate::platform_storage::VerifiedTravelModePolicy;
 use crate::replica::{
     AuthorityVaultRecord, ItemOverlay, OperationKind, RejectionCode, SealedUnder,
 };
@@ -22,6 +23,7 @@ use bittery_crypto_core::{
     encrypt_vault_key_with_muk, re_encrypt_item, AadContext, ItemData, VaultKeyWrapContext,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 enum Resealed {
     Work(Box<OperationRecord>),
@@ -168,31 +170,37 @@ impl Runtime {
         account_id: &AccountId,
         cancellation: &RequestCancellation,
     ) -> Result<(), RuntimeError> {
-        let execution_lock = self.account_execution_lock(account_id)?;
-        let execution_guard = execution_lock.lock().await;
         self.require_authority_refresh(account_id).await?;
-        drop(execution_guard);
         self.fetch_now(account_id, cancellation).await
     }
 
+    /// Stores what a sign-in means for the Vaults here, before anybody works with its keys.
+    ///
+    /// New credentials bring a new master unlock key, and another tab may still work with the old
+    /// one. The next lock number makes it lock before it stores anything.
+    ///
     /// A Vault creation that waits to be sent carries its key wrapped under the master unlock key of
     /// that time. The Server would accept it after the credentials changed, and nobody could ever open
     /// that Vault. So every sign-in wraps the key again when it does not open.
     ///
     /// The Vault keys stored here may no longer open either, and no event names them. The sign-in
     /// answered them as they are wrapped now. If one still does not open, everything is fetched again.
-    pub(super) async fn adopt_master_unlock_key(
+    pub(super) async fn adopt_sign_in(
         &self,
-        state: &AccountState,
-        material: &VaultKeyMaterial,
+        scope: &AccountScope,
+        keys: &VaultKeyMaterial,
         keys_on_server: &KeysOnServer,
-        travel_policy: Option<&crate::platform_storage::VerifiedTravelModePolicy>,
-    ) -> Result<Arc<AccountState>, RuntimeError> {
-        self.change_account(&AccountScope::from(state), |state| {
-            if let Some(policy) = travel_policy {
-                state.apply_travel_policy(policy.clone());
+        travel_policy: &VerifiedTravelModePolicy,
+    ) -> Result<(), RuntimeError> {
+        let opened_with = hex::encode(Sha256::digest(&keys.encrypted_private_key));
+        let adopted = self.replica.update(&scope.account_id, |state| {
+            scope.require(state)?;
+            state.apply_travel_policy(travel_policy.clone());
+            let opened_before = state.opened_with.replace(opened_with.clone());
+            if opened_before.is_some_and(|before| before != opened_with) {
+                state.lock_epoch += 1;
             }
-            state.needs_refresh |= !take_newly_wrapped_keys(state, keys_on_server, material);
+            state.needs_refresh |= !take_newly_wrapped_keys(state, keys_on_server, keys);
             let creations: Vec<_> = state
                 .waiting()
                 .filter(|operation| operation.kind == OperationKind::CreateVault)
@@ -202,20 +210,25 @@ impl Runtime {
                 .cloned()
                 .collect();
             for creation in creations {
-                if let Some(work) = wrap_creation_again(&creation, &state.user_id, material) {
+                if let Some(work) = wrap_creation_again(&creation, &state.user_id, keys) {
                     replace_work(state, &creation, work);
                 }
             }
             Ok(())
-        })
-        .await?;
-        self.require_snapshot(&state.account_id)
+        });
+        let adopted = adopted.await;
+        if adopted.is_err() {
+            // Another tab has locked or replaced the Account.
+            let _ = self.follow_stored(&scope.account_id);
+            self.publish_change();
+        }
+        adopted
     }
 }
 
 /// Answers whether every own Vault opens now. A key of another version came with other Items, so only
 /// a refresh may bring it.
-pub(super) fn take_newly_wrapped_keys(
+fn take_newly_wrapped_keys(
     state: &mut AccountState,
     keys_on_server: &KeysOnServer,
     material: &VaultKeyMaterial,

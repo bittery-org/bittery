@@ -139,6 +139,7 @@ struct Head {
     revision: u64,
     #[serde(with = "decimal_u64")]
     lock_epoch: u64,
+    opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
     travel_policy: Option<VerifiedTravelModePolicy>,
@@ -167,6 +168,7 @@ pub(super) fn difference(
                 incarnation: after.incarnation.clone(),
                 revision: after.revision,
                 lock_epoch: after.lock_epoch,
+                opened_with: after.opened_with.clone(),
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
                 travel_policy: after.travel_policy.clone(),
@@ -221,6 +223,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
     let state = AccountState {
         revision: head.revision,
         lock_epoch: head.lock_epoch,
+        opened_with: head.opened_with,
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,
         travel_policy: head.travel_policy,

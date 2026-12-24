@@ -176,6 +176,7 @@ impl Replica {
                     revision: stored.revision + 1,
                     incarnation: incarnation.clone(),
                     lock_epoch: 0,
+                    opened_with: None,
                     needs_refresh: true,
                     ..AccountState::clone(stored)
                 },
@@ -224,6 +225,8 @@ impl Replica {
         &self,
         account_id: &AccountId,
     ) -> Result<Option<Arc<AccountState>>, RuntimeError> {
+        // Or this Runtime would take its own change for one of another tab.
+        let _writing = self.writing.lock().await;
         if let Some(held) = self.snapshot(account_id) {
             let request = ReplicaPersistenceRequest::LoadHead {
                 account_id: account_id.clone(),
@@ -324,6 +327,16 @@ impl Replica {
         let mut accounts: Vec<_> = self.accounts().values().cloned().collect();
         accounts.sort_by(|a, b| a.account_id.as_str().cmp(b.account_id.as_str()));
         accounts
+    }
+
+    /// Takes over what another tab stored, unless this Runtime knows something newer.
+    pub(crate) fn follow(&self, stored: &Arc<AccountState>) -> bool {
+        let mut accounts = self.accounts();
+        let held = accounts.get_mut(&stored.account_id);
+        let older = held.filter(|held| {
+            held.incarnation == stored.incarnation && held.revision < stored.revision
+        });
+        older.map(|held| *held = stored.clone()).is_some()
     }
 
     pub(crate) fn cache(&self, state: Arc<AccountState>) {

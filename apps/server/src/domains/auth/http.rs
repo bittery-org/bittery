@@ -757,6 +757,17 @@ async fn revoke_session(
     }))
 }
 
+#[utoipa::path(delete, path = "/sessions/current", operation_id = "endSession", responses((status = 200, body = SuccessResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+async fn end_session(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    let response = auth::end_session(&state, &request.session).await?;
+    Ok(Json(SuccessResponse {
+        success: response.success,
+    }))
+}
+
 #[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 415, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn rename_session(
     State(state): State<AppState>,
@@ -811,6 +822,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(regenerate_secret_key))
         .routes(routes!(store_recovery_key))
         .routes(routes!(delete_account))
+        .routes(routes!(end_session))
         .routes(routes!(revoke_session))
         .routes(routes!(rename_session))
         .routes(routes!(refresh_session))
@@ -994,6 +1006,7 @@ mod tests {
             ("/users/me", "patch"),
             ("/users/me/kit-check", "put"),
             ("/users/me", "delete"),
+            ("/sessions/current", "delete"),
             ("/sessions/{sessionId}", "delete"),
             ("/sessions/{sessionId}", "patch"),
             ("/sessions/current/refresh", "post"),

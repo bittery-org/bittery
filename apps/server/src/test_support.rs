@@ -1189,6 +1189,66 @@ fn next_test_database_sequence() -> u64 {
     NEXT_DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The open stream of one tab.
+pub(crate) struct LiveTab {
+    stream: axum::body::BodyDataStream,
+    pub(crate) token: String,
+}
+
+impl LiveTab {
+    pub(crate) async fn open(app: &ApiTestApp, user_id: &str, tab: &str) -> Self {
+        let verifier: String =
+            sqlx::query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        let request = crate::domains::sessions::service::RequestMetadata {
+            client_id: Some("browser".into()),
+            client_tab: Some(tab.into()),
+            app_platform: Some("web".into()),
+            ..Default::default()
+        };
+        let sessions = &app.state.sessions;
+        let session = sessions.create_session(user_id, &verifier, &request).await;
+        Self::with_token(app, session.unwrap().token).await
+    }
+
+    pub(crate) async fn with_token(app: &ApiTestApp, token: String) -> Self {
+        let request = Request::builder()
+            .uri(crate::domains::sync::SSE_EVENTS_PATH)
+            .header("authorization", format!("Bearer {token}"));
+        let response = create_test_router(app.state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stream = response.into_body().into_data_stream();
+        let mut tab = Self { stream, token };
+        assert!(tab.next().await.unwrap().starts_with("event: connected"));
+        assert!(tab.next().await.unwrap().starts_with(": heartbeat"));
+        tab
+    }
+
+    /// The next event, or nothing once the Server closed the stream. That is long before the next beat.
+    pub(crate) async fn next(&mut self) -> Option<String> {
+        let next = futures_util::StreamExt::next(&mut self.stream);
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), next);
+        let bytes = next.await.expect("the stream says nothing")?;
+        Some(String::from_utf8(bytes.unwrap().to_vec()).unwrap())
+    }
+
+    pub(crate) async fn is_live(&mut self, app: &ApiTestApp) -> bool {
+        app.state.notify_sync();
+        let next = self.next().await;
+        next.is_some_and(|event| event.starts_with("event: sync"))
+    }
+
+    pub(crate) async fn is_closed_by_the_server(&mut self) {
+        while self.next().await.is_some() {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::panic::AssertUnwindSafe;

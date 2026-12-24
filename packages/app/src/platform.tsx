@@ -1,5 +1,4 @@
 import type { ApiClient } from "@bittery/api-contract";
-import type { WebClientRuntime } from "@bittery/client-runtime/web";
 import { createContext, type ReactNode, useContext } from "react";
 
 /** What an app has to bring along, because Web and Desktop do it differently. */
@@ -8,11 +7,6 @@ export interface Platform {
 	serverUrl: string;
 	/** Asks the Server something that needs no Account. */
 	publicApi: () => ApiClient;
-	/** Single-use grants for the plaintext of one upload or download. */
-	attachments: Pick<
-		WebClientRuntime,
-		"attachmentUploadSources" | "attachmentDownloadSinks"
-	>;
 	/** Shows or saves a file that somebody has just decrypted. */
 	openFile: (bytes: Uint8Array, name: string) => void;
 	/** Takes the Account off this Device, after asking. */

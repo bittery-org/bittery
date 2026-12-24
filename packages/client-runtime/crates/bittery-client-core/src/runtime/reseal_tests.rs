@@ -1,7 +1,7 @@
 //! Accepted work and a Vault key that is replaced before it arrives, from the request a person makes
 //! to what the Server stores and what the person sees.
-use super::attachment_tests::TestUploadSourcePort;
 use super::operation_fixtures::*;
+use super::test_files::{chosen, Objects};
 use super::*;
 use crate::{
     http_transport::SerializedHttpExecutor,
@@ -189,7 +189,7 @@ impl ServerState {
         let answer = match step {
             "grant" => json!({
                 "attachmentId": "uploaded", "key": "attachments/uploaded",
-                "uploadUrl": "https://objects.example.test/upload"
+                "uploadUrl": "https://objects.example.test/uploaded"
             }),
             "register" => {
                 let mut items = self.items.iter_mut();
@@ -545,11 +545,19 @@ impl Setup {
 
     /// An online request, which has the worker fetch a new key.
     async fn online(&self, request: RuntimeRequest) -> Result<RuntimeResponse, RuntimeError> {
+        self.online_with(request, None).await
+    }
+
+    async fn online_with(
+        &self,
+        request: RuntimeRequest,
+        file: Option<RequestFile>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         self.seed.timer.hold.store(true, Ordering::SeqCst);
         tokio::select! {
             biased;
             () = Arc::clone(&self.runtime).run_background_work() => panic!("the worker ended"),
-            answer = self.request(request) => answer,
+            answer = self.runtime.answer(request, file, RequestCancellation::new(), |it| it) => answer,
         }
     }
 
@@ -643,7 +651,7 @@ impl Setup {
         let request = ObservationRequest::Items {
             account_id: self.seed.account_id.clone(),
         };
-        match self.runtime.projection(&request).unwrap().projection {
+        match self.runtime.shown(&request).unwrap() {
             RuntimeProjection::Items(items) => items
                 .items
                 .iter()
@@ -659,8 +667,7 @@ impl Setup {
         let request = ObservationRequest::Items {
             account_id: self.seed.account_id.clone(),
         };
-        let RuntimeProjection::Items(items) = self.runtime.projection(&request).unwrap().projection
-        else {
+        let RuntimeProjection::Items(items) = self.runtime.shown(&request).unwrap() else {
             panic!("expected Items");
         };
         let unsaved = items.items.iter().filter(|item| item.unsaved.is_some());
@@ -680,7 +687,7 @@ impl Setup {
         let request = ObservationRequest::Operations {
             account_id: self.seed.account_id.clone(),
         };
-        match self.runtime.projection(&request).unwrap().projection {
+        match self.runtime.shown(&request).unwrap() {
             RuntimeProjection::Operations(operations) => {
                 let mut known = operations
                     .operations
@@ -812,11 +819,7 @@ async fn a_locked_account_seals_again_after_the_next_unlock() {
     let setup = setup(Holds::AsMember).await;
     let (given, items) = setup.accept(Work::Create).await;
     setup.rotate(TEST_VAULT_ID, &TEST_VAULT_KEY, &NEW_KEY);
-    setup
-        .runtime
-        .mark_account_locked(&setup.seed.account_id)
-        .await
-        .unwrap();
+    setup.runtime.lock(&setup.seed.account_id).await.unwrap();
 
     for _ in 0..4 {
         setup.work().await;
@@ -1013,13 +1016,15 @@ impl Setup {
                     encrypt_vault_key_with_muk(&key, &NEW_MASTER_UNLOCK_KEY, &context).unwrap();
             }
         }
-        self.runtime.live_master_unlock_keys.lock().unwrap().insert(
-            (self.seed.account_id.clone(), INCARNATION.into()),
-            LiveMasterUnlockKey::with_private_key(
-                Zeroizing::new(NEW_MASTER_UNLOCK_KEY),
-                Some(serde_json::to_string(&private_key).unwrap()),
-            ),
+        drop(state);
+        let keys = vault_key::VaultKeyMaterial::new(
+            Zeroizing::new(NEW_MASTER_UNLOCK_KEY),
+            serde_json::to_string(&private_key).unwrap(),
         );
+        let account_id = &self.seed.account_id;
+        let alive = self.runtime.until_lock(account_id).unwrap();
+        let state = self.runtime.require_snapshot(account_id).unwrap();
+        self.runtime.open_session(alive, &state, keys).unwrap();
     }
 }
 
@@ -1038,88 +1043,29 @@ async fn a_password_change_on_another_device_leaves_accepted_work_readable() {
     }
 }
 
-/// Takes files, and lets something happen on the Server while the first one arrives.
-struct Storage {
-    server: Arc<KeyServer>,
-    meanwhile: fn(&mut ServerState, Holds),
-    holds: Holds,
-    files: Arc<Mutex<usize>>,
-}
-
-struct StoredFile;
-
-#[async_trait]
-impl AttachmentUploadTransferPort for Storage {
-    async fn open(
-        &self,
-        _: &AccountId,
-        _: &str,
-        _: &str,
-        _: u64,
-        _: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
-        *self.files.lock().unwrap() += 1;
-        (self.meanwhile)(&mut self.server.0.lock().unwrap(), self.holds);
-        Ok(Box::new(StoredFile))
-    }
-}
-
-#[async_trait]
-impl AttachmentUploadBinary for StoredFile {
-    async fn write(
-        &mut self,
-        _: &[u8],
-        _: RequestCancellation,
-    ) -> Result<(), AttachmentTransferError> {
-        Ok(())
-    }
-    async fn finish(
-        &mut self,
-        digest: &str,
-        _: RequestCancellation,
-    ) -> Result<AttachmentUploadBinaryOutcome, AttachmentTransferError> {
-        Ok(AttachmentUploadBinaryOutcome::Uploaded {
-            ciphertext_sha256: digest.into(),
-        })
-    }
-    async fn abort(&mut self) -> Result<(), AttachmentTransferError> {
-        Ok(())
-    }
-}
-
 impl Setup {
     /// Answers how many times a file was sent to the storage.
     async fn upload(
         &self,
         meanwhile: fn(&mut ServerState, Holds),
     ) -> (Result<RuntimeResponse, RuntimeError>, usize) {
-        let files = Arc::new(Mutex::new(0));
+        let storage = Arc::new(Objects::default());
+        let (server, holds) = (self.server.clone(), self.holds);
+        *storage.meanwhile.lock().unwrap() = Some(Box::new(move || {
+            meanwhile(&mut server.0.lock().unwrap(), holds)
+        }));
         self.runtime
-            .install_attachment_upload(AttachmentUploadFacade::new(
-                Arc::new(TestUploadSourcePort {
-                    bytes: b"what the file says".to_vec(),
-                    claims: Arc::default(),
-                    closed: Arc::default(),
-                }),
-                Arc::new(Storage {
-                    server: self.server.clone(),
-                    meanwhile,
-                    holds: self.holds,
-                    files: files.clone(),
-                }),
-            ));
-        let answer = self
-            .online(RuntimeRequest::UploadAttachment {
-                account_id: self.seed.account_id.clone(),
-                item_id: "item-existing".into(),
-                name: "report.txt".into(),
-                content_type: "text/plain".into(),
-                file_size: 18,
-                source_capability_id: "source".into(),
-            })
-            .await;
-        let sent = *files.lock().unwrap();
-        (answer, sent)
+            .install_object_storage(Arc::new(storage.clone()));
+        let content = b"what the file says";
+        let request = RuntimeRequest::UploadAttachment {
+            account_id: self.seed.account_id.clone(),
+            item_id: "item-existing".into(),
+            name: "report.txt".into(),
+            content_type: "text/plain".into(),
+            file_size: 18,
+        };
+        let answer = self.online_with(request, chosen(content)).await;
+        (answer, storage.uploads.load(Ordering::SeqCst))
     }
 
     async fn rename(&self) -> Result<RuntimeResponse, RuntimeError> {

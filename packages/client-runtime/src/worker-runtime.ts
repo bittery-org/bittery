@@ -1,7 +1,4 @@
-import type { ObservationControl } from "../generated/runtime-protocol/contract";
-import { validateObservationRequest } from "../generated/runtime-protocol/validator";
-import { takeFullOwnedUint8ArrayIntrinsic } from "./binary-intrinsics";
-import type { ForegroundUploadOutcome } from "./web-binary-transfer-executor";
+import { FileSource, FileTarget, type WebObjectStorage } from "./web-files";
 import type { WorkerRpcChannel, WorkerRpcError } from "./worker/owner";
 
 export interface ReplicaExecutor {
@@ -26,7 +23,7 @@ export interface LocalDatabases {
 	turn(accountId: string): Promise<(() => void) | undefined>;
 }
 
-interface WebClientRuntimeLike {
+export interface WebClientRuntimeLike {
 	installLocalDatabases?(databases: LocalDatabases): void;
 	cancel(requestId: string): void;
 	close(): Promise<void>;
@@ -35,15 +32,14 @@ interface WebClientRuntimeLike {
 		observationId: string,
 		requestJson: string,
 		callback: (projectionJson: string) => void,
-		controlCallback?: (controlJson: string) => void,
 	): void;
-	request_json(requestId: string, requestJson: string): Promise<string>;
+	request_json(
+		requestId: string,
+		requestJson: string,
+		source: FileSource | undefined,
+		target: FileTarget,
+	): Promise<string>;
 	unobserve(observationId: string): void;
-	begin_vault_export_output(observationId: string): string;
-	finish_vault_export_output(
-		observationId: string,
-		outputLeaseId: string,
-	): void;
 }
 
 interface RuntimeIncarnation {
@@ -74,41 +70,6 @@ interface WedgedRuntime {
 	retire(): Promise<void>;
 }
 
-export interface ForegroundUploadBinaryExecutor {
-	beginForegroundUpload(
-		accountId: string,
-		attachmentId: string,
-		url: string,
-		expectedByteLength: number,
-	): string;
-	writeForegroundUpload(transferId: string, bytes: Uint8Array): Promise<void>;
-	finishForegroundUpload(
-		transferId: string,
-		ciphertextSha256: string,
-	): Promise<ForegroundUploadOutcome>;
-	abortForegroundUpload(transferId: string): Promise<void>;
-}
-
-export interface BinaryTransferExecutor {
-	invoke(
-		controlRequestJson: string,
-	): Promise<{ controlResponseJson: string; bytes?: ArrayBuffer }>;
-	readonly beginForegroundUpload: ForegroundUploadBinaryExecutor["beginForegroundUpload"];
-	readonly writeForegroundUpload: ForegroundUploadBinaryExecutor["writeForegroundUpload"];
-	readonly finishForegroundUpload: ForegroundUploadBinaryExecutor["finishForegroundUpload"];
-	readonly abortForegroundUpload: ForegroundUploadBinaryExecutor["abortForegroundUpload"];
-	close(): void | Promise<void>;
-}
-
-export interface AttachmentDownloadSinkExecutor {
-	invoke(controlRequestJson: string, binaryChunk?: Uint8Array): Promise<string>;
-}
-export interface AttachmentUploadSourceExecutor {
-	invoke(
-		controlRequestJson: string,
-	): Promise<{ controlResponseJson: string; binaryChunk?: Uint8Array }>;
-}
-
 export interface RuntimeAuthClientConfig {
 	clientId: string;
 	platform: string;
@@ -122,13 +83,10 @@ export interface RuntimeWasm {
 			platformStorageInvoke: (requestJson: string) => Promise<string>,
 			httpInvoke: (requestJson: string) => Promise<string>,
 			httpCancel: (dispatchId: string) => void,
-			binaryExecutor: BinaryTransferExecutor & ForegroundUploadBinaryExecutor,
+			objectStorage: WebObjectStorage,
 			clientId: string,
 			platform: string,
 			version: string,
-			downloadSinkExecutor: AttachmentDownloadSinkExecutor,
-			uploadSourceExecutor: AttachmentUploadSourceExecutor,
-			takeUploadSourceBinary: (value: unknown) => ArrayBuffer | undefined,
 			clientTab?: string,
 		): WebClientRuntimeLike;
 	};
@@ -149,20 +107,7 @@ export interface RuntimeWorkerServiceDeps {
 	executor: ReplicaExecutor;
 	platformStorageExecutor: PlatformStorageExecutor;
 	httpExecutor: HttpExecutor;
-	binaryTransferExecutorFactory: () => BinaryTransferExecutor;
-	attachmentDownloadSinkExecutorFactory: (
-		runtimeIncarnation: string,
-	) => AttachmentDownloadSinkExecutor;
-	attachmentUploadSourceExecutorFactory: (
-		runtimeIncarnation: string,
-	) => AttachmentUploadSourceExecutor;
-	prepareAttachmentDownloadSinkRuntimeIncarnation: (
-		runtimeIncarnation: string,
-	) => Promise<void>;
-	commitAttachmentDownloadSinkRuntimeIncarnation: (
-		runtimeIncarnation: string,
-	) => Promise<void>;
-	runtimeIncarnationIdentity?: () => string;
+	objectStorage: WebObjectStorage;
 	/** Trusted host probe; production uses the Worker-global timer and MessageChannel task source. */
 	deviceTimerLivenessProbe?: (signal: AbortSignal) => Promise<void>;
 	loadWasm(): Promise<RuntimeWasm>;
@@ -172,19 +117,26 @@ export interface RuntimeWorkerServiceDeps {
 }
 
 type RuntimeCommand =
-	| { type: "request"; requestId: string; requestJson: string }
-	| { type: "observe"; observationId: string; requestJson: string }
-	| { type: "unobserve"; observationId: string }
-	| { type: "beginVaultExportOutput"; observationId: string }
 	| {
-			type: "finishVaultExportOutput";
-			observationId: string;
-			outputLeaseId: string;
-	  };
+			type: "request";
+			requestId: string;
+			requestJson: string;
+			file?: Blob;
+	  }
+	| { type: "observe"; observationId: string; requestJson: string }
+	| { type: "unobserve"; observationId: string };
 
-type RuntimeNotification =
-	| { type: "observation"; observationId: string; projectionJson: string }
-	| { type: "observationControl"; observationId: string; controlJson: string };
+type RuntimeNotification = {
+	type: "observation";
+	observationId: string;
+	projectionJson: string;
+};
+
+/** What the Runtime answers, and the file that comes with it. */
+export interface RuntimeAnswer {
+	json: string;
+	file?: Blob;
+}
 
 function invalidInput(message: string): Error {
 	return Object.assign(new Error(message), { code: "invalid-input" });
@@ -279,7 +231,13 @@ function parseCommand(value: unknown): RuntimeCommand {
 		command.type === "request" &&
 		typeof command.requestId === "string" &&
 		typeof command.requestJson === "string" &&
-		hasExactKeys(command, ["type", "requestId", "requestJson"])
+		(command.file === undefined || command.file instanceof Blob) &&
+		hasExactKeys(
+			command,
+			"file" in command
+				? ["type", "requestId", "requestJson", "file"]
+				: ["type", "requestId", "requestJson"],
+		)
 	) {
 		return command as RuntimeCommand;
 	}
@@ -292,20 +250,12 @@ function parseCommand(value: unknown): RuntimeCommand {
 		return command as RuntimeCommand;
 	}
 	if (
-		(command.type === "unobserve" ||
-			command.type === "beginVaultExportOutput") &&
+		command.type === "unobserve" &&
 		typeof command.observationId === "string" &&
 		hasExactKeys(command, ["type", "observationId"])
 	) {
 		return command as RuntimeCommand;
 	}
-	if (
-		command.type === "finishVaultExportOutput" &&
-		typeof command.observationId === "string" &&
-		typeof command.outputLeaseId === "string" &&
-		hasExactKeys(command, ["type", "observationId", "outputLeaseId"])
-	)
-		return command as RuntimeCommand;
 	throw invalidInput("Unknown or malformed Runtime worker command.");
 }
 
@@ -364,64 +314,17 @@ export function createRuntimeWorkerService(
 			const httpInvoke = deps.httpExecutor.invoke.bind(deps.httpExecutor);
 			const httpCancel = deps.httpExecutor.cancel.bind(deps.httpExecutor);
 			let created: WebClientRuntimeLike;
-			let binaryTransferExecutor: BinaryTransferExecutor | undefined;
 			let closeCreatedTask: Promise<void> | undefined;
 			const closeCreated = (): Promise<void> => {
 				closeCreatedTask ??= Promise.resolve()
 					.then(() => created.close())
-					.then(() => binaryTransferExecutor?.close())
 					.then(() => deps.storage?.close());
 				return closeCreatedTask;
-			};
-			const runtimeIncarnation =
-				deps.runtimeIncarnationIdentity?.() ?? globalThis.crypto.randomUUID();
-			if (
-				runtimeIncarnation.length === 0 ||
-				runtimeIncarnation.length > 128 ||
-				!/^[A-Za-z0-9._~-]+$/.test(runtimeIncarnation)
-			)
-				throw startFailed();
-			let downloadSinkExecutor: AttachmentDownloadSinkExecutor;
-			let uploadSourceExecutor: AttachmentUploadSourceExecutor;
-			try {
-				binaryTransferExecutor = deps.binaryTransferExecutorFactory();
-			} catch {
-				throw startFailed();
-			}
-			try {
-				downloadSinkExecutor =
-					deps.attachmentDownloadSinkExecutorFactory(runtimeIncarnation);
-				uploadSourceExecutor =
-					deps.attachmentUploadSourceExecutorFactory(runtimeIncarnation);
-			} catch {
-				await binaryTransferExecutor.close();
-				throw startFailed();
-			}
-			try {
-				await deps.prepareAttachmentDownloadSinkRuntimeIncarnation(
-					runtimeIncarnation,
-				);
-			} catch {
-				await binaryTransferExecutor.close();
-				throw startFailed();
-			}
-			const abortPendingScope = async (): Promise<void> => {
-				const [downloadResponse, uploadResponse] = await Promise.all([
-					downloadSinkExecutor.invoke('{"type":"retireRuntime"}'),
-					uploadSourceExecutor.invoke('{"type":"retireRuntime"}'),
-				]);
-				if (
-					downloadResponse !== '{"type":"retired"}' ||
-					uploadResponse.controlResponseJson !== '{"type":"retired"}'
-				)
-					throw startFailed();
 			};
 			try {
 				await (deps.deviceTimerLivenessProbe?.(startup.signal) ??
 					probeSystemDeviceTimerLiveness(startup.signal));
 			} catch {
-				await binaryTransferExecutor.close();
-				await abortPendingScope().catch(() => undefined);
 				throw startFailed();
 			}
 			try {
@@ -430,23 +333,13 @@ export function createRuntimeWorkerService(
 					platformInvoke,
 					httpInvoke,
 					httpCancel,
-					binaryTransferExecutor as BinaryTransferExecutor &
-						ForegroundUploadBinaryExecutor,
+					deps.objectStorage,
 					deps.authClient.clientId,
 					deps.authClient.platform,
 					deps.authClient.version,
-					{
-						invoke: downloadSinkExecutor.invoke.bind(downloadSinkExecutor),
-					},
-					{
-						invoke: uploadSourceExecutor.invoke.bind(uploadSourceExecutor),
-					},
-					takeFullOwnedUint8ArrayIntrinsic,
 					clientTab,
 				);
 			} catch {
-				await binaryTransferExecutor.close();
-				await abortPendingScope().catch(() => undefined);
 				throw startFailed();
 			}
 			const incarnation: RuntimeIncarnation = { runtime: created };
@@ -491,19 +384,6 @@ export function createRuntimeWorkerService(
 				};
 				return incarnation;
 			}
-			try {
-				await deps.commitAttachmentDownloadSinkRuntimeIncarnation(
-					runtimeIncarnation,
-				);
-			} catch {
-				const failure = startFailed();
-				try {
-					await closeCreated();
-				} catch {
-					terminalFailure = failure;
-				}
-				throw failure;
-			}
 			return incarnation;
 		});
 		runtimeTask = started;
@@ -526,29 +406,6 @@ export function createRuntimeWorkerService(
 	return {
 		async request(payload, signal, notify) {
 			const command = parseCommand(payload);
-			if (
-				command.type === "beginVaultExportOutput" ||
-				command.type === "finishVaultExportOutput"
-			) {
-				// A connection-owned handle can exist only on the Runtime already created here.
-				// Output admission/cleanup must never initialize or replace that owner.
-				if (runtimeTask === undefined)
-					throw invalidInput("No Runtime observation is available.");
-				if (signal.aborted)
-					throw invalidInput("Export output command was cancelled.");
-				const ready = await runtimeTask;
-				if (signal.aborted)
-					throw invalidInput("Export output command was cancelled.");
-				if (command.type === "beginVaultExportOutput") {
-					if (closing) throw terminalFailure ?? closed();
-					return ready.runtime.begin_vault_export_output(command.observationId);
-				}
-				ready.runtime.finish_vault_export_output(
-					command.observationId,
-					command.outputLeaseId,
-				);
-				return undefined;
-			}
 			if (closing && command.type === "unobserve") {
 				// Cleanup uses the already-created Runtime and its exact observation table. It
 				// must never call runtime(), which may initialize or replace an incarnation.
@@ -596,12 +453,6 @@ export function createRuntimeWorkerService(
 								observationId: command.observationId,
 								projectionJson,
 							} satisfies RuntimeNotification),
-						(controlJson) =>
-							notify({
-								type: "observationControl",
-								observationId: command.observationId,
-								controlJson,
-							} satisfies RuntimeNotification),
 					);
 					if (signal.aborted) cancel();
 					signal.removeEventListener("abort", cancel);
@@ -618,10 +469,17 @@ export function createRuntimeWorkerService(
 				// The hold now keeps this Runtime alive, so the wipe must stop blocking its own retire.
 				uncount();
 				try {
-					return await ready.request_json(
+					const target = new FileTarget();
+					const json = await ready.request_json(
 						command.requestId,
 						command.requestJson,
+						command.file && new FileSource(command.file),
+						target,
 					);
+					return {
+						json,
+						...(target.file && { file: target.file }),
+					} satisfies RuntimeAnswer;
 				} finally {
 					signal.removeEventListener("abort", cancel);
 					if (wedged !== undefined) {
@@ -679,36 +537,28 @@ export interface WorkerRuntime {
 	request(
 		requestId: string,
 		requestJson: string,
-		options?: { signal?: AbortSignal },
-	): Promise<string>;
+		options?: { signal?: AbortSignal; file?: Blob },
+	): Promise<RuntimeAnswer>;
 	observe(
 		observationId: string,
 		requestJson: string,
 		listener: (projectionJson: string) => void,
 		options?: {
 			signal?: AbortSignal;
-			onControl?: (controlJson: string) => void;
 			onError?: (error: unknown) => void;
 		},
 	): Promise<void>;
 	unobserve(observationId: string): Promise<void>;
-	beginVaultExportOutput(observationId: string): Promise<string>;
-	finishVaultExportOutput(
-		observationId: string,
-		outputLeaseId: string,
-	): Promise<void>;
 	close(): Promise<void>;
 }
 
 function notification(value: unknown): RuntimeNotification | null {
 	if (typeof value !== "object" || value === null) return null;
 	const candidate = value as Partial<RuntimeNotification>;
-	if (typeof candidate.observationId !== "string") return null;
 	if (
-		(candidate.type === "observation" &&
-			typeof candidate.projectionJson === "string") ||
-		(candidate.type === "observationControl" &&
-			typeof candidate.controlJson === "string")
+		candidate.type === "observation" &&
+		typeof candidate.observationId === "string" &&
+		typeof candidate.projectionJson === "string"
 	)
 		return candidate as RuntimeNotification;
 	return null;
@@ -722,11 +572,7 @@ export function createWorkerRuntime(
 		string,
 		{
 			listener: (projectionJson: string) => void;
-			onControl?: (controlJson: string) => void;
 			onError?: (error: unknown) => void;
-			isExport: boolean;
-			retired: boolean;
-			delivered: boolean;
 		}
 	>();
 	let connectionFailure: WorkerRpcError | undefined;
@@ -735,36 +581,18 @@ export function createWorkerRuntime(
 			if (connectionFailure !== undefined) return;
 			const event = notification(value);
 			if (event === null) return;
-			const observation = observations.get(event.observationId);
-			if (observation === undefined || observation.retired) return;
-			if (event.type === "observation") {
-				observation.listener(event.projectionJson);
-				// Queueing in the Worker is not successful delivery to this host consumer.
-				observation.delivered = true;
-			} else {
-				observation.retired = true;
-				observation.onControl?.(event.controlJson);
-			}
+			observations.get(event.observationId)?.listener(event.projectionJson);
 		},
 		(error) => {
 			if (connectionFailure !== undefined) return;
 			connectionFailure = error;
 			const retired = [...observations.values()];
 			observations.clear();
-			const control: ObservationControl = {
-				type: "vaultExportRetired",
-				reason: "connectionClosed",
-			};
-			const json = JSON.stringify(control);
 			for (const observation of retired) {
-				if (observation.retired) continue;
-				observation.retired = true;
 				try {
-					if (observation.isExport) observation.onControl?.(json);
-					else observation.onError?.(error);
+					observation.onError?.(error);
 				} catch {
-					// Preserve delivery to other captures. Connection failure never acknowledges
-					// that a throwing host callback disposed its payload.
+					// One observer that throws must not keep the others from hearing of it.
 				}
 			}
 		},
@@ -773,8 +601,14 @@ export function createWorkerRuntime(
 
 	return {
 		request(requestId, requestJson, options) {
-			return channel.request<string>(
-				{ type: "request", requestId, requestJson } satisfies RuntimeCommand,
+			const file = options?.file;
+			return channel.request<RuntimeAnswer>(
+				{
+					type: "request",
+					requestId,
+					requestJson,
+					...(file && { file }),
+				} satisfies RuntimeCommand,
 				options,
 			);
 		},
@@ -788,21 +622,9 @@ export function createWorkerRuntime(
 					`Observation ${observationId} is already installed.`,
 				);
 			}
-			let isExport = false;
-			try {
-				const request: unknown = JSON.parse(requestJson);
-				isExport =
-					validateObservationRequest(request) && request.type === "vaultExport";
-			} catch {
-				/* The ordinary Runtime request path reports malformed input. */
-			}
 			const observation = {
 				listener,
-				onControl: options?.onControl,
 				onError: options?.onError,
-				isExport,
-				retired: false,
-				delivered: false,
 			};
 			observations.set(observationId, observation);
 			try {
@@ -831,39 +653,6 @@ export function createWorkerRuntime(
 				}
 				throw error;
 			}
-		},
-		async beginVaultExportOutput(observationId) {
-			if (connectionFailure !== undefined) throw connectionFailure;
-			const observation = observations.get(observationId);
-			if (
-				!observation?.isExport ||
-				observation.retired ||
-				!observation.delivered
-			)
-				throw invalidInput(
-					"The Export snapshot has not been delivered or is retired.",
-				);
-			const lease = await channel.request<string>({
-				type: "beginVaultExportOutput",
-				observationId,
-			} satisfies RuntimeCommand);
-			if (observations.get(observationId) !== observation)
-				throw invalidInput(
-					"The Export observation was released during admission.",
-				);
-			return lease;
-		},
-		async finishVaultExportOutput(observationId, outputLeaseId) {
-			const observation = observations.get(observationId);
-			if (!observation?.isExport)
-				throw invalidInput("No Export observation is available.");
-			await channel.request({
-				type: "finishVaultExportOutput",
-				observationId,
-				outputLeaseId,
-			} satisfies RuntimeCommand);
-			if (observations.get(observationId) === observation)
-				observations.delete(observationId);
 		},
 		async unobserve(observationId) {
 			const observation = observations.get(observationId);

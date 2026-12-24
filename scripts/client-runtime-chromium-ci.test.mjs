@@ -87,7 +87,7 @@ try {
   appendFileSync(logPath, JSON.stringify({ concurrent: true }) + "\\n");
   process.exit(91);
 }
-const invocation = { args: process.argv.slice(2), bindings: process.env.BITTERY_JOINED_UPLOAD_BINDINGS_ROOT, display: process.env.DISPLAY ?? null };
+const invocation = { args: process.argv.slice(2), bindings: process.env.BITTERY_TEST_BINDINGS_ROOT, display: process.env.DISPLAY ?? null };
 appendFileSync(logPath, JSON.stringify({ event: "start", ...invocation }) + "\\n");
 await new Promise((resolve) => setTimeout(resolve, 20));
 appendFileSync(logPath, JSON.stringify({ event: "end", ...invocation }) + "\\n");
@@ -115,10 +115,7 @@ rmSync(lockPath);
 	const build = JSON.parse(await readFile(buildLogPath, "utf8"));
 	assert.equal(build.harness, "1");
 	assert.equal(build.args.length, 1);
-	assert.match(
-		path.basename(build.args[0]),
-		/^bittery-joined-upload-bindings\./,
-	);
+	assert.match(path.basename(build.args[0]), /^bittery-test-bindings\./);
 	await assert.rejects(access(build.args[0]), { code: "ENOENT" });
 
 	const invocations = (await readFile(logPath, "utf8"))
@@ -129,10 +126,6 @@ rmSync(lockPath);
 		invocations,
 		[
 			"tests/web-device-timer.chromium.test.ts",
-			"tests/web-binary-transfer.chromium.test.ts",
-			"tests/web-attachment-download-sink.chromium.test.ts",
-			"tests/web-attachment-upload.chromium.test.ts",
-			"tests/opfs-upload-spool.chromium.test.ts",
 			"tests/web-create-vault.chromium.test.ts",
 			"../../apps/web/tests/browser/runtime-import-progress.chromium.test.ts",
 		].flatMap((suite) =>
@@ -143,54 +136,6 @@ rmSync(lockPath);
 				display: null,
 			})),
 		),
-	);
-});
-
-test("the public binary-transfer Chromium alias runs its one suite directly", async (context) => {
-	const fixtureDirectory = await mkdtemp(
-		path.join(tmpdir(), "bittery-binary-chromium-ci-"),
-	);
-	context.after(() => rm(fixtureDirectory, { recursive: true, force: true }));
-	const logPath = path.join(fixtureDirectory, "invocation.jsonl");
-	const bunPath = path.join(fixtureDirectory, "bun");
-	await writeFile(
-		bunPath,
-		`#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
-appendFileSync(process.env.BITTERY_CHROMIUM_GATE_LOG, JSON.stringify({ bun: process.argv.slice(2) }) + "\\n");
-`,
-	);
-	await chmod(bunPath, 0o755);
-	await writeDisplayWrapperTrap(fixtureDirectory, logPath);
-
-	const selected = spawnSync(
-		process.execPath,
-		[runnerPath, "binary-transfer"],
-		{
-			cwd: packageRoot,
-			encoding: "utf8",
-			env: {
-				...withoutDisplay(process.env),
-				BITTERY_CHROMIUM_GATE_LOG: logPath,
-				PATH: isolatedPath(fixtureDirectory),
-			},
-		},
-	);
-	assert.equal(selected.status, 0, selected.stderr || selected.stdout);
-	assert.deepEqual(
-		(await readFile(logPath, "utf8"))
-			.trim()
-			.split("\n")
-			.map((line) => JSON.parse(line)),
-		[{ bun: ["test", "tests/web-binary-transfer.chromium.test.ts"] }],
-	);
-
-	const runtimePackage = JSON.parse(
-		await readFile(path.join(packageRoot, "package.json"), "utf8"),
-	);
-	assert.equal(
-		runtimePackage.scripts["test:binary-transfer:chromium"],
-		"node ./scripts/test-chromium.mjs binary-transfer",
 	);
 });
 
@@ -452,8 +397,13 @@ writeFileSync(process.env.BITTERY_CHROMIUM_GATE_LOG, JSON.stringify(Object.keys(
 `,
 	);
 	await chmod(bunPath, 0o755);
-	const result = spawnSync(process.execPath, [runnerPath, "binary-transfer"], {
-		cwd: packageRoot,
+	const scriptsDirectory = path.join(fixtureDirectory, "scripts");
+	await mkdir(scriptsDirectory);
+	const buildPath = path.join(scriptsDirectory, "build-web-bindings.sh");
+	await writeFile(buildPath, "#!/bin/sh\n");
+	await chmod(buildPath, 0o755);
+	const result = spawnSync(process.execPath, [runnerPath, "device-timer"], {
+		cwd: fixtureDirectory,
 		encoding: "utf8",
 		env: {
 			...withoutDisplay(process.env),

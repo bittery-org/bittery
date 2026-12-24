@@ -66,6 +66,11 @@ impl AppState {
         self.sync_pubsub.notify_sync();
     }
 
+    /// Closes the streams of the Sessions that ended. Everybody else keeps theirs.
+    pub fn notify_sessions_ended(&self, user_id: &str) {
+        self.sync_pubsub.notify_sessions_ended(user_id);
+    }
+
     #[cfg(test)]
     pub(crate) fn database_free_test() -> Self {
         use crate::shared::rate_limit::NoopRateLimiter;
