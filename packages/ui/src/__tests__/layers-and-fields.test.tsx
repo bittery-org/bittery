@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { I18nProvider } from "@bittery/i18n/react/browser";
 import { useForm } from "@tanstack/react-form";
 import {
 	act,
@@ -11,20 +12,15 @@ import {
 import { useState } from "react";
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
-import { ConfirmDialog } from "../components/confirm-dialog";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogTitle,
 } from "../components/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "../components/dropdown-menu";
 import { Label } from "../components/label";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/menu";
+import { Question } from "../components/question";
 import {
 	Select,
 	SelectContent,
@@ -47,20 +43,18 @@ function DialogFromMenu({ busy = false }: { busy?: boolean }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<DropdownMenu>
-				<DropdownMenuTrigger render={<Button />}>More</DropdownMenuTrigger>
-				<DropdownMenuContent>
-					<DropdownMenuItem onClick={() => setOpen(true)}>
-						Members
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<Menu>
+				<MenuTrigger render={<Button variant="main" />}>More</MenuTrigger>
+				<MenuContent>
+					<MenuItem onClick={() => setOpen(true)}>Members</MenuItem>
+				</MenuContent>
+			</Menu>
 			<Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
 				<DialogContent>
 					<DialogTitle>Members</DialogTitle>
 					<DialogDescription>Who sees this Vault</DialogDescription>
-					<ConfirmDialog
-						trigger={<Button>Remove</Button>}
+					<Question
+						trigger={<Button variant="main">Remove</Button>}
 						title="Remove?"
 						description="They lose access"
 						cancelLabel="Keep"
@@ -81,7 +75,7 @@ async function openFromMenu() {
 }
 
 test("Escape closes one layer at a time and focus goes back to what opened it", async () => {
-	render(<DialogFromMenu />);
+	render(<DialogFromMenu />, { wrapper: I18nProvider });
 	await openFromMenu();
 
 	const remove = button("Remove");
@@ -101,7 +95,7 @@ test("Escape closes one layer at a time and focus goes back to what opened it", 
 });
 
 test("a dialog whose owner refuses to close stays open on Escape", async () => {
-	render(<DialogFromMenu busy />);
+	render(<DialogFromMenu busy />, { wrapper: I18nProvider });
 	await openFromMenu();
 	pressEscape();
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -170,7 +164,9 @@ function VaultForm({ onSubmit }: { onSubmit: (value: unknown) => void }) {
 					</>
 				)}
 			</form.Field>
-			<Button type="submit">Save</Button>
+			<Button variant="main" type="submit">
+				Save
+			</Button>
 		</form>
 	);
 }
@@ -207,7 +203,7 @@ test("a form gets the value of a Select and a Checkbox, and the Select shows its
 });
 
 test("a Button that renders a link stays a link", () => {
-	render(<Button render={<a href="/home">Home</a>} />);
+	render(<Button variant="main" render={<a href="/vaults">Home</a>} />);
 	expect(screen.getByRole("link", { name: "Home" }).dataset.slot).toBe(
 		"button",
 	);

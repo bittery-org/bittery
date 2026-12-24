@@ -159,9 +159,8 @@ export function PasswordGenerator({
 								className="flex-1 font-mono text-sm"
 							/>
 							<Button
+								className="size-tap px-0"
 								type="button"
-								variant="outline"
-								size="icon"
 								onClick={handleGenerate}
 								title={m.password_generator_action_regenerate()}
 							>
@@ -289,6 +288,7 @@ export function PasswordGenerator({
 					{/* Action Buttons */}
 					{onPasswordGenerated && (
 						<Button
+							variant="main"
 							type="button"
 							onClick={handleUse}
 							className="w-full"

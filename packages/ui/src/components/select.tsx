@@ -2,6 +2,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type * as React from "react";
 import { cn, portalLayer } from "../lib/utils.js";
+import { fieldLook } from "./input";
 
 /**
  * `SelectValue` shows the label that `items` gives for the value; without `items` it needs children.
@@ -36,7 +37,8 @@ function SelectTrigger({
 		<SelectPrimitive.Trigger
 			data-slot="select-trigger"
 			className={cn(
-				"flex h-8 w-full items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-2.5 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/20 [&>span]:line-clamp-1",
+				fieldLook,
+				"flex items-center justify-between gap-2 whitespace-nowrap [&>span]:line-clamp-1",
 				className,
 			)}
 			{...props}
@@ -65,7 +67,7 @@ function SelectContent({
 				<SelectPrimitive.Popup
 					data-slot="select-content"
 					className={cn(
-						"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 relative min-w-[max(8rem,var(--anchor-width))] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-pop outline-hidden data-closed:animate-out data-open:animate-in",
+						"data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 relative min-w-[max(8rem,var(--anchor-width))] overflow-hidden rounded-box bg-lift bg-sheet text-ink shadow-raise outline-hidden data-closed:animate-out data-open:animate-in",
 						className,
 					)}
 					{...props}
@@ -75,7 +77,7 @@ function SelectContent({
 					>
 						<ChevronUp className="h-4 w-4" />
 					</SelectPrimitive.ScrollUpArrow>
-					<SelectPrimitive.List className="max-h-[min(24rem,var(--available-height))] scroll-py-6 overflow-y-auto p-1 [scrollbar-width:none]">
+					<SelectPrimitive.List className="max-h-[min(24rem,var(--available-height))] scroll-py-6 overflow-y-auto p-1.5 [scrollbar-width:none]">
 						{children}
 					</SelectPrimitive.List>
 					<SelectPrimitive.ScrollDownArrow
@@ -101,7 +103,7 @@ function SelectItem({
 		<SelectPrimitive.Item
 			data-slot="select-item"
 			className={cn(
-				"relative flex w-full cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50",
+				"relative flex w-full cursor-default select-none items-center gap-2 rounded-in py-1.5 pr-8 pl-2.5 text-small outline-none focus:bg-quiet-strong phone:min-h-12 phone:text-row data-disabled:pointer-events-none data-disabled:opacity-50",
 				description && "items-start py-2",
 				className,
 			)}

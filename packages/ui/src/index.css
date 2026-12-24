@@ -2,8 +2,6 @@
 @import "tw-animate-css";
 @import "./tokens.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 html,
 body {
 	@apply bg-background;

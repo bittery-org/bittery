@@ -23,13 +23,13 @@ import { useState } from "react";
 import { cn, getAccountLabel, hasAccountChoice } from "../lib/utils.js";
 import { AccountAvatar } from "./account-avatar.js";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "./dropdown-menu.js";
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuLabel,
+	MenuSeparator,
+	MenuTrigger,
+} from "./menu";
 
 export interface AccountSwitcherAccount {
 	accountId: string;
@@ -151,26 +151,11 @@ export function AccountSwitcher({
 		showManageAccountsAction || showAddAccountAction || showSettingsAction;
 
 	return (
-		<DropdownMenu open={open} onOpenChange={setOpen}>
-			<DropdownMenuTrigger render={trigger} />
+		<Menu open={open} onOpenChange={setOpen}>
+			<MenuTrigger render={trigger} />
 
-			<DropdownMenuContent
-				align="start"
-				className="relative w-[272px] overflow-hidden"
-			>
-				{/* Brand moment: faint purple gradient wash at the top of the menu */}
-				<div
-					aria-hidden
-					className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-linear-to-b from-primary-deep/10 to-transparent dark:from-primary-deep/20"
-				/>
-				<div
-					aria-hidden
-					className="pointer-events-none absolute top-0 right-[8%] left-[8%] h-px bg-linear-to-r from-transparent via-primary/55 to-transparent"
-				/>
-
-				<DropdownMenuLabel className="relative font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.05em]">
-					{resolvedLabels.accountsLabel}
-				</DropdownMenuLabel>
+			<MenuContent align="start" className="relative w-[272px] overflow-hidden">
+				<MenuLabel>{resolvedLabels.accountsLabel}</MenuLabel>
 
 				{/* Account list. A lone account is identity, not a choice — it reads
 				    the same but does not act like a switch target. */}
@@ -210,13 +195,13 @@ export function AccountSwitcher({
 					);
 
 					return canSwitchAccounts ? (
-						<DropdownMenuItem
+						<MenuItem
 							key={account.accountId}
 							onClick={() => onAccountSelect(account.accountId)}
 							className="relative flex cursor-pointer items-center gap-2.5 py-1.5"
 						>
 							{row}
-						</DropdownMenuItem>
+						</MenuItem>
 					) : (
 						<div
 							key={account.accountId}
@@ -234,11 +219,11 @@ export function AccountSwitcher({
 					</div>
 				)}
 
-				{hasPrimaryActions && <DropdownMenuSeparator />}
+				{hasPrimaryActions && <MenuSeparator />}
 
 				{/* Manage Accounts (optional) */}
 				{showManageAccountsAction && (
-					<DropdownMenuItem
+					<MenuItem
 						onClick={onManageAccounts!}
 						className="flex cursor-pointer items-center gap-2"
 					>
@@ -246,38 +231,36 @@ export function AccountSwitcher({
 						<span className="text-sm">
 							{resolvedLabels.manageAccountsLabel}
 						</span>
-					</DropdownMenuItem>
+					</MenuItem>
 				)}
 
 				{/* Add Account (optional) */}
 				{showAddAccountAction && (
-					<DropdownMenuItem
+					<MenuItem
 						onClick={onAddAccount!}
 						className="flex cursor-pointer items-center gap-2"
 					>
 						<PlusIcon className="size-4" />
 						<span className="text-sm">{resolvedLabels.addAccountLabel}</span>
-					</DropdownMenuItem>
+					</MenuItem>
 				)}
 
 				{/* Settings (optional) */}
 				{showSettingsAction && (
-					<DropdownMenuItem
+					<MenuItem
 						onClick={onSettings!}
 						className="flex cursor-pointer items-center gap-2"
 					>
 						<SettingsIcon className="size-4" />
 						<span className="text-sm">{resolvedLabels.settingsLabel}</span>
-					</DropdownMenuItem>
+					</MenuItem>
 				)}
 
-				{showLockAllAction && hasActionsBeforeLockAll && (
-					<DropdownMenuSeparator />
-				)}
+				{showLockAllAction && hasActionsBeforeLockAll && <MenuSeparator />}
 
 				{/* Lock All */}
 				{showLockAllAction && (
-					<DropdownMenuItem
+					<MenuItem
 						onClick={onLockAll}
 						className="flex cursor-pointer items-center gap-2"
 					>
@@ -285,9 +268,9 @@ export function AccountSwitcher({
 						<span className="text-sm">
 							{resolvedLabels.lockAllAccountsLabel}
 						</span>
-					</DropdownMenuItem>
+					</MenuItem>
 				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</MenuContent>
+		</Menu>
 	);
 }

@@ -221,10 +221,9 @@ export function QRScanner({ onScanComplete, onCancel }: QRScannerProps) {
 					<h3 className="font-medium text-sm">{m.ext_qr_scan_title()}</h3>
 				</div>
 				<Button
-					size="icon"
-					variant="ghost"
+					variant="quiet"
 					onClick={onCancel}
-					className="h-8 w-8"
+					className="size-tap px-0 h-8 w-8"
 				>
 					<IconX className="h-4 w-4" />
 				</Button>
@@ -236,11 +235,7 @@ export function QRScanner({ onScanComplete, onCancel }: QRScannerProps) {
 						Make sure the TOTP QR code is visible on the current page, then
 						click scan.
 					</p>
-					<Button
-						onClick={handleScan}
-						className="w-full gap-2"
-						variant="default"
-					>
+					<Button onClick={handleScan} className="w-full gap-2" variant="main">
 						<IconScan className="h-4 w-4" />
 						{m.ext_qr_scan_button()}
 					</Button>
@@ -291,15 +286,11 @@ export function QRScanner({ onScanComplete, onCancel }: QRScannerProps) {
 					</div>
 					<p className="text-muted-foreground text-xs">{errorMessage}</p>
 					<div className="flex gap-2">
-						<Button
-							onClick={handleRetry}
-							variant="outline"
-							className="flex-1 gap-2"
-						>
+						<Button onClick={handleRetry} className="flex-1 gap-2">
 							<IconCamera className="h-4 w-4" />
 							{m.ext_qr_try_again()}
 						</Button>
-						<Button onClick={onCancel} variant="ghost" className="flex-1">
+						<Button onClick={onCancel} variant="quiet" className="flex-1">
 							{m.ext_qr_cancel()}
 						</Button>
 					</div>

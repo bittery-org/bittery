@@ -8,7 +8,7 @@ const badgeVariants = cva(
 		variants: {
 			variant: {
 				default: "border-transparent bg-primary text-primary-foreground",
-				secondary: "border-transparent bg-secondary text-secondary-foreground",
+				secondary: "border-transparent bg-secondary text-ink",
 				// `text-white`, not `text-destructive-foreground`: the theme defines no
 				// such token, so that utility never emitted a rule and the label kept
 				// the inherited colour. Matches the destructive Button.
