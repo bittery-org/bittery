@@ -314,7 +314,7 @@ test("a shared vault with a second member cannot be made private", async ({
 	await expect(
 		toastWithText(
 			page,
-			uiText("members_added", { name: firstName, vault: vaultName }),
+			uiText("access_given_one", { people: firstName, vaults: vaultName }),
 		),
 	).toBeVisible();
 	await expect(membersDialog.getByTestId("member-row")).toHaveCount(2, {

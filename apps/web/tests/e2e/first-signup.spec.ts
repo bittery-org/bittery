@@ -100,7 +100,7 @@ test("the first person becomes the administrator and closes the signup", async (
 	const form = await openShareForm(page);
 	await expect(form).toContainText(uiText("share_no_mail"));
 	await expect(
-		form.getByRole("radio", { name: uiText("share_one_person") }),
+		form.getByRole("radio", { name: uiText("share_certain_people") }),
 	).toHaveCount(0);
 
 	const second = await browser.newContext();

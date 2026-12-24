@@ -498,17 +498,23 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		});
 
 		// The Team page was open all the time, and shows the new Member to a person who comes back.
-		const row = memberRow(page, joined.invitee.email);
+		const row = personRow(page, joined.invitee.email);
 		await expect(row).toHaveCount(0);
 		await returnToTab(page);
 		await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(row).toContainText(joined.invitee.name);
-		await expect(row).toContainText(uiText("team_role_member"));
+
+		// A Member becomes an admin of the Team and a Member again.
+		const card = await openPerson(page, joined.invitee.email);
+		for (const role of ["team_role_admin", "team_role_member"] as const) {
+			const choice = card.getByRole("radio", { name: uiText(role) });
+			await choice.click();
+			await expect(choice).toBeChecked({ timeout: VAULT_READY_TIMEOUT_MS });
+		}
 
 		await openVault(page, firstVaultId);
 		await addVaultMember(page, joined.invitee.email);
 
-		// Vault roles are the only roles the product lets an owner change.
 		const vaultRow = memberRow(page, joined.invitee.email);
 		const role = vaultRow.getByTestId("member-role");
 		await expect(role).toContainText(uiText("vaults_common_role_member"));
