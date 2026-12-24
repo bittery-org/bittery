@@ -161,6 +161,19 @@ test("an invited person gets two Vaults with one click", async ({
 		for (const { id } of vaults)
 			await expect(member.locator(`a[href="/vaults/${id}"]`)).toHaveCount(0);
 
+		// Whoever gives access sees the same eight words as the person in their settings.
+		await returnToTab(page);
+		const shown = memberRow(page, invited.email).getByTestId("key-words");
+		await expect(shown).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await member.locator('a[href="/settings"]').first().click();
+		await member
+			.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
+			.click();
+		await expect(member.getByTestId("key-words")).toHaveText(
+			await shown.innerText(),
+			{ useInnerText: true },
+		);
+
 		await giveWaitingVaults(page, invited.email, names);
 
 		for (const { id, item } of vaults) {

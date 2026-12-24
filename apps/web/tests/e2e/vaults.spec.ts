@@ -312,14 +312,14 @@ test("a shared vault with a second member cannot be made private", async ({
 	const vaultId = await createVault(page, `Two members ${nanoid(6)}`);
 	await makeShared(page);
 
-	const invitee = generateTestUser();
+	let invitee = generateTestUser();
 	await openTeamPage(page);
 	const inviteUrl = await inviteMember(page, invitee.email);
 
 	const inviteeContext = await browser.newContext();
 	try {
 		const inviteePage = await inviteeContext.newPage();
-		await signUpFromInvite(inviteePage, inviteUrl, invitee);
+		invitee = await signUpFromInvite(inviteePage, inviteUrl, invitee);
 	} finally {
 		await inviteeContext.close();
 	}
