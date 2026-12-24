@@ -129,7 +129,7 @@ impl SerializedHttpExecutor for CurrentUserServer {
         let body = json!({
             "id": id, "email":"owner@example.test", "name":"Owner", "role":"admin",
             "publicKey":"PUBLIC-NOT-FOR-HOST", "encryptedPrivateKey":"PRIVATE-NOT-FOR-HOST",
-            "hasRecoveryKey":true, "createdAt":"2026-01-01T00:00:00Z",
+            "hasRecoveryKey":true, "passwordChangedAt":"2026-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z",
             "secretKeyHint":"A3-ABC", "teamId":"team-1", "teamName":"Runtime Team",
             "teamType":"organization", "teamAvatarUrl":null
         });

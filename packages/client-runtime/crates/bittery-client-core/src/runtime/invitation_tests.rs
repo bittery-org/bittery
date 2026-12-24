@@ -193,7 +193,7 @@ impl SerializedHttpExecutor for InvitationServer {
             ("GET", "/api/v1/users/me") => json!({
                 "id": USER, "email": "owner@example.test", "name": "Owner", "role": "owner",
                 "publicKey": "owner-key", "encryptedPrivateKey": "private-not-for-host",
-                "hasRecoveryKey": false, "createdAt": "2026-01-01T00:00:00Z"
+                "hasRecoveryKey": false, "passwordChangedAt":"2026-01-01T00:00:00Z", "createdAt": "2026-01-01T00:00:00Z"
             }),
             ("GET", "/api/v1/teams/current") => json!({
                 "id": "team-1", "name": "Runtime Team", "teamType": "organization",

@@ -35,7 +35,7 @@ impl SerializedHttpExecutor for MyInvitationServer {
             ("GET", "/api/v1/users/me") => json!({
                 "id": USER, "email":"user-1@example.com", "name":"Invitee", "role":"member",
                 "publicKey":"public", "encryptedPrivateKey":"PRIVATE-NOT-FOR-HOST",
-                "hasRecoveryKey":false, "createdAt":"2026-01-01T00:00:00Z",
+                "hasRecoveryKey":false, "passwordChangedAt":"2026-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z",
                 "teamId": if self.pending.load(Ordering::SeqCst) {Value::Null} else {json!("team-2")}
             }),
             ("GET", "/api/v1/travel-mode") => json!({

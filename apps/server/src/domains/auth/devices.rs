@@ -29,7 +29,7 @@ pub(crate) async fn get_me(
 ) -> Result<MeResponse, AppError> {
     let pool = &app_state.db_pool;
     let user = query_as::<_, DbMeRow>(
-		"SELECT u.id, u.email, u.name, u.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, u.role::text AS role, u.secret_key_hint, u.public_key, u.encrypted_private_key, u.encrypted_master_key, u.created_at FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
+		"SELECT u.id, u.email, u.name, u.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, u.role::text AS role, u.secret_key_hint, u.public_key, u.encrypted_private_key, u.encrypted_master_key, u.password_changed_at, u.recovery_key_created_at, u.kit_checked_at, u.created_at FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
 	.bind(&session.user_id)
 	.fetch_optional(pool)
@@ -53,6 +53,9 @@ pub(crate) async fn get_me(
         public_key: user.public_key,
         encrypted_private_key: user.encrypted_private_key,
         has_recovery_key: user.encrypted_master_key.is_some(),
+        password_changed_at: format_rfc3339(user.password_changed_at),
+        recovery_key_created_at: user.recovery_key_created_at.map(format_rfc3339),
+        kit_checked_at: user.kit_checked_at.map(format_rfc3339),
         created_at: format_rfc3339(user.created_at),
     })
 }
@@ -225,5 +228,8 @@ struct DbMeRow {
     public_key: String,
     encrypted_private_key: String,
     encrypted_master_key: Option<String>,
+    password_changed_at: OffsetDateTime,
+    recovery_key_created_at: Option<OffsetDateTime>,
+    kit_checked_at: Option<OffsetDateTime>,
     created_at: OffsetDateTime,
 }

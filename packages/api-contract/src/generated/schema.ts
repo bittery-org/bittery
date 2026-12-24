@@ -883,7 +883,7 @@ export interface paths {
         readonly delete: operations["deleteAccount"];
         readonly options?: never;
         readonly head?: never;
-        readonly patch?: never;
+        readonly patch: operations["changeName"];
         readonly trace?: never;
     };
     readonly "/api/v1/users/me/email-change-codes": {
@@ -913,6 +913,23 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post: operations["updateEmail"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/users/me/kit-check": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** @description The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes. */
+        readonly put: operations["recordKitCheck"];
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1470,6 +1487,9 @@ export interface components {
             readonly favorite?: boolean | null;
             readonly itemId: string;
         };
+        readonly ChangeNameRequest: {
+            readonly name: string;
+        };
         readonly ConvertVaultBody: {
             readonly targetType: components["schemas"]["VaultType"];
         };
@@ -1948,8 +1968,15 @@ export interface components {
             readonly encryptedPrivateKey: string;
             readonly hasRecoveryKey: boolean;
             readonly id: string;
+            /**
+             * @description When the person last showed that they have their Emergency Kit, unless a key on it
+             *     changed since.
+             */
+            readonly kitCheckedAt?: string | null;
             readonly name: string;
+            readonly passwordChangedAt: string;
             readonly publicKey: string;
+            readonly recoveryKeyCreatedAt?: string | null;
             readonly role: components["schemas"]["TeamRole"];
             readonly secretKeyHint?: string | null;
             readonly teamAvatarUrl?: string | null;
@@ -8079,6 +8106,77 @@ export interface operations {
             };
         };
     };
+    readonly changeName: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/merge-patch+json": components["schemas"]["ChangeNameRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Bad Request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     readonly requestEmailChangeCode: {
         readonly parameters: {
             readonly query?: never;
@@ -8204,6 +8302,35 @@ export interface operations {
                 headers: {
                     /** @description Seconds before retrying */
                     readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readonly recordKitCheck: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description OK */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            readonly 401: {
+                headers: {
                     readonly [name: string]: unknown;
                 };
                 content: {

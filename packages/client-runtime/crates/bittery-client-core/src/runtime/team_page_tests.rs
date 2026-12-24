@@ -116,7 +116,7 @@ impl SerializedHttpExecutor for TeamPageServer {
                 } else {
                     USER
                 };
-                json!({"id": id, "email":"owner@example.test", "name":"Owner", "role":"owner", "publicKey":"public", "encryptedPrivateKey":"PRIVATE-NOT-FOR-HOST", "hasRecoveryKey":false, "createdAt":"2026-01-01T00:00:00Z"})
+                json!({"id": id, "email":"owner@example.test", "name":"Owner", "role":"owner", "publicKey":"public", "encryptedPrivateKey":"PRIVATE-NOT-FOR-HOST", "hasRecoveryKey":false, "passwordChangedAt":"2026-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z"})
             }
             "/api/v1/teams/current" => {
                 let role = if self.scenario == TeamScenario::Member {

@@ -247,6 +247,22 @@ pub(crate) async fn remove_vault_member(
     Ok(SuccessResponse { success: true })
 }
 
+/// Tells everybody who is in a Vault with this User that something about the User changed. The caller
+/// holds the Sync order.
+pub(crate) async fn announce_changed_member(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    client_id: Option<&str>,
+) -> Result<(), AppError> {
+    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id) SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id, 'vault', vault_id, $1, 1, $2 FROM vault_key WHERE user_id = $1")
+        .bind(user_id)
+        .bind(client_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to create sync events"))?;
+    Ok(())
+}
+
 struct ManagedVaultActor {
     role: VaultRole,
     team_id: Option<String>,
