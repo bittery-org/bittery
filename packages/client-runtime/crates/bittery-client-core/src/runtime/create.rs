@@ -527,7 +527,10 @@ impl Runtime {
             }
             ExistingItemIntent::SetPassword { password } => {
                 let mut login = open_login()?;
-                login.password = Some(password.to_string());
+                let previous = login.password.replace(password.to_string());
+                let previous = previous.map(Zeroizing::new);
+                let previous = previous.as_ref().map(|password| password.as_str());
+                apply_login_password_history(&mut login, previous, accepted_at);
                 ExistingItemIntent::PrivateUpdate {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
