@@ -9,8 +9,8 @@ use axum::{
     http::{
         header::{
             HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, CACHE_CONTROL, EXPIRES,
-            ORIGIN, PRAGMA, VARY,
+            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ALLOW, CACHE_CONTROL,
+            EXPIRES, ORIGIN, PRAGMA, VARY,
         },
         HeaderMap, Method, Request, StatusCode,
     },
@@ -335,7 +335,8 @@ pub async fn edge_http_middleware(
     let is_preflight = request.method() == Method::OPTIONS;
 
     let mut response = if is_preflight {
-        StatusCode::NO_CONTENT.into_response()
+        // The same for every path. Without this the router would add the methods of this one.
+        (StatusCode::NO_CONTENT, [(ALLOW, ALLOW_METHODS)]).into_response()
     } else {
         next.run(request).await
     };

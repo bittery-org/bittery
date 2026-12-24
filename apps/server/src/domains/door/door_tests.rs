@@ -148,6 +148,8 @@ async fn without_the_secret_every_route_gives_the_same_closed_answer() {
             let cache = response.headers()[header::CACHE_CONTROL].to_str().unwrap();
             assert!(cache.starts_with("no-store"), "{method} {route}: {cache}");
             assert!(!was_read.load(Ordering::SeqCst), "{method} {route}");
+            // The router names the methods of a path by itself, and here it does not.
+            assert_eq!(response.headers()[header::ALLOW], "", "{method} {route}");
             if method == Method::HEAD {
                 continue;
             }
@@ -159,6 +161,27 @@ async fn without_the_secret_every_route_gives_the_same_closed_answer() {
             body["instance"] = json!(null);
             answers.insert(body.to_string());
         }
+    }
+    assert_eq!(answers.len(), 1, "{answers:?}");
+}
+
+/// Browsers ask this before a request and cannot send the secret with it.
+#[tokio::test]
+async fn the_question_for_the_methods_has_one_answer_for_every_path() {
+    let router = server(&AppState::database_free_test());
+    let mut answers = BTreeSet::new();
+    for route in every_route(&router)
+        .iter()
+        .map(String::as_str)
+        .chain(["/nothing"])
+    {
+        let path = as_path(route);
+        let response = send(&router, Method::OPTIONS, &path, &[], Body::empty()).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT, "{route}");
+        let methods = response.headers()[header::ALLOW].to_str().unwrap();
+        answers.insert(methods.to_owned());
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(body.is_empty(), "{route}");
     }
     assert_eq!(answers.len(), 1, "{answers:?}");
 }

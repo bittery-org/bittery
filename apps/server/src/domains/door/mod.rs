@@ -8,7 +8,7 @@ use axum::{
     body::Body,
     extract::{MatchedPath, State},
     http::{
-        header::{CACHE_CONTROL, COOKIE, SET_COOKIE},
+        header::{ALLOW, CACHE_CONTROL, COOKIE, SET_COOKIE},
         HeaderMap, HeaderValue, Method, Request,
     },
     middleware::Next,
@@ -58,7 +58,7 @@ impl DoorKey {
         })
     }
 
-    fn opens(&self, text: &str) -> bool {
+    pub(crate) fn opens(&self, text: &str) -> bool {
         canonical(text).is_some_and(|given| bool::from(given.ct_eq(&self.secret)))
     }
 
@@ -179,9 +179,10 @@ pub(crate) async fn door_middleware(
 /// The same for every route and for paths that do not exist.
 fn closed() -> Response {
     let mut response = ApiError::server_closed().into_response();
-    response
-        .headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let headers = response.headers_mut();
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // The router adds the methods of the path behind this, unless there is an answer already.
+    headers.insert(ALLOW, HeaderValue::from_static(""));
     response
 }
 
