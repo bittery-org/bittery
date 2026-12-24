@@ -52,7 +52,6 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
 5. Extension: it can host the Runtime, and Core has the passkeys. Next is [76](issues/76-extension-cutover.md),
    then 152 to 156 below
-6. Clean up: [78](issues/78-delete-typescript-owners.md), [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
 

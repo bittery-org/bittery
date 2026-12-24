@@ -1,10 +1,6 @@
 /**
- * The decrypted Item payload vocabulary.
- *
- * It lives in this leaf package, not in `@bittery/shared`, so `@bittery/client-runtime`
- * can read it without depending on `shared`: `shared` depends on `crypto-port`, which
- * depends on `client-runtime`, and turbo rejects that cycle. `@bittery/shared/types` and
- * `@bittery/shared/identity` re-export every name here unchanged.
+ * What a decrypted Item says. It is a package of its own, so that `@bittery/client-runtime` and
+ * `@bittery/shared` can both read it.
  */
 
 /**

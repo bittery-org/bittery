@@ -78,9 +78,8 @@ no React. `src/react/presentation/` composes the bindings into presentation hook
 or abort the caller's own pending request.
 
 Presentation reads the decrypted Item payload types from the leaf `@bittery/types` and the closed
-server sets from `@bittery/api-contract`, never from `@bittery/shared`. `shared` depends on
-`crypto-port`, which depends on this package, so a `shared` import would close a cycle that turbo
-rejects. `@bittery/shared/types` re-exports the same payload types unchanged.
+server sets from `@bittery/api-contract`, never from `@bittery/shared`, which re-exports the same payload
+types unchanged.
 
 Signup and Account recovery run in `runtime/account_setup.rs`. Core creates every key; a host sees only
 the Secret Key and the Recovery Key, once, for the Emergency Kit. What has to wait between two requests

@@ -1,8 +1,7 @@
 //! Creates an Account's keys, and opens and seals existing ones for new credentials.
 //!
 //! The algorithms and formats belong to `bittery-crypto-core`. This module only decides what is sealed
-//! under what. That has to match `packages/core/src/services/vault-crypto.ts` until Desktop and the
-//! Extension have moved to Core.
+//! under what.
 
 use bittery_crypto_core::{
     current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,

@@ -4,25 +4,14 @@ import {
 	type ApiFetch,
 	createApiClient,
 } from "@bittery/api-contract";
-import { createSessionRefreshingApiClient } from "./api-session-refresh";
 import { resolveInsecureTransportPolicy } from "./server-transport-policy";
 import { NO_SERVER_URL, normalizeServerUrl } from "./server-url";
-import type { RefreshResult, SessionSnapshot } from "./session-refresh";
 
-export interface AccountApiClientMetadataOptions {
+interface Metadata {
 	clientPlatform?: string;
 	clientVersion?: string;
 	insecureTransportConfirmed?: boolean;
 	fetch?: ApiFetch;
-}
-
-export interface AccountSessionRefreshOptions {
-	accountId?: string;
-	getSessionSnapshot: () => Promise<SessionSnapshot>;
-	storeRefreshedSession: (session: RefreshResult) => Promise<void>;
-	thresholdRatio?: number;
-	appPlatform?: string;
-	getInsecureTransportConfirmed?: () => Promise<boolean>;
 }
 
 function getRuntimeClientId(): string | undefined {
@@ -78,7 +67,7 @@ function getClientVersion(value?: string): string {
  * `VITE_SERVER_URL` in development. Otherwise a web page uses the Server it was loaded from, and
  * nobody else has a default: Desktop and the Extension ask for the address.
  */
-export function getDefaultServerUrl(): string {
+function getDefaultServerUrl(): string {
 	const configuredServerUrl = import.meta.env?.VITE_SERVER_URL;
 	if (configuredServerUrl?.trim()) {
 		return resolveServerUrl(configuredServerUrl);
@@ -110,65 +99,11 @@ function resolveServerUrl(serverUrl?: string | null): string {
 	return normalized;
 }
 
-export function createAccountApiClient(
-	authToken: string,
-	serverUrl?: string | null,
-	clientId?: string,
-	sessionRefresh?: AccountSessionRefreshOptions,
-	metadata?: AccountApiClientMetadataOptions,
-): ApiClient {
-	const insecureTransportConfirmed =
-		metadata?.insecureTransportConfirmed === true;
-	const resolvedServerUrl = resolveServerUrl(serverUrl);
-	const resolvedClientId = resolveClientId(clientId);
-	const clientPlatform = normalizePlatform(
-		metadata?.clientPlatform ?? sessionRefresh?.appPlatform,
-	);
-	const clientVersion = getClientVersion(metadata?.clientVersion);
-	return sessionRefresh
-		? createSessionRefreshingApiClient({
-				defaultServerUrl: resolvedServerUrl,
-				getAccountSnapshot: async (originAccountId) => {
-					if (originAccountId && originAccountId !== sessionRefresh.accountId) {
-						return null;
-					}
-					return {
-						...(await sessionRefresh.getSessionSnapshot()),
-						accountId:
-							sessionRefresh.accountId ?? `${resolvedServerUrl}:${authToken}`,
-						serverUrl: resolvedServerUrl,
-						insecureTransportConfirmed:
-							(await sessionRefresh.getInsecureTransportConfirmed?.()) ??
-							insecureTransportConfirmed,
-					};
-				},
-				storeRefreshedSession: (_snapshot, session) =>
-					sessionRefresh.storeRefreshedSession(session),
-				getClientId: async () => resolvedClientId,
-				clientPlatform,
-				clientVersion,
-			})
-		: createApiClient({
-				serverUrl: resolvedServerUrl,
-				authorizeInsecureTransport: () =>
-					resolveInsecureTransportPolicy({
-						serverUrl: resolvedServerUrl,
-						accountConfirmed: insecureTransportConfirmed,
-					}),
-				supportedApiMajors: [1],
-				getAccessToken: () => authToken,
-				getClientMetadata: () => ({
-					id: resolvedClientId,
-					platform: clientPlatform,
-					version: clientVersion,
-				}),
-			});
-}
-
+/** For what needs no Account. Everything else goes through Core, which holds the Session. */
 export function createApiClientForServer(
 	serverUrl: string,
 	clientId?: string,
-	metadata?: AccountApiClientMetadataOptions,
+	metadata?: Metadata,
 ): ApiClient {
 	const insecureTransportConfirmed =
 		metadata?.insecureTransportConfirmed === true;

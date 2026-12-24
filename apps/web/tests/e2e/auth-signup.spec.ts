@@ -9,7 +9,6 @@ import {
 	submitSignupForm,
 	type TestUser,
 	test,
-	vaultsOpenedByTypeScript,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
@@ -164,6 +163,4 @@ test("signing up ends in an unlocked Account", async ({ page, testUser }) => {
 	const visible = await visibleToScripts(page);
 	expect(visible).not.toContain(registeredUser.recoveryKey);
 	expect(visible).not.toContain(registeredUser.password);
-	// Desktop and the Extension open what Core sealed.
-	expect(await vaultsOpenedByTypeScript(page, registeredUser)).toBe(1);
 });
