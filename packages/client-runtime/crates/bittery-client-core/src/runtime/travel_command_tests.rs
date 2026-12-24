@@ -69,6 +69,7 @@ impl crate::ObservationSink for TravelSink {
     fn publish(&self, value: RuntimeProjection) {
         self.0.lock().unwrap().push(value);
     }
+    fn retract(&self) {}
 }
 
 #[tokio::test]
@@ -83,12 +84,7 @@ async fn travel_observation_distinguishes_unknown_policy_from_verified_disabled_
         .unwrap()
         .unwrap();
     // The shared fixture seeds an unlocked Account without running production installation.
-    setup
-        .runtime
-        .account_display_identities
-        .lock()
-        .unwrap()
-        .insert(setup.account.clone(), account_presentation(&metadata));
+    setup.runtime.access().account(&setup.account).identity = Some(account_presentation(&metadata));
     let sink = Arc::new(TravelSink::default());
     let _observer = setup
         .runtime

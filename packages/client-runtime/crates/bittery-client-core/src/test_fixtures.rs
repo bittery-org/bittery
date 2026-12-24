@@ -5,7 +5,7 @@
 //! that, with the real wrapped-key format, so no test invents a second crypto shape.
 
 use crate::replica::{AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType};
-#[cfg(any(test, feature = "binding-test-harness"))]
+#[cfg(test)]
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{ImmutableHttpRequest, OperationKind, OperationRecord},
@@ -62,7 +62,7 @@ pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRec
 }
 
 /// One accepted Item, for tests that are not about its content.
-#[cfg(any(test, feature = "binding-test-harness"))]
+#[cfg(test)]
 pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationRecord {
     OperationRecord {
         operation_id: operation_id.to_owned(),

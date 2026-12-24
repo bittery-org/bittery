@@ -1,22 +1,31 @@
 //! Signup and recovery through `Runtime::request`, against a fake Server that stores what it is sent and
 //! checks real SRP proofs.
+use super::operation_fixtures::{MemoryPlatform, PlainReplica};
+use super::test_runtime::TabStorage;
 use super::*;
 use crate::{
-    replica::{OperationKind, OperationRecord},
-    InvitationToken,
+    auth_http::ClientPlatform,
+    replica::{InMemoryReplica, OperationKind},
+    InvitationToken, RuntimeStatusProjection,
 };
 #[path = "account_deletion_tests.rs"]
 mod account_deletion;
 #[path = "credential_change_tests.rs"]
 mod credential_change;
+use async_trait::async_trait;
 use bittery_crypto_core::{
-    decrypt, decrypt_master_key, decrypt_vault_key_with_muk, derive_keys_from_master_key,
-    derive_master_key, EncryptedData, WrappedVaultKeyData,
+    current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,
+    derive_keys_from_master_key, derive_master_key, encrypt_vault_key_with_muk, encrypt_with_aad,
+    generate_encryption_key,
+    srp6a::{HashAlgorithm, PrimeGroup},
+    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext, WrappedVaultKeyData,
 };
+use serde_json::{json, Value};
 
 const EMAIL: &str = "alice@example.com";
 const PASSWORD: &str = "first master password";
 const NEW_PASSWORD: &str = "second master password";
+const SRP_SALT: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 const CODE: &str = "123456";
 /// Its key was replaced three times.
 const ROTATED_VAULT: &str = "rotated-vault";
@@ -517,11 +526,18 @@ impl SerializedHttpExecutor for SetupServer {
             state.offline = fate == Fate::AppliedThenOffline;
             return lost();
         }
-        Ok(if status >= 400 {
-            routing_problem_completed(status, answer)
+        let kind = if status >= 400 {
+            "problem+json"
         } else {
-            routing_completed(status, answer)
+            "json"
+        };
+        let content_type = format!("application/{kind}");
+        Ok(json!({
+            "type": "completed", "status": status,
+            "headers": [{ "name": "content-type", "value": content_type }],
+            "body": serde_json::to_vec(&answer).unwrap(),
         })
+        .to_string())
     }
 
     fn cancel(&self, _dispatch_id: &str) {}
@@ -529,7 +545,25 @@ impl SerializedHttpExecutor for SetupServer {
 
 struct Device {
     runtime: Arc<Runtime>,
-    platform: Arc<InstallationPlatform>,
+    platform: Arc<MemoryPlatform>,
+}
+
+fn new_replica() -> Arc<PlainReplica> {
+    PlainReplica::new(InMemoryReplica::default())
+}
+
+fn runtime_status(runtime: &Runtime) -> RuntimeStatusProjection {
+    let shown = runtime.shown(&ObservationRequest::RuntimeStatus { account_id: None });
+    let RuntimeProjection::RuntimeStatus(status) = shown.unwrap() else {
+        panic!("Runtime-status observation returned another projection");
+    };
+    status
+}
+
+fn items(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::ItemProjection> {
+    let session = runtime.opened(account_id).expect("the Account is unlocked");
+    let shown = session.shown();
+    shown.items.clone()
 }
 
 struct Kit {
@@ -539,7 +573,28 @@ struct Kit {
 
 impl Device {
     async fn new(server: &Arc<SetupServer>) -> Self {
-        let (runtime, _, platform) = routing_harness(server.clone()).await;
+        Self::tab(server, &new_replica(), &MemoryPlatform::new()).await
+    }
+
+    /// A tab of the browser that has this stored data, with a Session of its own.
+    async fn tab(
+        server: &Arc<SetupServer>,
+        replica: &Arc<PlainReplica>,
+        browser: &Arc<MemoryPlatform>,
+    ) -> Self {
+        let platform = MemoryPlatform::new();
+        let runtime = Runtime::with_configured_serialized_executors(
+            replica.clone(),
+            Arc::new(TabStorage {
+                steps: Arc::default(),
+                browser: browser.clone(),
+                tab: platform.clone(),
+            }),
+            server.clone(),
+            AuthClientConfig::new("browser".into(), ClientPlatform::Web, "0.5.2-test".into())
+                .unwrap(),
+        );
+        runtime.open().await.unwrap();
         Self { runtime, platform }
     }
 
