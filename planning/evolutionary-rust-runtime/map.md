@@ -21,7 +21,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Hosting | Self-hosted only, without plans ([ADR 0016](../../docs/adr/0016-bittery-is-only-self-hosted.md)). The hosted service is still to be switched off: [135](issues/135-self-hosted-only.md). |
 | Web | Runtime and crypto share one Worker with IndexedDB. Each tab has its own Session; locking one tab locks all. |
 | Desktop | One Runtime in the Tauri process with SQLite and the OS keychain. The renderer never holds keys. |
-| Extension | Chrome 116+. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
+| Extension | Chrome 127+, because before that it cannot open its own window. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
 | Mobile | Native apps: Kotlin with Compose, then Swift with SwiftUI. No Tauri app. |
 | Desktop and Extension | Desktop decides the lock state and hands keys to the connected Extension. The Extension keeps its own data and pending work. |
 | Writes to Items and Vaults | Stored locally first, then sent until the Server gives a final answer; exactly one Server effect. The Server keeps that answer until the Account is deleted. |
@@ -29,12 +29,16 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Online only, never queued | Team, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
 | Moving to another Account | Copies the Item, checks the copy, then moves the original to the Trash. |
 | Damaged local data | "Reset local data" and a fresh Sync. There is no export of unsent changes. |
-| Sharing | The recipient's key is verified out of band before the first share. No trust on first use. |
+| Sharing | The Server is trusted for the keys of other people. Comparing eight words is possible and never demanded. A person gives access, never the app by itself (ADR 0017). |
 | Inviting | An owner or admin may learn from an Invitation that an address already has an Account; giving Vaults with it needs that person's public key. |
 | Losing access | Leaving or being removed takes effect at once, also for share links the person made. An owner or admin who stays then replaces the Vault key ([ADR 0013](../../docs/adr/0013-rotation-plans-coordinate-vault-key-rotation.md)). |
-| Passkeys | The counter is stored locally before an assertion is released. |
+| Passkeys | The counter is always 0. WebAuthn allows it, and several devices and people use one passkey. |
 | Travel mode | Hidden Vaults lose keys, cached data and projections on the device. Only encrypted pending work stays. Desktop does not wait for the Extension, and an unreadable policy keeps the previous one. |
 | Mail | Optional, through any SMTP server. Without it the clients do not offer recovery by code or links for certain addresses. |
+| Without a connection | The master password opens a Device that has the Account already ([146](issues/146-open-without-a-connection.md)). |
+| Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed ([137](issues/137-data-leaks.md)). |
+| Last used | Stays on each Device; the Server learns nothing about use ([145](issues/145-what-i-use.md)). |
+| Trash | Items are deleted for good after 90 days, and the page says so. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
 | Removing an Account | Explicit, and never reported as done while data is left. |
@@ -102,4 +106,5 @@ Extension can do today; filling in over several steps, the suggested Vault and B
 
 A page does not wait for all of them. It leaves out what is missing and gets it with the ticket.
 
-Later and separate: [102](issues/102-authenticated-invitations.md), [140](issues/140-for-developers.md) for developers.
+Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
+Server that strangers cannot reach.

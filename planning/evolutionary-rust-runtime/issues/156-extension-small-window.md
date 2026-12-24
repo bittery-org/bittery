@@ -20,8 +20,7 @@ What the Extension needs around filling in. Most of the window is the page itsel
 - **Passkeys** ([75](75-extension-passkeys.md)): using and making one is a card with the login it belongs to. "Another
   device" hands the same request to the browser. A request that a page makes without a click never opens the card.
   A new passkey always reports the counter 0. WebAuthn allows that, and Bitwarden does it too: several devices and people
-  use one passkey, and a counter that falls behind looks like a copy to the website. This replaces the stored counter in
-  75 and in the map once the maintainer agrees.
+  use one passkey, and a counter that falls behind looks like a copy to the website. The maintainer agreed.
 - **First start:** with the desktop app one click and Touch ID, and the Accounts come with the address of their Server.
   Without it: address, email and master password, Secret Key.
 - **Made earlier:** the last three passwords of the generator, from the notes of [154](154-extension-saves.md).
