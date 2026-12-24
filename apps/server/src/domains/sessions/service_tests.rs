@@ -510,3 +510,38 @@ async fn whoever_missed_the_reply_to_a_renewal_asks_again_with_the_same_token() 
     })
     .await;
 }
+
+/// The minute of a replaced token starts once. Whoever has only that token cannot go on with it.
+#[tokio::test]
+async fn a_replaced_token_does_not_extend_its_own_minute() {
+    crate::test_support::with_api_test_app("session_renewal_minute", |app| async move {
+        crate::test_support::seed_user(&app.pool, "user-1", "One", "one@example.com").await;
+        let sessions = app.state.sessions.clone();
+        let old = sessions
+            .issue_session_for_tests("user-1", "web", Some("client-1"))
+            .await;
+        sessions.refresh_session(&old).await.unwrap();
+        query("UPDATE session SET replaced_id_expires_at = NOW() + INTERVAL '10 seconds'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let end = || async {
+            query_scalar::<_, OffsetDateTime>("SELECT replaced_id_expires_at FROM session")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap()
+        };
+        let first_end = end().await;
+
+        let still = sessions.verify_token(&old.token).await.unwrap().unwrap();
+        let renewed = sessions.refresh_session(&still).await.unwrap();
+        assert_eq!(end().await, first_end);
+
+        // The next token gets a minute of its own.
+        let current = sessions.verify_token(&renewed.token).await.unwrap();
+        sessions.refresh_session(&current.unwrap()).await.unwrap();
+        assert!(end().await > first_end);
+        assert!(sessions.verify_token(&old.token).await.unwrap().is_none());
+    })
+    .await;
+}
