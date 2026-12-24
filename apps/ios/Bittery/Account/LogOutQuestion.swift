@@ -29,12 +29,15 @@ final class LogOutModel {
 }
 
 struct LogOutQuestion: View {
+	/// Changes that only this Device has: not sent yet, or refused and not decided about.
+	private let lost: Int
 	@State private var model: LogOutModel
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.look) private var look
 
-	init(core: any CoreClient, accountId: String) {
-		_model = State(initialValue: LogOutModel(core: core, accountId: accountId))
+	init(core: any CoreClient, account: AccountStatus) {
+		lost = account.unsentChanges + account.unsavedChanges
+		_model = State(initialValue: LogOutModel(core: core, accountId: account.accountId))
 	}
 
 	var body: some View {
@@ -49,6 +52,9 @@ struct LogOutQuestion: View {
 			busy: model.isWorking ? .navLogOutBusy : nil,
 			onConfirm: { Task { if await model.remove() { dismiss() } } }
 		) {
+			if left == nil, lost > 0 {
+				Text(lost == 1 ? .signOutLosesOne : .signOutLoses(count: "\(lost)")).writing(.row.medium).foregroundStyle(look.dangerInk)
+			}
 			ForEach(left ?? [], id: \.self) { area in
 				Text(area == .replica ? .teardownAreaReplica : .teardownAreaPlatformStorage)
 					.writing(.row)

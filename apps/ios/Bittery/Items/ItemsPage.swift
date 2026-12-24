@@ -5,6 +5,9 @@ struct ItemsPage: View {
 	let model: ItemsModel
 	let places: Places
 	let rows: Namespace.ID
+	let offline: OfflineStatus?
+	let unsaved: UnsavedNotice?
+	let newAddress: NewAddressNotice?
 
 	var body: some View {
 		Group {
@@ -24,6 +27,9 @@ struct ItemsPage: View {
 	}
 
 	@ViewBuilder private var head: some View {
+		if let newAddress { newAddress.padding(.bottom, 4) }
+		if let unsaved { unsaved.padding(.bottom, 4) }
+		if let offline { OfflineLine(offline: offline).padding(.bottom, 4) }
 		Filters(place: model.place, ways: model.places) { places.show($0) }
 		if let vault { SeenBy(vault: vault) }
 	}
@@ -41,6 +47,9 @@ struct ItemsPage: View {
 
 	@ViewBuilder private var nothing: some View {
 		switch model.place {
+		// This Device never had anything. That must not look like an Account without Items.
+		case .everything where offline != nil && offline?.completeAt == nil:
+			EmptyPlace(sign: .lucideWifiOff, title: .offlineNothingTitle, text: .offlineNothingText)
 		case .favorites:
 			EmptyPlace(sign: .lucideStar, title: .favoritesNone, text: .favoritesNoneText) { toAll }
 		case .tag(let tag): EmptyPlace(sign: .lucideTag, title: .tagNone(tag: tag), text: .tagNoneText) { toAll }

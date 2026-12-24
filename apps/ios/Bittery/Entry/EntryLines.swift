@@ -123,6 +123,8 @@ struct WritingField: View {
 			// Only what somebody has written is a secret. What to write is a sentence.
 			.writing(isMono && !text.isEmpty ? .secret : .row)
 			.privacySensitive(isSecret)
+			// iOS must not change a letter of a password, and must not learn it.
+			.modifier(Exact(isOn: isMono))
 			.focused($isFocused)
 			.accessibilityLabel(Text(label))
 			.frame(minHeight: 28)
@@ -138,6 +140,14 @@ struct WritingField: View {
 	}
 
 	private var prompt: Text { placeholder.map { Text($0).foregroundStyle(look.inkQuiet) } ?? Text(verbatim: "") }
+}
+
+private struct Exact: ViewModifier {
+	let isOn: Bool
+
+	func body(content: Content) -> some View {
+		if isOn { content.textInputAutocapitalization(.never).autocorrectionDisabled() } else { content }
+	}
 }
 
 extension TextName {

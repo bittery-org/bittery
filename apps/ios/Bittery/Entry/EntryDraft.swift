@@ -79,7 +79,7 @@ struct EntryDraft: Hashable {
 			(fields, tags) = (data.customFields, data.tags)
 		case .creditCard(let data):
 			read([
-				.title: data.title, .cardNumber: data.cardNumber.map(shownCardNumber), .expiryDate: data.expiryDate.map { shownExpiry($0) },
+				.title: data.title, .cardNumber: data.cardNumber.map(Stored.cardNumber), .expiryDate: data.expiryDate.map(Stored.expiryDate),
 				.cvv: data.cvv, .pin: data.pin, .holder: data.cardholderName, .billingAddress: data.billingAddress, .notes: data.notes,
 			])
 			(fields, tags) = (data.customFields, data.tags)
@@ -154,7 +154,7 @@ struct EntryDraft: Hashable {
 			data.totpSecret = removed.contains(TextName.codeKey.rawValue) ? "" : key.isEmpty ? nil : key
 			(data.totpIssuer, data.totpAccountName) = (text(.codeIssuer), text(.codeAccount))
 			if hasStoredKey || !key.isEmpty {
-				(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (code.algorithm, code.digits, code.period)
+				(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = code.named(before: before)
 			}
 			return .login(data: data)
 		case .secureNote:
@@ -174,7 +174,10 @@ struct EntryDraft: Hashable {
 			if case .identity(let was)? = before { data = was }
 			(data.title, data.customFields, data.tags) = (title, custom, tags)
 			(data.firstName, data.middleName, data.lastName) = (text(.firstName), text(.middleName), text(.lastName))
-			(data.email, data.dateOfBirth) = (text(.email), text(.dateOfBirth).map(Birthday.stored))
+			data.email = text(.email)
+			// A date that an import wrote in another way stays like that, unless somebody writes a new one.
+			let isSameDay = data.dateOfBirth.map(Birthday.shown) == text(.dateOfBirth)
+			if !isSameDay { data.dateOfBirth = text(.dateOfBirth).map(Birthday.stored) }
 			(data.identityCardNumber, data.passportNumber) = (text(.identityCard), text(.passport))
 			(data.driversLicense, data.ssn, data.notes) = (text(.license), text(.ssn), text(.notes))
 			data.phoneNumbers = phones.filter { !removed.contains($0.id) }
@@ -185,13 +188,24 @@ struct EntryDraft: Hashable {
 			if case .authenticator(let was)? = before { data.linkedItemId = was.linkedItemId }
 			(data.customFields, data.tags, data.notes) = (custom, tags, text(.notes))
 			(data.totpAccountName, data.totpIssuer) = (text(.codeAccount), text(.codeIssuer))
-			(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (code.algorithm, code.digits, code.period)
+			(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = code.named(before: before)
 			return .authenticator(data: data)
 		}
 	}
 }
 
 extension CodeKind {
+	/// An Item that did not say how its codes are made does not say it afterwards, unless somebody chose another way.
+	fileprivate func named(before: PublicItemDraft?) -> (TotpAlgorithm?, Int?, Int?) {
+		let was: (algorithm: TotpAlgorithm?, digits: Int?, period: Int?)
+		switch before {
+		case .login(let data): was = (data.totpAlgorithm, data.totpDigits, data.totpPeriod)
+		case .authenticator(let data): was = (data.totpAlgorithm, data.totpDigits, data.totpPeriod)
+		default: return (algorithm, digits, period)
+		}
+		return self == CodeKind(was.algorithm, was.digits, was.period) ? was : (algorithm, digits, period)
+	}
+
 	fileprivate init(_ algorithm: TotpAlgorithm?, _ digits: Int?, _ period: Int?) {
 		self.init(algorithm: algorithm ?? .sha1, digits: digits ?? 6, period: period ?? 30)
 	}
