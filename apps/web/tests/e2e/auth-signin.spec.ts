@@ -260,11 +260,18 @@ test("whoever loses the connection can still open every page", async ({
 	context,
 }) => {
 	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	const loadedPages: string[] = [];
+	page.on("requestfinished", (request) => {
+		if (request.url().includes("tsr-split"))
+			loadedPages.push(new URL(request.url()).pathname);
+	});
 	await signIn(page, user);
 	await expect(page.getByTestId("user-menu")).toBeVisible();
 	// The app gets its other pages in the background.
-	await page.waitForTimeout(1500);
-	await page.waitForLoadState("networkidle");
+	for (const route of ["security", "settings/index"])
+		await expect
+			.poll(() => loadedPages, { timeout: SIGN_IN_MS })
+			.toContainEqual(expect.stringContaining(`/_app/${route}.tsx`));
 	await page.evaluate(() => {
 		(globalThis as unknown as { isStillHere: boolean }).isStillHere = true;
 	});
