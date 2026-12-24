@@ -17,16 +17,15 @@ import {
 	IconChevronRight,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { Fragment, useMemo } from "react";
 import { useFrame } from "../frame/frame-context";
 import { VaultSign } from "../vaults/vault-look";
 import { arrange, letterOf, type Sorting } from "./arrange";
-import { itemCard } from "./item-card";
+import { useItemCards } from "./item-card";
 import { ItemRow } from "./item-row";
 import { type Item, useItems } from "./items-provider";
-import { useOpenItem } from "./open-item";
-import { useChangedAtArrival, useSorting } from "./sorting";
+import { useArrival, useSorting } from "./sorting";
 import { timeWord } from "./time-word";
 
 /** So few are in sight at once, and nobody has to sort them. */
@@ -52,22 +51,24 @@ export function ItemList({
 	const { m } = useI18n();
 	const { items: all, vaults, sortedVaults, vaultById } = useItems();
 	const { focusSearch } = useFrame();
-	const { openId, open, close } = useOpenItem();
+	const { openId, view, open, close, cardOf } = useItemCards();
 	const [sorting, setSorting] = useSorting(where, {
 		items: all.length,
 		vaults: vaults.length,
 	});
-	const changedAt = useChangedAtArrival(items);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `changedAt` answers the same for the same Items
-	const { groups, hasHeadings } = useMemo(
+	const pathname = useLocation({ select: (location) => location.pathname });
+	const arrival = useArrival(items, `${pathname}:${sorting}`);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `arrival` answers the same for the same Items
+	const { groups, hasHeadings, usedVaults } = useMemo(
 		() =>
 			arrange(items, {
 				sorting: where === "vault" && sorting === "vault" ? "name" : sorting,
 				vaultIds: sortedVaults.map(({ id }) => id),
-				changedAt,
+				...arrival,
 				timeWord,
+				neverWord: m.used_never(),
 			}),
-		[items, sorting, sortedVaults, where],
+		[items, sorting, sortedVaults, where, m],
 	);
 
 	const paper = (
@@ -88,7 +89,7 @@ export function ItemList({
 					item={item}
 					where={isInVault ? "vault" : "list"}
 					onOpen={open}
-					card={item.id === openId ? itemCard(item, close) : null}
+					card={cardOf(item)}
 					letter={
 						!hasHeadings &&
 						sorting === "name" &&
@@ -104,6 +105,7 @@ export function ItemList({
 	return (
 		<CardList
 			openId={openId}
+			view={view}
 			onClose={close}
 			onLeaveTop={focusSearch}
 			className="relative"
@@ -124,25 +126,27 @@ export function ItemList({
 						m.items(),
 						where === "vault",
 					)
-				: groups.map((group) => {
+				: groups.map((group, index) => {
 						const vault = sorting === "vault" && vaultById.get(group.key);
 						return (
-							<RowGroup
-								key={group.key}
-								heading={
-									vault ? (
-										<VaultHeading vault={vault} />
-									) : (
-										<GroupWord>{group.key}</GroupWord>
-									)
-								}
-							>
-								{paper(
-									group.items,
-									vault ? vault.name : group.key,
-									Boolean(vault) || where === "vault",
-								)}
-							</RowGroup>
+							<Fragment key={group.key}>
+								{usedVaults > 0 && index === usedVaults && <OtherVaults />}
+								<RowGroup
+									heading={
+										vault ? (
+											<VaultHeading vault={vault} />
+										) : (
+											<GroupWord>{group.key}</GroupWord>
+										)
+									}
+								>
+									{paper(
+										group.items,
+										vault ? vault.name : group.key,
+										Boolean(vault) || where === "vault",
+									)}
+								</RowGroup>
+							</Fragment>
 						);
 					})}
 			{unreadable.length > 0 && (
@@ -169,6 +173,16 @@ const letterAt = (entries: readonly Item[], index: number) => {
 	const item = entries[index];
 	return item && letterOf(item);
 };
+
+/** From here on nothing was used on this Device. */
+function OtherVaults() {
+	const { m } = useI18n();
+	return (
+		<p className="mt-7 flex h-6 items-center px-inset font-medium text-ink-quiet text-tiny">
+			{m.vaults_others()}
+		</p>
+	);
+}
 
 function VaultHeading({
 	vault,
@@ -214,6 +228,7 @@ function SortLine({
 		...(canGroupByVault
 			? [{ value: "vault" as const, label: m.sort_by_vault() }]
 			: []),
+		{ value: "used" as const, label: m.sort_by_use() },
 		{ value: "name" as const, label: m.sort_by_name() },
 		{ value: "changed" as const, label: m.sort_by_change() },
 	];

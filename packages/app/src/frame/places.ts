@@ -3,6 +3,10 @@ import { IconPasskey, IconShield, IconUsers } from "@bittery/ui/icons";
 
 type Messages = typeof messages;
 
+/** They lie below the Items in their address, but they belong to none of the three places. */
+const ASIDE: readonly string[] = ["/vaults/links", "/vaults/trash"];
+export const isAside = (pathname: string) => ASIDE.includes(pathname);
+
 /** The three places of the app, in the header and in the bar of the phone. */
 export const places = [
 	{ to: "/vaults", label: (m: Messages) => m.items(), Sign: IconPasskey },

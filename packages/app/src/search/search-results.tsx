@@ -14,8 +14,7 @@ import {
 } from "react";
 import { useCopy } from "../items/copying";
 import { useItemActions } from "../items/item-actions";
-import { itemCard } from "../items/item-card";
-import { useOpenItem } from "../items/open-item";
+import { useItemCards } from "../items/item-card";
 import { stepsOf } from "../items/steps";
 import { ResultRow } from "./result-row";
 import { type Entry, useSections } from "./sections";
@@ -46,10 +45,10 @@ export function SearchResults({
 	const { m } = useI18n();
 	// Letters appear at once, the results when there is time.
 	const query = useDeferredValue(typed.trim());
-	const { sections, isGuess, widen } = useSections(query, vaultId);
+	const { sections, isGuess, marked, widen } = useSections(query, vaultId);
 	const entries = sections.flatMap((section) => section.entries);
 	const run = useRun(onLeave);
-	const { openId, open, close } = useOpenItem();
+	const { openId, view, open, close, cardOf } = useItemCards();
 	const { copyStep } = useCopy();
 	const [selection, setSelection] = useState({ query, index: 0 });
 	const index =
@@ -101,7 +100,12 @@ export function SearchResults({
 	if (entries.length === 0) return <NothingFound query={query} />;
 
 	return (
-		<CardList openId={openId} onClose={close} onLeaveTop={onLeaveTop}>
+		<CardList
+			openId={openId}
+			view={view}
+			onClose={close}
+			onLeaveTop={onLeaveTop}
+		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the keys do the same in the search field */}
 			<div
 				ref={box}
@@ -136,14 +140,10 @@ export function SearchResults({
 								<ResultRow
 									key={entry.id}
 									entry={entry}
-									query={query}
+									query={entry.kind === "item" ? marked : query}
 									isSelected={entry === selected && openId === null}
 									isBest={entry === entries[0] && query !== "" && !isGuess}
-									card={
-										entry.kind === "item" && entry.hit.item.id === openId
-											? itemCard(entry.hit.item, close)
-											: null
-									}
+									card={entry.kind === "item" ? cardOf(entry.hit.item) : null}
 									onOpenItem={open}
 									onActivate={() => activate(entry)}
 								/>

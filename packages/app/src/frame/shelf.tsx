@@ -3,44 +3,54 @@ import { CopySign, cn, useCopied, useSecretUntil, WithTip } from "@bittery/ui";
 import { IconAtSign, IconCheck, IconPasskey } from "@bittery/ui/icons";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { type ReactNode, useMemo } from "react";
+import { latestFirst } from "../items/arrange";
 import { CodeRing } from "../items/code-ring";
 import { useCopy, useNextStep } from "../items/copying";
 import { ItemTile } from "../items/item-tile";
 import { type Item, useItems } from "../items/items-provider";
 import { useOneTimeCode } from "../items/one-time-code";
 import { useOpenItem } from "../items/open-item";
+import { useArrival } from "../items/sorting";
 import { type Step, stepLabel, stepsOf } from "../items/steps";
 
 const MOST_QUICK = 5;
 const MOST_CODES = 6;
 
-/** What goes fast: signing in with a favorite, and the codes that run. */
+/** What goes fast: signing in with a favorite or what was used last, and the codes that run. */
 export function Shelf() {
 	const { m } = useI18n();
 	const { items } = useItems();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
-	const isFavorites = useLocation({
-		select: ({ pathname }) => pathname === "/vaults/favorites",
-	});
+	const pathname = useLocation({ select: (location) => location.pathname });
+	const { usedAt } = useArrival(items, pathname);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `usedAt` answers the same for the same Items
 	const { quick, codes } = useMemo(() => {
 		const { compare } = new Intl.Collator(undefined, { numeric: true });
 		const byName = (a: Item, b: Item) => compare(a.title, b.title);
+		const byUse = (a: Item, b: Item) =>
+			latestFirst(usedAt(a), usedAt(b)) || byName(a, b);
+		const logins = items.filter(({ password }) => password);
+		const favorites = logins.filter(({ favorite }) => favorite).sort(byName);
+		// On their own page they stand in the list already.
+		const quick =
+			favorites.length === 0
+				? logins.filter((item) => usedAt(item) !== null).sort(byUse)
+				: pathname === "/vaults/favorites"
+					? []
+					: favorites;
 		return {
-			quick: items
-				.filter(({ favorite, password }) => favorite && password)
-				.sort(byName)
-				.slice(0, MOST_QUICK),
+			quick: quick.slice(0, MOST_QUICK),
 			codes: items
 				.filter(
 					(item) => item.totpSecret && (!vaultId || item.vaultId === vaultId),
 				)
-				.sort((a, b) => Number(b.favorite) - Number(a.favorite) || byName(a, b))
+				.sort(byUse)
 				.slice(0, MOST_CODES),
 		};
-	}, [items, vaultId]);
+	}, [items, vaultId, pathname]);
 	return (
 		<aside aria-label={m.shelf()} className="app-shelf steps-back">
-			{quick.length > 0 && !vaultId && !isFavorites && (
+			{quick.length > 0 && !vaultId && (
 				<Section title={m.shelf_quick()}>
 					{quick.map((item) => (
 						<QuickLine key={item.id} item={item} />

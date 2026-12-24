@@ -3,6 +3,7 @@ import { fits, plain } from "@bittery/ui";
 import {
 	IconFolder,
 	IconImport,
+	IconLink,
 	IconLock,
 	IconMonitor,
 	IconPlus,
@@ -89,6 +90,13 @@ export function useCommands(): Command[] {
 			words: "1password bitwarden chrome firefox keepass",
 			isCommon: true,
 			run: () => navigate({ to: "/settings" }),
+		},
+		{
+			id: "links",
+			label: m.item_share_history(),
+			Sign: IconLink,
+			words: m.command_words_links(),
+			run: () => navigate({ to: "/vaults/links" }),
 		},
 		{
 			id: "trash",
