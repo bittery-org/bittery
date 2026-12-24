@@ -1,5 +1,6 @@
 import { ApiError, isApiTransportError } from "@bittery/api-contract";
 import { m } from "@bittery/i18n/paraglide/messages";
+import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import type { RuntimeErrorCode } from "../../generated/runtime-protocol/contract";
 import { RuntimeRequestError, transportErrorCode } from "../client/transport";
 
@@ -24,6 +25,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	CREDENTIAL_UNAVAILABLE: m.error_secret_key_needed,
 	STORAGE_UNAVAILABLE: m.error_storage,
 	RETRYABLE_TRANSPORT: m.error_server_problem,
+	RATE_LIMITED: m.error_too_often,
 	CONNECTION_REQUIRED: m.error_no_answer,
 	VERSION_EVIDENCE_UNAVAILABLE: m.error_vault_updating,
 	AUTHORITY_MISSING: m.error_gone,
@@ -46,8 +48,10 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
  * that has its own code. A screen that knows what the reason can be there passes it as `refused`.
  */
 export function errorText(error: unknown, refused?: string): string {
-	if (serverStatus(error) === 429) return m.error_too_often();
 	const code = errorCode(error);
+	const againIn = code === "RATE_LIMITED" ? secondsToWait(error) : null;
+	if (againIn !== null)
+		return m.error_too_often_until({ time: timeIn(againIn) });
 	return code === "AUTHENTICATION_UNAVAILABLE" && refused !== undefined
 		? refused
 		: TEXTS[code]();
@@ -63,11 +67,23 @@ export function isCancelled(error: unknown): boolean {
 	return errorCode(error) === "CANCELLED";
 }
 
-function serverStatus(error: unknown): number | undefined {
-	if (error instanceof ApiError) return error.status;
+/** What the Server says about a limit. For some nobody knows a time. */
+function secondsToWait(error: unknown): number | null {
+	if (error instanceof ApiError) return error.retryAfterSeconds;
 	return error instanceof RuntimeRequestError
-		? error.teamPageProblem?.status
-		: undefined;
+		? (error.teamPageProblem?.retryAfterSeconds ?? null)
+		: null;
+}
+
+/** The next full minute after so many seconds, with the day if that is not today. */
+function timeIn(seconds: number): string {
+	const time = new Date(Date.now() + seconds * 1000 + 59_999);
+	const isToday = time.toDateString() === new Date().toDateString();
+	return new Intl.DateTimeFormat(getLocale(), {
+		hour: "2-digit",
+		minute: "2-digit",
+		...(!isToday && { weekday: "long" }),
+	}).format(time);
 }
 
 function errorCode(error: unknown): RuntimeErrorCode {
@@ -84,6 +100,7 @@ function apiErrorCode(status: number): RuntimeErrorCode {
 	if (status === 403) return "ACCESS_DENIED";
 	if (status === 404) return "AUTHORITY_MISSING";
 	if (status === 413) return "SIZE_REJECTED";
+	if (status === 429) return "RATE_LIMITED";
 	if (status >= 500) return "RETRYABLE_TRANSPORT";
 	return "AUTHENTICATION_UNAVAILABLE";
 }

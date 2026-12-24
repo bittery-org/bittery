@@ -2385,6 +2385,10 @@ async fn create_share_via_api_is_daily_rate_limited() {
                 "RATE_LIMITED",
                 "Daily share link limit reached",
             );
+            // The day begins with the first link.
+            let again_in = blocked.headers["retry-after"].to_str().unwrap();
+            let again_in: u32 = again_in.parse().unwrap();
+            assert!((86_000..=86_400).contains(&again_in), "{again_in}");
         },
     )
     .await;

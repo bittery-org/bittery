@@ -422,14 +422,11 @@ pub(crate) async fn enforce_window_limit(
     key: &str,
     limit: WindowLimit,
 ) -> Result<(), AppError> {
-    if limiter
-        .check_and_increment(scope, key, limit.max, limit.window)
-        .await?
-        .is_limited()
-    {
-        return Err(rate_limited_error());
+    let outcome = limiter.check_and_increment(scope, key, limit.max, limit.window);
+    match outcome.await?.again_in() {
+        Some(again_in) => Err(rate_limited_error(again_in)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn hash_normalized_email(normalized_email: &str) -> String {

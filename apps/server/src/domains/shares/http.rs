@@ -266,22 +266,18 @@ async fn create_share_link(
     )
     .await?
     .is_some();
-    if !already_decided
-        && state
-            .rate_limiter
-            .check_and_increment(
-                crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY,
-                &request.session.user_id,
-                state.config.rate_limit.share_link_daily,
-                crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit)
-                    .window,
-            )
-            .await?
-            .is_limited()
-    {
-        return Err(
-            crate::error::AppError::too_many_requests("Daily share link limit reached").into(),
+    if !already_decided {
+        let limit = crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit);
+        let outcome = state.rate_limiter.check_and_increment(
+            crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY,
+            &request.session.user_id,
+            limit.max,
+            limit.window,
         );
+        if let Some(again_in) = outcome.await?.again_in() {
+            let message = "Daily share link limit reached";
+            return Err(crate::error::AppError::too_many_requests(message, Some(again_in)).into());
+        }
     }
     let client_id = request.effective_client_id();
     let resolution = crate::domains::operations::execute_create_share_operation(

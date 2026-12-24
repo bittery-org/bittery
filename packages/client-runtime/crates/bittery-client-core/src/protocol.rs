@@ -3393,6 +3393,9 @@ pub enum RuntimeErrorCode {
     CredentialUnavailable,
     StorageUnavailable,
     RetryableTransport,
+    /// The Server refused this because there were too many requests, and it did nothing. The problem says
+    /// after how many seconds it works again, if the Server knows.
+    RateLimited,
     /// An online-only foreground read or command could not reach the Server. Nothing is queued;
     /// the host shows it as unavailable offline, distinct from a failed or absent answer.
     ConnectionRequired,

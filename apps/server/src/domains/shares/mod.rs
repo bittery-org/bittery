@@ -366,15 +366,17 @@ pub(crate) async fn request_email_verification(
     if codes.count_codes(purpose, &normalized_email).await? >= MAX_VERIFICATION_CODES_PER_EMAIL {
         return Err(AppError::too_many_requests(
             "Too many verification attempts for this email. Contact the link creator.",
+            None,
         ));
     }
-    if codes
-        .newest_active_code(purpose, &normalized_email, None)
+    let newest = codes.newest_active_code(purpose, &normalized_email, None);
+    let next_at = newest
         .await?
-        .is_some_and(|code| now - code.created_at < time::Duration::minutes(1))
-    {
+        .map(|code| code.created_at + time::Duration::minutes(1));
+    if let Some(next_at) = next_at.filter(|next_at| *next_at > now) {
         return Err(AppError::too_many_requests(
             "Please wait before requesting another code",
+            (next_at - now).try_into().ok(),
         ));
     }
     codes
@@ -461,10 +463,11 @@ pub(crate) async fn verify_email_and_access(
             .await?;
             return Err(AppError::too_many_requests(
                 "Maximum verification attempts exceeded. Please request a new code.",
+                None,
             ));
         }
-        LockoutVerificationCodeOutcome::Locked
-        | LockoutVerificationCodeOutcome::LockoutTriggered => {
+        LockoutVerificationCodeOutcome::Locked { again_in }
+        | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
             log_share_access(
                 pool,
                 &details.link.id,
@@ -473,7 +476,7 @@ pub(crate) async fn verify_email_and_access(
                 Some("Verification lockout"),
             )
             .await?;
-            return Err(rate_limit::rate_limited_error());
+            return Err(rate_limit::rate_limited_error(again_in));
         }
         LockoutVerificationCodeOutcome::Invalid => {
             log_share_access(

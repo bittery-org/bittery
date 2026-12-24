@@ -87,20 +87,20 @@ async fn a_lockout_burns_pending_codes() {
                     .expect("first failure should resolve"),
                 LockoutVerificationCodeOutcome::Invalid
             );
-            assert_eq!(
+            assert!(matches!(
                 codes
                     .verify_with_lockout(purpose, EMAIL, "000000", app.state.rate_limiter.as_ref())
                     .await
                     .expect("second failure should resolve"),
-                LockoutVerificationCodeOutcome::LockoutTriggered
-            );
-            assert_eq!(
+                LockoutVerificationCodeOutcome::LockoutTriggered { .. }
+            ));
+            assert!(matches!(
                 codes
                     .verify_with_lockout(purpose, EMAIL, &code, app.state.rate_limiter.as_ref())
                     .await
                     .expect("locked verification should resolve"),
-                LockoutVerificationCodeOutcome::Locked
-            );
+                LockoutVerificationCodeOutcome::Locked { .. }
+            ));
         },
     )
     .await;

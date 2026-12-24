@@ -167,6 +167,10 @@ function RecoverRouteComponent() {
 			else toast.success(m.auth_recover_toast_reset_success());
 		} catch (error) {
 			const code = transportErrorCode(error);
+			if (code === "RATE_LIMITED") {
+				toast.error(errorText(error));
+				return;
+			}
 			if (code === "CONNECTION_REQUIRED" || code === "RETRYABLE_TRANSPORT") {
 				toast.error(m.auth_recover_toast_connection_failed());
 				return;

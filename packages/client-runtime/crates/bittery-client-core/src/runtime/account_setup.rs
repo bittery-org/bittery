@@ -246,21 +246,8 @@ impl Runtime {
             return Err(setup_missing());
         };
         let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
-        let open = || {
-            let cancelled = cancellation.clone();
-            let opened = open_recovery(&http, &recovery_token, recovery_key, &email, cancelled);
-            alive.run(&cancellation, opened)
-        };
-        let opened = open().await;
-        // Nothing was sent yet. A person who mistyped the Recovery Key or lost the connection tries
-        // again with the same emailed code.
-        if match &opened {
-            Ok(opened) => opened.is_none(),
-            Err(error) => matches!(
-                error.code,
-                RuntimeErrorCode::ConnectionRequired | RuntimeErrorCode::RetryableTransport
-            ),
-        } {
+        // While the Server changed nothing, the person tries again with the same emailed code.
+        let keep_the_code = || {
             let mut access = self.access();
             if !alive.is_over() {
                 access.setup = Some(AccountSetup::Recovery {
@@ -270,8 +257,25 @@ impl Runtime {
                     recovery_token: recovery_token.clone(),
                 });
             }
-        }
-        let Some((mut data, mut old_master_unlock_key)) = opened? else {
+        };
+        let open = || async {
+            let cancelled = cancellation.clone();
+            let opened = open_recovery(&http, &recovery_token, recovery_key, &email, cancelled);
+            let opened = alive.run(&cancellation, opened).await;
+            if match &opened {
+                Ok(opened) => opened.is_none(),
+                Err(error) => matches!(
+                    error.code,
+                    RuntimeErrorCode::ConnectionRequired
+                        | RuntimeErrorCode::RetryableTransport
+                        | RuntimeErrorCode::RateLimited
+                ),
+            } {
+                keep_the_code();
+            }
+            opened
+        };
+        let Some((mut data, mut old_master_unlock_key)) = open().await? else {
             return Ok(RuntimeResponse::RecoveryKeyRejected);
         };
 
@@ -322,13 +326,16 @@ impl Runtime {
             kdf_profile: &credentials.kdf_profile,
         };
         let settled = settle_submission(&http, answer?, submitted, cancellation.clone());
-        let verified = alive.run(&cancellation, settled).await?;
+        let verified = alive.run(&cancellation, settled).await;
+        if matches!(&verified, Err(error) if error.code == RuntimeErrorCode::RateLimited) {
+            keep_the_code();
+        }
         let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
         );
         Ok(RuntimeResponse::AccountRecovered {
-            account_id: self.open_account(alive, verified, evidence).await,
+            account_id: self.open_account(alive, verified?, evidence).await,
             secret_key: SecretString::from(secret_key.as_str()),
         })
     }

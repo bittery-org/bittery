@@ -1010,6 +1010,7 @@
 	"error_no_answer": "No answer from the server. Check your connection and try again.",
 	"error_server_problem": "The server cannot be reached or has a problem. Try again in a moment.",
 	"error_too_often": "You tried this too often. Wait a few minutes and try again.",
+	"error_too_often_until": "That was too often. It works again from {time}.",
 	"error_stopped": "Bittery has stopped. Reload it to continue.",
 	"error_interrupted": "This was interrupted. Check whether it took effect before you try again.",
 	"error_not_applied": "This did not take effect. Try it again.",
