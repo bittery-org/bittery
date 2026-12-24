@@ -97,7 +97,9 @@ impl Runtime {
             let fits = login
                 .addresses()
                 .filter_map(|it| Some((fit(it, page)?, it)));
-            if let Some((fit, address)) = fits.min_by_key(|(fit, _)| *fit) {
+            // Somebody may have saved the page with and without encryption.
+            let best = fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)));
+            if let Some((fit, address)) = best {
                 fitting.push(found(address, fit == Fit::Exact));
                 return;
             }

@@ -61,8 +61,9 @@ pub(crate) enum Fit {
 pub(crate) enum Likeness {
     /// Perhaps a fake.
     Similar,
-    /// The same name, as with `.de` and `.com`. That is no reason to warn.
-    OtherEnding,
+    /// The same name, as with `.de` and `.com`, or at a service that names its customers like this. That
+    /// is no reason to warn.
+    SameName,
 }
 
 /// A shorter name is in too many others.
@@ -97,27 +98,53 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
     (registrable(one) == registrable(other)).then_some(Fit::SameDomain)
 }
 
-/// Whether the login was saved with encryption and this page has none.
+/// Whether the login was saved with encryption and this page has none. Most people type an address
+/// without `https://`, and at a registered domain they mean it.
 pub(crate) fn loses_encryption(address: &str, page: &Url) -> bool {
-    let is_local = page.host_str().is_some_and(is_local);
-    page.scheme() == "http" && !is_local && address.trim().starts_with("https://")
+    let is_safe = match address.trim().split_once("://") {
+        Some((scheme, _)) => scheme.eq_ignore_ascii_case("https"),
+        None => registered_host(page).is_some(),
+    };
+    page.scheme() == "http" && is_safe && !page.host_str().is_some_and(is_local)
 }
 
-/// Compares the names in front of the ending. Only for an address that does not fit.
+/// Compares the names. Only for an address that does not fit.
 pub(crate) fn likeness(address: &str, page: &Url) -> Option<Likeness> {
     let saved = saved(address, page)?;
-    let saved = name_of(registered_host(&saved)?)?;
-    let shown = name_of(registered_host(page)?)?;
+    let saved_domain = registrable(registered_host(&saved)?)?;
+    let shown_host = registered_host(page)?;
+    let saved = name_of(saved_domain)?;
+    let shown = name_of(shown_host)?;
     if saved.chars().count() < TELLING_NAME {
         return None;
     }
-    if saved == shown {
-        return Some(Likeness::OtherEnding);
+    let is_similar = saved != shown
+        && (has_word(&shown, &saved)
+            || differs_by_one_letter(&saved, &shown)
+            || skeleton(&saved) == skeleton(&shown));
+    // In front of the domain anybody can write what they want. A service calls its customers by their
+    // name there, but only a fake brings the ending along.
+    let in_front = shown_host.strip_suffix(registrable(shown_host)?)?;
+    let has_whole_address = {
+        let shown = format!("-{}-", as_words(shown_host));
+        let place = shown.find(&format!("-{}-", as_words(saved_domain)));
+        place.is_some_and(|place| place < as_words(in_front).len())
+    };
+    if is_similar || has_whole_address {
+        return Some(Likeness::Similar);
     }
-    let is_inside = format!("-{shown}-").contains(&format!("-{saved}-"));
-    let is_similar =
-        is_inside || differs_by_one_letter(&saved, &shown) || skeleton(&saved) == skeleton(&shown);
-    is_similar.then_some(Likeness::Similar)
+    let is_same = saved == shown || has_word(&as_words(in_front), &saved);
+    is_same.then_some(Likeness::SameName)
+}
+
+/// `leine-bank-de` of `leine-bank.de`, in the letters that a person sees.
+fn as_words(host: &str) -> String {
+    let (host, _) = idna::domain_to_unicode(host);
+    host.replace('.', "-")
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    format!("-{text}-").contains(&format!("-{word}-"))
 }
 
 /// Somebody may have saved it without `https://`. Then it means the page as it is.
@@ -248,7 +275,7 @@ mod tests {
     #[test]
     fn a_login_goes_only_to_the_website_it_was_saved_for() {
         use Fit::{Exact, SameDomain};
-        use Likeness::{OtherEnding, Similar};
+        use Likeness::{SameName, Similar};
         for (saved, shown, expected) in [
             // Exactly this address, or another one of the same domain.
             (
@@ -334,16 +361,72 @@ mod tests {
             (
                 "https://leine-bank.de",
                 "https://leine-bank.com/",
-                Err(Some(OtherEnding)),
+                Err(Some(SameName)),
             ),
             (
                 "https://leine-bank.de",
                 "https://leine-bankett.de/",
                 Err(None),
             ),
+            // The saved name stands in front of a domain that belongs to somebody else. With its ending
+            // it wants to look like the real one.
             (
                 "https://leine-bank.de",
                 "https://leine-bank.de.evil.example/",
+                Err(Some(Similar)),
+            ),
+            (
+                "https://konto.leine-bank.de",
+                "https://login.leine-bank.de.konto.example/",
+                Err(Some(Similar)),
+            ),
+            (
+                "https://leine-bank.de",
+                "https://leine-bank-de.konto.example/",
+                Err(Some(Similar)),
+            ),
+            (
+                "https://leine-bank.com",
+                "https://leine-bank.com-login.example/",
+                Err(Some(Similar)),
+            ),
+            (
+                "https://shoppen.co.uk",
+                "https://shoppen.co.uk.konto.example/",
+                Err(Some(Similar)),
+            ),
+            // Without it this is also how a company is called at a service that it uses.
+            (
+                "https://nordlicht.de",
+                "https://nordlicht.login-dienst.example/",
+                Err(Some(SameName)),
+            ),
+            (
+                "https://nordlicht.de",
+                "https://status-nordlicht.seite.example/",
+                Err(Some(SameName)),
+            ),
+            (
+                "https://leine-bank.de",
+                "https://login.leine-bank.konto.example/",
+                Err(Some(SameName)),
+            ),
+            // The customer of a hosting service has a domain of their own there.
+            (
+                "https://nordlicht.de",
+                "https://nordlicht.github.io/",
+                Err(Some(SameName)),
+            ),
+            (
+                "https://leine-bank.co",
+                "https://leine-bank.co.uk/",
+                Err(Some(SameName)),
+            ),
+            // Too short, or only a part of a word.
+            ("https://gmx.de", "https://gmx.de.konto.example/", Err(None)),
+            (
+                "https://nordlicht.de",
+                "https://nordlichter.konto.example/",
                 Err(None),
             ),
             ("https://ente.de", "https://enten.de/", Err(None)),
@@ -362,7 +445,13 @@ mod tests {
         let loses = |saved, shown| loses_encryption(saved, &page(shown).unwrap());
         assert!(loses("https://shop.example", "http://shop.example/"));
         assert!(!loses("https://shop.example", "https://shop.example/"));
+        // Most people leave it out when they type an address.
+        assert!(loses("shop.example", "http://shop.example/"));
+        assert!(!loses("shop.example", "https://shop.example/"));
         assert!(!loses("http://shop.example", "http://shop.example/"));
+        assert!(!loses("localhost:3000", "http://localhost:3000/"));
+        assert!(!loses("192.0.2.7", "http://192.0.2.7/"));
+        assert!(!loses("router", "http://router/"));
         assert!(!loses("https://localhost", "http://localhost/"));
     }
 

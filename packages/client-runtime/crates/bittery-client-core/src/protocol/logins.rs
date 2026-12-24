@@ -41,7 +41,7 @@ pub struct LoginForPage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SimilarLogin {
     pub login: LoginForPage,
-    /// Perhaps the page is a fake. Otherwise it only has the same name under another ending.
+    /// Perhaps the page is a fake. Otherwise it only has the same name somewhere else.
     pub is_suspicious: bool,
 }
 

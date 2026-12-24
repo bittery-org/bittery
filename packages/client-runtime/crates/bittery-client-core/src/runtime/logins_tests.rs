@@ -102,6 +102,10 @@ async fn a_page_with_a_similar_address_gets_a_warning_and_no_login() {
     }
     let without_encryption = find(&device, "http://wolkenkiste.example").await;
     assert!(without_encryption.logins[0].loses_encryption);
+    // Whoever adds the page as it is has decided that.
+    let page = "http://wolkenkiste.example";
+    device.accept(set_address("cloud", page, true)).await;
+    assert!(!find(&device, page).await.logins[0].loses_encryption);
 }
 
 #[tokio::test]
