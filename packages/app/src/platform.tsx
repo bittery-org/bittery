@@ -11,6 +11,8 @@ export interface Platform {
 	publicApi: () => ApiClient;
 	/** Shows or saves a file that somebody has just decrypted. */
 	openFile: (bytes: Uint8Array<ArrayBuffer>, name: string) => Promise<void>;
+	/** Leads to the sign-in for one more Account, if this app keeps several. */
+	onAddAccount?: () => void;
 	/** Takes the Account off this Device, after asking. */
 	onLogOut: () => void;
 }

@@ -14,7 +14,12 @@ import { PersonSetting } from "./person-setting";
 import { SettingGroup } from "./setting-row";
 import { settingParts } from "./settings-column";
 import { SettingsProvider, useSettings } from "./settings-context";
-import { ColorsLine, LanguageLine, LockLine } from "./this-device";
+import {
+	BiometricLines,
+	ColorsLine,
+	LanguageLine,
+	LockLine,
+} from "./this-device";
 import { TravelSetting } from "./travel-setting";
 
 /** The person, what gives access, what is set in its line, the data, the end. */
@@ -58,6 +63,7 @@ function Page({ ownKey }: { ownKey?: ReactNode }) {
 				<ColorsLine />
 				<LanguageLine />
 				<LockLine />
+				<BiometricLines />
 			</SettingGroup>
 			<SettingGroup id={settingParts.data} heading={m.settings_data()}>
 				<ImportSetting importing={importing} />

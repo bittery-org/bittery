@@ -61,6 +61,31 @@ test("a page that comes back stays empty until Core has answered, and without an
 	expect(document.body.style.opacity).toBe("0");
 });
 
+test("a sleeping computer covers the page at once, and only a return or a click uncovers it", async () => {
+	const runtime = client("unlocked");
+	let away = (_isAway: boolean) => {};
+	keepCurrent(runtime, {
+		onAway: (listener) => {
+			away = listener;
+		},
+	});
+	away(true);
+	expect(document.body.style.opacity).toBe("0");
+	// The system can show the page behind its own lock.
+	show("hidden");
+	show("visible");
+	await Bun.sleep(0);
+	expect(document.body.style.opacity).toBe("0");
+	away(false);
+	await Bun.sleep(0);
+	expect(document.body.style.opacity).toBe("");
+
+	away(true);
+	window.dispatchEvent(new window.Event("pointerdown"));
+	await Bun.sleep(0);
+	expect(document.body.style.opacity).toBe("");
+});
+
 test("changes that arrive while Core looks are looked at once more, not one by one", async () => {
 	const runtime = client("locked");
 	let changed = () => {};

@@ -6,6 +6,8 @@
  *   from 1180      three columns: what goes fast stands at the right
  */
 :root {
+	/* The three buttons that a Mac puts into the header of a window. */
+	--window-buttons: 0rem;
 	--frame-top: 3.5rem;
 	--below-frame: var(--frame-top);
 }

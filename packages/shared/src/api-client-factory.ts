@@ -181,6 +181,7 @@ export function createApiClientForServer(
 			resolveInsecureTransportPolicy({
 				serverUrl: resolvedServerUrl,
 				accountConfirmed: insecureTransportConfirmed,
+				fetch: metadata?.fetch,
 			}),
 		supportedApiMajors: [1],
 		getClientMetadata: () => ({

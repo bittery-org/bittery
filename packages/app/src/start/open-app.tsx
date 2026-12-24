@@ -12,16 +12,19 @@ import { type Platform, PlatformProvider } from "../platform";
 /** Everything around the pages of an unlocked Account, for Web and Desktop. */
 export function OpenApp({
 	platform,
+	onRetryStorage,
 	children,
 }: {
 	platform: Omit<Platform, "onLogOut">;
+	/** Where a new page is not enough to open the local data again. */
+	onRetryStorage?: () => void;
 	children: ReactNode;
 }) {
 	const { state } = useRuntimeSession();
 	// It can be locked while a page is open: by the clock, in the menu or in another tab. Somebody who
 	// logs out stays, because the question may still have to say what is left.
 	return (
-		<StorageAvailabilityBoundary>
+		<StorageAvailabilityBoundary retry={onRetryStorage}>
 			{state === "locked" ? (
 				<LeaveLockedApp />
 			) : (

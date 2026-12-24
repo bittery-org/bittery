@@ -17,10 +17,13 @@ export function keepCurrent(
 	client: Client,
 	{
 		onChangeInAnotherTab,
+		onAway,
 		restart = () => window.location.reload(),
 	}: {
 		/** Only a browser has tabs. */
 		onChangeInAnotherTab?: (listener: () => void) => void;
+		/** Only a host knows that the computer falls asleep, before the page stops drawing. */
+		onAway?: (listener: (isAway: boolean) => void) => void;
 		restart?: () => void;
 	} = {},
 ): void {
@@ -48,19 +51,39 @@ export function keepCurrent(
 	});
 
 	const isUnlocked = () => client.session().getSnapshot().state === "unlocked";
-	document.addEventListener("visibilitychange", () => {
-		// Opacity keeps the focus, which `visibility` would take away.
-		const { style } = document.body;
-		if (document.visibilityState === "hidden") {
-			if (isUnlocked()) style.opacity = "0";
-			return;
-		}
-		if (style.opacity === "") return recheckSoon();
+	let isAway = false;
+	const isSeen = () => !isAway && document.visibilityState === "visible";
+	// Opacity keeps the focus, which `visibility` would take away.
+	const cover = () => {
+		if (isUnlocked()) document.body.style.opacity = "0";
+	};
+	const comeBack = () => {
+		if (!isSeen()) return;
+		if (document.body.style.opacity === "") return recheckSoon();
 		// Without an answer nothing may be shown. A new document starts locked.
 		void recheck().then(() => {
-			style.opacity = "";
+			if (isSeen()) document.body.style.opacity = "";
 		}, restart);
+	};
+	document.addEventListener("visibilitychange", () =>
+		document.visibilityState === "hidden" ? cover() : comeBack(),
+	);
+	onAway?.((isAwayNow) => {
+		isAway = isAwayNow;
+		if (isAway) cover();
+		else comeBack();
 	});
+	// Whoever clicks or types is here, whatever the host has said or forgotten to say.
+	for (const type of ["pointerdown", "keydown"])
+		window.addEventListener(
+			type,
+			() => {
+				if (document.body.style.opacity === "") return;
+				isAway = false;
+				comeBack();
+			},
+			{ capture: true, passive: true },
+		);
 }
 
 /** Tells Core that somebody uses this page. Only real input counts. */

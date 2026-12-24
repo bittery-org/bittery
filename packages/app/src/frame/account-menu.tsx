@@ -24,6 +24,7 @@ import {
 	IconTrash,
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
+import { OtherAccounts } from "../account/other-accounts";
 import { usePlatform } from "../platform";
 import { useLeave } from "./leaving";
 
@@ -47,7 +48,8 @@ export function AccountMenu() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
 	const lock = useLock();
-	const { onLogOut } = usePlatform();
+	const leave = useLeave();
+	const { onLogOut, onAddAccount } = usePlatform();
 	// Local identity: the menu still names the person offline.
 	const me = useRuntimeAccountIdentity();
 	const name = me?.name || m.nav_user_default_name();
@@ -73,6 +75,21 @@ export function AccountMenu() {
 					<span className="text-ink-quiet text-small">{me?.email}</span>
 				</div>
 				<MenuSeparator />
+				{onAddAccount && (
+					<>
+						<OtherAccounts
+							onAdd={() => leave(onAddAccount)}
+							onChoose={(choose) =>
+								leave(() => {
+									// The Vault or the Item in the address belongs to the Account before.
+									void navigate({ to: "/vaults" });
+									choose();
+								})
+							}
+						/>
+						<MenuSeparator />
+					</>
+				)}
 				<MenuItem onClick={() => navigate({ to: "/settings" })}>
 					<IconSettings />
 					{m.settings()}

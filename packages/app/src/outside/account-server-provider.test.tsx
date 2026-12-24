@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import {
 	cleanup,
@@ -77,6 +77,26 @@ test("a page that came from its Server asks for no address", () => {
 	expect(
 		screen.getByText("Signing in at https://bittery.example"),
 	).toBeTruthy();
+	expect(asked).toEqual([]);
+});
+
+test("an Account that uses plain HTTP is not asked again, and leads to another Server", () => {
+	const toAnother = mock(() => {});
+	render(
+		<I18nProvider>
+			<AccountServerProvider
+				url="http://nas.example"
+				isAllowed
+				onAskAgain={toAnother}
+				platform="desktop"
+			>
+				<SignIn />
+			</AccountServerProvider>
+		</I18nProvider>,
+	);
+	screen.getByText("Signing in at http://nas.example without HTTPS");
+	fireEvent.click(screen.getByRole("button", { name: "Other address" }));
+	expect(toAnother).toHaveBeenCalledTimes(1);
 	expect(asked).toEqual([]);
 });
 

@@ -15,11 +15,14 @@ import { useSignUpIsOpen } from "./use-sign-up-is-open";
 /** The way in: with the master password if this Device knows the Account, with everything if not. */
 export function LoginPage({
 	returnTo = "/vaults",
+	onAddAccount,
 }: {
 	/** The page somebody asked for. */
 	returnTo?: string;
+	/** Leads to the sign-in for one more Account, if this app keeps several. */
+	onAddAccount?: () => void;
 }) {
-	const { state } = useRuntimeSession();
+	const { state, accountId } = useRuntimeSession();
 	const navigate = useNavigate();
 	// What let somebody in stays until the next page is there.
 	const [shown, setShown] = useState(state);
@@ -32,10 +35,25 @@ export function LoginPage({
 		if (shown === "unlocked") openAtOnce();
 	}, [shown]);
 
-	if (shown === "locked") return <UnlockPage onOpen={open} />;
+	if (shown === "locked")
+		return (
+			// Another Account begins with an empty field.
+			<UnlockPage key={accountId} onOpen={open} onAddAccount={onAddAccount} />
+		);
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
 	if (shown === "unavailable") return <StoppedPage />;
 	return <SignIn returnTo={returnTo} onOpen={open} />;
+}
+
+/** One more Account beside the ones that are here already. */
+export function AddAccountPage() {
+	const navigate = useNavigate();
+	return (
+		<SignIn
+			returnTo="/vaults"
+			onOpen={() => void navigate({ to: "/vaults", replace: true })}
+		/>
+	);
 }
 
 /** What does the work did not start, or is gone. Only a new page gets another one. */

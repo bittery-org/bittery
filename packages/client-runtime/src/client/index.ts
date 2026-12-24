@@ -6,6 +6,7 @@
  */
 
 import type {
+	AccountUnlockResult,
 	CreateShareDraft,
 	ItemsProjection,
 	LocalDataAccount,
@@ -111,6 +112,14 @@ export type RuntimeAccessChanged = Omit<
 	Extract<RuntimeResponse, { type: "accessChanged" }>,
 	"type"
 >;
+export type RuntimeBiometricAvailability = Pick<
+	Extract<RuntimeResponse, { type: "biometricAvailability" }>,
+	"hardware" | "accounts"
+>;
+export type RuntimeBiometricUnlock = Extract<
+	RuntimeResponse,
+	{ type: "biometricUnlock" }
+>["accounts"][number];
 export type RuntimeAccepted = Omit<
 	Extract<RuntimeResponse, { type: "accepted" }>,
 	"type"
@@ -819,6 +828,36 @@ export interface RuntimeClient {
 		input: DeleteAccountInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccountDeletion>;
+	/** Tries one master password on several Accounts. The ones without a `failure` are open. */
+	quickUnlockAccounts(
+		input: { accountIds: string[]; masterPassword: string },
+		options?: RuntimeCallOptions,
+	): Promise<readonly AccountUnlockResult[]>;
+	/** What this Device can do, and for which of these Accounts it may happen now. */
+	biometricAvailability(
+		accountIds: string[],
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeBiometricAvailability>;
+	/** Opens all of these Accounts with one prompt of the system. Never makes or renews a Session. */
+	biometricUnlock(
+		input: { accountIds: string[]; promptMessage: string },
+		options?: RuntimeCallOptions,
+	): Promise<readonly RuntimeBiometricUnlock[]>;
+	/** Needs an open Account to switch on. Answers how it is afterwards. */
+	setBiometricEnabled(
+		accountId: string,
+		enabled: boolean,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
+	/** Milliseconds that biometrics last without the master password, for every Account here. */
+	masterPasswordReentryPeriod(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
+	setMasterPasswordReentryPeriod(
+		periodMs: number,
+		options?: RuntimeCallOptions,
+	): Promise<number>;
 	/** Somebody is using the page. The time until the lock starts again, in every tab. */
 	recordActivity(
 		accountId: string,
@@ -1429,6 +1468,54 @@ export function createRuntimeClient(
 			);
 			session.select(accountId);
 			return { accountId, userId };
+		},
+		async quickUnlockAccounts(input, callOptions) {
+			const { accounts } = await call(
+				{ type: "quickUnlockAccounts", ...input },
+				"accountsUnlocked",
+				callOptions,
+			);
+			return accounts;
+		},
+		async biometricAvailability(accountIds, callOptions) {
+			const { hardware, accounts } = await call(
+				{ type: "biometricAvailability", accountIds },
+				"biometricAvailability",
+				callOptions,
+			);
+			return { hardware, accounts };
+		},
+		async biometricUnlock(input, callOptions) {
+			const { accounts } = await call(
+				{ type: "biometricUnlockAccounts", ...input },
+				"biometricUnlock",
+				callOptions,
+			);
+			return accounts;
+		},
+		async setBiometricEnabled(accountId, enabled, callOptions) {
+			const answer = await call(
+				{ type: "setBiometricEnabled", accountId, enabled },
+				"biometricEnabled",
+				callOptions,
+			);
+			return answer.enabled;
+		},
+		async masterPasswordReentryPeriod(accountId, callOptions) {
+			const { masterPasswordReentryPeriodMs } = await call(
+				{ type: "localSecuritySettings", accountId },
+				"localSecuritySettings",
+				callOptions,
+			);
+			return Number(masterPasswordReentryPeriodMs);
+		},
+		async setMasterPasswordReentryPeriod(periodMs, callOptions) {
+			const answer = await call(
+				{ type: "setMasterPasswordReentryPeriod", periodMs: String(periodMs) },
+				"masterPasswordReentryPeriod",
+				callOptions,
+			);
+			return Number(answer.periodMs);
 		},
 		async lock(accountId, callOptions) {
 			const answer = await call(
