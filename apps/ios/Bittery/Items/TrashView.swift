@@ -65,16 +65,6 @@ struct TrashView: View {
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
-				HStack {
-					Text(.trash).writing(.title).accessibilityAddTraits(.isHeader)
-					Spacer()
-					if let items = model.items, !items.isEmpty {
-						Button { model.doomed = items } label: { Label { Text(.trashEmpty) } icon: { Sign(.lucideTrash2, size: 16) } }
-							.bitteryButton()
-					}
-				}
-				.padding(.leading, Sizes.spacingInset)
-				.frame(minHeight: 56)
 				if let items = model.items {
 					if items.isEmpty { EmptyPlace(sign: .lucideTrash2, title: .trashNothing) } else { rows(items) }
 				} else {
@@ -83,6 +73,13 @@ struct TrashView: View {
 			}
 			.padding(.horizontal, 16)
 			.padding(.bottom, 24)
+		}
+		.navigationTitle(Text(.trash))
+		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .topBarTrailing) {
+				if let items = model.items, !items.isEmpty { Button { model.doomed = items } label: { Text(.trashEmpty) } }
+			}
 		}
 		.task { await model.watch() }
 		.question(isPresented: Binding { !model.doomed.isEmpty } set: { if !$0 { model.doomed = [] } }) {

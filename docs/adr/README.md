@@ -10,7 +10,7 @@ Add one only when all three are true: the decision is **hard to reverse**, it is
 **real alternative** was weighed and rejected. Anything else belongs in a code comment.
 
 Deeper design context that is not decision-shaped lives next to the code —
-`packages/storage/CONTEXT.md`, `SECURITY.md`, `docs/kdf-policy.md`. ADRs cross-reference
+`packages/client-runtime/CONTEXT.md`, `SECURITY.md`, `docs/kdf-policy.md`. ADRs cross-reference
 those rather than restating them.
 
 ## Records

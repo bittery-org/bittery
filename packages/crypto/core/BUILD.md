@@ -73,5 +73,4 @@ cargo clippy --manifest-path packages/crypto/core/Cargo.toml \
   -p bittery-crypto-api --target wasm32-unknown-unknown --lib -- -D warnings
 ```
 
-After changing the Rust API, rebuild the WASM package, run the crypto-port adapter tests,
-then run the repository typecheck and tests.
+After changing the Rust API, rebuild the WASM package, then run the repository typecheck and tests.

@@ -85,7 +85,7 @@ struct BitteryButtonStyle: ButtonStyle {
 	}
 }
 
-private struct ButtonLabelStyle: LabelStyle {
+struct ButtonLabelStyle: LabelStyle {
 	func makeBody(configuration: Configuration) -> some View {
 		HStack(spacing: 6) {
 			configuration.icon

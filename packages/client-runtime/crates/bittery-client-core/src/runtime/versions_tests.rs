@@ -111,6 +111,40 @@ async fn one_password_changed_on_two_clients_ends_as_the_one_that_was_chosen() {
     }
 }
 
+/// After somebody signed in to a website with another password, and said that it counts.
+fn password_from_a_website(password: &str) -> RuntimeRequest {
+    RuntimeRequest::SetLoginPassword {
+        account_id: account(),
+        item_id: "mail".into(),
+        password: serde_json::from_value(password.into()).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn a_password_from_a_website_keeps_the_ones_before() {
+    let device = device().await;
+    // The second time nothing is different any more.
+    for _ in 0..2 {
+        device.accept(password_from_a_website("second")).await;
+        device.deliver().await;
+        let expected = ("second".to_owned(), vec!["first".to_owned()]);
+        assert_eq!(passwords(&device), expected);
+    }
+
+    device.server.state().offline = true;
+    device.accept(password_from_a_website("mine")).await;
+    device.server.edit_item("mail", &mail("theirs"));
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+    let own = question(&device).unwrap();
+    assert_eq!(password(&own.data), "mine");
+    let answer = choose(&device, VersionToKeep::Own);
+    device.request(answer).await.unwrap();
+    device.deliver().await;
+    let before = ["theirs", "second", "first"].map(str::to_owned);
+    assert_eq!(passwords(&device), ("mine".to_owned(), before.to_vec()));
+}
+
 #[tokio::test]
 async fn two_equal_changes_ask_nothing() {
     let device = device().await;

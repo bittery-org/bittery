@@ -3,6 +3,8 @@ import type { RuntimeClient } from "@bittery/client-runtime/client";
 import type { FillWish } from "../../src/runtime/fill-messages";
 import { createListDesk } from "../../src/runtime/list-desk";
 import type { ListContent, ToListPage } from "../../src/runtime/list-messages";
+import type { Question } from "../../src/runtime/save-desk";
+import type { SaveAnswer } from "../../src/runtime/save-messages";
 
 const bank = { origin: "https://leine-bank.example", tabId: 7 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 2));
@@ -51,6 +53,7 @@ function setUp({
 	access = "unlocked",
 	logins = [LOGIN],
 	similar = undefined as unknown,
+	question = undefined as Question | undefined,
 } = {}) {
 	const allowed: FillWish[] = [];
 	const windows: number[] = [];
@@ -76,7 +79,7 @@ function setUp({
 		client,
 		(wish) => allowed.push(wish),
 		async (tabId) => windows.push(tabId) > 0,
-		() => undefined,
+		() => question,
 	);
 	const open = async (kind: string, website = bank) => {
 		const page = port<ToListPage>();
@@ -184,4 +187,35 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
+
+test("what was refused is never called saved, and can be tried again", async () => {
+	const over = new AbortController();
+	let isRefused = true;
+	const answers: SaveAnswer[] = [];
+	const { page, id, frame } = await (async () => {
+		const it = setUp({
+			question: {
+				content: { type: "saveLocked", host: "shop.example", userName: "mira" },
+				isOver: over.signal,
+				answer: async (answer) => {
+					answers.push(answer);
+					if (isRefused) throw new Error("a line cannot be right");
+				},
+			},
+		});
+		return { ...(await it.open("question")), frame: it.frame };
+	})();
+	const card = await frame(id);
+	const answer = { type: "save", place: 0, title: "" };
+	await card.say({ type: "answer", answer });
+	expect(card.received.slice(1)).toEqual([{ type: "failed" }] as never);
+	expect(card.end.isClosed).toBe(false);
+	isRefused = false;
+	await card.say({ type: "answer", answer });
+	expect(card.received.slice(2)).toEqual([{ type: "saved" }] as never);
+	await card.say({ type: "answer", answer });
+	expect(answers).toHaveLength(2);
+	// The website hears nothing about it.
+	expect(page.received).toEqual([{ type: "show", id }]);
 });

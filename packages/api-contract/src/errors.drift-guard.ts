@@ -11,8 +11,7 @@
  * had none at all.
  *
  * It is TYPE-ONLY by construction: every declaration is a `type` alias, so
- * nothing is emitted and no module imports this at runtime. The vocabulary
- * mirrors `packages/sync/src/types.drift-guard.ts`.
+ * nothing is emitted and no module imports this at runtime.
  *
  * A guard fails as `Type 'X' does not satisfy the constraint 'true'` where `X`
  * names the field that drifted.

@@ -12,9 +12,12 @@ final class ItemsModel {
 	private let accountId: String
 	private let store: UserDefaults
 
-	init(core: any CoreClient, accountId: String, place: ItemPlace, places: ItemPlacesProjection? = nil, store: UserDefaults = .standard) {
+	init(
+		core: any CoreClient, accountId: String, place: ItemPlace, sorting: ItemSorting? = nil, places: ItemPlacesProjection? = nil,
+		store: UserDefaults = .standard
+	) {
 		(self.core, self.accountId, self.place, self.places, self.store) = (core, accountId, place, places, store)
-		sorting = store.string(forKey: Self.key(place)).flatMap(ItemSorting.init)
+		self.sorting = sorting ?? store.string(forKey: Self.key(place)).flatMap(ItemSorting.init)
 	}
 
 	/// This Device remembers the order, apart for the list of everything and for one Vault.

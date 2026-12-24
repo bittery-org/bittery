@@ -256,7 +256,20 @@ export function logo(source) {
 			fill: { solid: "srgb:0.35294,0.24706,0.81569,1.00000" },
 			groups: [
 				{
-					layers: [{ glass: false, "image-name": "sign.svg", name: "sign" }],
+					layers: [
+						{
+							glass: false,
+							"image-name": "sign.svg",
+							name: "sign",
+							// On the black ground of a dark home screen the violet of the ground is too weak.
+							"fill-specializations": [
+								{
+									appearance: "dark",
+									value: { solid: "srgb:0.70980,0.64706,1.00000,1.00000" },
+								},
+							],
+						},
+					],
 					shadow: { kind: "none", opacity: 0 },
 					translucency: { enabled: false, value: 0 },
 				},
