@@ -313,7 +313,7 @@ function CreateVaultDialogForm({
 						</Label>
 						{hasAccountChoice(accounts) ? (
 							<Select
-								value={selectedAccountId}
+								value={selectedAccountId ?? null}
 								onValueChange={setSelectedAccountId}
 								disabled={form.state.isSubmitting}
 							>
@@ -331,7 +331,7 @@ function CreateVaultDialogForm({
 										<SelectItem
 											key={account.accountId}
 											value={account.accountId}
-											textValue={`${getAccountLabel(account)} ${account.email}`}
+											label={`${getAccountLabel(account)} ${account.email}`}
 										>
 											<AccountRow account={account} />
 										</SelectItem>

@@ -1,5 +1,7 @@
 "use client";
 
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import { Button } from "@bittery/ui/components/button";
 import {
 	Sheet,
@@ -18,7 +20,6 @@ import { useIsMobile } from "@bittery/ui/hooks/use-mobile";
 import { cn } from "@bittery/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import { PanelLeftIcon } from "lucide-react";
-import { Slot } from "radix-ui";
 import * as React from "react";
 
 const SIDEBAR_WIDTH = "16rem";
@@ -94,7 +95,7 @@ function SidebarProvider({
 
 	return (
 		<SidebarContext.Provider value={contextValue}>
-			<TooltipProvider delayDuration={0}>
+			<TooltipProvider delay={0}>
 				<div
 					data-slot="sidebar-wrapper"
 					style={
@@ -117,7 +118,11 @@ function SidebarProvider({
 	);
 }
 
-function Sidebar({ className, children, ...props }: React.ComponentProps<"div">) {
+function Sidebar({
+	className,
+	children,
+	...props
+}: React.ComponentProps<"div">) {
 	const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
 
 	if (isMobile) {
@@ -318,7 +323,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-	"peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-sm p-2 text-left text-muted-foreground text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-foreground disabled:pointer-events-none disabled:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-medium data-[active=true]:text-foreground data-[active=true]:hover:bg-transparent data-[active=true]:[&>svg]:text-primary data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0",
+	"peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-sm p-2 text-left text-muted-foreground text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-foreground disabled:pointer-events-none disabled:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-medium data-[active=true]:text-foreground data-[active=true]:hover:bg-transparent data-[active=true]:[&>svg]:text-primary data-popup-open:hover:bg-sidebar-accent data-popup-open:hover:text-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0",
 	{
 		variants: {
 			size: {
@@ -333,45 +338,41 @@ const sidebarMenuButtonVariants = cva(
 );
 
 function SidebarMenuButton({
-	asChild = false,
+	render,
 	isActive = false,
 	size = "default",
 	tooltip,
 	className,
 	...props
-}: React.ComponentProps<"button"> & {
-	asChild?: boolean;
+}: useRender.ComponentProps<"button"> & {
 	isActive?: boolean;
 	tooltip?: string;
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
-	const Comp = asChild ? Slot.Root : "button";
 	const { isMobile, state } = useSidebar();
 
-	const button = (
-		<Comp
-			data-slot="sidebar-menu-button"
-			data-sidebar="menu-button"
-			data-size={size}
-			data-active={isActive}
-			className={cn(sidebarMenuButtonVariants({ size }), className)}
-			{...props}
-		/>
-	);
+	const button = useRender({
+		defaultTagName: "button",
+		render,
+		props: mergeProps<"button">(
+			{ className: cn(sidebarMenuButtonVariants({ size }), className) },
+			{
+				"data-slot": "sidebar-menu-button",
+				"data-sidebar": "menu-button",
+				"data-size": size,
+				"data-active": isActive,
+				...props,
+			} as typeof props,
+		),
+	});
 
 	if (!tooltip) {
 		return button;
 	}
 
 	return (
-		<Tooltip>
-			<TooltipTrigger asChild>{button}</TooltipTrigger>
-			<TooltipContent
-				side="right"
-				align="center"
-				hidden={state !== "collapsed" || isMobile}
-			>
-				{tooltip}
-			</TooltipContent>
+		<Tooltip disabled={state !== "collapsed" || isMobile}>
+			<TooltipTrigger render={button} />
+			<TooltipContent side="right">{tooltip}</TooltipContent>
 		</Tooltip>
 	);
 }

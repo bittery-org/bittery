@@ -56,6 +56,11 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 	const active = useRef<AbortController | null>(null);
 	const verification = useRecipientKeyVerification();
 	const { m } = useI18n();
+	const roles: { value: "admin" | "member" | "read-only"; label: string }[] = [
+		{ value: "admin", label: m.vaults_common_role_admin() },
+		{ value: "member", label: m.vaults_common_role_member() },
+		{ value: "read-only", label: m.vaults_common_role_read_only() },
+	];
 
 	const availableQuery = useQuery({
 		queryKey: ["runtime", "availableVaultMembers", accountId, vaultId],
@@ -166,17 +171,19 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger asChild>
-				<Button
-					size="sm"
-					variant="outline"
-					className="h-8 px-2 text-xs lg:px-3"
-				>
-					<UserPlus
-						className={cn("h-3.5 w-3.5", !isMobile ? "mr-1.5" : undefined)}
+			<DialogTrigger
+				render={
+					<Button
+						size="sm"
+						variant="outline"
+						className="h-8 px-2 text-xs lg:px-3"
 					/>
-					{!isMobile ? m.vaults_add_member_dialog_trigger() : null}
-				</Button>
+				}
+			>
+				<UserPlus
+					className={cn("h-3.5 w-3.5", !isMobile ? "mr-1.5" : undefined)}
+				/>
+				{!isMobile ? m.vaults_add_member_dialog_trigger() : null}
 			</DialogTrigger>
 			<DialogContent className="flex max-h-[70vh] flex-col gap-0 p-0 sm:max-w-md">
 				<DialogHeader className="border-b px-5 pt-5 pb-4">
@@ -253,10 +260,9 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 										<div className="flex shrink-0 items-center gap-2">
 											{!isAdded && (
 												<Select
+													items={roles}
 													value={selectedRole}
-													onValueChange={(
-														value: "admin" | "member" | "read-only",
-													) =>
+													onValueChange={(value) =>
 														setSelectedRoles((prev) => ({
 															...prev,
 															[member.userId]: value,
@@ -268,15 +274,14 @@ export function AddMemberDialog({ vaultId }: AddMemberDialogProps) {
 														<SelectValue />
 													</SelectTrigger>
 													<SelectContent>
-														<SelectItem value="admin">
-															{m.vaults_common_role_admin()}
-														</SelectItem>
-														<SelectItem value="member">
-															{m.vaults_common_role_member()}
-														</SelectItem>
-														<SelectItem value="read-only">
-															{m.vaults_common_role_read_only()}
-														</SelectItem>
+														{roles.map((option) => (
+															<SelectItem
+																key={option.value}
+																value={option.value}
+															>
+																{option.label}
+															</SelectItem>
+														))}
 													</SelectContent>
 												</Select>
 											)}

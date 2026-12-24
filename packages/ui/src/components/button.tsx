@@ -1,6 +1,6 @@
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Slot as SlotPrimitive } from "radix-ui";
-import type * as React from "react";
 import { cn } from "../lib/utils.js";
 
 const buttonVariants = cva(
@@ -33,25 +33,22 @@ const buttonVariants = cva(
 	},
 );
 
+// Not the Button of Base UI: that one gives a link that looks like a button the role "button".
 function Button({
 	className,
 	variant,
 	size,
-	asChild = false,
+	render,
 	...props
-}: React.ComponentProps<"button"> &
-	VariantProps<typeof buttonVariants> & {
-		asChild?: boolean;
-	}) {
-	const Comp = asChild ? SlotPrimitive.Slot : "button";
-
-	return (
-		<Comp
-			data-slot="button"
-			className={cn(buttonVariants({ variant, size, className }))}
-			{...props}
-		/>
-	);
+}: useRender.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
+	return useRender({
+		defaultTagName: "button",
+		render,
+		props: mergeProps<"button">(
+			{ className: cn(buttonVariants({ variant, size, className })) },
+			{ "data-slot": "button", ...props } as typeof props,
+		),
+	});
 }
 
 export { Button, buttonVariants };

@@ -68,6 +68,12 @@ export function IdentityForm({
 	selectedVaultId,
 }: IdentityFormProps) {
 	const { m } = useI18n();
+	const phoneTypes: { value: string; label: string }[] = [
+		{ value: "Mobile", label: m.vaults_detail_items_form_identity_phone_type_mobile() },
+		{ value: "Home", label: m.vaults_detail_items_form_identity_phone_type_home() },
+		{ value: "Work", label: m.vaults_detail_items_form_identity_phone_type_work() },
+		{ value: "Other", label: m.vaults_detail_items_form_identity_phone_type_other() },
+	];
 	const { currentVaultId, setCurrentVaultId } = useFormVault(
 		vaults,
 		selectedVaultId,
@@ -276,7 +282,8 @@ export function IdentityForm({
 				{phoneNumbers.map((phone) => (
 					<div key={phone.id} className="flex items-center gap-2">
 						<Select
-							value={phone.label}
+items={phoneTypes}
+value={phone.label}
 							onValueChange={(value) =>
 								updatePhoneNumber(phone.id, { label: value })
 							}
@@ -285,19 +292,12 @@ export function IdentityForm({
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="Mobile">
-									{m.vaults_detail_items_form_identity_phone_type_mobile()}
-								</SelectItem>
-								<SelectItem value="Home">
-									{m.vaults_detail_items_form_identity_phone_type_home()}
-								</SelectItem>
-								<SelectItem value="Work">
-									{m.vaults_detail_items_form_identity_phone_type_work()}
-								</SelectItem>
-								<SelectItem value="Other">
-									{m.vaults_detail_items_form_identity_phone_type_other()}
-								</SelectItem>
-							</SelectContent>
+{phoneTypes.map((option) => (
+<SelectItem key={option.value} value={option.value}>
+{option.label}
+</SelectItem>
+))}
+</SelectContent>
 						</Select>
 						<Input
 							type="tel"

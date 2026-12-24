@@ -34,22 +34,24 @@ export function VaultInfoPopover({
 
 	return (
 		<Popover>
-			<PopoverTrigger asChild>
-				<Button
-					variant="ghost"
-					size="sm"
-					className="min-w-0 max-w-full gap-1.5 px-2 py-1.5 text-muted-foreground hover:text-foreground"
-				>
-					<VaultAvatar
-						name={vaultName}
-						icon={vaultIcon}
-						imageUrl={vaultImageUrl}
-						size="xs"
-						className="shrink-0 border-none bg-transparent"
+			<PopoverTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="sm"
+						className="min-w-0 max-w-full gap-1.5 px-2 py-1.5 text-muted-foreground hover:text-foreground"
 					/>
-					<span className="mr-0.5 shrink text-sm">{vaultName}</span>
-					<IconChevronDown className="size-3.5 shrink-0 opacity-50" />
-				</Button>
+				}
+			>
+				<VaultAvatar
+					name={vaultName}
+					icon={vaultIcon}
+					imageUrl={vaultImageUrl}
+					size="xs"
+					className="shrink-0 border-none bg-transparent"
+				/>
+				<span className="mr-0.5 shrink text-sm">{vaultName}</span>
+				<IconChevronDown className="size-3.5 shrink-0 opacity-50" />
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-64 p-0">
 				<div className="p-3">

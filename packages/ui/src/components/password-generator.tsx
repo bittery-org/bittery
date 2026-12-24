@@ -10,7 +10,7 @@ import { cn } from "../lib/utils";
 
 interface PasswordGeneratorProps {
 	onPasswordGenerated?: (password: string) => void;
-	triggerButton?: React.ReactNode;
+	triggerButton: React.ReactElement;
 }
 
 export function PasswordGenerator({
@@ -112,13 +112,7 @@ export function PasswordGenerator({
 				setPassword("");
 			}}
 		>
-			<PopoverTrigger asChild>
-				{triggerButton || (
-					<Button type="button" variant="outline" size="icon">
-						<RefreshCw size={16} />
-					</Button>
-				)}
-			</PopoverTrigger>
+			<PopoverTrigger render={triggerButton} />
 			<PopoverContent className="w-80" align="start" side="left">
 				<div className="space-y-4">
 					<div className="space-y-2">

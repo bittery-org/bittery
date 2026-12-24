@@ -17,6 +17,7 @@
 		"test": "bun test src/__tests__"
 	},
 	"dependencies": {
+		"@base-ui/react": "catalog:",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
 		"class-variance-authority": "catalog:",

@@ -98,7 +98,7 @@ async function openSettingsTab(
 ): Promise<void> {
 	const trigger = page.getByTestId(`settings-tab-${tab}`);
 	await trigger.click();
-	await expect(trigger).toHaveAttribute("data-state", "active");
+	await expect(trigger).toHaveAttribute("aria-selected", "true");
 }
 
 /** Open the deletion dialog and fill in everything it asks for. */

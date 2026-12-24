@@ -397,26 +397,34 @@ function SettingsPage() {
 								</p>
 								<Separator />
 								<div className="flex flex-wrap gap-2">
-									<Button variant="outline" size="sm" asChild>
-										<a
-											href={`https://github.com/${GITHUB_REPO}`}
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											<Github className="mr-2 h-4 w-4" />
-											{m.settings_general_github_repository()}
-											<ExternalLink className="ml-2 h-3 w-3" />
-										</a>
+									<Button
+										variant="outline"
+										size="sm"
+										render={
+											<a
+												href={`https://github.com/${GITHUB_REPO}`}
+												target="_blank"
+												rel="noopener noreferrer"
+											/>
+										}
+									>
+										<Github className="mr-2 h-4 w-4" />
+										{m.settings_general_github_repository()}
+										<ExternalLink className="ml-2 h-3 w-3" />
 									</Button>
-									<Button variant="outline" size="sm" asChild>
-										<a
-											href={`https://github.com/${GITHUB_REPO}/issues`}
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											{m.settings_general_report_issue()}
-											<ExternalLink className="ml-2 h-3 w-3" />
-										</a>
+									<Button
+										variant="outline"
+										size="sm"
+										render={
+											<a
+												href={`https://github.com/${GITHUB_REPO}/issues`}
+												target="_blank"
+												rel="noopener noreferrer"
+											/>
+										}
+									>
+										{m.settings_general_report_issue()}
+										<ExternalLink className="ml-2 h-3 w-3" />
 									</Button>
 								</div>
 							</div>

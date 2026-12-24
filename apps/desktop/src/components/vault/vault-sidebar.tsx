@@ -180,15 +180,17 @@ function DroppableVaultEntry({
 			</Link>
 			{vault.role === "owner" && (
 				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="ghost"
-							size="sm"
-							className="absolute top-1/2 right-1 size-5 -translate-y-1/2 p-0 opacity-0 group-hover:opacity-100"
-							onClick={(e) => e.stopPropagation()}
-						>
-							<IconEllipsis className="size-3.5" />
-						</Button>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="sm"
+								className="absolute top-1/2 right-1 size-5 -translate-y-1/2 p-0 opacity-0 group-hover:opacity-100"
+								onClick={(e) => e.stopPropagation()}
+							/>
+						}
+					>
+						<IconEllipsis className="size-3.5" />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
 						<DropdownMenuItem

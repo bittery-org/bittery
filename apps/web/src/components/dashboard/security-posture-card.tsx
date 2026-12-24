@@ -110,11 +110,9 @@ export function SecurityPostureCard() {
 						{m.dashboard_home_security_description()}
 					</p>
 				</div>
-				<Button variant="ghost" size="sm" asChild>
-					<Link to="/security">
-						{m.dashboard_home_open_sentinel()}
-						<ArrowRight className="ml-1 size-3.5" />
-					</Link>
+				<Button variant="ghost" size="sm" render={<Link to="/security" />}>
+					{m.dashboard_home_open_sentinel()}
+					<ArrowRight className="ml-1 size-3.5" />
 				</Button>
 			</div>
 			<div className="flex flex-col gap-5 p-4 sm:flex-row sm:items-center">

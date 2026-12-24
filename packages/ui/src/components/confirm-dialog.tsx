@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -32,12 +32,12 @@ export interface ConfirmDialogProps {
 	/**
 	 * Both optional so a row-level "remove this member" dialog can stay
 	 * uncontrolled and let its own trigger open it, which is how two of the call
-	 * sites already worked. Radix reads an undefined `open` as uncontrolled.
+	 * sites already worked. Base UI reads an undefined `open` as uncontrolled.
 	 */
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 	/** Renders inside `AlertDialogTrigger`. Omit for a controlled dialog. */
-	trigger?: ReactNode;
+	trigger?: ReactElement;
 	title: ReactNode;
 	description: ReactNode;
 	/** Extra body between the header and the footer — a confirmation field, say. */
@@ -82,9 +82,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			{trigger ? (
-				<AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-			) : null}
+			{trigger ? <AlertDialogTrigger render={trigger} /> : null}
 			<AlertDialogContent data-testid={testId}>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>

@@ -119,7 +119,7 @@ export function VaultItemListControls({
 				value={categoryFilter}
 				onValueChange={(value) => onCategoryFilterChange(value as ItemListCategoryFilter)}
 			>
-				<SelectTrigger className="h-7 w-auto min-w-0 max-w-44 gap-1 rounded-md border-0 bg-transparent px-2 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground dark:bg-transparent dark:hover:bg-accent/50 dark:data-[state=open]:bg-accent/50 [&>svg]:size-3">
+				<SelectTrigger className="h-7 w-auto min-w-0 max-w-44 gap-1 rounded-md border-0 bg-transparent px-2 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground dark:bg-transparent dark:hover:bg-accent/50 dark:data-popup-open:bg-accent/50 [&>svg]:size-3">
 					<div className="flex min-w-0 items-center gap-1.5">
 						<selectedCategory.icon className="size-3.5 shrink-0" />
 						<span className="truncate">{selectedCategory.label(m)}</span>
@@ -139,20 +139,16 @@ export function VaultItemListControls({
 
 			<div className="flex items-center gap-0.5">
 				<Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-					<PopoverTrigger asChild>
-						<Button
-							variant="ghost"
+					<PopoverTrigger  render={<Button variant="ghost"
 							size="sm"
 							className={cn(
-								"size-7 rounded-md p-0 data-[state=open]:bg-accent data-[state=open]:text-foreground dark:data-[state=open]:bg-accent/50",
+								"size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50",
 								searchQuery &&
 									"bg-accent text-foreground dark:bg-accent/50",
 							)}
-							aria-label={m.vaults_detail_items_list_search_toggle()}
-						>
+							aria-label={m.vaults_detail_items_list_search_toggle()} />}>
 							<IconSearch className="size-3.5" />
-						</Button>
-					</PopoverTrigger>
+						</PopoverTrigger>
 					<PopoverContent align="end" className="w-64 overflow-hidden p-0" sideOffset={6}>
 						<div className="flex h-9 items-center gap-2 px-3">
 							<IconSearch className="size-3.5 shrink-0 text-muted-foreground" />
@@ -178,16 +174,12 @@ export function VaultItemListControls({
 				</Popover>
 
 				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="ghost"
+					<DropdownMenuTrigger  render={<Button variant="ghost"
 							size="sm"
-							className="size-7 rounded-md p-0 data-[state=open]:bg-accent data-[state=open]:text-foreground dark:data-[state=open]:bg-accent/50"
-							aria-label={m.vaults_detail_items_list_sort_toggle()}
-						>
+							className="size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50"
+							aria-label={m.vaults_detail_items_list_sort_toggle()} />}>
 							<IconSortDescending className="size-3.5" />
-						</Button>
-					</DropdownMenuTrigger>
+						</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-48">
 						<DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">
 							{m.vaults_detail_items_list_sort_menu_label()}

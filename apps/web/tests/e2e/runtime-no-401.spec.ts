@@ -84,7 +84,7 @@ async function openSettingsTab(
 ): Promise<void> {
 	const trigger = page.getByTestId(`settings-tab-${tab}`);
 	await trigger.click();
-	await expect(trigger).toHaveAttribute("data-state", "active");
+	await expect(trigger).toHaveAttribute("aria-selected", "true");
 }
 
 test("a Runtime-signed-in session across every signed-in screen answers no request with 401", async ({
@@ -125,7 +125,7 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 		name: uiText("admin_console_tab_activity"),
 	});
 	await activity.click();
-	await expect(activity).toHaveAttribute("data-state", "active");
+	await expect(activity).toHaveAttribute("aria-selected", "true");
 
 	// Team: members and settings.
 	await openRoute(

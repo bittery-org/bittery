@@ -80,6 +80,12 @@ export function LoginForm({
 	selectedVaultId,
 }: LoginFormProps) {
 	const { m } = useI18n();
+	const customFieldTypes: { value: CustomField["type"]; label: string }[] = [
+		{ value: "text", label: m.vaults_detail_items_form_login_custom_field_type_text() },
+		{ value: "password", label: m.vaults_detail_items_form_login_custom_field_type_password() },
+		{ value: "email", label: m.vaults_detail_items_form_login_custom_field_type_email() },
+		{ value: "url", label: m.vaults_detail_items_form_login_custom_field_type_url() },
+	];
 	const { currentVaultId, setCurrentVaultId } = useFormVault(
 		vaults,
 		selectedVaultId,
@@ -363,30 +369,20 @@ export function LoginForm({
 										className="flex-1"
 									/>
 									<Select
-										value={field.type}
-										onValueChange={(value) =>
-											updateCustomField(field.id, {
-												type: value as CustomField["type"],
-											})
-										}
+items={customFieldTypes}
+value={field.type}
+onValueChange={(type) => updateCustomField(field.id, { type })}
 									>
 										<SelectTrigger className="w-32 shrink-0">
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-											<SelectItem value="text">
-												{m.vaults_detail_items_form_login_custom_field_type_text()}
-											</SelectItem>
-											<SelectItem value="password">
-												{m.vaults_detail_items_form_login_custom_field_type_password()}
-											</SelectItem>
-											<SelectItem value="email">
-												{m.vaults_detail_items_form_login_custom_field_type_email()}
-											</SelectItem>
-											<SelectItem value="url">
-												{m.vaults_detail_items_form_login_custom_field_type_url()}
-											</SelectItem>
-										</SelectContent>
+{customFieldTypes.map((option) => (
+<SelectItem key={option.value} value={option.value}>
+{option.label}
+</SelectItem>
+))}
+</SelectContent>
 									</Select>
 									<Button
 										type="button"

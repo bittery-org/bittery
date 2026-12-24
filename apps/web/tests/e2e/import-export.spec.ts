@@ -108,7 +108,7 @@ async function openSettingsGeneral(): Promise<void> {
 	}
 	const general = page.getByTestId("settings-tab-general");
 	await general.click();
-	await expect(general).toHaveAttribute("data-state", "active");
+	await expect(general).toHaveAttribute("aria-selected", "true");
 }
 
 /**

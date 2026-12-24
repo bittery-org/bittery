@@ -20,7 +20,7 @@ export function VaultSelector({
 	onVaultChange,
 }: VaultSelectorProps) {
 	return (
-		<Select value={selectedVault?.id} onValueChange={onVaultChange}>
+		<Select value={selectedVault?.id ?? null} onValueChange={onVaultChange}>
 			{/*
 			  * `line-clamp-none` leaves the value span `overflow: visible`, so without `min-w-0` its
 			  * automatic minimum size is the full vault name and a long one paints over the actions.

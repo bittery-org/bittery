@@ -35,7 +35,7 @@ export async function openTeamTab(
 ): Promise<void> {
 	const tab = page.getByRole("tab", { name: uiText(messageKey) });
 	await tab.click();
-	await expect(tab).toHaveAttribute("data-state", "active");
+	await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
 /**

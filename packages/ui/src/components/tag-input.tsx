@@ -80,18 +80,14 @@ export function TagInput({
 			))}
 
 			<Popover open={open} onOpenChange={setOpen}>
-				<PopoverTrigger asChild>
-					<button
-						type="button"
+				<PopoverTrigger  render={<button type="button"
 						disabled={disabled}
-						className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 font-medium text-muted-foreground text-xs outline-none transition-colors hover:border-strong hover:bg-accent hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50"
-					>
+						className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 font-medium text-muted-foreground text-xs outline-none transition-colors hover:border-strong hover:bg-accent hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50" />}>
 						<IconPlus className="size-3" />
 						{tags.length > 0
 							? m.vaults_detail_items_tag_input_button_add()
 							: m.vaults_detail_items_tag_input_button_default()}
-					</button>
-				</PopoverTrigger>
+					</PopoverTrigger>
 				<PopoverContent className="w-64 p-0" align="start">
 						<Command>
 							<CommandInput

@@ -45,12 +45,10 @@ export function ShareHistoryDialog({
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			{!isControlled && (
-				<DialogTrigger asChild>
-					<Button size="sm" variant="outline">
+				<DialogTrigger  render={<Button size="sm" variant="outline" />}>
 						<IconHistory className="mr-2 size-4" />
 						{m.sharing_history_dialog_trigger()}
-					</Button>
-				</DialogTrigger>
+					</DialogTrigger>
 			)}
 			<DialogContent
 				className="flex max-h-[80vh] max-w-2xl flex-col overflow-hidden"

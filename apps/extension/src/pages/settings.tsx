@@ -211,6 +211,7 @@ export function SettingsPage() {
 								</div>
 							</div>
 							<Select
+								items={AUTO_LOCK_OPTIONS}
 								value={autoLockTimeout}
 								onValueChange={handleAutoLockTimeoutChange}
 								disabled={autoLockTimeoutQuery.isLoading || desktopAvailable}

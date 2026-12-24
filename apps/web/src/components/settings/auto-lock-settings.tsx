@@ -64,9 +64,15 @@ export function AutoLockSettings() {
 			: m.settings_auto_lock_option_minutes_plural({ count });
 	};
 
+	const options = AUTO_LOCK_OPTIONS.map((option) => ({
+		value: option.value,
+		label: getOptionLabel(option),
+	}));
+
 	return (
 		<Select
-			value={timeout.data === undefined ? "" : String(timeout.data)}
+			items={options}
+			value={timeout.data === undefined ? null : String(timeout.data)}
 			onValueChange={(value) => change.mutate(Number(value))}
 			disabled={timeout.data === undefined || change.isPending}
 		>
@@ -74,9 +80,9 @@ export function AutoLockSettings() {
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
-				{AUTO_LOCK_OPTIONS.map((option) => (
+				{options.map((option) => (
 					<SelectItem key={option.value} value={option.value}>
-						{getOptionLabel(option)}
+						{option.label}
 					</SelectItem>
 				))}
 			</SelectContent>

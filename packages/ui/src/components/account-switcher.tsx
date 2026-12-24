@@ -86,7 +86,7 @@ export interface AccountSwitcherProps {
 	/** Optional: callback when user clicks "Settings" */
 	onSettings?: () => void;
 
-	trigger: React.ReactNode;
+	trigger: React.ReactElement;
 
 	/** Optional: localized/overridden labels */
 	labels?: AccountSwitcherLabels;
@@ -154,7 +154,7 @@ export function AccountSwitcher({
 
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
-			<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+			<DropdownMenuTrigger  render={trigger} />
 
 			<DropdownMenuContent
 				align="start"

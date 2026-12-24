@@ -27,10 +27,14 @@ export function DownloadCtaCard() {
 					</p>
 				</div>
 			</div>
-			<Button className="mt-3 w-full" size="sm" asChild>
-				<a href={downloadUrl} target="_blank" rel="noopener noreferrer">
-					{m.dashboard_home_download_action()}
-				</a>
+			<Button
+				className="mt-3 w-full"
+				size="sm"
+				render={
+					<a href={downloadUrl} target="_blank" rel="noopener noreferrer" />
+				}
+			>
+				{m.dashboard_home_download_action()}
 			</Button>
 		</section>
 	);

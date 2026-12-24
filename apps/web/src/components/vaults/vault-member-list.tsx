@@ -40,6 +40,11 @@ export function VaultMemberList({
 	userRole,
 }: VaultMemberListProps) {
 	const { m } = useI18n();
+	const roles: { value: "admin" | "member" | "read-only"; label: string }[] = [
+		{ value: "admin", label: m.vaults_common_role_admin() },
+		{ value: "member", label: m.vaults_common_role_member() },
+		{ value: "read-only", label: m.vaults_common_role_read_only() },
+	];
 	const canManage = userRole === "owner" || userRole === "admin";
 
 	// A closed, online-only Runtime command. The member's changed access reaches their
@@ -181,8 +186,9 @@ export function VaultMemberList({
 							<div className="flex shrink-0 items-center gap-2">
 								{canManage && !isOwner ? (
 									<Select
+										items={roles}
 										value={member.role}
-										onValueChange={(value: "admin" | "member" | "read-only") =>
+										onValueChange={(value) =>
 											handleRoleChange(member.userId, value)
 										}
 										disabled={
@@ -197,15 +203,11 @@ export function VaultMemberList({
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-											<SelectItem value="admin">
-												{m.vaults_common_role_admin()}
-											</SelectItem>
-											<SelectItem value="member">
-												{m.vaults_common_role_member()}
-											</SelectItem>
-											<SelectItem value="read-only">
-												{m.vaults_common_role_read_only()}
-											</SelectItem>
+											{roles.map((option) => (
+												<SelectItem key={option.value} value={option.value}>
+													{option.label}
+												</SelectItem>
+											))}
 										</SelectContent>
 									</Select>
 								) : (

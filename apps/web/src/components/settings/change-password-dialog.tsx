@@ -64,11 +64,9 @@ export function ChangePasswordDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger asChild>
-				<Button variant="outline">
-					<Key className="mr-2 h-4 w-4" />
-					{m.settings_change_password_dialog_trigger()}
-				</Button>
+			<DialogTrigger render={<Button variant="outline" />}>
+				<Key className="mr-2 h-4 w-4" />
+				{m.settings_change_password_dialog_trigger()}
 			</DialogTrigger>
 			<DialogContent data-testid="change-password-dialog">
 				<form onSubmit={handleSubmit}>
