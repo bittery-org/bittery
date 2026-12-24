@@ -43,28 +43,28 @@ test("extracts supported imports without matching comments or ordinary strings",
 test("classifies workspace aliases and relative imports outside a package", () => {
 	const packageOwners = [
 		{ name: "ui", root: "/repo/packages/ui" },
-		{ name: "core", root: "/repo/packages/core" },
+		{ name: "app", root: "/repo/packages/app" },
 	];
 	assert.equal(
 		classifyImport(
 			"/repo/packages/ui/src/button.tsx",
-			"@bittery/core/hooks",
+			"@bittery/app/hooks",
 			"/repo",
 		),
-		"core",
+		"app",
 	);
 	assert.equal(
 		classifyImport(
 			"/repo/packages/ui/src/button.tsx",
-			"../../core/src/index.ts",
+			"../../app/src/index.ts",
 			"/repo",
 			packageOwners,
 		),
-		"core",
+		"app",
 	);
 	assert.equal(
 		classifyImport(
-			"/repo/packages/core/src/service.ts",
+			"/repo/packages/app/src/service.ts",
 			"../../../apps/web/src/config.ts",
 			"/repo",
 		),
@@ -72,12 +72,12 @@ test("classifies workspace aliases and relative imports outside a package", () =
 	);
 	assert.equal(
 		classifyImport(
-			"/repo/packages/core/src/service.ts",
+			"/repo/packages/app/src/service.ts",
 			"./local.ts",
 			"/repo",
 			packageOwners,
 		),
-		"core",
+		"app",
 	);
 });
 
@@ -105,52 +105,18 @@ test("nested workspace packages cannot escape into apps", async (context) => {
 
 test("enforces package dependency direction", () => {
 	assert.match(
-		findViolation("ui", "core"),
-		/@bittery\/ui cannot import @bittery\/core/,
+		findViolation("ui", "client-runtime"),
+		/@bittery\/ui cannot import @bittery\/client-runtime/,
 	);
-	assert.match(findViolation("core", "apps"), /packages cannot import apps/);
+	assert.match(findViolation("app", "apps"), /packages cannot import apps/);
 	assert.match(
-		findViolation("sync", "storage"),
-		/@bittery\/sync cannot import @bittery\/storage/,
+		findViolation("desktop", "crypto-wasm"),
+		/@bittery\/desktop cannot import @bittery\/crypto-wasm/,
 	);
-	assert.equal(findViolation("sync", "types"), null);
 	assert.equal(findViolation("shared", "api-contract"), null);
 	assert.equal(findViolation("types", "api-contract"), null);
 	assert.match(
 		findViolation("types", "shared"),
 		/@bittery\/types may only import @bittery\/api-contract/,
 	);
-});
-
-test("the Web app cannot bring the TypeScript client back", async (context) => {
-	const repositoryRoot = await mkdtemp(
-		path.join(tmpdir(), "bittery-architecture-"),
-	);
-	context.after(() => rm(repositoryRoot, { recursive: true, force: true }));
-	const source = path.join(repositoryRoot, "apps/web/src");
-	await mkdir(source, { recursive: true });
-	await mkdir(path.join(repositoryRoot, "packages/storage/src"), {
-		recursive: true,
-	});
-	await writeFile(
-		path.join(repositoryRoot, "packages/storage/package.json"),
-		JSON.stringify({ name: "@bittery/storage" }),
-	);
-	await writeFile(
-		path.join(source, "app.ts"),
-		`import "./local";
-		import "@bittery/client-runtime/react";
-		import { useItems } from "@bittery/core/hooks";
-		const worker = () => import("@bittery/crypto-port/worker");
-		export * from "@bittery/sync";
-		import "../../../packages/storage/src/index";`,
-	);
-
-	const file = "apps/web/src/app.ts imports";
-	assert.deepEqual(await checkArchitecture(repositoryRoot), [
-		`${file} @bittery/core/hooks: @bittery/web cannot import @bittery/core`,
-		`${file} @bittery/crypto-port/worker: @bittery/web cannot import @bittery/crypto-port`,
-		`${file} @bittery/sync: @bittery/web cannot import @bittery/sync`,
-		`${file} ../../../packages/storage/src/index: @bittery/web cannot import @bittery/storage`,
-	]);
 });

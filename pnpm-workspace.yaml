@@ -3,7 +3,6 @@ packages:
   - packages/*
   - packages/crypto/core
   - packages/crypto/wasm
-  - packages/crypto/port
 
 catalog:
   '@base-ui/react': ^1.9.0

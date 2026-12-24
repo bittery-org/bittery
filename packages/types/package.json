@@ -11,12 +11,8 @@
 		".": "./src/index.ts",
 		"./item-data": "./src/item-data.ts"
 	},
-	"dependencies": {
-		"@bittery/api-contract": "workspace:*"
-	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"typescript": "catalog:"
-	},
-	"peerDependencies": {}
+	}
 }

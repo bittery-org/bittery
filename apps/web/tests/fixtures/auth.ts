@@ -5,7 +5,6 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { constants, inflateSync } from "node:zlib";
 import { test as base, expect, type Page } from "@playwright/test";
 import { nanoid } from "nanoid";
@@ -317,25 +316,6 @@ export async function signOut(page: Page): Promise<void> {
 	await expect(page.getByTestId("log-out-dialog")).toBeVisible();
 	await page.getByTestId("log-out-confirm").click();
 	await page.waitForURL("**/login", { timeout: COLD_START_TIMEOUT_MS });
-}
-
-/** The number of Vaults that Desktop and the Extension open. */
-export async function vaultsOpenedByTypeScript(
-	page: Page,
-	user: TestUser,
-): Promise<number> {
-	return page.evaluate(
-		async ({ module, user }) => {
-			const device = (await import(
-				module
-			)) as typeof import("./typescript-device.browser");
-			return device.openEveryKey(user);
-		},
-		{
-			module: `/@fs${resolve(import.meta.dirname, "typescript-device.browser.ts")}`,
-			user,
-		},
-	);
 }
 
 /**

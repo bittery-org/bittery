@@ -20,7 +20,7 @@ layer decides who is allowed to write it.
 
 **Generated wire types** are produced by a generator from a Rust definition and committed.
 Nobody edits them and nobody re-declares them. **Facade types** — `api-contract/facade-types.ts`
-for the server, `crypto/port/types.ts` for the crypto seam — give the generated shapes
+for the server — give the generated shapes
 ergonomic names and retype the fields the wire spells as strings into `Date`, `bigint` or a
 branded id. They are thin by construction: an alias, an `Omit`, an intersection. **Client
 domain types** describe what the server can never see — decrypted item plaintext, display
@@ -28,13 +28,9 @@ models, import and export formats — and are hand-written because no Rust defin
 exists or could. **App and view types** are props, route state and view models; they never
 name a server shape.
 
-Where a package genuinely cannot import its generator's output, restating the shape is
-allowed and a compile-time drift guard is mandatory. `packages/shared/item-mapping.ts` is the
-worked example: a type-only assertion that fails the build when the generated shape moves.
-Two such constraints are real and stay. `packages/sync` does not depend on `packages/storage`,
-so it restates the vault-key entry. `packages/crypto/port` must not import the platform
-bindings at runtime, so it restates the uniffi records and the `CryptoError` tag table. Both
-now carry guards. A restatement without a guard is the defect this record exists to prevent.
+Where a package genuinely cannot import its generator's output, restating the shape is allowed and a compile-time drift
+guard is mandatory: a type-only assertion that fails the build when the generated shape moves, as in
+`packages/api-contract/src/errors.drift-guard.ts`. A restatement without a guard is the defect this record exists to prevent.
 
 Generation is only as good as its enforcement, so the drift checks are part of the decision
 rather than a consequence of it. CI runs `check:generated` for the TypeScript API types,
