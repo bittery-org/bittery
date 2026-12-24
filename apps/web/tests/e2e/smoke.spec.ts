@@ -7,7 +7,7 @@ import {
 	test,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { itemRow } from "../fixtures/vault";
+import { itemRow, openAllItems } from "../fixtures/vault";
 
 /**
  * Proves the harness end to end: a fresh database, the dev mail outbox, real
@@ -37,9 +37,7 @@ test("signup, vault, item, sign out, full sign-in", async ({
 		await expect(page.locator("#email")).toHaveValue(user.email);
 		await page.locator("#password").fill(user.password);
 		await unlock.click();
-		await page
-			.getByRole("link", { name: uiText("nav_item_vaults"), exact: true })
-			.click();
+		await openAllItems(page);
 	}
 	await restartIntoVaults();
 

@@ -3,20 +3,7 @@ import {
 	mayHaveBeenApplied,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-	Button,
-	Input,
-	Label,
-	toast,
-} from "@bittery/ui";
+import { Button, Input, Label, Question, toast } from "@bittery/ui";
 import { IconTrash as Trash2 } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -137,52 +124,68 @@ export function DeleteAccountDialog({
 	};
 
 	return (
-		<AlertDialog open={open} onOpenChange={handleOpenChange}>
-			<AlertDialogTrigger render={<Button variant="destructive" />}>
-				<Trash2 className="mr-2 h-4 w-4" />
-				{m.settings_delete_account_dialog_trigger()}
-			</AlertDialogTrigger>
-			<AlertDialogContent
-				data-testid="delete-account-dialog"
+		<Question
+			open={open}
+			onOpenChange={handleOpenChange}
+			trigger={
+				<Button variant="quietDanger">
+					<Trash2 />
+					{m.settings_delete_account_dialog_trigger()}
+				</Button>
+			}
+			testId="delete-account-dialog"
+			title={
+				leftovers
+					? m.settings_delete_account_dialog_incomplete_title()
+					: m.settings_delete_account_dialog_title()
+			}
+			description={
+				leftovers
+					? m.settings_delete_account_dialog_incomplete_local()
+					: undefined
+			}
+			cancelLabel={
+				leftovers
+					? m.settings_delete_account_dialog_incomplete_close()
+					: m.settings_common_action_cancel()
+			}
+			cancelTestId="delete-account-cancel"
+			confirmLabel={
+				leftovers
+					? m.settings_delete_account_dialog_incomplete_retry()
+					: m.settings_delete_account_dialog_action_submit()
+			}
+			confirmTestId="delete-account-confirm"
+			isDangerous
+			staysOpen
+			busy={busy && m.settings_delete_account_dialog_action_deleting()}
+			isConfirmDisabled={leftovers === null && !confirmed}
+			onConfirm={() => void confirm()}
+		>
+			<div
+				className="grid gap-4"
 				data-account-id={target.runtimeAccountId}
 				data-account-email={target.email}
 			>
-				<AlertDialogHeader>
-					<AlertDialogTitle>
-						{leftovers
-							? m.settings_delete_account_dialog_incomplete_title()
-							: m.settings_delete_account_dialog_title()}
-					</AlertDialogTitle>
-					<AlertDialogDescription render={<div />}>
-						{leftovers ? (
-							m.settings_delete_account_dialog_incomplete_local()
-						) : (
-							<div className="space-y-3">
-								<p>
-									{m.settings_delete_account_dialog_description_prefix()}{" "}
-									<strong>
-										{m.settings_delete_account_dialog_description_permanent()}
-									</strong>
-									. {m.settings_delete_account_dialog_description_suffix()}
-								</p>
-								<ul className="list-inside list-disc space-y-1 text-sm">
-									<li>
-										{m.settings_delete_account_dialog_list_remove_vaults()}
-									</li>
-									<li>
-										{m.settings_delete_account_dialog_list_delete_sessions()}
-									</li>
-									<li>
-										{m.settings_delete_account_dialog_list_erase_account()}
-									</li>
-								</ul>
-							</div>
-						)}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
+				{leftovers === null && (
+					<div className="space-y-3">
+						<p>
+							{m.settings_delete_account_dialog_description_prefix()}{" "}
+							<strong>
+								{m.settings_delete_account_dialog_description_permanent()}
+							</strong>
+							. {m.settings_delete_account_dialog_description_suffix()}
+						</p>
+						<ul className="list-inside list-disc space-y-1 text-sm">
+							<li>{m.settings_delete_account_dialog_list_remove_vaults()}</li>
+							<li>{m.settings_delete_account_dialog_list_delete_sessions()}</li>
+							<li>{m.settings_delete_account_dialog_list_erase_account()}</li>
+						</ul>
+					</div>
+				)}
 				{leftovers && leftovers.areas.length > 0 ? (
 					<ul
-						className="list-disc space-y-1 pl-5 text-muted-foreground text-sm"
+						className="list-disc space-y-1 pl-5 text-ink-soft text-sm"
 						data-testid="delete-account-incomplete-areas"
 					>
 						{leftovers.areas.map((area) => (
@@ -191,13 +194,11 @@ export function DeleteAccountDialog({
 					</ul>
 				) : null}
 				{leftovers === null ? (
-					<div className="grid gap-4 py-4">
+					<div className="grid gap-4">
 						<div className="grid gap-2">
 							<Label htmlFor="confirmEmail">
 								{m.settings_delete_account_dialog_field_email_label()}{" "}
-								<span className="font-mono text-muted-foreground">
-									{target.email}
-								</span>
+								<span className="font-mono text-ink-soft">{target.email}</span>
 							</Label>
 							<Input
 								id="confirmEmail"
@@ -235,29 +236,7 @@ export function DeleteAccountDialog({
 						{notice && <AuthNotice>{notice}</AuthNotice>}
 					</div>
 				) : null}
-				<AlertDialogFooter>
-					<AlertDialogCancel
-						disabled={busy}
-						data-testid="delete-account-cancel"
-					>
-						{leftovers
-							? m.settings_delete_account_dialog_incomplete_close()
-							: m.settings_common_action_cancel()}
-					</AlertDialogCancel>
-					<Button
-						variant="destructive"
-						onClick={() => void confirm()}
-						disabled={busy || (leftovers === null && !confirmed)}
-						data-testid="delete-account-confirm"
-					>
-						{busy
-							? m.settings_delete_account_dialog_action_deleting()
-							: leftovers
-								? m.settings_delete_account_dialog_incomplete_retry()
-								: m.settings_delete_account_dialog_action_submit()}
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+			</div>
+		</Question>
 	);
 }

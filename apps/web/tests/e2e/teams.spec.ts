@@ -22,9 +22,12 @@ import {
 	readOwnFingerprint,
 } from "../fixtures/team";
 import {
+	attachFile,
 	createItem,
 	createVault,
+	fileButton,
 	gotoRoute,
+	itemCard,
 	itemRow,
 	openItem,
 	openVault,
@@ -125,33 +128,7 @@ async function populateSharedVault(
 
 	if (attachmentName) {
 		const attachmentContents = `rotation attachment ${nanoid(12)}`;
-		const pane = page.getByTestId("item-detail-pane");
-		const choosingFile = page.waitForEvent("filechooser");
-		await pane
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_attachments_action_attach_file"),
-				exact: true,
-			})
-			.click();
-		await (await choosingFile).setFiles({
-			name: attachmentName,
-			mimeType: "text/plain",
-			buffer: Buffer.from(attachmentContents),
-		});
-		await pane
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_attachments_action_upload"),
-			})
-			.click();
-		await expect(
-			toastWithText(
-				page,
-				uiText("vaults_detail_items_attachments_toast_uploaded"),
-			),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(pane.getByText(attachmentName, { exact: true })).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await attachFile(page, attachmentName, Buffer.from(attachmentContents));
 		return { itemTitle, attachmentContents };
 	}
 
@@ -190,11 +167,7 @@ async function expectAttachmentDownload(
 			};
 		});
 	});
-	const downloadButton = page
-		.getByTestId("item-detail-pane")
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_download"),
-		});
+	const downloadButton = fileButton(page, attachmentName);
 	await expect(downloadButton).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await downloadButton.click();
 	let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -397,10 +370,7 @@ test("the owner sets and removes the picture of the team", async ({ page }) => {
 	await openTeamPage(page);
 	await openTeamTab(page, "team_page_tab_settings");
 	const input = page.getByTestId("team-avatar-input");
-	const picture = page.getByRole("img", {
-		name: owner.organizationName,
-		exact: true,
-	});
+	const picture = page.getByRole("main").locator("img");
 	await expect(input).toBeAttached({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(picture).toHaveCount(0);
 	// The owner cannot leave, so nothing offers it.
@@ -481,7 +451,7 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 	// reported for this step.
 	await openTeamPage(page);
 	await openTeamTab(page, "team_page_tab_invitations");
-	// Scoped to the open tab panel: the sidebar has its own "Admin" link, and the
+	// Scoped to the open tab panel: the account menu has its own "Admin" entry, and the
 	// tab heading reads "Pending Invitations".
 	const invitations = page.getByRole("tabpanel");
 	await expect(invitations.getByText(inviteeEmail)).toBeVisible({
@@ -741,8 +711,8 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
 		// Ticket 113: the role change went through the Runtime's closed command and
-		// reached the member's Replica through Sync. The read-only Vault offers no
-		// new Item; the Vault they still hold as a member does.
+		// reached the member's Replica through Sync. An Item in the read-only Vault
+		// cannot be edited; one in the Vault they still hold as a member can.
 		await joined.memberPage
 			.locator(`a[href="/vaults/${firstVaultId}"]`)
 			.first()
@@ -752,11 +722,14 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		).toHaveAttribute("data-vault-id", firstVaultId, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(joined.memberPage.getByTestId("new-item-button")).toHaveCount(
-			0,
-			{ timeout: VAULT_READY_TIMEOUT_MS },
-		);
+		const editButton = joined.memberPage.getByTestId("item-edit-button");
+		await openItem(joined.memberPage, firstItemTitle);
+		await expect(editButton).toHaveCount(0, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		await openVault(joined.memberPage, secondVaultId);
+		await joined.memberPage.getByTestId("item-row").first().click();
+		await expect(editButton).toBeVisible();
 
 		// The Server applies the first new key, but its answer is lost. Core asks again and
 		// gets the stored result instead of replacing the key a second time.
@@ -812,9 +785,6 @@ test("removing a Team member replaces the keys of every shared Vault", async ({
 		// and the vault has to be theirs alone again.
 		await openVault(page, firstVaultId);
 		await openItem(page, firstItemTitle);
-		await expect(page.getByText(attachmentName, { exact: true })).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
 		await expectAttachmentDownload(
 			page,
 			attachmentName,
@@ -932,9 +902,7 @@ test("leaving and deleting an account leave a Vault that asks its owner for a ne
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		await openItem(other, writtenOffline);
-		await expect(
-			other.getByTestId("item-detail-pane").getByText("under-the-old-key"),
-		).toBeVisible();
+		await expect(itemCard(other).getByText("under-the-old-key")).toBeVisible();
 		await openItem(other, itemTitle);
 		await expectAttachmentDownload(other, attachmentName, attachmentContents);
 
@@ -985,23 +953,12 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		const invitedPage = await context.newPage();
 		await signUp(invitedPage, invitee);
 
-		await gotoRoute(
-			invitedPage,
-			"/home",
-			invitedPage.getByText(uiText("dashboard_pending_title")),
+		const pending = invitedPage.getByText(
+			uiText("invitation_to", { team: owner.organizationName }),
 		);
+		await gotoRoute(invitedPage, "/vaults", pending);
 		await expect(
-			invitedPage.getByText(
-				uiText("dashboard_pending_description_single", { count: 1 }),
-			),
-		).toBeVisible();
-		await expect(
-			invitedPage.getByText(owner.organizationName).first(),
-		).toBeVisible();
-		await expect(
-			invitedPage.getByText(
-				uiText("dashboard_pending_invited_by", { invitedBy: owner.name }),
-			),
+			invitedPage.getByText(`From ${owner.name}.`, { exact: false }),
 		).toBeVisible();
 
 		// Accepting is refused: this account owns an organization, and nobody is in two teams.
@@ -1012,7 +969,7 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		await expect(
 			invitedPage
 				.locator("[data-sonner-toast]")
-				.filter({ has: invitedPage.locator(".text-destructive") })
+				.filter({ has: invitedPage.locator(".text-danger-ink") })
 				.first(),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
@@ -1023,13 +980,11 @@ test("a pending invitation reaches an account that signed up on its own", async 
 
 		await reloadRoute(
 			invitedPage,
-			"/home",
+			"/vaults",
 			invitee.password,
 			invitedPage.getByTestId("user-menu"),
 		);
-		await expect(
-			invitedPage.getByText(uiText("dashboard_pending_title")),
-		).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(pending).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 	} finally {
 		await context.close();
 	}

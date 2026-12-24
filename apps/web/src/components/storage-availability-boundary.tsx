@@ -43,7 +43,7 @@ export function StorageAvailabilityBoundary({
 					{m.runtime_storage_unavailable_description()}
 				</p>
 				<div className="flex flex-wrap gap-2">
-					<Button onClick={retry}>
+					<Button variant="main" onClick={retry}>
 						{m.runtime_storage_unavailable_retry()}
 					</Button>
 					<ResetLocalData onReset={retry} />

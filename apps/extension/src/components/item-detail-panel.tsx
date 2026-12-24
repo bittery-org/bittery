@@ -51,9 +51,8 @@ function FieldAction({
 	return (
 		<Button
 			type="button"
-			variant="ghost"
-			size="icon"
-			className="size-7 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+			variant="quiet"
+			className="size-tap px-0 size-7 text-muted-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
 			title={label}
 			disabled={disabled}
 			onClick={onClick}
@@ -129,7 +128,12 @@ function InlineTotpRow({
 	}, [generateCode]);
 
 	const handleCopyCode = () =>
-		copyWithToast(totpResult?.code, m.vaults_detail_items_copy_label_code(), m);
+		copyWithToast(
+			totpResult?.code,
+			m.vaults_detail_items_copy_label_code(),
+			m,
+			{ isSecret: true },
+		);
 
 	const progress = totpResult?.progress ?? 0;
 	const circumference = 2 * Math.PI * 6;
@@ -298,6 +302,7 @@ function LoginItemDetail({
 											item.url,
 											m.vaults_detail_items_copy_label_url(),
 											m,
+											{ isSecret: false },
 										)
 									}
 								>
@@ -329,6 +334,7 @@ function LoginItemDetail({
 										item.username,
 										m.vaults_detail_items_copy_label_username(),
 										m,
+										{ isSecret: false },
 									)
 								}
 							>
@@ -368,6 +374,7 @@ function LoginItemDetail({
 											item.password,
 											m.vaults_detail_items_copy_label_password(),
 											m,
+											{ isSecret: true },
 										)
 									}
 								>
@@ -411,6 +418,7 @@ function LoginItemDetail({
 										passkey.credentialId,
 										m.vaults_detail_items_copy_label_passkey_id(),
 										m,
+										{ isSecret: false },
 									)
 								}
 							>
@@ -449,7 +457,6 @@ function LoginItemDetail({
 					)
 				) : (
 					<Button
-						variant="outline"
 						className="h-[34px] w-full gap-2"
 						onClick={() => setShowQRScanner(true)}
 					>
@@ -559,9 +566,8 @@ export function ItemDetailPanel({
 				{onOpenInApp && (
 					<Button
 						type="button"
-						variant="ghost"
-						size="icon"
-						className="size-7 text-muted-foreground"
+						variant="quiet"
+						className="size-tap px-0 size-7 text-muted-foreground"
 						title={m.ext_vault_open_in_app()}
 						onClick={onOpenInApp}
 					>
@@ -572,7 +578,11 @@ export function ItemDetailPanel({
 
 			{item.category === "login" && matchesActiveTab && onAutofill && (
 				<div className="relative mb-3.5">
-					<Button className="h-[34px] w-full gap-2" onClick={onAutofill}>
+					<Button
+						variant="main"
+						className="h-[34px] w-full gap-2"
+						onClick={onAutofill}
+					>
 						<IconWand className="size-3.5" />
 						{m.ext_vault_autofill_page()}
 					</Button>

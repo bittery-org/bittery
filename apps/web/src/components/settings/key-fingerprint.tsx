@@ -1,3 +1,4 @@
+import { useRecipientKeyVerification } from "@bittery/app";
 import {
 	useRuntimeClient,
 	useRuntimeSession,
@@ -5,7 +6,6 @@ import {
 import { Button } from "@bittery/ui";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { useRecipientKeyVerification } from "@/providers/recipient-key-verification-provider";
 
 export function KeyFingerprint() {
 	const client = useRuntimeClient();
@@ -32,7 +32,6 @@ export function KeyFingerprint() {
 				{m.recipient_key_own_description()}
 			</p>
 			<Button
-				variant="outline"
 				disabled={loading || accountId === null}
 				onClick={async () => {
 					setLoading(true);

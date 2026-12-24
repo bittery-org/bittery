@@ -16,7 +16,6 @@ import {
 	DialogTitle,
 	Skeleton,
 	toast,
-	VaultAvatar,
 } from "@bittery/ui";
 import {
 	IconArchive as Archive,
@@ -25,6 +24,7 @@ import {
 } from "@bittery/ui/icons";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 import { Favicon } from "../../components/vault/favicon";
 import { useI18n } from "../../providers/i18n-provider";
 
@@ -188,8 +188,7 @@ function TrashComponent() {
 										</div>
 										<div className="ml-1 flex shrink-0 items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
 											<Button
-												variant="ghost"
-												size="sm"
+												variant="quiet"
 												className="size-7 p-0"
 												onClick={() => handleRestore(item)}
 												disabled={restoreItem.isPending}
@@ -199,8 +198,7 @@ function TrashComponent() {
 												<Restore className="size-4" />
 											</Button>
 											<Button
-												variant="ghost"
-												size="sm"
+												variant="quiet"
 												className="size-7 p-0 hover:text-destructive"
 												onClick={() => setItemToDelete(item)}
 												disabled={permanentDeleteItem.isPending}
@@ -235,13 +233,10 @@ function TrashComponent() {
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
-						<Button variant="outline" onClick={() => setItemToDelete(null)}>
+						<Button onClick={() => setItemToDelete(null)}>
 							{m.vaults_trash_delete_dialog_action_cancel()}
 						</Button>
-						<Button
-							variant="destructive"
-							onClick={handleConfirmPermanentDelete}
-						>
+						<Button variant="danger" onClick={handleConfirmPermanentDelete}>
 							{m.vaults_trash_delete_dialog_action_confirm()}
 						</Button>
 					</DialogFooter>

@@ -7,8 +7,6 @@ import { formatDate } from "@bittery/i18n/format/browser";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Avatar,
-	AvatarFallback,
-	AvatarImage,
 	Button,
 	Card,
 	CardContent,
@@ -132,15 +130,6 @@ export function TeamSettings({
 		);
 	};
 
-	const getTeamInitials = () => {
-		return teamName
-			.split(" ")
-			.map((word) => word[0])
-			.join("")
-			.toUpperCase()
-			.slice(0, 2);
-	};
-
 	return (
 		<div className="space-y-6">
 			{/* General Settings */}
@@ -168,17 +157,14 @@ export function TeamSettings({
 						<div className="flex flex-col gap-6 sm:flex-row sm:items-start">
 							{/* Avatar Section */}
 							<div className="flex flex-col items-center gap-3">
-								<Avatar className="h-20 w-20 rounded-xl border shadow-sm">
-									{imageUrl && <AvatarImage src={imageUrl} alt={teamName} />}
-									<AvatarFallback className="rounded-xl text-xl">
-										{getTeamInitials()}
-									</AvatarFallback>
-								</Avatar>
+								<Avatar
+									name={teamName}
+									picture={imageUrl}
+									className="size-20 rounded-mark text-title"
+								/>
 								{canEdit && (
 									<div className="flex gap-1.5">
 										<Button
-											variant="outline"
-											size="sm"
 											className="h-7 px-2.5 text-xs"
 											onClick={() => fileInputRef.current?.click()}
 											disabled={isUploading || isRemoving}
@@ -190,8 +176,6 @@ export function TeamSettings({
 										</Button>
 										{imageUrl && (
 											<Button
-												variant="outline"
-												size="sm"
 												className="h-7 px-2.5 text-xs"
 												onClick={handleRemoveAvatar}
 												disabled={isUploading || isRemoving}
@@ -237,7 +221,7 @@ export function TeamSettings({
 												className="h-9"
 											/>
 											<Button
-												size="sm"
+												variant="main"
 												onClick={handleSave}
 												disabled={updateMutation.isPending || !name.trim()}
 											>
@@ -245,11 +229,7 @@ export function TeamSettings({
 													? m.team_settings_button_saving()
 													: m.team_settings_button_save()}
 											</Button>
-											<Button
-												variant="outline"
-												size="sm"
-												onClick={handleCancel}
-											>
+											<Button onClick={handleCancel}>
 												{m.team_common_action_cancel()}
 											</Button>
 										</div>
@@ -258,8 +238,6 @@ export function TeamSettings({
 											<span className="font-medium text-lg">{teamName}</span>
 											{canEdit && (
 												<Button
-													variant="outline"
-													size="sm"
 													className="h-7 px-2.5 text-xs"
 													onClick={handleStartEdit}
 												>

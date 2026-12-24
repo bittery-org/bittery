@@ -1,0 +1,92 @@
+import { useI18n } from "@bittery/i18n/react";
+import { isLayerOpen, SearchField, Shortcut, useEscape } from "@bittery/ui";
+import {
+	type KeyboardEvent,
+	type RefObject,
+	useEffect,
+	useEffectEvent,
+} from "react";
+import type { ResultKeys } from "../search/search-results";
+
+/** What somebody looks for. `null` means that nobody is searching and the page is there. */
+export type Query = string | null;
+
+/**
+ * The search stands on every page in the same place. ⌘K leads here and shows what can be done, and `/`
+ * only leads here.
+ */
+export function SearchLine({
+	input,
+	query,
+	onChange,
+	keys,
+	vaultName,
+	onDown,
+}: {
+	input: RefObject<HTMLInputElement | null>;
+	query: Query;
+	onChange: (query: Query) => void;
+	keys: RefObject<ResultKeys | null>;
+	/** The search begins there. */
+	vaultName: string | undefined;
+	/** Into the first row of the page. */
+	onDown: () => void;
+}) {
+	const { m } = useI18n();
+	const isSearching = query !== null;
+	useEscape(isSearching, () => {
+		onChange(null);
+		input.current?.focus();
+	});
+	const onShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+		if (isLayerOpen()) return;
+		const isCommand =
+			(event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
+		const isTyping = (event.target as Element).closest(
+			"input, textarea, select, [contenteditable]",
+		);
+		if (!isCommand && (event.key !== "/" || isTyping)) return;
+		event.preventDefault();
+		input.current?.focus();
+		if (isCommand) onChange(query === "" ? null : "");
+	});
+	useEffect(() => {
+		const listener = (event: globalThis.KeyboardEvent) => onShortcut(event);
+		addEventListener("keydown", listener);
+		return () => removeEventListener("keydown", listener);
+	}, []);
+
+	const onKeyDown = (event: KeyboardEvent) => {
+		const step =
+			event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+		if (step !== 0) {
+			event.preventDefault();
+			if (isSearching) keys.current?.move(step);
+			else if (step === 1) onDown();
+		} else if (event.key === "Enter" && isSearching) {
+			event.preventDefault();
+			if (event.metaKey || event.ctrlKey) keys.current?.copy();
+			else keys.current?.open();
+		} else if (event.key === "Escape" && !isSearching) input.current?.blur();
+	};
+
+	return (
+		<search className="app-search">
+			<SearchField
+				ref={input}
+				role="combobox"
+				aria-expanded={isSearching}
+				aria-controls="results"
+				aria-label={m.search()}
+				placeholder={
+					vaultName ? m.search_in_vault({ vault: vaultName }) : m.search_ask()
+				}
+				value={query ?? ""}
+				onChange={(next) => onChange(next === "" ? null : next)}
+				onKeyDown={onKeyDown}
+				onClear={isSearching ? () => onChange(null) : undefined}
+				hint={<Shortcut keys="⌘K" />}
+			/>
+		</search>
+	);
+}

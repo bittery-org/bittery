@@ -73,14 +73,17 @@ test("the first person becomes the administrator and closes the signup", async (
 	).toBeVisible();
 	await form.locator("#email").fill(testUser.email);
 	await submitSignupForm(page, testUser);
-	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
 	await waitForAppReady(page);
 
 	await openTeamPage(page);
 	await expect(memberRow(page, testUser.email)).toContainText(
 		uiText("team_members_role_owner"),
 	);
-	await page.locator('a[href="/admin"]').first().click();
+	await page.getByTestId("user-menu").click();
+	await page
+		.getByRole("menuitem", { name: uiText("nav_item_admin"), exact: true })
+		.click();
 	await expect(
 		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });

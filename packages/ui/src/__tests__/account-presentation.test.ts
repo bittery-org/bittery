@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-	getAccountInitials,
 	getAccountLabel,
 	hasAccountChoice,
 	resolveSelectedAccountId,
@@ -56,15 +55,5 @@ describe("getAccountLabel", () => {
 
 	test("resolves to nothing when there are no accounts", () => {
 		expect(resolveSelectedAccountId([], "a")).toBeUndefined();
-	});
-
-	test("initials and label agree on which name they describe", () => {
-		const account = {
-			email: "ada@example.com",
-			name: "Ada Lovelace",
-			teamName: "My Team",
-		};
-		expect(getAccountLabel(account)).toBe("My Team");
-		expect(getAccountInitials(account)).toBe("MT");
 	});
 });

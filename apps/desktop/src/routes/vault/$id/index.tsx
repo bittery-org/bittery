@@ -1,6 +1,6 @@
 import { useVaultInfo } from "@bittery/core/hooks";
-import { VaultAvatar } from "@bittery/ui";
 import { createFileRoute } from "@tanstack/react-router";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 import { useI18n } from "@/providers/i18n-provider";
 
 export const Route = createFileRoute("/vault/$id/")({

@@ -1,3 +1,4 @@
+import { createAttachmentDownloadBuffer } from "@bittery/app";
 import type {
 	RuntimeClient,
 	RuntimeVaultExportHandle,
@@ -10,7 +11,6 @@ import type { VaultExportProjection } from "@bittery/client-runtime/protocol";
 import type { AttachmentDownloadSinkGrants } from "@bittery/client-runtime/web";
 import type { DecryptedItemData } from "@bittery/shared/types";
 import JSZip from "jszip";
-import { createAttachmentDownloadBuffer } from "./attachment-download-buffer";
 import type {
 	ExportedItem,
 	ExportedVault,

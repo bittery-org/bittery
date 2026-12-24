@@ -12,19 +12,23 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	closeItem,
 	createItem,
 	createVault,
 	detailRow,
+	itemCard,
 	itemRow,
-	openItemMenu,
+	openItem,
+	openItemId,
 	revealValue,
 	toastWithText,
+	trashItem,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
 /**
  * Item CRUD across all five categories, plus the per-item affordances that hang
- * off the detail pane: custom fields, password history, star, copy and reveal.
+ * off the open card: custom fields, earlier passwords, star, copy and reveal.
  *
  * One signup for the whole file, on a throwaway context - PBKDF2 at 600k
  * iterations plus SRP and RSA key generation is far too expensive to repeat per
@@ -86,15 +90,19 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 			.fill(customFieldValue);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
-	await expect(pane).toHaveAttribute("data-item-id", itemId);
+	const pane = itemCard(page);
+	expect(await openItemId(page)).toBe(itemId);
 	await expect(pane.getByRole("heading", { name: item.title })).toBeVisible();
+	await expect(detailRow(pane, uiText("item_step_username"))).toContainText(
+		item.username,
+	);
 	await expect(
-		detailRow(pane, uiText("vaults_detail_items_detail_login_field_username")),
-	).toContainText(item.username);
-	await expect(
-		detailRow(pane, uiText("vaults_detail_items_detail_login_field_website")),
-	).toContainText(item.url);
+		pane.getByRole("link", {
+			name: uiText("item_open_website", {
+				website: new URL(item.url).hostname,
+			}),
+		}),
+	).toHaveAttribute("href", item.url);
 	await expect(pane.getByText(item.notes ?? "")).toBeVisible();
 	// A custom field is rendered as a row labelled with the name the user typed.
 	await expect(detailRow(pane, "API Key")).toContainText(customFieldValue);
@@ -113,20 +121,20 @@ test("a login item is created with a custom field, edited, and moved to trash", 
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 	await expect(itemRow(page, item.title)).toHaveCount(0);
-	await expect(
-		detailRow(pane, uiText("vaults_detail_items_detail_login_field_username")),
-	).toContainText(editedUsername);
+	await expect(detailRow(pane, uiText("item_step_username"))).toContainText(
+		editedUsername,
+	);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await expect(page.getByTestId("delete-item-dialog")).toBeVisible();
-	await page.getByTestId("delete-item-confirm-button").click();
+	await trashItem(page, editedTitle);
+	await expect(pane).toHaveCount(0);
 
-	await expect(
-		toastWithText(page, uiText("vaults_detail_toast_item_moved_to_trash")),
-	).toBeVisible();
-	await expect(itemRow(page, editedTitle)).toHaveCount(0);
-	await expect(pane).not.toHaveAttribute("data-item-id", itemId);
+	// It needs no question, because the message takes it back.
+	await toastWithText(page, uiText("item_trashed", { title: editedTitle }))
+		.getByRole("button", { name: uiText("undo") })
+		.click();
+	await expect(itemRow(page, editedTitle)).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 });
 
 test("a click beside or Escape closes only the password generator, not the form below", async ({
@@ -173,10 +181,11 @@ test("a secure note is created, edited, and moved to trash", async ({
 		await sheet.locator("#note").fill(note.note);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
+	const pane = itemCard(page);
 	await expect(pane.getByRole("heading", { name: note.title })).toBeVisible();
-	// The note body is rendered verbatim in a <pre>, newlines included.
-	await expect(pane.locator("pre")).toHaveText(note.note);
+	// The note is shown as it was written, line by line.
+	const body = pane.locator("p").filter({ hasText: note.note.split("\n")[0] });
+	await expect(body).toHaveText(note.note);
 
 	const editedNote = `${note.note}\nAppended by the edit.`;
 	await page.getByTestId("item-edit-button").click();
@@ -185,14 +194,11 @@ test("a secure note is created, edited, and moved to trash", async ({
 	await editSheet.locator("#note").fill(editedNote);
 	await editSheet.getByTestId("item-form-submit-button").click();
 	await expect(editSheet).toBeHidden();
-	await expect(pane.locator("pre")).toHaveText(editedNote, {
+	await expect(body).toHaveText(editedNote, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	await expect(itemRow(page, note.title)).toHaveCount(0);
+	await trashItem(page, note.title);
 });
 
 test("a credit card is created, its number revealed, edited, and moved to trash", async ({
@@ -211,28 +217,21 @@ test("a credit card is created, its number revealed, edited, and moved to trash"
 		await sheet.locator("#cvv").fill(card.cvv);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
+	const pane = itemCard(page);
 	await expect(pane.getByRole("heading", { name: card.title })).toBeVisible();
-	await expect(
-		detailRow(
-			pane,
-			uiText("vaults_detail_items_detail_credit_card_field_cardholder_name"),
-		),
-	).toContainText(card.cardholderName);
-	await expect(
-		detailRow(
-			pane,
-			uiText("vaults_detail_items_detail_credit_card_field_expiry_date"),
-		),
-	).toContainText(card.expiryDate);
-
-	const numberRow = detailRow(
-		pane,
-		uiText("vaults_detail_items_detail_credit_card_field_card_number"),
+	await expect(detailRow(pane, uiText("item_value_holder"))).toContainText(
+		card.cardholderName,
 	);
-	await expect(numberRow).not.toContainText(card.cardNumber);
+	await expect(detailRow(pane, uiText("item_step_expiry"))).toContainText(
+		card.expiryDate.replace("/", " / "),
+	);
+
+	const numberRow = detailRow(pane, uiText("item_step_number"));
+	// Shown in groups of four, as it stands on the card.
+	const shownNumber = card.cardNumber.replace(/(.{4})(?=.)/g, "$1 ");
+	await expect(numberRow).not.toContainText(shownNumber);
 	await revealValue(numberRow);
-	await expect(numberRow).toContainText(card.cardNumber);
+	await expect(numberRow).toContainText(shownNumber);
 
 	const editedCardholder = `${card.cardholderName} II`;
 	await page.getByTestId("item-edit-button").click();
@@ -241,17 +240,12 @@ test("a credit card is created, its number revealed, edited, and moved to trash"
 	await editSheet.locator("#cardholderName").fill(editedCardholder);
 	await editSheet.getByTestId("item-form-submit-button").click();
 	await expect(editSheet).toBeHidden();
-	await expect(
-		detailRow(
-			pane,
-			uiText("vaults_detail_items_detail_credit_card_field_cardholder_name"),
-		),
-	).toContainText(editedCardholder, { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(detailRow(pane, uiText("item_value_holder"))).toContainText(
+		editedCardholder,
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	await expect(itemRow(page, card.title)).toHaveCount(0);
+	await trashItem(page, card.title);
 });
 
 test("an identity is created, edited, and moved to trash", async ({ page }) => {
@@ -269,17 +263,14 @@ test("an identity is created, edited, and moved to trash", async ({ page }) => {
 		await sheet.locator("#email").fill(email);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
+	const pane = itemCard(page);
 	await expect(pane.getByRole("heading", { name: title })).toBeVisible();
-	await expect(
-		detailRow(
-			pane,
-			uiText("vaults_detail_items_form_identity_field_first_name"),
-		),
-	).toContainText("Ada");
-	await expect(
-		detailRow(pane, uiText("vaults_detail_items_form_identity_field_email")),
-	).toContainText(email);
+	await expect(detailRow(pane, uiText("item_value_name"))).toContainText(
+		"Ada Lovelace",
+	);
+	await expect(detailRow(pane, uiText("item_value_email"))).toContainText(
+		email,
+	);
 
 	await page.getByTestId("item-edit-button").click();
 	const editSheet = page.getByTestId("edit-item-dialog");
@@ -287,17 +278,12 @@ test("an identity is created, edited, and moved to trash", async ({ page }) => {
 	await editSheet.locator("#lastName").fill("Byron");
 	await editSheet.getByTestId("item-form-submit-button").click();
 	await expect(editSheet).toBeHidden();
-	await expect(
-		detailRow(
-			pane,
-			uiText("vaults_detail_items_form_identity_field_last_name"),
-		),
-	).toContainText("Byron", { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(detailRow(pane, uiText("item_value_name"))).toContainText(
+		"Ada Byron",
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	await expect(itemRow(page, title)).toHaveCount(0);
+	await trashItem(page, title);
 });
 
 test("an authenticator is created from a setup key, edited, and moved to trash", async ({
@@ -324,17 +310,12 @@ test("an authenticator is created from a setup key, edited, and moved to trash",
 		await sheet.locator("#totpIssuer").fill("Test Issuer");
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
+	const pane = itemCard(page);
 	await expect(pane.getByRole("heading", { name: title })).toBeVisible();
 	await expect(pane.getByText("Test Issuer")).toBeVisible();
-	// The stored secret is concealed until revealed, exactly like a password.
-	const secretRow = detailRow(
-		pane,
-		uiText("vaults_detail_items_copy_label_secret_key"),
-	);
-	await expect(secretRow).not.toContainText(TOTP_SECRET);
-	await revealValue(secretRow);
-	await expect(secretRow).toContainText(TOTP_SECRET);
+	// The card shows the code of this moment. The setup key itself stands only in the form.
+	await expect(pane.getByText(/^\d{3}$/)).toHaveCount(2);
+	await expect(pane).not.toContainText(TOTP_SECRET);
 
 	await page.getByTestId("item-edit-button").click();
 	const editSheet = page.getByTestId("edit-item-dialog");
@@ -346,10 +327,7 @@ test("an authenticator is created from a setup key, edited, and moved to trash",
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	await expect(itemRow(page, title)).toHaveCount(0);
+	await trashItem(page, title);
 });
 
 test("changing a login's password records the old one in history, and restoring it puts it back", async ({
@@ -366,29 +344,13 @@ test("changing a login's password records the old one in history, and restoring 
 		await sheet.locator("#password").fill(item.password);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
-	const passwordRow = detailRow(
-		pane,
-		uiText("vaults_detail_items_detail_login_field_password"),
-	);
+	const pane = itemCard(page);
+	const passwordRow = detailRow(pane, uiText("item_step_password"));
 
-	await openItemMenu(page);
-	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_detail_items_password_history_dialog_title"),
-		})
-		.click();
-	const historyDialog = page.getByRole("dialog", {
-		name: uiText("vaults_detail_items_password_history_dialog_title"),
+	const earlier = pane.getByRole("button", {
+		name: uiText("item_earlier_show_one"),
 	});
-	await expect(historyDialog).toBeVisible();
-	await expect(
-		historyDialog.getByText(
-			uiText("vaults_detail_items_password_history_dialog_empty"),
-		),
-	).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(historyDialog).toBeHidden();
+	await expect(earlier).toHaveCount(0);
 
 	await page.getByTestId("item-edit-button").click();
 	const editSheet = page.getByTestId("edit-item-dialog");
@@ -401,45 +363,18 @@ test("changing a login's password records the old one in history, and restoring 
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 
-	await openItemMenu(page);
-	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_detail_items_password_history_dialog_title"),
-		})
+	await earlier.click();
+	await expect(pane.getByText(item.password, { exact: true })).toBeVisible();
+	await pane
+		.getByRole("button", { name: uiText("item_earlier_restore") })
 		.click();
-	await expect(historyDialog).toBeVisible();
-	const restore = historyDialog.getByRole("button", {
-		name: uiText("vaults_detail_items_password_history_dialog_action_restore"),
-	});
-	await expect(restore).toHaveCount(1);
-	await restore.click();
-	await page
-		.getByRole("alertdialog")
-		.getByRole("button", {
-			name: uiText(
-				"vaults_detail_items_password_history_dialog_restore_dialog_action_restore",
-			),
-		})
-		.click();
-
 	await expect(
-		toastWithText(
-			page,
-			uiText(
-				"vaults_detail_items_password_history_dialog_toast_restore_success",
-			),
-		),
+		toastWithText(page, uiText("item_earlier_restored")),
 	).toBeVisible();
 
-	// Remount the detail pane within the unlocked Runtime session so reveal starts concealed.
-	await page
-		.getByRole("link", { name: uiText("nav_item_vaults"), exact: true })
-		.click();
-	await expect(pane).not.toHaveAttribute("data-item-id", /.+/);
-	await itemRow(page, item.title).click();
-	await expect(pane).toHaveAttribute("data-item-id", /.+/, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	// A card that opens again starts concealed.
+	await closeItem(page);
+	await openItem(page, item.title);
 	await revealValue(passwordRow);
 	await expect(passwordRow).toContainText(item.password);
 });
@@ -458,35 +393,16 @@ test("a login can be starred, its password revealed, and its password copied to 
 		await sheet.locator("#password").fill(item.password);
 	});
 
-	const pane = page.getByTestId("item-detail-pane");
-	const passwordRow = detailRow(
-		pane,
-		uiText("vaults_detail_items_detail_login_field_password"),
-	);
+	const pane = itemCard(page);
+	const passwordRow = detailRow(pane, uiText("item_step_password"));
 
-	await expect(
-		page.getByText(
-			uiText("vaults_detail_items_list_section_favorites", { count: 1 }),
-		),
-	).toHaveCount(0);
-	await openItemMenu(page);
 	const star = page.getByTestId("item-favorite-button");
-	await expect(star).toHaveText(
-		uiText("vaults_detail_items_list_item_action_add_favorite"),
-	);
+	await expect(star).toHaveAccessibleName(uiText("item_favorite_add"));
 	await star.click();
-	// Starring raises no toast on web, so the list's Favorites section is the
-	// only feedback there is.
-	await expect(
-		page.getByText(
-			uiText("vaults_detail_items_list_section_favorites", { count: 1 }),
-		),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await openItemMenu(page);
-	await expect(star).toHaveText(
-		uiText("vaults_detail_items_list_item_action_remove_favorite"),
-	);
-	await page.keyboard.press("Escape");
+	await expect(star).toHaveAttribute("aria-pressed", "true", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(star).toHaveAccessibleName(uiText("item_favorite_remove"));
 
 	await expect(passwordRow).not.toContainText(item.password);
 	await revealValue(passwordRow);
@@ -494,9 +410,7 @@ test("a login can be starred, its password revealed, and its password copied to 
 
 	await passwordRow
 		.getByRole("button", {
-			name: uiText("vaults_detail_items_detail_action_copy_field", {
-				label: uiText("vaults_detail_items_copy_label_password"),
-			}),
+			name: uiText("item_copy_step", { label: uiText("item_step_password") }),
 		})
 		.click();
 	await expect

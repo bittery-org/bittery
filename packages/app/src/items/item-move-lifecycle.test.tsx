@@ -1,0 +1,183 @@
+import { expect, mock, test } from "bun:test";
+import { createRuntimeClient } from "@bittery/client-runtime/client";
+import type { ItemsProjection } from "@bittery/client-runtime/protocol";
+import { RuntimeProvider } from "@bittery/client-runtime/react";
+import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
+import { I18nProvider } from "@bittery/i18n/react/browser";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+} from "@testing-library/react";
+
+const navigate = mock((_options: unknown) => {});
+const said = mock((_text: string) => {});
+const errors = mock((_text: string) => {});
+mock.module("@tanstack/react-router", () => ({
+	useNavigate: () => navigate,
+	useParams: () => ({ vaultId: "source" }),
+}));
+const ui = await import("@bittery/ui");
+mock.module("@bittery/ui", () => ({
+	...ui,
+	toast: Object.assign((text: string) => said(text), { error: errors }),
+}));
+const { ItemsProvider, useItems } = await import("./items-provider");
+const { ItemActionsProvider, useItemActions } = await import("./item-actions");
+
+/** Stands for the card of the Item. Like the card, it is gone once the Item has left its Vault. */
+function CardInSource() {
+	const { items } = useItems();
+	const { move } = useItemActions();
+	const item = items.find(({ vaultId }) => vaultId === "source");
+	return item ? (
+		<button type="button" onClick={() => move(item)}>
+			Move it
+		</button>
+	) : null;
+}
+
+for (const departure of ["projection", "lock", "account", "unmount"] as const)
+	test(`Move presentation handles ${departure} before the acceptance response`, async () => {
+		navigate.mockClear();
+		said.mockClear();
+		errors.mockClear();
+		const transport = createFakeRuntimeTransport();
+		const runtime = createRuntimeClient({ transport });
+		const release = runtime.session().subscribe(() => {});
+		const releaseItems = runtime.items("account").subscribe(() => {});
+		await transport.settled();
+		const publishSession = (
+			access: "unlocked" | "locked" = "unlocked",
+			accountId = "account",
+		) => {
+			transport.publish({
+				type: "runtimeStatus",
+				value: {
+					accountId: null,
+					closed: false,
+					revision: "1",
+					accounts: [
+						{
+							accountId,
+							access,
+							replicaRevision: "1",
+							unlockCapabilities: {
+								password: false,
+								desktop: false,
+								signIn: false,
+							},
+							displayIdentity: {
+								email: "a@example.test",
+								name: "Test Account",
+								teamName: null,
+								teamAvatarUrl: null,
+								serverUrl: "https://vault.example.test",
+								secretKeyHint: "A3-A••••",
+							},
+						},
+					],
+				},
+			});
+			runtime.selectAccount(accountId);
+		};
+		publishSession();
+		const projection = (vaultId: string): ItemsProjection => ({
+			accountId: "account",
+			replicaRevision: "1",
+			vaults: ["source", "target"].map((vaultId) => ({
+				vaultId,
+				name: vaultId,
+				vaultType: "personal",
+				role: "owner",
+				keyRotationDue: false,
+			})),
+			items: [
+				{
+					accountId: "account",
+					itemId: "item",
+					vaultId,
+					data: { category: "login", data: { title: "Moving" } },
+					favorite: false,
+					status: "authoritative",
+					createdAt: "2026-01-01",
+					updatedAt: "2026-01-01",
+				},
+			],
+		});
+		transport.publish({ type: "items", value: projection("source") });
+		const { unmount } = render(
+			<RuntimeProvider client={runtime}>
+				<ItemsProvider>
+					<ItemActionsProvider>
+						<CardInSource />
+					</ItemActionsProvider>
+				</ItemsProvider>
+			</RuntimeProvider>,
+			{ wrapper: I18nProvider },
+		);
+		try {
+			fireEvent.click(await screen.findByText("Move it"));
+			fireEvent.click(await screen.findByRole("button", { name: "Vault" }));
+			const target = await screen.findByRole("option", { name: "target" });
+			await act(async () => {
+				fireEvent.pointerDown(target);
+				fireEvent.click(target);
+			});
+			await act(async () => {
+				fireEvent.click(screen.getByRole("button", { name: "Move" }));
+			});
+			await transport.settled();
+			expect(
+				transport.calls.filter((call) => call.type === "request"),
+			).toHaveLength(1);
+			await act(async () => {
+				transport.publish({ type: "items", value: projection("target") });
+			});
+			expect(screen.queryByText("Move it")).toBeNull();
+			await act(async () => {
+				if (departure === "lock") {
+					publishSession("locked");
+					publishSession();
+				}
+				if (departure === "account") {
+					publishSession("unlocked", "other");
+					publishSession();
+				}
+				if (departure === "unmount") unmount();
+				transport.answer({
+					type: "succeeded",
+					value: {
+						type: "accepted",
+						operationId: "operation",
+						itemId: "item",
+						replicaRevision: "2",
+					},
+				});
+				await transport.settled();
+			});
+			expect(said.mock.calls).toEqual(
+				departure === "projection" ? [["Moving is now in target"]] : [],
+			);
+			expect(screen.queryByTestId("move-item-dialog")).toBeNull();
+			expect(navigate.mock.calls.length).toBe(
+				departure === "projection" ? 1 : 0,
+			);
+			expect(errors.mock.calls).toEqual([]);
+			if (departure === "projection")
+				expect(navigate.mock.calls[0]).toEqual([
+					{
+						to: "/vaults/$vaultId",
+						params: { vaultId: "target" },
+						search: { itemId: "item" },
+					},
+				]);
+		} finally {
+			cleanup();
+			release();
+			releaseItems();
+			await runtime.close();
+		}
+	});

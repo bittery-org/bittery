@@ -137,8 +137,7 @@ export function ExtensionAccountSwitcher() {
 
 	const trigger = (
 		<Button
-			variant="ghost"
-			size="sm"
+			variant="quiet"
 			className="gap-2"
 			disabled={switchAccount.isPending || isLockingAll}
 		>

@@ -23,19 +23,14 @@ test("current User sees and declines a pending Team invitation through Runtime",
 		const invitedPage = await context.newPage();
 		await signUp(invitedPage, invitee);
 		const pendingTitle = invitedPage.getByText(
-			uiText("dashboard_pending_title"),
+			uiText("invitation_to", { team: owner.organizationName }),
 		);
-		// signUp already landed on the live, unlocked home document. Reloading it
+		// signUp already landed on the live, unlocked first page. Reloading it
 		// would retire that Runtime before it can publish the pending invitation.
-		await expect(invitedPage).toHaveURL(/\/home(?:[?#]|$)/);
+		await expect(invitedPage).toHaveURL(/\/vaults(?:[?#]|$)/);
 		await expect(pendingTitle).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(
-			invitedPage.getByText(
-				uiText("dashboard_pending_description_single", { count: 1 }),
-			),
-		).toBeVisible();
-		await expect(
-			invitedPage.getByText(owner.organizationName).first(),
+			invitedPage.getByText(`From ${owner.name}.`, { exact: false }),
 		).toBeVisible();
 
 		await invitedPage
@@ -44,7 +39,7 @@ test("current User sees and declines a pending Team invitation through Runtime",
 		await expect(
 			invitedPage
 				.locator("[data-sonner-toast]")
-				.filter({ has: invitedPage.locator(".text-destructive") })
+				.filter({ has: invitedPage.locator(".text-danger-ink") })
 				.first(),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(pendingTitle).toBeVisible();

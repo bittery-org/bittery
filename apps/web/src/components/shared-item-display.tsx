@@ -1,13 +1,7 @@
+import { phoneLabel } from "@bittery/app";
 import { formatAddress } from "@bittery/shared/identity";
 import type { SharedItemPayload } from "@bittery/shared/types";
-import {
-	Button,
-	cn,
-	copyWithToast,
-	Input,
-	Label,
-	phoneNumberLabel,
-} from "@bittery/ui";
+import { Button, cn, copyWithToast, Input, Label } from "@bittery/ui";
 import {
 	IconCopy as Copy,
 	IconExternalLink as ExternalLink,
@@ -101,9 +95,9 @@ const FIELDS: {
 		label: m.vaults_detail_items_form_identity_field_email(),
 		value,
 	}),
-	phoneNumbers: (numbers, m) =>
+	phoneNumbers: (numbers) =>
 		numbers.map(({ label, number }) => ({
-			label: phoneNumberLabel(label, m),
+			label: phoneLabel(label),
 			value: number,
 		})),
 	addresses: (addresses, m) =>
@@ -232,8 +226,7 @@ function SharedField({ label, value, kind }: SharedValue) {
 				/>
 				{kind === "secret" && (
 					<Button
-						size="icon"
-						variant="outline"
+						className="size-tap px-0"
 						onClick={() => setIsShown(!isShown)}
 						aria-label={
 							isShown
@@ -249,17 +242,17 @@ function SharedField({ label, value, kind }: SharedValue) {
 					</Button>
 				)}
 				<Button
-					size="icon"
-					variant="outline"
-					onClick={() => copyWithToast(value, label, m)}
+					className="size-tap px-0"
+					onClick={() =>
+						copyWithToast(value, label, m, { isSecret: kind === "secret" })
+					}
 					aria-label={m.vaults_detail_items_detail_action_copy_field({ label })}
 				>
 					<Copy className="h-4 w-4" />
 				</Button>
 				{website && (
 					<Button
-						size="icon"
-						variant="outline"
+						className="size-tap px-0"
 						onClick={() =>
 							window.open(website, "_blank", "noopener,noreferrer")
 						}

@@ -76,21 +76,22 @@ let vaultId: string;
 function errorToast(target: Page): Locator {
 	return target
 		.locator("[data-sonner-toast]")
-		.filter({ has: target.locator(".text-destructive") })
+		.filter({ has: target.locator(".text-danger-ink") })
 		.first();
 }
 
 /**
  * Wait for the error toast and hover it.
  *
- * Sonner drops a toast four seconds after it appears and pauses that timer while
+ * Sonner drops a toast some seconds after it appears and pauses that timer while
  * the pointer is over it, so hovering is what keeps a whole block of assertions
  * about one toast from racing its own dismissal.
  */
 async function pinnedErrorToast(): Promise<Locator> {
 	const toast = errorToast(page);
 	await expect(toast).toBeVisible({ timeout: ERROR_SURFACE_TIMEOUT_MS });
-	await toast.hover();
+	// The place of the message is wider than what is seen of it.
+	await toast.locator("p").hover();
 	return toast;
 }
 
@@ -132,7 +133,7 @@ test.beforeAll(async ({ browser }) => {
 test.beforeEach(async () => {
 	await page.mouse.move(0, 0);
 	await expect(errorToast(page)).toHaveCount(0);
-	await gotoRoute(page, "/home", page.getByTestId("stat-vaults"));
+	await gotoRoute(page, "/vaults", page.getByTestId("item-row").first());
 });
 
 test.afterEach(async () => {
@@ -218,7 +219,9 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 	await simulator.simulateSlowNetwork(5000);
 	// What the page before had asked for may still arrive.
 	const asked = new Set<Request>();
-	const remember = (request: Request) => asked.add(request);
+	const remember = (request: Request) => {
+		if (request.url().startsWith(API_ORIGIN)) asked.add(request);
+	};
 	let answers = 0;
 	const count = (response: Response) => {
 		if (asked.has(response.request())) answers += 1;

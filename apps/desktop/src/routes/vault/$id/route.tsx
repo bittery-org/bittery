@@ -1,7 +1,8 @@
 import { useItemListFilters, useVaultItems } from "@bittery/core/hooks";
-import { ActiveRail, VaultItemListControls } from "@bittery/ui";
+import { ActiveRail } from "@bittery/ui";
 import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
 import { useRef } from "react";
+import { VaultItemListControls } from "@/components/old-ui/item-list-controls";
 import { useI18n } from "@/providers/i18n-provider";
 import { ItemListRow } from "../../../components/vault/item-list-row";
 

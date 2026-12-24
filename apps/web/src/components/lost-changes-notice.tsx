@@ -2,15 +2,7 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@bittery/ui";
+import { Question } from "@bittery/ui";
 import { useI18n } from "@/providers/i18n-provider";
 
 /** Core keeps the count until someone has confirmed it here. */
@@ -21,45 +13,38 @@ export function LostChangesNotice() {
 		(account) => (account.lostChanges ?? 0) > 0,
 	);
 	return (
-		<AlertDialog open={affected.length > 0}>
-			<AlertDialogContent data-testid="lost-changes-dialog">
-				<AlertDialogHeader>
-					<AlertDialogTitle>{m.local_data_lost_title()}</AlertDialogTitle>
-					<AlertDialogDescription>
-						{m.local_data_lost_description()}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<ul className="divide-y rounded-lg border bg-card text-sm">
-					{affected.map((account) => (
-						<li
-							key={account.accountId}
-							className="flex justify-between gap-3 px-3 py-2"
-						>
-							<span className="break-all font-medium">
-								{account.displayIdentity?.email ?? account.accountId}
-							</span>
-							<span className="shrink-0 text-muted-foreground">
-								{account.lostChanges === 1
-									? m.local_data_lost_count()
-									: m.local_data_lost_count_plural({
-											count: account.lostChanges ?? 0,
-										})}
-							</span>
-						</li>
-					))}
-				</ul>
-				<AlertDialogFooter>
-					<AlertDialogAction
-						onClick={() => {
-							// An unconfirmed notice simply stays open.
-							for (const { accountId } of affected)
-								void client.acknowledgeLostChanges(accountId).catch(() => {});
-						}}
+		<Question
+			open={affected.length > 0}
+			testId="lost-changes-dialog"
+			title={m.local_data_lost_title()}
+			description={m.local_data_lost_description()}
+			confirmLabel={m.local_data_lost_acknowledge()}
+			staysOpen
+			onConfirm={() => {
+				// An unconfirmed notice simply stays open.
+				for (const { accountId } of affected)
+					void client.acknowledgeLostChanges(accountId).catch(() => {});
+			}}
+		>
+			<ul className="divide-y rounded-in bg-well text-small shadow-well">
+				{affected.map((account) => (
+					<li
+						key={account.accountId}
+						className="flex justify-between gap-3 px-3 py-2"
 					>
-						{m.local_data_lost_acknowledge()}
-					</AlertDialogAction>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+						<span className="break-all font-medium">
+							{account.displayIdentity?.email ?? account.accountId}
+						</span>
+						<span className="shrink-0 text-ink-soft">
+							{account.lostChanges === 1
+								? m.local_data_lost_count()
+								: m.local_data_lost_count_plural({
+										count: account.lostChanges ?? 0,
+									})}
+						</span>
+					</li>
+				))}
+			</ul>
+		</Question>
 	);
 }

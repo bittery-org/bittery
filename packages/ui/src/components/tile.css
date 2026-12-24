@@ -1,0 +1,56 @@
+/* The grounds of a tile. Every picture gets the same light and the same edge. */
+.tile {
+	--high: 0.985;
+	--low: 0.945;
+	color: oklch(0.38 0.018 285);
+	background: linear-gradient(
+		oklch(var(--high) 0.011 285),
+		oklch(var(--low) 0.011 285)
+	);
+}
+.tile[data-look="mark"] {
+	background: linear-gradient(
+		oklch(0.99 0.005 var(--hue)),
+		oklch(0.955 0.012 var(--hue))
+	);
+}
+.tile[data-look="light"] img {
+	filter: invert(0.88);
+}
+.tile[data-look="letter"] {
+	color: #fff;
+	background: linear-gradient(
+		oklch(0.545 0.09 var(--hue)),
+		oklch(0.485 0.09 var(--hue))
+	);
+}
+.dark .tile {
+	--high: 0.32;
+	--low: 0.262;
+	color: oklch(0.87 0.008 285);
+}
+.dark .tile[data-look="mark"] {
+	background: linear-gradient(
+		oklch(var(--high) var(--tint) var(--hue)),
+		oklch(var(--low) var(--tint) var(--hue))
+	);
+}
+.dark .tile[data-look="mark"] img {
+	filter: brightness(var(--brightness));
+}
+.dark .tile[data-look="dark"] img {
+	filter: invert(1);
+}
+.dark .tile[data-look="light"] img {
+	filter: none;
+}
+.dark .tile[data-look="pale"] img {
+	filter: brightness(0.94);
+}
+.dark .tile[data-look="letter"] {
+	color: oklch(0.96 0.02 var(--hue));
+	background: linear-gradient(
+		oklch(0.46 0.065 var(--hue)),
+		oklch(0.375 0.06 var(--hue))
+	);
+}

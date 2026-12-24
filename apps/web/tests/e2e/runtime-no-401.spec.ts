@@ -61,7 +61,7 @@ function recordApiTraffic(context: BrowserContext) {
 }
 
 /**
- * Navigate in-app when the sidebar offers the link, so the process-owned Runtime stays
+ * Navigate in-app when the page offers the link, so the process-owned Runtime stays
  * unlocked (startup restores an Account locked); otherwise load the route.
  */
 async function openRoute(
@@ -95,11 +95,8 @@ test("a Runtime-signed-in session across every signed-in screen answers no reque
 	const { unauthorized, pending } = recordApiTraffic(context);
 	await signIn(page, owner);
 
-	// Dashboard: Vault and Item counts from the Replica, device count through the Runtime.
-	await openRoute(page, "/home", page.getByTestId("stat-vaults-value"));
-	await expect(page.getByTestId("stat-devices-value")).not.toHaveText("—", {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	// The first page: Items from the Replica, Invitations and the own role through the Runtime.
+	await openRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
 
 	// Settings: identity, Security (ceremony dialogs closed) and Devices.
 	await openRoute(page, "/settings", page.getByTestId("settings-tab-account"));

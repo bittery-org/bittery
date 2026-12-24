@@ -1,0 +1,274 @@
+import { creatableVaults } from "@bittery/client-runtime/presentation";
+import { useI18n } from "@bittery/i18n/react";
+import {
+	Button,
+	EmptyPlace,
+	FilterTag,
+	LoadingRows,
+	Problem,
+	TagDot,
+} from "@bittery/ui";
+import {
+	IconCircleAlert,
+	IconImport,
+	IconLock,
+	IconPlus,
+	IconRefresh,
+	IconStar,
+} from "@bittery/ui/icons";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { type ReactNode, useMemo } from "react";
+import { PhoneFilters } from "../frame/phone-filters";
+import { useItemActions } from "../items/item-actions";
+import { ItemList } from "../items/item-list";
+import { type Item, useItems } from "../items/items-provider";
+import { InvitationNotices } from "../team/invitation-notices";
+import { VaultHead } from "../vaults/vault-head";
+
+/** The first page: everything that somebody can open. */
+export function AllItemsPage() {
+	const { listedItems, unreadable } = useItems();
+	const { m } = useI18n();
+	return (
+		<ItemPage
+			title={m.all_items()}
+			nothing={<Welcome />}
+			notices={<InvitationNotices />}
+		>
+			{listedItems.length + unreadable.length > 0 && (
+				<ItemList items={listedItems} unreadable={unreadable} where="list" />
+			)}
+		</ItemPage>
+	);
+}
+
+export function FavoritesPage() {
+	const { m } = useI18n();
+	const favorites = useFiltered(({ favorite }) => favorite, "favorites");
+	return (
+		<ItemPage
+			title={m.favorites()}
+			nothing={
+				<EmptyPlace
+					title={m.favorites_none()}
+					mark={<IconStar />}
+					actions={<ToAllItems />}
+				>
+					{m.favorites_none_text()}
+				</EmptyPlace>
+			}
+		>
+			{favorites.length > 0 && <ItemList items={favorites} where="list" />}
+		</ItemPage>
+	);
+}
+
+export function TagPage({ tag }: { tag: string }) {
+	const { m } = useI18n();
+	const navigate = useNavigate();
+	const { tagColor } = useItems();
+	const tagged = useFiltered(({ tags }) => tags.includes(tag), tag);
+	return (
+		<ItemPage
+			title={m.tag_named({ tag })}
+			notices={
+				<div className="mx-inset mt-3 mb-2">
+					<FilterTag
+						color={tagColor(tag)}
+						aria-label={m.filter_remove({ filter: m.tag_named({ tag }) })}
+						onClick={() => navigate({ to: "/vaults" })}
+					>
+						{m.tag_named({ tag })}
+					</FilterTag>
+				</div>
+			}
+			nothing={
+				<EmptyPlace
+					title={m.tag_none({ tag })}
+					mark={<TagDot color={tagColor(tag)} />}
+					actions={<ToAllItems />}
+				>
+					{m.tag_none_text()}
+				</EmptyPlace>
+			}
+		>
+			{tagged.length > 0 && <ItemList items={tagged} where="list" hasFilter />}
+		</ItemPage>
+	);
+}
+
+export function VaultPage({ vaultId }: { vaultId: string }) {
+	const { m } = useI18n();
+	const { vaultById, unreadable: allUnreadable } = useItems();
+	const { create } = useItemActions();
+	const vault = vaultById.get(vaultId);
+	const items = useFiltered((item) => item.vaultId === vaultId, vaultId);
+	const unreadable = allUnreadable.filter((item) => item.vaultId === vaultId);
+	return (
+		<ItemPage
+			title={vault?.name ?? m.vault()}
+			notices={vault && <VaultHead key={vaultId} vault={vault} />}
+			nothing={
+				vault ? (
+					<EmptyPlace
+						title={m.vault_empty()}
+						sign={vault.writable && <IconPlus />}
+						actions={
+							vault.writable && (
+								<Button variant="main" size="big" onClick={() => create()}>
+									<IconPlus />
+									{m.item_first_login()}
+								</Button>
+							)
+						}
+					>
+						{vault.type === "personal"
+							? m.vault_empty_personal()
+							: m.vault_empty_shared()}
+					</EmptyPlace>
+				) : (
+					<Problem
+						sign={<IconLock />}
+						title={m.vaults_detail_empty_not_found()}
+					>
+						{m.vault_missing_text()}
+					</Problem>
+				)
+			}
+		>
+			{items.length + unreadable.length > 0 && (
+				<ItemList items={items} unreadable={unreadable} where="vault" />
+			)}
+		</ItemPage>
+	);
+}
+
+/** Only looks at every Item again when one of them has changed or somebody goes elsewhere. */
+function useFiltered(belongs: (item: Item) => boolean, key: string): Item[] {
+	const { listedItems } = useItems();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` says what `belongs` looks for
+	return useMemo(() => listedItems.filter(belongs), [listedItems, key]);
+}
+
+/** What every page with Items has: the ways in on the phone, and what stands there without a list. */
+function ItemPage({
+	title,
+	notices,
+	nothing,
+	children,
+}: {
+	/** For a screen reader. Everybody else sees it in the column. */
+	title: string;
+	notices?: ReactNode;
+	nothing: ReactNode;
+	children: ReactNode;
+}) {
+	const { state } = useItems();
+	return (
+		<>
+			<PhoneFilters />
+			{!notices && <h1 className="sr-only">{title}</h1>}
+			{state === "ready" ? (
+				<>
+					{notices}
+					{children || nothing}
+				</>
+			) : (
+				<NoItemsYet />
+			)}
+		</>
+	);
+}
+
+/** Core has no Items to show. A locked Account must never look like an empty one. */
+function NoItemsYet() {
+	const { m } = useI18n();
+	const { state } = useItems();
+	const navigate = useNavigate();
+	const router = useRouter();
+	if (state === "loading") return <LoadingRows label={m.items_loading()} />;
+	if (state === "unavailable")
+		return (
+			<Problem
+				sign={<IconCircleAlert />}
+				title={m.vaults_unavailable_title()}
+				testId="vault-items-state"
+				actions={
+					<Button size="big" onClick={() => location.reload()}>
+						<IconRefresh />
+						{m.try_again()}
+					</Button>
+				}
+			>
+				{m.vaults_unavailable_description()}
+			</Problem>
+		);
+	const isLocked = state === "locked";
+	return (
+		<Problem
+			sign={<IconLock />}
+			title={isLocked ? m.vaults_locked_title() : m.vaults_signed_out_title()}
+			testId="vault-items-state"
+			actions={
+				<Button
+					variant="main"
+					size="big"
+					data-testid="vault-unlock-button"
+					onClick={() =>
+						navigate({
+							to: "/login",
+							search: { redirect: router.state.location.href },
+						})
+					}
+				>
+					{isLocked
+						? m.vaults_locked_action_unlock()
+						: m.vaults_signed_out_action_sign_in()}
+				</Button>
+			}
+		>
+			{isLocked
+				? m.vaults_locked_description()
+				: m.vaults_signed_out_description()}
+		</Problem>
+	);
+}
+
+/** The very first look at Bittery. */
+function Welcome() {
+	const { m } = useI18n();
+	const { vaults } = useItems();
+	const { create } = useItemActions();
+	return (
+		<EmptyPlace
+			isWelcome
+			title={m.welcome()}
+			sign={<IconPlus />}
+			actions={
+				<>
+					{creatableVaults(vaults).length > 0 && (
+						<Button variant="main" size="big" onClick={() => create()}>
+							<IconPlus />
+							{m.item_first()}
+						</Button>
+					)}
+					<Button size="big" render={<Link to="/settings" />}>
+						<IconImport />
+						{m.import_items()}
+					</Button>
+				</>
+			}
+		>
+			{m.welcome_text()}
+		</EmptyPlace>
+	);
+}
+
+function ToAllItems() {
+	const { m } = useI18n();
+	return (
+		<Button size="big" render={<Link to="/vaults" />}>
+			{m.all_items()}
+		</Button>
+	);
+}

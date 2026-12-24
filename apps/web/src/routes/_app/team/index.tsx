@@ -6,8 +6,6 @@ import { m as messages } from "@bittery/i18n/paraglide/messages";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import {
 	Avatar,
-	AvatarFallback,
-	AvatarImage,
 	Badge,
 	Skeleton,
 	Tabs,
@@ -91,14 +89,6 @@ function TeamPage() {
 		);
 	}
 
-	const getTeamInitials = () =>
-		team.name
-			.split(" ")
-			.map((w) => w[0])
-			.join("")
-			.toUpperCase()
-			.slice(0, 2);
-
 	const roleBadgeVariant =
 		team.userRole === "owner"
 			? "default"
@@ -133,14 +123,11 @@ function TeamPage() {
 			{/* Page header */}
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
 				<div className="flex min-w-0 items-center gap-3">
-					<Avatar className="size-9 shrink-0 rounded-lg border sm:size-10">
-						{team.imageUrl && (
-							<AvatarImage src={team.imageUrl} alt={team.name} />
-						)}
-						<AvatarFallback className="rounded-lg text-sm">
-							{getTeamInitials()}
-						</AvatarFallback>
-					</Avatar>
+					<Avatar
+						name={team.name}
+						picture={team.imageUrl}
+						className="size-10 rounded-mark"
+					/>
 					<div className="min-w-0">
 						<div className="flex flex-wrap items-center gap-2">
 							<h1 className="truncate font-semibold text-lg tracking-[-0.015em]">

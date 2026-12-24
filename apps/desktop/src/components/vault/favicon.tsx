@@ -1,5 +1,7 @@
-import type { VaultFaviconProps } from "@bittery/ui";
-import { VaultFavicon } from "@bittery/ui";
+import {
+	VaultFavicon,
+	type VaultFaviconProps,
+} from "@/components/old-ui/favicon";
 import { readCurrentAuthServerUrl } from "@/lib/auth-server";
 
 type FaviconProps = Omit<VaultFaviconProps, "defaultServerUrl">;

@@ -109,7 +109,7 @@ export function ChangeEmailDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger render={<Button variant="outline" />}>
+			<DialogTrigger render={<Button />}>
 				<Mail className="mr-2 h-4 w-4" />
 				{m.settings_change_email_dialog_trigger()}
 			</DialogTrigger>
@@ -211,24 +211,19 @@ export function ChangeEmailDialog({
 						</p>
 					</div>
 					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => handleOpenChange(false)}
-						>
+						<Button type="button" onClick={() => handleOpenChange(false)}>
 							{m.settings_common_action_cancel()}
 						</Button>
 						{codeSent && (
 							<Button
 								type="button"
-								variant="outline"
 								disabled={isBusy}
 								onClick={() => setCodeSent(false)}
 							>
 								{m.auth_recover_button_back()}
 							</Button>
 						)}
-						<Button type="submit" disabled={isBusy}>
+						<Button variant="main" type="submit" disabled={isBusy}>
 							{isPreparing
 								? m.auth_recover_button_sending_code()
 								: isChanging

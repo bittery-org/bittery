@@ -2,6 +2,7 @@ import "./styles.css";
 import type { ApiClient } from "@bittery/api-contract";
 import type { ClientRuntime } from "@bittery/core/services/client-runtime";
 import { ApiProvider } from "@bittery/shared/api";
+import { setHostClipboard } from "@bittery/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
@@ -11,7 +12,6 @@ import {
 	AccountProvider,
 	createDesktopClientRuntime,
 } from "./contexts/account-context";
-import { copyThroughTauri } from "./lib/clipboard";
 import {
 	initCreateItemIntentBridge,
 	peekViewItemIntent,
@@ -48,7 +48,8 @@ declare module "@tanstack/react-router" {
 }
 
 async function initializeApp() {
-	copyThroughTauri(navigator.clipboard, copyToClipboard);
+	// The Tauri process keeps a secret out of histories and clears it, also in the background.
+	setHostClipboard(copyToClipboard);
 	// Initialize storage adapter (loads Tauri plugins)
 	await initializeStorage();
 	const apiClient = await createDesktopApiClient();

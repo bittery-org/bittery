@@ -16,7 +16,6 @@
 			"!**/test-results",
 			"!**/dist",
 			"!packages/crypto/wasm",
-			"!packages/ui/src/components",
 			"!docs/design-explorations",
 			"!**/target",
 			"!**/.turbo",

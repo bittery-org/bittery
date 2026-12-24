@@ -1,39 +1,55 @@
-import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { cn, portalLayer } from "@bittery/ui/lib/utils";
+import { Tooltip } from "@base-ui/react/tooltip";
+import type { ReactElement } from "react";
+import { shortcutText } from "./shortcut";
 
-const TooltipProvider = TooltipPrimitive.Provider;
-
-const Tooltip = TooltipPrimitive.Root;
-
-function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
-	return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+interface Tip {
+	text: string;
+	keys?: string;
 }
 
-function TooltipContent({
-	className,
-	side,
-	sideOffset = 10,
+/** One tooltip for the whole app: a list of 1,500 Items would otherwise hold 3,000 of them. */
+const tips = Tooltip.createHandle<Tip>();
+
+/** Shows what a sign means. The element names itself for a screen reader as well. */
+export function WithTip({
+	text,
+	keys,
+	atOnce = false,
 	children,
-	...props
-}: TooltipPrimitive.Popup.Props &
-	Pick<TooltipPrimitive.Positioner.Props, "side" | "sideOffset">) {
+}: Tip & {
+	/** In a row, where the signs are close together. Everywhere else it takes a moment. */
+	atOnce?: boolean;
+	children: ReactElement;
+}) {
 	return (
-		<TooltipPrimitive.Portal className={portalLayer}>
-			<TooltipPrimitive.Positioner side={side} sideOffset={sideOffset}>
-				<TooltipPrimitive.Popup
-					data-slot="tooltip-content"
-					className={cn(
-						"data-open:fade-in-0 data-open:zoom-in-95 data-closed:fade-out-0 data-closed:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 w-fit origin-(--transform-origin) text-balance rounded-md bg-foreground px-2 py-1 text-background text-xs shadow-pop data-closed:animate-out data-open:animate-in",
-						className,
-					)}
-					{...props}
-				>
-					{children}
-					<TooltipPrimitive.Arrow className="size-2.5 rotate-45 rounded-[2px] bg-foreground data-[side=bottom]:-top-1 data-[side=left]:-right-1 data-[side=right]:-left-1 data-[side=top]:-bottom-1" />
-				</TooltipPrimitive.Popup>
-			</TooltipPrimitive.Positioner>
-		</TooltipPrimitive.Portal>
+		<Tooltip.Trigger
+			handle={tips}
+			payload={{ text, keys }}
+			delay={atOnce ? 0 : 500}
+			render={children}
+		/>
 	);
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };
+/** Stands once in every app, beside the messages. */
+export function TipLayer() {
+	return (
+		<Tooltip.Root handle={tips}>
+			{({ payload }) => (
+				<Tooltip.Portal>
+					<Tooltip.Positioner sideOffset={6} className="z-tip">
+						<Tooltip.Popup
+							aria-hidden
+							className="flex h-7 animate-rise items-center gap-2 whitespace-nowrap rounded-full bg-ink px-2.5 font-medium text-page text-tiny"
+						>
+							{payload?.text}
+							{payload?.keys && (
+								<span className="opacity-65">{shortcutText(payload.keys)}</span>
+							)}
+						</Tooltip.Popup>
+					</Tooltip.Positioner>
+				</Tooltip.Portal>
+			)}
+		</Tooltip.Root>
+	);
+}

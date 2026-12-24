@@ -1,3 +1,4 @@
+import { waitForRuntimeOperation } from "@bittery/app";
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import type { ItemDraft } from "@bittery/client-runtime/protocol";
 import {
@@ -18,7 +19,6 @@ import {
 	type ImportSourceVault,
 	type ImportSourceVaultNameCode,
 } from "@/lib/import";
-import { waitForRuntimeOperation } from "@/lib/runtime-import-progress";
 import { useI18n } from "@/providers/i18n-provider";
 
 const IMPORT_BATCH_SIZE = 200;

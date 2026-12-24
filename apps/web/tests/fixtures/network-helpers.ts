@@ -513,7 +513,7 @@ export async function waitForHomePageReady(
 	page: Page,
 	timeout = 15000,
 ): Promise<void> {
-	await page.waitForURL("**/home", { timeout });
+	await page.waitForURL("**/vaults", { timeout });
 	await page.waitForLoadState("domcontentloaded");
 }
 

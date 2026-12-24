@@ -55,7 +55,12 @@ export default function SignUpForm({
 							onChange={signup.setInsecureTransportConfirmed}
 							showDescription={false}
 						/>
-						<Button type="button" onClick={onSwitchToSignIn} className="w-full">
+						<Button
+							variant="main"
+							type="button"
+							onClick={onSwitchToSignIn}
+							className="w-full"
+						>
 							{m.auth_signup_button_back_to_signin()}
 						</Button>
 					</div>
@@ -74,7 +79,12 @@ export default function SignUpForm({
 					<p className="text-muted-foreground text-sm leading-relaxed">
 						{m.auth_signup_invitation_required_description()}
 					</p>
-					<Button type="button" onClick={onSwitchToSignIn} className="w-full">
+					<Button
+						variant="main"
+						type="button"
+						onClick={onSwitchToSignIn}
+						className="w-full"
+					>
 						{m.auth_signup_button_back_to_signin()}
 					</Button>
 				</div>
@@ -108,7 +118,12 @@ export default function SignUpForm({
 					<p className="text-muted-foreground text-sm leading-relaxed">
 						{m.auth_signup_closed_description()}
 					</p>
-					<Button type="button" onClick={onSwitchToSignIn} className="w-full">
+					<Button
+						variant="main"
+						type="button"
+						onClick={onSwitchToSignIn}
+						className="w-full"
+					>
 						{m.auth_signup_button_back_to_signin()}
 					</Button>
 				</div>
@@ -276,6 +291,7 @@ export default function SignUpForm({
 
 					<div className="pt-1">
 						<Button
+							variant="main"
 							type="submit"
 							className="h-10 w-full"
 							data-testid="signup-submit-button"
@@ -299,7 +315,7 @@ export default function SignUpForm({
 
 					<Button
 						type="button"
-						variant="ghost"
+						variant="quiet"
 						onClick={onSwitchToSignIn}
 						className="w-full"
 					>

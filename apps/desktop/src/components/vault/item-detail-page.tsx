@@ -1,4 +1,9 @@
 import {
+	EditItemSheet,
+	ItemAttachments,
+	ShareHistoryDialog,
+} from "@bittery/app/dialogs";
+import {
 	useCreateItem,
 	useDeleteItem,
 	useItem,
@@ -21,16 +26,11 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-	EditItemSheet,
-	ItemAttachments,
-	ItemDetail,
-	PasswordHistoryDialog,
-	ShareHistoryDialog,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuTrigger,
 	toast,
 } from "@bittery/ui";
 import {
@@ -46,6 +46,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useState } from "react";
+import ItemDetail from "@/components/old-ui/item-detail";
+import { PasswordHistoryDialog } from "@/components/old-ui/password-history-dialog";
 import { resolveAttachmentMetadata } from "@/lib/attachment-metadata";
 import { useI18n } from "../../providers/i18n-provider";
 import Loader from "../loader";
@@ -303,35 +305,29 @@ export function ItemDetailPage({
 						/>
 					</div>
 					<div className="flex shrink-0 items-center gap-1">
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => setIsEditDialogOpen(true)}
-						>
+						<Button variant="quiet" onClick={() => setIsEditDialogOpen(true)}>
 							<IconPencil />
 							{m.vaults_detail_items_detail_action_edit()}
 						</Button>
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button variant="ghost" size="sm" className="size-7 p-0" />
-								}
+						<Menu>
+							<MenuTrigger
+								render={<Button variant="quiet" className="size-7 p-0" />}
 							>
 								<IconEllipsis className="size-4" />
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end">
-								<DropdownMenuItem
+							</MenuTrigger>
+							<MenuContent align="end">
+								<MenuItem
 									onClick={handleDuplicate}
 									disabled={createItem.isPending}
 								>
 									<IconCopy className="size-4" />
 									{m.vaults_detail_items_detail_page_action_duplicate()}
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => setIsMoveDialogOpen(true)}>
+								</MenuItem>
+								<MenuItem onClick={() => setIsMoveDialogOpen(true)}>
 									<IconArrowLeftRight className="size-4" />
 									{m.vaults_detail_items_move_dialog_action_open()}
-								</DropdownMenuItem>
-								<DropdownMenuItem
+								</MenuItem>
+								<MenuItem
 									onClick={async () => {
 										if (!rawItem || !itemAccountId) return;
 										try {
@@ -363,29 +359,27 @@ export function ItemDetailPage({
 									{rawItem?.favorite
 										? m.vaults_detail_items_list_item_action_remove_favorite()
 										: m.vaults_detail_items_list_item_action_add_favorite()}
-								</DropdownMenuItem>
-								<DropdownMenuItem onClick={() => setIsShareHistoryOpen(true)}>
+								</MenuItem>
+								<MenuItem onClick={() => setIsShareHistoryOpen(true)}>
 									<IconHistory className="size-4" />
 									{m.sharing_history_dialog_title()}
-								</DropdownMenuItem>
+								</MenuItem>
 								{rawItem?.category === "login" && (
-									<DropdownMenuItem
-										onClick={() => setIsPasswordHistoryOpen(true)}
-									>
+									<MenuItem onClick={() => setIsPasswordHistoryOpen(true)}>
 										<IconHistory className="size-4" />
 										{m.vaults_detail_items_password_history_dialog_title()}
-									</DropdownMenuItem>
+									</MenuItem>
 								)}
-								<DropdownMenuSeparator />
-								<DropdownMenuItem
+								<MenuSeparator />
+								<MenuItem
 									onClick={handleDelete}
 									className="text-destructive focus:text-destructive"
 								>
 									<IconTrash className="size-4" />
 									{m.vaults_detail_items_detail_action_delete()}
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
+								</MenuItem>
+							</MenuContent>
+						</Menu>
 					</div>
 				</div>
 
@@ -506,14 +500,11 @@ export function ItemDetailPage({
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
-						<Button
-							variant="outline"
-							onClick={() => setIsDeleteDialogOpen(false)}
-						>
+						<Button onClick={() => setIsDeleteDialogOpen(false)}>
 							{m.vaults_detail_delete_item_dialog_action_cancel()}
 						</Button>
 						<Button
-							variant="destructive"
+							variant="danger"
 							onClick={confirmDelete}
 							disabled={deleteItem.isPending}
 						>

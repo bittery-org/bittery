@@ -1,75 +1,40 @@
-/**
- * AvatarGroup component for displaying multiple avatars with overflow count
- * Used in "All Accounts" mode to show account avatars
- */
-
 import { cn } from "../lib/utils";
-import {
-	Avatar,
-	AvatarFallback,
-	AvatarGroupCount,
-	AvatarGroup as AvatarGroupRaw,
-	AvatarImage,
-} from "./avatar";
+import { AccountAvatar, type AccountAvatarAccount } from "./account-avatar";
 
-export interface AvatarGroupAccount {
-	accountId: string;
-	email: string;
-	name?: string;
-	teamName?: string;
-	teamAvatarUrl?: string | null;
-}
-
-export interface AvatarGroupProps {
-	accounts: AvatarGroupAccount[];
-	maxVisible?: number;
-	size?: "sm" | "md" | "lg";
-	className?: string;
-}
-
-const sizeClasses = {
-	sm: "h-6 w-6 text-xs",
-	md: "h-8 w-8 text-sm",
-	lg: "h-10 w-10 text-base",
+const sizes = {
+	sm: "size-6",
+	md: "size-8 text-small",
+	lg: "size-10 text-small",
 };
 
-function getInitials(account: AvatarGroupAccount): string {
-	const name = account.teamName || account.name || account.email;
-	return name
-		.split(" ")
-		.map((word) => word[0])
-		.join("")
-		.toUpperCase()
-		.slice(0, 2);
-}
-
+/** Several Accounts, and how many more there are. */
 export function AccountAvatarGroup({
 	accounts,
 	maxVisible = 2,
 	size = "md",
 	className,
-}: AvatarGroupProps) {
-	const visibleAccounts = accounts.slice(0, maxVisible);
-	const overflowCount = accounts.length - maxVisible;
-
+}: {
+	accounts: (AccountAvatarAccount & { accountId: string })[];
+	maxVisible?: number;
+	size?: "sm" | "md" | "lg";
+	className?: string;
+}) {
+	const more = accounts.length - maxVisible;
 	return (
-		<AvatarGroupRaw className={className}>
-			{visibleAccounts.map((account) => (
-				<Avatar key={account.accountId} className={cn(sizeClasses[size])}>
-					{account.teamAvatarUrl && (
-						<AvatarImage
-							src={account.teamAvatarUrl}
-							alt={account.teamName || account.name || account.email}
-						/>
-					)}
-					<AvatarFallback>{getInitials(account)}</AvatarFallback>
-				</Avatar>
+		<div className={cn("flex -space-x-2 *:ring-2 *:ring-page", className)}>
+			{accounts.slice(0, maxVisible).map((account) => (
+				<AccountAvatar key={account.accountId} account={account} size={size} />
 			))}
-			{overflowCount > 0 && (
-				<AvatarGroupCount className={cn(sizeClasses[size])}>
-					+{overflowCount}
-				</AvatarGroupCount>
+			{more > 0 && (
+				<span
+					className={cn(
+						"grid place-items-center rounded-full bg-key text-ink-soft",
+						sizes[size],
+					)}
+				>
+					+{more}
+				</span>
 			)}
-		</AvatarGroupRaw>
+		</div>
 	);
 }

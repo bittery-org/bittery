@@ -27,7 +27,7 @@ const SIGNUP_BUDGET_MS = 240000;
 function errorToast(page: Page) {
 	return page
 		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-destructive") })
+		.filter({ has: page.locator(".text-danger-ink") })
 		.first();
 }
 

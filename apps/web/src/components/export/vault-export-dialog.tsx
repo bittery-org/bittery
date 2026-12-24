@@ -113,13 +113,11 @@ export function VaultExportDialog({
 					{isIdle && (
 						<div className="flex flex-col gap-4">
 							<div className="flex justify-end gap-2">
-								<Button
-									variant="outline"
-									onClick={() => handleOpenChange(false)}
-								>
+								<Button onClick={() => handleOpenChange(false)}>
 									{m.vault_export_dialog_cancel()}
 								</Button>
 								<Button
+									variant="main"
 									onClick={startExport}
 									data-testid="export-confirm-button"
 								>
@@ -167,13 +165,14 @@ export function VaultExportDialog({
 								</span>
 							</div>
 							<div className="flex justify-end gap-2">
-								<Button
-									variant="outline"
-									onClick={() => handleOpenChange(false)}
-								>
+								<Button onClick={() => handleOpenChange(false)}>
 									{m.vault_export_dialog_cancel()}
 								</Button>
-								<Button onClick={downloadArchive} disabled={!archiveReady}>
+								<Button
+									variant="main"
+									onClick={downloadArchive}
+									disabled={!archiveReady}
+								>
 									<Download className="mr-2 h-4 w-4" />
 									{m.vault_export_dialog_download()}
 								</Button>
@@ -191,13 +190,10 @@ export function VaultExportDialog({
 								</span>
 							</div>
 							<div className="flex justify-end gap-2">
-								<Button
-									variant="outline"
-									onClick={() => handleOpenChange(false)}
-								>
+								<Button onClick={() => handleOpenChange(false)}>
 									{m.vault_export_dialog_cancel()}
 								</Button>
-								<Button onClick={handleTryAgain}>
+								<Button variant="main" onClick={handleTryAgain}>
 									{m.vault_export_dialog_try_again()}
 								</Button>
 							</div>

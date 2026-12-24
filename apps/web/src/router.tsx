@@ -60,7 +60,9 @@ export const getRouter = () => {
 	const router = createTanStackRouter({
 		routeTree,
 		scrollRestoration: true,
-		scrollToTopSelectors: ["#auth-scroll-area", "#app-scroll-area"],
+		scrollToTopSelectors: ["#auth-scroll-area"],
+		// A list and the card that opens in it are one place, so neither moves the other.
+		getScrollRestorationKey: ({ state }) => state.scrollKey ?? state.key ?? "",
 		defaultPreloadStaleTime: 0,
 		defaultPendingMinMs: 350,
 		context: { queryClient },

@@ -51,7 +51,6 @@ import { DeviceManagement } from "@/components/settings/device-management";
 import { KeyFingerprint } from "@/components/settings/key-fingerprint";
 import { RecoveryKeyDialog } from "@/components/settings/recovery-key-dialog";
 import { RegenerateSecretKeyDialog } from "@/components/settings/regenerate-secret-key-dialog";
-import { useImportOnboardingState } from "@/hooks/use-import-onboarding-state";
 import {
 	activeRuntimeAccountDeletionTarget,
 	advanceSettingsDeletionGesture,
@@ -93,7 +92,6 @@ function SettingsPage() {
 		advanceSettingsDeletionGesture,
 		null,
 	);
-	const onboardingImport = useImportOnboardingState();
 	const deletionTarget = deletionGesture?.target ?? activeDeletionTarget;
 
 	return (
@@ -398,8 +396,6 @@ function SettingsPage() {
 								<Separator />
 								<div className="flex flex-wrap gap-2">
 									<Button
-										variant="outline"
-										size="sm"
 										render={
 											<a
 												href={`https://github.com/${GITHUB_REPO}`}
@@ -413,8 +409,6 @@ function SettingsPage() {
 										<ExternalLink className="ml-2 h-3 w-3" />
 									</Button>
 									<Button
-										variant="outline"
-										size="sm"
 										render={
 											<a
 												href={`https://github.com/${GITHUB_REPO}/issues`}
@@ -445,11 +439,7 @@ function SettingsPage() {
 										</p>
 									</div>
 								</div>
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => setIsImportDialogOpen(true)}
-								>
+								<Button onClick={() => setIsImportDialogOpen(true)}>
 									{m.settings_general_import_open()}
 								</Button>
 							</div>
@@ -470,11 +460,7 @@ function SettingsPage() {
 										</p>
 									</div>
 								</div>
-								<Button
-									variant="outline"
-									size="sm"
-									onClick={() => setIsExportDialogOpen(true)}
-								>
+								<Button onClick={() => setIsExportDialogOpen(true)}>
 									{m.settings_general_export_open()}
 								</Button>
 							</div>
@@ -626,11 +612,6 @@ function SettingsPage() {
 			<VaultImportDialog
 				open={isImportDialogOpen}
 				onOpenChange={setIsImportDialogOpen}
-				onImportCompleted={(summary) => {
-					if (summary.failedVaultCount === 0) {
-						onboardingImport.markCompleted();
-					}
-				}}
 			/>
 		</div>
 	);

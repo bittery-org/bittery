@@ -61,8 +61,8 @@ export function ItemDetailPage() {
 			<div className="border-b bg-background px-4 py-3">
 				<div className="flex items-center gap-2">
 					<Button
-						size="icon"
-						variant="ghost"
+						className="size-tap px-0"
+						variant="quiet"
 						onClick={() => navigate({ to: "/vault" })}
 					>
 						<IconArrowLeft className="size-[18px]" />

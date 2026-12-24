@@ -1,3 +1,4 @@
+import { ItemTile } from "@bittery/app";
 import type {
 	PasswordIssue,
 	SecurityReport,
@@ -20,7 +21,6 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, useMemo, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { Favicon } from "../vault/favicon";
 import { ScoreRing } from "./score-ring";
 
 interface SecurityDashboardProps {
@@ -155,7 +155,7 @@ function IssueRow({
 			search={{ itemId: item.id }}
 			className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-foreground/4"
 		>
-			<Favicon item={item} size="sm" />
+			<ItemTile item={item} />
 			<div className="min-w-0 flex-1">
 				<div className="flex items-center gap-2">
 					<span className="truncate font-medium text-sm">{item.title}</span>

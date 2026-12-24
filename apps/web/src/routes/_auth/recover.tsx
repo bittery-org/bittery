@@ -1,3 +1,4 @@
+import { useServerSendsMail } from "@bittery/app";
 import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	errorText,
@@ -28,8 +29,8 @@ import {
 import { AuthNotice } from "@/components/auth-notice";
 import { InsecureTransportConfirmation } from "@/components/insecure-transport-confirmation";
 import { SecretInput } from "@/components/secret-input";
-import { useServerSendsMail } from "@/hooks/use-server-sends-mail";
 import { downloadRecoveryKit } from "@/lib/recovery-kit";
+import { shareLinkApi } from "@/lib/share-link";
 import { useI18n } from "@/providers/i18n-provider";
 
 const STEPS = ["email", "code", "recoveryKey", "password"] as const;
@@ -54,7 +55,7 @@ function RecoverRouteComponent() {
 	const [insecureTransportConfirmed, setInsecureTransportConfirmed] =
 		useState(false);
 
-	const sendsMail = useServerSendsMail();
+	const sendsMail = useServerSendsMail(shareLinkApi);
 	const [step, setStep] = useState<RecoveryStep>("email");
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
@@ -193,7 +194,7 @@ function RecoverRouteComponent() {
 						secretKey={recovered.secretKey}
 						recoveryKey={recoveryKey.trim()}
 						onContinue={() =>
-							navigate({ to: recovered.opened ? "/home" : "/login" })
+							navigate({ to: recovered.opened ? "/vaults" : "/login" })
 						}
 					/>
 				</div>
@@ -234,6 +235,7 @@ function RecoverRouteComponent() {
 							) : null}
 							<div className="pt-1">
 								<Button
+									variant="main"
 									type="submit"
 									className="h-10 w-full font-medium shadow-sm"
 									disabled={isSubmitting}
@@ -433,15 +435,15 @@ function BackAndSubmit({
 	const { m } = useI18n();
 	return (
 		<div className="grid grid-cols-2 gap-2 pt-1">
-			<Button
-				type="button"
-				variant="outline"
-				onClick={onBack}
-				disabled={isSubmitting}
-			>
+			<Button type="button" onClick={onBack} disabled={isSubmitting}>
 				{m.auth_recover_button_back()}
 			</Button>
-			<Button type="submit" className="shadow-sm" disabled={isSubmitting}>
+			<Button
+				variant="main"
+				type="submit"
+				className="shadow-sm"
+				disabled={isSubmitting}
+			>
 				{isSubmitting ? <Busy>{busyLabel}</Busy> : label}
 			</Button>
 		</div>
@@ -500,6 +502,7 @@ function NewSecretKey({
 			secretKey,
 			m.auth_recover_kit_entry_secret_key_label(),
 			m,
+			{ isSecret: true },
 		);
 		if (!isCopied) return;
 		setHasCopiedKey(true);
@@ -530,9 +533,8 @@ function NewSecretKey({
 					<span className="flex-1 select-all break-all">{secretKey}</span>
 					<Button
 						type="button"
-						variant="ghost"
-						size="icon"
-						className="h-8 w-8 shrink-0"
+						variant="quiet"
+						className="size-tap px-0 h-8 w-8 shrink-0"
 						onClick={copySecretKey}
 						aria-label={m.vaults_detail_items_detail_action_copy_field({
 							label: m.auth_recover_kit_entry_secret_key_label(),
@@ -543,17 +545,13 @@ function NewSecretKey({
 				</div>
 			</div>
 
-			<Button
-				type="button"
-				variant="outline"
-				className="h-10 w-full"
-				onClick={downloadKit}
-			>
+			<Button type="button" className="h-10 w-full" onClick={downloadKit}>
 				<Download size={16} className="mr-2" />
 				{m.auth_recover_button_download_kit()}
 			</Button>
 
 			<Button
+				variant="main"
 				type="button"
 				className="h-10 w-full font-medium shadow-sm"
 				disabled={!hasDownloadedKit}

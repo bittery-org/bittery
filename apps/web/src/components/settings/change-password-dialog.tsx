@@ -64,7 +64,7 @@ export function ChangePasswordDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogTrigger render={<Button variant="outline" />}>
+			<DialogTrigger render={<Button />}>
 				<Key className="mr-2 h-4 w-4" />
 				{m.settings_change_password_dialog_trigger()}
 			</DialogTrigger>
@@ -134,14 +134,10 @@ export function ChangePasswordDialog({
 						</p>
 					</div>
 					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={() => handleOpenChange(false)}
-						>
+						<Button type="button" onClick={() => handleOpenChange(false)}>
 							{m.settings_common_action_cancel()}
 						</Button>
-						<Button type="submit" disabled={isChanging}>
+						<Button variant="main" type="submit" disabled={isChanging}>
 							{isChanging
 								? m.settings_change_password_dialog_action_changing()
 								: m.settings_change_password_dialog_action_submit()}

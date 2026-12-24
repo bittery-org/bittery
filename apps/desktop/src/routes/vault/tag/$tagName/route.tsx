@@ -1,11 +1,5 @@
 import { useItemListFilters, useItems } from "@bittery/core/hooks";
-import {
-	ActiveRail,
-	Badge,
-	Button,
-	getTagColorFromName,
-	VaultItemListControls,
-} from "@bittery/ui";
+import { ActiveRail, Badge, Button } from "@bittery/ui";
 import { IconArrowLeft, IconTag } from "@bittery/ui/icons";
 import {
 	createFileRoute,
@@ -14,6 +8,8 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useRef } from "react";
+import { VaultItemListControls } from "@/components/old-ui/item-list-controls";
+import { getTagColorFromName } from "@/components/old-ui/tag-badge";
 import { useI18n } from "@/providers/i18n-provider";
 import { ItemListRow } from "../../../../components/vault/item-list-row";
 
@@ -67,9 +63,8 @@ function CrossVaultTagRouteComponent() {
 				{/* Header */}
 				<div className="flex items-center gap-2 border-b px-4 py-3">
 					<Button
-						variant="ghost"
-						size="icon"
-						className="size-6"
+						variant="quiet"
+						className="size-tap px-0 size-6"
 						onClick={() => navigate({ to: "/vault/all-items" })}
 					>
 						<IconArrowLeft className="size-4" />

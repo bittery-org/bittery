@@ -2,13 +2,13 @@ import { readFile } from "node:fs/promises";
 import { nanoid } from "nanoid";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
-import { uiText } from "../fixtures/messages";
 import {
+	attachFile,
 	createItem,
 	createVault,
-	itemRow,
+	fileButton,
+	moveItem,
 	openItem,
-	openItemMenu,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -27,32 +27,8 @@ test("an Item with a file moves offline and the file opens in its new Vault", as
 		await sheet.locator("#title").fill(title);
 	});
 	await openItem(page, title);
-	const pane = page.getByTestId("item-detail-pane");
 	const bytes = Buffer.from("The file keeps every byte\n");
-	const choosingFile = page.waitForEvent("filechooser");
-	await pane
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_attach_file"),
-			exact: true,
-		})
-		.click();
-	await (await choosingFile).setFiles({
-		name: "statement.txt",
-		mimeType: "text/plain",
-		buffer: bytes,
-	});
-	await pane
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_upload"),
-			exact: true,
-		})
-		.click();
-	const row = pane
-		.getByTestId("attachment-row")
-		.filter({ has: page.getByText("statement.txt", { exact: true }) });
-	await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	const attachmentId = await row.getAttribute("data-attachment-id");
-	if (!attachmentId) throw new Error("The uploaded file has no identity");
+	const attachmentId = await attachFile(page, "statement.txt", bytes);
 	const stored = () =>
 		runE2eSql(
 			`SELECT vault_id || ' ' || storage_key FROM item_attachment WHERE id = '${sqlString(attachmentId)}';`,
@@ -65,22 +41,7 @@ test("an Item with a file moves offline and the file opens in its new Vault", as
 			uploads.push(request.url());
 	});
 	await context.setOffline(true);
-	await openItemMenu(page);
-	await page.getByTestId("item-move-button").click();
-	const moveDialog = page.getByRole("dialog", {
-		name: uiText("vaults_detail_items_move_dialog_title", { title }),
-	});
-	await moveDialog.getByRole("option", { name: targetName }).click();
-	await moveDialog
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_move_dialog_action_move"),
-			exact: true,
-		})
-		.click();
-	await page.waitForURL(`**/vaults/${targetVaultId}**`);
-	await expect(itemRow(page, title)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	await moveItem(page, title, { id: targetVaultId, name: targetName });
 	expect(stored()).toBe(before);
 
 	await context.setOffline(false);
@@ -94,13 +55,8 @@ test("an Item with a file moves offline and the file opens in its new Vault", as
 	expect(uploads).toEqual([]);
 
 	await openItem(page, title);
-	await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	const downloading = page.waitForEvent("download");
-	await row
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_download"),
-		})
-		.click();
+	await fileButton(page, "statement.txt").click();
 	const download = await downloading;
 	expect(download.suggestedFilename()).toBe("statement.txt");
 	const path = await download.path();

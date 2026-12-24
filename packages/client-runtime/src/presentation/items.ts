@@ -38,22 +38,6 @@ export type RuntimeVaultOption = VaultOption & {
 	readonly accountId: string;
 };
 
-/**
- * One Vault as the nav sidebar renders it.
- *
- * The field names are the ones that the sidebar already reads.
- */
-export interface VaultNavEntry {
-	readonly vaultId: string;
-	readonly vaultName: string;
-	readonly vaultType: "personal" | "team";
-	readonly vaultIcon: string | null;
-	readonly vaultImageUrl: string | null;
-	readonly role: VaultRole;
-	readonly needsNewKey: boolean;
-	readonly accountId: string;
-}
-
 const NO_ITEMS: RuntimeListItem[] = [];
 const NO_VAULTS: RuntimeVaultOption[] = [];
 
@@ -257,22 +241,6 @@ export function findRuntimeVault(
 	vaultId: string,
 ): RuntimeVaultOption | null {
 	return vaults.find((vault) => vault.id === vaultId) ?? null;
-}
-
-/** The Vaults the nav sidebar renders, in the field names it already reads. */
-export function vaultNavEntries(
-	vaults: readonly RuntimeVaultOption[],
-): VaultNavEntry[] {
-	return vaults.map((vault) => ({
-		vaultId: vault.id,
-		vaultName: vault.name,
-		vaultType: vault.type,
-		vaultIcon: vault.icon ?? null,
-		vaultImageUrl: vault.imageUrl ?? null,
-		role: vault.role,
-		needsNewKey: vault.needsNewKey,
-		accountId: vault.accountId,
-	}));
 }
 
 /** Writable Runtime Vaults offered by the Item forms. */

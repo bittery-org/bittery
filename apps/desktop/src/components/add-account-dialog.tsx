@@ -279,6 +279,7 @@ function AddAccountDialogForm({
 				) : null}
 
 				<Button
+					variant="main"
 					type="submit"
 					className="mt-1 w-full"
 					disabled={loginMutation.isPending}

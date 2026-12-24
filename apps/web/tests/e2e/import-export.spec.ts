@@ -15,7 +15,6 @@ import { uiText } from "../fixtures/messages";
 import {
 	createItem,
 	createVault,
-	cssAttributeValue,
 	itemRow,
 	itemRowTitles,
 	openItem,
@@ -40,7 +39,7 @@ import {
  *
  * Vault names are prefixed per test because several providers name a source
  * vault the same thing ("No Folder", "GitHub" items in three of them), and the
- * assertions address a vault by the name the sidebar renders.
+ * assertions address a vault by the name the column renders.
  */
 
 // Ordering already comes from `fullyParallel: false`; serial mode is here for
@@ -113,10 +112,6 @@ async function openSettingsGeneral(): Promise<void> {
 
 /**
  * Open the import dialog from the General tab.
- *
- * The sidebar's onboarding card mounts a second copy of the same dialog and its
- * own "Start Import" button, so the trigger is addressed by the settings card's
- * own copy rather than by a loose button query.
  */
 async function openImportDialog(): Promise<Locator> {
 	await openSettingsGeneral();
@@ -295,23 +290,28 @@ async function expectImportedVaultItems(
 	vaultName: string,
 	expectedTitles: string[],
 ): Promise<void> {
-	const navLink = page.locator(
-		`[data-testid="vault-nav-link"][data-vault-name="${cssAttributeValue(vaultName)}"]`,
-	);
-	await expect(navLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	const vaultId = await navLink.getAttribute("data-vault-id");
-	if (!vaultId) {
-		throw new Error(
-			`The sidebar entry for "${vaultName}" carries no vault id.`,
-		);
+	// So many Vaults are more than the column has room for. The list of all finds each by its name.
+	await page
+		.getByRole("button", { name: uiText("vaults_all"), exact: true })
+		.or(
+			page
+				.getByTestId("vault-nav-link")
+				.filter({ has: page.getByText(vaultName, { exact: true }) }),
+		)
+		.first()
+		.click({ timeout: VAULT_READY_TIMEOUT_MS });
+	const search = page.getByRole("combobox", { name: uiText("vault_find") });
+	const head = page
+		.getByTestId("vault-detail-list")
+		.getByRole("heading", { name: vaultName, exact: true });
+	await expect(search.or(head)).toBeVisible();
+	if (await search.isVisible()) {
+		await search.fill(vaultName);
+		await page
+			.getByRole("option", { name: vaultName, exact: true })
+			.click({ timeout: VAULT_READY_TIMEOUT_MS });
 	}
-
-	await navLink.click();
-	await page.waitForURL((url) => url.pathname === `/vaults/${vaultId}`);
-	const destination = page.getByTestId("vault-detail-list");
-	await expect(destination).toHaveAttribute("data-vault-id", vaultId, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	await expect(head).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	// A URL change can precede rendering, and another Vault can have the same number
 	// of rows. Poll the exact titles as well; duplicates remain separate expected rows.
 	await expect

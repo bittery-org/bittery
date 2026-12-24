@@ -179,7 +179,7 @@ function SignInFormContent({
 		onSuccess: () => {
 			toast.success(m.toast_auth_signin_success());
 			// `href` keeps the search parameters of the requested page.
-			navigate({ href: redirectTo ?? "/home" });
+			navigate({ href: redirectTo ?? "/vaults" });
 		},
 		onError: (error) => {
 			const wrongCredentials = quickUnlockActive
@@ -344,6 +344,7 @@ function SignInFormContent({
 			) : null}
 
 			<Button
+				variant="main"
 				type="submit"
 				className="h-10 w-full font-medium"
 				disabled={loginMutation.isPending}

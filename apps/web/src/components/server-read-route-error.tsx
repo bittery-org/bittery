@@ -33,7 +33,7 @@ export function ServerReadUnavailable({
 						? m.server_read_offline_description()
 						: m.server_read_failed_description()}
 				</p>
-				<Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
+				<Button className="mt-4" onClick={onRetry}>
 					{m.server_read_retry()}
 				</Button>
 			</div>

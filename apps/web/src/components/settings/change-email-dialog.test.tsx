@@ -35,11 +35,13 @@ const client = {
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => client,
 }));
-mock.module("@/providers/i18n-provider", () => ({
+const i18n = {
 	useI18n: () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
-}));
+};
+mock.module("@/providers/i18n-provider", () => i18n);
+mock.module("@bittery/i18n/react", () => i18n);
 const { ChangeEmailDialog } = await import("./change-email-dialog");
 
 let changed = 0;

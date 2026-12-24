@@ -1,5 +1,5 @@
-import { cn, getAccountInitials, getAccountLabel } from "../lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "./avatar";
+import { cn, getAccountLabel } from "../lib/utils";
+import { Avatar } from "./avatar";
 
 /**
  * Structurally typed so every surface (switcher, dialogs, move targets) can pass
@@ -18,37 +18,24 @@ export interface AccountAvatarProps {
 	className?: string;
 }
 
-const sizeClasses = {
-	xs: "size-5 rounded-[5px] text-[9px]",
-	sm: "size-6 rounded-md text-[10px]",
-	md: "size-8 rounded-md text-xs",
-	lg: "size-10 rounded-lg text-sm",
+const sizes = {
+	xs: "size-5 text-[9px]",
+	sm: "size-6 text-[10px]",
+	md: "size-8",
+	lg: "size-10 text-small",
 };
 
-const fallbackClassName =
-	"bg-linear-to-br from-primary to-primary-deep font-semibold text-primary-foreground shadow-[inset_0_0_0_1px_oklch(1_0_0/0.15)]";
-
-/**
- * The one account avatar: team image when there is one, gradient initials when
- * there is not. Every account surface uses it so they cannot drift apart.
- */
+/** An Account, with the picture of its Team if there is one. */
 export function AccountAvatar({
 	account,
 	size = "md",
 	className,
 }: AccountAvatarProps) {
 	return (
-		<Avatar className={cn(sizeClasses[size], className)}>
-			{account?.teamAvatarUrl && (
-				<AvatarImage
-					src={account.teamAvatarUrl}
-					alt={getAccountLabel(account)}
-					className={sizeClasses[size]}
-				/>
-			)}
-			<AvatarFallback className={cn(sizeClasses[size], fallbackClassName)}>
-				{account ? getAccountInitials(account) : "?"}
-			</AvatarFallback>
-		</Avatar>
+		<Avatar
+			name={account ? getAccountLabel(account) : "?"}
+			picture={account?.teamAvatarUrl}
+			className={cn(sizes[size], className)}
+		/>
 	);
 }
