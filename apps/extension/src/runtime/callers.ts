@@ -11,6 +11,7 @@ import type { FillDesk } from "./fill-desk";
 import type { ListDesk } from "./list-desk";
 import type { PasskeyDesk, Website } from "./passkey-desk";
 import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
+import type { SaveDesk } from "./save-desk";
 import {
 	CLIPBOARD_PORT,
 	FILL_PORT,
@@ -19,6 +20,7 @@ import {
 	LIST_PAGE,
 	LIST_PORT,
 	PASSKEY_PORT,
+	SAVE_PORT,
 } from "./wake";
 import { serveWindow, WINDOW_PORT } from "./window-port";
 
@@ -60,12 +62,13 @@ interface Desks {
 	passkeys: PasskeyDesk;
 	fill: FillDesk;
 	list: ListDesk;
+	save: SaveDesk;
 	clipboard: ReturnType<typeof createClipboardDesk>;
 }
 
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
-	{ runtime, passkeys, fill, list, clipboard }: Desks,
+	{ runtime, passkeys, fill, list, save, clipboard }: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
 		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
@@ -81,6 +84,7 @@ export function serveCallers(
 		[PASSKEY_PORT]: passkeys.serveWebsite,
 		[FILL_PORT]: fill.serveWebsite,
 		[LIST_PORT]: list.serveWebsite,
+		[SAVE_PORT]: save.serveWebsite,
 	};
 	onConnect.addListener((port) => {
 		const { name } = port;

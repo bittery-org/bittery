@@ -1,10 +1,7 @@
 package com.bittery.mobile.ui.kit
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.annotation.StringRes
@@ -40,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bittery.mobile.R
+import com.bittery.mobile.platform.openAppSettings
 import com.bittery.mobile.ui.components.BottomSheet
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonSize
@@ -88,8 +86,7 @@ fun CodeScanner(
 				Button(
 					stringResource(R.string.mobile_open_settings),
 					{
-						val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-						context.startActivity(settings)
+						context.openAppSettings()
 						onLeave()
 					},
 					Modifier.padding(top = 16.dp),

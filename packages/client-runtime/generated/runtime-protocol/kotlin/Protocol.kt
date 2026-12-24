@@ -44,6 +44,14 @@ data class AccountStatus(
 }
 
 @Serializable
+data class AccountUnlockResult(
+	val accountId: String,
+	val failure: RuntimeErrorCode?,
+) {
+	override fun toString() = "AccountUnlockResult"
+}
+
+@Serializable
 enum class AccountWaitingReason {
 	@SerialName("reauthenticationRequired")
 	ReauthenticationRequired,
@@ -1201,6 +1209,15 @@ sealed interface RuntimeRequest {
 	data object NetworkReturned : RuntimeRequest
 
 	@Serializable
+	@SerialName("quickUnlockAccounts")
+	data class QuickUnlockAccounts(
+		val accountIds: List<String>,
+		val masterPassword: String,
+	) : RuntimeRequest {
+		override fun toString() = "QuickUnlockAccounts"
+	}
+
+	@Serializable
 	@SerialName("quickUnlock")
 	data class QuickUnlock(
 		val accountId: String,
@@ -1390,6 +1407,14 @@ sealed interface RuntimeResponse {
 		val masterPasswordReentryPeriodMs: String,
 	) : RuntimeResponse {
 		override fun toString() = "LocalSecuritySettings"
+	}
+
+	@Serializable
+	@SerialName("accountsUnlocked")
+	data class AccountsUnlocked(
+		val accounts: List<AccountUnlockResult>,
+	) : RuntimeResponse {
+		override fun toString() = "AccountsUnlocked"
 	}
 
 	@Serializable

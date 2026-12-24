@@ -996,6 +996,9 @@ impl crate::http_transport::SerializedHttpExecutor for FakeServer {
         } else if request.method == "GET" && request.url.contains("/api/v1/sync/events") {
             // The SSE hint is only a wake-up. A non-200 is a normal, silent answer.
             completed(204, Vec::new())
+        } else if request.method == "GET" && request.url.ends_with("/api/v1/travel-mode") {
+            // It is asked for again when there is time, and no Operation waits for the answer.
+            json!({ "type": "networkFailure" })
         } else if request.method == "GET" && request.url.contains("/api/v1/operations/") {
             self.handle_outcome_lookup(&request)
         } else if request.method == "GET" && request.url.ends_with("/authority") {

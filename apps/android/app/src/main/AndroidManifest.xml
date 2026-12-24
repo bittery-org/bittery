@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- For a Server at home. Android asks for it since version 17. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- It only reads the code of an Emergency Kit, and the key can be typed as well. -->
     <uses-feature

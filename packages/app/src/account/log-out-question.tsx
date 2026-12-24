@@ -8,6 +8,7 @@ import {
 	leftoverLabel,
 	removeAccountFromDevice,
 } from "./account-removal";
+import { useLostWithSignOut } from "./unsent-changes";
 
 /** Logging out removes the Account from this Device. A shared computer must not keep the Secret Key. */
 export function LogOutQuestion({
@@ -23,6 +24,7 @@ export function LogOutQuestion({
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
+	const lost = useLostWithSignOut();
 	const [isRemoving, setIsRemoving] = useState(false);
 	/** Outlives a closed dialog, so that the next attempt removes the same Account. */
 	const [leftovers, setLeftovers] = useState<AccountLeftovers | null>(null);
@@ -76,6 +78,11 @@ export function LogOutQuestion({
 			busy={isRemoving && m.nav_log_out_busy()}
 			onConfirm={() => void logOut()}
 		>
+			{lost && leftovers === null && (
+				<p className="text-pretty font-medium" data-testid="sign-out-loses">
+					{lost}
+				</p>
+			)}
 			{leftovers && leftovers.areas.length > 0 && (
 				<ul
 					className="list-disc space-y-1 pl-5 text-ink-soft"

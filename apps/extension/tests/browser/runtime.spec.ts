@@ -558,6 +558,56 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await expect(hidden).not.toContainText("Not encrypted");
 	expect(await typed()).toEqual(["", ""]);
 
+	// The website puts a picture of its own on top, and lets the click through.
+	await page.goto(login);
+	await page.click("[name=user]");
+	const below = (await list()).getByRole("menuitem");
+	await expect(below).toBeVisible();
+	await page.evaluate(() => {
+		const picture = document.createElement("div");
+		picture.popover = "manual";
+		picture.textContent = "You have won";
+		picture.style.cssText =
+			"inset:0;width:100vw;height:100vh;border:0;background:#fff;pointer-events:none";
+		document.body.append(picture);
+		picture.showPopover();
+	});
+	await below.hover();
+	await page.waitForTimeout(800);
+	for (let n = 0; n < 3; n++) await below.click();
+	expect(await below.textContent()).not.toContain("Not encrypted");
+	expect(await typed()).toEqual(["", ""]);
+
+	// With the keys: from the field into the list, back, and again.
+	await page.goto(login);
+	await page.click("[name=user]");
+	const keyed = (await list()).getByRole("menuitem");
+	await expect(keyed).toBeVisible();
+	await page.keyboard.press("ArrowDown");
+	await expect(keyed).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect.poll(() => page.frames().length).toBe(1);
+	await expect(page.locator("[name=user]")).toBeFocused();
+	// The browser needs a moment until the keys belong to the page again.
+	await expect
+		.poll(
+			async () => {
+				if (page.frames().length === 1) await page.keyboard.press("ArrowDown");
+				return page.frames().length;
+			},
+			{ intervals: [500] },
+		)
+		.toBe(2);
+	const again = (await list()).getByRole("menuitem");
+	await expect(again).toBeVisible();
+	await page.waitForTimeout(800);
+	await page.keyboard.press("ArrowDown");
+	await page.waitForTimeout(300);
+	await page.keyboard.press("Enter");
+	await expect(again).toContainText("Not encrypted");
+	await page.keyboard.press("Enter");
+	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+
 	// The website puts the same page into a frame of its own.
 	await page.goto(login);
 	const url = new URL("/list.html", windowUrl).href;
@@ -567,10 +617,103 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 		frame.src = url;
 		document.body.append(frame);
 	}, url);
-	const stolen = await list();
 	await page.waitForTimeout(500);
-	expect((await stolen.locator("body").innerText()).trim()).toBe("");
+	// Its address outside is another one, so the browser does not even open it.
+	expect(page.frames().map((it) => it.url())).not.toContain(url);
 	await page.close();
+});
+
+test("a locked list leads to the window, and has the logins afterwards", async () => {
+	await withWindow(async ({ page, helper, visit, text, click, type }) => {
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await expect.poll(() => session(helper)).toBe("locked");
+		await visit("login");
+		await page.click("[name=user]");
+		const find = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => find() !== undefined).toBe(true);
+		const unlockIt = find()?.getByRole("button", { name: "Unlock" });
+		await unlockIt?.hover();
+		await page.waitForTimeout(800);
+		await unlockIt?.click();
+		await expect.poll(text).toContain("Hello, Mira");
+		await expect.poll(find).toBeUndefined();
+		await type(PASSWORD);
+		await click("Unlock");
+		await expect.poll(() => session(helper)).toBe("unlocked");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
+test("after signing in it asks once whether to save what is new", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	const signIn = async (password: string) => {
+		await page.goto(`http://kornblume.localhost:${port}/login`);
+		await page.fill("[name=user]", "mira@example.com");
+		await page.fill("[name=password]", password);
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await page.waitForURL("**/session**");
+	};
+	const card = () =>
+		page.frames().find((it) => it.url().endsWith("/list.html"));
+	const answer = async (name: string) => {
+		await expect.poll(() => card() !== undefined).toBe(true);
+		const button = card()?.getByRole("button", { name, exact: true });
+		await button?.hover();
+		await page.waitForTimeout(800);
+		await button?.click();
+	};
+	const saved = async () =>
+		helper.evaluate(
+			async (accountId) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") return [];
+				return items.value.items.flatMap(({ data }) =>
+					data.category === "login" && data.data.title === "Kornblume"
+						? [[data.data.username, data.data.password]]
+						: [],
+				);
+			},
+			await accountId(helper),
+		);
+
+	await signIn("first secret");
+	await expect.poll(() => card() !== undefined).toBe(true);
+	const words = card()?.locator("body");
+	await expect(words ?? page.locator("none")).toContainText("Save login?");
+	await expect(words ?? page.locator("none")).toContainText("only for you");
+	await expect(words ?? page.locator("none")).not.toContainText("first secret");
+	expect(await page.content()).not.toContain("mira@example.com");
+	await answer("Not now");
+	await expect.poll(card).toBeUndefined();
+	await page.waitForTimeout(1_500);
+	expect(card()).toBeUndefined();
+	expect(await saved()).toEqual([]);
+
+	await signIn("first secret");
+	await answer("Save");
+	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
+	await expect.poll(card).toBeUndefined();
+
+	await signIn("second secret");
+	await answer("Change");
+	await expect.poll(saved).toEqual([["mira@example.com", "second secret"]]);
+	await expect.poll(card).toBeUndefined();
+
+	// It is known now.
+	await signIn("second secret");
+	await page.waitForTimeout(2_500);
+	expect(card()).toBeUndefined();
+	await page.close();
+	await helper.close();
 });
 
 test("a copied password leaves the clipboard after the window has closed", async () => {
@@ -724,6 +867,38 @@ test("a card and an address go into a checkout", async () => {
 		const card = ["4242424242424242", "08", "2029"];
 		await expect.poll(typed).toEqual([...address, ...card]);
 		await expect.poll(text).toBe("");
+
+		// Only what somebody can see, and only where they were.
+		await visit("greedy");
+		// They only prove something if they are really hidden.
+		expect(
+			await page.evaluate(() => {
+				const styleOf = (name: string) => {
+					const field = document.querySelector(`[name=${name}]`);
+					return getComputedStyle(field ?? document.body);
+				};
+				return [styleOf("filtered").filter, styleOf("clipped").clipPath];
+			}),
+		).toEqual(["opacity(0.05)", "inset(100%)"]);
+		await page.click("[name=shown-zip]");
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Mira at home");
+		await click("Fill in");
+		await expect.poll(text).toBe("");
+		const filled = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.flatMap((input) =>
+						(input as HTMLInputElement).value
+							? [(input as HTMLInputElement).name]
+							: [],
+					),
+				);
+		await expect
+			.poll(filled)
+			.toEqual(["shown-name", "shown-street", "shown-zip"]);
 	});
 });
 

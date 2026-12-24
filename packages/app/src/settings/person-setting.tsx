@@ -19,6 +19,7 @@ import { useState } from "react";
 import { useItems } from "../items/items-provider";
 import { isEmail } from "../outside/email";
 import { useAttempt } from "../outside/use-attempt";
+import { useIsTravelling } from "./journey-first";
 import { MasterPasswordField } from "./master-password-field";
 import { SettingEnd, SettingForm, SettingText } from "./setting-row";
 import { useSettings } from "./settings-context";
@@ -85,6 +86,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 	const { accountId } = useItems();
 	const { close, turnTo, openNewSheet } = useSettings();
 	const { change, prepareKit } = useCredentials();
+	const isTravelling = useIsTravelling();
 	const [newName, setNewName] = useState(name);
 	const [newEmail, setNewEmail] = useState(email);
 	const [masterPassword, setMasterPassword] = useState("");
@@ -230,11 +232,12 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			</Field>
 			<Field
 				label={m.sign_in_email()}
-				hint={m.sign_up_email_hint()}
+				hint={isTravelling ? m.travel_first_email() : m.sign_up_email_hint()}
 				error={problem.email}
 			>
 				<Input
 					id="setting-email"
+					disabled={isTravelling}
 					type="email"
 					autoComplete="email"
 					autoCapitalize="off"

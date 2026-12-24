@@ -45,34 +45,54 @@ const FROM_ITEM: Partial<Record<FieldValue, [FillKind, PageValue]>> = {
 	dateOfBirth: ["person", "dateOfBirth"],
 };
 
-interface Field {
+export interface Field {
 	input: Control;
+	part: Element;
 	meaning: FieldValue;
 	kind: FillKind;
 	value: PageValue;
 }
 
-/** The fields that something goes into. Of several forms for signing in only one counts. */
+/** The field that somebody was in last. */
+let visited: EventTarget | null = null;
+
+export function rememberFields(): void {
+	const remember = ({ target }: Event) => {
+		visited = target;
+	};
+	document.addEventListener("focusin", remember, true);
+}
+
+/**
+ * The fields that something goes into. Of each kind only those that stand together with the one
+ * somebody was in, or with the first one: whatever a page has elsewhere, nobody thinks of there.
+ */
 export function pageFields(root: Document): Field[] {
 	const fields = recognizeFields(root).flatMap(
-		({ input, meaning }): Field[] => {
+		({ input, part, meaning }): Field[] => {
 			const from = FROM_ITEM[meaning.value];
-			if (from === undefined) return [];
+			if (from === undefined || meaning.purpose === "newsletter") return [];
 			const [kind, value] = from;
-			if (meaning.purpose === "newsletter") return [];
 			// Whoever signs up has no login yet.
 			if (kind === "login" && meaning.purpose === "signUp") return [];
-			return [{ input, meaning: meaning.value, kind, value }];
+			return [{ input, part, meaning: meaning.value, kind, value }];
 		},
 	);
-	const first = (value: PageValue) => fields.find((it) => it.value === value);
-	const form = (first("password") ?? first("userName"))?.input.form;
+	const partFor = (kind: FillKind) => {
+		const all = fields.filter((it) => it.kind === kind);
+		const first = (value: PageValue) => all.find((it) => it.value === value);
+		const was = all.find(({ input }) => input === visited);
+		return (was ?? first("password") ?? first("userName") ?? all[0])?.part;
+	};
+	const parts = {
+		login: partFor("login"),
+		card: partFor("card"),
+		person: partFor("person"),
+	};
 	return fields.filter(
-		({ kind, value, input }) =>
-			kind !== "login" ||
+		({ kind, value, part }) =>
 			// It may stand in a form of its own, beside the one for the login.
-			value === "oneTimeCode" ||
-			input.form === form,
+			value === "oneTimeCode" || part === parts[kind],
 	);
 }
 

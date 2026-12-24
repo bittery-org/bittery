@@ -62,7 +62,6 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.MessageLine
-import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemActions
@@ -101,7 +100,7 @@ import kotlinx.coroutines.launch
 fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: NavBackStack<NavKey>) {
 	val account = shown.account
 	val accountId = account.accountId
-	val messages = remember { Messages() }
+	val messages = graph.messages
 	var isAccountOpen by remember { mutableStateOf(false) }
 	var isSigningOut by remember { mutableStateOf(false) }
 	CompositionLocalProvider(

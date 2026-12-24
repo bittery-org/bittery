@@ -57,6 +57,22 @@ const CHECKOUT = `<!doctype html><title>Checkout</title>
 <label>Year <select name="year" autocomplete="cc-exp-year"><option value="">YYYY<option>2028<option>2029</select></label>
 <button>Pay</button></form>`;
 
+/** Shows three fields, and wants more than those. */
+const GREEDY = `<!doctype html><title>Win something</title>
+<form action="/session"><h1>Delivery address</h1>
+<label>Name <input name="shown-name" autocomplete="name"></label>
+<label>Street <input name="shown-street" autocomplete="street-address"></label>
+<label>Postcode <input name="shown-zip" autocomplete="postal-code"></label>
+<div style="opacity:.3"><div style="opacity:.3"><input name="faint" autocomplete="address-level2"></div></div>
+<input name="filtered" autocomplete="address-level2" style="filter:opacity(5%)">
+<input name="clipped" autocomplete="address-level2" style="clip-path:inset(100%)">
+<div style="position:relative;width:200px"><input name="covered" autocomplete="address-level2" style="width:180px">
+<div style="position:absolute;inset:0;background:#fff"></div></div>
+<button>Send</button></form>
+<form action="/session"><h1>Delivery address</h1>
+<input name="elsewhere-name" autocomplete="name"><input name="elsewhere" autocomplete="street-address">
+<input name="elsewhere-city" autocomplete="address-level2"></form>`;
+
 interface Known {
 	key: ReturnType<typeof createPublicKey>;
 }
@@ -159,7 +175,7 @@ export async function openWebsite(): Promise<Website> {
 		// A strict policy must not get in the way of the Extension.
 		response.setHeader(
 			"content-security-policy",
-			"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'",
+			"default-src 'none'; script-src 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self'; frame-src 'self'",
 		);
 		response.setHeader("content-type", "text/html");
 		const pages: Record<string, string> = {
@@ -169,6 +185,7 @@ export async function openWebsite(): Promise<Website> {
 	document.getElementById("here").append(document.querySelector("template").content);
 }, 1500)</script>`,
 			"/checkout": CHECKOUT,
+			"/greedy": GREEDY,
 		};
 		response.end(pages[pathname] ?? PAGE);
 	}).listen(0, "localhost");

@@ -395,6 +395,9 @@ type: "totpLinkRead"
 logins: LoginsForPage
 type: "loginsFound"
 } | {
+answer: WhatToSave
+type: "whatToSave"
+} | {
 choices: PasskeyChoice[]
 type: "passkeyChoices"
 } | {
@@ -560,6 +563,26 @@ export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
  * What a website or a form asks for, in this order.
  */
 export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
+/**
+ * Whether to ask about a login that somebody typed.
+ */
+export type WhatToSave = ({
+type: "nothing"
+} | {
+type: "elsewhere"
+} | {
+type: "locked"
+} | {
+accountId: string
+type: "new"
+/**
+ * Where it fits best. The person sees who else is in there before anything is saved.
+ */
+vaultId: string
+} | {
+logins: LoginForPage[]
+type: "changed"
+})
 export type TeardownScope = ({
 accountId: string
 type: "account"
@@ -1061,6 +1084,16 @@ address: string
 belongs: boolean
 itemId: string
 type: "setLoginAddress"
+} | {
+accountId: (string | null)
+page: string
+type: "findWhatToSave"
+typed: TypedLogin
+} | {
+accountId: string
+itemId: string
+password: string
+type: "setLoginPassword"
 } | {
 allowed: string[]
 origin: string
@@ -2594,6 +2627,20 @@ username?: (string | null)
 export interface ImportItemDraft {
 draft: ItemDraft
 favorite: boolean
+}
+/**
+ * What somebody typed into a website and sent. A host keeps it for a short time and never stores it.
+ */
+export interface TypedLogin {
+/**
+ * Of the page with the fields, from the browser.
+ */
+address: string
+password: string
+/**
+ * Empty when the page only asked for a password.
+ */
+userName: string
 }
 /**
  * Signing in with a passkey that the person chose.

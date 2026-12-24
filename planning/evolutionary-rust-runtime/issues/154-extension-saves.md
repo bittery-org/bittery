@@ -3,7 +3,9 @@
 Status: ready-for-agent
 Blocked by: 76, 153
 
-After signing in with something new, Bittery asks once and never insists.
+After signing in with something new, Bittery asks once and never insists. The question itself is there with 76: when to
+ask, another password, the suggested Vault and waiting while it is locked. Still missing: the strong password, "never" and
+undo.
 
 - **A strong password** at a sign-up is safe before the page is sent: Core notes password, address and time on this
   device, sealed, the last 20 for 30 days. After a successful sign-up it becomes an Item by itself: "Saved in Private.

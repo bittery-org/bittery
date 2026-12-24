@@ -1,3 +1,5 @@
+import type { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
+
 export const OFFSCREEN_PAGE = "offscreen.html";
 export const WAKE = "bittery:wake";
 export const PASSKEY_PORT = "bittery:passkey";
@@ -5,6 +7,7 @@ export const FILL_PORT = "bittery:fill";
 export const FILL_WINDOW_PORT = "bittery:fill-window";
 export const CLIPBOARD_PORT = "bittery:clipboard";
 export const LIST_PORT = "bittery:list";
+export const SAVE_PORT = "bittery:save";
 export const LIST_FRAME_PORT = "bittery:list-frame";
 /** The only page of the Extension that a website can put into a frame. */
 export const LIST_PAGE = "list.html";
@@ -14,6 +17,16 @@ export interface OpenWindow {
 	type: "bittery:open-window";
 	tabId: number;
 }
+
+/** Asks the page in a tab something, for the document of the Runtime. */
+export interface AskTab {
+	type: "bittery:ask-tab";
+	tabId: number;
+	question: typeof HAS_PASSWORD_FIELD | typeof SHOW_QUESTION;
+}
+
+/** `null` when the tab is gone or shows nothing that Bittery can talk to. */
+export type TabAnswer = { address: string; answer: unknown } | null;
 
 /** Opens a Port to the document that runs the Runtime, and starts that document if it is gone. */
 export async function connectToRuntime(name: string) {
