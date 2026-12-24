@@ -10,6 +10,7 @@ import {
 } from "../generated/runtime-protocol/validator.js";
 
 import { kotlinProtocol } from "./kotlin-protocol.mjs";
+import { swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
 
@@ -718,7 +719,7 @@ test("Share Link actions require their explicit parent Item", () => {
 	}
 });
 
-test("Kotlin gets only the shapes it names, and no value in a printed one", () => {
+test("Kotlin and Swift get only the shapes they name, and no value in a printed one", () => {
 	const text = { type: "string" };
 	const tagged = (type, properties = {}, required = []) => ({
 		type: "object",
@@ -759,8 +760,18 @@ test("Kotlin gets only the shapes it names, and no value in a printed one", () =
 	assert.match(kotlin, /@SerialName\("ACCESS_DENIED"\)\n\tAccessDenied,/);
 	assert.match(kotlin, /@SerialName\("read-only"\)\n\tReadOnly,/);
 	assert.doesNotMatch(kotlin, /Wipe/);
-	assert.throws(
-		() => kotlinProtocol(schema, { RuntimeRequest: ["signOff"] }),
-		/has no "signOff"/,
+	const swift = swiftProtocol(schema, { RuntimeRequest: ["signIn"] });
+	assert.match(
+		swift,
+		/enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted \{\n\tcase signIn\(masterPassword: String, hint: String\? = nil\)/,
 	);
+	assert.match(swift, /try fields\.encodeIfPresent\(hint, forKey: \.hint\)/);
+	assert.match(swift, /case "failed": self = try \.failed\(/);
+	assert.match(swift, /case accessDenied = "ACCESS_DENIED"/);
+	assert.doesNotMatch(swift, /wipe/);
+	for (const protocol of [kotlinProtocol, swiftProtocol])
+		assert.throws(
+			() => protocol(schema, { RuntimeRequest: ["signOff"] }),
+			/has no "signOff"/,
+		);
 });
