@@ -1,6 +1,8 @@
 //! The keys of other people that this Device has seen. The key pair of a User never changes, so the
 //! first one counts and every other one is refused. See ADR 0017.
-use crate::{AccountId, Incarnation, RuntimeError, RuntimeErrorCode};
+//!
+//! They belong to the Account on this Device, not to one sign-in, and go when it is removed from here.
+use crate::{AccountId, RuntimeError, RuntimeErrorCode};
 use bittery_crypto_core::rsa::rsa_public_key_fingerprint;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -12,7 +14,6 @@ const MOST_PEOPLE: usize = 4096;
 pub(crate) struct KnownKeys {
     version: u32,
     pub(crate) account_id: AccountId,
-    pub(crate) incarnation: Incarnation,
     server_url: String,
     user_id: String,
     /// The fingerprint of the key of each User.
@@ -20,16 +21,10 @@ pub(crate) struct KnownKeys {
 }
 
 impl KnownKeys {
-    pub(crate) fn new(
-        account_id: AccountId,
-        incarnation: Incarnation,
-        server_url: String,
-        user_id: String,
-    ) -> Self {
+    pub(crate) fn new(account_id: AccountId, server_url: String, user_id: String) -> Self {
         Self {
             version: 1,
             account_id,
-            incarnation,
             server_url,
             user_id,
             people: BTreeMap::new(),
@@ -39,14 +34,12 @@ impl KnownKeys {
     pub(crate) fn validate(
         &self,
         account_id: &AccountId,
-        incarnation: &Incarnation,
         server_url: &str,
         user_id: &str,
     ) -> Result<(), RuntimeError> {
         let mut people = self.people.iter();
         if self.version != 1
             || &self.account_id != account_id
-            || &self.incarnation != incarnation
             || self.server_url != server_url
             || self.user_id != user_id
             || self.people.len() > MOST_PEOPLE

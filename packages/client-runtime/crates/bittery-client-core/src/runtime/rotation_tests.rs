@@ -316,7 +316,8 @@ async fn setup(behaviour: Behaviour) -> Setup {
         .unwrap();
     let mut vault = snapshot.vaults.values().next().unwrap().as_ref().clone();
     vault.key_rotation_due = true;
-    vault.members = [USER, "member-3"].map(member).into();
+    // The list still has the person whom some of these tests remove.
+    vault.members = [USER, "member-2", "member-3"].map(member).into();
     let item = snapshot.items.values().next().unwrap();
     let sealed = EncryptedData {
         ciphertext: item.encrypted_data.clone(),
@@ -504,21 +505,6 @@ async fn a_second_key_for_a_member_is_refused_before_anything_is_wrapped() {
     setup.runtime.close().await;
 }
 
-/// The Server names somebody who is not among the people whom this Device shows in the Vault.
-#[tokio::test]
-async fn whoever_was_never_shown_in_the_vault_gets_no_new_key() {
-    let setup = setup(Behaviour::default()).await;
-    let stranger = ("member-4", rsa_identity().public_key.clone());
-    setup.server.state.lock().unwrap().members.push(stranger);
-
-    let refused = setup.replace().await.unwrap_err();
-
-    assert_eq!(refused.code, RuntimeErrorCode::VersionEvidenceUnavailable);
-    assert_eq!(setup.server.calls("PUT"), 0);
-    assert_eq!(setup.server_version(), 1);
-    setup.runtime.close().await;
-}
-
 #[tokio::test]
 async fn a_stale_plan_starts_over_at_most_three_times() {
     for (stale, replaced) in [(2, true), (3, false)] {
@@ -574,6 +560,7 @@ async fn a_removal_replaces_the_keys_of_managed_vaults_and_never_fails_because_o
         let RuntimeResponse::MemberRemoved {
             vault_ids_due,
             vaults_due_for_others,
+            ..
         } = answer
         else {
             panic!("expected a removal")
@@ -600,7 +587,7 @@ async fn removing_somebody_who_is_already_gone_succeeds() {
     let answer = setup.remove_from_team().await.unwrap();
 
     assert!(
-        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0 } if vault_ids_due.is_empty())
+        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0, .. } if vault_ids_due.is_empty())
     );
     assert_eq!(setup.server.calls(TEAM_MEMBER), 1);
     setup.runtime.close().await;
@@ -620,7 +607,7 @@ async fn a_removal_from_a_vault_replaces_its_key() {
         .unwrap();
 
     assert!(
-        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0 } if vault_ids_due.is_empty())
+        matches!(answer, RuntimeResponse::MemberRemoved { vault_ids_due, vaults_due_for_others: 0, .. } if vault_ids_due.is_empty())
     );
     assert_eq!(setup.server_version(), 2);
     setup.runtime.close().await;

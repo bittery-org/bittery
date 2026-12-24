@@ -29,6 +29,7 @@ describe("Runtime client requests", () => {
 				type: "memberRemoved",
 				vaultIdsDue: ["vault-1"],
 				vaultsDueForOthers: 2,
+				membersChanged: false,
 			},
 		});
 		expect((await removing).vaultIdsDue).toEqual(["vault-1"]);

@@ -91,8 +91,8 @@ pub use protocol::{
     TeardownStatus, TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeEnforcement,
     TravelModePolicy, TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem,
     UnsavedMark, VaultAccess, VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection,
-    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WaitingPerson,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]

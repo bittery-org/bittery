@@ -29,8 +29,13 @@ impl Runtime {
         metadata: &AccountMetadataDocument,
         offered: impl IntoIterator<Item = (String, String)>,
     ) -> Result<KeysToUse, RuntimeError> {
-        let _storage = self.storage_of(&metadata.account_id).await?;
-        let known = self.platform_storage.load_known_keys(metadata).await?;
+        let (account_id, incarnation) = (&metadata.account_id, &metadata.incarnation);
+        let storage = &self.platform_storage;
+        let _sign_in = self.sign_in_of(account_id).await?;
+        // Another tab may have removed the Account or signed in again. Nothing of it comes back.
+        let current = storage.load_account_metadata(account_id, incarnation);
+        current.await?.ok_or_else(super::session::ended_meanwhile)?;
+        let known = storage.load_known_keys(metadata).await?;
         let mut now_known = known.clone();
         let offered = offered.into_iter().map(|(user_id, public_key)| {
             let accepted = now_known.accept(&user_id, &public_key);
@@ -38,7 +43,7 @@ impl Runtime {
         });
         let keys = offered.collect();
         if now_known != known {
-            self.platform_storage.store_known_keys(&now_known).await?;
+            storage.store_known_keys(&now_known).await?;
         }
         Ok(keys)
     }

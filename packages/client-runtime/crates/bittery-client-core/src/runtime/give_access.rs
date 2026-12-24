@@ -12,7 +12,7 @@ use crate::{
     server_contract::{
         AddVaultMemberBody, ErrorCode, RequestedVault, TeamMemberResponse, TeamSummaryResponse,
     },
-    GivenAccess, NamedVaultAccess, VaultAccess, WaitingPerson,
+    GivenAccess, NamedVaultAccess, VaultAccess,
 };
 use bittery_crypto_core::encrypt_vault_key_for_member;
 
@@ -23,7 +23,7 @@ const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
 
 impl Runtime {
     /// Every person gets every Vault, one after the other. What fails says so and stops nothing else,
-    /// and the same request can be sent again: whoever has a Vault by then keeps it as it is.
+    /// and the same request can be sent again: whoever has a Vault by then keeps it, with their role.
     pub(super) async fn give_access(
         &self,
         account_id: AccountId,
@@ -89,24 +89,6 @@ impl Runtime {
         }
         flow.refresh_authority().await;
         Ok(RuntimeResponse::AccessGiven { results })
-    }
-
-    pub(super) async fn list_waiting_people(
-        &self,
-        account_id: AccountId,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
-        let people = flow.team_members().await?.into_iter();
-        let people = people.map(|person| WaitingPerson {
-            vaults: vaults_here(&flow.expected, person.waiting_vaults),
-            user_id: person.user_id,
-            name: person.name,
-            email: person.email,
-        });
-        Ok(RuntimeResponse::WaitingPeople {
-            people: people.filter(|person| !person.vaults.is_empty()).collect(),
-        })
     }
 }
 
@@ -186,7 +168,7 @@ impl ForegroundServerFlow<'_> {
             body,
         };
         match self.send(&route).await {
-            // An earlier request arrived although its answer did not.
+            // An earlier request arrived although its answer did not, or somebody else was faster.
             Err(error) if is_member_already(&error) => Ok(()),
             answer => answer.map(drop),
         }
@@ -195,7 +177,7 @@ impl ForegroundServerFlow<'_> {
 
 fn is_member_already(error: &RuntimeError) -> bool {
     let problem = error.team_page_problem.as_ref();
-    problem.is_some_and(|problem| problem.code == ErrorCode::Conflict)
+    problem.is_some_and(|problem| problem.code == ErrorCode::AlreadyVaultMember)
 }
 
 fn missing(message: &'static str) -> RuntimeError {

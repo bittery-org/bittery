@@ -3,9 +3,10 @@ use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::{
+    protocol::TeamPageMember,
     server_contract::{TeamRole, VaultRole},
     test_fixtures::{other_rsa_identity, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_KEY},
-    KeyWords, NamedVaultAccess, VaultAccess, WaitingPerson,
+    KeyWords, NamedVaultAccess, VaultAccess,
 };
 use bittery_crypto_core::{decrypt_rsa_wrapped_key, encrypt};
 
@@ -185,6 +186,138 @@ async fn a_second_key_for_a_person_is_refused() {
     assert_eq!(device.members("b"), ["User One", "JONAS"]);
 }
 
+/// Signing in with everything brings a new sign-in. The people whom this Device knows stay the same.
+#[tokio::test]
+async fn the_first_key_of_a_person_counts_after_a_full_sign_in() {
+    let device = device().await;
+    let shown = words(&device, Some("karla")).await.unwrap();
+    let sign_out = RuntimeRequest::SignOut {
+        account_id: account(),
+    };
+    device.request(sign_out).await.unwrap();
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    device
+        .server
+        .set_public_key("karla", &rsa_identity().public_key);
+
+    let missing = refused(&device, give(&["karla", "jonas"], &["a"])).await;
+
+    let changed = RuntimeErrorCode::RecipientKeyChanged;
+    assert_eq!(missing, [no("a", "karla", changed)]);
+    assert_eq!(words(&device, Some("karla")).await.unwrap(), shown);
+}
+
+/// One tab stops at every place where it waits, and the other one goes on meanwhile.
+#[tokio::test]
+async fn two_tabs_remember_the_keys_of_both_people() {
+    for steps in 0..12 {
+        let first = device().await;
+        let second = first.another_tab().await;
+        first.server.steps.hold_one_after(steps);
+        let ask = |person: &str| RuntimeRequest::ReadKeyWords {
+            account_id: account(),
+            user_id: Some(person.into()),
+        };
+        let karla = first.begin(ask("karla"), None);
+        first.settle().await;
+        let jonas = second.begin(ask("jonas"), None);
+        second.settle().await;
+        first.server.steps.go_on();
+        karla.await.unwrap().unwrap();
+        jonas.await.unwrap().unwrap();
+
+        for person in ["karla", "jonas"] {
+            let other = &rsa_identity().public_key;
+            first.server.set_public_key(person, other);
+        }
+        let missing = refused(&first, give(&["karla", "jonas"], &["a"])).await;
+        let changed = RuntimeErrorCode::RecipientKeyChanged;
+        let both = [no("a", "karla", changed), no("a", "jonas", changed)];
+        assert_eq!(missing, both, "after {steps} steps");
+    }
+}
+
+#[tokio::test]
+async fn whoever_has_a_vault_already_keeps_their_role() {
+    let device = device().await;
+    device.server.slip_in("a", "karla");
+    device.server.state().vault_mut("a").others[0].role = "read-only";
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+    let state = device.server.state();
+    assert!(state.team.given.is_empty());
+    let karla = &state.vaults[0].others[0];
+    assert_eq!((karla.id.as_str(), karla.role), ("karla", "read-only"));
+}
+
+#[tokio::test]
+async fn a_conflict_at_the_server_is_no_access() {
+    let device = device().await;
+    device.server.state().team.conflicts = 1;
+    let request = give(&["karla", "jonas"], &["a"]);
+    let missing = refused(&device, request.clone()).await;
+    let refusal = RuntimeErrorCode::AuthenticationUnavailable;
+    assert_eq!(missing, [no("a", "karla", refusal)]);
+    assert_eq!(device.members("a"), ["User One", "JONAS"]);
+    assert_eq!(refused(&device, request).await, []);
+    assert_eq!(device.members("a"), ["User One", "JONAS", "KARLA"]);
+}
+
+fn replace_key(vault_id: &str) -> RuntimeRequest {
+    RuntimeRequest::ReplaceVaultKey {
+        account_id: account(),
+        vault_id: vault_id.into(),
+        accepted_unreadable: 0,
+    }
+}
+
+/// Karla leaves both Vaults. Nora is in both of them, and no list has shown her yet.
+#[tokio::test]
+async fn a_new_key_waits_until_the_list_has_shown_everybody() {
+    let device = device().await;
+    let request = give(&["karla", "jonas"], &["a", "b"]);
+    assert_eq!(refused(&device, request).await, []);
+    device.server.state().team.given.clear();
+    device.server.add_person("nora");
+    for vault in ["a", "b"] {
+        device.server.slip_in(vault, "nora");
+    }
+
+    let remove = RuntimeRequest::RemoveTeamMember {
+        account_id: account(),
+        team_id: "team-1".into(),
+        user_id: "karla".into(),
+    };
+    let answer = device.request(remove).await.unwrap();
+
+    let expected = RuntimeResponse::MemberRemoved {
+        vault_ids_due: vec!["a".into(), "b".into()],
+        vaults_due_for_others: 0,
+        members_changed: true,
+    };
+    assert_eq!(answer, expected);
+    assert!(device.server.state().team.given.is_empty());
+
+    // Now the person can see her, and decides to replace the key.
+    assert_eq!(device.members("b"), ["User One", "JONAS", "NORA"]);
+    device.request(replace_key("b")).await.unwrap();
+    let new_key = device.server.state().vault_mut("b").key;
+    assert_ne!(new_key, TEST_VAULT_KEY);
+    for person in ["jonas", "nora"] {
+        assert_eq!(key_of(&device, "b", person), new_key);
+    }
+}
+
+#[tokio::test]
+async fn replacing_a_key_says_when_somebody_is_new_in_the_list() {
+    let device = device().await;
+    device.server.add_person("nora");
+    device.server.slip_in("a", "nora");
+    let refused = device.request(replace_key("a")).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::VaultMembersChanged);
+    assert!(device.server.state().team.given.is_empty());
+    assert_eq!(device.members("a"), ["User One", "NORA"]);
+}
+
 async fn words(device: &TestRuntime, user_id: Option<&str>) -> Result<KeyWords, RuntimeErrorCode> {
     let request = RuntimeRequest::ReadKeyWords {
         account_id: account(),
@@ -271,14 +404,17 @@ async fn an_unconfirmed_vault_key_is_given_to_nobody() {
     assert_eq!(key_of(&device, "team", "karla"), NEW_KEY);
 }
 
-async fn waiting(device: &TestRuntime) -> Vec<WaitingPerson> {
-    let request = RuntimeRequest::ListWaitingPeople {
+/// Everybody in the Team who waits for something, as the page shows them.
+async fn waiting(device: &TestRuntime) -> Vec<TeamPageMember> {
+    let request = RuntimeRequest::ReadTeamAdmin {
         account_id: account(),
     };
-    match device.request(request).await.unwrap() {
-        RuntimeResponse::WaitingPeople { people } => people,
-        other => panic!("expected people, got {other:?}"),
-    }
+    let RuntimeResponse::TeamAdmin { admin } = device.request(request).await.unwrap() else {
+        panic!("expected the Team")
+    };
+    let mut people = admin.members;
+    people.retain(|person| !person.waiting_vaults.is_empty());
+    people
 }
 
 fn named(vault_id: &str, role: VaultRole) -> NamedVaultAccess {
@@ -325,7 +461,7 @@ async fn invited_vaults_wait_until_a_person_gives_them() {
         named("a", VaultRole::Member),
         named("own", VaultRole::ReadOnly),
     ];
-    assert_eq!(nora.vaults, expected);
+    assert_eq!(nora.waiting_vaults, expected);
     assert_eq!(puts(&device), 0, "nothing is given by itself");
 
     assert_eq!(refused(&device, give(&["nora"], &["a"])).await, []);
@@ -369,7 +505,7 @@ async fn a_vault_that_travel_mode_hides_is_not_named_and_stays_in_the_invitation
     device.server.hide_vaults(&[]);
     device.settle().await;
     let nora = waiting(&device).await.remove(0);
-    assert_eq!(nora.vaults, [named("b", VaultRole::Member)]);
+    assert_eq!(nora.waiting_vaults, [named("b", VaultRole::Member)]);
 }
 
 #[tokio::test]

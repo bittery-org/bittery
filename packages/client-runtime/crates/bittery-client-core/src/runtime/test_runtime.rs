@@ -1143,7 +1143,7 @@ pub(super) fn upload(item_id: &str, content: &[u8]) -> RuntimeRequest {
 
 /// A page that only the Server can fill.
 pub(super) fn members_page() -> RuntimeRequest {
-    RuntimeRequest::ListWaitingPeople {
+    RuntimeRequest::ReadTeamPage {
         account_id: account(),
     }
 }

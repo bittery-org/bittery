@@ -17,15 +17,25 @@ import {
 	TEAM_ADMIN_SERVER_READS,
 	teamAdminServerReadKeys,
 } from "../../presentation/team-admin";
+import { useRuntimeItemsView } from "./use-runtime-items-view";
 import { useRuntimeServerCommand } from "./use-runtime-server-command";
 import {
 	type ServerReadResult,
 	useRuntimeServerRead,
 } from "./use-runtime-server-read";
 
-/** The current Team and its members, for the admin console. Online-only. */
+/**
+ * The current Team and its members, with the Vaults that each of them waits for (`waitingVaults`).
+ * Online-only. Nothing tells a device that somebody joined, so it asks again when a screen opens. It
+ * names Vaults, so another set of them, for example with Travel mode, needs another answer.
+ */
 export function useRuntimeTeamAdmin(): ServerReadState<RuntimeTeamAdmin> {
-	return useRuntimeServerRead(TEAM_ADMIN_SERVER_READS.team, readTeamAdmin);
+	const { vaults } = useRuntimeItemsView();
+	return useRuntimeServerRead(TEAM_ADMIN_SERVER_READS.team, readTeamAdmin, {
+		variables: vaults.map((vault) => vault.id),
+		rereadOnOpen: true,
+		isDecrypted: true,
+	});
 }
 
 /**

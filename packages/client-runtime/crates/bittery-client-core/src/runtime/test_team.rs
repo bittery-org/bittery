@@ -1,6 +1,6 @@
 //! The Team of the test Server: who is in it, what waits for whom, and open Invitations.
 use super::test_server::*;
-use crate::test_fixtures::other_rsa_identity;
+use crate::{account_keys::open_owner_vault_key, test_fixtures::other_rsa_identity};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -15,6 +15,10 @@ pub(super) struct Team {
     pub(super) given: BTreeMap<(String, String), String>,
     /// Nobody gets this Vault.
     pub(super) refuses: Option<String>,
+    /// So many times two requests get in each other's way.
+    pub(super) conflicts: usize,
+    /// The new wrapped keys of a Vault that is getting another one, by person.
+    staged: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 pub(super) struct Person {
@@ -32,6 +36,16 @@ impl TestServer {
             public_key: other_rsa_identity().public_key.clone(),
             role: "member".into(),
             waits_for: Vec::new(),
+        });
+    }
+
+    /// Somebody is in the Vault, and no Device has heard of it.
+    pub(super) fn slip_in(&self, vault_id: &str, user_id: &str) {
+        let mut state = self.state();
+        state.vault_mut(vault_id).others.push(ServerMember {
+            id: user_id.into(),
+            name: user_id.to_uppercase(),
+            role: "member",
         });
     }
 
@@ -125,6 +139,16 @@ impl ServerState {
                     person.role = body["role"].as_str().unwrap().to_owned();
                     done()
                 }
+                ("DELETE", ["members", user_id]) => {
+                    self.team.people.retain(|person| person.id != *user_id);
+                    let mut shared = Vec::new();
+                    for vault in &mut self.vaults {
+                        let before = vault.others.len();
+                        vault.others.retain(|other| other.id != *user_id);
+                        shared.extend((vault.others.len() < before).then(|| vault.id.clone()));
+                    }
+                    completed(200, &json!({ "sharedVaultIds": shared }))
+                }
                 _ => return None,
             });
         }
@@ -148,6 +172,10 @@ impl ServerState {
                 if self.team.refuses.as_ref() == Some(&vault_id) {
                     return Some(problem(403, "FORBIDDEN"));
                 }
+                if self.team.conflicts > 0 {
+                    self.team.conflicts -= 1;
+                    return Some(problem(409, "CONFLICT"));
+                }
                 let given = (vault_id.clone(), user_id.clone());
                 let vault = self.vault_mut(&vault_id);
                 assert!(vault.shared, "nobody else gets a personal Vault");
@@ -155,7 +183,7 @@ impl ServerState {
                     return Some(problem(409, "VAULT_KEY_SUPERSEDED"));
                 }
                 if vault.others.iter().any(|other| other.id == user_id) {
-                    return Some(problem(409, "CONFLICT"));
+                    return Some(problem(409, "ALREADY_VAULT_MEMBER"));
                 }
                 vault.others.push(ServerMember {
                     id: user_id.clone(),
@@ -172,6 +200,61 @@ impl ServerState {
                     Some(&vault_id),
                 );
                 done()
+            }
+            ("POST", ["vaults", vault_id, "key-rotation-plans"]) => {
+                self.team
+                    .staged
+                    .insert(vault_id.to_string(), BTreeMap::new());
+                let vault = self.vault_mut(vault_id);
+                completed(
+                    200,
+                    &json!({
+                        "id": vault_id, "expectedKeyVersion": vault.key_version,
+                        "encryptedVaultKey": vault.wrapped_key
+                    }),
+                )
+            }
+            ("GET", ["vault-key-rotation-plans", vault_id, "preparation", kind]) => {
+                let mut records = Vec::new();
+                if *kind == "member" {
+                    let others = self.vault_mut(vault_id).others.clone();
+                    let ids = others.iter().map(|other| other.id.as_str());
+                    let mut ids: Vec<&str> = ids.chain([USER]).collect();
+                    ids.sort_unstable();
+                    for id in ids {
+                        let person = self.team.people.iter().find(|person| person.id == id);
+                        let key = person.map(|person| person.public_key.as_str());
+                        let payload = json!({ "userId": id, "publicKey": key.unwrap_or("own") });
+                        records.push(json!({
+                            "id": id, "expectedVersion": 1, "payload": payload.to_string()
+                        }));
+                    }
+                }
+                completed(200, &json!({ "records": records, "nextCursor": null }))
+            }
+            ("PUT", ["vault-key-rotation-plans", vault_id, "staged", "member"]) => {
+                let staged = self.team.staged.get_mut(*vault_id).unwrap();
+                for output in body["outputs"].as_array().unwrap() {
+                    let payload: Value =
+                        serde_json::from_str(output["payload"].as_str().unwrap()).unwrap();
+                    let key = payload["encryptedVaultKey"].as_str().unwrap().to_owned();
+                    staged.insert(output["id"].as_str().unwrap().to_owned(), key);
+                }
+                completed(204, &Value::Null)
+            }
+            ("POST", ["vault-key-rotation-plans", vault_id, "finalize"]) => {
+                let mut staged = self.team.staged.remove(*vault_id).unwrap();
+                let own = staged.remove(USER).unwrap();
+                let muk = &Credentials::first().master_unlock_key;
+                let (key, _) = open_owner_vault_key(&own, vault_id, USER, muk).unwrap();
+                self.hand_out_key(vault_id, key.as_slice().try_into().unwrap());
+                let vault = self.vault_mut(vault_id);
+                vault.wrapped_key = own;
+                let version = vault.key_version;
+                for (user_id, key) in staged {
+                    self.team.given.insert((vault_id.to_string(), user_id), key);
+                }
+                completed(200, &json!({ "vaultId": vault_id, "keyVersion": version }))
             }
             ("DELETE", ["vaults", vault_id, "waiting-members", user_id]) => {
                 self.waits_no_longer(vault_id, user_id);

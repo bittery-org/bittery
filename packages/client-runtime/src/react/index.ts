@@ -38,8 +38,6 @@ export {
 	useRuntimeDismissWaitingVault,
 	useRuntimeGiveAccess,
 	useRuntimeKeyWords,
-	useRuntimeWaitingPeople,
-	WAITING_PEOPLE_RESOURCE,
 } from "./presentation/use-runtime-give-access";
 export { useRuntimeItemsView } from "./presentation/use-runtime-items-view";
 export { useRuntimeMutation } from "./presentation/use-runtime-mutation";

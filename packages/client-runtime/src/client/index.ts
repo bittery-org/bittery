@@ -340,11 +340,6 @@ export type GivenAccess = Extract<
 	RuntimeResponse,
 	{ type: "accessGiven" }
 >["results"][number];
-/** Somebody who joined and waits for Vaults that this User manages. */
-export type WaitingPerson = Extract<
-	RuntimeResponse,
-	{ type: "waitingPeople" }
->["people"][number];
 /** Eight words for one key, in both languages of the app. */
 export type KeyWords = Extract<
 	RuntimeResponse,
@@ -503,10 +498,6 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "giveAccess" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<readonly GivenAccess[]>;
-	listWaitingPeople(
-		input: Omit<Extract<RuntimeRequest, { type: "listWaitingPeople" }>, "type">,
-		options?: RuntimeCallOptions,
-	): Promise<readonly WaitingPerson[]>;
 	dismissWaitingVault(
 		input: Omit<
 			Extract<RuntimeRequest, { type: "dismissWaitingVault" }>,
@@ -1042,14 +1033,6 @@ export function createRuntimeClient(
 				options,
 			);
 			return results;
-		},
-		listWaitingPeople: async (input, options) => {
-			const { people } = await call(
-				{ type: "listWaitingPeople", ...input },
-				"waitingPeople",
-				options,
-			);
-			return people;
 		},
 		dismissWaitingVault: async (input, options) => {
 			await call(

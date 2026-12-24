@@ -31,17 +31,6 @@ pub struct GivenAccess {
     pub refused: Option<crate::RuntimeErrorCode>,
 }
 
-/// Somebody who is in the Team and waits for Vaults of their Invitation.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WaitingPerson {
-    pub user_id: String,
-    pub name: String,
-    pub email: String,
-    pub vaults: Vec<NamedVaultAccess>,
-}
-
 /// Eight words for the key of somebody. The words of both languages stand for the same key, because the
 /// two people may use the app in different ones.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

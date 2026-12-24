@@ -218,7 +218,7 @@ pub(crate) enum PlatformStorageValue {
     LastActivity,
     AccountLocalSecurity(AccountId),
     AccountMetadata(AccountId, Incarnation),
-    KnownKeys(AccountId, Incarnation),
+    KnownKeys(AccountId),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
@@ -254,9 +254,7 @@ impl PlatformStorageValue {
             Self::AccountMetadata(account_id, incarnation) => {
                 account_key(account_id, incarnation, "metadata")
             }
-            Self::KnownKeys(account_id, incarnation) => {
-                account_key(account_id, incarnation, "known-keys")
-            }
+            Self::KnownKeys(account_id) => Ok(format!("{}known-keys", account_prefix(account_id)?)),
             Self::AccountQuickUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "quick-unlock")
             }
@@ -1319,14 +1317,10 @@ impl PlatformStorage {
     ) -> Result<crate::known_keys::KnownKeys, RuntimeError> {
         let document = self
             .load_document(
-                PlatformStorageValue::KnownKeys(
-                    metadata.account_id.clone(),
-                    metadata.incarnation.clone(),
-                ),
+                PlatformStorageValue::KnownKeys(metadata.account_id.clone()),
                 |value: &crate::known_keys::KnownKeys| {
                     value.validate(
                         &metadata.account_id,
-                        &metadata.incarnation,
                         &metadata.normalized_server_url,
                         &metadata.user_id,
                     )
@@ -1346,7 +1340,6 @@ impl PlatformStorage {
         Ok(document.unwrap_or_else(|| {
             crate::known_keys::KnownKeys::new(
                 metadata.account_id.clone(),
-                metadata.incarnation.clone(),
                 metadata.normalized_server_url.clone(),
                 metadata.user_id.clone(),
             )
@@ -1358,10 +1351,7 @@ impl PlatformStorage {
         document: &crate::known_keys::KnownKeys,
     ) -> Result<(), RuntimeError> {
         self.store_document(
-            PlatformStorageValue::KnownKeys(
-                document.account_id.clone(),
-                document.incarnation.clone(),
-            ),
+            PlatformStorageValue::KnownKeys(document.account_id.clone()),
             document,
         )
         .await
@@ -1906,7 +1896,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn known_keys_survive_a_restart_but_not_a_removal() {
+    async fn known_keys_belong_to_the_account_and_go_with_it() {
         let executor = Arc::new(PrefixStorageExecutor::new(vec![]));
         let storage = PlatformStorage::new(executor.clone());
         let identity = metadata("known-keys", "first");
@@ -1922,9 +1912,10 @@ mod tests {
             known.map(|known| known.fingerprint_of("karla").is_some())
         };
         assert!(knows(&identity).await.unwrap());
-        for other in [metadata("other", "first"), metadata("known-keys", "second")] {
-            assert!(!knows(&other).await.unwrap());
-        }
+        // A full sign-in belongs to the same Account.
+        let after = metadata("known-keys", "second");
+        assert!(knows(&after).await.unwrap());
+        assert!(!knows(&metadata("other", "first")).await.unwrap());
         let mut other_user = identity.clone();
         other_user.user_id = "other-user".into();
         let mut other_server = identity.clone();

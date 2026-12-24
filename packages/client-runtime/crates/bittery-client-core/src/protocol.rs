@@ -18,7 +18,7 @@ mod team_admin;
 mod team_page;
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
-pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess, WaitingPerson};
+pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use team_admin::{
@@ -83,11 +83,6 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         user_ids: Vec<String>,
         vaults: Vec<VaultAccess>,
-    },
-    /// Everybody who joined and still waits for Vaults that this User manages.
-    ListWaitingPeople {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
     },
     /// This person does not get the Vault they wait for.
     DismissWaitingVault {
@@ -762,7 +757,6 @@ impl fmt::Debug for RuntimeRequest {
                 .field("vault_ids", vault_ids)
                 .finish(),
             Self::GiveAccess { account_id, .. }
-            | Self::ListWaitingPeople { account_id }
             | Self::DismissWaitingVault { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => formatter
                 .debug_struct("GiveAccess")
@@ -1176,7 +1170,6 @@ impl RuntimeRequest {
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
             Self::GiveAccess { account_id, .. }
-            | Self::ListWaitingPeople { account_id }
             | Self::DismissWaitingVault { account_id, .. }
             | Self::ReadKeyWords { account_id, .. } => Some(account_id),
             Self::LeaveTeam { account_id, .. }
@@ -2161,9 +2154,6 @@ pub enum RuntimeResponse {
     AccessGiven {
         results: Vec<GivenAccess>,
     },
-    WaitingPeople {
-        people: Vec<WaitingPerson>,
-    },
     WaitingVaultDismissed {
         vault_id: String,
         user_id: String,
@@ -2185,6 +2175,9 @@ pub enum RuntimeResponse {
         vault_ids_due: Vec<String>,
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         vaults_due_for_others: u32,
+        /// One of these Vaults kept its key because somebody is in it who was not in the list when the
+        /// person started. They look at the list first and then replace the key.
+        members_changed: bool,
     },
     VaultKeyReplaced {
         vault_id: String,
@@ -3409,6 +3402,8 @@ pub enum RuntimeErrorCode {
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
+    /// Somebody is in the Vault who was not in the list when the person started. Its key stays.
+    VaultMembersChanged,
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,

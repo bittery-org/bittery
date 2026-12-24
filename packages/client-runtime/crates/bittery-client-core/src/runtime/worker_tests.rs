@@ -94,7 +94,7 @@ async fn a_save_a_page_and_a_lock_never_wait_for_a_request_that_hangs() {
 
     device.accept(create(HOME, "Two")).await;
     let page = device.request(members_page()).await.unwrap();
-    assert!(matches!(page, RuntimeResponse::WaitingPeople { .. }));
+    assert!(matches!(page, RuntimeResponse::TeamPage { .. }));
     assert_eq!(device.items().len(), 4);
     device.lock().await;
     assert_eq!(device.status().access, AccountAccessState::Locked);
@@ -128,7 +128,7 @@ async fn a_request_that_never_answers_ends_after_half_a_minute() {
     assert!(!page.is_finished());
     device.advance(1_000).await;
     let answer = page.await.unwrap().unwrap_err();
-    assert_eq!(answer.code, RuntimeErrorCode::ConnectionRequired);
+    assert_eq!(answer.code, RuntimeErrorCode::RetryableTransport);
 
     go_on(&device).await;
     device.deliver().await;

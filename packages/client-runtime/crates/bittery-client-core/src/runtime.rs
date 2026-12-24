@@ -710,9 +710,6 @@ impl Runtime {
                 self.give_access(account_id, user_ids, vaults, cancelled())
                     .await
             }
-            Request::ListWaitingPeople { account_id } => {
-                self.list_waiting_people(account_id, cancelled()).await
-            }
             Request::ReadKeyWords {
                 account_id,
                 user_id,

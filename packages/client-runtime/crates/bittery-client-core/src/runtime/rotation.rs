@@ -210,16 +210,19 @@ impl Runtime {
         affected: Vec<String>,
     ) -> RuntimeResponse {
         let mut due = Vec::new();
+        let mut members_changed = false;
         for vault_id in affected {
-            let replaced = self.managed_vault(&flow.expected, &vault_id).is_some()
-                && matches!(
-                    self.replace_vault_key(flow, &vault_id, 0, Some(removed_user_id))
-                        .await,
-                    Ok(Replacement::Replaced)
-                );
-            if !replaced {
-                due.push(vault_id);
+            if self.managed_vault(&flow.expected, &vault_id).is_some() {
+                let replacing = self.replace_vault_key(flow, &vault_id, 0, Some(removed_user_id));
+                match replacing.await {
+                    Ok(Replacement::Replaced) => continue,
+                    Err(error) if error.code == RuntimeErrorCode::VaultMembersChanged => {
+                        members_changed = true;
+                    }
+                    _ => {}
+                }
             }
+            due.push(vault_id);
         }
         flow.refresh_authority().await;
         // The removal may have handed a Vault over to this Account, so its role counts as it is now.
@@ -229,6 +232,7 @@ impl Runtime {
         RuntimeResponse::MemberRemoved {
             vault_ids_due,
             vaults_due_for_others: u32::try_from(others.len()).unwrap_or(u32::MAX),
+            members_changed,
         }
     }
 
@@ -446,17 +450,17 @@ impl Runtime {
         if members.len() == all {
             return Err(invalid_answer("The rotation plan leaves this User out"));
         }
-        // Nobody gets the key whom the person could not see in the Vault. The refresh shows them.
-        let state = self.require_snapshot(&metadata.account_id)?;
-        let shown = state
-            .vault(vault_id)
-            .map_or(&[][..], |vault| &vault.members);
+        // The person decided with the list that they had then, for every Vault of the request. Whoever
+        // came into it later is shown first.
+        let shown = flow.expected.vault(vault_id);
+        let shown = shown.map_or(&[][..], |vault| &vault.members);
         let is_shown = |user_id: &str| shown.iter().any(|member| member.user_id == user_id);
         if !members.iter().all(|(member, _)| is_shown(member)) {
-            flow.refresh_authority().await;
+            let account_id = &flow.expected.account_id;
+            let _ = self.refresh_vault_keys(account_id, flow.cancellation).await;
             return Err(RuntimeError::new(
-                RuntimeErrorCode::VersionEvidenceUnavailable,
-                "this Device did not know every Member of the Vault yet",
+                RuntimeErrorCode::VaultMembersChanged,
+                "somebody is in the Vault who was not in the list before",
             ));
         }
         let wrapped = |user_id: String, key: String| {
