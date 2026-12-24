@@ -61,7 +61,7 @@ test("the Compose server counts sign-ins for each address behind its Caddy", () 
 	assert.doesNotMatch(server, /^ {4}ports:/m);
 });
 
-// Docker and the downloads are stand-ins. The person types into a terminal of their own.
+// Docker, the downloads and the look at open ports are stand-ins. The person types into a terminal of their own.
 const IN_A_TERMINAL = `
 import os, pty, sys
 pid, terminal = pty.fork()
@@ -77,6 +77,7 @@ const DOCKER = `#!/bin/sh
 [ "$2" = ps ] && echo "(healthy)"
 exit 0
 `;
+const FINDS_NOTHING = "#!/bin/sh\nexit 1\n";
 const CURL = `#!/bin/sh
 while [ "$1" != -o ]; do shift; done
 : > "$2"
@@ -88,6 +89,8 @@ function install(run) {
 		for (const [name, text] of [
 			["docker", DOCKER],
 			["curl", CURL],
+			["ss", FINDS_NOTHING],
+			["lsof", FINDS_NOTHING],
 		]) {
 			writeFileSync(join(directory, name), text);
 			chmodSync(join(directory, name), 0o755);

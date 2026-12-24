@@ -1302,36 +1302,39 @@ describe("VaultRepository encryption context migration", () => {
 		expect(cached?.encryptedByUserId).toBe(USER_ID);
 	});
 
-	it("adopts an acknowledged star, which changes no version", async () => {
+	it("adopts a metadata acknowledgement revision without changing ciphertext context", async () => {
 		const { repo, itemCache, crypto, vaultCrypto } = await setup();
 		await itemCache.setCachedItems(
-			[await cachedItem("acknowledged_item", crypto, vaultCrypto)],
+			[
+				{
+					...(await cachedItem("acknowledged_item", crypto, vaultCrypto)),
+					deletedAt: "2026-08-02T00:00:00.000Z",
+				},
+			],
 			ACCOUNT_ID,
 		);
 		await repo.hydrate();
 		await (repo as any).acknowledgeItemCommand(
 			{
 				accountId: ACCOUNT_ID,
-				id: "favorite_operation",
-				type: "toggle_favorite",
+				id: "restore_operation",
+				type: "restore",
 				entityId: "acknowledged_item",
 				vaultId: "vault_1",
-				favorite: true,
 				baseVersion: 1,
 				timestamp: 1,
 				retryCount: 0,
 			},
-			{ entityId: "acknowledged_item", etag: '"1"', version: 1 },
+			{ entityId: "acknowledged_item", etag: '"2"', version: 2 },
 		);
 
 		const acknowledged = repo.getById("acknowledged_item");
-		expect(acknowledged?.favorite).toBe(true);
-		expect(acknowledged?.version).toBe(1);
+		expect(acknowledged?.deletedAt).toBeNull();
+		expect(acknowledged?.version).toBe(2);
 		expect(acknowledged?.encryptionVersion).toBe(1);
 		expect(acknowledged?.encryptedByUserId).toBe(USER_ID);
 		const cached = (await itemCache.getCachedItems(ACCOUNT_ID))?.[0];
-		expect(cached?.favorite).toBe(true);
-		expect(cached?.version).toBe(1);
+		expect(cached?.version).toBe(2);
 		expect(cached?.encryptionVersion).toBe(1);
 	});
 
@@ -1548,7 +1551,7 @@ describe("VaultRepository Item sync projections", () => {
 		expect(authoritative?.version).toBe(1);
 	});
 
-	// These changes keep both version fields, a star also the date, and permanent delete stays visible.
+	// Metadata changes keep both version fields and permanent delete stays visible.
 	for (const [kind, deletedAt, favorite] of [
 		["toggle_favorite", null, true],
 		["toggle_favorite", null, false],
@@ -1600,6 +1603,7 @@ describe("VaultRepository Item sync projections", () => {
 						: kind === "restore"
 							? null
 							: deletedAt,
+				// A star belongs to one person and is no change of the Item.
 				updatedAt:
 					kind === "permanent_delete" || kind === "toggle_favorite"
 						? item.updatedAt
