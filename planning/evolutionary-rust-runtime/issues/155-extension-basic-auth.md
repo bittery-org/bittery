@@ -15,6 +15,8 @@ Test systems of customers often ask with HTTP Basic Auth. Bittery answers before
   address and offers to correct the password.
 - **By itself in this browser**, for each address, only with https, and to be taken back in the settings.
 - Locked, or "type it yourself": the request goes back to the browser. A closed window counts as "type it yourself".
+- **The browser's window is already open**, for example because Bittery was locked: "Sign in" in the small window loads
+  the page again and answers this time, so the browser's window goes away.
 
 **A login that is not saved yet.** The decision was to read what somebody types into the browser's window from the next
 request. Chrome does not allow this: its source adds the `Authorization` header after the last event an extension sees,

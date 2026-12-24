@@ -26,6 +26,11 @@ Maintainer decisions, 2026-12-23:
   2026-12-24: Chrome does not show that login to an extension. [155](155-extension-basic-auth.md) asks in Bittery's own
   window first, and the maintainer still has to agree.
 
+The old rule that asks for a click in the small window after five minutes without use goes. It wants no password, so it
+only gets in the way; Auto-lock and the visible list of [152](152-extension-fills-in.md) do its work.
+
+The design is final: `snapshots/final.html` and `UEBERGABE.md` in the folder of the prototype.
+
 Background: `../desktop-extension/extension-cutover.md`, which lists every existing route.
 
 ## Done when
