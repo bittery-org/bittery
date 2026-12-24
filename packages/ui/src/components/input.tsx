@@ -1,5 +1,11 @@
 import { Input as BaseInput } from "@base-ui/react/input";
-import { type ComponentProps, useLayoutEffect, useRef } from "react";
+import {
+	type ComponentProps,
+	useImperativeHandle,
+	useLayoutEffect,
+	useReducer,
+	useRef,
+} from "react";
 import { cn } from "../lib/utils";
 
 /**
@@ -15,6 +21,36 @@ export function Input({ className, ...props }: BaseInput.Props) {
 			autoComplete="off"
 			spellCheck={false}
 			className={cn(fieldLook, className)}
+			{...props}
+		/>
+	);
+}
+
+/**
+ * An `Input` for a password, a key or the number of a card. React copies the value of every other field
+ * into the document. This one has it only as its value, and still shows what its owner says.
+ */
+export function SilentInput({
+	value,
+	onChange,
+	ref,
+	...props
+}: Omit<BaseInput.Props, "value" | "defaultValue"> & { value: string }) {
+	const input = useRef<HTMLInputElement>(null);
+	const [, showAgain] = useReducer((times: number) => times + 1, 0);
+	useImperativeHandle(ref, () => input.current as HTMLInputElement);
+	// After every render, because the owner may refuse what somebody wrote.
+	useLayoutEffect(() => {
+		if (input.current && input.current.value !== value)
+			input.current.value = value;
+	});
+	return (
+		<Input
+			ref={input}
+			onChange={(event) => {
+				onChange?.(event);
+				showAgain();
+			}}
 			{...props}
 		/>
 	);
@@ -62,7 +98,7 @@ export function GroupedInput({
 		written.current = null;
 	});
 	return (
-		<Input
+		<SilentInput
 			ref={input}
 			value={value}
 			onChange={({ currentTarget }) => {

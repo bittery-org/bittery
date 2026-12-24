@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { IconEye, IconEyeOff } from "../icons";
 import { cn } from "../lib/utils";
 import { IconButton } from "./icon-button";
-import { Input } from "./input";
+import { SilentInput } from "./input";
 import { ColoredSecret } from "./secret";
 
 /** Longer than this, the coloured copy could not scroll along with what somebody writes. */
@@ -15,8 +15,7 @@ export function SecretInput({
 	className,
 	children,
 	...props
-}: Omit<Parameters<typeof Input>[0], "value"> & {
-	value: string;
+}: Parameters<typeof SilentInput>[0] & {
 	/** Signs beside the eye. */
 	children?: ReactNode;
 }) {
@@ -25,7 +24,7 @@ export function SecretInput({
 	const isColored = isShown && value !== "" && value.length <= COLORED_UP_TO;
 	return (
 		<span className="relative block min-w-0 flex-1">
-			<Input
+			<SilentInput
 				type={isShown ? "text" : "password"}
 				value={value}
 				className={cn(
