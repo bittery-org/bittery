@@ -10,7 +10,8 @@ import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { stepLabel, stepsOf } from "../items/steps";
 import { websiteOf } from "../items/website";
-import { hostOf, peopleWord } from "../vaults/people";
+import { useWhoSaw } from "../team/former-member";
+import { firstNameOf, hostOf, peopleWord } from "../vaults/people";
 import { alike } from "./password-report";
 import { useGroupOf } from "./password-reports";
 import { useWaitingPasswords } from "./waiting-passwords";
@@ -64,15 +65,22 @@ export function ChangePassword({
 function Why({ item, others }: { item: Item; others: readonly Item[] }) {
 	const { m } = useI18n();
 	const group = useGroupOf(item);
+	const former = useWhoSaw(item);
 	const isWeak = group?.problem === "weak" || group?.isAlsoWeak;
 	const titles = peopleWord(
 		others.map(({ title }) => title),
 		3,
 	);
+	// The worst alone is reason enough.
+	if (group?.problem === "leaked") return m.change_why_leaked();
+	if (!group && former)
+		return m.change_why_seen({ name: firstNameOf(former.name) });
 	return [
 		isWeak && m.change_why_weak(),
 		others.length > 0 && m.change_why_reused({ titles }),
-		!isWeak && (others.length === 1 ? m.change_why_one() : m.change_why_many()),
+		!isWeak &&
+			others.length > 0 &&
+			(others.length === 1 ? m.change_why_one() : m.change_why_many()),
 	]
 		.filter(Boolean)
 		.join(" ");

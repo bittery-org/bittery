@@ -90,10 +90,10 @@ pub use protocol::{
     RuntimeStatusProjection, SecureNoteItemData, SeenPassword, ShareAccessLog, ShareAccessMode,
     ShareExpiration, ShareLinkStatus, ShareLinkSummary, ShareRefusal, SharedItemName,
     TeardownPhase, TeardownScope, TeardownStatus, TotpAlgorithm, TotpDigits,
-    TravelModeCommandResult, TravelModeEnforcement, TravelModePolicy, TravelModeProjection,
-    UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
-    VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
+    TravelModeCommandResult, TravelModeProjection, UnreadableItem, UnsavedChange, UnsavedItem,
+    UnsavedMark, VaultAccess, VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection,
+    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]

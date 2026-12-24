@@ -115,7 +115,8 @@ impl Runtime {
         drop(alive);
         // The person has left, whatever becomes of the rest.
         let _ = self.lock(&account_id).await;
-        self.mark_reauthentication_required(&account_id);
+        let reason = AccountWaitingReason::ReauthenticationRequired;
+        self.note_end_of_session(&account_id, reason);
         Ok(RuntimeResponse::TeamLeft { team_id })
     }
 

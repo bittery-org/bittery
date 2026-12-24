@@ -10,11 +10,13 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { Avatar, Button, cn } from "@bittery/ui";
+import { IconChevronDown } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { AccountMenu } from "./account-menu";
 import { Door } from "./frame";
 
-export function Locked() {
+export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
@@ -95,9 +97,17 @@ export function Locked() {
 					{isEnded ? m.sign_in_action() : m.unlock_action()}
 				</Button>
 			</form>
-			<p className="mt-3.5 text-center text-ink-quiet text-small">
-				{identity?.serverUrl && new URL(identity.serverUrl).host}
-			</p>
+			<div className="mt-3.5 text-center">
+				<AccountMenu
+					trigger={
+						<span className="inline-flex h-tap items-center gap-1.5 rounded-full px-3 text-ink-quiet text-small hover:bg-hover">
+							{identity?.serverUrl && new URL(identity.serverUrl).host}
+							<IconChevronDown className="size-3.5" />
+						</span>
+					}
+					onAdd={onAddAccount}
+				/>
+			</div>
 		</Door>
 	);
 }

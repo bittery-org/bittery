@@ -40,5 +40,15 @@ export async function coreDevice(
 		},
 		{ module: MODULE, user },
 	);
-	return { accountId, request, close: () => context.close() };
+	const vaultIds = (): Promise<string[]> =>
+		page.evaluate(
+			async ({ module, accountId }) => {
+				const device = (await import(
+					module
+				)) as typeof import("./core-device.browser");
+				return device.vaultIds(accountId);
+			},
+			{ module: MODULE, accountId },
+		);
+	return { accountId, request, vaultIds, close: () => context.close() };
 }

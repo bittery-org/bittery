@@ -24,6 +24,7 @@ import { Route as AppVaultsVaultIdRouteImport } from './routes/_app/vaults/$vaul
 import { Route as AppVaultsFavoritesRouteImport } from './routes/_app/vaults/favorites'
 import { Route as AppVaultsLinksRouteImport } from './routes/_app/vaults/links'
 import { Route as AppVaultsTrashRouteImport } from './routes/_app/vaults/trash'
+import { Route as AppTeamFormerUserIdRouteImport } from './routes/_app/team_.former.$userId'
 import { Route as AppVaultsTagTagNameRouteImport } from './routes/_app/vaults/tag.$tagName'
 
 const IndexRoute = IndexRouteImport.update({
@@ -99,6 +100,11 @@ const AppVaultsTrashRoute = AppVaultsTrashRouteImport.update({
   path: '/vaults/trash',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTeamFormerUserIdRoute = AppTeamFormerUserIdRouteImport.update({
+  id: '/team_/former/$userId',
+  path: '/team/former/$userId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppVaultsTagTagNameRoute = AppVaultsTagTagNameRouteImport.update({
   id: '/vaults/tag/$tagName',
   path: '/vaults/tag/$tagName',
@@ -119,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/vaults/links': typeof AppVaultsLinksRoute
   '/vaults/trash': typeof AppVaultsTrashRoute
   '/vaults/': typeof AppVaultsIndexRoute
+  '/team/former/$userId': typeof AppTeamFormerUserIdRoute
   '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRoutesByTo {
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/vaults/links': typeof AppVaultsLinksRoute
   '/vaults/trash': typeof AppVaultsTrashRoute
   '/vaults': typeof AppVaultsIndexRoute
+  '/team/former/$userId': typeof AppTeamFormerUserIdRoute
   '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRoutesById {
@@ -154,6 +162,7 @@ export interface FileRoutesById {
   '/_app/vaults/links': typeof AppVaultsLinksRoute
   '/_app/vaults/trash': typeof AppVaultsTrashRoute
   '/_app/vaults/': typeof AppVaultsIndexRoute
+  '/_app/team_/former/$userId': typeof AppTeamFormerUserIdRoute
   '/_app/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
 }
 export interface FileRouteTypes {
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/vaults/links'
     | '/vaults/trash'
     | '/vaults/'
+    | '/team/former/$userId'
     | '/vaults/tag/$tagName'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/vaults/links'
     | '/vaults/trash'
     | '/vaults'
+    | '/team/former/$userId'
     | '/vaults/tag/$tagName'
   id:
     | '__root__'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/_app/vaults/links'
     | '/_app/vaults/trash'
     | '/_app/vaults/'
+    | '/_app/team_/former/$userId'
     | '/_app/vaults/tag/$tagName'
   fileRoutesById: FileRoutesById
 }
@@ -322,6 +334,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppVaultsTrashRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/team_/former/$userId': {
+      id: '/_app/team_/former/$userId'
+      path: '/team/former/$userId'
+      fullPath: '/team/former/$userId'
+      preLoaderRoute: typeof AppTeamFormerUserIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/vaults/tag/$tagName': {
       id: '/_app/vaults/tag/$tagName'
       path: '/vaults/tag/$tagName'
@@ -342,6 +361,7 @@ interface AppRouteChildren {
   AppVaultsLinksRoute: typeof AppVaultsLinksRoute
   AppVaultsTrashRoute: typeof AppVaultsTrashRoute
   AppVaultsIndexRoute: typeof AppVaultsIndexRoute
+  AppTeamFormerUserIdRoute: typeof AppTeamFormerUserIdRoute
   AppVaultsTagTagNameRoute: typeof AppVaultsTagTagNameRoute
 }
 
@@ -355,6 +375,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppVaultsLinksRoute: AppVaultsLinksRoute,
   AppVaultsTrashRoute: AppVaultsTrashRoute,
   AppVaultsIndexRoute: AppVaultsIndexRoute,
+  AppTeamFormerUserIdRoute: AppTeamFormerUserIdRoute,
   AppVaultsTagTagNameRoute: AppVaultsTagTagNameRoute,
 }
 

@@ -41,13 +41,27 @@ function readKnown(): Known {
 	}
 }
 
-/** The first start: where the Server is, who somebody is, and the Secret Key. */
-export function Start() {
+/** Where the Server is, who somebody is, and the Secret Key. */
+export function Start({
+	account,
+	onDone,
+	onCancel,
+}: {
+	/** An Account that this browser knows and that has to sign in again. */
+	account?: Partial<{ serverUrl: string; email: string }> | null;
+	onDone?: () => void;
+	/** Back to an Account that is there already. */
+	onCancel?: () => void;
+}) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const attempt = useAttempt();
 	const [step, setStep] = useState(1);
-	const [known, setKnown] = useState(readKnown);
+	const [known, setKnown] = useState(() =>
+		account
+			? { address: account.serverUrl ?? "", email: account.email ?? "" }
+			: readKnown(),
+	);
 	const [allowsHttp, setAllowsHttp] = useState(false);
 	const [masterPassword, setMasterPassword] = useState("");
 	const [secretKey, setSecretKey] = useState("");
@@ -98,6 +112,7 @@ export function Start() {
 					insecureTransportConfirmed: allowsHttp,
 				});
 				localStorage.removeItem(REMEMBERED);
+				onDone?.();
 			} catch (cause) {
 				setError(
 					cause instanceof RuntimeRequestError &&
@@ -203,12 +218,12 @@ export function Start() {
 			>
 				{page.fields}
 				<div className="mt-auto flex justify-between pt-5">
-					{step > 1 ? (
+					{step > 1 || onCancel ? (
 						<Button
 							variant="quiet"
 							size="big"
 							disabled={attempt.isRunning}
-							onClick={() => goTo(step - 1)}
+							onClick={() => (step > 1 ? goTo(step - 1) : onCancel?.())}
 						>
 							{m.ui_back()}
 						</Button>

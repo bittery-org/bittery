@@ -779,9 +779,9 @@ export interface RuntimeClient {
 		input: ChangeCredentialsInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCredentialChange>;
-	/** The Vaults that stay nowhere until Travel mode ends. At least one, and at most a hundred. */
+	/** Names the Vaults that stay. Everything else goes, also what somebody shares later. */
 	enableTravelMode(
-		input: { accountId: string; hiddenVaultIds: string[] },
+		input: { accountId: string; stayingVaultIds: string[] },
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTravelModeChange>;
 	/** `CREDENTIALS_REJECTED` means that the master password is wrong. */

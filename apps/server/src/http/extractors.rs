@@ -10,7 +10,10 @@ use axum::{
 use serde::{de::DeserializeOwned, Deserialize};
 
 use crate::domains::{
-    sessions::service::{RequestMetadata, VerifiedSession},
+    sessions::{
+        control::SignedOutBecause,
+        service::{RequestMetadata, VerifiedSession},
+    },
     stored_objects::Picture,
 };
 
@@ -238,7 +241,10 @@ where
             .extensions
             .get::<VerifiedSession>()
             .cloned()
-            .ok_or_else(|| ApiError::unauthorized("A valid bearer session is required."))?;
+            .ok_or_else(|| match parts.extensions.get::<SignedOutBecause>() {
+                Some(reason) => ApiError::signed_out(*reason),
+                None => ApiError::unauthorized("A valid bearer session is required."),
+            })?;
         let metadata = parts
             .extensions
             .get::<RequestMetadata>()

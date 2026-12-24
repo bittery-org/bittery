@@ -256,7 +256,7 @@ function Content({ item }: { item: Item }) {
 			{item.unsaved && (
 				<UnsavedItemBar accountId={item.accountId} mark={item.unsaved} />
 			)}
-			{item.ownVersion && <VersionQuestion item={item} />}
+			{item.ownVersion && <VersionQuestion item={item} {...shown} />}
 			{item.runtimeStatus === "pending" && (
 				<p
 					className="mb-2 text-ink-soft text-small"

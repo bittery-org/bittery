@@ -34,6 +34,7 @@ data class AccountStatus(
 	val lostChanges: Long = 0,
 	val replicaRevision: String,
 	val unsavedChanges: Long = 0,
+	val unsentChanges: Long = 0,
 	val waitingReason: AccountWaitingReason? = null,
 ) {
 	override fun toString() = "AccountStatus"
@@ -43,6 +44,10 @@ data class AccountStatus(
 enum class AccountWaitingReason {
 	@SerialName("reauthenticationRequired")
 	ReauthenticationRequired,
+	@SerialName("deviceSignedOut")
+	DeviceSignedOut,
+	@SerialName("removedFromTeam")
+	RemovedFromTeam,
 }
 
 @Serializable
@@ -91,6 +96,10 @@ enum class ErrorCode {
 	Forbidden,
 	@SerialName("UNAUTHORIZED")
 	Unauthorized,
+	@SerialName("DEVICE_SIGNED_OUT")
+	DeviceSignedOut,
+	@SerialName("REMOVED_FROM_TEAM")
+	RemovedFromTeam,
 	@SerialName("CONFLICT")
 	Conflict,
 	@SerialName("RATE_LIMITED")
@@ -135,8 +144,6 @@ enum class ErrorCode {
 	FieldCannotBeCleared,
 	@SerialName("SEARCH_TOO_LONG")
 	SearchTooLong,
-	@SerialName("TOO_MANY_HIDDEN_VAULTS")
-	TooManyHiddenVaults,
 	@SerialName("INVALID_IDEMPOTENCY_KEY")
 	InvalidIdempotencyKey,
 	@SerialName("IDEMPOTENCY_NOT_ALLOWED")
@@ -242,6 +249,8 @@ enum class RuntimeErrorCode {
 	VaultMembersChanged,
 	@SerialName("VAULT_KEY_UNCONFIRMED")
 	VaultKeyUnconfirmed,
+	@SerialName("TRAVEL_MODE_ON")
+	TravelModeOn,
 }
 
 @Serializable

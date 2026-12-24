@@ -3,7 +3,7 @@ use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transa
 use time::OffsetDateTime;
 
 use super::{
-    access::{find_vault_access, load_vault_access},
+    access::{assert_read_access, find_vault_access},
     catalog::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
         insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
@@ -36,7 +36,7 @@ pub(crate) async fn list_vault_members(
     user_id: &str,
     input: VaultIdInput,
 ) -> Result<Vec<VaultMemberResponse>, AppError> {
-    let _access = load_vault_access(pool, &input.vault_id, user_id).await?;
+    assert_read_access(pool, &input.vault_id, user_id).await?;
     let members = query_as::<_, DbVaultMemberRow>(
 			"SELECT vk.user_id, u.name, u.email, vk.role::text AS role, vk.created_at AS joined_at FROM vault_key vk INNER JOIN \"user\" u ON vk.user_id = u.id WHERE vk.vault_id = $1 ORDER BY vk.created_at ASC",
 		)

@@ -158,6 +158,19 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 - **Device tracking**: Each session records platform, browser, OS, and device name for the user to review and revoke
 - **Revocation**: Users can revoke individual sessions or all sessions from any device
 
+### Signing Out a Device
+
+You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team. Every other end of a session keeps the encrypted copy and asks for the master password.
+
+What this cannot do:
+
+- **A device that never comes online again** keeps its encrypted copy. So does a browser that was closed: it keeps the session only as long as its tab is open, and nobody can be told anything without one.
+- **If Bittery was unlocked** when the device went missing, somebody may have read what is in it. Change those passwords.
+
+### Travel Mode
+
+For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
+
 ### Login Rate Limiting
 
 - **5 free attempts** per email + IP combination

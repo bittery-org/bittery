@@ -1,6 +1,6 @@
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { LogOutQuestion } from "../account/log-out-question";
 import { AppFrame } from "../frame/app-frame";
@@ -55,6 +55,7 @@ function Pages({
 	children: ReactNode;
 }) {
 	const [isLoggingOut, setIsLoggingOut] = useState(false);
+	const navigate = useNavigate();
 	return (
 		<PlatformProvider
 			platform={{ ...platform, onLogOut: () => setIsLoggingOut(true) }}
@@ -69,7 +70,11 @@ function Pages({
 			>
 				{children}
 			</AppFrame>
-			<LogOutQuestion open={isLoggingOut} onOpenChange={setIsLoggingOut} />
+			<LogOutQuestion
+				open={isLoggingOut}
+				onOpenChange={setIsLoggingOut}
+				onDone={() => void navigate({ to: "/login" })}
+			/>
 		</PlatformProvider>
 	);
 }

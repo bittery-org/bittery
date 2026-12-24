@@ -2,6 +2,11 @@
 
 Status: ready-for-agent
 Blocked by: none
+Core and Server: done. An Account that this Device gave up has `useRuntimeSession().waitingReason`: `deviceSignedOut` or
+`removedFromTeam`. `unsentChanges` is the number for the question before a Sign out. `enableTravelMode` takes
+`stayingVaultIds`, and `useRuntimeTravelMode()` says `isOn` and nothing else. New credentials answer `TRAVEL_MODE_ON` until
+the journey is over. Missing are the pages for the two sentences and for that question. A browser that was closed has no
+Session any more, so it cannot be told that it was signed out.
 
 "Bittery deletes everything there as soon as it is online" stands at a lost device, and "only these Vaults stay" at
 Travel mode. Both have to be true in every client.

@@ -46,6 +46,10 @@ pub async fn cleanup_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error>
         total_deleted += expired_session_ids.len() as u64;
     }
 
+    query("DELETE FROM ended_session WHERE expires_at < now()")
+        .execute(pool)
+        .await?;
+
     if total_deleted > 0 {
         info!(deleted = total_deleted, "expired-session-cleanup completed");
     }

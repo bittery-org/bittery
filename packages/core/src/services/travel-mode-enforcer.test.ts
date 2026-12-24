@@ -144,9 +144,7 @@ describe("TravelModeEnforcer", () => {
 				get: mock(async () => ({
 					data: {
 						enabled: true,
-						hiddenVaultIds: ["v1"],
-						enabledAt: "2026-01-01T00:00:00.000Z",
-						updatedAt: "2026-01-01T00:00:00.000Z",
+						stayingVaultIds: ["v2"],
 					},
 				})),
 			},

@@ -35,18 +35,26 @@ export function SignInSteps({
 }) {
 	const { m } = useI18n();
 	const { item } = props;
-	const steps = stepsOf(item);
+	const isAsked = item.ownVersion?.differs.includes("password") === true;
+	// The question above shows both passwords.
+	const steps = stepsOf(item).filter(
+		({ name }) => !(isAsked && name === "password"),
+	);
 	const next = useNextStep(item.id);
 	const first = steps.find(({ name }) => name === next) ?? steps[0];
 	const needsPassword =
-		item.category === "login" && !item.password && onAddPassword !== undefined;
+		item.category === "login" &&
+		!item.password &&
+		!isAsked &&
+		onAddPassword !== undefined;
 	return (
 		<div className="-mx-inset overflow-hidden rounded-in bg-well shadow-well phone:mx-0">
 			{steps.map((step) => (
 				<StepLine
 					key={step.name}
 					step={step}
-					isNext={step === first}
+					// Which version counts is the first thing to say.
+					isNext={!isAsked && step === first}
 					{...props}
 				/>
 			))}

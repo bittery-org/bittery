@@ -323,16 +323,8 @@ pub enum RuntimeRequest {
     EnableTravelMode {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        hidden_vault_ids: Vec<String>,
-    },
-    SetTravelModeHiddenVaults {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        hidden_vault_ids: Vec<String>,
-    },
-    RefreshTravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
+        /// Everything else goes from every Device, also what somebody shares later.
+        staying_vault_ids: Vec<String>,
     },
     /// The Accounts of this Device and what each would lose in a reset.
     InspectLocalData,
@@ -960,30 +952,14 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("TeamAdmin")
                 .field("account_id", account_id)
                 .finish_non_exhaustive(),
-            Self::SetTravelModeHiddenVaults {
-                account_id,
-                hidden_vault_ids,
-            } => formatter
-                .debug_struct("SetTravelModeHiddenVaults")
-                .field("account_id", account_id)
-                .field("hidden_vault_count", &hidden_vault_ids.len())
-                .finish(),
-            Self::EnableTravelMode {
-                account_id,
-                hidden_vault_ids,
-            } => formatter
+            Self::EnableTravelMode { account_id, .. } => formatter
                 .debug_struct("EnableTravelMode")
                 .field("account_id", account_id)
-                .field("hidden_vault_count", &hidden_vault_ids.len())
-                .finish(),
+                .finish_non_exhaustive(),
             Self::DisableTravelMode { account_id, .. } => formatter
                 .debug_struct("DisableTravelMode")
                 .field("account_id", account_id)
                 .field("master_password", &"[redacted]")
-                .finish(),
-            Self::RefreshTravelMode { account_id } => formatter
-                .debug_struct("RefreshTravelMode")
-                .field("account_id", account_id)
                 .finish(),
             Self::InspectLocalData => formatter.write_str("InspectLocalData"),
             Self::ResetLocalData => formatter.write_str("ResetLocalData"),
@@ -1366,8 +1342,6 @@ impl RuntimeRequest {
             | Self::ConvertVaultType { account_id, .. } => Some(account_id),
             Self::DisableTravelMode { account_id, .. }
             | Self::EnableTravelMode { account_id, .. }
-            | Self::SetTravelModeHiddenVaults { account_id, .. }
-            | Self::RefreshTravelMode { account_id }
             | Self::LocalSecuritySettings { account_id }
             | Self::SetInactivityTimeout { account_id, .. }
             | Self::RecordActivity { account_id, .. } => Some(account_id),
@@ -2968,51 +2942,19 @@ pub struct TravelModeProjection {
         schemars(schema_with = "decimal_u64::json_schema")
     )]
     pub revision: u64,
-    pub last_verified_policy: Option<TravelModePolicy>,
-    pub enforcement: TravelModeEnforcement,
-}
-
-/// Presentation of verified durable metadata; timestamps retain decimal millisecond wire values.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TravelModePolicy {
-    pub enabled: bool,
-    pub hidden_vault_ids: Vec<String>,
-    pub server_enabled_at_ms: Option<String>,
-    pub server_updated_at_ms: Option<String>,
-    #[serde(deserialize_with = "crate::wire::required_nullable")]
-    pub verified_at_ms: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum TravelModeEnforcement {
-    Unverified,
-    Ready,
-    Refreshing,
+    /// Nothing says which Vaults are missing, or how many.
+    pub is_on: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum TravelModeCommandResult {
-    Confirmed {
-        policy: TravelModePolicy,
-        enforcement: TravelModeEnforcement,
-    },
-    RetryRequired {
-        policy: TravelModePolicy,
-    },
-    Uncertain {
-        last_verified_policy: Option<TravelModePolicy>,
-    },
+    Confirmed,
+    /// The Server says something else than what was asked, so the person has to ask again.
+    RetryRequired,
+    /// Nobody can say. Core finds out with the next answer of the Server.
+    Uncertain,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3644,6 +3586,10 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub unsaved_changes: u32,
+    /// Accepted changes that the Server does not have yet. A Sign out loses them, and `unsaved_changes`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub unsent_changes: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3693,6 +3639,10 @@ pub struct AccountDisplayIdentity {
 #[serde(rename_all = "camelCase")]
 pub enum AccountWaitingReason {
     ReauthenticationRequired,
+    /// Somebody signed this Device out on another one, so nothing of the Account is left here.
+    DeviceSignedOut,
+    /// The person is not in the Team any more, so nothing of the Account is left here.
+    RemovedFromTeam,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3804,6 +3754,8 @@ pub enum RuntimeErrorCode {
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,
+    /// New credentials have to reach every Vault, and Travel mode hides some.
+    TravelModeOn,
     QuotaExceeded,
     SizeRejected,
     SourceFailure,

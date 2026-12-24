@@ -1,16 +1,16 @@
 import type { AccountStore, ItemCache } from "@bittery/storage";
 import type { AccountResolver } from "./account-resolver";
 import { getTravelModeEnforcer } from "./travel-mode-enforcer";
+import type { TravelModeApiClient } from "./travel-mode-service";
 import type { VaultRepository } from "./vault-repository";
 import { type ApiVaultClient, refreshVaultKeys } from "./vault-service";
 
 export interface TravelModeSyncEvent {
 	type: string;
-	metadata?: Record<string, unknown>;
 }
 
 export interface TravelModeSyncRestoreOptions {
-	apiClient: ApiVaultClient;
+	apiClient: ApiVaultClient & TravelModeApiClient;
 	accounts: AccountResolver;
 }
 
@@ -18,7 +18,10 @@ export async function restoreAfterTravelModeDisabled(
 	accountId: string,
 	storage: AccountStore,
 	repository: VaultRepository,
-	{ apiClient, accounts }: TravelModeSyncRestoreOptions,
+	{
+		apiClient,
+		accounts,
+	}: { apiClient: ApiVaultClient; accounts: AccountResolver },
 ): Promise<void> {
 	await refreshVaultKeys(apiClient, storage, accountId);
 
@@ -44,22 +47,19 @@ export async function handleTravelModeSyncEvent(
 	repository?: VaultRepository,
 	restoreOptions?: TravelModeSyncRestoreOptions,
 ): Promise<void> {
-	if (event.type !== "travel_mode_updated") {
+	// The event only says that something changed.
+	if (event.type !== "travel_mode_updated" || !restoreOptions) {
 		return;
 	}
 
 	const enforcer = getTravelModeEnforcer(storage, itemCache, repository);
-	const previousConfig = enforcer.getConfig(accountId);
-	const config = await enforcer.applySyncEventMetadata(
+	const wasEnabled = enforcer.isEnabled(accountId);
+	const config = await enforcer.fetchFromServer(
 		accountId,
-		event.metadata,
+		restoreOptions.apiClient,
 	);
 
-	if (config.enabled) {
-		return;
-	}
-
-	if (previousConfig.enabled && repository && restoreOptions) {
+	if (wasEnabled && !config.enabled && repository) {
 		await restoreAfterTravelModeDisabled(
 			accountId,
 			storage,

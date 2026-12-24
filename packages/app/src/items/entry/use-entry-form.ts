@@ -27,16 +27,23 @@ interface FormStart {
 	before?: Partial<PublicDecryptedItemData>;
 	/** Lets the name and the website of a new Item complete each other. */
 	naming?: Naming;
+	/** What is known from the beginning, so that no guess takes its place. */
+	known?: readonly TextName[];
 }
 
 /** What somebody writes about one Item, new or not. */
-export function useEntryForm({ start: first, before, naming }: FormStart) {
+export function useEntryForm({
+	start: first,
+	before,
+	naming,
+	known = [],
+}: FormStart) {
 	const [start, setStart] = useState(first);
 	const [draft, setDraft] = useState(start);
 	const [fresh, setFresh] = useState<string | null>(null);
 	const [problem, setProblem] = useState<Problem | null>(null);
 	/** What somebody has written themselves. Bittery does not change it any more. */
-	const [own, setOwn] = useState<readonly TextName[]>([]);
+	const [own, setOwn] = useState(known);
 	const isNew = before === undefined;
 
 	return {

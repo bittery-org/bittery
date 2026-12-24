@@ -138,7 +138,6 @@ export {
 	type UseMoveTargetVaultsOptions,
 	useMoveTargetVaults,
 } from "./use-move-target-vaults";
-export { useTravelMode } from "./use-travel-mode";
 export {
 	type UseVaultInfoOptions,
 	useVaultInfo,

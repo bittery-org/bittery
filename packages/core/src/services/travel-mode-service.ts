@@ -2,46 +2,33 @@ import type { TravelModeConfig, VaultKeyData } from "@bittery/storage/types";
 
 export interface TravelModeServerResponse {
 	enabled: boolean;
-	hiddenVaultIds: readonly string[];
-	enabledAt?: string | null;
-	updatedAt: string;
+	stayingVaultIds: readonly string[];
 }
 
 export interface TravelModeApiClient {
 	travelMode: {
 		get: () => Promise<{ data: TravelModeServerResponse }>;
-		setHiddenVaults: (input: {
-			hiddenVaultIds: string[];
-		}) => Promise<{ data: TravelModeServerResponse }>;
-		enable: (input: {
-			hiddenVaultIds: string[];
-		}) => Promise<{ data: TravelModeServerResponse }>;
-		disable: (input: {
-			attemptId: string;
-			clientPublicKey: string;
-			clientProof: string;
-		}) => Promise<{ data: TravelModeServerResponse }>;
 	};
-}
-
-export interface TravelModeDisableProof {
-	attemptId: string;
-	clientPublicKey: string;
-	clientProof: string;
 }
 
 export interface TravelModeItem {
 	vaultId: string;
 }
 
+/**
+ * The Server names only what stays, and sends nothing of any other Vault. So what goes is the rest of
+ * what is here.
+ */
 export function mapTravelModeResponse(
-	response: TravelModeServerResponse,
+	{ enabled, stayingVaultIds }: TravelModeServerResponse,
+	vaultIdsHere: readonly string[],
 ): TravelModeConfig {
 	return {
-		enabled: response.enabled,
-		hiddenVaultIds: [...response.hiddenVaultIds],
-		enabledAt: response.enabledAt ? Date.parse(response.enabledAt) : null,
-		updatedAt: Date.parse(response.updatedAt),
+		enabled,
+		hiddenVaultIds: enabled
+			? vaultIdsHere.filter((id) => !stayingVaultIds.includes(id))
+			: [],
+		updatedAt: Date.now(),
 	};
 }
 

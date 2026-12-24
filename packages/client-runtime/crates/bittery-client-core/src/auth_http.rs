@@ -322,25 +322,10 @@ impl<'transport> AuthHttpClient<'transport> {
         self.travel_settings_request(token, HttpMethod::Post, "disable", body, cancellation)
     }
 
-    pub(crate) fn set_travel_mode_hidden_vaults(
-        &self,
-        token: &str,
-        request: &crate::server_contract::HiddenVaultsRequest,
-        cancellation: RequestCancellation,
-    ) -> impl std::future::Future<Output = Result<TravelModeResponse, RuntimeError>> + '_ {
-        self.travel_settings_request(
-            token,
-            HttpMethod::Put,
-            "hidden-vaults",
-            serde_json::to_vec(request),
-            cancellation,
-        )
-    }
-
     pub(crate) fn enable_travel_mode(
         &self,
         token: &str,
-        request: &crate::server_contract::HiddenVaultsRequest,
+        request: &crate::server_contract::EnableTravelModeRequest,
         cancellation: RequestCancellation,
     ) -> impl std::future::Future<Output = Result<TravelModeResponse, RuntimeError>> + '_ {
         self.travel_settings_request(
@@ -2553,8 +2538,7 @@ mod tests {
     async fn travel_disable_consumes_one_proof_without_creating_a_session() {
         let policy = json!({
             "enabled": false,
-            "hiddenVaultIds": ["vault-3"],
-            "updatedAt": "2026-08-23T10:00:00Z"
+            "stayingVaultIds": []
         });
         let executor = Arc::new(ScriptedExecutor::new(vec![completed(
             200,
@@ -2582,7 +2566,6 @@ mod tests {
             .await
             .expect("the password proof must reach the foreground disable endpoint");
         assert!(!reply.enabled);
-        assert_eq!(reply.hidden_vault_ids, ["vault-3"]);
         let requests = executor.requests();
         assert_eq!(
             requests.len(),
@@ -2648,9 +2631,7 @@ mod tests {
                 "application/json",
                 json!({
                     "enabled": true,
-                    "enabledAt": "2026-08-23T10:00:00Z",
-                    "hiddenVaultIds": ["vault-3"],
-                    "updatedAt": "2026-08-23T10:00:00Z"
+                    "stayingVaultIds": ["vault-3"]
                 }),
             ),
         ]));

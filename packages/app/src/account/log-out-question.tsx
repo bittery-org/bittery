@@ -2,7 +2,6 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Question } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	type AccountLeftovers,
@@ -14,14 +13,16 @@ import {
 export function LogOutQuestion({
 	open,
 	onOpenChange,
+	onDone,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** The Account is gone from this Device. */
+	onDone: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
 	const [isRemoving, setIsRemoving] = useState(false);
 	/** Outlives a closed dialog, so that the next attempt removes the same Account. */
 	const [leftovers, setLeftovers] = useState<AccountLeftovers | null>(null);
@@ -37,7 +38,7 @@ export function LogOutQuestion({
 		}
 		onOpenChange(false);
 		queryClient.clear();
-		await navigate({ to: "/login" });
+		onDone();
 	};
 
 	return (

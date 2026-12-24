@@ -4,6 +4,7 @@ import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
+import { useForgottenImports } from "../import/import-memory";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
 import { WaitingPage } from "./outside-page";
@@ -24,6 +25,7 @@ export function LoginPage({
 }) {
 	const { state, accountId } = useRuntimeSession();
 	const navigate = useNavigate();
+	useForgottenImports();
 	// What let somebody in stays until the next page is there.
 	const [shown, setShown] = useState(state);
 	if (state !== "unlocked" && state !== shown) setShown(state);
