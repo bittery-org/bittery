@@ -18,6 +18,7 @@ fn main() {
         "copy_to_clipboard",
         "restart",
         "save_file",
+        "take_server_link",
     ]);
     let attributes = tauri_build::Attributes::new()
         .plugin("client-runtime", runtime)

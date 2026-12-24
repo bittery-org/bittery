@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-take-server-link"
+description = "Enables the take_server_link command without any pre-configured scope."
+commands.allow = ["take_server_link"]
+
+[[permission]]
+identifier = "deny-take-server-link"
+description = "Denies the take_server_link command without any pre-configured scope."
+commands.deny = ["take_server_link"]
