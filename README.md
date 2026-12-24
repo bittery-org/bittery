@@ -131,6 +131,8 @@ Each app and package carries its own `LICENSE` file, so the boundary is unambigu
 
 The crypto core is GPLv3 rather than AGPLv3 so that it links cleanly into both the AGPL server (via AGPLv3 §13 cross-compatibility) and the GPL clients.
 
+The word lists for passwords come from others: the English one from the [EFF](https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases) (CC BY 4.0), the German one from [dys2p](https://github.com/dys2p/wordlists-de) (CC0). Details are [next to them](packages/client-runtime/crates/bittery-client-core/src/words/README.md).
+
 The license covers the code, not the name: Bittery™ is our unregistered trademark, so please rename your fork if you distribute a modified version. See [TRADEMARK.md](TRADEMARK.md) — it's short and friendlier than it sounds.
 
 Contributions require signing our [Contributor License Agreement](https://gist.github.com/bittery-bot/a75c287eccaaaa188b02c3cac1c8472b). See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -204,6 +204,8 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         last_characters: crate::SecretString,
     },
+    /// Makes a password. Needs no Account.
+    MakePassword { recipe: crate::PasswordRecipe },
     /// The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.
     WriteEmergencyKit { kit: EmergencyKit },
     ReadEmergencyKit {
@@ -826,6 +828,10 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("ReadTeamPage")
                 .field("account_id", account_id)
                 .finish(),
+            Self::MakePassword { recipe } => formatter
+                .debug_struct("MakePassword")
+                .field("recipe", recipe)
+                .finish(),
             Self::ChangeName { .. } => formatter.write_str("ChangeName([redacted])"),
             Self::CheckEmergencyKit { .. } => formatter.write_str("CheckEmergencyKit([redacted])"),
             Self::WriteEmergencyKit { .. } => formatter.write_str("WriteEmergencyKit([redacted])"),
@@ -1246,6 +1252,7 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::PrepareSignup
+            | Self::MakePassword { .. }
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
@@ -2000,6 +2007,8 @@ pub struct CreditCardItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cvv: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry_date: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub billing_address: Option<String>,
@@ -2073,6 +2082,8 @@ pub struct IdentityItemData {
     pub passport_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drivers_license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_card_number: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_of_birth: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2281,6 +2292,9 @@ pub enum RuntimeResponse {
     NameChanged,
     EmergencyKitChecked {
         is_right: bool,
+    },
+    PasswordMade {
+        made: crate::NewPassword,
     },
     EmergencyKitWritten {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]

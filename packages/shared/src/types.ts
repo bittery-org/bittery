@@ -74,6 +74,7 @@ export interface SharedItemPayload
 		| "cardholderName"
 		| "cardNumber"
 		| "cvv"
+		| "pin"
 		| "expiryDate"
 		| "billingAddress"
 		| "firstName"
@@ -85,6 +86,7 @@ export interface SharedItemPayload
 		| "ssn"
 		| "passportNumber"
 		| "driversLicense"
+		| "identityCardNumber"
 		| "dateOfBirth"
 		| "totpSecret"
 		| "totpIssuer"
@@ -134,6 +136,7 @@ export interface CreditCardDisplayData {
 	cardholderName?: string;
 	cardNumber?: string;
 	cvv?: string;
+	pin?: string;
 	expiryDate?: string;
 	billingAddress?: string;
 	notes?: string;
@@ -151,6 +154,7 @@ export interface IdentityDisplayData {
 	ssn?: string;
 	passportNumber?: string;
 	driversLicense?: string;
+	identityCardNumber?: string;
 	dateOfBirth?: string;
 	notes?: string;
 	tags?: string[];

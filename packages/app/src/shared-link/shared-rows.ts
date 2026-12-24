@@ -67,6 +67,11 @@ const ROWS: {
 		copies: formatExpiryDate(value),
 	}),
 	cvv: (value, m) => ({ label: m.item_step_cvv(), value, kind: "secret" }),
+	pin: (value, m) => ({
+		label: m.vaults_detail_items_detail_credit_card_field_pin(),
+		value,
+		kind: "secret",
+	}),
 	cardholderName: (value, m) => ({ label: m.item_value_holder(), value }),
 	billingAddress: (value, m) => ({
 		label: m.item_value_billing_address(),
@@ -99,6 +104,11 @@ const ROWS: {
 	email: (value, m) => ({ label: m.item_value_email(), value }),
 	ssn: (value, m) => ({
 		label: m.vaults_detail_items_form_identity_field_social_security_number(),
+		value,
+		kind: "secret",
+	}),
+	identityCardNumber: (value, m) => ({
+		label: m.vaults_detail_items_form_identity_field_identity_card_number(),
 		value,
 		kind: "secret",
 	}),

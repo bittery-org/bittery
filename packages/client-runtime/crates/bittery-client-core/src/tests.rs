@@ -678,6 +678,7 @@ fn all_item_categories_round_trip_every_existing_plaintext_field_and_fail_closed
             cardholder_name: Some("Holder".into()),
             card_number: Some("4111111111111111".into()),
             cvv: Some("123".into()),
+            pin: Some("4711".into()),
             expiry_date: Some("12/30".into()),
             billing_address: Some("Billing".into()),
             notes: Some("card-notes".into()),
@@ -717,6 +718,7 @@ fn all_item_categories_round_trip_every_existing_plaintext_field_and_fail_closed
             ssn: Some("ssn".into()),
             passport_number: Some("passport".into()),
             drivers_license: Some("license".into()),
+            identity_card_number: Some("L01X00T47".into()),
             date_of_birth: Some("2000-01-01".into()),
             notes: Some("identity-notes".into()),
             custom_fields: vec![crate::CustomField {

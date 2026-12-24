@@ -22,6 +22,7 @@ export interface CreditCardFormData {
 	cardholderName?: string;
 	cardNumber?: string;
 	cvv?: string;
+	pin?: string;
 	expiryDate?: string;
 	billingAddress?: string;
 	notes?: string;
@@ -78,6 +79,7 @@ export function CreditCardForm({
 							),
 							cardNumber: optional(value.cardNumber, initialData?.cardNumber),
 							cvv: optional(value.cvv, initialData?.cvv),
+							pin: initialData?.pin,
 							expiryDate: optional(value.expiryDate, initialData?.expiryDate),
 							billingAddress: optional(
 								value.billingAddress,
@@ -86,7 +88,7 @@ export function CreditCardForm({
 							notes: optional(value.notes, initialData?.notes),
 							tags: initialData?.tags,
 						}
-					: { ...value, tags: initialData?.tags };
+					: { ...value, pin: initialData?.pin, tags: initialData?.tags };
 				await onSubmit(submitData, currentVaultId);
 			} catch (error) {
 				toast.error(errorText(error));

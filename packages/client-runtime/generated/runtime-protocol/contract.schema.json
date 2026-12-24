@@ -939,6 +939,12 @@
             "null"
           ]
         },
+        "pin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "tags": {
           "type": "array",
           "items": {
@@ -1542,6 +1548,12 @@
           ]
         },
         "firstName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identityCardNumber": {
           "type": [
             "string",
             "null"
@@ -2337,6 +2349,36 @@
         "expiresAt"
       ]
     },
+    "NewPassword": {
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string"
+        },
+        "recipe": {
+          "description": "With everything that the request left out.",
+          "$ref": "#/$defs/PasswordRecipe"
+        },
+        "strength": {
+          "$ref": "#/$defs/NewPasswordStrength"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "password",
+        "strength",
+        "recipe"
+      ]
+    },
+    "NewPasswordStrength": {
+      "description": "How good a password is that Bittery made. It follows from the recipe and says nothing about a typed\none.",
+      "type": "string",
+      "enum": [
+        "weak",
+        "fair",
+        "strong"
+      ]
+    },
     "ObservationRequest": {
       "oneOf": [
         {
@@ -2656,6 +2698,67 @@
       "required": [
         "password",
         "changedAt"
+      ]
+    },
+    "PasswordRecipe": {
+      "description": "What a new password is made of. What is left out has the value that suits most people.",
+      "oneOf": [
+        {
+          "description": "Letters, and at least one of each kind that is chosen.",
+          "type": "object",
+          "properties": {
+            "digits": {
+              "type": "boolean",
+              "default": true
+            },
+            "length": {
+              "type": "integer",
+              "default": 16,
+              "maximum": 40,
+              "minimum": 8
+            },
+            "symbols": {
+              "type": "boolean",
+              "default": true
+            },
+            "type": {
+              "type": "string",
+              "const": "characters"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "length",
+            "digits",
+            "symbols"
+          ]
+        },
+        {
+          "description": "Words and two digits with hyphens between them, which is easy to type on another device.",
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "default": 4,
+              "maximum": 8,
+              "minimum": 3
+            },
+            "language": {
+              "$ref": "#/$defs/WordLanguage"
+            },
+            "type": {
+              "type": "string",
+              "const": "words"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "count",
+            "language"
+          ]
+        }
       ]
     },
     "PhoneNumber": {
@@ -3682,6 +3785,24 @@
             "type",
             "accountId",
             "lastCharacters"
+          ]
+        },
+        {
+          "description": "Makes a password. Needs no Account.",
+          "type": "object",
+          "properties": {
+            "recipe": {
+              "$ref": "#/$defs/PasswordRecipe"
+            },
+            "type": {
+              "type": "string",
+              "const": "makePassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "recipe"
           ]
         },
         {
@@ -6137,6 +6258,23 @@
           "required": [
             "type",
             "isRight"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "made": {
+              "$ref": "#/$defs/NewPassword"
+            },
+            "type": {
+              "type": "string",
+              "const": "passwordMade"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "made"
           ]
         },
         {
@@ -8694,6 +8832,13 @@
             "value"
           ]
         }
+      ]
+    },
+    "WordLanguage": {
+      "type": "string",
+      "enum": [
+        "en",
+        "de"
       ]
     },
     "WritableVaultCatalogProjection": {
