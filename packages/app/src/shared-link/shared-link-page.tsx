@@ -13,12 +13,15 @@ export function SharedLinkPage({
 	serverUrl,
 	stage,
 	isWide = false,
+	back,
 	children,
 }: {
 	serverUrl: string;
 	/** Another one is another content of the same sheet. */
 	stage: string;
 	isWide?: boolean;
+	/** For whoever sends a link and looks at its page inside the app: the way back. */
+	back?: ReactNode;
 	children: ReactNode;
 }) {
 	const { m } = useI18n();
@@ -31,7 +34,8 @@ export function SharedLinkPage({
 				"grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center",
 			)}
 		>
-			<header className="flex h-14 w-full items-center justify-end px-[max(1.25rem,(100%-62rem)/2)] phone:h-12 phone:px-4">
+			<header className="flex h-14 w-full items-center justify-between px-[max(1.25rem,(100%-62rem)/2)] phone:h-12 phone:px-4">
+				<span>{back}</span>
 				<OtherLanguage isStored={false} className="text-small" />
 			</header>
 			<section
@@ -52,7 +56,7 @@ export function SharedLinkPage({
 				<br />
 				{new URL(serverUrl).host}
 			</footer>
-			<TipLayer />
+			{!back && <TipLayer />}
 		</main>
 	);
 }

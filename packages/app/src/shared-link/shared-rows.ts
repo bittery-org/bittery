@@ -167,6 +167,9 @@ const ROWS: {
 	notes: (value, m) => ({ label: m.item_step_note(), value, kind: "text" }),
 };
 
+/** What a link can contain, apart from the heading. */
+export const SHARED_FIELDS = Object.keys(ROWS) as (keyof typeof ROWS)[];
+
 export type Main = "password" | "cardNumber" | "code" | null;
 
 /** What somebody came for. It stands large, with a button of its own. */
@@ -181,8 +184,7 @@ export function rowsOf(
 	main: Main,
 	m: Messages,
 ): Row[] {
-	return (Object.keys(ROWS) as (keyof typeof ROWS)[])
-		.filter((name) => name !== main)
+	return SHARED_FIELDS.filter((name) => name !== main)
 		.flatMap((name) => {
 			const value = item[name];
 			// The table pairs each name with its own type, which TypeScript cannot follow through a loop.
