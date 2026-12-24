@@ -13,7 +13,9 @@ actor NativeCoreClient: CoreClient {
 	func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
 		do {
 			let core = try await core()
-			let answer = await core.request(requestJson: try spelled(request))
+			let question = try spelled(request)
+			// It throws if Rust stops in the middle of it. What it says about that is not for a person.
+			let answer = try await core.request(requestJson: question)
 			let outcome = try JSONDecoder().decode(RuntimeOutcome.self, from: Data(answer.utf8))
 			if case .succeeded(.localDataReset) = outcome { leave(core) }
 			return outcome
@@ -42,6 +44,11 @@ actor NativeCoreClient: CoreClient {
 			}
 			shown.onTermination = { _ in watching.cancel() }
 		}
+	}
+
+	func picture(_ url: String) async -> Data? {
+		guard let core = try? await core() else { return nil }
+		return await core.picture(url: url)
 	}
 
 	func sleep() async {

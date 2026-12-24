@@ -355,6 +355,9 @@ operationId: string
 rejectionCode: string
 type: "itemEditNotSaved"
 } | {
+field: ItemDraftField
+type: "itemDraftRefused"
+} | {
 itemIds: string[]
 operationId: string
 replicaRevision: string
@@ -388,6 +391,15 @@ type: "itemsFound"
 } | {
 type: "itemValueRead"
 value: string
+} | {
+suggestions: ItemSuggestions
+type: "itemValuesSuggested"
+} | {
+/**
+ * Nothing if the text sets up no codes.
+ */
+setup: (TotpSetup | null)
+type: "totpLinkRead"
 } | {
 logins: LoginsForPage
 type: "loginsFound"
@@ -532,6 +544,10 @@ type: "blocked"
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("platformStorage" | "replica")
+/**
+ * A line in which something stands that cannot be right.
+ */
+export type ItemDraftField = ("title" | "cardNumber" | "expiryDate" | "dateOfBirth" | "totpSecret")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareAccessMode = ("anyone" | "email-restricted")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
@@ -1136,6 +1152,20 @@ type: "searchItems"
 vaultId: (string | null)
 } | {
 accountId: string
+type: "suggestItemValues"
+/**
+ * The Vault that the Item goes into.
+ */
+vaultId: string
+/**
+ * The line that somebody writes in. Nothing for a form that has just opened.
+ */
+written: (WrittenLine | null)
+} | {
+link: string
+type: "readTotpLink"
+} | {
+accountId: string
 itemId: string
 step: ItemStep
 type: "readItemValue"
@@ -1305,6 +1335,26 @@ type: "login"
 } | {
 type: "newLogin"
 vaultId: string
+})
+/**
+ * What somebody has just written in the form of a new Item.
+ */
+export type WrittenLine = ({
+line: "loginTitle"
+text: string
+} | {
+line: "website"
+text: string
+} | {
+line: "cardNumber"
+text: string
+} | {
+line: "identityTitle"
+text: string
+} | {
+firstName: string
+lastName: string
+line: "personName"
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
 
@@ -1921,6 +1971,36 @@ export interface VaultHit {
 isNamed: boolean
 itemCount: number
 vaultId: string
+}
+/**
+ * What one line says about the others. An empty text means that there is no guess any more. A line that
+ * is not named here has nothing to do with what was written. Nothing takes the place of what somebody
+ * wrote themselves.
+ */
+export interface ItemSuggestions {
+firstName?: (string | null)
+lastName?: (string | null)
+/**
+ * Also for a login whose title is a website. It then takes the place of that title, but only once
+ * somebody has left the line.
+ */
+title?: (string | null)
+/**
+ * The addresses that somebody signs in with most.
+ */
+usernames: string[]
+website?: (string | null)
+}
+/**
+ * What a link or a QR code for one-time codes says.
+ */
+export interface TotpSetup {
+accountName?: (string | null)
+algorithm: TotpAlgorithm
+digits: TotpDigits
+issuer?: (string | null)
+period: number
+secret: string
 }
 /**
  * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.

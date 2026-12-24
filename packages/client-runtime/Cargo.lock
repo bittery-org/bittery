@@ -218,6 +218,7 @@ dependencies = [
  "idna",
  "js-sys",
  "p256",
+ "percent-encoding",
  "publicsuffix",
  "rusqlite",
  "schemars",

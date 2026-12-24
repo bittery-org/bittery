@@ -102,31 +102,28 @@ final class Pictures {
 	private let serverUrl: String
 	private var known: [String: Picture?] = [:]
 	private var loading: [String: Task<Picture?, Never>] = [:]
-	private let session: URLSession = {
-		let configuration = URLSessionConfiguration.ephemeral
-		configuration.urlCache = nil
-		configuration.httpCookieStorage = nil
-		return URLSession(configuration: configuration)
-	}()
+	private let core: any CoreClient
 
-	init(serverUrl: String) { self.serverUrl = serverUrl }
+	init(core: any CoreClient, serverUrl: String) {
+		(self.core, self.serverUrl) = (core, serverUrl)
+	}
 
 	/// What is known already, so that a row that comes back does not blink.
 	subscript(website: String) -> Picture? { known[website] ?? nil }
 
 	func load(_ website: String) async -> Picture? {
 		if let picture = known[website] { return picture }
-		let task = loading[website] ?? Task { [session, serverUrl] in await Self.fetch(website, serverUrl, session) }
+		let task = loading[website] ?? Task { [core, serverUrl] in await Self.fetch(website, serverUrl, core) }
 		loading[website] = task
 		let picture = await task.value
 		(known[website], loading[website]) = (.some(picture), nil)
 		return picture
 	}
 
-	private nonisolated static func fetch(_ website: String, _ serverUrl: String, _ session: URLSession) async -> Picture? {
+	private nonisolated static func fetch(_ website: String, _ serverUrl: String, _ core: any CoreClient) async -> Picture? {
 		guard let url = URL(string: serverUrl)?.appending(components: "favicon", website).appending(queryItems: [.init(name: "size", value: "64")]),
-			let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-			let image = UIImage(data: data), let pixels = image.cgImage, let look = PictureLook(pixels)
+			let data = await core.picture(url.absoluteString), let image = UIImage(data: data), let pixels = image.cgImage,
+			let look = PictureLook(pixels)
 		else { return nil }
 		return Picture(image: image, look: look)
 	}

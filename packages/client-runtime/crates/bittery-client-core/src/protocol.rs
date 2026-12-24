@@ -13,6 +13,7 @@ mod current_user;
 mod device_sessions;
 mod give_access;
 mod invitations;
+mod item_form;
 mod item_list;
 mod logins;
 mod my_invitations;
@@ -24,6 +25,7 @@ pub use current_user::{CurrentUserData, EmergencyKit};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
+pub use item_form::{ItemDraftField, ItemSuggestions, TotpSetup, WrittenLine};
 pub use item_list::{
     CardScheme, HitReason, ItemDetail, ItemHeading, ItemHit, ItemListProjection, ItemPlace,
     ItemPlacesProjection, ItemSearchResult, ItemSection, ItemSorting, ItemStep, ListedItem,
@@ -719,6 +721,17 @@ pub enum RuntimeRequest {
         /// The Vault that somebody looks at. What is in it comes first.
         vault_id: Option<String>,
     },
+    /// What the form of a new Item can fill in by itself. It asks no server.
+    SuggestItemValues {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        /// The Vault that the Item goes into.
+        vault_id: String,
+        /// The line that somebody writes in. Nothing for a form that has just opened.
+        written: Option<WrittenLine>,
+    },
+    /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
+    ReadTotpLink { link: String },
     /// One value of an Item to copy it, for a host whose list has none. A code has a request of its own.
     ReadItemValue {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -1246,6 +1259,8 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
+            Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
+            Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
             Self::TrashItem {
                 account_id,
                 item_id,
@@ -1446,6 +1461,7 @@ impl RuntimeRequest {
             | Self::RecheckDevice
             | Self::NetworkReturned
             | Self::FindLogins { .. }
+            | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
@@ -1482,6 +1498,7 @@ impl RuntimeRequest {
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
+            | Self::SuggestItemValues { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -1633,7 +1650,7 @@ pub enum ShareExpiration {
     ThirtyDays,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LoginItemData {
@@ -2245,7 +2262,7 @@ impl schemars::JsonSchema for TotpDigits {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecureNoteItemData {
@@ -2259,7 +2276,7 @@ pub struct SecureNoteItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CreditCardItemData {
@@ -2323,7 +2340,7 @@ pub struct PhoneNumber {
     pub number: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IdentityItemData {
@@ -2376,7 +2393,7 @@ pub struct IdentityItemData {
     pub tags: Vec<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuthenticatorItemData {
@@ -2811,6 +2828,10 @@ pub enum RuntimeResponse {
         operation_id: String,
         rejection_code: String,
     },
+    /// A line of the form cannot be right. Nothing was saved, so the form stays open.
+    ItemDraftRefused {
+        field: ItemDraftField,
+    },
     ImportBatchAccepted {
         operation_id: String,
         vault_id: String,
@@ -2851,6 +2872,13 @@ pub enum RuntimeResponse {
     ItemValueRead {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         value: crate::SecretString,
+    },
+    ItemValuesSuggested {
+        suggestions: ItemSuggestions,
+    },
+    TotpLinkRead {
+        /// Nothing if the text sets up no codes.
+        setup: Option<TotpSetup>,
     },
     LoginsFound {
         logins: LoginsForPage,

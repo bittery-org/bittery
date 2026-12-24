@@ -10,6 +10,7 @@ export const iosSurface = {
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlockAccounts",
+		"createItem",
 		"findServer",
 		"inspectLocalData",
 		"itemTotp",
@@ -24,6 +25,7 @@ export const iosSurface = {
 		"readEmergencyKit",
 		"readItemValue",
 		"readSecretKeyHint",
+		"readTotpLink",
 		"recheckDevice",
 		"recordActivity",
 		"removeAccount",
@@ -35,6 +37,8 @@ export const iosSurface = {
 		"setItemFavorite",
 		"setMasterPasswordReentryPeriod",
 		"signIn",
+		"suggestItemValues",
+		"updateItem",
 	],
 	RuntimeResponse: [
 		"accepted",
@@ -46,8 +50,11 @@ export const iosSurface = {
 		"biometricUnlock",
 		"deviceRechecked",
 		"emergencyKitRead",
+		"itemDraftRefused",
+		"itemEditNotSaved",
 		"itemTotp",
 		"itemValueRead",
+		"itemValuesSuggested",
 		"itemsFound",
 		"localData",
 		"localDataReset",
@@ -59,6 +66,7 @@ export const iosSurface = {
 		"serverSearched",
 		"signedIn",
 		"teardown",
+		"totpLinkRead",
 	],
 };
 
