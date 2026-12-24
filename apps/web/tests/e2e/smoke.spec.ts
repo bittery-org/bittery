@@ -9,6 +9,7 @@ import {
 import {
 	createItem,
 	createVault,
+	expectAllSent,
 	itemRow,
 	openAllItems,
 	unlock,
@@ -53,6 +54,8 @@ test("signup, vault, item, sign out, full sign-in", async ({
 
 	const row = itemRow(page, item.title);
 	await expect(row).toBeVisible({ timeout: 30000 });
+	// Signing out clears this device, also of what still waits to be sent.
+	await expectAllSent(page);
 
 	await signOut(page);
 	await signIn(page, user);
