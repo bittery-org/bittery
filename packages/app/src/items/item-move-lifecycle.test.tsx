@@ -15,9 +15,18 @@ import {
 const navigate = mock((_options: unknown) => {});
 const said = mock((_text: string) => {});
 const errors = mock((_text: string) => {});
+const router = {
+	history: {
+		block: () => () => {},
+		location: { search: "", state: {} },
+	},
+};
 mock.module("@tanstack/react-router", () => ({
 	useNavigate: () => navigate,
 	useParams: () => ({ vaultId: "source" }),
+	useSearch: ({ select }: { select: (search: object) => unknown }) =>
+		select({ itemId: "item" }),
+	useRouter: () => router,
 }));
 const ui = await import("@bittery/ui");
 mock.module("@bittery/ui", () => ({
@@ -26,14 +35,17 @@ mock.module("@bittery/ui", () => ({
 }));
 const { ItemsProvider, useItems } = await import("./items-provider");
 const { ItemActionsProvider, useItemActions } = await import("./item-actions");
+const { LeavingProvider } = await import("../frame/leaving");
+const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
 
 /** Stands for the card of the Item. Like the card, it is gone once the Item has left its Vault. */
 function CardInSource() {
-	const { items } = useItems();
+	const { items, vaultById } = useItems();
 	const { move } = useItemActions();
 	const item = items.find(({ vaultId }) => vaultId === "source");
-	return item ? (
-		<button type="button" onClick={() => move(item)}>
+	const target = vaultById.get("target");
+	return item && target ? (
+		<button type="button" onClick={() => move(item, target)}>
 			Move it
 		</button>
 	) : null;
@@ -111,24 +123,19 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 		const { unmount } = render(
 			<RuntimeProvider client={runtime}>
 				<ItemsProvider>
-					<ItemActionsProvider>
-						<CardInSource />
-					</ItemActionsProvider>
+					<LeavingProvider>
+						<VaultKeyTalkProvider>
+							<ItemActionsProvider>
+								<CardInSource />
+							</ItemActionsProvider>
+						</VaultKeyTalkProvider>
+					</LeavingProvider>
 				</ItemsProvider>
 			</RuntimeProvider>,
 			{ wrapper: I18nProvider },
 		);
 		try {
 			fireEvent.click(await screen.findByText("Move it"));
-			fireEvent.click(await screen.findByRole("button", { name: "Vault" }));
-			const target = await screen.findByRole("option", { name: "target" });
-			await act(async () => {
-				fireEvent.pointerDown(target);
-				fireEvent.click(target);
-			});
-			await act(async () => {
-				fireEvent.click(screen.getByRole("button", { name: "Move" }));
-			});
 			await transport.settled();
 			expect(
 				transport.calls.filter((call) => call.type === "request"),
@@ -161,7 +168,6 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 			expect(said.mock.calls).toEqual(
 				departure === "projection" ? [["Moving is now in target"]] : [],
 			);
-			expect(screen.queryByTestId("move-item-dialog")).toBeNull();
 			expect(navigate.mock.calls.length).toBe(
 				departure === "projection" ? 1 : 0,
 			);
@@ -172,6 +178,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 						to: "/vaults/$vaultId",
 						params: { vaultId: "target" },
 						search: { itemId: "item" },
+						ignoreBlocker: true,
 					},
 				]);
 		} finally {

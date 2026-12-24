@@ -46,12 +46,14 @@ export function useOpenItem() {
 		[navigate, history],
 	);
 	const close = useCallback(() => {
-		if (history.location.state.openedHere) return history.back();
+		if (history.location.state.openedHere)
+			return history.back({ ignoreBlocker: true });
 		void navigate({
 			to: ".",
 			search: (search: OpenItemSearch) => ({ ...search, itemId: undefined }),
 			replace: true,
 			resetScroll: false,
+			ignoreBlocker: true,
 		});
 	}, [navigate, history]);
 

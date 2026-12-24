@@ -1,6 +1,8 @@
 /** Saves a file that somebody has just decrypted, where the browser puts downloads. */
-export function saveFile(bytes: Uint8Array, name: string) {
-	const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+export function saveFile(content: Uint8Array | Blob, name: string) {
+	const url = URL.createObjectURL(
+		content instanceof Blob ? content : new Blob([content as BlobPart]),
+	);
 	const link = document.createElement("a");
 	link.href = url;
 	link.download = name;
