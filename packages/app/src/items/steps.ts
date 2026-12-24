@@ -97,7 +97,9 @@ export function stepLabel(name: StepName): string {
 	}
 }
 
-export const fullName = (item: Item): string =>
+export const fullName = (
+	item: Pick<Item, "firstName" | "middleName" | "lastName">,
+): string =>
 	[item.firstName, item.middleName, item.lastName].filter(Boolean).join(" ");
 
 /** An address as it stands on a letter. */

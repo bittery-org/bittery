@@ -4,6 +4,7 @@ import { generateTotp } from "@bittery/shared/totp";
 import { copyText, toast } from "@bittery/ui";
 import { useSyncExternalStore } from "react";
 import type { Item } from "./items-provider";
+import { codeOptions } from "./one-time-code";
 import { type Step, type StepName, stepLabel, stepsOf } from "./steps";
 
 /** Whoever has copied one step often wants the next one. It is a little brighter for this long. */
@@ -38,13 +39,6 @@ export function useNextStep(itemId: string): StepName | null {
 
 /** One place for each step of an Item. A list, a card and the right column show the same copy. */
 export const placeOf = (item: Item, name: string) => `${item.id}:${name}`;
-
-export const codeOptions = (item: Item) => ({
-	secret: item.totpSecret ?? "",
-	algorithm: item.totpAlgorithm,
-	digits: item.totpDigits,
-	period: item.totpPeriod,
-});
 
 /** Copies a step, or any other value of an Item, and says so. */
 export function useCopy() {

@@ -4,6 +4,7 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	cn,
@@ -13,17 +14,17 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	Label,
+	Field,
 	noticeLook,
+	SecretInput,
 	toast,
 } from "@bittery/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { SecretInput } from "@/components/secret-input";
-import { useI18n } from "@/providers/i18n-provider";
+import { useAttempt } from "./use-attempt";
 
-const rejection = (error: Error) =>
+const rejection = (error: unknown) =>
 	error instanceof RuntimeRequestError ? error.code : undefined;
 
 /**
@@ -37,31 +38,46 @@ export function SessionEndedNotice() {
 	const session = useRuntimeSession();
 	const queryClient = useQueryClient();
 	const router = useRouter();
-	const [asking, setAsking] = useState(false);
+	const [isAsking, setIsAsking] = useState(false);
+	const [masterPassword, setMasterPassword] = useState("");
+	const [error, setError] = useState<string>();
+	const unlocking = useAttempt();
 	const ended =
 		session.state === "unlocked" &&
 		session.waitingReason === "reauthenticationRequired";
-	const unlock = useMutation({
-		mutationFn: async (masterPassword: string) => {
+
+	const ask = (isOpen: boolean) => {
+		if (unlocking.isRunning) return;
+		setIsAsking(isOpen);
+		setMasterPassword("");
+		setError(undefined);
+	};
+	const unlock = () =>
+		unlocking.run(async () => {
 			if (session.accountId === null) return;
-			await client.quickUnlock({
-				accountId: session.accountId,
-				masterPassword,
-			});
-		},
-		onSuccess: () => {
-			setAsking(false);
-			// What the Server refused in the meantime can be read again.
-			void queryClient.invalidateQueries();
-		},
-		onError: (error) => {
-			if (rejection(error) !== "ACCOUNT_DELETED") return;
-			// Nothing is left to go on with. The guard of the app leads to the sign-in.
-			toast.error(errorText(error));
-			queryClient.clear();
-			void router.invalidate();
-		},
-	});
+			if (masterPassword === "") return setError(m.master_password_missing());
+			try {
+				await client.quickUnlock({
+					accountId: session.accountId,
+					masterPassword,
+				});
+				setIsAsking(false);
+				setMasterPassword("");
+				// What the Server refused in the meantime can be read again.
+				void queryClient.invalidateQueries();
+			} catch (cause) {
+				setError(
+					rejection(cause) === "CREDENTIALS_REJECTED"
+						? m.session_ended_error_rejected()
+						: errorText(cause),
+				);
+				if (rejection(cause) !== "ACCOUNT_DELETED") return;
+				// Nothing is left to go on with. The guard of the app leads to the sign-in.
+				toast.error(errorText(cause));
+				queryClient.clear();
+				void router.invalidate();
+			}
+		});
 
 	return (
 		<>
@@ -74,29 +90,18 @@ export function SessionEndedNotice() {
 					{ended ? m.session_ended_notice() : null}
 				</p>
 				{ended && (
-					<Button
-						onClick={() => {
-							unlock.reset();
-							setAsking(true);
-						}}
-					>
-						{m.session_ended_action()}
-					</Button>
+					<Button onClick={() => ask(true)}>{m.session_ended_action()}</Button>
 				)}
 			</div>
-			<Dialog
-				open={asking}
-				onOpenChange={(open) => {
-					if (!unlock.isPending) setAsking(open);
-				}}
-			>
+			<Dialog open={isAsking} onOpenChange={ask}>
 				<DialogContent data-testid="session-ended-dialog">
 					<form
-						className="grid gap-4"
+						method="post"
+						noValidate
+						className="contents"
 						onSubmit={(event) => {
 							event.preventDefault();
-							const data = new FormData(event.currentTarget);
-							unlock.mutate(String(data.get("masterPassword")));
+							void unlock();
 						}}
 					>
 						<DialogHeader>
@@ -105,31 +110,25 @@ export function SessionEndedNotice() {
 								{m.session_ended_dialog_description()}
 							</DialogDescription>
 						</DialogHeader>
-						<div className="grid gap-2">
-							<Label htmlFor="session-ended-password">
-								{m.auth_signin_label_password()}
-							</Label>
+						<Field label={m.master_password()} error={error}>
 							<SecretInput
-								label={m.auth_signin_label_password()}
 								id="session-ended-password"
-								name="masterPassword"
 								autoComplete="current-password"
 								autoFocus
-								required
+								value={masterPassword}
+								onValueChange={(next) => {
+									setError(undefined);
+									setMasterPassword(next);
+								}}
 							/>
-							{unlock.isError && (
-								<p role="alert" className="text-destructive text-sm">
-									{rejection(unlock.error) === "CREDENTIALS_REJECTED"
-										? m.session_ended_error_rejected()
-										: errorText(unlock.error)}
-								</p>
-							)}
-						</div>
+						</Field>
 						<DialogFooter>
-							<Button variant="main" type="submit" disabled={unlock.isPending}>
-								{unlock.isPending
-									? m.session_ended_dialog_busy()
-									: m.session_ended_dialog_submit()}
+							<Button
+								variant="main"
+								type="submit"
+								busy={unlocking.isRunning && m.session_ended_dialog_busy()}
+							>
+								{m.session_ended_dialog_submit()}
 							</Button>
 						</DialogFooter>
 					</form>

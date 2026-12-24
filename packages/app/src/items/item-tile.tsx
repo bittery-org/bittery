@@ -11,7 +11,8 @@ import { usePlatform } from "../platform";
 import { cardMark } from "./card-mark";
 import type { Item } from "./items-provider";
 
-const signs: Partial<Record<ItemCategory, typeof IconFileText>> = {
+/** What stands on the tile of an Item that has no picture. */
+export const itemSigns: Partial<Record<ItemCategory, typeof IconFileText>> = {
 	"secure-note": IconFileText,
 	"credit-card": IconCreditCard,
 	identity: IconIdCard,
@@ -27,7 +28,7 @@ export function ItemTile({
 	className?: string;
 }) {
 	const { serverUrl } = usePlatform();
-	const Sign = signs[item.category];
+	const Sign = itemSigns[item.category];
 	return (
 		<Tile
 			name={item.title}

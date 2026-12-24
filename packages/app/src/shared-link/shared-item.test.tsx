@@ -1,13 +1,8 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { I18nProvider } from "@bittery/i18n/react/browser";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-
-mock.module("@/providers/i18n-provider", () => ({
-	useI18n: () => ({
-		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
-	}),
-}));
-const { SharedItemDisplay } = await import("./shared-item-display");
+import { SharedItem } from "./shared-item";
 
 afterEach(cleanup);
 
@@ -62,65 +57,62 @@ const EVERYTHING: Required<SharedItemPayload> = {
 	totpPeriod: 60,
 };
 
-const shownValues = (container: HTMLElement) =>
-	[
-		...[...container.querySelectorAll("input")].map((input) => input.value),
-		...[...container.querySelectorAll("pre")].map((text) => text.textContent),
-	].join("|");
+const show = (item: SharedItemPayload) =>
+	render(
+		<I18nProvider>
+			<SharedItem item={item} until={null} opensOnce={false} />
+		</I18nProvider>,
+	).container;
 
 test("the recipient sees everything that was shared", () => {
-	const { container } = render(<SharedItemDisplay item={EVERYTHING} />);
-	const shown = shownValues(container);
-	const { title, category, ...shared } = EVERYTHING;
+	const container = show(EVERYTHING);
+	for (const button of screen.getAllByRole("button", { name: /^Show/ }))
+		fireEvent.click(button);
+	const shown = container.textContent ?? "";
+	const { category, addresses, cardNumber, expiryDate, ...shared } = EVERYTHING;
 	const leaves = (value: unknown, name = ""): string[] => {
 		if (typeof value !== "object" || value === null)
-			return name === "id" || name === "type" || name === "label"
-				? []
-				: [String(value)];
+			return name === "id" || name === "type" ? [] : [String(value)];
 		return Object.entries(value).flatMap(([key, entry]) => leaves(entry, key));
 	};
-	for (const value of leaves(shared)) expect(shown).toContain(value);
-	for (const label of ["Pin", "Branch", "Help", "Contact", "Summer house"])
-		expect(screen.getByLabelText(label)).toBeTruthy();
+	// Nobody needs to read how an address begins. It is copied with it.
+	for (const value of leaves(shared))
+		expect(shown).toContain(value.replace("https://", ""));
+	for (const { id, ...address } of addresses)
+		for (const part of Object.values(address)) expect(shown).toContain(part);
+	expect(shown).toContain(cardNumber);
+	expect(shown).toContain("12 / 30");
 });
 
 test("a secret starts hidden and is shown on request", () => {
-	render(
-		<SharedItemDisplay
-			item={{ title: "Passport", category: "identity", passportNumber: "C01X" }}
-		/>,
-	);
-	const label = "vaults_detail_items_form_identity_field_passport_number";
-	const field = screen.getByLabelText<HTMLInputElement>(label);
-	expect(field.type).toBe("password");
-	fireEvent.click(
-		screen.getByRole("button", {
-			name: "vaults_detail_items_detail_action_show_field",
-		}),
-	);
-	expect(field.type).toBe("text");
+	const container = show({
+		title: "Bank",
+		category: "login",
+		password: "secret password",
+		customFields: [{ id: "1", label: "Pin", value: "4711", type: "password" }],
+	});
+	expect(container.textContent).not.toContain("4711");
+	expect(container.textContent).not.toContain("secret password");
+	fireEvent.click(screen.getByRole("button", { name: "Show Pin" }));
+	expect(container.textContent).toContain("4711");
+	fireEvent.click(screen.getByRole("button", { name: "Show" }));
+	expect(container.textContent).toContain("secret password");
 });
 
 test("only websites can be opened", () => {
-	const urls = [
-		"https://example.com",
-		"example.com/login",
-		"javascript:alert(1)",
-		"javascript://example.com/%0aalert(1)",
-		"data:text/html,hello",
-		"not a website",
-	];
-	render(
-		<SharedItemDisplay item={{ title: "Links", category: "login", urls }} />,
-	);
-	const opened: string[] = [];
-	window.open = (url) => {
-		opened.push(String(url));
-		return null;
-	};
-	for (const button of screen.getAllByRole("button", {
-		name: "vaults_detail_items_detail_action_open_field",
-	}))
-		fireEvent.click(button);
-	expect(opened).toEqual(["https://example.com", "https://example.com/login"]);
+	show({
+		title: "Links",
+		category: "login",
+		urls: [
+			"https://example.com",
+			"example.com/login",
+			"javascript:alert(1)",
+			"javascript://example.com/%0aalert(1)",
+			"data:text/html,hello",
+			"not a website",
+		],
+	});
+	expect(
+		screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+	).toEqual(["https://example.com", "https://example.com/login"]);
 });

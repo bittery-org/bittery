@@ -1,10 +1,9 @@
-import "../../../../packages/client-runtime/src/testing/jsdom-preload";
 import { afterEach, expect, test } from "bun:test";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
+import { I18nProvider } from "@bittery/i18n/react/browser";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { I18nProvider } from "../providers/i18n-provider";
 import { StorageAvailabilityBoundary } from "./storage-availability-boundary";
 
 afterEach(cleanup);

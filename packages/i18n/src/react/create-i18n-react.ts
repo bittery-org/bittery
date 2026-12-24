@@ -22,7 +22,8 @@ import {
 
 interface I18nContextValue<M> {
 	locale: AppLocale;
-	setLocale: (locale: AppLocale) => void;
+	/** Whoever only visits, like the reader of a share link, leaves nothing behind in the browser. */
+	setLocale: (locale: AppLocale, options?: { isStored?: boolean }) => void;
 	m: M;
 }
 
@@ -95,14 +96,14 @@ export function createI18nReact<M extends MessageCatalog>(input: {
 		}, [applyLocale]);
 
 		const setLocale = useCallback(
-			(nextLocale: AppLocale) => {
+			(nextLocale: AppLocale, { isStored = true } = {}) => {
 				hasManualLocaleSelectionRef.current = true;
 				applyLocale(nextLocale);
 				setLocaleState(nextLocale);
 				void persistLocaleSelection({
 					locale: nextLocale,
 					runtime,
-					storage,
+					storage: isStored ? storage : undefined,
 					storageKey,
 				});
 			},

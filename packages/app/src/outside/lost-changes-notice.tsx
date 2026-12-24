@@ -2,8 +2,8 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { Question } from "@bittery/ui";
-import { useI18n } from "@/providers/i18n-provider";
 
 /** Core keeps the count until someone has confirmed it here. */
 export function LostChangesNotice() {

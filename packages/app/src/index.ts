@@ -4,6 +4,7 @@ export type { OpenItemSearch } from "./items/open-item";
 export { phoneLabel } from "./items/phone-label";
 export { saveFile } from "./items/save-file";
 export { UnsavedChangesNotice } from "./items/unsaved-changes-notice";
+export * from "./outside";
 export {
 	AllItemsPage,
 	FavoritesPage,

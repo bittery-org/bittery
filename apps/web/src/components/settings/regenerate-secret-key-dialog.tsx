@@ -1,6 +1,8 @@
+import { downloadKit } from "@bittery/app";
+import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { toast } from "@bittery/ui";
 import { IconArrowLeftRight as RefreshCw } from "@bittery/ui/icons";
-import { downloadRecoveryKit } from "@/lib/recovery-kit";
+import { getServerUrl } from "@/lib/auth-server";
 import { useI18n } from "@/providers/i18n-provider";
 import { NewKeyDialog } from "./new-key-dialog";
 
@@ -12,45 +14,15 @@ export function RegenerateSecretKeyDialog({
 	onChanged: () => void;
 }) {
 	const { m } = useI18n();
+	const identity = useRuntimeAccountIdentity();
 
-	const downloadKit = async (secretKey: string) => {
-		const result = await downloadRecoveryKit({
-			fileName: "bittery-new-secret-key",
-			title: m.settings_secret_key_regenerate_kit_title(),
-			subtitle: m.settings_secret_key_regenerate_kit_subtitle(),
-			entries: [
-				{
-					label: m.settings_secret_key_regenerate_kit_entry_label(),
-					value: secretKey,
-					description: m.settings_secret_key_regenerate_kit_entry_description(),
-				},
-			],
-			cautions: [
-				m.settings_secret_key_regenerate_kit_caution_destroy_old(),
-				m.settings_secret_key_regenerate_kit_caution_store_offline(),
-				m.settings_secret_key_regenerate_kit_caution_setup_recovery_key(),
-			],
-			footerNote: m.settings_recovery_key_common_kit_footer_note(),
-			includeHandwrittenPasswordSection: true,
-			labels: {
-				documentTitle: m.settings_recovery_key_common_kit_document_title(),
-				generatedLabel: m.settings_recovery_key_common_kit_generated_label(),
-				storeOfflineHeading:
-					m.settings_recovery_key_common_kit_store_offline_heading(),
-				badgeText: m.settings_recovery_key_common_kit_badge_text(),
-				handwrittenTitle:
-					m.settings_secret_key_regenerate_kit_handwritten_title(),
-				handwrittenDescription:
-					m.settings_secret_key_regenerate_kit_handwritten_description(),
-				handwrittenPasswordLabel:
-					m.settings_secret_key_regenerate_kit_handwritten_password_label(),
-			},
+	const downloadNewKit = async (secretKey: string) => {
+		await downloadKit({
+			keys: { secretKey },
+			owner: [identity?.name, identity?.email].filter((name) => name != null),
+			serverUrl: getServerUrl(),
 		});
-		toast.success(
-			result === "pdf-downloaded"
-				? m.settings_secret_key_regenerate_toast_kit_pdf_downloaded()
-				: m.settings_secret_key_regenerate_toast_kit_text_downloaded(),
-		);
+		toast.success(m.settings_kit_downloaded());
 	};
 
 	return (
@@ -59,7 +31,7 @@ export function RegenerateSecretKeyDialog({
 			kind="secretKey"
 			icon={<RefreshCw className="mr-2 h-4 w-4" />}
 			destructive
-			downloadKit={downloadKit}
+			downloadKit={downloadNewKit}
 			testId="regenerate-secret-key-dialog"
 			onChanged={onChanged}
 			texts={{

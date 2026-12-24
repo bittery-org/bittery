@@ -5,14 +5,3 @@
 
 @source "../../../packages/ui/src";
 @source "../../../packages/app/src";
-
-/* Breathing glow segment on the auth "vault doors" seam */
-@keyframes auth-seam-breathe {
-	0%,
-	100% {
-		opacity: 0.55;
-	}
-	50% {
-		opacity: 1;
-	}
-}

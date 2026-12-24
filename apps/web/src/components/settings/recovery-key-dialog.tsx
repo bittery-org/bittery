@@ -1,9 +1,11 @@
+import { downloadKit } from "@bittery/app";
+import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { toast } from "@bittery/ui";
 import {
 	IconArrowLeftRight as RefreshCw,
 	IconShieldCheck as Shield,
 } from "@bittery/ui/icons";
-import { downloadRecoveryKit } from "@/lib/recovery-kit";
+import { getServerUrl } from "@/lib/auth-server";
 import { useI18n } from "@/providers/i18n-provider";
 import { NewKeyDialog } from "./new-key-dialog";
 
@@ -21,52 +23,15 @@ export function RecoveryKeyDialog({
 	onClose?: () => void;
 }) {
 	const { m } = useI18n();
+	const identity = useRuntimeAccountIdentity();
 
-	const downloadKit = async (recoveryKey: string) => {
-		const kit = replace
-			? {
-					fileName: "bittery-recovery-kit-regenerated",
-					title: m.settings_recovery_key_regenerate_kit_title(),
-					subtitle: m.settings_recovery_key_regenerate_kit_subtitle(),
-					label: m.settings_recovery_key_regenerate_kit_entry_label(),
-					description:
-						m.settings_recovery_key_regenerate_kit_entry_description(),
-					cautions: [
-						m.settings_recovery_key_regenerate_kit_caution_destroy_old(),
-						m.settings_recovery_key_regenerate_kit_caution_store_offline(),
-						m.settings_recovery_key_regenerate_kit_caution_separate_backups(),
-					],
-				}
-			: {
-					fileName: "bittery-recovery-kit",
-					title: m.settings_recovery_key_setup_kit_title(),
-					subtitle: m.settings_recovery_key_setup_kit_subtitle(),
-					label: m.settings_recovery_key_setup_kit_entry_label(),
-					description: m.settings_recovery_key_setup_kit_entry_description(),
-					cautions: [
-						m.settings_recovery_key_setup_kit_caution_separate_manager(),
-						m.settings_recovery_key_setup_kit_caution_keep_offline_backup(),
-						m.settings_recovery_key_setup_kit_caution_anyone_can_reset(),
-					],
-				};
-		const { label, description, ...document } = kit;
-		const result = await downloadRecoveryKit({
-			...document,
-			entries: [{ label, value: recoveryKey, description }],
-			footerNote: m.settings_recovery_key_common_kit_footer_note(),
-			labels: {
-				documentTitle: m.settings_recovery_key_common_kit_document_title(),
-				generatedLabel: m.settings_recovery_key_common_kit_generated_label(),
-				storeOfflineHeading:
-					m.settings_recovery_key_common_kit_store_offline_heading(),
-				badgeText: m.settings_recovery_key_common_kit_badge_text(),
-			},
+	const downloadNewKit = async (recoveryKey: string) => {
+		await downloadKit({
+			keys: { recoveryKey },
+			owner: [identity?.name, identity?.email].filter((name) => name != null),
+			serverUrl: getServerUrl(),
 		});
-		toast.success(
-			result === "pdf-downloaded"
-				? m.settings_recovery_key_common_toast_kit_pdf_downloaded()
-				: m.settings_recovery_key_common_toast_kit_text_downloaded(),
-		);
+		toast.success(m.settings_kit_downloaded());
 	};
 
 	const common = {
@@ -81,7 +46,7 @@ export function RecoveryKeyDialog({
 			accountId={accountId}
 			kind="recoveryKey"
 			icon={<RefreshCw className="mr-2 h-4 w-4" />}
-			downloadKit={downloadKit}
+			downloadKit={downloadNewKit}
 			testId="regenerate-recovery-key-dialog"
 			texts={{
 				...common,
@@ -104,7 +69,7 @@ export function RecoveryKeyDialog({
 			accountId={accountId}
 			kind="recoveryKey"
 			icon={<Shield className="mr-2 h-4 w-4" />}
-			downloadKit={downloadKit}
+			downloadKit={downloadNewKit}
 			testId="setup-recovery-key-dialog"
 			onClose={onClose}
 			texts={{
