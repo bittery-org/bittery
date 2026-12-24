@@ -108,7 +108,9 @@ export const ItemRow = memo(function ItemRow({
 					{!isInVault && !hasManyVaults && vault && !item.unsaved && (
 						<span className="hidden h-4.5 min-w-0 flex-1 flex-wrap gap-x-1.5 overflow-hidden phone:flex">
 							<VaultSign vault={vault} className="my-0.5 size-3.5" />
-							<span className="whitespace-nowrap">{vault.name}</span>
+							<span className="whitespace-nowrap">
+								<FoundText query={query}>{vault.name}</FoundText>
+							</span>
 						</span>
 					)}
 				</span>

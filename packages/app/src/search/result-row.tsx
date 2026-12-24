@@ -139,7 +139,7 @@ export function ResultRow({
 				!isSelected && "[&_h3]:text-ink-soft",
 				// Somebody has typed the name of this Vault: one large row, and Enter goes there.
 				isMeant &&
-					"[--spacing-row:3.75rem] [&_[data-travels=picture]]:-m-1 [&_[data-travels=picture]]:[--spacing-tile:2.25rem] [&_h3]:font-semibold [&_h3]:text-ink [&_h3]:text-lead",
+					"[--spacing-row:3.75rem] [&_[data-travels=picture]]:-m-1 [&_[data-travels=picture]]:[--spacing-tile:2.25rem] [&_h3]:font-semibold [&_h3]:text-ink [&_h3]:text-lead phone:rounded-box phone:bg-key phone:shadow-key",
 			)}
 		/>
 	);

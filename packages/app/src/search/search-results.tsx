@@ -158,7 +158,7 @@ export function SearchResults({
 				))}
 				{openId === null && <Highlight at={`${query}:${index}`} />}
 				{isGuess ? (
-					<div className="px-inset pt-4">
+					<div className="flex px-inset pt-4 phone:*:flex-auto">
 						<MakeNew query={query} />
 					</div>
 				) : (

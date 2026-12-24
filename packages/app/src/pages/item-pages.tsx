@@ -177,12 +177,38 @@ function ItemPage({
 			{state === "ready" ? (
 				<>
 					{notices}
-					{children || nothing}
+					{children ? (
+						<>
+							{children}
+							<RestLinks />
+						</>
+					) : (
+						nothing
+					)}
 				</>
 			) : (
 				<NoItemsYet />
 			)}
 		</>
+	);
+}
+
+/** What stands at the end of the left column, where there is no room for one. */
+function RestLinks() {
+	const { m } = useI18n();
+	const look = "rounded-in font-quiet transition-colors hover:text-ink";
+	return (
+		<nav
+			aria-label={m.nav_more()}
+			className="flex flex-wrap gap-4 whitespace-nowrap px-inset py-4 text-ink-quiet text-small columns:hidden"
+		>
+			<Link to="/vaults/trash" className={look}>
+				{m.trash()}
+			</Link>
+			<Link to="/vaults/links" className={look}>
+				{m.item_share_history()}
+			</Link>
+		</nav>
 	);
 }
 
