@@ -21,8 +21,11 @@ pub struct DesktopAppAccount {
     deny_unknown_fields
 )]
 pub enum ToDesktopApp {
-    /// The person clicked and wants to unlock the app.
-    AskToUnlock,
+    /// The person clicked and wants to unlock the app: with a finger where they are, or with the password
+    /// in the window of the app.
+    AskToUnlock {
+        with_biometrics: bool,
+    },
     RequestUnlockKey {
         request: UnlockKeyRequest,
     },
@@ -46,6 +49,8 @@ pub enum FromDesktopApp {
     State {
         accounts: Vec<DesktopAppAccount>,
         colors: AppColors,
+        /// Set when a finger or a face would open an Account there now.
+        biometrics: Option<BiometricHardware>,
     },
     UnlockKey {
         answer: SealedUnlockKey,

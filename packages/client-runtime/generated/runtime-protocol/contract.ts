@@ -6,12 +6,17 @@
  */
 export type FromDesktopApp = ({
 accounts: DesktopAppAccount[]
+/**
+ * Set when a finger or a face would open an Account there now.
+ */
+biometrics: (BiometricHardware | null)
 colors: AppColors
 type: "state"
 } | {
 answer: SealedUnlockKey
 type: "unlockKey"
 })
+export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AppColors = ("light" | "dark" | "system")
 export type ObservationRequest = ({
 accountId: string
@@ -517,7 +522,6 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
-export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 /**
  * What is at an address that somebody typed.
  */
@@ -1369,6 +1373,7 @@ export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
  */
 export type ToDesktopApp = ({
 type: "askToUnlock"
+withBiometrics: boolean
 } | {
 request: UnlockKeyRequest
 type: "requestUnlockKey"
@@ -1394,6 +1399,11 @@ export interface DesktopAppAccount {
 isOpen: boolean
 serverUrl: string
 userId: string
+}
+export interface BiometricHardware {
+hasHardware: boolean
+isEnrolled: boolean
+kind: (BiometricKind | null)
 }
 /**
  * The answer. It opens once, for the one that asked and only for a short time.
@@ -1854,11 +1864,6 @@ export interface BiometricAccountAvailability {
 accountId: string
 enabled: boolean
 failure: (BiometricFailure | null)
-}
-export interface BiometricHardware {
-hasHardware: boolean
-isEnrolled: boolean
-kind: (BiometricKind | null)
 }
 export interface BiometricAccountUnlock {
 accountId: string

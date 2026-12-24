@@ -1688,6 +1688,17 @@
                 "$ref": "#/$defs/DesktopAppAccount"
               }
             },
+            "biometrics": {
+              "description": "Set when a finger or a face would open an Account there now.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BiometricHardware"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "colors": {
               "$ref": "#/$defs/AppColors"
             },
@@ -1700,7 +1711,8 @@
           "required": [
             "type",
             "accounts",
-            "colors"
+            "colors",
+            "biometrics"
           ]
         },
         {
@@ -10778,17 +10790,21 @@
       "description": "What the browser extension sends to the desktop app.",
       "oneOf": [
         {
-          "description": "The person clicked and wants to unlock the app.",
+          "description": "The person clicked and wants to unlock the app: with a finger where they are, or with the password\nin the window of the app.",
           "type": "object",
           "properties": {
             "type": {
               "type": "string",
               "const": "askToUnlock"
+            },
+            "withBiometrics": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false,
           "required": [
-            "type"
+            "type",
+            "withBiometrics"
           ]
         },
         {
