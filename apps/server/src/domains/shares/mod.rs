@@ -145,17 +145,10 @@ pub(crate) async fn list_share_links_by_item(
         return Err(AppError::not_found("Item not found"));
     };
 
-    let links = load_share_links_for_item(pool, &scoped_item.item_id).await?;
-    let visible_links = if scoped_item.role.can_manage() {
-        links
-    } else {
-        links
-            .into_iter()
-            .filter(|link| link.created_by_id == user_id)
-            .collect()
-    };
+    let only_own = (!scoped_item.role.can_manage()).then_some(user_id);
+    let links = load_share_links_for_item(pool, &scoped_item.item_id, only_own).await?;
     Ok(ShareLinkListResponse {
-        links: list_entries(pool, visible_links).await?,
+        links: list_entries(pool, links).await?,
         base_share_url: base_share_url(server_config),
     })
 }
