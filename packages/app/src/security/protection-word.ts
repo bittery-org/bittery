@@ -15,6 +15,23 @@ const words = {
 	files: m.protects_files,
 } satisfies Record<Protected, () => string>;
 
+const behind = {
+	money: m.behind_money,
+	home: m.behind_home,
+	server: m.behind_server,
+	domain: m.behind_domain,
+	accounts: m.behind_accounts,
+	code: m.behind_code,
+	person: m.behind_person,
+	files: m.behind_files,
+} satisfies Record<Protected, () => string>;
+
+/** What somebody gets into who has read this password in a leak. */
+export function leakWord(item: Item): string | undefined {
+	const what = protectedBy(item);
+	return what && behind[what]();
+}
+
 /** Why this password matters. If Bittery does not know, it says how long the password is, and how old. */
 export function protectionWord(item: Item, now = Date.now()): string {
 	const what = protectedBy(item);

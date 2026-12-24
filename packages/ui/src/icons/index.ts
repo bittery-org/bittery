@@ -19,6 +19,7 @@ export {
 	ChevronRight as IconChevronRight,
 	ChevronsUpDown as IconChevronsUpDown,
 	ChevronUp as IconChevronUp,
+	Circle as IconCircle,
 	CircleAlert as IconCircleAlert,
 	CircleCheck as IconCircleCheck,
 	CircleMinus as IconCircleMinus,
