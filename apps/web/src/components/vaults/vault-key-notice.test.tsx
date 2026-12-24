@@ -2,7 +2,6 @@ import "../../../../../packages/client-runtime/src/testing/jsdom-preload";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { withVerifiedRecipientKeys } from "@/lib/recipient-key-verification";
 
 globalThis.Event = window.Event;
 globalThis.CustomEvent = window.CustomEvent;
@@ -19,12 +18,7 @@ const replaceVaultKey = mock(
 						);
 		}),
 );
-const session = { state: "unlocked", accountId: "account-1" };
-const client = {
-	replaceVaultKey,
-	recipientKeyScope: async () => ({ scope: "scope" }),
-	session: () => ({ getSnapshot: () => session, subscribe: () => () => {} }),
-};
+const client = { replaceVaultKey };
 const success = mock((_message: string) => {});
 const failed = mock((_message: string) => {});
 const ui = await import("@bittery/ui");
@@ -40,15 +34,6 @@ mock.module("@/providers/i18n-provider", () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
 	}),
 }));
-mock.module("@/providers/recipient-key-verification-provider", () => ({
-	useRecipientKeyVerification: () => ({
-		run: (
-			task: Parameters<typeof withVerifiedRecipientKeys>[2],
-			signal?: AbortSignal,
-		) =>
-			withVerifiedRecipientKeys(client as never, async () => {}, task, signal),
-	}),
-}));
 
 const { VaultKeyNotice } = await import("./vault-key-notice");
 
@@ -58,7 +43,9 @@ afterEach(() => {
 });
 
 async function replace() {
-	const view = render(<VaultKeyNotice vaultId="vault-1" members={[]} />);
+	const view = render(
+		<VaultKeyNotice accountId="account-1" vaultId="vault-1" />,
+	);
 	fireEvent.click(
 		view.getByRole("button", { name: "vault_key_notice_action_replace" }),
 	);
@@ -125,7 +112,7 @@ describe("The notice that a Vault needs a new key", () => {
 		expect(failed).not.toHaveBeenCalled();
 	});
 
-	test("a cancelled verification needs no message", async () => {
+	test("an interrupted replacement needs no message", async () => {
 		const view = await replace();
 		settle(new RuntimeRequestError("CANCELLED", "cancelled"));
 		await waitFor(() =>

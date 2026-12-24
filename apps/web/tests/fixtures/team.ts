@@ -4,6 +4,7 @@ import { uiText } from "./messages";
 import {
 	cssAttributeValue,
 	gotoRoute,
+	returnToTab,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "./vault";
@@ -70,8 +71,8 @@ export async function inviteMember(
 	page: Page,
 	email: string,
 	role: TeamRole = "member",
-	/** What the person read out. Only somebody with an Account that can join is asked for it. */
-	fingerprint?: string,
+	/** The names of the Vaults that wait for the person after joining. */
+	vaults: readonly string[] = [],
 ): Promise<string> {
 	await page
 		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
@@ -83,8 +84,9 @@ export async function inviteMember(
 		await dialog.getByRole("combobox").click();
 		await page.getByRole("option", { name: uiText("team_role_admin") }).click();
 	}
+	for (const vault of vaults)
+		await dialog.getByRole("checkbox", { name: vault, exact: true }).check();
 	await page.getByTestId("invite-submit-button").click();
-	if (fingerprint) await confirmRecipientFingerprint(page, fingerprint);
 
 	const inviteLink = page.getByTestId("invite-link-value");
 	await expect(inviteLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -97,37 +99,25 @@ export async function inviteMember(
 	return inviteUrl;
 }
 
-/** The sharing key fingerprint a member reads out to whoever adds them to a Vault. */
-export async function readOwnFingerprint(page: Page): Promise<string> {
-	// A full navigation would restart the Runtime locked, so this uses the app's own links.
-	await page.locator('a[href="/settings"]').first().click();
-	await page
-		.getByRole("tab", { name: uiText("settings_tab_security"), exact: true })
-		.click();
-	await page
-		.getByRole("button", { name: uiText("recipient_key_show") })
-		.click();
-	const code = page.getByTestId("own-key-fingerprint");
-	await expect(code).toHaveText(/^BVK1-[A-F0-9]{64}$/);
-	return code.innerText();
-}
-
-/** Answers the question for a recipient's fingerprint that comes before the first Vault key. */
-export async function confirmRecipientFingerprint(
+/** Gives somebody who joined the Vaults of their Invitation, on the open Team page. */
+export async function giveWaitingVaults(
 	page: Page,
-	fingerprint: string,
+	email: string,
+	vaults: readonly string[],
 ): Promise<void> {
-	const dialog = page.getByRole("dialog", {
-		name: uiText("recipient_key_verify_title"),
-		exact: true,
-	});
-	await dialog
-		.getByLabel(uiText("recipient_key_fingerprint_label"))
-		.fill(fingerprint);
-	await dialog
-		.getByRole("button", { name: uiText("recipient_key_verify_action") })
+	await returnToTab(page);
+	const row = memberRow(page, email);
+	for (const vault of vaults)
+		await expect(row.getByRole("status")).toContainText(vault, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	await row
+		.getByRole("button", { name: uiText("team_members_action_give_access") })
 		.click();
-	await expect(dialog).toBeHidden();
+	await expect(
+		toastWithText(page, uiText("team_members_toast_access_given")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(row.getByRole("status")).toHaveCount(0);
 }
 
 /** Leaves the Team for a personal one. That ends every Session, so the next page asks to unlock. */

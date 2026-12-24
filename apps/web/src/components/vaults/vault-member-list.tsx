@@ -1,5 +1,5 @@
-import type { VaultMember } from "@bittery/api-contract";
 import { errorText } from "@bittery/client-runtime/presentation";
+import type { VaultMemberProjection } from "@bittery/client-runtime/protocol";
 import {
 	useRuntimeRemoveVaultMember,
 	useRuntimeUpdateVaultMemberRole,
@@ -25,12 +25,9 @@ import {
 } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
 
-/** The vault page lists members under `["runtime", "vaultMembers", accountId, vaultId]`. */
-export const VAULT_MEMBER_KEYS = [["runtime", "vaultMembers"]];
-
 interface VaultMemberListProps {
 	vaultId: string;
-	members: readonly VaultMember[];
+	members: readonly VaultMemberProjection[];
 	userRole: string;
 }
 
@@ -43,9 +40,9 @@ export function VaultMemberList({
 	const canManage = userRole === "owner" || userRole === "admin";
 
 	// A closed, online-only Runtime command. The member's changed access reaches their
-	// Replica through Sync; this list only re-reads its Server members.
-	const updateRoleMutation = useRuntimeUpdateVaultMemberRole(VAULT_MEMBER_KEYS);
-	const removal = useRuntimeRemoveVaultMember(VAULT_MEMBER_KEYS);
+	// Replica and this list through Sync.
+	const updateRoleMutation = useRuntimeUpdateVaultMemberRole();
+	const removal = useRuntimeRemoveVaultMember();
 
 	const handleRoleChange = (
 		userId: string,
@@ -104,7 +101,7 @@ export function VaultMemberList({
 		}
 	};
 
-	const getRoleLabel = (role: VaultMember["role"]) => {
+	const getRoleLabel = (role: VaultMemberProjection["role"]) => {
 		switch (role) {
 			case "owner":
 				return m.vaults_common_role_owner();

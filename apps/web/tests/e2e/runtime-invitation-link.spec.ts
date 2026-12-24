@@ -11,11 +11,11 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	giveWaitingVaults,
 	inviteMember,
 	leaveTeam,
 	memberRow,
 	openTeamPage,
-	readOwnFingerprint,
 } from "../fixtures/team";
 import {
 	createItem,
@@ -69,9 +69,8 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 }) => {
 	test.setTimeout(480000);
 	await signIn(page, owner);
-	const sharedVault = await createVault(page, `Shared ${nanoid(6)}`, {
-		type: "team",
-	});
+	const sharedName = `Shared ${nanoid(6)}`;
+	const sharedVault = await createVault(page, sharedName, { type: "team" });
 	const sharedItem = await createLogin(page);
 	await openTeamPage(page);
 	const invited = invitee();
@@ -90,19 +89,15 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 				.getAttribute("data-vault-id")) ?? "";
 		await openVault(member, personalId);
 		const personalItem = await createLogin(member);
-		const fingerprint = await readOwnFingerprint(member);
 		await leaveTeam(member, owner.organizationName);
 
 		await returnToTab(page);
 		await expect(memberRow(page, returning.email)).toHaveCount(0, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		const link = await inviteMember(
-			page,
-			returning.email,
-			"member",
-			fingerprint,
-		);
+		const link = await inviteMember(page, returning.email, "member", [
+			sharedName,
+		]);
 
 		// The link opens a new document, so it starts locked, and leaving ended the Session.
 		await member.goto(link);
@@ -128,6 +123,7 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 		});
 		await expect(memberRow(member, returning.email)).toBeVisible();
 
+		await giveWaitingVaults(page, returning.email, [sharedName]);
 		await openVault(member, sharedVault);
 		await openItem(member, sharedItem);
 		await openVault(member, personalId);
@@ -137,45 +133,43 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 	}
 });
 
-test("an invitation without a checked fingerprint still has a link", async ({
+test("an invited person gets two Vaults with one click", async ({
 	page,
 	browser,
 }) => {
 	test.setTimeout(480000);
 	await signIn(page, owner);
+	const vaults: { id: string; name: string; item: string }[] = [];
+	for (const kind of ["Hosting", "Finance"]) {
+		const name = `${kind} ${nanoid(6)}`;
+		const id = await createVault(page, name, { type: "team" });
+		vaults.push({ id, name, item: await createLogin(page) });
+	}
+	const names = vaults.map(({ name }) => name);
 	await openTeamPage(page);
 	const invited = invitee();
+	const link = await inviteMember(page, invited.email, "member", names);
+
 	const context = await browser.newContext();
 	try {
 		const member = await context.newPage();
-		await signUpFromInvite(
-			member,
-			await inviteMember(page, invited.email),
-			invited,
-		);
-		await leaveTeam(member, owner.organizationName);
+		await signUpFromInvite(member, link, invited);
+		await member.locator('a[href="/vaults"]').first().click();
+		await expect(
+			member.getByTestId("vault-nav-link").filter({ hasText: "Personal" }),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		for (const { id } of vaults)
+			await expect(member.locator(`a[href="/vaults/${id}"]`)).toHaveCount(0);
+
+		await giveWaitingVaults(page, invited.email, names);
+
+		for (const { id, item } of vaults) {
+			await openVault(member, id);
+			await openItem(member, item);
+		}
 	} finally {
 		await context.close();
 	}
-	await returnToTab(page);
-	await expect(memberRow(page, invited.email)).toHaveCount(0, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-
-	await page
-		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
-		.click();
-	const dialog = page.getByTestId("invite-dialog");
-	await dialog.locator("#email").fill(invited.email);
-	await page.getByTestId("invite-submit-button").click();
-	await page
-		.getByRole("button", { name: uiText("recipient_key_cancel") })
-		.click();
-
-	await expect(page.getByTestId("invite-link-value")).toContainText("/invite/");
-	await expect(
-		dialog.getByText(uiText("team_invite_dialog_without_vaults")),
-	).toBeVisible();
 });
 
 test("an Invitation for another address is not answered before the Account is switched", async ({
