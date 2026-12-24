@@ -665,6 +665,28 @@ async fn changes_of_a_vault_arrive_in_their_order() {
     assert_eq!(device.server.state().effects.len(), 3);
 }
 
+/// The Move gets no answer at first. Deleting the Vault that the Item leaves must not overtake it.
+#[tokio::test]
+async fn an_item_that_moves_out_of_a_vault_survives_the_deletion_of_that_vault() {
+    let device = device().await;
+    device.server.state().strange = Some(("/moves".into(), problem(500, "INTERNAL_ERROR")));
+    device.accept(move_item("mail", WORK)).await;
+    let delete = RuntimeRequest::DeleteVault {
+        account_id: account(),
+        vault_id: HOME.into(),
+    };
+    device.request(delete).await.unwrap();
+    device.settle().await;
+    assert!(device.server.state().effects.is_empty());
+
+    device.server.state().strange = None;
+    device.deliver().await;
+
+    assert_eq!(device.server.state().effects.len(), 2);
+    assert!(stored(&device, "mail").contains("Mail"));
+    assert_eq!(device.item("mail").unwrap().vault_id, WORK);
+}
+
 // ------------------------------------------------------------------ several changes of one Item
 
 /// What the Server has for this Item now.
