@@ -19,7 +19,7 @@ import {
 	PasskeyQuestionPage,
 } from "@/runtime/passkey-question";
 import { copyInRuntime } from "./copy";
-import { Home } from "./home";
+import { Inside } from "./inside";
 import { Locked } from "./locked";
 import { Start } from "./start";
 
@@ -93,7 +93,7 @@ function Pages() {
 			return (
 				<PlatformProvider platform={platform}>
 					<ItemsProvider>
-						<Home name={identity?.name || identity?.email || ""} />
+						<Inside name={identity?.name || identity?.email || ""} />
 					</ItemsProvider>
 				</PlatformProvider>
 			);

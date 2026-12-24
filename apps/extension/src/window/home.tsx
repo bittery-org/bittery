@@ -25,12 +25,21 @@ import {
 	IconChevronLeft,
 	IconChevronRight,
 	IconLock,
+	IconPlus,
+	IconRefresh,
 } from "@bittery/ui/icons";
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
-import { fillIn, hostOf, type PageBelow, usePageBelow } from "./page";
+import { fillIn, hostOf, type PageBelow } from "./page";
 import { SimilarPage } from "./warnings";
 
 const MOST_RECENT = 6;
@@ -47,11 +56,23 @@ type Part =
 	| { kind: "items"; key: string; items: Item[]; isHere?: boolean }
 	| { kind: "vaults"; key: string; vaults: RuntimeVaultOption[] };
 
-export function Home({ name }: { name: string }) {
+export function Home({
+	name,
+	page,
+	onNew,
+	onEdit,
+	onMakePassword,
+}: {
+	name: string;
+	page: PageBelow | null;
+	/** Into the Vault that somebody is looking at, if there is one. */
+	onNew: (vaultId?: string) => void;
+	onEdit: (item: Item) => void;
+	onMakePassword: () => void;
+}) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const { listedItems, state, accountId, vaultById } = useItems();
-	const page = usePageBelow(listedItems);
 	const [query, setQuery] = useState("");
 	const [vaultId, setVaultId] = useState<string>();
 	const [openId, setOpenId] = useState<string | null>();
@@ -59,7 +80,14 @@ export function Home({ name }: { name: string }) {
 	const [showsAll, setShowsAll] = useState(false);
 	const isSearching = query.trim() !== "" || vaultId !== undefined;
 	const found = useFound(query, vaultId);
-	const start = useStart(page, showsAll, () => setShowsAll(true));
+	const start = useStart(
+		page,
+		showsAll,
+		() => setShowsAll(true),
+		() => onNew(),
+	);
+	const input = useRef<HTMLInputElement>(null);
+	useEffect(() => input.current?.focus(), []);
 	const parts = isSearching ? found : start.parts;
 	const rows = parts.flatMap((part) =>
 		part.kind === "items"
@@ -134,7 +162,7 @@ export function Home({ name }: { name: string }) {
 		<main className="flex min-h-145 flex-col">
 			<header className="sticky top-0 z-1 flex items-center gap-2.5 bg-page px-4 pt-3 pb-2.5">
 				<SearchField
-					autoFocus
+					ref={input}
 					value={query}
 					onChange={search}
 					onClear={query ? () => search("") : undefined}
@@ -172,6 +200,7 @@ export function Home({ name }: { name: string }) {
 											login={start.loginOf(item)}
 											page={page}
 											onFill={fill}
+											onEdit={onEdit}
 											detail={part.isHere ? start.addressOf(item) : undefined}
 											isOpen={item.id === shownId}
 											isChosen={rows[chosen] === item.id}
@@ -197,7 +226,15 @@ export function Home({ name }: { name: string }) {
 					))
 				)}
 			</div>
-			<footer className="sticky bottom-0 z-1 flex justify-end border-t bg-page px-3 py-1.5">
+			<footer className="sticky bottom-0 z-1 flex items-center border-t bg-page px-3 py-1.5">
+				<Button variant="quiet" onClick={() => onNew(vaultId)}>
+					<IconPlus />
+					{m.window_new()}
+				</Button>
+				<Button variant="quiet" onClick={onMakePassword} className="mr-auto">
+					<IconRefresh />
+					{m.window_generator()}
+				</Button>
 				<IconButton label={m.window_lock()} onClick={() => void lock()}>
 					<IconLock />
 				</IconButton>
@@ -255,6 +292,7 @@ function useStart(
 	page: PageBelow | null,
 	showsAll: boolean,
 	showAll: () => void,
+	createLogin: () => void,
 ) {
 	const { m } = useI18n();
 	const { listedItems, items } = useItems();
@@ -280,6 +318,15 @@ function useStart(
 				"empty",
 				<Nothing title={m.window_empty_title()}>
 					{m.window_empty_text()}
+					<Button
+						variant="main"
+						size="big"
+						onClick={createLogin}
+						className="mt-4 w-full"
+					>
+						<IconPlus />
+						{m.window_new_login()}
+					</Button>
 				</Nothing>,
 			),
 		);
@@ -317,6 +364,10 @@ function useStart(
 				"nothing",
 				<Nothing title={m.window_nothing_title()}>
 					{m.window_nothing_text({ host: page.host })}
+					<Button onClick={createLogin} className="mx-auto mt-3 flex">
+						<IconPlus />
+						{m.window_new_login()}
+					</Button>
 				</Nothing>,
 			),
 		);
@@ -393,8 +444,8 @@ const Nothing = ({
 }) => (
 	<section className="px-6 pt-10 pb-8 text-center">
 		<h2 className="text-balance font-semibold text-lead">{title}</h2>
-		<p className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
+		<div className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
 			{children}
-		</p>
+		</div>
 	</section>
 );
