@@ -13,7 +13,9 @@ import type {
 	ListContent,
 	ListRow,
 } from "@/runtime/list-messages";
+import type { SaveContent, SaveOutcome } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
+import { SaveCard } from "./save-card";
 import { useSeen } from "./use-seen";
 
 type Say = (message: FromListFrame) => void;
@@ -28,14 +30,24 @@ window.addEventListener("message", async ({ data, source }) => {
 	hasAsked = true;
 	const port = await connectToRuntime(LIST_FRAME_PORT);
 	const say: Say = (message) => port.postMessage(message);
-	port.onMessage.addListener((content: ListContent) => {
-		if (root)
-			createRoot(root).render(
+	const page = root && createRoot(root);
+	let shown: ListContent | SaveContent | undefined;
+	port.onMessage.addListener(
+		(message: ListContent | SaveContent | SaveOutcome) => {
+			const isOutcome = message.type === "saved" || message.type === "failed";
+			if (!isOutcome) shown = message;
+			if (shown === undefined) return;
+			page?.render(
 				<I18nProvider>
-					<List content={content} say={say} />
+					<Frame
+						content={shown}
+						outcome={isOutcome ? message : null}
+						say={say}
+					/>
 				</I18nProvider>,
 			);
-	});
+		},
+	);
 	say({ type: "hello", id: data });
 });
 
@@ -45,8 +57,15 @@ window.addEventListener("focus", () => {
 		document.querySelector("button")?.focus();
 });
 
-function List({ content, say }: { content: ListContent; say: Say }) {
-	const { m } = useI18n();
+function Frame({
+	content,
+	outcome,
+	say,
+}: {
+	content: ListContent | SaveContent;
+	outcome: SaveOutcome | null;
+	say: Say;
+}) {
 	const box = useRef<HTMLDivElement>(null);
 	const isSeen = useSeen(box);
 	useEffect(() => {
@@ -64,10 +83,47 @@ function List({ content, say }: { content: ListContent; say: Say }) {
 		({ nativeEvent }: { nativeEvent: Event }) => {
 			if (nativeEvent.isTrusted && isSeen(nativeEvent)) act();
 		};
-	const openWindow = really(() => say({ type: "openWindow" }));
+	const openWindow = () => say({ type: "openWindow" });
+	return (
+		<div ref={box} className="bg-paper p-1">
+			{content.type === "rows" ||
+			content.type === "locked" ||
+			content.type === "similar" ? (
+				<List
+					content={content}
+					really={really}
+					say={say}
+					onOpenWindow={really(openWindow)}
+				/>
+			) : (
+				<SaveCard
+					content={content}
+					outcome={outcome}
+					really={really}
+					onAnswer={(answer) => say({ type: "answer", answer })}
+					onUnlock={openWindow}
+				/>
+			)}
+		</div>
+	);
+}
+
+type Really = (act: () => void) => (event: { nativeEvent: Event }) => void;
+
+function List({
+	content,
+	really,
+	say,
+	onOpenWindow: openWindow,
+}: {
+	content: ListContent;
+	really: Really;
+	say: Say;
+	onOpenWindow: (event: { nativeEvent: Event }) => void;
+}) {
+	const { m } = useI18n();
 	return (
 		<div
-			ref={box}
 			role="menu"
 			tabIndex={-1}
 			onKeyDown={(event) => {
@@ -80,7 +136,6 @@ function List({ content, say }: { content: ListContent; say: Say }) {
 				if (next < 0) say({ type: "close" });
 				else buttons[Math.min(next, buttons.length - 1)]?.focus();
 			}}
-			className="bg-paper p-1"
 		>
 			{content.type === "rows" ? (
 				<>
@@ -88,7 +143,6 @@ function List({ content, say }: { content: ListContent; say: Say }) {
 						<Row
 							key={at}
 							row={row}
-							isFirst={at === 0}
 							really={really}
 							onChoose={() => say({ type: "choose", row: at })}
 						/>
@@ -131,13 +185,11 @@ function List({ content, say }: { content: ListContent; say: Say }) {
 
 function Row({
 	row: { title, note, vault, losesEncryption },
-	isFirst,
 	really,
 	onChoose,
 }: {
 	row: ListRow;
-	isFirst: boolean;
-	really: (act: () => void) => (event: { nativeEvent: Event }) => void;
+	really: Really;
 	onChoose: () => void;
 }) {
 	const { m } = useI18n();
@@ -147,7 +199,6 @@ function Row({
 		<button
 			type="button"
 			role="menuitem"
-			data-first={isFirst || undefined}
 			onClick={really(() =>
 				losesEncryption && !isWarned ? setIsWarned(true) : onChoose(),
 			)}

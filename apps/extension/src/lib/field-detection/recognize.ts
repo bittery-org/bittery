@@ -8,6 +8,8 @@ type Control = HTMLInputElement | HTMLSelectElement;
 
 export interface RecognizedField {
 	input: Control;
+	/** The form, or what stands in for one. */
+	part: Element;
 	meaning: FieldMeaning;
 }
 
@@ -60,28 +62,75 @@ function labelOf(input: Control): string {
 	return [...labels, ...labelledBy, input.getAttribute("aria-label")].join(" ");
 }
 
-/** A page can hide a field in many ways, also to catch robots with it. */
+/** Less than this nobody sees, also when several elements around it do it together. */
+const FAINTEST = 0.1;
+
+/**
+ * A page can hide a field in many ways, to catch robots with it or to get more than somebody thinks
+ * they give.
+ */
 export function isFieldVisible(input: Control): boolean {
 	if (!input.isConnected) return false;
+	const isRendered = input.checkVisibility?.({
+		contentVisibilityAuto: true,
+		opacityProperty: true,
+		visibilityProperty: true,
+	});
+	if (isRendered === false) return false;
 	const box = input.getBoundingClientRect();
 	if (box.width < 2 || box.height < 2) return false;
 	if (box.right + window.scrollX <= 0 || box.bottom + window.scrollY <= 0) {
 		return false;
 	}
+	let strength = 1;
 	for (
 		let element: Element | null = input;
 		element;
 		element = element.parentElement
 	) {
 		const style = getComputedStyle(element);
-		if (style.display === "none" || style.opacity === "0") return false;
+		strength *= strengthOf(style);
+		if (style.display === "none" || strength < FAINTEST) return false;
 		if (element === input && style.visibility === "hidden") return false;
 		if (element !== input && style.overflow === "hidden") {
 			const around = element.getBoundingClientRect();
 			if (around.width < 2 || around.height < 2) return false;
 		}
 	}
-	return true;
+	return !isCovered(input, box);
+}
+
+function strengthOf({ opacity, filter }: CSSStyleDeclaration): number {
+	const [, amount = "1", percent] =
+		/opacity\(([\d.]+)(%?)\)/.exec(filter ?? "") ?? [];
+	return Number(opacity || 1) * (Number(amount) / (percent ? 100 : 1));
+}
+
+/** Whether something else stands on all of it, or it is cut away. Only the browser knows the order. */
+function isCovered(input: Control, box: DOMRect): boolean {
+	const root = input.getRootNode() as Document | ShadowRoot;
+	if (!root.elementsFromPoint) return false;
+	const places = [0.1, 0.3, 0.5, 0.7, 0.9]
+		.map((part) => [box.left + box.width * part, box.top + box.height / 2])
+		.filter(
+			([x = 0, y = 0]) =>
+				x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight,
+		);
+	// Nobody can say it for a field that somebody still has to scroll to.
+	if (places.length === 0) return false;
+	return places.every(([x = 0, y = 0]) => {
+		const stack = root.elementsFromPoint(x, y);
+		const at = stack.indexOf(input);
+		return at === -1 || stack.slice(0, at).some(isOpaque);
+	});
+}
+
+function isOpaque(element: Element): boolean {
+	if (element.matches("img, video, canvas, iframe, object")) return true;
+	const { backgroundColor, backgroundImage } = getComputedStyle(element);
+	const [, alpha = "1"] =
+		/^rgba\(.*[,/]\s*([\d.]+)\)$/.exec(backgroundColor) ?? [];
+	return backgroundImage !== "none" || Number(alpha) > 0.5;
 }
 
 function describe(input: Control): FieldDescription {
@@ -172,7 +221,7 @@ export function recognizeFields(
 				});
 		return inputs.flatMap((input, index) => {
 			const meaning = meanings[index];
-			return meaning ? [{ input, meaning }] : [];
+			return meaning ? [{ input, part, meaning }] : [];
 		});
 	});
 }

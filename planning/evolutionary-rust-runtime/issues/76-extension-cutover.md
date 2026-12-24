@@ -22,6 +22,9 @@ The order, decided on 2026-12-24: cards and identities, the list at a field in t
 switch, and then the connection to Desktop with commits of its own. The old list and the old question are not moved. The QR
 code comes back with [156](156-extension-small-window.md).
 
+Done and only in the test build so far: cards and identities, the list and the question. In Chrome 127 the address of
+`list.html` does not change, so a website can still find out there that Bittery is installed.
+
 The connection to Desktop:
 
 - **What goes over:** only the Master Unlock Key of an Account that the Extension knows already, no Session token and no

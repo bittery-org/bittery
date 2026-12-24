@@ -6,7 +6,10 @@
  * read those, unlike `chrome.storage`. The Session at the Server ends with the document.
  */
 
-import { createRuntimeClient } from "@bittery/client-runtime/client";
+import {
+	createRuntimeClient,
+	createWebActiveAccountStorage,
+} from "@bittery/client-runtime/client";
 import {
 	createWebClientRuntime,
 	encodeRuntimeClientIdentity,
@@ -17,7 +20,9 @@ import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
 import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
-import type { OpenWindow } from "./wake";
+import { createSaveDesk } from "./save-desk";
+import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
+import type { AskTab, OpenWindow, TabAnswer } from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
 
@@ -49,6 +54,8 @@ workerOwner.channel("runtime").subscribe(
 );
 
 const client = createRuntimeClient({ transport: runtime });
+/** The one that the small window shows. */
+const activeAccount = createWebActiveAccountStorage(localStorage);
 
 window.addEventListener("online", () => {
 	void client.networkReturned().catch(() => {});
@@ -60,13 +67,33 @@ const openWindow = async (tabId: number) =>
 		tabId,
 	} satisfies OpenWindow)) === true;
 
+const askTab = async (
+	tabId: number,
+	question: AskTab["question"],
+): Promise<TabAnswer> =>
+	(await chrome.runtime.sendMessage({
+		type: "bittery:ask-tab",
+		tabId,
+		question,
+	} satisfies AskTab)) || null;
+
 const fill = createFillDesk(client);
+const save = createSaveDesk(client, {
+	look: async (tabId) => {
+		const tab = await askTab(tabId, HAS_PASSWORD_FIELD);
+		// While it loads nobody answers. Then nobody knows yet.
+		return tab && { ...tab, hasPasswordField: tab.answer !== false };
+	},
+	show: (tabId) => askTab(tabId, SHOW_QUESTION),
+	activeAccount: () => activeAccount.read(),
+});
 
 // This has to happen before the first wait: the service worker calls a loaded document ready.
 serveCallers(chrome.runtime.onConnect, {
 	runtime,
 	passkeys: createPasskeyDesk(client, openWindow),
 	fill,
-	list: createListDesk(client, fill.allow, openWindow),
+	save,
+	list: createListDesk(client, fill.allow, openWindow, save.questionFor),
 	clipboard: createClipboardDesk(),
 });
