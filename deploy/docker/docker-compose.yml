@@ -36,7 +36,9 @@ services:
       - WEB_APP_URL=https://${DOMAIN}
       - REQUEST_TIMEOUT_SECONDS=${REQUEST_TIMEOUT_SECONDS:-30}
       - BITTERY_ALLOW_INSECURE_HTTP=${BITTERY_ALLOW_INSECURE_HTTP:-false}
-      - TRUST_PROXY_MODE=${TRUST_PROXY_MODE:-none}
+      # Only Caddy reaches the server, and it replaces the header with the real address. Without this
+      # everybody would share the limits for one address.
+      - TRUST_PROXY_MODE=${TRUST_PROXY_MODE:-forwarded}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-}
       - SMTP_USERNAME=${SMTP_USERNAME:-}
