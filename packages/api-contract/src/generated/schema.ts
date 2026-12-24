@@ -1423,13 +1423,17 @@ export interface components {
             /** Format: int32 */
             readonly vaultKeyVersion: number;
         };
+        readonly ApiLimits: {
+            readonly bulkImportBytes: components["schemas"]["DecimalString"];
+            /** Format: int32 */
+            readonly bulkImportItems: number;
+            readonly encryptedVaultKeyBytes: components["schemas"]["DecimalString"];
+            readonly itemCiphertextBytes: components["schemas"]["DecimalString"];
+        };
         readonly ApiMetadata: {
             readonly api: components["schemas"]["ApiVersionMetadata"];
-            /**
-             * @description What a client has to know without the secret part of the address: `insecure-http` allows plain
-             *     HTTP, and with `mail` the code for a share link can arrive.
-             */
             readonly capabilities: readonly string[];
+            readonly limits: components["schemas"]["ApiLimits"];
             readonly serverRelease: string;
         };
         readonly ApiVersionMetadata: {

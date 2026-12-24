@@ -37,7 +37,6 @@ fn metadata() -> Value {
             "encryptedVaultKeyBytes": "1",
             "itemCiphertextBytes": "1",
         },
-        "registration": {"allowPublicSignup": false},
     })
 }
 

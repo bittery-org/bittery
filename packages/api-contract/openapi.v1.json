@@ -12738,12 +12738,38 @@
         },
         "additionalProperties": false
       },
+      "ApiLimits": {
+        "type": "object",
+        "required": [
+          "itemCiphertextBytes",
+          "encryptedVaultKeyBytes",
+          "bulkImportBytes",
+          "bulkImportItems"
+        ],
+        "properties": {
+          "bulkImportBytes": {
+            "$ref": "#/components/schemas/DecimalString"
+          },
+          "bulkImportItems": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "encryptedVaultKeyBytes": {
+            "$ref": "#/components/schemas/DecimalString"
+          },
+          "itemCiphertextBytes": {
+            "$ref": "#/components/schemas/DecimalString"
+          }
+        }
+      },
       "ApiMetadata": {
         "type": "object",
         "required": [
           "serverRelease",
           "api",
-          "capabilities"
+          "capabilities",
+          "limits"
         ],
         "properties": {
           "api": {
@@ -12754,8 +12780,10 @@
             "items": {
               "type": "string"
             },
-            "description": "What a client has to know without the secret part of the address: `insecure-http` allows plain\nHTTP, and with `mail` the code for a share link can arrive.",
             "maxItems": 32
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ApiLimits"
           },
           "serverRelease": {
             "type": "string"

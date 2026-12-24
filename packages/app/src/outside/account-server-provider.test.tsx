@@ -10,6 +10,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { useAccountServer } from "./account-server";
 import { AccountServerProvider } from "./account-server-provider";
 
@@ -44,7 +45,6 @@ beforeEach(() => {
 				bulkImportBytes: "16777216",
 				bulkImportItems: 200,
 			},
-			registration: { allowPublicSignup: false },
 			capabilities,
 		});
 	}) as typeof fetch;
@@ -97,6 +97,37 @@ test("a page that came from its Server asks for no address", () => {
 		screen.getByText("Signing in at https://bittery.example"),
 	).toBeTruthy();
 	expect(asked).toEqual([]);
+});
+
+test("a kit names the address that the person uses, with the secret of the Server", async () => {
+	globalThis.fetch = (async () =>
+		Response.json({
+			address: "https://official.example/open#k7qm-x2pd-9rtw-h4vz-c3nb",
+			shareLinksOpen: true,
+		})) as unknown as typeof fetch;
+	function Kit() {
+		const { wholeAddress } = useAccountServer();
+		const [address, setAddress] = useState("");
+		return (
+			<button
+				type="button"
+				onClick={() => void wholeAddress().then(setAddress)}
+			>
+				Kit {address}
+			</button>
+		);
+	}
+	render(
+		<I18nProvider>
+			<AccountServerProvider url="https://bittery.example" platform="web">
+				<Kit />
+			</AccountServerProvider>
+		</I18nProvider>,
+	);
+	fireEvent.click(screen.getByRole("button"));
+	await screen.findByText(
+		"Kit https://bittery.example/open#k7qm-x2pd-9rtw-h4vz-c3nb",
+	);
 });
 
 test("an Account that uses plain HTTP is not asked again, and leads to another Server", () => {
