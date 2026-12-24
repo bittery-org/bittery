@@ -1,29 +1,3 @@
-import { takeFullOwnedUint8ArrayIntrinsic } from "../src/binary-intrinsics.ts";
-
-export const unavailableDownloadSink = () => ({
-	invoke: async (controlRequestJson) => {
-		const type = JSON.parse(controlRequestJson).type;
-		if (type === "retireAccount" || type === "retireRuntime")
-			return '{"type":"retired"}';
-		return type === "completeAccountRetirement"
-			? '{"type":"retirementCompleted"}'
-			: '{"type":"invariantViolation"}';
-	},
-});
-
-export const unavailableUploadSource = () => ({
-	invoke: async (controlRequestJson) => {
-		const type = JSON.parse(controlRequestJson).type;
-		const answer =
-			type === "retireAccount" || type === "retireRuntime"
-				? { type: "retired" }
-				: type === "completeAccountRetirement"
-					? { type: "retirementCompleted" }
-					: { type: "invariantViolation" };
-		return { controlResponseJson: JSON.stringify(answer) };
-	},
-});
-
 /** The one constructor that ships. A test names only the executors it is about. */
 export const webRuntime = (
 	bindings,
@@ -34,7 +8,6 @@ export const webRuntime = (
 				? '{"type":"value","value":null}'
 				: '{"type":"done"}',
 		http = async () => '{"type":"networkFailure"}',
-		downloadSink = unavailableDownloadSink(),
 	} = {},
 ) =>
 	bindings.WebClientRuntime.withConfiguredHost(
@@ -42,14 +15,17 @@ export const webRuntime = (
 		platform,
 		http,
 		() => undefined,
-		{
-			invoke: async () => ({ controlResponseJson: '{"type":"deviceWiped"}' }),
-			close: () => undefined,
-		},
+		{},
 		"binding-test",
 		"web",
 		"1.0.0",
-		downloadSink,
-		unavailableUploadSource(),
-		takeFullOwnedUint8ArrayIntrinsic,
+	);
+
+/** Sends a request that comes with no file and gets none. */
+export const send = async (runtime, requestId, request) =>
+	JSON.parse(
+		await runtime.request_json(requestId, JSON.stringify(request), undefined, {
+			finish: () => undefined,
+			discard: () => undefined,
+		}),
 	);

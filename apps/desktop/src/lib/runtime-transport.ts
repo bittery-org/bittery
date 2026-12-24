@@ -180,13 +180,13 @@ export async function connectDesktopRuntime(
 
 	return {
 		request(id, json, options) {
-			const result = deferred<string>();
+			const result = deferred<{ json: string }>();
 			try {
 				start(
 					"response",
 					id,
 					json,
-					result.resolve,
+					(answer) => result.resolve({ json: answer }),
 					result.reject,
 					options?.signal,
 				);

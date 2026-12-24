@@ -21,13 +21,6 @@ export type ScheduledCancel = () => void;
  */
 export type Schedule = (run: () => void, delayMs: number) => ScheduledCancel;
 
-// A fixed Export capture belongs to one connection/cleanup lifetime; it cannot share or
-// outlive a reusable, reference-counted store entry.
-type SharedObservationRequest = Exclude<
-	ObservationRequest,
-	{ type: "vaultExport" }
->;
-
 export const DEFAULT_RELEASE_GRACE_MS = 250;
 
 const defaultSchedule: Schedule = (run, delayMs) => {
@@ -90,7 +83,7 @@ export class ObservationRegistry {
 	 * The store for one logical observation. Same request, same store instance, for the
 	 * lifetime of the client. Nothing is sent until something subscribes.
 	 */
-	store<T>(request: SharedObservationRequest): RuntimeStore<T> {
+	store<T>(request: ObservationRequest): RuntimeStore<T> {
 		const key = observationKey(request);
 		const existing = this.#entries.get(key);
 		if (existing !== undefined) return existing.store as RuntimeStore<T>;
@@ -219,7 +212,7 @@ export class ObservationRegistry {
 	}
 }
 
-function observationKey(request: SharedObservationRequest): string {
+function observationKey(request: ObservationRequest): string {
 	switch (request.type) {
 		case "writableVaultCatalog":
 			return "writableVaultCatalog";
@@ -235,7 +228,7 @@ function observationKey(request: SharedObservationRequest): string {
 }
 
 function projectionTypeFor(
-	request: SharedObservationRequest,
+	request: ObservationRequest,
 ): RuntimeProjection["type"] {
 	return request.type;
 }

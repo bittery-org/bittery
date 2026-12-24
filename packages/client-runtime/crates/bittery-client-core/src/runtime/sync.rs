@@ -93,7 +93,8 @@ impl Runtime {
             return Ok(Fetched::StartAgain);
         }
         let account_id = &link.scope.account_id;
-        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+        let session = self.opened(account_id);
+        let keys = session.as_ref().map(|session| &session.keys);
         let is_stored = self
             .change_account(&link.scope, |state| {
                 if state.cursor != before.cursor
@@ -110,10 +111,9 @@ impl Runtime {
                 let mut items = refresh.items.clone();
                 vaults.retain(|vault| !hidden.contains(&vault.id));
                 items.retain(|item| !hidden.contains(&item.vault_id));
-                let waits_for_unlock =
-                    confirm_keys(state, &mut vaults, &mut items, material.as_ref());
+                let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
                 state.replace_cache(vaults, items, refresh.cursor.clone());
-                self.seal_waiting_work_again(state, material.as_ref());
+                self.seal_waiting_work_again(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
                     state.end_applied(&operation.operation_id);
                 }
@@ -224,7 +224,8 @@ impl Runtime {
                 fetched.insert(event.entity_id.clone(), item);
             }
         }
-        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+        let session = self.opened(account_id);
+        let keys = session.as_ref().map(|session| &session.keys);
         let is_complete = self
             .change_account(&link.scope, |state| {
                 // An Item that changed here meanwhile may be newer than the fetched one. The Cursor
@@ -241,7 +242,7 @@ impl Runtime {
                     None => {}
                 }
                 for (item_id, item) in &fetched {
-                    take_item(state, material.as_ref(), item_id, item);
+                    take_item(state, keys, item_id, item);
                 }
                 state.cursor = next.clone();
                 Ok(!changes.has_more && !state.needs_refresh)
@@ -311,26 +312,12 @@ impl Runtime {
     }
 
     pub(super) fn mark_reauthentication_required(&self, account_id: &AccountId) {
-        let previous = self
-            .waiting_reasons
-            .lock()
-            .expect("waiting reason lock poisoned")
-            .insert(
-                account_id.clone(),
-                AccountWaitingReason::ReauthenticationRequired,
-            );
-        if previous == Some(AccountWaitingReason::ReauthenticationRequired) {
-            return;
+        let reason = Some(AccountWaitingReason::ReauthenticationRequired);
+        let mut access = self.access();
+        if std::mem::replace(&mut access.account(account_id).waiting_reason, reason) != reason {
+            access.touch();
+            self.publish_in(&mut access);
         }
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        self.publish_all_unless_closed();
-    }
-
-    pub(super) fn clear_waiting_reason(&self, account_id: &AccountId) {
-        self.waiting_reasons
-            .lock()
-            .expect("waiting reason lock poisoned")
-            .remove(account_id);
     }
 }
 
@@ -398,7 +385,6 @@ pub(super) fn take_item(
         return;
     };
     let opens = unwrap_vault_key(vault, &state.user_id, material)
-        .map(Zeroizing::new)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
     if opens {

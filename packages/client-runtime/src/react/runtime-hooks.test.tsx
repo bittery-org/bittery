@@ -295,11 +295,6 @@ describe("Device session", () => {
 							accountId: "account-1",
 							access: "locked",
 							replicaRevision: "3",
-							unlockCapabilities: {
-								password: false,
-								desktop: false,
-								signIn: false,
-							},
 						},
 					],
 					closed: false,
@@ -346,11 +341,6 @@ describe("signed-in devices", () => {
 							accountId: "account-1",
 							access: "unlocked",
 							replicaRevision: "3",
-							unlockCapabilities: {
-								password: true,
-								desktop: false,
-								signIn: true,
-							},
 						},
 					],
 					closed: false,

@@ -1,459 +1,226 @@
-//! Account-scoped local access orchestration. Every password target uses the existing ceremony.
-use super::failure::{react, About, Reaction};
+//! Opening an installed Account with its master password, and what a new Device needs for that.
+use super::changes::AccountScope;
+use super::session::{ended_meanwhile, Session};
+use super::vault_key::VaultKeyMaterial;
 use super::*;
-use crate::Incarnation;
+use std::collections::HashSet;
 
-pub(super) enum LocalTravelFailure {
-    Unavailable,
-    Unverified,
-    Runtime(RuntimeError),
+/// What the Server said about the master password.
+enum Checked {
+    Verified(Box<VerifiedAuthentication>),
+    /// It is refused because the Account does not exist any more.
+    Deleted,
 }
 
 impl Runtime {
-    /// One retained-Session Travel decision for local biometric release and native import.
-    /// The ceremony never creates or refreshes a Server Session.
-    pub(super) async fn verify_local_travel_policy(
-        &self,
-        metadata: &crate::platform_storage::AccountMetadataDocument,
-        session: &crate::platform_storage::CurrentSessionDocument,
-        cancellation: RequestCancellation,
-    ) -> Result<(crate::platform_storage::VerifiedTravelModePolicy, bool), LocalTravelFailure> {
-        let config = self
-            .auth_client_config
-            .clone()
-            .ok_or(LocalTravelFailure::Unavailable)?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            config,
-        )
-        .map_err(LocalTravelFailure::Runtime)?;
-        match http.get_travel_mode(&session.token, cancellation).await {
-            Ok(policy) => Ok((
-                crate::authentication_installation::prepare_verified_travel_policy(
-                    &policy,
-                    self.clock.now_ms().map_err(LocalTravelFailure::Runtime)?,
-                )
-                .map_err(|_| LocalTravelFailure::Unverified)?,
-                true,
-            )),
-            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => Ok((
-                self.replica
-                    .snapshot(&metadata.account_id)
-                    .and_then(|state| state.travel_policy.clone())
-                    .ok_or(LocalTravelFailure::Unverified)?,
-                false,
-            )),
-            Err(failure) => Err(LocalTravelFailure::Runtime(failure.into())),
-        }
-    }
-}
-
-impl Runtime {
-    pub(super) async fn note_local_unlock_completed(&self, account: &AccountId) {
-        self.native_local_unlock_completed(account);
-        self.reset_inactivity_after_unlock(account).await;
-    }
-
-    /// One guarded password ceremony shared by the public and batch unlock paths.
-    pub(super) async fn quick_unlock_account(
+    pub(super) async fn quick_unlock(
         &self,
         account_id: AccountId,
-        master_password: String,
-        cancellation: RequestCancellation,
-        expected_unlock: Option<Arc<AccountState>>,
-        before_acceptance: impl FnOnce(),
-        accepted: impl FnOnce(),
+        master_password: &str,
+        cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        // Preserve the ordinary request's teardown admission gate and hold its read lease
-        // through the entire ceremony, including accepted installation.
-        let request = RuntimeRequest::QuickUnlock {
-            account_id,
-            master_password,
-        };
-        let _admission = self.teardown_admission.read().await;
-        self.reject_request_during_pending_teardown(&request)?;
-        let RuntimeRequest::QuickUnlock {
-            account_id,
-            master_password,
-        } = request
-        else {
-            unreachable!("the guarded request is Quick Unlock")
-        };
-        let master_password = Zeroizing::new(master_password);
         self.ensure_open()?;
-        self.require_native_local_unlock_allowed(&account_id)?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before durable acceptance",
-            ));
+        let begun = self.until_lock(&account_id)?.cancellation();
+        // This tab may have slept through a Lock. Only that one may come before the unlock.
+        let slept_through = self.follow_other_tabs(&account_id).await?;
+        let alive = self.until_lock(&account_id)?;
+        if begun.is_cancelled() && slept_through.is_empty() {
+            return Err(ended_meanwhile());
         }
-        let auth_config = self.auth_client_config.clone().ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "authentication is not configured for this Runtime",
-            )
-        })?;
-        let signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
-        self.ensure_open()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before Quick Unlock preparation",
-            ));
-        }
-        if self
-            .lock_epoch_pending
-            .lock()
-            .expect("pending lock epoch lock poisoned")
-            .contains_key(&account_id)
-        {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Account lock epoch persistence is pending",
-            ));
-        }
-        let snapshot = self.replica.snapshot(&account_id).ok_or_else(|| {
-            RuntimeError::new(RuntimeErrorCode::AccountMissing, "account is not installed")
-        })?;
-        if expected_unlock.as_ref().is_some_and(|expected| {
-            expected.incarnation != snapshot.incarnation
-                || expected.user_id != snapshot.user_id
-                || expected.lock_epoch != snapshot.lock_epoch
-        }) {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationRequired,
-                "Explicit unlock target was retired before preparation",
-            ));
-        }
-        let catalog = self
-            .platform_storage
-            .load_device_catalog()
-            .await?
-            .ok_or_else(quick_unlock_material_required)?;
-        let catalog_account = catalog
-            .accounts
-            .iter()
-            .find(|candidate| candidate.account_id == account_id)
-            .ok_or_else(quick_unlock_material_required)?;
-        if catalog_account.pending_install.is_some()
-            || catalog_account.active_incarnation.as_ref() != Some(&snapshot.incarnation)
-        {
-            return Err(quick_unlock_material_required());
-        }
-        let metadata = self
-            .platform_storage
-            .load_account_metadata_for_authentication(&account_id, &snapshot.incarnation)
-            .await?
-            .ok_or_else(quick_unlock_material_required)?;
-        if metadata.user_id != snapshot.user_id {
-            return Err(quick_unlock_material_required());
-        }
-        let quick_unlock = self
-            .platform_storage
-            .load_quick_unlock_for_authentication(&account_id, &snapshot.incarnation)
-            .await?
-            .ok_or_else(quick_unlock_material_required)?;
-        // A copy that cannot be read counts as off. The password is enough without it.
-        let biometric_unlock = matches!(
-            self.platform_storage
-                .load_biometric_unlock(&account_id, &snapshot.incarnation)
-                .await,
-            Ok(Some(_))
-        );
-        let normalized_email = bittery_crypto_core::normalize_email(&metadata.email);
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            auth_config,
-        )?;
-        let verified = authenticate(
-            &http,
-            AuthenticationInput {
-                email: &normalized_email,
-                master_password: &master_password,
-                secret_key: &quick_unlock.secret_key,
-                pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
-            },
-            cancellation.clone(),
-        )
-        .await;
-        let is_refused = matches!(&verified, Err(error)
-            if error.code == RuntimeErrorCode::CredentialsRejected);
-        if is_refused
-            && self
-                .was_deleted(&http, &snapshot, &normalized_email, cancellation.clone())
-                .await?
-        {
-            drop(signing_in);
-            drop(_admission);
-            self.remove_deleted_account(account_id).await;
-            return Err(account_deletion::account_deleted());
-        }
-        let verified = verified?;
-        drop(master_password);
-        let prepared = prepare_quick_unlock(
-            verified,
-            metadata,
-            quick_unlock,
-            biometric_unlock,
-            &SystemClock,
-        )?;
-        before_acceptance();
-        self.ensure_not_closed()?;
-        if cancellation.is_cancelled() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::Cancelled,
-                "caller cancelled before durable Quick Unlock acceptance",
-            ));
-        }
-
-        // Every remote and local equality check is complete. Cancellation no longer owns
-        // the accepted session installation; it must finish or fence this exact generation.
-        accepted();
-        self.commit_quick_unlock(snapshot, prepared, signing_in)
-            .await
+        let signing_in = alive
+            .run(cancellation, self.begin_signing_in(&account_id))
+            .await?;
+        let state = self.require_snapshot(&account_id)?;
+        let checked = self.check_password(&state, master_password, cancellation);
+        let verified = match alive.run(cancellation, checked).await? {
+            Checked::Verified(verified) => *verified,
+            Checked::Deleted => {
+                // The removal waits until nobody holds anything of the Account.
+                drop((signing_in, alive));
+                self.remove_deleted_account(account_id).await;
+                return Err(account_deletion::account_deleted());
+            }
+        };
+        self.open_verified(&alive, &AccountScope::from(&state), verified)
+            .await?;
+        // The worker goes on before anybody waits for it.
+        drop(signing_in);
+        self.after_unlock(&alive, &account_id, cancellation).await?;
+        Ok(RuntimeResponse::SignedIn {
+            account_id,
+            user_id: state.user_id.clone(),
+        })
     }
 
+    /// One Account after the other. A Lock counts from the start, also for one that is not its turn yet.
     pub(super) async fn quick_unlock_accounts(
         &self,
         account_ids: Vec<AccountId>,
-        master_password: Zeroizing<String>,
-        cancellation: RequestCancellation,
+        master_password: &str,
+        cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let mut seen = std::collections::HashSet::new();
-        let targets: Vec<_> = account_ids
+        let mut seen = HashSet::new();
+        let targets = account_ids
             .into_iter()
-            .filter(|account| seen.insert(account.clone()))
-            .map(|account| {
-                let snapshot = self.replica.snapshot(&account);
-                (account, snapshot)
+            .filter(|account_id| seen.insert(account_id.clone()));
+        let targets: Vec<_> = targets
+            .map(|account_id| {
+                let begun = self.until_lock(&account_id);
+                (account_id, begun.map(|alive| alive.cancellation()))
             })
             .collect();
-        let mut accounts = Vec::new();
-        for (account_id, expected) in targets {
-            let failure = if cancellation.is_cancelled() {
-                Some(RuntimeErrorCode::Cancelled)
-            } else if self.is_closed() {
-                Some(RuntimeErrorCode::RuntimeClosed)
-            } else if let Some(expected) = expected {
-                let current = self.replica.snapshot(&account_id);
-                if current.is_none_or(|current| {
-                    current.incarnation != expected.incarnation
-                        || current.user_id != expected.user_id
-                        || current.lock_epoch != expected.lock_epoch
-                }) {
-                    Some(RuntimeErrorCode::AuthenticationRequired)
-                } else {
-                    // The same single-Account command owns SRP, stored-key validation,
-                    // timestamps and guarded installation without nesting the dispatcher.
-                    match Box::pin(self.quick_unlock_account(
-                        account_id.clone(),
-                        master_password.to_string(),
-                        cancellation.clone(),
-                        Some(expected),
-                        || {},
-                        || {},
-                    ))
-                    .await
-                    {
-                        Ok(RuntimeResponse::SignedIn { .. }) => None,
-                        Ok(_) => Some(RuntimeErrorCode::InvariantViolation),
-                        Err(error) => Some(error.code),
-                    }
+        let mut accounts = Vec::with_capacity(targets.len());
+        for (account_id, begun) in targets {
+            let unlocked = match begun {
+                Ok(begun) if begun.is_cancelled() => Err(ended_meanwhile()),
+                Ok(_) => {
+                    let unlock =
+                        self.quick_unlock(account_id.clone(), master_password, cancellation);
+                    Box::pin(unlock).await.map(|_| ())
                 }
-            } else {
-                Some(RuntimeErrorCode::AccountMissing)
+                Err(error) => Err(error),
             };
             accounts.push(crate::AccountUnlockResult {
                 account_id,
-                failure,
+                failure: unlocked.err().map(|error| error.code),
             });
         }
         Ok(RuntimeResponse::AccountsUnlocked { accounts })
     }
-}
 
-impl Runtime {
-    pub(super) fn delivery_token(
+    async fn check_password(
         &self,
-        snapshot: &AccountState,
-        generation: &DeliveryGeneration,
-    ) -> Arc<DeliveryToken> {
-        let account_id = &snapshot.account_id;
-        let mut tokens = self
-            .delivery_tokens
-            .lock()
-            .expect("delivery token map poisoned");
-        let entry = tokens
-            .entry(account_id.clone())
-            .or_insert_with(|| (generation.clone(), Arc::new(DeliveryToken::new())));
-        if &entry.0 != generation {
-            *entry = (generation.clone(), Arc::new(DeliveryToken::new()));
+        state: &AccountState,
+        master_password: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<Checked, RuntimeError> {
+        let (account_id, incarnation) = (&state.account_id, &state.incarnation);
+        let storage = &self.platform_storage;
+        let metadata = storage.load_account_metadata_for_authentication(account_id, incarnation);
+        let metadata = metadata.await?.ok_or_else(sign_in_required)?;
+        let quick_unlock = storage.load_quick_unlock_for_authentication(account_id, incarnation);
+        let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
+        let http = self.sessionless_http(
+            &metadata.normalized_server_url,
+            metadata.insecure_transport_confirmed,
+        )?;
+        let email = bittery_crypto_core::normalize_email(&metadata.email);
+        let input = AuthenticationInput {
+            email: &email,
+            master_password,
+            secret_key: &quick_unlock.secret_key,
+            pinned_kdf_profile: Some(&metadata.pinned_kdf_profile),
+        };
+        match authenticate(&http, input, cancellation.clone()).await {
+            Err(error)
+                if error.code == RuntimeErrorCode::CredentialsRejected
+                    && self
+                        .was_deleted(&http, state, &email, cancellation.clone())
+                        .await? =>
+            {
+                Ok(Checked::Deleted)
+            }
+            verified => Ok(Checked::Verified(Box::new(verified?))),
         }
-        Arc::clone(&entry.1)
     }
 
-    pub(super) fn require_setup_access(
+    /// Opens an Account with what the Server just confirmed. `scope` is the Account as it was before
+    /// the Server was asked, so an unlock that overlaps a Lock of another tab loses as well.
+    ///
+    /// Everything about the sign-in is stored first. The last change stores what follows for the
+    /// Vaults, and only then the Account opens.
+    pub(super) async fn open_verified(
         &self,
+        alive: &Alive,
+        scope: &AccountScope,
+        verified: VerifiedAuthentication,
+    ) -> Result<(), RuntimeError> {
+        let (account_id, incarnation) = (&scope.account_id, &scope.incarnation);
+        let _storage = self.storage_of(account_id).await?;
+        if alive.is_over() {
+            return Err(ended_meanwhile());
+        }
+        let stored = self.replica.stored(account_id).await?;
+        let stored = stored.ok_or_else(sign_in_required)?;
+        scope.require(&stored)?;
+        let storage = &self.platform_storage;
+        let metadata = storage
+            .load_account_metadata(account_id, incarnation)
+            .await?;
+        let quick_unlock = storage.load_quick_unlock(account_id, incarnation).await?;
+        // A copy that cannot be read counts as off. The password is enough without it.
+        let biometric_unlock = storage.load_biometric_unlock(account_id, incarnation).await;
+        let prepared = prepare_quick_unlock(
+            verified,
+            metadata.ok_or_else(sign_in_required)?,
+            quick_unlock.ok_or_else(sign_in_required)?,
+            matches!(biometric_unlock, Ok(Some(_))),
+            &*self.clock,
+        )?;
+        storage.store_account_metadata(&prepared.metadata).await?;
+        storage.store_quick_unlock(&prepared.quick_unlock).await?;
+        if let Some(biometric_unlock) = &prepared.biometric_unlock {
+            storage.store_biometric_unlock(biometric_unlock).await?;
+        }
+        storage
+            .store_current_session(&prepared.current_session)
+            .await?;
+        let keys = VaultKeyMaterial::new(
+            prepared.master_unlock_key,
+            prepared.current_session.encrypted_private_key.clone(),
+        );
+        let (on_server, policy) = (&prepared.keys_on_server, &prepared.travel_policy);
+        self.adopt_sign_in(scope, &keys, on_server, policy).await?;
+        self.access().account(account_id).identity = Some(account_presentation(&prepared.metadata));
+        self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
+    }
+
+    /// Whoever unlocks sees what the Server has now, if it can be reached.
+    pub(super) async fn after_unlock(
+        &self,
+        alive: &Alive,
         account_id: &AccountId,
-    ) -> Result<Arc<AccountState>, RuntimeError> {
-        self.ensure_open()?;
-        self.reject_request_during_pending_teardown(&RuntimeRequest::DeviceSetup {
-            account_id: account_id.clone(),
-        })?;
-        let snapshot = self.require_snapshot(account_id)?;
-        if !self.generation_is_preparation_eligible(&snapshot)
-            || self
-                .lock_epoch_pending
-                .lock()
-                .expect("pending lock epoch lock poisoned")
-                .contains_key(account_id)
-            || self
-                .copy_live_master_unlock_key(account_id, &snapshot.incarnation)
-                .is_none()
-        {
-            return Err(setup_access_required());
+        cancellation: &RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        self.share_unlock().await;
+        let _ = alive
+            .run(cancellation, self.fetch_now(account_id, cancellation))
+            .await;
+        if alive.is_over() {
+            return Err(ended_meanwhile());
         }
-        Ok(snapshot)
+        Ok(())
     }
 
+    /// What the person types on another Device to sign in there.
     pub(super) async fn device_setup(
         &self,
+        session: &Session,
         account_id: AccountId,
-        cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let lock = self.account_execution_lock(&account_id)?;
-        let _execution = lock.lock().await;
-        let expected = self.require_setup_access(&account_id)?;
-        if cancellation.is_cancelled() {
-            return Err(setup_cancelled());
-        }
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(setup_access_required)?;
-        let quick = self
-            .platform_storage
-            .load_quick_unlock(&account_id, &expected.incarnation)
-            .await?
-            .ok_or_else(setup_access_required)?;
-        let _publication = self.publication.lock().expect("publication lock poisoned");
-        let current = self.require_setup_access(&account_id)?;
-        if current.incarnation != expected.incarnation || current.lock_epoch != expected.lock_epoch
-        {
-            return Err(setup_access_required());
-        }
-        if cancellation.is_cancelled() {
-            return Err(setup_cancelled());
-        }
+        let (storage, scope) = (&self.platform_storage, &session.scope);
+        let metadata = storage.load_account_metadata(&account_id, &scope.incarnation);
+        let metadata = metadata.await?.ok_or_else(sign_in_required)?;
+        let quick_unlock = storage.load_quick_unlock(&account_id, &scope.incarnation);
+        let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
+        let name = Some(&metadata.name).filter(|name| !name.is_empty());
         Ok(RuntimeResponse::DeviceSetup {
             disclosure: crate::DeviceSetupDisclosure {
                 account_id,
-                incarnation: expected.incarnation.clone(),
-                lock_epoch: expected.lock_epoch,
                 email: metadata.email.clone(),
                 server_url: metadata.normalized_server_url.clone(),
-                team_name: metadata
-                    .team_name
-                    .clone()
-                    .or_else(|| (!metadata.name.is_empty()).then(|| metadata.name.clone())),
-                secret_key: quick.secret_key.clone(),
+                team_name: metadata.team_name.as_ref().or(name).cloned(),
+                secret_key: quick_unlock.secret_key.clone(),
             },
         })
     }
-
-    /// Deliver a transient response through the same Account generation fence as plaintext
-    /// observations. Bindings must perform their final conversion inside this callback; already
-    /// transported payloads retain the Account stamp for caller-side stale-delivery filtering.
-    pub fn deliver_response<T>(
-        &self,
-        response: RuntimeResponse,
-        deliver: impl FnOnce(RuntimeResponse) -> T,
-    ) -> Result<T, RuntimeError> {
-        if let RuntimeResponse::DeviceSetup { disclosure } = &response {
-            self.deliver_account_scoped(
-                &disclosure.account_id.clone(),
-                &disclosure.incarnation.clone(),
-                disclosure.lock_epoch,
-                |_| Ok(()),
-                || deliver(response),
-            )
-        } else {
-            let _active = ActiveRuntimeDelivery::enter(self as *const Self as usize);
-            Ok(deliver(response))
-        }
-    }
-
-    pub(super) fn deliver_account_scoped<T>(
-        &self,
-        account: &AccountId,
-        incarnation: &Incarnation,
-        epoch: u64,
-        validate: impl FnOnce(&AccountState) -> Result<(), RuntimeError>,
-        deliver: impl FnOnce() -> T,
-    ) -> Result<T, RuntimeError> {
-        let lease = {
-            let _publication = self.publication.lock().expect("publication lock poisoned");
-            let snapshot = self.require_setup_access(account)?;
-            if &snapshot.incarnation != incarnation || snapshot.lock_epoch != epoch {
-                return Err(setup_access_required());
-            }
-            validate(&snapshot)?;
-            let generation = DeliveryGeneration {
-                incarnation: incarnation.clone(),
-                epoch,
-            };
-            self.delivery_token(&snapshot, &generation)
-                .begin()
-                .ok_or_else(setup_access_required)?
-        };
-        let _active = ActiveRuntimeDelivery::enter(self as *const Self as usize);
-        let result = deliver();
-        drop(lease);
-        Ok(result)
-    }
-
-    /// JSON bindings use this guarded conversion rather than serializing a retained disclosure
-    /// after its Account has been locked or removed.
-    pub fn encode_outcome(
-        &self,
-        outcome: crate::RuntimeOutcome,
-    ) -> Result<Zeroizing<String>, RuntimeError> {
-        let serialize = |outcome| {
-            serde_json::to_string(&outcome)
-                .map(Zeroizing::new)
-                .map_err(|_| {
-                    RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "Runtime outcome encoding failed",
-                    )
-                })
-        };
-        match outcome {
-            crate::RuntimeOutcome::Succeeded(response) => self
-                .deliver_response(response, |response| {
-                    serialize(crate::RuntimeOutcome::Succeeded(response))
-                })?,
-            failed => serialize(failed),
-        }
-    }
 }
 
-fn setup_access_required() -> RuntimeError {
+/// This Device does not store what the master password alone would need.
+pub(super) fn sign_in_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
-        "Device setup requires the current unlocked Account",
-    )
-}
-fn setup_cancelled() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Device setup disclosure was cancelled",
+        "this Device has to sign in to the Account again",
     )
 }

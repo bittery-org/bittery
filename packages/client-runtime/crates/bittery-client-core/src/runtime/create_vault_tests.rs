@@ -33,8 +33,7 @@ async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
         .await
         .unwrap();
     runtime.replica().cache(installed);
-    runtime.seed_live_master_unlock_key(&account_id, &incarnation);
-    runtime.seed_unlocked_preparation_account(&account_id);
+    runtime.unlock_account(&account_id).await.unwrap();
     (runtime, account_id, incarnation)
 }
 
@@ -97,8 +96,7 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
         .await
         .unwrap();
     runtime.replica().cache(installed);
-    runtime.seed_live_master_unlock_key(&second_account, &second_incarnation);
-    runtime.seed_unlocked_preparation_account(&second_account);
+    runtime.unlock_account(&second_account).await.unwrap();
     runtime.seed_personal_vault(&second_account);
 
     runtime
@@ -114,9 +112,8 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
         .await
         .unwrap();
     let projection = runtime
-        .projection(&ObservationRequest::WritableVaultCatalog)
-        .unwrap()
-        .projection;
+        .shown(&ObservationRequest::WritableVaultCatalog)
+        .unwrap();
     let RuntimeProjection::WritableVaultCatalog(catalog) = projection else {
         panic!("expected writable Vault catalog")
     };
@@ -209,34 +206,6 @@ async fn accepted_create_vault_restarts_with_identical_bytes_and_outlives_lock_a
 }
 
 #[tokio::test]
-async fn cancellation_after_the_guarded_acceptance_never_discards_create_vault_work() {
-    let (runtime, account_id, _) = unlocked_runtime().await;
-    let cancellation = RequestCancellation::new();
-    let cancel_after_commit = cancellation.clone();
-    let error = runtime
-        .accept_create_vault(
-            account_id.clone(),
-            "Cancelled caller Vault".into(),
-            CreateVaultType::Personal,
-            "lock".into(),
-            cancellation,
-            move || cancel_after_commit.cancel(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.code, RuntimeErrorCode::Cancelled);
-    assert_eq!(
-        runtime
-            .replica()
-            .snapshot(&account_id)
-            .unwrap()
-            .operations
-            .len(),
-        1
-    );
-}
-
-#[tokio::test]
 async fn a_lock_epoch_fence_at_create_vault_commit_accepts_no_work() {
     let runtime = Runtime::with_serialized_executors(
         super::create_tests::create_vault_fenced_executor(),
@@ -270,11 +239,14 @@ async fn a_lock_epoch_fence_at_create_vault_commit_accepts_no_work() {
 
 #[tokio::test]
 async fn a_vault_that_a_new_password_would_lose_is_not_accepted() {
-    let (runtime, account_id, incarnation) = unlocked_runtime().await;
-    runtime.live_master_unlock_keys.lock().unwrap().insert(
-        (account_id.clone(), incarnation),
-        LiveMasterUnlockKey::with_private_key(Zeroizing::new(TEST_MASTER_UNLOCK_KEY), None),
+    let (runtime, account_id, _) = unlocked_runtime().await;
+    let alive = runtime.until_lock(&account_id).unwrap();
+    let keys = vault_key::VaultKeyMaterial::new(
+        Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
+        "not a private key".into(),
     );
+    let state = runtime.require_snapshot(&account_id).unwrap();
+    runtime.open_session(alive, &state, keys).unwrap();
 
     let error = runtime
         .request(create_vault(&account_id), RequestCancellation::new())

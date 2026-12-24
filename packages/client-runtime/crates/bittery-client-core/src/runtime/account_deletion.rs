@@ -22,41 +22,25 @@ impl Runtime {
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = {
-            let _admission = self.teardown_admission.read().await;
-            self.reject_request_during_pending_teardown(&request)?;
-            let RuntimeRequest::DeleteAccount {
-                account_id,
-                master_password,
-                confirm_email,
-            } = request
-            else {
-                unreachable!("only a deletion enters this module")
-            };
-            let _signing_in = self.begin_signing_in(&account_id, &cancellation).await?;
-            let installed = self.installed_credentials(&account_id).await?;
-            // Lock and removal cancel the requests instead of waiting for them.
-            let lifetime = RequestCancellation::new();
-            let _foreground = self.foreground_attachments.register(
-                &account_id,
-                &installed.snapshot.incarnation,
-                lifetime.clone(),
-            )?;
-            require_not_cancelled(&cancellation)?;
-            let refusal = self
-                .delete_at_server(
-                    &installed,
-                    master_password,
-                    &normalize_email(&confirm_email),
-                    cancellation,
-                    lifetime,
-                )
-                .await?;
-            if let Some(outcome) = refusal {
-                return Ok(RuntimeResponse::AccountDeletion { outcome });
-            }
-            account_id
+        let RuntimeRequest::DeleteAccount {
+            account_id,
+            master_password,
+            confirm_email,
+        } = request
+        else {
+            unreachable!("only a deletion enters this module")
         };
+        let refusal = {
+            let installed = self.installed_credentials(&account_id).await?;
+            let signing_in = self.begin_signing_in(&account_id);
+            let _signing_in = installed.alive.run(&cancellation, signing_in).await?;
+            let confirm_email = normalize_email(&confirm_email);
+            self.delete_at_server(&installed, master_password, &confirm_email, cancellation)
+                .await?
+        };
+        if let Some(outcome) = refusal {
+            return Ok(RuntimeResponse::AccountDeletion { outcome });
+        }
         Ok(RuntimeResponse::AccountDeletion {
             outcome: AccountDeletionOutcome::Deleted {
                 failures: self.remove_deleted_account(account_id).await,
@@ -71,17 +55,17 @@ impl Runtime {
         master_password: SecretString,
         confirm_email: &str,
         cancellation: RequestCancellation,
-        lifetime: RequestCancellation,
     ) -> Result<Option<AccountDeletionOutcome>, RuntimeError> {
-        let snapshot = &installed.snapshot;
+        let (state, alive) = (&installed.state, &installed.alive);
+        let never = RequestCancellation::new();
         let http = installed.http(self)?;
         let current = installed.credentials(master_password);
         let Some(proof) = self
-            .prove_current_credentials(&http, installed, &current, &lifetime)
+            .prove_current_credentials(&http, installed, &current)
             .await?
         else {
-            let was_deleted = self.was_deleted(&http, snapshot, &current.email, lifetime);
-            return if was_deleted.await? {
+            let was_deleted = self.was_deleted(&http, state, &current.email, never.clone());
+            return if alive.run(&never, was_deleted).await? {
                 Ok(None)
             } else {
                 Err(credentials_rejected())
@@ -89,15 +73,13 @@ impl Runtime {
         };
         // From here on the caller cannot take the deletion back.
         require_not_cancelled(&cancellation)?;
-        require_not_cancelled(&lifetime)?;
         let request_id = generate_uuid();
-        self.note_deletion(snapshot, Some(&request_id)).await?;
+        self.note_deletion(state, Some(&request_id)).await?;
         for _ in 0..MAX_SUBMISSIONS {
-            let answer = http
-                .delete_account(&proof.token, &request_id, confirm_email, lifetime.clone())
-                .await?;
+            let deletion =
+                http.delete_account(&proof.token, &request_id, confirm_email, never.clone());
+            let answer = alive.run(&never, deletion).await?;
             let refused = match answer {
-                DeletionAnswer::Unanswered if lifetime.is_cancelled() => break,
                 DeletionAnswer::Unanswered => continue,
                 DeletionAnswer::Deleted => return Ok(None),
                 DeletionAnswer::ConfirmationEmailMismatch => {
@@ -109,7 +91,7 @@ impl Runtime {
                 }
                 DeletionAnswer::Refused(error) => Err(error),
             };
-            self.note_deletion(snapshot, None).await?;
+            self.note_deletion(state, None).await?;
             return refused;
         }
         Err(outcome_unknown())
@@ -163,6 +145,7 @@ impl Runtime {
         snapshot: &AccountState,
         request_id: Option<&str>,
     ) -> Result<(), RuntimeError> {
+        let _storage = self.storage_of(&snapshot.account_id).await?;
         let mut session = self
             .platform_storage
             .load_current_session(&snapshot.account_id, &snapshot.incarnation)
@@ -176,11 +159,7 @@ impl Runtime {
     pub(super) async fn remove_deleted_account(&self, account_id: AccountId) -> Vec<TeardownPhase> {
         match self.remove_account(account_id).await {
             Ok(RuntimeResponse::Teardown { failures, .. }) => failures,
-            _ => vec![
-                TeardownPhase::HostCleanup,
-                TeardownPhase::PlatformStorage,
-                TeardownPhase::Replica,
-            ],
+            _ => vec![TeardownPhase::PlatformStorage, TeardownPhase::Replica],
         }
     }
 }

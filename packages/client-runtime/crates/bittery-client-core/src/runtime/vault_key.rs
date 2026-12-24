@@ -9,11 +9,57 @@ use bittery_crypto_core::{
     decrypt_rsa_wrapped_key, encrypt_vault_key_for_member, rsa::rsa_public_key_from_private,
     EncryptedData,
 };
+use std::{
+    collections::HashMap,
+    sync::{Mutex, MutexGuard},
+};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+/// What opens an Account, and the Vault keys that were opened with it. It is never copied.
 pub(super) struct VaultKeyMaterial {
     pub(super) master_unlock_key: Zeroizing<[u8; 32]>,
-    pub(super) encrypted_private_key: Option<String>,
+    pub(super) encrypted_private_key: String,
+    /// A Member's key is wrapped with RSA, so each is opened once.
+    opened: Mutex<OpenedKeys>,
+}
+
+/// By Vault, version and wrapped key.
+type OpenedKeys = HashMap<(String, i32, String), Zeroizing<Vec<u8>>>;
+
+impl VaultKeyMaterial {
+    pub(super) fn new(
+        master_unlock_key: Zeroizing<[u8; 32]>,
+        encrypted_private_key: String,
+    ) -> Self {
+        Self {
+            master_unlock_key,
+            encrypted_private_key,
+            opened: Mutex::default(),
+        }
+    }
+
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        self.encrypted_private_key == other.encrypted_private_key
+            && bool::from(self.master_unlock_key.ct_eq(&*other.master_unlock_key))
+    }
+
+    /// Forgets the opened key of every Vault that is gone or has another one by now.
+    pub(super) fn keep_only(&self, state: &AccountState) {
+        self.opened().retain(|(vault_id, _, wrapped), _| {
+            let vault = state.vault(vault_id);
+            vault.is_some_and(|vault| vault.encrypted_vault_key == *wrapped)
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) fn holds(&self, vault_id: &str) -> bool {
+        self.opened().keys().any(|(opened, ..)| opened == vault_id)
+    }
+
+    fn opened(&self) -> MutexGuard<'_, OpenedKeys> {
+        self.opened.lock().expect("opened Vault keys lock poisoned")
+    }
 }
 
 impl std::ops::Deref for VaultKeyMaterial {
@@ -48,8 +94,7 @@ pub(super) fn sealing_key(
             "the key of this Vault was replaced and nobody has confirmed the new one",
         ));
     }
-    let key = unwrap_vault_key(vault, &state.user_id, material)?;
-    Ok(SealingKey(Zeroizing::new(key)))
+    unwrap_vault_key(vault, &state.user_id, material).map(SealingKey)
 }
 
 /// An owner wrapper names the version of its key, so an outdated one cannot pass for the current key.
@@ -58,9 +103,27 @@ pub(super) fn unwrap_vault_key(
     vault: &AuthorityVaultRecord,
     user_id: &str,
     material: &VaultKeyMaterial,
-) -> Result<Vec<u8>, RuntimeError> {
+) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
+    let wrapped = (
+        vault.id.clone(),
+        vault.key_version,
+        vault.encrypted_vault_key.clone(),
+    );
+    if let Some(key) = material.opened().get(&wrapped) {
+        return Ok(key.clone());
+    }
+    let key = open_vault_key(vault, user_id, material)?;
+    material.opened().insert(wrapped, key.clone());
+    Ok(key)
+}
+
+fn open_vault_key(
+    vault: &AuthorityVaultRecord,
+    user_id: &str,
+    material: &VaultKeyMaterial,
+) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
     if is_owner_vault_key(&vault.encrypted_vault_key) {
-        let (mut vault_key, context) = open_owner_vault_key(
+        let (vault_key, context) = open_owner_vault_key(
             &vault.encrypted_vault_key,
             &vault.id,
             user_id,
@@ -72,7 +135,7 @@ pub(super) fn unwrap_vault_key(
                 "wrapped Vault key belongs to another version",
             ));
         }
-        return Ok(std::mem::take(&mut *vault_key));
+        return Ok(vault_key);
     }
     unwrap_for_this_account(&vault.encrypted_vault_key, material)
 }
@@ -80,20 +143,16 @@ pub(super) fn unwrap_vault_key(
 fn unwrap_for_this_account(
     wrapped: &str,
     material: &VaultKeyMaterial,
-) -> Result<Vec<u8>, RuntimeError> {
-    let encrypted_private_key: EncryptedData = serde_json::from_str(
-        material
-            .encrypted_private_key
-            .as_deref()
-            .ok_or_else(unavailable)?,
-    )
-    .map_err(|_| unavailable())?;
+) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
+    let encrypted_private_key: EncryptedData =
+        serde_json::from_str(&material.encrypted_private_key).map_err(|_| unavailable())?;
     decrypt_rsa_wrapped_key(
         wrapped,
         &encrypted_private_key,
         &*material.master_unlock_key,
         None,
     )
+    .map(Zeroizing::new)
     .map_err(|_| unavailable())
 }
 
@@ -122,11 +181,8 @@ pub(super) fn wrap_for_this_account(
     vault_key: &[u8],
     material: &VaultKeyMaterial,
 ) -> Option<String> {
-    let private_key = open_private_key(
-        material.encrypted_private_key.as_deref()?,
-        &material.master_unlock_key,
-    )
-    .ok()?;
+    let private_key =
+        open_private_key(&material.encrypted_private_key, &material.master_unlock_key).ok()?;
     let public_key = rsa_public_key_from_private(&private_key).ok()?;
     encrypt_vault_key_for_member(vault_key, &public_key).ok()
 }
@@ -135,7 +191,7 @@ pub(super) fn open_sealing_key(
     sealed_under: &SealedUnder,
     material: &VaultKeyMaterial,
 ) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
-    unwrap_for_this_account(&sealed_under.encrypted_vault_key, material).map(Zeroizing::new)
+    unwrap_for_this_account(&sealed_under.encrypted_vault_key, material)
 }
 
 /// The Server already has another wrapped key than this Device.

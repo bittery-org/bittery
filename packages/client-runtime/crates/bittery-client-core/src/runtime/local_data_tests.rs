@@ -2,9 +2,6 @@ use super::*;
 use crate::platform_storage::CurrentSessionDocument;
 use crate::{
     replica::{Replica, SerializedReplicaPersistence, SyncCursor},
-    runtime::teardown::{
-        TeardownHostCleanup, TeardownHostCleanupRequest, TeardownHostCleanupResponse,
-    },
     test_fixtures::{now, personal_vault, seed_cache, test_operation, TEST_VAULT_ID},
     LocalDataAccount, RuntimeResponse, SqliteReplica,
 };
@@ -28,7 +25,6 @@ enum Fault {
     None,
     InUse,
     Recreate,
-    HostFiles,
 }
 
 struct Files {
@@ -54,21 +50,6 @@ impl LocalDatabases for Files {
         }
         self.recreated.fetch_add(1, Ordering::SeqCst);
         self.replica.recreate()
-    }
-}
-
-struct HostFiles(Fault);
-
-#[async_trait]
-impl TeardownHostCleanup for HostFiles {
-    async fn invoke(
-        &self,
-        _: TeardownHostCleanupRequest,
-    ) -> Result<TeardownHostCleanupResponse, RuntimeError> {
-        if self.0 == Fault::HostFiles {
-            return Err(startup_invariant("a file cannot be deleted"));
-        }
-        Ok(TeardownHostCleanupResponse::DeviceWiped)
     }
 }
 
@@ -144,7 +125,6 @@ impl Device {
             self.platform.clone(),
             Arc::new(UnusedHttpExecutor),
         );
-        runtime.install_teardown_host_cleanup(Arc::new(HostFiles(fault)));
         runtime.install_local_databases(Arc::new(Files {
             replica,
             fault,
@@ -331,32 +311,30 @@ async fn the_confirmation_names_the_unsent_changes_of_every_account() {
 
 #[tokio::test]
 async fn an_interrupted_reset_is_never_reported_as_done_and_the_next_start_finishes_it() {
-    for fault in [Fault::Recreate, Fault::HostFiles] {
-        let device = Device::new(&["account", "missing"]);
-        device.store("account", &["old"]);
-        let interrupted = device.start(fault);
-        assert!(interrupted.open().await.is_err());
-        assert!(request(&interrupted, RuntimeRequest::ResetLocalData)
-            .await
-            .is_err());
-        assert!(device.reset_is_pending());
-        interrupted.close().await;
+    let device = Device::new(&["account", "missing"]);
+    device.store("account", &["old"]);
+    let interrupted = device.start(Fault::Recreate);
+    assert!(interrupted.open().await.is_err());
+    assert!(request(&interrupted, RuntimeRequest::ResetLocalData)
+        .await
+        .is_err());
+    assert!(device.reset_is_pending());
+    interrupted.close().await;
 
-        // Still impossible: the start fails instead of showing half of the old data.
-        let blocked = device.start(fault);
-        assert!(blocked.open().await.is_err());
-        assert!(device.reset_is_pending());
-        blocked.close().await;
+    // Still impossible: the start fails instead of showing half of the old data.
+    let blocked = device.start(Fault::Recreate);
+    assert!(blocked.open().await.is_err());
+    assert!(device.reset_is_pending());
+    blocked.close().await;
 
-        let runtime = device.start(Fault::None);
-        runtime.open().await.unwrap();
-        assert!(!device.reset_is_pending());
-        assert!(pending_items(&runtime, "account").is_empty());
-        assert_eq!(
-            status(&runtime, "missing").access,
-            AccountAccessState::Locked
-        );
-    }
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    assert!(!device.reset_is_pending());
+    assert!(pending_items(&runtime, "account").is_empty());
+    assert_eq!(
+        status(&runtime, "missing").access,
+        AccountAccessState::Locked
+    );
 }
 
 #[tokio::test]
@@ -472,7 +450,6 @@ async fn a_start_finishes_the_reset_that_another_tab_began_in_the_meantime() {
         device.platform.clone(),
         Arc::new(UnusedHttpExecutor),
     );
-    runtime.install_teardown_host_cleanup(Arc::new(HostFiles(Fault::None)));
     runtime.install_local_databases(Arc::new(BegunElsewhere {
         inner: Files {
             replica,

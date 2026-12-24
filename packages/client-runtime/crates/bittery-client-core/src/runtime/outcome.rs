@@ -105,7 +105,8 @@ impl Runtime {
                 Some(item_id) => self.fetch_item(link, item_id).await?,
                 None => FetchedItem::Gone,
             };
-            let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+            let session = self.opened(account_id);
+            let keys = session.as_ref().map(|session| &session.keys);
             let is_stored = self
                 .change_account(&link.scope, |state| {
                     if state.operation(operation_id).is_none() {
@@ -119,7 +120,7 @@ impl Runtime {
                         {
                             return Ok(false);
                         }
-                        take_item(state, material.as_ref(), item_id, &fetched);
+                        take_item(state, keys, item_id, &fetched);
                     }
                     match outcome {
                         Outcome::Applied => {
@@ -136,7 +137,7 @@ impl Runtime {
                             state.change_waiting(operation_id, |operation| {
                                 operation.superseded = true
                             });
-                            self.seal_waiting_work_again(state, material.as_ref());
+                            self.seal_waiting_work_again(state, keys);
                             state.needs_refresh |= state
                                 .operation(operation_id)
                                 .is_some_and(|operation| operation.rejected.is_none());
@@ -147,8 +148,7 @@ impl Runtime {
                                 RejectionCode::ItemVersionConflict
                                     | RejectionCode::AttachmentStateConflict
                             );
-                            if !(is_a_conflict
-                                && self.repeat_changed_move(state, operation, material.as_ref()))
+                            if !(is_a_conflict && self.repeat_changed_move(state, operation, keys))
                             {
                                 state.refuse(operation_id, code);
                             }
@@ -174,10 +174,11 @@ impl Runtime {
         operation: &OperationRecord,
     ) -> Result<(), Failure> {
         let account_id = &link.scope.account_id;
-        let material = self.copy_live_vault_key_material(account_id, &link.scope.incarnation);
+        let session = self.opened(account_id);
+        let keys = session.as_ref().map(|session| &session.keys);
         let is_waiting = self
             .change_account(&link.scope, |state| {
-                self.seal_waiting_work_again(state, material.as_ref());
+                self.seal_waiting_work_again(state, keys);
                 let is_waiting = state
                     .operation(&operation.operation_id)
                     .is_some_and(|operation| operation.superseded);

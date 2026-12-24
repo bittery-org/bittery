@@ -13,7 +13,6 @@ export {
 } from "./pages/item-pages";
 export { TrashPage } from "./pages/trash-page";
 export { type Platform, PlatformProvider } from "./platform";
-export { createAttachmentDownloadBuffer } from "./runtime/attachment-download-buffer";
 export { waitForRuntimeOperation } from "./runtime/runtime-import-progress";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-sends-mail";

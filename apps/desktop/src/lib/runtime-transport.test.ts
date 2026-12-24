@@ -90,7 +90,7 @@ describe("native Runtime renderer transport", () => {
 		const id = fixture.calls[0]?.callId as string;
 		fixture.send("response", id, "not JSON", "old-connection");
 		fixture.send("response", id, failure);
-		expect(await response).toBe(failure);
+		expect(await response).toEqual({ json: failure });
 		admission.resolve();
 		await transport.close();
 	});
@@ -116,7 +116,7 @@ describe("native Runtime renderer transport", () => {
 		await flush();
 		expect(fixture.calls).toContainEqual({ type: "cancel", callId: oldId });
 		fixture.send("response", nextId, failure);
-		expect(await next).toBe(failure);
+		expect(await next).toEqual({ json: failure });
 		await transport.close();
 	});
 

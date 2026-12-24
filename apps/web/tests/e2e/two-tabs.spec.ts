@@ -7,6 +7,7 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
+import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
 	createItem,
@@ -392,6 +393,14 @@ test("a tab that slept through a log out starts again without the Account", asyn
 	test.setTimeout(TEST_BUDGET_MS);
 	const first = await signedInTab(context);
 	const second = await openTab(context);
+	const browser = await first.evaluate(() =>
+		localStorage.getItem("bittery_browser_id"),
+	);
+	const sessions = () =>
+		runE2eSql(
+			`COPY (SELECT count(*) FROM session WHERE client_id = '${sqlString(browser ?? "")}') TO STDOUT`,
+		);
+	expect(sessions()).toBe("2");
 	await first.getByTestId("user-menu").click();
 	await first.getByTestId("sign-out-button").click();
 	await first.getByTestId("log-out-confirm").click();
@@ -406,4 +415,5 @@ test("a tab that slept through a log out starts again without the Account", asyn
 			),
 		),
 	).toEqual([]);
+	await expect.poll(sessions).toBe("0");
 });

@@ -7,9 +7,8 @@ use crate::{
     protocol::Incarnation,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
-        AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, InMemoryReplica, ItemOverlay,
-        OperationKind, OperationRecord, ReplicaPersistence, ReplicaPersistenceRequest,
-        SerializedReplicaExecutor,
+        AuthorityVaultRecord, AuthorityVaultRole, InMemoryReplica, ItemOverlay, OperationKind,
+        OperationRecord, ReplicaPersistence, ReplicaPersistenceRequest, SerializedReplicaExecutor,
     },
     server_contract::{CreateItemBody, ItemCategory},
     test_fixtures::{personal_vault, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY},
@@ -420,19 +419,23 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
     .unwrap();
     assert!(!signature.signature_der.is_empty());
     let export = runtime
-        .projection(&ObservationRequest::VaultExport {
-            account_id: account_id.clone(),
-            vault_ids: vec![TEST_VAULT_ID.into()],
-        })
+        .request(
+            RuntimeRequest::ExportVaults {
+                account_id: account_id.clone(),
+                vault_ids: vec![TEST_VAULT_ID.into()],
+            },
+            RequestCancellation::new(),
+        )
+        .await
         .unwrap();
-    let RuntimeProjection::VaultExport(export) = export.projection else {
+    let RuntimeResponse::VaultsExported { export } = &export else {
         unreachable!()
     };
     let ItemDraft::Login(exported) = &export.items[0].data else {
         unreachable!()
     };
     assert!(exported.passkeys == vec![original]);
-    assert!(serde_json::to_string(&export)
+    assert!(serde_json::to_string(export)
         .unwrap()
         .contains("privateKey"));
 
@@ -676,11 +679,10 @@ async fn accepted_create_seals_the_draft_under_the_existing_item_aad() {
     .is_err());
 
     let projection = match runtime
-        .projection(&ObservationRequest::Items {
+        .shown(&ObservationRequest::Items {
             account_id: account_id.clone(),
         })
         .unwrap()
-        .projection
     {
         RuntimeProjection::Items(items) => items,
         other => panic!("expected an Items projection, got {other:?}"),
@@ -778,22 +780,22 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
     let cases = item_category_cases();
     for (vault_type, role, key) in [
         (
-            AuthorityVaultType::Personal,
+            crate::replica::AuthorityVaultType::Personal,
             AuthorityVaultRole::Owner,
             TEST_VAULT_KEY,
         ),
         (
-            AuthorityVaultType::Team,
+            crate::replica::AuthorityVaultType::Team,
             AuthorityVaultRole::Owner,
             [23; 32],
         ),
         (
-            AuthorityVaultType::Team,
+            crate::replica::AuthorityVaultType::Team,
             AuthorityVaultRole::Admin,
             [23; 32],
         ),
         (
-            AuthorityVaultType::Team,
+            crate::replica::AuthorityVaultType::Team,
             AuthorityVaultRole::Member,
             [23; 32],
         ),
@@ -849,9 +851,8 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
                 create::item_plaintext(&draft).unwrap()
             );
             let RuntimeProjection::Items(items) = runtime
-                .projection(&ObservationRequest::Items { account_id })
+                .shown(&ObservationRequest::Items { account_id })
                 .unwrap()
-                .projection
             else {
                 panic!("expected Items")
             };
@@ -1105,11 +1106,10 @@ async fn a_failed_commit_never_answers_accepted() {
     let snapshot = runtime.replica().snapshot(&account_id).unwrap();
     assert!(snapshot.operations.is_empty());
     let projection = match runtime
-        .projection(&ObservationRequest::Items {
+        .shown(&ObservationRequest::Items {
             account_id: account_id.clone(),
         })
         .unwrap()
-        .projection
     {
         RuntimeProjection::Items(items) => items,
         other => panic!("expected an Items projection, got {other:?}"),
@@ -1184,7 +1184,10 @@ async fn create_requires_an_unlocked_account_a_ready_replica_and_a_writable_vaul
 
 #[tokio::test]
 async fn personal_and_shared_read_only_vaults_are_refused() {
-    for vault_type in [AuthorityVaultType::Personal, AuthorityVaultType::Team] {
+    for vault_type in [
+        crate::replica::AuthorityVaultType::Personal,
+        crate::replica::AuthorityVaultType::Team,
+    ] {
         let mut vault = personal_vault(TEST_VAULT_ID, USER);
         vault.vault_type = vault_type;
         vault.role = AuthorityVaultRole::ReadOnly;
@@ -1274,7 +1277,7 @@ async fn shared_vault_create_refuses_foreign_wrappers_and_a_stale_account_key() 
         ),
     ] {
         let mut vault = personal_vault(TEST_VAULT_ID, USER);
-        vault.vault_type = AuthorityVaultType::Team;
+        vault.vault_type = crate::replica::AuthorityVaultType::Team;
         vault.role = AuthorityVaultRole::Member;
         vault.encrypted_vault_key = bittery_crypto_core::encrypt_vault_key_with_muk(
             &[23; 32],
@@ -1330,13 +1333,12 @@ async fn each_create_mints_a_new_identity() {
 // ---------------------------------------------------------------- slice D: what the host sees
 
 /// What an Items observer would receive right now, without opening one.
-fn visible(runtime: &Runtime, account_id: &AccountId) -> ItemsProjection {
+fn visible(runtime: &Runtime, account_id: &AccountId) -> crate::ItemsProjection {
     match runtime
-        .projection(&ObservationRequest::Items {
+        .shown(&ObservationRequest::Items {
             account_id: account_id.clone(),
         })
         .expect("an unlocked Account projects Items")
-        .projection
     {
         RuntimeProjection::Items(items) => items,
         other => panic!("expected an Items projection, got {other:?}"),
@@ -1402,10 +1404,10 @@ async fn the_items_projection_names_the_vaults_a_host_may_offer() {
     assert_eq!(vaults.len(), 1);
     assert_eq!(vaults[0].vault_id, TEST_VAULT_ID);
     assert_eq!(vaults[0].name, "Personal");
-    assert_eq!(vaults[0].vault_type, VaultProjectionType::Personal);
+    assert_eq!(vaults[0].vault_type, crate::VaultProjectionType::Personal);
     assert_eq!(
         vaults[0].role,
-        VaultProjectionRole::Owner,
+        crate::VaultProjectionRole::Owner,
         "an owned personal Vault is where a create goes"
     );
 }
@@ -1420,7 +1422,7 @@ async fn a_read_only_vault_is_projected_as_one() {
     assert_eq!(vaults.len(), 1);
     assert_eq!(
         vaults[0].role,
-        VaultProjectionRole::ReadOnly,
+        crate::VaultProjectionRole::ReadOnly,
         "the same refusal the create path makes, before the user tries"
     );
 }
@@ -1525,7 +1527,7 @@ impl RemainingKindCase {
     }
 }
 
-fn assert_remaining_projection(case: RemainingKindCase, projection: &ItemsProjection) {
+fn assert_remaining_projection(case: RemainingKindCase, projection: &crate::ItemsProjection) {
     match case {
         RemainingKindCase::Favorite => assert!(projection.items[0].favorite),
         RemainingKindCase::Trash => assert!(projection.items[0].deleted_at.is_some()),

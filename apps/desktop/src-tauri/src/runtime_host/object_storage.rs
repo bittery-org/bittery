@@ -1,0 +1,174 @@
+//! The storage for the encrypted content of files.
+
+use super::http::{exact_http_client, exact_http_url};
+use async_trait::async_trait;
+use bittery_client_core::{
+    ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, RuntimeError, TransferFailed,
+};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use tokio::{
+    fs::File,
+    io::{AsyncSeekExt, AsyncWriteExt},
+};
+use tokio_util::io::ReaderStream;
+
+pub(super) struct NativeObjectStorage(reqwest::Client);
+
+impl NativeObjectStorage {
+    pub(super) fn new() -> Result<Self, RuntimeError> {
+        Ok(Self(exact_http_client()?))
+    }
+}
+
+struct Download(reqwest::Response);
+
+struct Upload {
+    client: reqwest::Client,
+    url: reqwest::Url,
+    /// Has no name, so the system deletes it even when the app crashes.
+    content: File,
+    length: u64,
+}
+
+#[async_trait]
+impl ObjectStorage for NativeObjectStorage {
+    async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
+        let url = exact_http_url(url).map_err(|_| TransferFailed)?;
+        let response = self.0.get(url).send().await;
+        let response = response.and_then(reqwest::Response::error_for_status);
+        let response = response.map_err(|_| TransferFailed)?;
+        if response.status().is_redirection() {
+            return Err(TransferFailed);
+        }
+        Ok(Box::new(Download(response)))
+    }
+
+    async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
+        let content = tempfile::tempfile().map_err(|_| TransferFailed)?;
+        Ok(Box::new(Upload {
+            client: self.0.clone(),
+            url: exact_http_url(url).map_err(|_| TransferFailed)?,
+            content: File::from_std(content),
+            length: 0,
+        }))
+    }
+}
+
+#[async_trait]
+impl ObjectDownload for Download {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, TransferFailed> {
+        let chunk = self.0.chunk().await.map_err(|_| TransferFailed)?;
+        Ok(chunk.map(|chunk| chunk.to_vec()))
+    }
+}
+
+#[async_trait]
+impl ObjectUpload for Upload {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), TransferFailed> {
+        self.length += bytes.len() as u64;
+        let written = self.content.write_all(bytes).await;
+        written.map_err(|_| TransferFailed)
+    }
+
+    async fn finish(&mut self) -> Result<ObjectUploadOutcome, TransferFailed> {
+        self.content.flush().await.map_err(|_| TransferFailed)?;
+        self.content.rewind().await.map_err(|_| TransferFailed)?;
+        let content = self.content.try_clone().await.map_err(|_| TransferFailed)?;
+        let request = self
+            .client
+            .put(self.url.clone())
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header(CONTENT_LENGTH, self.length)
+            .body(reqwest::Body::wrap_stream(ReaderStream::new(content)));
+        match request.send().await {
+            Ok(response) if response.status().is_success() => Ok(ObjectUploadOutcome::Uploaded),
+            Ok(_) => Err(TransferFailed),
+            Err(_) => Ok(ObjectUploadOutcome::Unanswered),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::AsyncReadExt,
+        net::{TcpListener, TcpStream},
+    };
+
+    /// Answers one request, and gives what was asked.
+    async fn storage(
+        answer: &'static [u8],
+        body: usize,
+    ) -> (String, tokio::task::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/object?signed=1", listener.local_addr().unwrap());
+        let asked = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let asked = request(&mut socket, body).await;
+            socket.write_all(answer).await.unwrap();
+            asked
+        });
+        (url, asked)
+    }
+
+    async fn request(socket: &mut TcpStream, body: usize) -> Vec<u8> {
+        let mut read = Vec::new();
+        while !read.ends_with(b"\r\n\r\n") {
+            read.push(socket.read_u8().await.unwrap());
+        }
+        let mut content = vec![0; body];
+        socket.read_exact(&mut content).await.unwrap();
+        read.extend(content);
+        read
+    }
+
+    #[tokio::test]
+    async fn a_download_gives_the_content_and_nothing_after_a_refusal() {
+        let objects = NativeObjectStorage::new().unwrap();
+        let content = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsealed";
+        let (url, asked) = storage(content, 0).await;
+        let mut download = objects.download(&url).await.unwrap();
+        let mut received = Vec::new();
+        while let Some(chunk) = download.next_chunk().await.unwrap() {
+            received.extend(chunk);
+        }
+        assert_eq!(received, b"sealed");
+        let asked = String::from_utf8(asked.await.unwrap()).unwrap();
+        assert!(asked.starts_with("GET /object?signed=1 "), "{asked}");
+
+        for refusal in [
+            &b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"[..],
+            b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n",
+        ] {
+            let (url, _asked) = storage(refusal, 0).await;
+            assert!(objects.download(&url).await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_arrives_whole_and_says_what_the_storage_answered() {
+        let objects = NativeObjectStorage::new().unwrap();
+        for (answer, expected) in [
+            (
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"[..],
+                Ok(ObjectUploadOutcome::Uploaded),
+            ),
+            (
+                b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+                Err(TransferFailed),
+            ),
+            (b"", Ok(ObjectUploadOutcome::Unanswered)),
+        ] {
+            let (url, asked) = storage(answer, 6).await;
+            let mut upload = objects.upload(&url).await.unwrap();
+            upload.write(b"sea").await.unwrap();
+            upload.write(b"led").await.unwrap();
+            assert_eq!(upload.finish().await, expected);
+            let asked = String::from_utf8(asked.await.unwrap()).unwrap();
+            assert!(asked.starts_with("PUT /object?signed=1 "), "{asked}");
+            assert!(asked.contains("content-length: 6\r\n"), "{asked}");
+            assert!(asked.ends_with("\r\n\r\nsealed"), "{asked}");
+        }
+    }
+}

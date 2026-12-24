@@ -604,12 +604,15 @@ impl PostgresSessionStore {
         })
     }
 
+    /// Also finds the Session when it was renewed since the caller looked.
     async fn delete_session(&self, session_id: &str) -> Result<Vec<String>, AppError> {
-        query_scalar::<_, String>("DELETE FROM session WHERE id = $1 RETURNING id")
-            .bind(session_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))
+        query_scalar::<_, String>(
+            "DELETE FROM session WHERE id = $1 OR replaced_id = $1 RETURNING id",
+        )
+        .bind(session_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| database_error(error, "Session store is unavailable"))
     }
 
     async fn delete_all_user_sessions(&self, user_id: &str) -> Result<Vec<String>, AppError> {

@@ -520,8 +520,6 @@ pub(crate) struct AccountMetadataDocument {
     pub(crate) secret_key_hint: String,
     pub(crate) added_at_ms: u64,
     pub(crate) last_active_at_ms: u64,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) native_only: bool,
     pub(crate) insecure_transport_confirmed: bool,
     #[serde(deserialize_with = "deserialize_object")]
     pub(crate) pinned_kdf_profile: bittery_crypto_core::KdfProfile,
@@ -557,7 +555,6 @@ impl AccountMetadataDocument {
             secret_key_hint,
             added_at_ms,
             last_active_at_ms,
-            native_only: false,
             insecure_transport_confirmed,
             pinned_kdf_profile,
         };
@@ -693,24 +690,10 @@ impl QuickUnlockDocument {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Eq)]
-pub(crate) enum SessionProvenance {
-    #[default]
-    Independent,
-    Borrowed {
-        grant_id: String,
-    },
-}
-
 #[derive(Clone, PartialEq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 // A field of another version is ignored, so that a reset can still name and keep the Account.
 #[serde(remote = "Self", rename_all = "camelCase")]
 pub(crate) struct CurrentSessionDocument {
-    /// Runtime-only authority. Deserialization never grants borrowed authority, and persistence
-    /// rejects it before serialization can erase this marker.
-    #[serde(skip)]
-    #[zeroize(skip)]
-    pub(crate) provenance: SessionProvenance,
     #[zeroize(skip)]
     version: u32,
     #[zeroize(skip)]
@@ -762,7 +745,6 @@ impl CurrentSessionDocument {
             account_id,
             incarnation,
             token: SecretString::new(token),
-            provenance: SessionProvenance::Independent,
             session_id,
             expires_at_ms,
             server_expires_at_ms,
@@ -1599,11 +1581,6 @@ impl PlatformStorage {
         &self,
         document: &CurrentSessionDocument,
     ) -> Result<(), RuntimeError> {
-        if document.provenance != SessionProvenance::Independent {
-            return Err(platform_storage_invariant(
-                "Borrowed Session authority cannot enter platform storage",
-            ));
-        }
         document.validate()?;
         self.store_document(
             PlatformStorageValue::CurrentSessionCredentials(
@@ -2181,44 +2158,6 @@ mod tests {
             r#"{"version":1,"accountId":"account","incarnation":"generation","userId":"user","email":"user@example.com","name":"User","normalizedServerUrl":"https://example.test","teamName":null,"teamAvatarUrl":null,"secretKeyHint":"A3-TEST","addedAtMs":10,"lastActiveAtMs":20,"insecureTransportConfirmed":false,"pinnedKdfProfile":{"schemaVersion":1,"algorithm":"pbkdf2-sha256","algorithm":"pbkdf2-sha512","iterations":600000}}"#,
         )
         .is_err());
-    }
-
-    #[tokio::test]
-    async fn borrowed_session_cannot_enter_any_platform_storage_tier() {
-        let executor = Arc::new(RecordingExecutor {
-            responses: Mutex::new(vec![PlatformStorageResponse::Done]),
-            ..RecordingExecutor::default()
-        });
-        let storage = PlatformStorage::new(executor.clone());
-        let mut borrowed = current_session_document();
-        borrowed.provenance = SessionProvenance::Borrowed {
-            grant_id: "grant".into(),
-        };
-        let cloned = borrowed.clone();
-        assert!(matches!(
-            cloned.provenance,
-            SessionProvenance::Borrowed { .. }
-        ));
-        let error = storage
-            .store_current_session(&cloned)
-            .await
-            .expect_err("borrowed Session must be refused before host storage");
-        assert_eq!(error.code, RuntimeErrorCode::InvariantViolation);
-        assert!(executor.requests.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn session_provenance_is_not_a_new_persisted_format_or_serialized_authority() {
-        let original = current_session_document();
-        let mut borrowed = original.clone();
-        borrowed.provenance = SessionProvenance::Borrowed {
-            grant_id: "grant".into(),
-        };
-        let encoded = serde_json::to_string(&borrowed).unwrap();
-        assert_eq!(encoded, serde_json::to_string(&original).unwrap());
-        let decoded: CurrentSessionDocument = serde_json::from_str(&encoded).unwrap();
-        assert!(matches!(decoded.provenance, SessionProvenance::Independent));
-        assert!(!encoded.contains("grant"));
     }
 
     #[tokio::test]

@@ -1,6 +1,5 @@
 //! Changes to an Account's credentials through `Runtime::request`, against the fake Server of the
 //! signup tests. It checks real SRP proofs, ends Sessions and compares the Vault keys it is sent.
-use super::super::shared_vault::items;
 use super::*;
 use crate::{AccountKeyKind, CredentialChange};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -133,27 +132,6 @@ async fn open_account() -> (Arc<SetupServer>, Device, AccountId, Kit, Person) {
 }
 
 impl Device {
-    /// A tab of the browser that has this stored data, with a Session of its own.
-    pub(super) async fn tab(
-        server: &Arc<SetupServer>,
-        replica: &Arc<InstallationReplica>,
-        browser: &Arc<InstallationPlatform>,
-    ) -> Self {
-        let platform = Arc::new(InstallationPlatform::default());
-        let runtime = Runtime::with_configured_serialized_executors(
-            replica.clone(),
-            Arc::new(crate::runtime::test_runtime::TabStorage {
-                browser: browser.clone(),
-                tab: platform.clone(),
-            }),
-            server.clone(),
-            AuthClientConfig::new("browser".into(), ClientPlatform::Web, "0.5.2-test".into())
-                .unwrap(),
-        );
-        runtime.open().await.unwrap();
-        Self { runtime, platform }
-    }
-
     pub(super) async fn recheck(&self) {
         self.request(RuntimeRequest::RecheckDevice).await.unwrap();
     }
@@ -666,8 +644,8 @@ async fn another_device_opens_with_the_new_master_password() {
 async fn new_credentials_lock_the_other_tabs_of_a_browser() {
     for (index, changed_here) in [(0, true), (1, true), (2, true), (0, false)] {
         let (server, other_browser, other_account, _, before) = open_account().await;
-        let replica = Arc::new(InstallationReplica::new(Arc::default()));
-        let storage = Arc::new(InstallationPlatform::default());
+        let replica = new_replica();
+        let storage = MemoryPlatform::new();
         let first = Device::tab(&server, &replica, &storage).await;
         let signed_in = first.sign_in(&before.password, &before.secret_key).await;
         let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
@@ -719,8 +697,8 @@ async fn new_credentials_lock_the_other_tabs_of_a_browser() {
 #[tokio::test]
 async fn opening_a_tab_after_a_change_leaves_the_open_one_alone() {
     let (server, _, _, _, before) = open_account().await;
-    let replica = Arc::new(InstallationReplica::new(Arc::default()));
-    let storage = Arc::new(InstallationPlatform::default());
+    let replica = new_replica();
+    let storage = MemoryPlatform::new();
     let first = Device::tab(&server, &replica, &storage).await;
     let signed_in = first.sign_in(&before.password, &before.secret_key).await;
     let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
@@ -745,8 +723,8 @@ async fn opening_a_tab_after_a_change_leaves_the_open_one_alone() {
 #[tokio::test]
 async fn new_credentials_open_every_tab_before_a_refresh() {
     let (server, _, _, _, before) = open_account().await;
-    let replica = Arc::new(InstallationReplica::new(Arc::default()));
-    let storage = Arc::new(InstallationPlatform::default());
+    let replica = new_replica();
+    let storage = MemoryPlatform::new();
     let first = Device::tab(&server, &replica, &storage).await;
     let signed_in = first.sign_in(&before.password, &before.secret_key).await;
     let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {
@@ -775,8 +753,8 @@ async fn new_credentials_open_every_tab_before_a_refresh() {
 #[tokio::test]
 async fn a_tab_that_looks_around_during_its_own_change_stays_open() {
     let (server, _, _, _, before) = open_account().await;
-    let replica = Arc::new(InstallationReplica::new(Arc::default()));
-    let storage = Arc::new(InstallationPlatform::default());
+    let replica = new_replica();
+    let storage = MemoryPlatform::new();
     let tab = Device::tab(&server, &replica, &storage).await;
     let signed_in = tab.sign_in(&before.password, &before.secret_key).await;
     let RuntimeResponse::SignedIn { account_id, .. } = signed_in.unwrap() else {

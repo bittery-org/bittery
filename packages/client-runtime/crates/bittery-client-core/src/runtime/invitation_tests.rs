@@ -710,34 +710,10 @@ async fn vault_member_held_after_sealing_retires_on_caller_loss_lock_and_replace
         };
         gate.entered.notified().await;
         if retirement == "lock" {
-            // Hold the lifecycle fence so retirement intent remains observable even when
-            // cancelling the held HTTP read lets the request drop its execution fence quickly.
-            let lifecycle = runtime.account_lifecycle_lock(&account).unwrap();
-            let lifecycle_guard = lifecycle.lock().await;
-            let retiring_runtime = runtime.clone();
-            let retiring_account = account.clone();
-            let retiring = tokio::spawn(async move {
-                retiring_runtime
-                    .mark_account_locked(&retiring_account)
-                    .await
-            });
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                while !runtime.account_access_retirement_is_pending(&account) {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .expect("Lock must register retirement intent");
-            assert!(!retiring.is_finished());
+            // The Server never answers, and nobody waits for it.
+            runtime.lock(&account).await.unwrap();
+            assert!(runtime.opened(&account).is_none());
             gate.release.notify_one();
-            drop(lifecycle_guard);
-            retiring.await.unwrap().unwrap();
-            assert!(runtime
-                .copy_live_vault_key_material(
-                    &account,
-                    &runtime.require_snapshot(&account).unwrap().incarnation
-                )
-                .is_none());
         } else if retirement == "replacement" {
             let user_id = runtime.require_snapshot(&account).unwrap().user_id.clone();
             replica
@@ -1324,110 +1300,9 @@ async fn lock_retires_a_verified_continuation_before_any_private_or_mutation_wor
 }
 
 #[test]
-fn continuation_has_exact_scope_capacity_deadline_and_retirement() {
-    use super::foreground_attachment_lifecycle::{
-        ForegroundAttachmentRegistry, InvitationLeaseBinding,
-    };
-    let registry = ForegroundAttachmentRegistry::default();
-    let account = AccountId::from("lease-account");
-    let other_account = AccountId::from("other-account");
-    let incarnation = Incarnation::from("generation-1");
-    let binding = |index| InvitationLeaseBinding {
-        account_id: account.clone(),
-        incarnation: incarnation.clone(),
-        lock_epoch: 3,
-        team_id: "team-1".into(),
-        invitation_id: format!("invitation-{index}"),
-        email: "recipient@example.test".into(),
-        role: crate::server_contract::TeamRole::Member,
-        recipient_user_id: "recipient-1".into(),
-        public_key: "key-1".into(),
-    };
-    let ids = (0..16)
-        .map(|index| registry.issue_invitation_lease(binding(index), 0).unwrap())
-        .collect::<Vec<_>>();
-    assert!(registry
-        .require_invitation_lease_capacity(&account, 0)
-        .is_err());
-    assert!(registry.issue_invitation_lease(binding(16), 0).is_err());
-
-    let signal = RequestCancellation::new();
-    assert!(registry
-        .reserve_invitation_lease(&other_account, &incarnation, 3, &ids[0], 0, signal.clone(),)
-        .is_err());
-    assert!(registry
-        .reserve_invitation_lease(&account, &incarnation, 4, &ids[0], 0, signal.clone(),)
-        .is_err());
-    registry
-        .reserve_invitation_lease(&account, &incarnation, 3, &ids[0], 0, signal.clone())
-        .unwrap();
-    assert!(registry
-        .reserve_invitation_lease(
-            &account,
-            &incarnation,
-            3,
-            &ids[0],
-            0,
-            RequestCancellation::new(),
-        )
-        .is_err());
-    registry.release_invitation_lease(&other_account, &incarnation, 3, &ids[0]);
-    assert!(!signal.is_cancelled());
-    registry.release_invitation_lease(&account, &incarnation, 3, &ids[0]);
-    assert!(signal.is_cancelled());
-    assert!(registry
-        .reserve_invitation_lease(
-            &account,
-            &incarnation,
-            3,
-            &ids[0],
-            0,
-            RequestCancellation::new(),
-        )
-        .is_err());
-
-    let expiry = RequestCancellation::new();
-    registry
-        .reserve_invitation_lease(&account, &incarnation, 3, &ids[1], 0, expiry.clone())
-        .unwrap();
-    registry
-        .require_invitation_lease_capacity(&account, 600_000)
-        .unwrap();
-    assert!(expiry.is_cancelled());
-    assert!(registry
-        .reserve_invitation_lease(
-            &account,
-            &incarnation,
-            3,
-            &ids[1],
-            600_000,
-            RequestCancellation::new(),
-        )
-        .is_err());
-
-    let retired = RequestCancellation::new();
-    let id = registry
-        .issue_invitation_lease(binding(17), 600_000)
-        .unwrap();
-    registry
-        .reserve_invitation_lease(&account, &incarnation, 3, &id, 600_000, retired.clone())
-        .unwrap();
-    let retirement = registry.begin_account_retirement(&account);
-    assert!(retired.is_cancelled());
-    assert!(registry
-        .reserve_invitation_lease(
-            &account,
-            &incarnation,
-            3,
-            &id,
-            600_000,
-            RequestCancellation::new(),
-        )
-        .is_err());
-    drop(retirement);
-
+fn a_host_cannot_name_the_key_of_a_recipient() {
     assert!(serde_json::from_value::<RuntimeRequest>(json!({
-        "type": "provisionTeamInvitation", "accountId": account,
+        "type": "provisionTeamInvitation", "accountId": "account-1",
         "continuationId": "forged", "publicKey": "host-chosen-key"
     }))
     .is_err());

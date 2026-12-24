@@ -57,11 +57,6 @@ for (const kind of ["update", "create"] as const)
 								accountId,
 								access,
 								replicaRevision: "1",
-								unlockCapabilities: {
-									password: false,
-									desktop: false,
-									signIn: false,
-								},
 								displayIdentity: {
 									email: "a@example.test",
 									name: "Test Account",

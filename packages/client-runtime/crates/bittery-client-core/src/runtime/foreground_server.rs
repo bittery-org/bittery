@@ -1,13 +1,11 @@
 //! One closed, Account-scoped foreground request to the Server.
 //!
-//! It holds no lock, so nothing waits for it. It registers as foreground work (so Lock, Account
-//! removal and caller loss end it), asks for the current Session before every request, and publishes
-//! only while the Account is still the one it opened with.
-use super::foreground_attachment_lifecycle::ForegroundAttachmentGuard;
+//! It holds no lock, so nothing waits for it. It runs in `Runtime::while_unlocked`, which ends it
+//! with the next Lock, and asks for the current Session at the Server before every request.
 use super::team_page::TeamPageListKind;
 use super::*;
 use crate::{
-    auth_http::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute},
+    auth_http::{AuthenticatedOutcome, TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute},
     platform_storage::{AccountMetadataDocument, CurrentSessionDocument},
     protocol::TeamPageProblem,
     SecretString,
@@ -30,11 +28,6 @@ pub(super) type AttemptFuture<'s, T> =
 /// One authenticated command.
 pub(super) trait ServerCommandAttempt: Sync {
     type Output: Send;
-    /// Whether an answer still counts when the app was locked meanwhile. Only for a command whose
-    /// answer carries nothing secret and whose effect the person must not be misled about.
-    fn reports_after_lock(&self) -> bool {
-        false
-    }
     fn attempt<'s>(
         &'s self,
         http: &'s AuthHttpClient<'s>,
@@ -46,7 +39,6 @@ pub(super) trait ServerCommandAttempt: Sync {
 /// The module-specific errors a flow reports, so each request keeps its own wording.
 #[derive(Clone, Copy)]
 pub(super) struct ForegroundServerErrors {
-    pub(super) cancelled: fn() -> RuntimeError,
     pub(super) authentication_required: fn() -> RuntimeError,
     /// What a read says when the Server does not answer. A page of its own is "offline"; a part of
     /// another page is a problem that may be over soon.
@@ -55,12 +47,13 @@ pub(super) struct ForegroundServerErrors {
 
 pub(super) struct ForegroundServerFlow<'a> {
     pub(super) runtime: &'a Runtime,
+    pub(super) session: Arc<Session>,
+    /// The Account as it was when the request began.
     pub(super) expected: Arc<AccountState>,
     pub(super) metadata: AccountMetadataDocument,
     pub(super) http: AuthHttpClient<'a>,
     pub(super) cancellation: &'a RequestCancellation,
     errors: ForegroundServerErrors,
-    pub(super) foreground: ForegroundAttachmentGuard,
 }
 
 impl<'a> ForegroundServerFlow<'a> {
@@ -70,35 +63,25 @@ impl<'a> ForegroundServerFlow<'a> {
         cancellation: &'a RequestCancellation,
         errors: ForegroundServerErrors,
     ) -> Result<Self, RuntimeError> {
+        let session = runtime.session(account_id)?;
         let expected = runtime.require_snapshot(account_id)?;
-        runtime.require_team_page_scope(&expected, cancellation)?;
-        let foreground = runtime.foreground_attachments.register(
-            account_id,
-            &expected.incarnation,
-            cancellation.clone(),
-        )?;
         let metadata = runtime
             .platform_storage
             .load_account_metadata(account_id, &expected.incarnation)
             .await?
             .ok_or_else(errors.authentication_required)?;
-        let http = AuthHttpClient::new(
-            &runtime.http_transport,
+        let http = runtime.sessionless_http(
             &metadata.normalized_server_url,
             metadata.insecure_transport_confirmed,
-            runtime
-                .auth_client_config
-                .clone()
-                .ok_or_else(errors.authentication_required)?,
         )?;
         Ok(Self {
             runtime,
+            session,
             expected,
             metadata,
             http,
             cancellation,
             errors,
-            foreground,
         })
     }
 
@@ -108,14 +91,10 @@ impl<'a> ForegroundServerFlow<'a> {
 
     /// The Session as it is now. The worker may have renewed it since the last request.
     pub(super) async fn session(&self) -> Result<CurrentSessionDocument, RuntimeError> {
-        self.require_current()?;
-        let session = self
-            .runtime
-            .effective_session(&self.expected.account_id, &self.expected.incarnation)
+        self.runtime
+            .stored_session(&self.expected.account_id, &self.expected.incarnation)
             .await?
-            .ok_or_else(self.errors.authentication_required)?;
-        self.require_current()?;
-        Ok(session)
+            .ok_or_else(self.errors.authentication_required)
     }
 
     /// Another token for the same request, or the error that the Session is over.
@@ -129,7 +108,6 @@ impl<'a> ForegroundServerFlow<'a> {
             .runtime
             .newer_session(account_id, incarnation, refused, self.cancellation)
             .await;
-        self.require_current()?;
         newer.map(|session| session.token.clone()).map_err(|error| {
             let mut error = match error.code {
                 RuntimeErrorCode::AuthenticationRequired => (self.errors.authentication_required)(),
@@ -155,8 +133,6 @@ impl<'a> ForegroundServerFlow<'a> {
                     self.errors.unreachable,
                 )
                 .await;
-            // An answer, even a failure, is never told to somebody whose Account was locked meanwhile.
-            self.require_current()?;
             match answer? {
                 TeamPageHttpAnswer::Present(value) => return Ok(Some(value)),
                 TeamPageHttpAnswer::Absent => return Ok(None),
@@ -209,18 +185,32 @@ impl<'a> ForegroundServerFlow<'a> {
             let answer = command
                 .attempt(&self.http, &token, self.cancellation.clone())
                 .await;
-            let is_answered = matches!(
-                answer,
-                Ok(TeamPageHttpAnswer::Present(_) | TeamPageHttpAnswer::Absent)
-            );
-            if !(is_answered && command.reports_after_lock()) {
-                self.require_current()?;
-            }
             match answer? {
                 TeamPageHttpAnswer::Present(value) => return Ok(Some(value)),
                 TeamPageHttpAnswer::Absent => return Ok(None),
                 TeamPageHttpAnswer::ReauthenticationRequired(problem) => {
                     token = self.newer_token(&token, problem).await?;
+                }
+            }
+        }
+    }
+
+    /// The answer to a request, sent again when the Session was renewed meanwhile. `None` when the
+    /// Server did not give a usable one.
+    pub(super) async fn answered<T, Answer>(
+        &self,
+        attempt: impl Fn(SecretString) -> Answer,
+    ) -> Result<Option<T>, RuntimeError>
+    where
+        Answer: Future<Output = Result<AuthenticatedOutcome<T>, RuntimeError>>,
+    {
+        let mut token = self.token().await?;
+        loop {
+            match attempt(token.clone()).await? {
+                AuthenticatedOutcome::Ok(answer) => return Ok(Some(answer)),
+                AuthenticatedOutcome::Transient => return Ok(None),
+                AuthenticatedOutcome::ReauthenticationRequired => {
+                    token = self.newer_token(&token, None).await?;
                 }
             }
         }
@@ -232,29 +222,6 @@ impl<'a> ForegroundServerFlow<'a> {
             .runtime
             .fetch_now(&self.expected.account_id, self.cancellation);
         fetched.await.is_ok()
-    }
-
-    pub(super) fn require_current(&self) -> Result<(), RuntimeError> {
-        self.runtime
-            .require_team_page_scope(&self.expected, self.cancellation)
-    }
-
-    /// Publishes under the publication lock.
-    pub(super) fn publish(
-        &self,
-        response: RuntimeResponse,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let _publication = self
-            .runtime
-            .publication
-            .lock()
-            .expect("publication lock poisoned");
-        self.require_current()?;
-        let foreground = &self.runtime.foreground_attachments;
-        if !foreground.publication(&self.foreground).begin() {
-            return Err((self.errors.cancelled)());
-        }
-        Ok(response)
     }
 }
 

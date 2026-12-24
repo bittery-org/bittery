@@ -30,6 +30,24 @@ key advances it too, so that no tab goes on with the replaced one. Messages betw
 `src/web/tabs.ts`, only say when to look. One tab at a time talks to the Server for an Account
 (`LocalDatabases::turn`, a Web Lock), so a change that every tab knows is sent once.
 
+Everything that was opened lives in one `Session` per Account (`runtime/session.rs`): the keys, the Items
+that are shown, and the lifetime of whatever still works with them. A Lock takes it away in one step, and
+what needs a key across a request runs in `Alive::run`, which drops it there and then. So a Lock waits for
+its own work to be dropped and never for the network. One mutex guards the Sessions, and a host gets an
+answer or a frame only under it, after a look at the Session: nothing that was opened reaches a host once
+a Lock has begun. An unlock takes its lifetime before its first wait, so one that a Lock or a Sign-out
+overtakes stores nothing and opens nothing. Hosts must not call the Runtime while they are handed
+something.
+
+Locking, signing out, removing an Account and wiping the Device (`lock.rs`, `teardown.rs`) begin the same
+way. Signing out also ends the Session at the Server, once and in the background: without a connection it
+is over here at once, and the token is not kept. Travel mode takes a hidden Vault out of the Session in
+the change that stores the policy, and ends every running transfer of the Account.
+
+A file travels with its request. `RequestFile` is what the person chose or where a download goes, and the
+target becomes a file only when Core hands over the answer. `ObjectStorage` moves the encrypted content;
+it knows an address and bytes, and Core checks and limits everything.
+
 The host binding above the transport is three layers. `src/client/` is platform-neutral: a
 `RuntimeTransport` seam, a `RuntimeClient` of typed calls over the generated protocol, and the
 observation registry. The registry mints observation ids, reference counts them by logical

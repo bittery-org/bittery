@@ -242,6 +242,8 @@ pub(crate) async fn finish_login(
         .sessions
         .create_session(&verified.user.id, &verified.user.srp_verifier, request)
         .await?;
+    // It replaced the one that this tab or device had before.
+    app_state.notify_sessions_ended(&verified.user.id);
     let vault_keys = load_auth_vault_keys_page(
         pool,
         app_state.object_storage.as_ref(),

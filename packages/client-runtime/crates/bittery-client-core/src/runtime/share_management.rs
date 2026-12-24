@@ -1,318 +1,140 @@
-//! Existing Share history and revoke behavior through the Runtime's private Session.
+//! The share links of an Item: who opened them, and taking them back.
 //!
-//! These foreground calls do not enter the Operation queue or write Replica state. A revoke
-//! succeeds only on an explicit Server success; an ambiguous response is never replayed here.
+//! These are online requests and no accepted work. A link counts as revoked only when the Server says
+//! so, and nothing here repeats a request whose answer is unclear.
+use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::*;
 use crate::{
-    auth_http::AuthenticatedOutcome,
     protocol::{ShareAccessLog, ShareAllowedEmail, ShareLinkStatus, ShareLinkSummary},
     server_contract,
 };
 use std::collections::HashSet;
+
+const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
+    authentication_required,
+    unreachable: RuntimeErrorCode::RetryableTransport,
+};
 
 impl Runtime {
     pub(super) async fn manage_share(
         &self,
         request: RuntimeRequest,
         cancellation: RequestCancellation,
-        _teardown_admission: tokio::sync::RwLockReadGuard<'_, ()>,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let account_id = request
-            .account_id()
-            .expect("Share request is Account scoped")
-            .clone();
-        let execution = self.account_execution_lock(&account_id)?;
-        let guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution.lock() => guard,
-        };
-        self.ensure_open()?;
-        let snapshot = self.require_snapshot(&account_id)?;
-        self.ensure_share_admission(&account_id, &cancellation)?;
-        let item_id = match &request {
-            RuntimeRequest::ListItemShareLinks { item_id, .. }
-            | RuntimeRequest::ListShareAccessLogs { item_id, .. }
-            | RuntimeRequest::RevokeShareLink { item_id, .. } => item_id.clone(),
-            _ => unreachable!("only closed Share requests enter this service"),
-        };
-        let (_, vault) = super::attachment::item_and_vault(&snapshot, &item_id)?;
-        snapshot.require_vault_accepting_work(&vault.id)?;
-        let foreground = self.foreground_attachments.register_target(
-            &account_id,
-            &snapshot.incarnation,
-            super::foreground_attachment_lifecycle::ForegroundAttachmentTarget::Item {
-                vault_id: vault.id.clone(),
-                item_id: item_id.clone(),
-            },
-            cancellation.clone(),
-        )?;
-        drop(guard);
-        let result = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            result = self.execute_share_management(&account_id, &snapshot.incarnation, &vault.id, request, cancellation.clone()) => result,
-        }?;
-        let _guard = tokio::select! {
-            biased;
-            () = cancellation.cancelled() => return Err(cancelled()),
-            guard = execution.lock() => guard,
-        };
-        self.ensure_share_admission(&account_id, &cancellation)?;
-        let current = self.require_snapshot(&account_id)?;
-        if current.incarnation != snapshot.incarnation || current.lock_epoch != snapshot.lock_epoch
-        {
-            return Err(cancelled());
-        }
-        let (_, current_vault) = super::attachment::item_and_vault(&current, &item_id)?;
-        current.require_vault_accepting_work(&current_vault.id)?;
-        if current_vault.id != vault.id {
-            return Err(cancelled());
-        }
-        // Linearize result delivery against a retirement that has announced its intent but is
-        // still waiting for this request to release Account execution.
-        if !self.foreground_attachments.publication(&foreground).begin() {
-            return Err(cancelled());
-        }
-        Ok(result)
-    }
-
-    fn ensure_share_admission(
-        &self,
-        account_id: &AccountId,
-        cancellation: &RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.ensure_open()?;
-        if cancellation.is_cancelled() || self.account_access_retirement_is_pending(account_id) {
-            return Err(cancelled());
-        }
-        if self
-            .account_access
-            .lock()
-            .expect("Account access lock poisoned")
-            .get(account_id)
-            != Some(&AccountAccessState::Unlocked)
-        {
-            return Err(authentication_required());
-        }
-        Ok(())
-    }
-
-    async fn execute_share_management(
-        &self,
-        account_id: &AccountId,
-        incarnation: &crate::Incarnation,
-        expected_vault_id: &str,
-        request: RuntimeRequest,
-        cancellation: RequestCancellation,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let metadata = self
-            .platform_storage
-            .load_account_metadata(account_id, incarnation)
-            .await?
-            .ok_or_else(authentication_required)?;
-        let mut session = self
-            .effective_session(account_id, incarnation)
-            .await?
-            .ok_or_else(authentication_required)?;
-        let config = self
-            .auth_client_config
-            .clone()
-            .ok_or_else(authentication_required)?;
-        let http = AuthHttpClient::new(
-            &self.http_transport,
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-            config,
-        )?;
-        let required_parent = match &request {
+        let account_id = request.account_id().expect("it is about an Item").clone();
+        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        match request {
+            RuntimeRequest::ListItemShareLinks { item_id, .. } => {
+                let answer = flow.share_links(&item_id).await?;
+                let links = answer.links.into_iter().map(ShareLinkSummary::from);
+                Ok(RuntimeResponse::ItemShareLinks {
+                    account_id,
+                    item_id,
+                    links: links.collect(),
+                    base_share_url: answer.base_share_url,
+                })
+            }
             RuntimeRequest::ListShareAccessLogs {
                 item_id, link_id, ..
+            } => {
+                flow.require_link(&item_id, &link_id).await?;
+                Ok(RuntimeResponse::ShareAccessLogs {
+                    logs: flow.share_access_logs(&link_id).await?,
+                    account_id,
+                    link_id,
+                })
             }
-            | RuntimeRequest::RevokeShareLink {
+            RuntimeRequest::RevokeShareLink {
                 item_id, link_id, ..
-            } => Some((item_id.clone(), link_id.clone())),
-            _ => None,
-        };
-        let mut membership_proven = required_parent.is_none();
-        let mut logs = Vec::new();
-        let mut cursor = None::<String>;
-        let mut seen_cursors = HashSet::new();
-        loop {
-            self.ensure_share_admission(account_id, &cancellation)?;
-            let current = self.require_snapshot(account_id)?;
-            let item_id = match &request {
-                RuntimeRequest::ListItemShareLinks { item_id, .. }
-                | RuntimeRequest::ListShareAccessLogs { item_id, .. }
-                | RuntimeRequest::RevokeShareLink { item_id, .. } => item_id,
-                _ => unreachable!("only closed Share requests enter this service"),
-            };
-            let (_, current_vault) = super::attachment::item_and_vault(&current, item_id)?;
-            current.require_vault_accepting_work(&current_vault.id)?;
-            if &current.incarnation != incarnation || current_vault.id != expected_vault_id {
-                return Err(cancelled());
+            } => {
+                flow.require_link(&item_id, &link_id).await?;
+                let revoked = flow.answered(|token| {
+                    let (http, id, cancelled) = (&flow.http, &link_id, cancellation.clone());
+                    async move { http.revoke_share_link(&token, id, cancelled).await }
+                });
+                if !revoked.await?.ok_or_else(unconfirmed)?.success {
+                    return Err(invalid_page("Share revoke did not confirm success"));
+                }
+                Ok(RuntimeResponse::ShareLinkRevoked {
+                    account_id,
+                    link_id,
+                })
             }
-            let response = if let Some((item_id, link_id)) =
-                required_parent.as_ref().filter(|_| !membership_proven)
-            {
-                map_answer(
-                    http.list_item_share_links(
-                        session.token.as_ref(),
-                        item_id,
-                        cancellation.clone(),
-                    )
-                    .await?,
-                    |answer| {
-                        ShareAnswer::Membership(answer.links.iter().any(|link| &link.id == link_id))
-                    },
-                )
-            } else {
-                match &request {
-                    RuntimeRequest::ListItemShareLinks { item_id, .. } => map_answer(
-                        http.list_item_share_links(
-                            session.token.as_ref(),
-                            item_id,
-                            cancellation.clone(),
-                        )
-                        .await?,
-                        ShareAnswer::Links,
-                    ),
-                    RuntimeRequest::ListShareAccessLogs { link_id, .. } => map_answer(
-                        http.share_access_log_page(
-                            session.token.as_ref(),
-                            link_id,
-                            cursor.as_deref(),
-                            cancellation.clone(),
-                        )
-                        .await?,
-                        ShareAnswer::Page,
-                    ),
-                    RuntimeRequest::RevokeShareLink { link_id, .. } => map_answer(
-                        http.revoke_share_link(
-                            session.token.as_ref(),
-                            link_id,
-                            cancellation.clone(),
-                        )
-                        .await?,
-                        ShareAnswer::Revoked,
-                    ),
-                    _ => unreachable!("only closed Share requests enter this service"),
-                }
-            };
-            let answer = match response {
-                AuthenticatedOutcome::Ok(answer) => answer,
-                AuthenticatedOutcome::Transient => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::RetryableTransport,
-                        "Share management could not be confirmed",
-                    ));
-                }
-                AuthenticatedOutcome::ReauthenticationRequired => {
-                    session = self
-                        .newer_session(account_id, incarnation, &session.token, &cancellation)
-                        .await?;
-                    continue;
-                }
-            };
-            match answer {
-                ShareAnswer::Membership(false) => {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::AccessDenied,
-                        "Share link does not belong to the verified Item",
-                    ));
-                }
-                ShareAnswer::Membership(true) => {
-                    membership_proven = true;
-                    continue;
-                }
-                ShareAnswer::Links(answer) => {
-                    let RuntimeRequest::ListItemShareLinks { item_id, .. } = request else {
-                        unreachable!()
-                    };
-                    return Ok(RuntimeResponse::ItemShareLinks {
-                        account_id: account_id.clone(),
-                        item_id,
-                        links: answer.links.into_iter().map(Into::into).collect(),
-                        base_share_url: answer.base_share_url,
-                    });
-                }
-                ShareAnswer::Page(page) => {
-                    // Preserve the existing API drain: ordered pages, opaque cursor bytes, and
-                    // rejection of missing/repeated cursors, including on the terminal page.
-                    logs.extend(page.items.into_iter().map(ShareAccessLog::from));
-                    let next = page.next_cursor.filter(|cursor| !cursor.is_empty());
-                    if page.has_more && next.is_none() {
-                        return Err(invalid_page(
-                            "Share access logs returned hasMore without a nextCursor",
-                        ));
-                    }
-                    if let Some(next) = &next {
-                        if !seen_cursors.insert(next.clone()) {
-                            return Err(invalid_page(
-                                "Share access logs returned a repeated nextCursor",
-                            ));
-                        }
-                    }
-                    if page.has_more {
-                        cursor = next;
-                        continue;
-                    }
-                    let RuntimeRequest::ListShareAccessLogs { link_id, .. } = request else {
-                        unreachable!()
-                    };
-                    return Ok(RuntimeResponse::ShareAccessLogs {
-                        account_id: account_id.clone(),
-                        link_id,
-                        logs,
-                    });
-                }
-                ShareAnswer::Revoked(answer) => {
-                    if !answer.success {
-                        return Err(invalid_page("Share revoke did not confirm success"));
-                    }
-                    let RuntimeRequest::RevokeShareLink { link_id, .. } = request else {
-                        unreachable!()
-                    };
-                    return Ok(RuntimeResponse::ShareLinkRevoked {
-                        account_id: account_id.clone(),
-                        link_id,
-                    });
-                }
-            }
+            _ => unreachable!("only share link requests enter this module"),
         }
     }
 }
 
-enum ShareAnswer {
-    Membership(bool),
-    Links(server_contract::ShareLinkListResponse),
-    Page(server_contract::CursorPageShareAccessLogResponse),
-    Revoked(server_contract::SuccessResponse),
-}
-fn map_answer<T>(
-    answer: AuthenticatedOutcome<T>,
-    map: impl FnOnce(T) -> ShareAnswer,
-) -> AuthenticatedOutcome<ShareAnswer> {
-    match answer {
-        AuthenticatedOutcome::Ok(value) => AuthenticatedOutcome::Ok(map(value)),
-        AuthenticatedOutcome::Transient => AuthenticatedOutcome::Transient,
-        AuthenticatedOutcome::ReauthenticationRequired => {
-            AuthenticatedOutcome::ReauthenticationRequired
+impl ForegroundServerFlow<'_> {
+    async fn share_links(
+        &self,
+        item_id: &str,
+    ) -> Result<server_contract::ShareLinkListResponse, RuntimeError> {
+        let (_, vault) = super::attachment::item_and_vault(&self.expected, item_id)?;
+        self.expected.require_vault_accepting_work(&vault.id)?;
+        let links = self.answered(|token| {
+            let (http, cancelled) = (&self.http, self.cancellation.clone());
+            async move { http.list_item_share_links(&token, item_id, cancelled).await }
+        });
+        links.await?.ok_or_else(unconfirmed)
+    }
+
+    async fn require_link(&self, item_id: &str, link_id: &str) -> Result<(), RuntimeError> {
+        let links = self.share_links(item_id).await?.links;
+        if links.iter().any(|link| link.id == link_id) {
+            return Ok(());
+        }
+        Err(RuntimeError::new(
+            RuntimeErrorCode::AccessDenied,
+            "Share link does not belong to the verified Item",
+        ))
+    }
+
+    async fn share_access_logs(&self, link_id: &str) -> Result<Vec<ShareAccessLog>, RuntimeError> {
+        let mut logs = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen = HashSet::new();
+        loop {
+            let page = self.answered(|token| {
+                let (http, cursor) = (&self.http, cursor.as_deref());
+                let cancelled = self.cancellation.clone();
+                async move {
+                    http.share_access_log_page(&token, link_id, cursor, cancelled)
+                        .await
+                }
+            });
+            let page = page.await?.ok_or_else(unconfirmed)?;
+            logs.extend(page.items.into_iter().map(ShareAccessLog::from));
+            let next = page.next_cursor.filter(|cursor| !cursor.is_empty());
+            if next.as_ref().is_some_and(|next| !seen.insert(next.clone())) {
+                return Err(invalid_page(
+                    "Share access logs returned a repeated nextCursor",
+                ));
+            }
+            if !page.has_more {
+                return Ok(logs);
+            }
+            cursor = Some(next.ok_or_else(|| {
+                invalid_page("Share access logs returned hasMore without a nextCursor")
+            })?);
         }
     }
 }
-fn cancelled() -> RuntimeError {
+
+fn unconfirmed() -> RuntimeError {
     RuntimeError::new(
-        RuntimeErrorCode::Cancelled,
-        "Share management was cancelled by its caller or Account lifecycle",
+        RuntimeErrorCode::RetryableTransport,
+        "Share management could not be confirmed",
     )
 }
+
 fn authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
         "Share management requires an unlocked Account and Session",
     )
 }
+
 fn invalid_page(message: &str) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

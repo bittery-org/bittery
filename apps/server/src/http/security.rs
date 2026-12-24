@@ -67,6 +67,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("declineTeamInvitation", OperationSecurity::Bearer),
     ("listSessions", OperationSecurity::Bearer),
     ("refreshSession", OperationSecurity::Bearer),
+    ("endSession", OperationSecurity::Bearer),
     ("revokeSession", OperationSecurity::Bearer),
     ("renameSession", OperationSecurity::Bearer),
     ("revokeShareLink", OperationSecurity::Bearer),

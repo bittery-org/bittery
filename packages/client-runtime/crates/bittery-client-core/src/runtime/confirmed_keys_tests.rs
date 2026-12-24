@@ -1,10 +1,9 @@
 //! Which Vault key a Device trusts, told as situations a person can be in.
-use super::attachment_tests::TestUploadSourcePort;
+use super::test_files::{chosen, Objects};
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::{test_fixtures::TEST_VAULT_KEY, CreateVaultType, ItemProjectionStatus};
-use async_trait::async_trait;
 
 const HOME: &str = "vault-home";
 const WORK: &str = "vault-work";
@@ -112,37 +111,15 @@ async fn a_new_item_waits_until_the_replaced_key_is_confirmed() {
     }
 }
 
-struct NoStorage;
-
-#[async_trait]
-impl AttachmentUploadTransferPort for NoStorage {
-    async fn open(
-        &self,
-        _: &AccountId,
-        _: &str,
-        _: &str,
-        _: u64,
-        _: RequestCancellation,
-    ) -> Result<Box<dyn AttachmentUploadBinary>, AttachmentTransferError> {
-        panic!("no file is sent")
-    }
-}
-
 #[tokio::test]
 async fn a_vault_can_be_read_but_not_written_until_its_key_is_confirmed() {
     let device = member().await;
     replace_key_after_a_cleanup(&device.server);
     device.settle().await;
+    let storage = Arc::new(Objects::default());
     device
         .runtime
-        .install_attachment_upload(AttachmentUploadFacade::new(
-            Arc::new(TestUploadSourcePort {
-                bytes: b"text".to_vec(),
-                claims: Arc::default(),
-                closed: Arc::default(),
-            }),
-            Arc::new(NoStorage),
-        ));
+        .install_object_storage(Arc::new(storage.clone()));
 
     let shown: Vec<_> = device
         .titles()
@@ -159,14 +136,7 @@ async fn a_vault_can_be_read_but_not_written_until_its_key_is_confirmed() {
         device.edit("bank", "Edited"),
         import(HOME, &["Imported"]),
         move_item("wiki", HOME),
-        RuntimeRequest::UploadAttachment {
-            account_id: account(),
-            item_id: "bank".into(),
-            name: "report.txt".into(),
-            content_type: "text/plain".into(),
-            file_size: 4,
-            source_capability_id: "source".into(),
-        },
+        upload("bank", b"text"),
         RuntimeRequest::RenameAttachment {
             account_id: account(),
             attachment_id: "file".into(),
@@ -175,10 +145,12 @@ async fn a_vault_can_be_read_but_not_written_until_its_key_is_confirmed() {
     ];
     for request in refused {
         let label = format!("{request:?}");
-        let error = device.request(request).await.unwrap_err();
+        let error = device.request_with(request, chosen(b"text")).await;
+        let error = error.unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed, "{label}");
     }
     assert!(device.server.writes().is_empty());
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
 
     // Nothing of this is sealed under the key of that Vault.
     device.accept(favorite("bank")).await;

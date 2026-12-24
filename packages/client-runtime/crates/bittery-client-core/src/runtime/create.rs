@@ -170,6 +170,82 @@ pub(super) enum ExistingItemIntent {
     PermanentlyDelete,
 }
 
+/// What a person does with one Item that is here.
+pub(super) struct ItemChange {
+    account_id: AccountId,
+    item_id: String,
+    intent: ExistingItemIntent,
+}
+
+impl ItemChange {
+    /// Gives a request back that is none.
+    pub(super) fn of(request: RuntimeRequest) -> Result<Self, Box<RuntimeRequest>> {
+        use RuntimeRequest as Request;
+        let (account_id, item_id, intent) = match request {
+            Request::UpdateItem {
+                account_id,
+                item_id,
+                guard,
+                draft,
+            } => {
+                let draft = Box::new(draft);
+                let intent = ExistingItemIntent::Update { draft, guard };
+                (account_id, item_id, intent)
+            }
+            Request::RemovePasskey {
+                account_id,
+                item_id,
+                guard,
+                rp_id,
+                credential_id,
+                public_key_fingerprint,
+            } => {
+                let intent = ExistingItemIntent::RemovePasskey {
+                    guard,
+                    rp_id,
+                    credential_id,
+                    public_key_fingerprint,
+                };
+                (account_id, item_id, intent)
+            }
+            Request::SetItemFavorite {
+                account_id,
+                item_id,
+                favorite,
+            } => {
+                let intent = ExistingItemIntent::SetFavorite(favorite);
+                (account_id, item_id, intent)
+            }
+            Request::TrashItem {
+                account_id,
+                item_id,
+            } => (account_id, item_id, ExistingItemIntent::Trash),
+            Request::RestoreItem {
+                account_id,
+                item_id,
+            } => (account_id, item_id, ExistingItemIntent::Restore),
+            Request::MoveItem {
+                account_id,
+                item_id,
+                target_vault_id,
+            } => {
+                let intent = ExistingItemIntent::Move { target_vault_id };
+                (account_id, item_id, intent)
+            }
+            Request::PermanentlyDeleteItem {
+                account_id,
+                item_id,
+            } => (account_id, item_id, ExistingItemIntent::PermanentlyDelete),
+            other => return Err(Box::new(other)),
+        };
+        Ok(Self {
+            account_id,
+            item_id,
+            intent,
+        })
+    }
+}
+
 impl Runtime {
     pub(super) async fn accept_create_login_item(
         &self,
@@ -177,14 +253,13 @@ impl Runtime {
         vault_id: String,
         draft: ItemDraft,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
             return Err(invalid(
                 "ordinary Item creation cannot submit private credentials",
             ));
         }
-        self.accept_new_item(account_id, cancellation, accepted, |_, _| {
+        self.accept_new_item(account_id, cancellation, |_, _| {
             Ok((vault_id.clone(), draft.clone()))
         })
         .await
@@ -195,24 +270,19 @@ impl Runtime {
         &self,
         account_id: AccountId,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
         mut select_draft: impl FnMut(
             &AccountState,
-            &VaultKeyMaterial,
+            &Session,
         ) -> Result<(String, ItemDraft), RuntimeError>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let work = self
-            .accept_work(
-                &account_id,
-                &cancellation,
-                accepted,
-                |state, material, now| {
-                    let (vault_id, draft) = select_draft(state, material)?;
-                    let operation = prepare_create(state, material, &vault_id, &draft, now)?;
-                    let item_id = operation.target.item_id().unwrap_or_default().to_owned();
-                    Ok((operation, item_id))
-                },
-            )
+            .accept_work(&account_id, &cancellation, |state, session, now| {
+                let (vault_id, draft) = select_draft(state, session)?;
+                let keys = &session.keys;
+                let operation = prepare_create(state, keys, &vault_id, &draft, now)?;
+                let item_id = operation.target.item_id().unwrap_or_default().to_owned();
+                Ok((operation, item_id))
+            })
             .await?;
         Ok(RuntimeResponse::Accepted {
             operation_id: work.operation_id,
@@ -221,40 +291,32 @@ impl Runtime {
         })
     }
 
-    pub(super) async fn accept_existing_item_operation(
+    pub(super) async fn accept_item_change(
         &self,
-        account_id: AccountId,
-        item_id: String,
-        intent: ExistingItemIntent,
+        change: ItemChange,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
+        let ItemChange {
+            account_id,
+            item_id,
+            intent,
+        } = change;
         // Renaming a file raises the version of its Item, so a change waits for that one answer.
-        let item_lock = self.item_mutation_lock(&account_id, &item_id);
-        let _item_guard = tokio::select! {
+        let renamed = (account_id.clone(), item_id.clone());
+        let _item = tokio::select! {
             biased;
-            () = cancellation.cancelled() => {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::Cancelled,
-                    "caller cancelled before durable acceptance",
-                ));
-            }
-            guard = item_lock.lock() => guard,
+            () = cancellation.cancelled() => return Err(super::session::ended_meanwhile()),
+            guard = self.item_changes.lock(&renamed) => guard,
         };
         let work = self
-            .accept_work(
-                &account_id,
-                &cancellation,
-                accepted,
-                |state, material, now| {
-                    let intent = intent.clone();
-                    let operation = self
-                        .prepare_existing_item_operation(state, material, &item_id, intent, now)?;
-                    let rejected = operation.rejected;
-                    Ok((operation, rejected))
-                },
-            )
+            .accept_work(&account_id, &cancellation, |state, session, now| {
+                let (keys, intent) = (&session.keys, intent.clone());
+                let operation =
+                    self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
+                let rejected = operation.rejected;
+                Ok((operation, rejected))
+            })
             .await?;
         if let Some(code) = work.value {
             return Ok(RuntimeResponse::ItemEditNotSaved {

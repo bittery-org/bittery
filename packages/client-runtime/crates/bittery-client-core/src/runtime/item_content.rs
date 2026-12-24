@@ -62,10 +62,8 @@ pub(super) fn decrypt_item(
     item: &SealedItem<'_>,
     category: &AuthorityItemCategory,
 ) -> Result<ItemDraft, RuntimeError> {
-    let vault_key =
-        Zeroizing::new(unwrap_vault_key(vault, user_id, muk).map_err(|error| {
-            RuntimeError::new(RuntimeErrorCode::InvariantViolation, error.message)
-        })?);
+    let vault_key = unwrap_vault_key(vault, user_id, muk)
+        .map_err(|error| RuntimeError::new(RuntimeErrorCode::InvariantViolation, error.message))?;
     let plaintext = open_sealed_item(&vault_key, item)?;
     decode_item_plaintext(&plaintext, category)
 }
@@ -319,10 +317,7 @@ mod item_category_tests {
             };
             assert_eq!(
                 decrypt_item(
-                    &VaultKeyMaterial {
-                        master_unlock_key: Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
-                        encrypted_private_key: None
-                    },
+                    &VaultKeyMaterial::new(Zeroizing::new(TEST_MASTER_UNLOCK_KEY), String::new()),
                     "user-1",
                     &vault,
                     &sealed,
@@ -358,10 +353,7 @@ mod item_category_tests {
         };
         assert_eq!(
             decrypt_item(
-                &VaultKeyMaterial {
-                    master_unlock_key: Zeroizing::new(TEST_MASTER_UNLOCK_KEY),
-                    encrypted_private_key: None
-                },
+                &VaultKeyMaterial::new(Zeroizing::new(TEST_MASTER_UNLOCK_KEY), String::new()),
                 "user-1",
                 &vault,
                 &sealed,

@@ -410,11 +410,6 @@ test("every revision crosses the boundary as a canonical decimal string", () => 
 						access: "unlocked",
 						waitingReason: "reauthenticationRequired",
 						failure: null,
-						unlockCapabilities: {
-							password: false,
-							desktop: false,
-							signIn: false,
-						},
 					},
 				],
 				closed: false,
@@ -551,23 +546,7 @@ test("a created share link carries its URL and a refusal only its reason", () =>
 	assert.equal(outcome({ type: "shareLinkRefused", reason: "other" }), false);
 });
 
-test("Attachment Download sink capability identity is canonical and bounded", () => {
-	const request = (sinkCapabilityId) => ({
-		type: "downloadAttachment",
-		accountId: "account-1",
-		attachmentId: "attachment-1",
-		sinkCapabilityId,
-	});
-	assert.equal(validateRuntimeRequest(request("x")), true);
-	assert.equal(validateRuntimeRequest(request("x".repeat(128))), true);
-	assert.equal(validateRuntimeRequest(request("capability.A_z-9~")), true);
-	assert.equal(validateRuntimeRequest(request("")), false);
-	assert.equal(validateRuntimeRequest(request("x".repeat(129))), false);
-	assert.equal(validateRuntimeRequest(request("not canonical")), false);
-	assert.equal(validateRuntimeRequest(request("café")), false);
-});
-
-test("Attachment Upload carries bounded metadata and one opaque source capability", () => {
+test("Attachment Upload carries bounded metadata", () => {
 	const request = (overrides = {}) => ({
 		type: "uploadAttachment",
 		accountId: "account-1",
@@ -575,18 +554,9 @@ test("Attachment Upload carries bounded metadata and one opaque source capabilit
 		name: "report.txt",
 		contentType: "text/plain",
 		fileSize: "12",
-		sourceCapabilityId: "source-1",
 		...overrides,
 	});
 	assert.equal(validateRuntimeRequest(request()), true);
-	assert.equal(
-		validateRuntimeRequest(request({ sourceCapabilityId: "not canonical" })),
-		false,
-	);
-	assert.equal(
-		validateRuntimeRequest(request({ sourceCapabilityId: "x".repeat(129) })),
-		false,
-	);
 	assert.equal(
 		validateRuntimeRequest(request({ name: "x".repeat(256) })),
 		false,
@@ -623,14 +593,14 @@ test("teardown scope and partial failures stay explicit, closed, and redacted", 
 			type: "teardown",
 			scope: { type: "account", accountId: "account-1" },
 			status: "incomplete",
-			failures: ["hostCleanup", "platformStorage"],
+			failures: ["platformStorage", "replica"],
 		},
 	};
 	assert.equal(validateRuntimeOutcome(incomplete), true);
 	assert.equal(
 		validateRuntimeOutcome({
 			...incomplete,
-			value: { ...incomplete.value, failures: ["hostCleanupFailedForever"] },
+			value: { ...incomplete.value, failures: ["replicaFailedForever"] },
 		}),
 		false,
 	);
@@ -639,7 +609,7 @@ test("teardown scope and partial failures stay explicit, closed, and redacted", 
 			...incomplete,
 			value: {
 				...incomplete.value,
-				failures: Array(5).fill("hostCleanup"),
+				failures: Array(5).fill("replica"),
 			},
 		}),
 		false,

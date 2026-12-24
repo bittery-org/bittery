@@ -27,7 +27,7 @@ export function VaultExportDialog({
 	onOpenChange,
 }: VaultExportDialogProps) {
 	const { m } = useI18n();
-	const { progress, archiveReady, error, reset, startExport, downloadArchive } =
+	const { progress, error, reset, startExport, downloadArchive } =
 		useVaultExport();
 
 	const isIdle = progress.stage === "idle";
@@ -40,7 +40,7 @@ export function VaultExportDialog({
 		if (progress.totalItems === 0 && progress.totalAttachments === 0) {
 			return 0;
 		}
-		if (progress.stage === "fetching" || progress.stage === "decrypting") {
+		if (progress.stage === "fetching") {
 			if (progress.totalItems === 0) return 0;
 			return Math.min(
 				100,
@@ -65,8 +65,6 @@ export function VaultExportDialog({
 		switch (progress.stage) {
 			case "fetching":
 				return m.vault_export_dialog_stage_fetching();
-			case "decrypting":
-				return m.vault_export_dialog_stage_decrypting();
 			case "downloading-files":
 				return m.vault_export_dialog_stage_downloading_files();
 			case "building-archive":
@@ -168,11 +166,7 @@ export function VaultExportDialog({
 								<Button onClick={() => handleOpenChange(false)}>
 									{m.vault_export_dialog_cancel()}
 								</Button>
-								<Button
-									variant="main"
-									onClick={downloadArchive}
-									disabled={!archiveReady}
-								>
+								<Button variant="main" onClick={downloadArchive}>
 									<Download className="mr-2 h-4 w-4" />
 									{m.vault_export_dialog_download()}
 								</Button>

@@ -5,7 +5,7 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
+    seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse, LiveTab,
 };
 
 /// Alice owns the Team, Adam administers it, Bob and Carol are Members. Bob owns `shared`, where
@@ -105,6 +105,7 @@ async fn a_departure_ends_all_access_at_once() {
             seed(&app.pool).await;
             let bob = app.issue_session("bob").await;
             let before = authenticated_json_headers(&bob.token);
+            let mut live = LiveTab::with_token(&app, bob.token.clone()).await;
 
             let answer = remove_from_team(&app, actor, "bob").await;
 
@@ -122,6 +123,7 @@ async fn a_departure_ends_all_access_at_once() {
                 .api_json(Method::GET, "/api/v1/vaults", None, before)
                 .await;
             assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
+            live.is_closed_by_the_server().await;
             // A new sign-in shows only what is Bob's own.
             let boot = send(&app, "bob", Method::GET, "/api/v1/sync/bootstrap?phase=items").await;
             let items = boot.body["items"].as_array().unwrap();

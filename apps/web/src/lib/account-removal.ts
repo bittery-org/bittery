@@ -34,7 +34,5 @@ export function leftoverLabel(
 			return m.teardown_area_replica();
 		case "platformStorage":
 			return m.teardown_area_platform_storage();
-		case "hostCleanup":
-			return m.teardown_area_host_cleanup();
 	}
 }

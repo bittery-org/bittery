@@ -52,7 +52,6 @@ impl Runtime {
         vault_id: String,
         drafts: Vec<ImportItemDraft>,
         cancellation: RequestCancellation,
-        accepted: impl FnOnce(),
     ) -> Result<RuntimeResponse, RuntimeError> {
         // Two bounds refuse a batch that could never be sent: the number of Items here, and the
         // size of the request once it is sealed.
@@ -63,12 +62,9 @@ impl Runtime {
             ));
         }
         let work = self
-            .accept_work(
-                &account_id,
-                &cancellation,
-                accepted,
-                |state, material, now| prepare_import(state, material, &vault_id, &drafts, now),
-            )
+            .accept_work(&account_id, &cancellation, |state, session, now| {
+                prepare_import(state, &session.keys, &vault_id, &drafts, now)
+            })
             .await?;
         Ok(RuntimeResponse::ImportBatchAccepted {
             operation_id: work.operation_id,

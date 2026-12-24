@@ -14,12 +14,23 @@ use crate::{
 use std::collections::BTreeMap;
 
 /// The decrypted Items of an unlocked Account, and the state that they show.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct ShownItems {
     pub(super) state: Option<Arc<AccountState>>,
     pub(super) items: Vec<ItemProjection>,
     pub(super) unreadable: Vec<crate::UnreadableItem>,
     pub(super) unsaved: Vec<crate::UnsavedChange>,
+}
+
+impl Drop for ShownItems {
+    fn drop(&mut self) {
+        for item in &mut self.items {
+            item.data.zeroize();
+        }
+        for item in self.unsaved.iter_mut().flat_map(|change| &mut change.items) {
+            item.title.zeroize();
+        }
+    }
 }
 
 type VaultKeys<'a> = HashMap<&'a str, Option<Zeroizing<Vec<u8>>>>;
@@ -105,82 +116,6 @@ pub(super) fn imported_overlays(
     items.into_iter().map(overlay).collect()
 }
 
-impl Runtime {
-    /// Decrypts what changed since the last time and puts it in place in one step.
-    pub(super) fn decrypt_visible_items(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
-        let state = self.require_snapshot(account_id)?;
-        if !self.shows_items_of(&state) {
-            return Ok(());
-        }
-        let Some(material) = self.copy_live_vault_key_material(account_id, &state.incarnation)
-        else {
-            return Ok(());
-        };
-        let previous = self
-            .unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
-        let has_lost_a_vault = previous.state.as_ref().is_some_and(|shown| {
-            let mut shown = shown.vaults.keys();
-            shown.any(|vault_id| !state.vaults.contains_key(vault_id))
-        });
-        let items = show(&state, &material, previous);
-        #[cfg(test)]
-        if let Some(hook) = self
-            .before_plaintext_commit
-            .lock()
-            .expect("before plaintext commit hook lock poisoned")
-            .clone()
-        {
-            hook();
-        }
-        let publication = self.publication.lock().expect("publication lock poisoned");
-        let retirement_intent = self.account_access_retirement_intent(account_id);
-        let pending_retirements = retirement_intent
-            .lock()
-            .expect("pending Account access retirement lock poisoned");
-        // A Lock that started meanwhile has already removed the plaintext.
-        if *pending_retirements > 0
-            || !self.shows_items_of(&state)
-            || self.require_snapshot(account_id)?.revision != state.revision
-        {
-            return Ok(());
-        }
-        self.unlocked_items
-            .lock()
-            .expect("unlocked projection lock poisoned")
-            .insert(account_id.clone(), items);
-        self.device_revision.fetch_add(1, Ordering::SeqCst);
-        if has_lost_a_vault {
-            // What is on its way to a host may still name it.
-            let undelivered = self.invalidate_delivery(account_id);
-            drop(pending_retirements);
-            drop(publication);
-            self.foreground_attachments.end_running_work(account_id);
-            finish_generation_fence(undelivered);
-        }
-        Ok(())
-    }
-
-    fn shows_items_of(&self, state: &AccountState) -> bool {
-        self.is_opened_as(state) && self.is_unlocked(&state.account_id)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_before_plaintext_commit_hook(
-        &self,
-        hook: Option<Arc<dyn Fn() + Send + Sync>>,
-    ) {
-        *self
-            .before_plaintext_commit
-            .lock()
-            .expect("before plaintext commit hook lock poisoned") = hook;
-    }
-}
-
 /// The content of one change that is in the list.
 pub(super) fn open_shown_change(
     state: &AccountState,
@@ -198,17 +133,18 @@ pub(super) fn open_shown_change(
     decrypt_overlay(material, key, operation, item_id, &change.overlay).ok()
 }
 
-fn show(
+/// Decrypts what changed since `previous`.
+pub(super) fn show(
     state: &Arc<AccountState>,
     material: &VaultKeyMaterial,
-    previous: ShownItems,
+    mut previous: ShownItems,
 ) -> ShownItems {
     let before = previous
         .state
+        .take()
         .filter(|before| before.vaults == state.vaults && before.user_id == state.user_id);
     let mut known: HashMap<String, ItemProjection> = match &before {
-        Some(_) => previous
-            .items
+        Some(_) => std::mem::take(&mut previous.items)
             .into_iter()
             .map(|item| (item.item_id.clone(), item))
             .collect(),
@@ -270,7 +206,7 @@ fn show(
     }
 }
 
-/// Each Vault key is opened once, because a Member's is wrapped with RSA.
+/// Also remembers what does not open, so that it is tried once.
 fn vault_key<'k, 'a>(
     keys: &'k mut VaultKeys<'a>,
     state: &'a AccountState,
@@ -278,10 +214,7 @@ fn vault_key<'k, 'a>(
     vault_id: &str,
 ) -> Option<&'k [u8]> {
     let (id, vault) = state.vaults.get_key_value(vault_id)?;
-    let open = || {
-        let key = unwrap_vault_key(vault, &state.user_id, material);
-        key.ok().map(Zeroizing::new)
-    };
+    let open = || unwrap_vault_key(vault, &state.user_id, material).ok();
     let key = keys.entry(id.as_str()).or_insert_with(open);
     key.as_ref().map(|key| key.as_slice())
 }
