@@ -1,23 +1,23 @@
+import type { EmergencyKit } from "@bittery/client-runtime/client";
 import { useI18n } from "@bittery/i18n/react";
 import { cn, LogoSign } from "@bittery/ui";
 import { Fragment, type ReactNode } from "react";
-import { useAccountServer } from "./account-server";
+import { useAccountServer } from "../outside/account-server";
+import { KitCode } from "./kit-code";
+import { serverOnKit } from "./server-on-kit";
 
-/** The keys of one Emergency Kit. */
-export interface KitKeys {
-	secretKey: string;
-	recoveryKey: string;
-}
-
-type KeyName = keyof KitKeys;
+export type KeyName = "secretKey" | "recoveryKey";
 
 /** The sheet as it lies in the drawer. It is paper, so it is white in the dark too. */
 function Sheet({
 	owner,
+	kit,
 	isShort = false,
 	children,
 }: {
 	owner?: string;
+	/** Without one it is only a picture of a kit. */
+	kit?: EmergencyKit;
 	/** On the phone the keys come first, there is not much room. */
 	isShort?: boolean;
 	children: ReactNode;
@@ -38,10 +38,16 @@ function Sheet({
 					)}
 				>
 					{owner && <span>{owner}</span>}
-					<span>{new URL(url).host}</span>
+					<span>{serverOnKit(url)}</span>
 				</p>
 				{children}
-				<HandWritten />
+				<div
+					aria-hidden
+					className="mt-3.5 grid grid-cols-[3.75rem_1fr] gap-3.5 phone:hidden"
+				>
+					<KitCode kit={kit} className="size-15" />
+					<HandWritten />
+				</div>
 			</div>
 		</div>
 	);
@@ -49,7 +55,7 @@ function Sheet({
 
 /** Room for what somebody writes on it by hand. */
 const HandWritten = () => (
-	<div aria-hidden className="mt-3.5 grid h-15 content-evenly phone:hidden">
+	<div className="grid content-evenly">
 		{["w-full", "w-full", "w-[55%]"].map((width, line) => (
 			<i
 				// biome-ignore lint/suspicious/noArrayIndexKey: a line is nothing but its place
@@ -127,14 +133,16 @@ export function KitPicture({
 }
 
 /** The real one, the only time it is shown. */
-export function KitSheet({ keys, owner }: { keys: KitKeys; owner: string }) {
+export function KitSheet({ kit, owner }: { kit: EmergencyKit; owner: string }) {
 	const { m } = useI18n();
 	return (
 		<section aria-label={m.kit()}>
-			<Sheet owner={owner} isShort>
+			<Sheet owner={owner} kit={kit} isShort>
 				{(["secretKey", "recoveryKey"] as const).map((name) => (
 					<KeyOnSheet key={name} name={name}>
-						<PrintedKey testId={`kit-${name}`}>{keys[name]}</PrintedKey>
+						<PrintedKey testId={`kit-${name}`} className={keyLook}>
+							{kit[name] ?? ""}
+						</PrintedKey>
 					</KeyOnSheet>
 				))}
 			</Sheet>
@@ -143,18 +151,20 @@ export function KitSheet({ keys, owner }: { keys: KitKeys; owner: string }) {
 }
 
 /** In its groups. It breaks only between them, and one click marks all of it. */
-function PrintedKey({
+export function PrintedKey({
 	children,
 	testId,
+	className,
 }: {
 	children: string;
 	testId: string;
+	className?: string;
 }) {
 	const groups = children.split("-");
 	return (
 		<span
 			data-testid={testId}
-			className={cn(keyLook, "select-all text-balance")}
+			className={cn("select-all text-balance", className)}
 		>
 			{groups.map((group, at) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: a group is nothing but its place in the key

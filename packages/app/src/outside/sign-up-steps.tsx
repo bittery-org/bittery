@@ -1,3 +1,4 @@
+import type { EmergencyKit } from "@bittery/client-runtime/client";
 import {
 	errorText,
 	mayHaveBeenApplied,
@@ -7,9 +8,9 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button, Field, Input, Notice, toast } from "@bittery/ui";
 import { IconCircleAlert, IconKey, IconRefresh } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
+import { useCheckKit } from "../kit/use-check-kit";
 import { useAccountServer } from "./account-server";
 import { isEmail } from "./email";
-import type { KitKeys } from "./kit-sheet";
 import { KitStep } from "./kit-step";
 import { MessagePage } from "./message-page";
 import { NewPasswordField, SHORTEST_PASSWORD } from "./new-password-field";
@@ -328,17 +329,20 @@ function AccountStep({
 	const runtime = useRuntimeClient();
 	const { url: serverUrl, insecureTransportConfirmed } = useAccountServer();
 	const creating = useAttempt();
+	const checkKit = useCheckKit();
 	const [attempt, setAttempt] = useState(0);
-	const [keys, setKeys] = useState<KitKeys | "failed" | null>(null);
+	const [kit, setKit] = useState<EmergencyKit | "failed" | null>(null);
 	const [ended, setEnded] = useState<"notCreated" | "unknown" | null>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt asks for new keys
 	useEffect(() => {
 		let isLeft = false;
-		setKeys(null);
+		setKit(null);
 		runtime.prepareSignup().then(
-			(prepared) => !isLeft && setKeys(prepared),
-			() => !isLeft && setKeys("failed"),
+			({ secretKey, recoveryKey }) =>
+				!isLeft &&
+				setKit({ serverUrl, email: account.email, secretKey, recoveryKey }),
+			() => !isLeft && setKit("failed"),
 		);
 		return () => {
 			isLeft = true;
@@ -346,7 +350,7 @@ function AccountStep({
 		};
 	}, [runtime, attempt]);
 
-	const create = () =>
+	const create = (lastCharacters: string | null) =>
 		creating.run(async () => {
 			try {
 				const { accountId } = await runtime.completeSignup({
@@ -358,6 +362,9 @@ function AccountStep({
 					toast.warning(m.sign_up_sign_in_again());
 					return onSignIn();
 				}
+				// The settings say from now on that somebody has seen the sheet.
+				if (lastCharacters)
+					void checkKit(accountId, lastCharacters).catch(() => undefined);
 				if (account.invitationToken === null) toast.success(m.sign_up_done());
 				else toast.success(m.sign_up_done_invited(), { duration: 8000 });
 				onOpen();
@@ -369,8 +376,8 @@ function AccountStep({
 			}
 		});
 
-	if (keys === null) return <WaitingPage />;
-	if (keys === "failed")
+	if (kit === null) return <WaitingPage />;
+	if (kit === "failed")
 		return (
 			<MessagePage
 				sign={<IconKey />}
@@ -393,8 +400,8 @@ function AccountStep({
 			title={m.kit_title()}
 			text={m.kit_text()}
 			step={step}
-			keys={keys}
-			owner={[account.name, account.email]}
+			kit={kit}
+			name={account.name}
 			busy={creating.isRunning && m.sign_up_busy()}
 			onDone={create}
 			notice={

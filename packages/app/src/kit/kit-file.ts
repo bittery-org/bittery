@@ -1,15 +1,18 @@
+import type { EmergencyKit } from "@bittery/client-runtime/client";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { LOGO_SIGN } from "@bittery/ui";
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { saveFile } from "../items/save-file";
+import { type CodeCells, codeOf, pathOf } from "./kit-code";
+import { serverOnKit } from "./server-on-kit";
 
 interface KitFile {
-	/** Whichever of the two are new. The other one stays on the sheet somebody has already. */
-	keys: { secretKey?: string; recoveryKey?: string };
-	/** Whose kit it is: the name, and the address for a name that the fonts of a PDF cannot write. */
-	owner: readonly string[];
-	serverUrl: string;
+	kit: EmergencyKit;
+	/** Whose kit it is. */
+	name: string;
+	/** What Core says about the kit in one line. Bittery reads it back from the code and from the file. */
+	text: string | null;
 }
 
 /** In points. What is printed fits on A4 and on Letter, whichever paper lies in the printer. */
@@ -17,6 +20,8 @@ const A4 = [595.28, 841.89] as const;
 const LETTER = [612, 792] as const;
 const SIDE = 64;
 const TOP = 64;
+/** The code on the sheet, about four centimetres wide. */
+const CODE = 116;
 
 /** Where people print on Letter. Everybody else has A4. */
 const PRINTS_ON_LETTER = /-(US|CA|MX|PH|CL|CO|VE)$/;
@@ -26,8 +31,8 @@ const madeOn = () =>
 	m.kit_file_made({ date: formatDate(new Date(), { dateStyle: "long" }) });
 
 /** Makes the file and puts it where the browser puts downloads. */
-export async function downloadKit(kit: KitFile): Promise<void> {
-	const { bytes, name } = await makeKitFile(kit);
+export async function downloadKit(file: KitFile): Promise<void> {
+	const { bytes, name } = await makeKitFile(file);
 	saveFile(bytes, name);
 }
 
@@ -36,52 +41,53 @@ export async function downloadKit(kit: KitFile): Promise<void> {
  * these keys loses the way back in.
  */
 export async function makeKitFile(
-	kit: KitFile,
+	file: KitFile,
 ): Promise<{ bytes: Uint8Array; name: string }> {
 	const name = m.kit_file_name();
 	try {
-		return { bytes: await printKit(kit), name: `${name}.pdf` };
+		return { bytes: await printKit(file), name: `${name}.pdf` };
 	} catch {
 		return {
-			bytes: new TextEncoder().encode(writeKit(kit)),
+			bytes: new TextEncoder().encode(writeKit(file)),
 			name: `${name}.txt`,
 		};
 	}
 }
 
-const entriesOf = ({ keys }: KitFile) => [
-	...(keys.secretKey
+const entriesOf = ({ secretKey, recoveryKey }: EmergencyKit) => [
+	...(secretKey
 		? [
 				{
 					label: m.kit_secret_key(),
-					key: keys.secretKey,
+					key: secretKey,
 					use: m.kit_file_secret_key(),
 				},
 			]
 		: []),
-	...(keys.recoveryKey
+	...(recoveryKey
 		? [
 				{
 					label: m.kit_recovery_key(),
-					key: keys.recoveryKey,
+					key: recoveryKey,
 					use: m.kit_file_recovery_key(),
 				},
 			]
 		: []),
 ];
 
-const adviceOf = () => [
+const adviceOf = (hasCode: boolean) => [
 	m.kit_file_keep(),
 	m.kit_file_danger(),
 	m.kit_file_lost(),
+	...(hasCode ? [m.kit_file_code()] : []),
 ];
 
-function writeKit(kit: KitFile): string {
+function writeKit({ kit, name, text }: KitFile): string {
 	return [
 		`Bittery – ${m.kit()}`,
 		"",
-		kit.owner[0] ?? "",
-		new URL(kit.serverUrl).host,
+		name,
+		serverOnKit(kit.serverUrl),
 		madeOn(),
 		"",
 		...entriesOf(kit).flatMap(({ label, key, use }) => [
@@ -92,15 +98,19 @@ function writeKit(kit: KitFile): string {
 		`${m.kit_file_password()}: ______________________________`,
 		m.kit_file_password_use(),
 		"",
-		...adviceOf(),
+		...adviceOf(false),
 		"",
+		...(text ? [text, ""] : []),
 	].join("\n");
 }
 
-async function printKit(kit: KitFile): Promise<Uint8Array> {
+async function printKit({ kit, name, text }: KitFile): Promise<Uint8Array> {
 	const { PDFDocument, StandardFonts, grayscale } = await import("pdf-lib");
 	const document = await PDFDocument.create();
 	document.setTitle(m.kit());
+	if (text) document.setKeywords([text]);
+	// Without the code the sheet is still worth printing.
+	const code = text && (await codeOf(text).catch(() => null));
 	const page = document.addPage([...paper()]);
 	const [regular, bold, mono] = await Promise.all([
 		document.embedFont(StandardFonts.Helvetica),
@@ -147,9 +157,10 @@ async function printKit(kit: KitFile): Promise<Uint8Array> {
 	y -= 6;
 	write(m.kit(), { font: bold, size: 22, x: SIDE + sign, line: sign - 6 });
 	y -= 14;
-	const owner = kit.owner.find((name) => canWrite(name, regular)) ?? "";
-	for (const text of [owner, new URL(kit.serverUrl).host, madeOn()])
-		write(text, { size: 11, color: gray });
+	const server = serverOnKit(kit.serverUrl);
+	const owner = [name, kit.email].find((word) => canWrite(word, regular));
+	for (const line of [owner ?? "", server, madeOn()])
+		write(line, { size: 11, color: gray });
 	y -= 22;
 
 	for (const { label, key, use } of entriesOf(kit)) {
@@ -175,8 +186,9 @@ async function printKit(kit: KitFile): Promise<Uint8Array> {
 		color: gray,
 	});
 	y -= 26;
-	for (const text of adviceOf()) {
-		write(text, { size: 10.5 });
+	if (code) drawCode(page, code, { y, color: black });
+	for (const line of adviceOf(Boolean(code))) {
+		write(line, { size: 10.5, room: width - (code ? CODE + 28 : 0) });
 		y -= 7;
 	}
 	return document.save();
@@ -206,6 +218,22 @@ function breakKey(key: string, font: PDFFont, size: number, room: number) {
 	);
 }
 
+/** In the lower right corner of what is printed, where nothing is written by hand. */
+function drawCode(
+	page: PDFPage,
+	cells: CodeCells,
+	{ y, color }: { y: number; color: Color },
+) {
+	page.drawSvgPath(pathOf(cells), {
+		x: page.getWidth() - SIDE - CODE,
+		y,
+		scale: CODE / cells.length,
+		color,
+	});
+}
+
+type Color = ReturnType<typeof import("pdf-lib").grayscale>;
+
 function frame(
 	page: PDFPage,
 	{
@@ -217,7 +245,7 @@ function frame(
 		y: number;
 		width: number;
 		height: number;
-		color: ReturnType<typeof import("pdf-lib").grayscale>;
+		color: Color;
 	},
 ) {
 	const r = 12;

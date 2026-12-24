@@ -6,11 +6,11 @@ import { Button, Field, Input, SecretInput, toast } from "@bittery/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
+import { SECRET_KEY } from "../kit/keys";
+import { KitPicture } from "../kit/kit-sheet";
 import { useAccountServer } from "./account-server";
 import { isEmail } from "./email";
 import { KeyForm } from "./key-form";
-import { SECRET_KEY } from "./keys";
-import { KitPicture } from "./kit-sheet";
 import {
 	OutsideForm,
 	OutsidePage,
@@ -182,6 +182,7 @@ function SecretKeyStep({
 			</PageHead>
 			<KeyForm
 				kind={SECRET_KEY}
+				email={email}
 				value={value}
 				onChange={onChange}
 				hint={begins ? m.sign_in_key_begins({ hint: begins }) : undefined}

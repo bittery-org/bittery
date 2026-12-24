@@ -12,7 +12,13 @@ import {
 	vaultsOpenedByTypeScript,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { appShell, gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	appShell,
+	gotoRoute,
+	openSetting,
+	settingsPage,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 /** Signup through an Invitation. `first-signup.spec.ts` has the one without. */
 
@@ -148,10 +154,9 @@ test("signing up ends in an unlocked Account", async ({ page, testUser }) => {
 
 	// The account the server created is the one the browser holds keys for: its
 	// Secret Key hint is the first two segments of the key that never left here.
-	const accountTab = page.getByTestId("settings-tab-account");
-	await gotoRoute(page, "/settings", accountTab);
-	await accountTab.click();
-	await expect(page.getByText(registeredUser.email).first()).toBeVisible();
+	await gotoRoute(page, "/settings", settingsPage(page));
+	await expect(settingsPage(page)).toContainText(registeredUser.email);
+	await openSetting(page, "kit");
 	await expect(
 		page.getByText(registeredUser.secretKey.split("-").slice(0, 2).join("-")),
 	).toBeVisible();

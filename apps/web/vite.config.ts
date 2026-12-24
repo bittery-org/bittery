@@ -1,7 +1,14 @@
+import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+
+// What stands in the settings and what the Server hears from this client. A release has the same version
+// everywhere, see `RELEASING.md`.
+process.env.VITE_APP_VERSION ??= JSON.parse(
+	readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+).version;
 
 // Deliberately unprefixed: this configures the dev server itself, not client
 // code, so it must not reach `import.meta.env`. Set by playwright.config.ts.
@@ -67,11 +74,13 @@ export default defineConfig({
 				"@tanstack/react-query-devtools",
 				"date-fns",
 				"date-fns/locale",
-				"jszip",
+				"@bittery/app > jszip",
 				"lucide-react",
 				"nanoid",
 				"next-themes",
 				"@bittery/app > pdf-lib",
+				"@bittery/app > qr",
+				"@bittery/app > qr/decode.js",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim",
 				"@tanstack/react-router > @tanstack/react-store > use-sync-external-store/shim/with-selector",
 				"@bittery/shared > zxcvbn",

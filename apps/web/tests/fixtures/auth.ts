@@ -124,6 +124,14 @@ export interface EmergencyKit {
  * this once.
  */
 export async function saveEmergencyKit(page: Page): Promise<EmergencyKit> {
+	const { secretKey, recoveryKey } = readSheet(await saveSheet(page));
+	if (!secretKey || !recoveryKey)
+		throw new Error("The Emergency Kit does not show both keys");
+	return { secretKey, recoveryKey };
+}
+
+/** Saves the sheet that is shown, and answers the file. */
+export async function saveSheet(page: Page): Promise<Buffer> {
 	const button = page.getByTestId("kit-download");
 	await expect(button).toBeEnabled({ timeout: COLD_START_TIMEOUT_MS });
 	const [download] = await Promise.all([
@@ -131,11 +139,11 @@ export async function saveEmergencyKit(page: Page): Promise<EmergencyKit> {
 		button.click(),
 	]);
 	expect(download.suggestedFilename()).toBe("bittery-emergency-kit.pdf");
-	return readEmergencyKit(await readFile(await download.path()));
+	return readFile(await download.path());
 }
 
 /** What somebody reads on the printed sheet. A key that has two lines goes on behind its hyphen. */
-function readEmergencyKit(pdf: Buffer): EmergencyKit {
+export function readSheet(pdf: Buffer): Partial<EmergencyKit> {
 	const file = pdf.toString("latin1");
 	const words = [...file.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
 		.map(([, stream = ""]) => {
@@ -157,8 +165,6 @@ function readEmergencyKit(pdf: Buffer): EmergencyKit {
 	const recoveryKey = /^R1(-[A-Z2-7]{6}){2}(-[A-Z2-7]{5}){5}$/m.exec(
 		printed,
 	)?.[0];
-	if (!secretKey || !recoveryKey)
-		throw new Error(`The Emergency Kit does not show both keys:\n${printed}`);
 	return { secretKey, recoveryKey };
 }
 
@@ -224,6 +230,12 @@ export async function submitSignupForm(
 	return finishSignup(page, user, onKitSaved);
 }
 
+/** Shows that the kit is at hand, as Bittery asks after the download. */
+export async function showKit(page: Page, secretKey: string): Promise<void> {
+	await page.locator("#last-characters").fill(secretKey.slice(-5));
+	await page.getByTestId("kit-done").click();
+}
+
 /** The last step of every signup: the Emergency Kit first, and then the Account. */
 export async function finishSignup(
 	page: Page,
@@ -232,7 +244,7 @@ export async function finishSignup(
 ): Promise<TestUser> {
 	const registered = { ...user, ...(await saveEmergencyKit(page)) };
 	await onKitSaved?.(registered);
-	await page.getByTestId("kit-done").click();
+	await showKit(page, registered.secretKey);
 	return registered;
 }
 

@@ -1,11 +1,13 @@
+import type { EmergencyKit } from "@bittery/client-runtime/client";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button } from "@bittery/ui";
 import { IconDownload } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useAccountServer } from "./account-server";
-import { downloadKit } from "./kit-file";
-import { type KitKeys, KitPicture, KitSheet } from "./kit-sheet";
+import { KitPicture, KitSheet } from "../kit/kit-sheet";
+import { areLastCharacters, LastCharactersField } from "../kit/last-characters";
+import { useSaveKit } from "../kit/use-save-kit";
 import {
+	OutsideForm,
 	OutsidePage,
 	PageHead,
 	QuietLinks,
@@ -19,8 +21,8 @@ export function KitStep({
 	title,
 	text,
 	step,
-	keys,
-	owner,
+	kit,
+	name,
 	notice,
 	busy,
 	onDone,
@@ -28,61 +30,38 @@ export function KitStep({
 	title: string;
 	text: string;
 	step: readonly [step: number, of: number];
-	keys: KitKeys;
+	kit: EmergencyKit;
 	/** Whose kit it is. */
-	owner: readonly [name: string, email: string];
+	name: string;
 	/** What went wrong before. */
 	notice?: ReactNode;
 	busy?: string | false;
-	onDone: () => void;
+	/** With the end of the Secret Key, if somebody has looked at the sheet, else `null`. */
+	onDone: (lastCharacters: string | null) => void;
 }) {
 	const { m } = useI18n();
-	const { url: serverUrl } = useAccountServer();
+	const saveKit = useSaveKit();
 	const saving = useAttempt();
 	const [isSaved, setIsSaved] = useState(false);
-
 	const save = () =>
 		saving.run(async () => {
-			try {
-				await downloadKit({ keys, owner, serverUrl });
-				setIsSaved(true);
-			} catch {
-				toast.error(m.kit_download_failed());
-			}
+			if (await saveKit(kit, name)) setIsSaved(true);
 		});
 
 	if (isSaved)
 		return (
 			<OutsidePage beside={<KitPicture asked="secretKey" />}>
-				<PageHead title={m.kit_saved_title()} step={step} hasFocus>
-					{m.kit_saved_text()}
-				</PageHead>
-				<Button
-					variant="main"
-					size="wide"
+				<CheckKit
+					step={step}
+					secretKey={kit.secretKey ?? ""}
 					busy={busy}
-					onClick={onDone}
-					data-testid="kit-done"
-				>
-					{m.kit_open()}
-				</Button>
-				<QuietLinks>
-					<button
-						type="button"
-						onClick={save}
-						disabled={Boolean(busy)}
-						className={quietLink}
-					>
-						{m.kit_download_again()}
-					</button>
-				</QuietLinks>
+					onDone={onDone}
+					onSaveAgain={save}
+				/>
 			</OutsidePage>
 		);
 	return (
-		<OutsidePage
-			beside={<KitSheet keys={keys} owner={owner[0]} />}
-			showsAllOfBeside
-		>
+		<OutsidePage beside={<KitSheet kit={kit} owner={name} />} showsAllOfBeside>
 			{notice}
 			<PageHead title={title} step={step} hasFocus>
 				{text}
@@ -99,5 +78,76 @@ export function KitStep({
 			</Button>
 			<SmallPrint>{m.kit_note()}</SmallPrint>
 		</OutsidePage>
+	);
+}
+
+function CheckKit({
+	step,
+	secretKey,
+	busy,
+	onDone,
+	onSaveAgain,
+}: {
+	step: readonly [step: number, of: number];
+	secretKey: string;
+	busy?: string | false;
+	onDone: (lastCharacters: string | null) => void;
+	onSaveAgain: () => void;
+}) {
+	const { m } = useI18n();
+	const [typed, setTyped] = useState("");
+	const [isWrong, setIsWrong] = useState(false);
+	return (
+		<>
+			<PageHead title={m.kit_check_title()} step={step}>
+				{m.kit_check_text()}
+			</PageHead>
+			<OutsideForm
+				testId="kit-check-form"
+				onSubmit={() => {
+					if (areLastCharacters(typed, secretKey)) return onDone(typed);
+					setIsWrong(true);
+					document.getElementById("last-characters")?.focus();
+				}}
+			>
+				<LastCharactersField
+					isTall
+					value={typed}
+					onChange={(next) => {
+						setIsWrong(false);
+						setTyped(next);
+					}}
+					error={isWrong ? m.kit_check_wrong() : undefined}
+				/>
+				<Button
+					type="submit"
+					variant="main"
+					size="wide"
+					busy={busy}
+					data-testid="kit-done"
+				>
+					{m.kit_open()}
+				</Button>
+			</OutsideForm>
+			<QuietLinks>
+				<button
+					type="button"
+					onClick={onSaveAgain}
+					disabled={Boolean(busy)}
+					className={quietLink}
+				>
+					{m.kit_download_again()}
+				</button>
+				<button
+					type="button"
+					onClick={() => onDone(null)}
+					disabled={Boolean(busy)}
+					className={quietLink}
+					data-testid="kit-later"
+				>
+					{m.later()}
+				</button>
+			</QuietLinks>
+		</>
 	);
 }
