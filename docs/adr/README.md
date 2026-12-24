@@ -23,3 +23,4 @@ those rather than restating them.
 - [0015 — Keep biometric unlock local](0015-keep-biometric-unlock-local.md)
 - [0016 — Bittery is only self-hosted](0016-bittery-is-only-self-hosted.md)
 - [0017 — The Server is trusted for the keys of other people](0017-the-server-is-trusted-for-the-keys-of-other-people.md)
+- [0018 — The address opens the Server](0018-the-address-opens-the-server.md)

@@ -1,27 +1,46 @@
-# 157 — A Server that strangers cannot reach
+# 157 — A Server that answers only its own people
 
-Status: needs-info
-Blocked by: 135, 136
+Status: ready-for-agent
+Blocked by: 136; for Desktop 66, for the Extension 76
 
-For later, once the Runtime and the new design are done. Whoever cannot reach a Server cannot attack it, and since
-[ADR 0017](../../../docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md) a Server deserves that. Today the
-guide knows one way: a public address, ports 80 and 443 and a certificate from Let's Encrypt.
+A new Server is closed. Its address has a secret part behind the `#`, `https://bittery.example.com/open#<20 characters>`,
+and without it the Server answers only what a share link needs
+([ADR 0018](../../../docs/adr/0018-the-address-opens-the-server.md)). The maintainer has a prototype in the Git-ignored
+folder `docs/design-explorations/server-zugang/`.
 
-- **A guide that recommends the private way first.** A private network such as Tailscale or WireGuard: only devices of the
-  Team reach the Server, and Web, Desktop, Extension and native apps need nothing new, because the network lies below them.
-  Tailscale can also provide the certificate. Try each step on a fresh machine, with all clients.
-- **The public way stays**, with a list of what belongs to it: updates, firewall, SSH only with keys, backups.
-- **Say what a tunnel does not do.** Cloudflare Tunnel hides the address of the machine, but the name stays open to
-  everybody unless Cloudflare Access stands in front. Find out whether Desktop, the Extension and the native apps get
-  through its sign-in, and whether Cloudflare sees the traffic in plain text.
-- **Share links are the hard part.** They are for people outside, for example customers. Idea: a second public address that
-  forwards only what the page of a share link needs, while everything else stays private. Bittery then needs a setting for
-  the address in share links. Invitations need the network first, so the guide says to add the device before the link.
-- **Nothing of our own.** A tunnel or a VPN is a product of its own with its own weaknesses. Bittery uses what exists.
-
-**To decide:** which of these the installer offers, and whether the second address for share links is worth it.
+- **The lock is in the Server**, before anything reads the database. It takes the secret from the header `Bittery-Door`
+  or the cookie and decides on the matched route and method, never on the text of the path. Open without it: `/healthz`,
+  `/`, `GET /api/meta` and the four `public/share-links` operations. Everything else gets one answer with its own error
+  code. `BITTERY_DOOR_KEY` is required everywhere, also in development.
+- **`/open`** is a page of Web. It takes the secret out of the address bar and sends it as the header to
+  `POST /api/v1/door`, which is behind the lock and answers with the cookie `__Host-bittery-door` (`HttpOnly`, `Secure`,
+  `SameSite=Lax`, 400 days, renewed with a Session). No limit on tries, because nobody guesses 99 bits.
+- **The closed page** is the same page. It says when the part behind the `#` is missing, takes a pasted address and names
+  the ways back: Invitation, Emergency Kit, another device, `./bittery address` or Railway's `BITTERY_ADDRESS`.
+- **Core** keeps the secret beside the Server address, not in it, so Accounts and remembered keys depend on the address
+  alone. It sends the header to its own Server only. The stored secret changes only after a sign-in with the new one.
+- **Pictures:** an `<img>` in Desktop and the Extension cannot send a header. `GET /cdn/…` and `GET /favicon/…` also
+  accept `?k=`, an HMAC-SHA256 of a fixed text under the secret, which opens nothing else. Core adds it, never to the
+  addresses of the storage.
+- **Invitations** are `/open#<secret>/<token>` and go on to `/invite#<token>`. The three `public/team-invitations`
+  operations take the token in the body, and no redirect carries it in a query.
+- **The whole address** stands in Invitations, on the Emergency Kit (149) and under "Devices", never in a share link.
+  After the first sign-in Web offers once to copy it.
+- **Desktop** asks for the address first: pasted once, or read from the kit. "Open in the desktop app" stands beside the
+  copy button and starts `bittery-app:open?server=<address>`. Any website can do that, so the app shows the host large, in
+  ASCII, and sends and changes nothing before the person agrees. `bittery:` stays unregistered: kits carry keys in it.
+- **"Who gets in?"** for administrators: the address, a switch that also closes share links, and a check without the
+  cookie. The answer of the lock means "closed from here", an ordinary one "open", anything else "unclear".
+- **Setup:** the installer makes the secret, knocks without it and stops Bittery if that gets in; `./bittery` has
+  `address` and `update`. The Railway template makes it with `secret()` and shows the address in `BITTERY_ADDRESS`.
+  Caddy writes unknown headers with every 502, so the bundled one leaves `Bittery-Door` out.
+- **Guide:** a private network is clearly stronger; browser histories keep the address; own proxies must not log headers.
 
 ## Done when
 
-Somebody follows the guide on a new machine and uses all clients, while a scan from outside finds no open port. If the
-second address is built, a share link works from outside and every other address answers nothing.
+- A Server test walks every route without the secret, also with encoded slashes and dots; only the listed ones answer.
+- A Core test finds the same Account and keys after the secret changed, and no secret in a request to another origin.
+- Browser tests open an Invitation from another site, a cut-off address and a share link, and find no secret and no
+  Invitation token in any path, query or `Referer`. Desktop and the Extension sign in and show pictures.
+- In the Desktop app a link from a website sends nothing until it is confirmed and leaves an existing Account as it was.
+- A fresh machine and a fresh Railway project are closed after the documented steps.
