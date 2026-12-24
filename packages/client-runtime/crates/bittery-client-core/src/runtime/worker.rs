@@ -125,8 +125,6 @@ struct Plan {
     silent_up_to: u64,
     /// Changes that did not go through, by Operation ID.
     tries: HashMap<String, Retry>,
-    /// The Server applied these, and the next refresh brings what they did.
-    applied: Vec<String>,
     /// There may be something to fetch.
     fetch: Option<Retry>,
     /// Steps of a fetch that has not come to an end.
@@ -486,7 +484,7 @@ impl Runtime {
                 return None;
             }
             let id = &operation.operation_id;
-            let Err(failure) = self.send(link, &operation, &mut plan.applied).await else {
+            let Err(failure) = self.send(link, &operation).await else {
                 plan.tries.remove(id);
                 plan.note_answer();
                 continue;
@@ -538,7 +536,7 @@ impl Runtime {
         operation: &OperationRecord,
         plan: &Plan,
     ) -> Option<u64> {
-        if !self.can_be_sent(state, operation, plan) {
+        if !self.can_be_sent(state, operation) {
             return None;
         }
         let own = plan
@@ -553,7 +551,7 @@ impl Runtime {
         })
     }
 
-    fn can_be_sent(&self, state: &AccountState, operation: &OperationRecord, plan: &Plan) -> bool {
+    fn can_be_sent(&self, state: &AccountState, operation: &OperationRecord) -> bool {
         // Refused work waits for the keys of an unlocked Account, for the refresh with the new one, and
         // until that one is confirmed.
         let vault = state.vault(operation.vault_id());
@@ -562,7 +560,7 @@ impl Runtime {
                 && self.is_unlocked(&state.account_id)
                 && vault.is_none_or(|vault| state.is_key_confirmed(vault))
         };
-        !plan.applied.contains(&operation.operation_id)
+        !operation.applied
             && !state.waits_for_another(operation)
             && (!operation.superseded || can_be_sealed())
     }
@@ -599,7 +597,7 @@ impl Runtime {
             if turn.is_none() {
                 *turn = Some(self.take_turn(account_id).await);
             }
-            let result = self.fetch(link, &mut plan.applied).await;
+            let result = self.fetch(link).await;
             if result.is_ok() {
                 plan.note_answer();
             }
@@ -691,7 +689,7 @@ impl Runtime {
     pub(crate) async fn fetch_here(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
         let link = self.link(account_id).await?;
         for _ in 0..MAX_PAGES {
-            match self.fetch(&link, &mut Vec::new()).await {
+            match self.fetch(&link).await {
                 Ok(Fetched::Everything) => return Ok(()),
                 Ok(Fetched::WithoutItem(failure)) => return Err(failure.into()),
                 Ok(_) => {}

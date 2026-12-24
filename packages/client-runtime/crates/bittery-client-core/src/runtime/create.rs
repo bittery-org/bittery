@@ -614,6 +614,7 @@ impl Runtime {
             overlay: Some(overlay),
             sealed_under,
             superseded: false,
+            applied: false,
             rejected: None,
             position: 0,
         })
@@ -723,6 +724,7 @@ pub(super) fn prepare_create(
         }),
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
+        applied: false,
         rejected: None,
         position: 0,
     })

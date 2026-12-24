@@ -674,6 +674,37 @@ async fn an_answer_about_a_file_does_not_bring_its_item_back() {
     assert!(device.item("mail").is_none());
 }
 
+/// Both tabs wait for a refresh, and the other one is through first. It does not know what this one
+/// has just sent.
+#[tokio::test]
+async fn an_import_ends_also_when_another_tab_did_the_refresh() {
+    let (first, second) = two_tabs().await;
+    first.disk.has_no_turns.store(true, Ordering::SeqCst);
+    stall(&first, "/travel-mode");
+    second
+        .runtime
+        .require_authority_refresh(&account())
+        .await
+        .unwrap();
+    second.settle().await;
+    let work = first.accept(import(HOME, &["One", "Two"])).await;
+    first.settle().await;
+    assert_eq!(first.server.state().effects.len(), 1);
+
+    // The other tab stores what it fetched before the Import, and then it is closed.
+    first.server.state().on_the_way = Some("/sync/changes".into());
+    go_on(&first).await;
+    first.server.let_arrive();
+    first.settle().await;
+    drop(second);
+    first.server.state().on_the_way = None;
+    first.server.let_arrive();
+    first.deliver().await;
+
+    assert!(applied(&first, &work));
+    assert_eq!(first.items().len(), 4);
+}
+
 #[tokio::test]
 async fn a_change_that_another_tab_let_go_was_never_applied() {
     let (first, second) = two_tabs().await;

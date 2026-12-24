@@ -29,7 +29,6 @@ impl Runtime {
         &self,
         link: &Link<'_>,
         operation: &OperationRecord,
-        applied: &mut Vec<String>,
     ) -> Result<(), Failure> {
         if operation.superseded {
             return self.seal_again_now(link, operation).await;
@@ -50,8 +49,7 @@ impl Runtime {
                 _ => return Err(failure),
             },
         };
-        self.complete_operation(link, operation, outcome, applied)
-            .await
+        self.complete_operation(link, operation, outcome).await
     }
 
     /// The Server refuses somebody who lost the access before it looks at the Operation. An earlier
@@ -80,16 +78,17 @@ impl Runtime {
         link: &Link<'_>,
         operation: &OperationRecord,
         outcome: Outcome,
-        applied: &mut Vec<String>,
     ) -> Result<(), Failure> {
         let account_id = &link.scope.account_id;
         let operation_id = &operation.operation_id;
         let is_new_vault = operation.kind == OperationKind::CreateVault;
         if outcome == Outcome::Applied && operation.target.item_id().is_none() && !is_new_vault {
-            // Whoever waits for this looks at the new Items or the new name next. So the work ends
-            // together with the refresh that brings them.
-            self.require_authority_refresh(account_id).await?;
-            applied.push(operation_id.clone());
+            self.change_account(&link.scope, |state| {
+                state.needs_refresh |=
+                    state.change_waiting(operation_id, |operation| operation.applied = true);
+                Ok(())
+            })
+            .await?;
             return Ok(());
         }
         let is_superseded = outcome == Outcome::Rejected(RejectionCode::VaultKeySuperseded)
