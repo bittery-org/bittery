@@ -3,10 +3,10 @@ use super::item_totp::code_of;
 use super::*;
 use crate::{
     protocol::{
-        LoginForPage, LoginValue, LoginValues, LoginsForPage, PublicItemDraft, PublicLoginItemData,
+        FilledValue, LoginForPage, LoginsForPage, PageValue, PublicItemDraft, PublicLoginItemData,
         SimilarLogin,
     },
-    websites::{fit, likeness, loses_encryption, page, Fit, Likeness},
+    websites::{fit, has_encryption, likeness, loses_encryption, page, Fit, Likeness},
     VaultProjection, VaultProjectionRole,
 };
 use std::cmp::Reverse;
@@ -39,8 +39,48 @@ struct Found {
 fn not_here() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AccessDenied,
-        "this Login does not belong to the page",
+        "this Item does not go into the page",
     )
+}
+
+/// What an Item has for a field, except for the one-time code.
+fn value_of(item: &PublicItemDraft, value: PageValue) -> Option<String> {
+    match item {
+        PublicItemDraft::Login(login) => match value {
+            PageValue::UserName => login.username.clone(),
+            PageValue::Password => login.password.clone(),
+            _ => None,
+        },
+        PublicItemDraft::CreditCard(card) => match value {
+            PageValue::CardNumber => card.card_number.clone(),
+            PageValue::CardName => card.cardholder_name.clone(),
+            PageValue::CardExpiry => card.expiry_date.clone(),
+            PageValue::CardCvv => card.cvv.clone(),
+            _ => None,
+        },
+        PublicItemDraft::Identity(person) => {
+            let address = person.addresses.first();
+            match value {
+                PageValue::Name => {
+                    let names = [&person.first_name, &person.last_name];
+                    let names = names.into_iter().flatten().filter(|name| !name.is_empty());
+                    Some(names.cloned().collect::<Vec<_>>().join(" "))
+                }
+                PageValue::FirstName => person.first_name.clone(),
+                PageValue::LastName => person.last_name.clone(),
+                PageValue::Email => person.email.clone(),
+                PageValue::Phone => Some(person.phone_numbers.first()?.number.clone()),
+                PageValue::Street => Some(address?.street.clone()),
+                PageValue::City => Some(address?.city.clone()),
+                PageValue::State => Some(address?.state.clone()),
+                PageValue::PostalCode => Some(address?.zip.clone()),
+                PageValue::Country => Some(address?.country.clone()),
+                PageValue::DateOfBirth => person.date_of_birth.clone(),
+                _ => None,
+            }
+        }
+        PublicItemDraft::SecureNote(_) | PublicItemDraft::Authenticator(_) => None,
+    }
 }
 
 impl Runtime {
@@ -81,7 +121,7 @@ impl Runtime {
         Ok(belongs_to)
     }
 
-    /// The host has the choice of a person. Whether the Login belongs to the page is decided here.
+    /// The host has the choice of a person. Whether the Item may go into the page is decided here.
     pub(super) async fn fill_in(
         &self,
         session: &Session,
@@ -103,29 +143,35 @@ impl Runtime {
             let mut items = shown.items.iter().filter(|item| is_here(item));
             let item = items.find(|item| item.item_id == item_id);
             let item = item.ok_or_else(not_here)?;
-            let PublicItemDraft::Login(login) = &item.data else {
-                return Err(not_here());
+            let is_allowed = match &item.data {
+                PublicItemDraft::Login(login) => {
+                    let mut addresses = login.url.iter().chain(&login.urls);
+                    is_foreign || addresses.any(|address| fit(address, &page).is_some())
+                }
+                // They belong to no website. Whoever listens on the way must not get them.
+                PublicItemDraft::CreditCard(_) | PublicItemDraft::Identity(_) => {
+                    has_encryption(&page)
+                }
+                PublicItemDraft::SecureNote(_) | PublicItemDraft::Authenticator(_) => false,
             };
-            let mut addresses = login.url.iter().chain(&login.urls);
-            if !is_foreign && !addresses.any(|address| fit(address, &page).is_some()) {
+            if !is_allowed {
                 return Err(not_here());
             }
             let now_ms = self.clock.now_ms()?;
-            let wants = |value| wanted.contains(&value);
-            LoginValues {
-                user_name: login
-                    .username
-                    .clone()
-                    .filter(|_| wants(LoginValue::UserName)),
-                password: login
-                    .password
-                    .clone()
-                    .filter(|_| wants(LoginValue::Password)),
-                // With a damaged key the rest is filled in all the same.
-                one_time_code: (item.has_totp && wants(LoginValue::OneTimeCode))
-                    .then(|| code_of(shown.state.as_ref()?, session, item, now_ms).ok())
-                    .flatten(),
-            }
+            let filled = wanted.iter().filter_map(|value| {
+                let text = match value {
+                    // With a damaged key the rest is filled in all the same.
+                    PageValue::OneTimeCode if item.has_totp => {
+                        code_of(shown.state.as_ref()?, session, item, now_ms).ok()?
+                    }
+                    _ => value_of(&item.data, *value)?,
+                };
+                (!text.is_empty()).then_some(FilledValue {
+                    value: *value,
+                    text,
+                })
+            });
+            filled.collect()
         };
         let _ = self.note_item_used(account_id, &item_id).await;
         Ok(RuntimeResponse::FilledIn { values })

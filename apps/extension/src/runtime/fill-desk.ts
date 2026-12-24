@@ -3,7 +3,7 @@
  * over its own Port, and Core looks at the address that the browser gives that Port.
  */
 
-import type { LoginValue, RuntimeClient } from "@bittery/client-runtime/client";
+import type { PageValue, RuntimeClient } from "@bittery/client-runtime/client";
 import type { FillWish, FromFillPage, ToFillWindow } from "./fill-messages";
 import type { Website } from "./passkey-desk";
 
@@ -12,13 +12,35 @@ type Port = Pick<
 	"postMessage" | "disconnect" | "onMessage" | "onDisconnect"
 >;
 
-const VALUES: readonly LoginValue[] = ["userName", "password", "oneTimeCode"];
+/** So that a message of a page cannot name anything else. */
+const VALUES = Object.keys({
+	userName: true,
+	password: true,
+	oneTimeCode: true,
+	cardNumber: true,
+	cardName: true,
+	cardExpiry: true,
+	cardCvv: true,
+	name: true,
+	firstName: true,
+	lastName: true,
+	email: true,
+	phone: true,
+	street: true,
+	city: true,
+	state: true,
+	postalCode: true,
+	country: true,
+	dateOfBirth: true,
+} satisfies Record<PageValue, true>) as PageValue[];
 /** The page answers at once, or it never will. */
 const PAGE_ANSWERS_MS = 3_000;
 
 export interface FillDesk {
 	serveWindow(port: Port): void;
 	serveWebsite(port: Port, website: Website): void;
+	/** For a choice that was not made in the window. */
+	allow(wish: FillWish): void;
 }
 
 export function createFillDesk(
@@ -31,6 +53,14 @@ export function createFillDesk(
 	let open: Open | undefined;
 
 	return {
+		allow(wish) {
+			const mine: Open = { ...wish, tell: () => forget() };
+			const forget = () => {
+				if (open === mine) open = undefined;
+			};
+			setTimeout(forget, pageAnswersMs);
+			open = mine;
+		},
 		serveWindow(port) {
 			let mine: Open | undefined;
 			const forget = () => {

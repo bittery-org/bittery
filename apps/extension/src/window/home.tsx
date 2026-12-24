@@ -49,7 +49,13 @@ import { AccountMenu } from "./account-menu";
 import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
-import { fillIn, hostOf, openWebsite, type PageBelow } from "./page";
+import {
+	fillIn,
+	hasFieldsFor,
+	hostOf,
+	openWebsite,
+	type PageBelow,
+} from "./page";
 import { SimilarPage } from "./warnings";
 
 const MOST_RECENT = 6;
@@ -155,7 +161,13 @@ export function Home({
 			const login = item && start.loginOf(item);
 			// Whoever searched, or whose page has no encryption, sees first what it is.
 			const isClear = !isSearching && !login?.losesEncryption;
-			if (item && login && page?.hasFields && (isClear || row === shownId))
+			const isMeant = login !== undefined || item?.category !== "login";
+			if (
+				item &&
+				isMeant &&
+				hasFieldsFor(page, item) &&
+				(isClear || row === shownId)
+			)
 				void fillAndClose(item);
 			else press(row);
 		} else if (event.key === "Escape" && isSearching) {
@@ -329,9 +341,23 @@ function useStart(
 	const here = logins.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	const shown =
 		here.length > MANY_HERE && !showsAll ? here.slice(0, FIRST_HERE) : here;
-	const recent = listedItems
-		.filter((item) => item.lastUsedAt !== null && !here.includes(item))
-		.sort((a, b) => latestFirst(a.lastUsedAt, b.lastUsedAt))
+	const usedLast = [...listedItems].sort((a, b) =>
+		latestFirst(a.lastUsedAt, b.lastUsedAt),
+	);
+	/** They belong to no page. Where one has fields for them, they are what somebody needs. */
+	const fitting = (category: Item["category"]) =>
+		usedLast
+			.filter((it) => it.category === category && hasFieldsFor(page, it))
+			.slice(0, FIRST_HERE);
+	const people = fitting("identity");
+	const cards = fitting("credit-card");
+	const isAnyHere = here.length + people.length + cards.length > 0;
+	const recent = usedLast
+		.filter(
+			(item) =>
+				item.lastUsedAt !== null &&
+				![...here, ...people, ...cards].includes(item),
+		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
 	/** Core looks into every open Account, and the window shows one. */
@@ -346,6 +372,16 @@ function useStart(
 		children,
 	});
 	const parts: Part[] = [];
+	if (people.length > 0)
+		parts.push(
+			{ kind: "heading", key: "for-people", children: m.window_people() },
+			{ kind: "items", key: "people", items: people },
+		);
+	if (cards.length > 0)
+		parts.push(
+			{ kind: "heading", key: "for-cards", children: m.window_cards() },
+			{ kind: "items", key: "cards", items: cards },
+		);
 	if (items.length === 0)
 		parts.push(
 			place(
@@ -392,7 +428,7 @@ function useStart(
 					</Button>,
 				),
 			);
-	} else if (page)
+	} else if (page && !isAnyHere)
 		parts.push(
 			place(
 				"nothing",

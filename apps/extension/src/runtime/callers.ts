@@ -8,12 +8,16 @@
 import type { RuntimeTransport } from "@bittery/client-runtime/client";
 import type { createClipboardDesk } from "./clipboard-desk";
 import type { FillDesk } from "./fill-desk";
+import type { ListDesk } from "./list-desk";
 import type { PasskeyDesk, Website } from "./passkey-desk";
 import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
 import {
 	CLIPBOARD_PORT,
 	FILL_PORT,
 	FILL_WINDOW_PORT,
+	LIST_FRAME_PORT,
+	LIST_PAGE,
+	LIST_PORT,
 	PASSKEY_PORT,
 } from "./wake";
 import { serveWindow, WINDOW_PORT } from "./window-port";
@@ -21,6 +25,8 @@ import { serveWindow, WINDOW_PORT } from "./window-port";
 export type Caller =
 	/** The small window. A person uses Bittery itself there. */
 	| { kind: "window" }
+	/** The list, in a frame on a website. Anybody can put it there, so it proves nothing yet. */
+	| { kind: "list"; tabId: number }
 	/** A website, or the content script that runs in it. */
 	| { kind: "website"; origin: string; tabId: number };
 
@@ -31,9 +37,15 @@ export function whoAsks(
 	extensionOrigin = location.origin,
 ): Caller | undefined {
 	if (sender?.url === undefined || sender.origin === undefined) return;
-	// What is embedded asks for nobody, also a page of the Extension: a website can show, cover and move it.
-	if ((sender.frameId ?? 0) !== 0) return;
 	const { origin, url, tab } = sender;
+	// What is embedded asks for nobody, also a page of the Extension: a website can show, cover and move it.
+	if ((sender.frameId ?? 0) !== 0) {
+		const isList =
+			origin === extensionOrigin && new URL(url).pathname === `/${LIST_PAGE}`;
+		return isList && tab?.id !== undefined
+			? { kind: "list", tabId: tab.id }
+			: undefined;
+	}
 	if (origin === extensionOrigin)
 		return new URL(url).pathname === WINDOW_PAGE
 			? { kind: "window" }
@@ -47,12 +59,13 @@ interface Desks {
 	runtime: RuntimeTransport;
 	passkeys: PasskeyDesk;
 	fill: FillDesk;
+	list: ListDesk;
 	clipboard: ReturnType<typeof createClipboardDesk>;
 }
 
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
-	{ runtime, passkeys, fill, clipboard }: Desks,
+	{ runtime, passkeys, fill, list, clipboard }: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
 		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
@@ -67,13 +80,20 @@ export function serveCallers(
 	> = {
 		[PASSKEY_PORT]: passkeys.serveWebsite,
 		[FILL_PORT]: fill.serveWebsite,
+		[LIST_PORT]: list.serveWebsite,
 	};
 	onConnect.addListener((port) => {
 		const { name } = port;
 		// Other parts of the Extension have Ports of their own.
-		if (!Object.hasOwn({ ...forWindow, ...forWebsite }, name)) return;
+		if (
+			name !== LIST_FRAME_PORT &&
+			!Object.hasOwn({ ...forWindow, ...forWebsite }, name)
+		)
+			return;
 		const caller = whoAsks(port.sender);
-		if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
+		if (caller?.kind === "list" && name === LIST_FRAME_PORT)
+			list.serveFrame(port, caller.tabId);
+		else if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
 			forWindow[name]?.(port);
 		else if (caller?.kind === "website" && Object.hasOwn(forWebsite, name))
 			forWebsite[name]?.(port, caller);

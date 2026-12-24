@@ -36,4 +36,12 @@ test("what a website embeds asks for nobody, also the window", () => {
 	expect(asks({ ...own("popup.html"), ...embedded })).toBeUndefined();
 	const origin = "https://shop.example";
 	expect(asks({ origin, url: `${origin}/`, ...embedded })).toBeUndefined();
+	// The list is there to be embedded. It still has to know the id of what it shows.
+	expect(asks({ ...own("list.html"), ...embedded })).toEqual({
+		kind: "list",
+		tabId: 7,
+	});
+	expect(asks({ ...own("list.html"), tab, frameId: 0 })).toBeUndefined();
+	const fake = { origin, url: `${origin}/list.html`, ...embedded };
+	expect(asks(fake)).toBeUndefined();
 });

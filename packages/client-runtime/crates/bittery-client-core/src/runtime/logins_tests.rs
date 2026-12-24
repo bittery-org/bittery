@@ -2,7 +2,7 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::protocol::{LoginValue, LoginValues, LoginsForPage, PublicItemDraft};
+use crate::protocol::{LoginsForPage, PageValue, PublicItemDraft};
 use crate::ItemDraft;
 
 const HOME: &str = "vault-home";
@@ -159,47 +159,66 @@ async fn a_lock_takes_the_logins_away() {
     assert!(found.logins.is_empty() && found.similar.is_none());
 }
 
-async fn fill(
+/// The values in the order in which they were asked for.
+async fn fill_with(
     device: &TestRuntime,
+    item_id: &str,
     address: &str,
-    wanted: &[LoginValue],
+    wanted: &[PageValue],
     is_foreign: bool,
-) -> Result<LoginValues, RuntimeError> {
+) -> Result<Vec<(PageValue, String)>, RuntimeError> {
     let request = RuntimeRequest::FillIn {
         account_id: account(),
-        item_id: "bank".into(),
+        item_id: item_id.into(),
         address: address.into(),
         wanted: wanted.to_vec(),
         is_foreign,
     };
     match device.request(request).await? {
-        RuntimeResponse::FilledIn { values } => Ok(values),
+        RuntimeResponse::FilledIn { values } => {
+            assert!(values
+                .iter()
+                .all(|it| !format!("{it:?}").contains(&it.text)));
+            Ok(values
+                .iter()
+                .map(|it| (it.value, it.text.clone()))
+                .collect())
+        }
         other => panic!("expected values, got {other:?}"),
     }
+}
+
+async fn fill(
+    device: &TestRuntime,
+    address: &str,
+    wanted: &[PageValue],
+    is_foreign: bool,
+) -> Result<Vec<(PageValue, String)>, RuntimeError> {
+    fill_with(device, "bank", address, wanted, is_foreign).await
 }
 
 #[tokio::test]
 async fn a_page_gets_only_what_it_has_fields_for() {
     let device = device().await;
     let page = "https://leine-bank.example/login";
-    let values = fill(&device, page, &[LoginValue::UserName], false).await;
-    let values = values.unwrap();
-    assert_eq!(values.user_name.as_deref(), Some("user"));
-    assert_eq!((&values.password, &values.one_time_code), (&None, &None));
+    let values = fill(&device, page, &[PageValue::UserName], false).await;
+    assert_eq!(values.unwrap(), [(PageValue::UserName, "user".into())]);
 
-    let all = [LoginValue::Password, LoginValue::OneTimeCode];
+    // This one has no key for codes, and no Login has a card.
+    let all = [
+        PageValue::Password,
+        PageValue::OneTimeCode,
+        PageValue::CardNumber,
+    ];
     let values = fill(&device, page, &all, false).await.unwrap();
-    assert_eq!(values.password.as_deref(), Some("secret"));
-    // This one has no key for codes.
-    assert_eq!((&values.user_name, &values.one_time_code), (&None, &None));
+    assert_eq!(values, [(PageValue::Password, "secret".into())]);
     assert!(device.last_used().items.contains_key("bank"));
-    assert!(!format!("{values:?}").contains("secret"));
 }
 
 #[tokio::test]
 async fn another_page_gets_nothing_until_the_person_wants_it() {
     let device = device().await;
-    let password = [LoginValue::Password];
+    let password = [PageValue::Password];
     for page in [
         "https://leine-bank-service.example",
         "https://wolkenkiste.example",
@@ -211,7 +230,7 @@ async fn another_page_gets_nothing_until_the_person_wants_it() {
     assert!(device.last_used().items.is_empty());
     let page = "https://leine-bank-service.example";
     let values = fill(&device, page, &password, true).await.unwrap();
-    assert_eq!(values.password.as_deref(), Some("secret"));
+    assert_eq!(values, [(PageValue::Password, "secret".into())]);
     // No choice makes a website of this.
     assert!(fill(&device, "about:blank", &password, true).await.is_err());
 
@@ -234,15 +253,62 @@ async fn the_code_is_the_one_of_this_moment() {
     server.add_item(HOME, "bank", &draft);
     let device = TestRuntime::start(&server).await;
     let page = "https://leine-bank.example";
-    let code = || fill(&device, page, &[LoginValue::OneTimeCode], false);
+    let code = || fill(&device, page, &[PageValue::OneTimeCode], false);
     let expected = |at_ms: u64| {
         let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
         bittery_crypto_core::totp::generate_totp_at(secret, "SHA1", 6, 30, at_ms / 1_000).unwrap()
     };
-    let first = code().await.unwrap().one_time_code.clone();
-    assert_eq!(first, Some(expected(START_MS)));
+    let first = code().await.unwrap();
+    assert_eq!(first, [(PageValue::OneTimeCode, expected(START_MS))]);
     device.sleep(30_000);
-    let second = code().await.unwrap().one_time_code.clone();
-    assert_eq!(second, Some(expected(START_MS + 30_000)));
+    let second = code().await.unwrap();
+    assert_eq!(second[0].1, expected(START_MS + 30_000));
     assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn cards_and_people_go_only_into_pages_with_encryption() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let card = serde_json::json!({ "category": "credit-card", "data": {
+        "title": "Family card", "cardholderName": "Mira Sommer", "cardNumber": "4242424242424242",
+        "expiryDate": "08/29", "cvv": "123", "pin": "9876",
+    }});
+    let person = serde_json::json!({ "category": "identity", "data": {
+        "title": "Mira", "firstName": "Mira", "lastName": "Sommer", "email": "mira@example.com",
+        "passportNumber": "C01X00T47",
+        "addresses": [{
+            "id": "1", "street": "Amselgrund 12", "city": "Leinestadt", "state": "", "zip": "37073",
+            "country": "Germany",
+        }],
+    }});
+    for (id, draft) in [("card", card), ("person", person)] {
+        server.add_item(HOME, id, &serde_json::from_value(draft).unwrap());
+    }
+    let device = TestRuntime::start(&server).await;
+    let all = [
+        PageValue::UserName,
+        PageValue::Password,
+        PageValue::CardNumber,
+        PageValue::CardExpiry,
+        PageValue::CardCvv,
+        PageValue::Name,
+        PageValue::Phone,
+        PageValue::Street,
+        PageValue::State,
+        PageValue::PostalCode,
+    ];
+    let shop = "https://kornblume.example/checkout";
+    for (id, expected) in [
+        ("card", vec!["4242424242424242", "08/29", "123"]),
+        ("person", vec!["Mira Sommer", "Amselgrund 12", "37073"]),
+    ] {
+        let values = fill_with(&device, id, shop, &all, false).await.unwrap();
+        let texts = values.iter().map(|(_, text)| text.as_str());
+        assert_eq!(texts.collect::<Vec<_>>(), expected);
+        // No answer of a person changes who listens on the way.
+        let open = "http://kornblume.example/checkout";
+        let refused = fill_with(&device, id, open, &all, true).await;
+        assert_eq!(refused.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    }
 }

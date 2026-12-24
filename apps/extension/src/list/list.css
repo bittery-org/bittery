@@ -1,0 +1,11 @@
+@import "../window/window.css";
+
+/* The page around it says how wide it is. */
+html {
+	background: none;
+}
+
+body {
+	width: auto;
+	overflow: hidden auto;
+}

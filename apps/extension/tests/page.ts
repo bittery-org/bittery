@@ -6,6 +6,7 @@ for (const name of [
 	"document",
 	"HTMLElement",
 	"HTMLInputElement",
+	"HTMLSelectElement",
 	"MutationObserver",
 	"ShadowRoot",
 	"Event",
