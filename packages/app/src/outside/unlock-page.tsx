@@ -1,4 +1,4 @@
-import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
 	errorText,
@@ -9,7 +9,15 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Avatar, announce, Button, cn, matches, Wordmark } from "@bittery/ui";
+import {
+	Avatar,
+	announce,
+	Button,
+	cn,
+	matches,
+	toast,
+	Wordmark,
+} from "@bittery/ui";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useFieldTravel } from "./field-travel";
@@ -73,11 +81,11 @@ export function UnlockPage({
 			} catch (error) {
 				// A lock was faster. The page stays what it is.
 				if (isCancelled(error)) return;
-				if (
-					!(error instanceof RuntimeRequestError) ||
-					error.code !== "CREDENTIALS_REJECTED"
-				)
-					return refuse(errorText(error));
+				const code = transportErrorCode(error);
+				// The Account is gone from here, and this page with it.
+				if (code === "ACCOUNT_DELETED")
+					return void toast.error(errorText(error));
+				if (code !== "CREDENTIALS_REJECTED") return refuse(errorText(error));
 				tries.current += 1;
 				refuse(
 					tries.current < STUBBORN_TRIES
