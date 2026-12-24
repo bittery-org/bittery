@@ -39,8 +39,9 @@ struct Field: View {
 		}
 	}
 
-	private var prompt: Text? {
-		placeholder.map { Text($0).foregroundStyle(look.inkQuiet) }
+	/// Without one, iOS would write the name of the field into it once more.
+	private var prompt: Text {
+		placeholder.map { Text($0).foregroundStyle(look.inkQuiet) } ?? Text(verbatim: "")
 	}
 
 	private var layers: [Layer] {

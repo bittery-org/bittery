@@ -3,6 +3,8 @@ import SwiftUI
 /// The search and the person stand above every place.
 struct PlaceFrame<Person: View, Content: View>: View {
 	@Binding var query: String
+	/// The Vault that the search begins in.
+	let vault: String?
 	@ViewBuilder let person: () -> Person
 	@ViewBuilder let content: () -> Content
 	@Environment(\.look) private var look
@@ -10,7 +12,7 @@ struct PlaceFrame<Person: View, Content: View>: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			HStack(spacing: 12) {
-				SearchField(query: $query)
+				SearchField(query: $query, ask: vault.map { .searchInVault(vault: $0) } ?? .searchAsk)
 				person()
 			}
 			.padding(.horizontal, 16)
@@ -31,13 +33,14 @@ extension AccountStatus {
 
 private struct SearchField: View {
 	@Binding var query: String
+	let ask: LocalizedStringResource
 	@FocusState private var isFocused: Bool
 	@Environment(\.look) private var look
 
 	var body: some View {
 		HStack(spacing: 10) {
 			Sign(.lucideSearch).foregroundStyle(look.inkQuiet)
-			TextField(text: $query, prompt: Text(.searchAsk).foregroundStyle(look.inkQuiet)) { Text(.searchAsk) }
+			TextField(text: $query, prompt: Text(ask).foregroundStyle(look.inkQuiet)) { Text(ask) }
 				.writing(.row)
 				.autocorrectionDisabled()
 				.textInputAutocapitalization(.never)

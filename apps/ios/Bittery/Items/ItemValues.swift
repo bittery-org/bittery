@@ -36,7 +36,7 @@ struct ItemValues: View {
 					ForEach(item.content.attachments, id: \.attachmentId) { file in
 						HStack(spacing: 8) {
 							Text(verbatim: file.name).writing(.value)
-							Text(verbatim: Int64(file.fileSize).formatted(.byteCount(style: .file))).writing(.small).foregroundStyle(look.inkQuiet)
+							Text(verbatim: Int64(file.fileSize).formatted(.byteCount(style: .memory))).writing(.small).foregroundStyle(look.inkQuiet)
 						}
 					}
 				}

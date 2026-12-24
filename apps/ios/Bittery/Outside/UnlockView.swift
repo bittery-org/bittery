@@ -51,7 +51,7 @@ struct UnlockView: View {
 				.opacity(model.isPaused ? 0.5 : 1)
 			openButton.padding(.top, 12)
 			ViewThatFits {
-				HStack(spacing: 12) { links }
+				HStack(spacing: 28) { links }
 				VStack(spacing: 0) { links }
 			}
 			.padding(.top, 6)
@@ -75,7 +75,7 @@ struct UnlockView: View {
 	@ViewBuilder private var links: some View {
 		QuietLink(.masterPasswordForgot) {}
 		Menu {
-			OtherAccounts(model: root)
+			Section { OtherAccounts(model: root) } header: { if !root.others.isEmpty { Text(.accountsOther) } }
 			Button(role: .destructive) { isLeaving = true } label: {
 				Label { Text(.accountRemoveHere) } icon: { Image(.lucideLogOut) }
 			}
@@ -85,6 +85,8 @@ struct UnlockView: View {
 				.frame(minHeight: 44)
 				.contentShape(.rect)
 		}
+		.tint(look.ink)
+		.padding(.horizontal, -8)
 	}
 
 	private func submit() { Task { await model.open() } }

@@ -56,6 +56,8 @@ final class DeviceSettingsModel {
 		defer { isWorking = false }
 		usesBiometrics = isOn
 		if !take(await core.request(.setBiometricEnabled(accountId: accountId, enabled: isOn))) { usesBiometrics = !isOn }
+		// Core answers what counts now, and the system may have refused to make the key.
+		else if usesBiometrics != isOn { messages.problem(.errorNotApplied) }
 	}
 
 	/// Answers whether it worked, and says it if not.

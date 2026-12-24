@@ -31,6 +31,7 @@ struct OpenItemView: View {
 						foot(item.content)
 					}
 					.padding(.horizontal, 20)
+					.padding(.top, 12)
 					.padding(.bottom, 24)
 				}
 			}

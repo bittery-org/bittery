@@ -12,6 +12,7 @@ struct MainView: View {
 	@State private var copier: Copier
 	@State private var pictures: Pictures
 	@State private var isLeaving = false
+	@State private var hasKeyboard = false
 	@Namespace private var rows
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
@@ -41,6 +42,7 @@ struct MainView: View {
 				.frame(maxWidth: .infinity)
 			}
 		}
+		.onKeyboard { hasKeyboard = $0 }
 		.environment(copier)
 		.environment(\.pictures, pictures)
 		.question(isPresented: $isLeaving) { LogOutQuestion(core: core, accountId: account.accountId) }
@@ -90,7 +92,7 @@ struct MainView: View {
 	}
 
 	private func page(@ViewBuilder content: @escaping () -> some View) -> some View {
-		PlaceFrame(query: $search.query) {
+		PlaceFrame(query: $search.query, vault: vault?.name) {
 			PersonMenu(
 				account: account, model: root, onSettings: { go(to: .settings) }, onTrash: { go(to: .trash) },
 				onLogOut: { isLeaving = true })
@@ -98,10 +100,15 @@ struct MainView: View {
 			content()
 		}
 		.background { AppGround().ignoresSafeArea() }
-		.safeAreaInset(edge: .bottom, spacing: 0) { Dock(places: places) }
+		.safeAreaInset(edge: .bottom, spacing: 0) {
+			// Whoever writes needs the room.
+			if !hasKeyboard { Dock(places: places) }
+		}
 		.hiddenBar(canGoBack: true)
 		.onChange(of: search.query) { _, query in if !query.isEmpty { (places.main, places.path) = (.items, []) } }
 	}
+
+	private var vault: VaultProjection? { if case .vault(let id) = items.place { items.vault(id) } else { nil } }
 
 	private func go(to place: Place) {
 		search.query = ""

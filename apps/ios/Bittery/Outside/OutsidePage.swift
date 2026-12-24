@@ -7,6 +7,8 @@ struct OutsidePage<Behind: View, Content: View>: View {
 	/// Lies below everything, like the list that sleeps.
 	@ViewBuilder var behind: () -> Behind
 	@ViewBuilder let content: () -> Content
+	/// The field shows its edge and the words below it, too.
+	@State private var hasKeyboard = false
 	@Environment(\.look) private var look
 
 	var body: some View {
@@ -30,9 +32,11 @@ struct OutsidePage<Behind: View, Content: View>: View {
 				}
 				.frame(maxWidth: .infinity, minHeight: page.size.height)
 			}
+			.safeAreaPadding(.bottom, hasKeyboard ? 32 : 0)
 			.scrollBounceBehavior(.basedOnSize)
 			.scrollDismissesKeyboard(.interactively)
 		}
+		.onKeyboard { hasKeyboard = $0 }
 		.background {
 			// The whole screen, also behind the keyboard, so nothing in it moves when somebody writes.
 			ZStack {

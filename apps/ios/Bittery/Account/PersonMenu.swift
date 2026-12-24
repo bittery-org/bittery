@@ -5,18 +5,14 @@ struct OtherAccounts: View {
 	let model: RootModel
 
 	var body: some View {
-		Section {
-			ForEach(model.others, id: \.accountId) { account in
-				Button { model.show(account.accountId) } label: {
-					Text(verbatim: account.displayName)
-					Text(verbatim: model.label(of: account))
-					if account.access != .unlocked { Image(.lucideLock).accessibilityLabel(Text(.accountIsLocked)) }
-				}
+		ForEach(model.others, id: \.accountId) { account in
+			Button { model.show(account.accountId) } label: {
+				Text(verbatim: account.displayName)
+				Text(verbatim: model.label(of: account))
+				if account.access != .unlocked { Image(.lucideLock).accessibilityLabel(Text(.accountIsLocked)) }
 			}
-			Button { model.addAccount() } label: { Label { Text(.accountAdd) } icon: { Image(.lucidePlus) } }
-		} header: {
-			if !model.others.isEmpty { Text(.accountsOther) }
 		}
+		Button { model.addAccount() } label: { Label { Text(.accountAdd) } icon: { Image(.lucidePlus) } }
 	}
 }
 
@@ -34,7 +30,7 @@ struct PersonMenu: View {
 			Section {
 				OtherAccounts(model: model)
 			} header: {
-				Text(verbatim: "\(account.displayName)\n\(model.label(of: account))")
+				Text(verbatim: "\(account.displayName), \(model.label(of: account))")
 			}
 			Section {
 				Button(action: onSettings) { Label { Text(.settings) } icon: { Image(.lucideSettings) } }
@@ -49,6 +45,7 @@ struct PersonMenu: View {
 				name: account.displayName, size: 44, writing: .small.with { $0.weight = 600 }, ground: look.lift,
 				layers: look.shadowFloat)
 		}
+		.tint(look.ink)
 		.buttonStyle(PressedStyle())
 		.accessibilityLabel(Text(.navAccount(name: account.displayName)))
 	}

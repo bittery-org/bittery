@@ -112,7 +112,8 @@ extension PublicItemDraft {
 		switch self {
 		case .login(let data):
 			custom = data.customFields
-			for url in ([data.url].compactMap { $0 } + data.urls).uniqued() { add(.itemValueWebsite, url) }
+			// The first one stands below the name.
+			for url in data.urls { add(.itemValueWebsite, url) }
 		case .secureNote(let data): custom = data.customFields
 		case .creditCard(let data):
 			custom = data.customFields
@@ -166,13 +167,6 @@ extension PhoneNumber {
 		case "Other": String(localized: .vaultsDetailItemsFormIdentityPhoneTypeOther)
 		default: label
 		}
-	}
-}
-
-extension Array where Element: Hashable {
-	fileprivate func uniqued() -> [Element] {
-		var seen: Set<Element> = []
-		return filter { seen.insert($0).inserted }
 	}
 }
 

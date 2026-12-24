@@ -8,14 +8,17 @@ actor FakeCore: CoreClient {
 	private(set) var requests: [RuntimeRequest] = []
 	private var withBiometrics: Set<String>
 	private var lockAfter = "600000"
+	/// The system makes no key, although it knows a face.
+	private let makesNoKey: Bool
 	/// What the next face does.
 	private let faceFailure: BiometricFailure?
 	private var watchers: [UUID: AsyncThrowingStream<RuntimeProjection?, any Error>.Continuation] = [:]
 
 	init(
 		accounts: [AccountStatus] = [.lena], failure: RuntimeErrorCode? = nil, withBiometrics: Set<String> = [],
-		faceFailure: BiometricFailure? = nil
+		faceFailure: BiometricFailure? = nil, makesNoKey: Bool = false
 	) {
+		self.makesNoKey = makesNoKey
 		(self.accounts, self.failure) = (accounts, failure)
 		(self.withBiometrics, self.faceFailure) = (withBiometrics, faceFailure)
 	}
@@ -77,8 +80,9 @@ actor FakeCore: CoreClient {
 	}
 
 	private func enable(_ id: String, _ isOn: Bool) -> RuntimeOutcome {
-		if isOn { withBiometrics.insert(id) } else { withBiometrics.remove(id) }
-		return .succeeded(.biometricEnabled(accountId: id, enabled: isOn))
+		let isOnNow = isOn && !makesNoKey
+		if isOnNow { withBiometrics.insert(id) } else { withBiometrics.remove(id) }
+		return .succeeded(.biometricEnabled(accountId: id, enabled: isOnNow))
 	}
 
 	private func settings(of id: String, _ request: RuntimeRequest) -> RuntimeOutcome {

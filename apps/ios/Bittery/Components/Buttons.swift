@@ -122,6 +122,8 @@ struct QuietLink: View {
 				.contentShape(.rect)
 		}
 		.buttonStyle(PressedStyle())
+		// The words stand in line with everything else, and only the finger has more room.
+		.padding(.horizontal, -8)
 	}
 }
 

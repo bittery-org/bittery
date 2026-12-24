@@ -112,18 +112,16 @@ struct Paper: View {
 	let isLast: Bool
 	@Environment(\.look) private var look
 
+	/// As far as the sheet goes on above and below this row.
+	private static var more: CGFloat { 40 }
+
 	var body: some View {
-		let shape = UnevenRoundedRectangle(
-			topLeadingRadius: isFirst ? Sizes.radiusBox : 0, bottomLeadingRadius: isLast ? Sizes.radiusBox : 0,
-			bottomTrailingRadius: isLast ? Sizes.radiusBox : 0, topTrailingRadius: isFirst ? Sizes.radiusBox : 0)
 		if !look.shadowPaper.isEmpty {
-			// The edge goes around all of them, and the soft shadow is only below the last.
-			shape.fill(look.paper)
-				.background { if isLast { shape.fill(look.paper).shadow(color: .black.opacity(0.06), radius: 10, y: 8) } }
-				.overlay {
-					Rectangle().fill(.clear).overlay { shape.stroke(oklch(0.2, 0.02, 285, 0.09), lineWidth: 1) }
-						.padding(.top, isFirst ? -1 : 0).padding(.bottom, isLast ? -1 : 0)
-						.mask { Rectangle().padding(.init(top: isFirst ? -1 : 1, leading: -1, bottom: isLast ? -1 : 0, trailing: -1)) }
+			Color.clear.surface(.box, look.paper, look.shadowPaper)
+				.padding(.top, isFirst ? 0 : -Self.more)
+				.padding(.bottom, isLast ? 0 : -Self.more)
+				.mask {
+					Rectangle().padding(.init(top: isFirst ? -Self.more : 0, leading: -Self.more, bottom: isLast ? -Self.more : 0, trailing: -Self.more))
 				}
 		}
 	}

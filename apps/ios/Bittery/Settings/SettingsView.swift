@@ -44,7 +44,7 @@ private struct Person: View {
 		HStack(alignment: .top, spacing: 16) {
 			Avatar(name: account.displayName, size: 64, writing: .big)
 			VStack(alignment: .leading, spacing: 0) {
-				Text(verbatim: account.displayName).writing(.title).accessibilityAddTraits(.isHeader)
+				Text(verbatim: account.displayName).writing(.title).foregroundStyle(look.ink).accessibilityAddTraits(.isHeader)
 				if let identity = account.displayIdentity {
 					Text(verbatim: identity.email).writing(.small)
 					HStack(spacing: 6) {
@@ -53,7 +53,7 @@ private struct Person: View {
 					}
 				}
 			}
-			.foregroundStyle(look.inkQuiet, look.ink)
+			.foregroundStyle(look.inkQuiet)
 		}
 		.padding(.horizontal, Sizes.spacingInset)
 		.padding(.vertical, 16)

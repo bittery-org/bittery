@@ -8,6 +8,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Bittery reads the code on your Emergency Kit with the camera. The picture stays on this device." } }
       }
     },
+    "NSFaceIDUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Damit öffnet Bittery deine Einträge, wenn dein iPhone dein Gesicht erkennt." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Bittery opens your items when your iPhone recognizes your face." } }
+      }
+    },
     "NSLocalNetworkUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -14,7 +14,7 @@ struct ItemRow: View {
 	@Environment(\.dynamicTypeSize) private var typeSize
 
 	var body: some View {
-		HStack(spacing: Sizes.spacingMid) {
+		HStack(spacing: 4) {
 			Button(action: onOpen) {
 				HStack(spacing: Sizes.spacingMid) {
 					ItemTile(item: item)
@@ -22,14 +22,14 @@ struct ItemRow: View {
 						HStack(spacing: 6) {
 							FoundText(text: title, marked: marked).writing(.row.medium).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
 							if item.favorite {
-								Sign(.lucideStar, size: 12).foregroundStyle(look.inkQuiet).accessibilityHidden(false)
+								Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(look.inkQuiet)
 									.accessibilityLabel(Text(.itemFavorite))
 							}
 							if item.status == .pending { Sign(.lucideClock, size: 12).foregroundStyle(look.inkQuiet) }
 						}
 						second
 					}
-					Spacer(minLength: 0)
+					.frame(maxWidth: .infinity, alignment: .leading)
 				}
 				.frame(minHeight: Sizes.spacingRow)
 				.contentShape(.rect)
@@ -43,25 +43,40 @@ struct ItemRow: View {
 
 	private var title: String { item.title.isEmpty ? String(localized: .untitled) : item.title }
 
+	/// The name of the Vault stands there as a whole or not at all, and its sign always.
 	private var second: some View {
-		HStack(spacing: 10) {
-			if item.status == .failed { Text(.unsavedStatus).foregroundStyle(look.dangerInk) }
-			else if let reason {
-				Text("\(Text(verbatim: reason.before))\(Text(verbatim: reason.found).foregroundStyle(look.ink))\(Text(verbatim: reason.after))")
-			} else if let detail {
-				FoundText(text: detail, marked: marked, isQuiet: true)
+		ViewThatFits(in: .horizontal) {
+			HStack(spacing: 10) {
+				about.fixedSize()
+				place(isNamed: true)
 			}
-			if let vault, item.status != .failed {
-				HStack(spacing: 6) {
-					VaultSign(vault: vault, size: 14)
-					Text(verbatim: vault.name)
-				}
-				.layoutPriority(-1)
+			HStack(spacing: 10) {
+				about
+				place(isNamed: false)
 			}
 		}
 		.writing(.small)
 		.foregroundStyle(look.inkSoft)
 		.lineLimit(1)
+	}
+
+	@ViewBuilder private var about: some View {
+		if item.status == .failed {
+			Text(.unsavedStatus).foregroundStyle(look.dangerInk)
+		} else if let reason {
+			Text("\(Text(verbatim: reason.before))\(Text(verbatim: reason.found).foregroundStyle(look.ink))\(Text(verbatim: reason.after))")
+		} else if let detail {
+			FoundText(text: detail, marked: marked, isQuiet: true)
+		}
+	}
+
+	@ViewBuilder private func place(isNamed: Bool) -> some View {
+		if let vault, item.status != .failed {
+			HStack(spacing: 6) {
+				VaultSign(vault: vault, size: 14).accessibilityHidden(false).accessibilityLabel(Text(verbatim: vault.name))
+				if isNamed { Text(verbatim: vault.name).fixedSize().accessibilityHidden(true) }
+			}
+		}
 	}
 
 	private var detail: String? {
