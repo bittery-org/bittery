@@ -2857,11 +2857,15 @@
           "$ref": "#/$defs/PublicItemDraft"
         },
         "differs": {
-          "description": "The names of the fields of `data` that say something else than the entry. There is at least one.",
+          "description": "The names of the fields that say something else than the entry. There is at least one, and it may\nbe the key that `data` lacks.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "hasTotp": {
+          "description": "It makes one-time codes. `data` lacks their key, like the entry.",
+          "type": "boolean"
         },
         "operationId": {
           "type": "string"

@@ -1955,9 +1955,14 @@ export interface OwnVersion {
 changedAt: string
 data: PublicItemDraft
 /**
- * The names of the fields of `data` that say something else than the entry. There is at least one.
+ * The names of the fields that say something else than the entry. There is at least one, and it may
+ * be the key that `data` lacks.
  */
 differs: string[]
+/**
+ * It makes one-time codes. `data` lacks their key, like the entry.
+ */
+hasTotp?: boolean
 operationId: string
 }
 /**
