@@ -32,20 +32,23 @@ type: "failed"
 value: RuntimeError
 })
 export type RuntimeResponse = ({
-members: AvailableVaultMember[]
-type: "availableVaultMembers"
+results: GivenAccess[]
+type: "accessGiven"
 } | {
-members: CurrentVaultMember[]
-type: "vaultMembers"
+people: WaitingPerson[]
+type: "waitingPeople"
 } | {
-type: "vaultMemberAdded"
+type: "waitingVaultDismissed"
 userId: string
 vaultId: string
 } | {
-currentRole: (VaultRole | null)
-type: "vaultMemberAddUncertain"
+type: "keyWordsRead"
+words: KeyWords
+} | {
+role: TeamRole
+teamId: string
+type: "teamMemberRoleUpdated"
 userId: string
-vaultId: string
 } | {
 teamId: string
 type: "teamLeft"
@@ -59,10 +62,6 @@ vaultId: string
 } | {
 accountId: string
 type: "vaultKeyConfirmed"
-vaultId: string
-} | {
-members: UnverifiedVaultMember[]
-type: "vaultKeyNeedsVerification"
 vaultId: string
 } | {
 count: number
@@ -88,24 +87,14 @@ invitationId: string
 pending: (boolean | null)
 type: "myTeamInvitationUncertain"
 } | {
-candidate: (InvitationCandidate | null)
-continuationId: (string | null)
 invitationId: string
 token: string
 type: "teamInvitationCreated"
 } | {
 invitationId: string
-token: string
-type: "teamInvitationProvisioned"
+type: "teamInvitationVaultsSet"
 } | {
-invitationId: string
-type: "teamInvitationProvisioningNotRequired"
-} | {
-originalInvitationId: (string | null)
-phase: InvitationUncertainPhase
 type: "teamInvitationUncertain"
-} | {
-type: "invitationContinuationReleased"
 } | {
 invitationId: string
 type: "teamInvitationCancelled"
@@ -174,18 +163,6 @@ role: VaultRole
 type: "vaultMemberRoleUpdated"
 userId: string
 vaultId: string
-} | {
-scope: string
-type: "recipientKeyScope"
-} | {
-fingerprint: string
-type: "ownKeyFingerprint"
-userId: string
-} | {
-type: "recipientKeyVerified"
-} | {
-publicKey: string
-type: "verifiedRecipientKey"
 } | {
 accountId: string
 result: TravelModeCommandResult
@@ -364,10 +341,10 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type VaultRole = ("owner" | "admin" | "member" | "read-only")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
-export type InvitationUncertainPhase = ("firstSend" | "cancelOriginal" | "replacementSend")
 export type InvitationAdminAction = ("cancel" | "resend")
 export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
@@ -425,7 +402,6 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
  */
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
-export type RuntimeErrorCode = (("RECIPIENT_KEY_UNVERIFIED" | "RECIPIENT_KEY_CHANGED" | "RECIPIENT_FINGERPRINT_MISMATCH" | "RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "ACCOUNT_ALREADY_INSTALLED" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "QUOTA_EXCEEDED" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "CREDENTIALS_REJECTED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "CONNECTION_REQUIRED" | "VAULT_KEY_SUPERSEDED" | "VAULT_KEY_UNCONFIRMED")
 export type BiometricFailure = ("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable")
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AccountAccessState = ("signedOut" | "locked" | "unlocked")
@@ -517,18 +493,27 @@ export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = "reauthenticationRequired"
 export type RuntimeRequest = ({
 accountId: string
-type: "listAvailableVaultMembers"
-vaultId: string
+type: "giveAccess"
+userIds: string[]
+vaults: VaultAccess[]
 } | {
 accountId: string
-type: "listVaultMembers"
-vaultId: string
+type: "listWaitingPeople"
 } | {
 accountId: string
-role: VaultRole
-type: "addVaultMember"
+type: "dismissWaitingVault"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readKeyWords"
+userId: (string | null)
+} | {
+accountId: string
+role: TeamRole
+teamId: string
+type: "updateTeamMemberRole"
+userId: string
 } | {
 accountId: string
 teamId: string
@@ -575,14 +560,13 @@ email: string
 role: TeamRole
 teamId: string
 type: "createTeamInvitation"
+vaults: VaultAccess[]
 } | {
 accountId: string
-continuationId: string
-type: "provisionTeamInvitation"
-} | {
-accountId: string
-continuationId: string
-type: "releaseInvitationContinuation"
+invitationId: string
+teamId: string
+type: "setTeamInvitationVaults"
+vaults: VaultAccess[]
 } | {
 accountId: string
 invitationId: string
@@ -676,25 +660,6 @@ accountId: string
 type: "convertVaultType"
 vaultId: string
 vaultType: CreateVaultType
-} | {
-accountId: string
-type: "recipientKeyScope"
-} | {
-accountId: string
-type: "ownKeyFingerprint"
-} | {
-accountId: string
-expectedFingerprint: string
-publicKey: string
-recipientUserId: string
-scope: string
-type: "verifyRecipientKey"
-} | {
-accountId: string
-publicKey: string
-recipientUserId: string
-scope: string
-type: "verifiedRecipientKey"
 } | {
 accountId: string
 masterPassword: string
@@ -1047,25 +1012,41 @@ outcome: RuntimeOutcome
 projection: RuntimeProjection
 request: RuntimeRequest
 }
-export interface AvailableVaultMember {
-email: string
-name: string
-publicKey: string
+/**
+ * What became of one person and one Vault.
+ */
+export interface GivenAccess {
+/**
+ * `null` when the person has the Vault now.
+ */
+refused: (RuntimeErrorCode | null)
 userId: string
-}
-export interface CurrentVaultMember {
-email: string
-name: string
-role: VaultRole
-userId: string
+vaultId: string
 }
 /**
- * A Member of the Vault whose key this Account has not verified, or whose key has changed since.
- * The new Vault key is wrapped for nobody before every one of them is verified.
+ * Somebody who is in the Team and waits for Vaults of their Invitation.
  */
-export interface UnverifiedVaultMember {
-publicKey: string
+export interface WaitingPerson {
+email: string
+name: string
 userId: string
+vaults: NamedVaultAccess[]
+}
+/**
+ * The same with the name of the Vault. A list has only those that this User manages.
+ */
+export interface NamedVaultAccess {
+name: string
+role: VaultRole
+vaultId: string
+}
+/**
+ * Eight words for the key of somebody. The words of both languages stand for the same key, because the
+ * two people may use the app in different ones.
+ */
+export interface KeyWords {
+de: string[]
+en: string[]
 }
 /**
  * Only authenticated pending Invitations addressed to this User are projected.
@@ -1077,11 +1058,6 @@ invitedBy: string
 role: TeamRole
 teamId: string
 teamName: string
-}
-export interface InvitationCandidate {
-fingerprint: string
-publicKey: string
-recipientUserId: string
 }
 export interface TeamPageData {
 invitations: TeamPageInvitation[]
@@ -1097,18 +1073,21 @@ id: string
 invitedBy: string
 role: TeamPageRole
 status: InvitationStatus
+/**
+ * What the person shall get, of the Vaults that the reader manages.
+ */
+vaults: NamedVaultAccess[]
 }
 export interface TeamPageMember {
 email: string
 joinedAt: string
 name: string
 role: TeamPageRole
-/**
- * Vaults this person joined without, because the key had changed since the Invitation. Only
- * the ones the reader manages.
- */
-skippedVaults: string[]
 userId: string
+/**
+ * What this person waits for, of the Vaults that the reader manages.
+ */
+waitingVaults: NamedVaultAccess[]
 }
 export interface TeamPageDetails {
 createdAt: string
@@ -1848,6 +1827,13 @@ replicaRevision: string
  */
 unsavedChanges?: number
 waitingReason?: (AccountWaitingReason | null)
+}
+/**
+ * A Vault that somebody gets, and their role in it.
+ */
+export interface VaultAccess {
+role: VaultRole
+vaultId: string
 }
 /**
  * The admin console's filters as typed fields. Core validates every one of them and builds
