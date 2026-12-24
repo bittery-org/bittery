@@ -378,6 +378,7 @@ const ITEM_METADATA_KEYS = [
 	"lastModifiedBy",
 	"encryptionVersion",
 	"encryptedByUserId",
+	"inVaultSince",
 	"attachments",
 	"accountEmail",
 	"accountId",
@@ -416,7 +417,7 @@ export function stripToDecryptedData(item: unknown): DecryptedItemData {
 type NoUnhandledField<T extends never> = T;
 
 /** Endpoint-specific keys `ServerEncryptedItem` deliberately drops. */
-type EndpointOnlyItemKey = "vault";
+type EndpointOnlyItemKey = "vault" | "inVaultSince";
 
 /**
  * The ciphertext triple is item *content*, not metadata, so it is absent from

@@ -14,8 +14,9 @@ use crate::{
         insert_sync_event,
     },
     db::models::*,
-    domains::vaults::key::{
-        is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key,
+    domains::vaults::{
+        forget_former_member,
+        key::{is_current_vault_key, require_current_vault_key, validate_encrypted_vault_key},
     },
     error::AppError,
     shared::{generate_secure_token, transaction::database_error},
@@ -38,6 +39,12 @@ pub struct TokenInput {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct InvitationIdInput {
+    pub invitation_id: String,
+}
+
+/// An Invitation of a Team that the User manages.
+pub struct ManagedInvitationInput {
+    pub team_id: String,
     pub invitation_id: String,
 }
 
@@ -455,7 +462,7 @@ pub(crate) async fn join_team(
     grant_invited_vaults(transaction, user_id, invitation, &pending_keys).await?;
     keep_requested_vaults_waiting(transaction, &invitation.team_id, &invitation.id, user_id)
         .await?;
-    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1 WHERE id = $2")
+    query("UPDATE team_invitation SET status = 'accepted', accepted_at = $1, pending_vault_keys = NULL WHERE id = $2")
         .bind(now)
         .bind(&invitation.id)
         .execute(&mut **transaction)
@@ -519,6 +526,7 @@ async fn grant_invited_vaults(
             .execute(&mut **transaction)
             .await
             .map_err(|error| database_error(error, "Failed to provision vault access"))?;
+        forget_former_member(transaction, user_id, &pending_key.vault_id).await?;
         // Tells the User's other devices and the Members of the Vault.
         insert_sync_event(
             transaction,
@@ -576,7 +584,7 @@ async fn decline_loaded_invitation(
         return Err(AppError::forbidden("This invitation is not for you"));
     }
 
-    query("UPDATE team_invitation SET status = 'declined' WHERE id = $1")
+    query("WITH wishes AS (DELETE FROM team_invitation_vault WHERE invitation_id = $1) UPDATE team_invitation SET status = 'declined', pending_vault_keys = NULL WHERE id = $1")
         .bind(&invitation.id)
         .execute(&mut *transaction)
         .await
@@ -589,37 +597,32 @@ async fn decline_loaded_invitation(
     Ok(SuccessResponse { success: true })
 }
 
-/// An Invitation that was answered stays answered.
-async fn load_managed_invitation(
+/// The Invitation, if it is open and the User manages the Team in the path. Everybody else gets the
+/// answer for one that does not exist. An Invitation that was answered stays answered.
+pub(super) async fn load_managed_invitation(
     connection: &mut PgConnection,
     user_id: &str,
-    invitation_id: &str,
+    input: &ManagedInvitationInput,
 ) -> Result<DbManageTeamInvitationRow, AppError> {
-    let invitation = query_as::<_, DbManageTeamInvitationRow>(
-        "SELECT id, team_id, pending_vault_keys FROM team_invitation WHERE id = $1 AND status IN ('pending', 'expired')",
+    query_as::<_, DbManageTeamInvitationRow>(
+        "SELECT ti.id, ti.team_id, ti.pending_vault_keys FROM team_invitation ti INNER JOIN \"user\" actor ON actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin') WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status IN ('pending', 'expired') AND actor.id = $3",
     )
-    .bind(invitation_id)
-    .fetch_optional(&mut *connection)
+    .bind(&input.invitation_id)
+    .bind(&input.team_id)
+    .bind(user_id)
+    .fetch_optional(connection)
     .await
     .map_err(|error| database_error(error, "Failed to load invitation"))?
-    .ok_or_else(|| AppError::not_found("Invitation not found"))?;
-    load_team_membership_actor(connection, user_id)
-        .await?
-        .filter(|actor| {
-            actor.team_id.as_deref() == Some(&invitation.team_id) && actor.role.can_manage()
-        })
-        .ok_or_else(|| AppError::forbidden("Insufficient permissions"))?;
-    Ok(invitation)
+    .ok_or_else(|| AppError::not_found("Invitation not found"))
 }
 
 pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    input: ManagedInvitationInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation =
-        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
+    let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     query("DELETE FROM team_invitation WHERE id = $1")
         .bind(&invitation.id)
         .execute(&mut *transaction)
@@ -646,11 +649,10 @@ pub(crate) async fn cancel_invitation(
 pub(crate) async fn resend_invitation(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    input: ManagedInvitationInput,
 ) -> Result<ResendInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation =
-        load_managed_invitation(&mut transaction, user_id, &input.invitation_id).await?;
+    let invitation = load_managed_invitation(&mut transaction, user_id, &input).await?;
     assert_invitation_pending_vault_keys_are_authorized(
         &mut transaction,
         &invitation.team_id,

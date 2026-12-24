@@ -207,6 +207,8 @@ function getEventActionLabel(action: string, m: AdminMessageCatalog) {
 		team_member_removed: m.admin_page_event_action_team_member_removed,
 		vault_created: m.admin_page_event_action_vault_created,
 		vault_deleted: m.admin_page_event_action_vault_deleted,
+		vault_former_member_hidden:
+			m.admin_page_event_action_vault_former_member_hidden,
 		vault_key_rotated: m.admin_page_event_action_vault_key_rotated,
 		vault_member_added: m.admin_page_event_action_vault_member_added,
 		vault_member_removed: m.admin_page_event_action_vault_member_removed,
@@ -215,6 +217,24 @@ function getEventActionLabel(action: string, m: AdminMessageCatalog) {
 		vault_ownership_transferred:
 			m.admin_page_event_action_vault_ownership_transferred,
 		vault_updated: m.admin_page_event_action_vault_updated,
+		team_member_role_changed:
+			m.admin_page_event_action_team_member_role_changed,
+		session_revoked: m.admin_page_event_action_session_revoked,
+		recovery_verification_locked:
+			m.admin_page_event_action_recovery_verification_locked,
+		item_create_rejected: m.admin_page_event_action_item_create_rejected,
+		item_update_rejected: m.admin_page_event_action_item_update_rejected,
+		item_favorite_rejected: m.admin_page_event_action_item_favorite_rejected,
+		item_delete_rejected: m.admin_page_event_action_item_delete_rejected,
+		item_restore_rejected: m.admin_page_event_action_item_restore_rejected,
+		item_permanent_delete_rejected:
+			m.admin_page_event_action_item_permanent_delete_rejected,
+		item_move_rejected: m.admin_page_event_action_item_move_rejected,
+		item_import_rejected: m.admin_page_event_action_item_import_rejected,
+		share_create_rejected: m.admin_page_event_action_share_create_rejected,
+		vault_create_rejected: m.admin_page_event_action_vault_create_rejected,
+		vault_update_rejected: m.admin_page_event_action_vault_update_rejected,
+		vault_delete_rejected: m.admin_page_event_action_vault_delete_rejected,
 	};
 	return labels[action]?.() ?? humanizeIdentifier(action);
 }

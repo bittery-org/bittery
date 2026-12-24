@@ -806,6 +806,7 @@ impl FakeServer {
         }
         let bytes: Vec<u8> = serde_json::from_value(response["body"].clone()).unwrap();
         let mut item: Value = serde_json::from_slice(&bytes).unwrap();
+        item["inVaultSince"] = item["createdAt"].clone();
         item["attachments"] = json!(self
             .attachments
             .lock()

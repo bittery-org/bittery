@@ -2,6 +2,10 @@
 
 Status: ready-for-agent
 Blocked by: 142
+Server: done. In `bootstrapSync` each Vault carries `formerMembers` (User, name at that time, `accessEndedAt`; empty for
+those who do not manage it) and each Item `inVaultSince`, also in `getItemAuthority`. "Hide" is `hideFormerVaultMember`
+(`DELETE /vaults/{vaultId}/former-members/{userId}`). An entry stays until somebody hides it; that of a deleted Account
+goes a year after the access ended.
 
 After Paula leaves, the passwords she could read are still valid. Bittery says which ones they are, the important ones
 first, and the list gets shorter with every password that is changed. Other password managers advise the same: change

@@ -8,6 +8,7 @@ use super::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
         insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
     },
+    former_members::forget_former_member,
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
     VaultAvailableMemberResponse, VaultIdInput, VaultMemberResponse,
 };
@@ -187,6 +188,7 @@ pub(crate) async fn add_vault_member(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to settle a waiting Vault"))?;
+    forget_former_member(&mut transaction, &input.user_id, &input.vault_id).await?;
     insert_vault_member_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,
@@ -261,6 +263,43 @@ pub(crate) async fn announce_changed_member(
         .await
         .map_err(|error| database_error(error, "Failed to create sync events"))?;
     Ok(())
+}
+
+/// Whoever manages the Vault decides that somebody does not get it. The person stays in the Team.
+pub(crate) async fn dismiss_waiting_member(
+    pool: &PgPool,
+    user_id: &str,
+    vault_id: &str,
+    waiting_user_id: &str,
+) -> Result<SuccessResponse, AppError> {
+    let mut transaction = begin_managed_vault_change(pool, vault_id, user_id).await?;
+    query("DELETE FROM vault_access_waiting WHERE vault_id = $1 AND user_id = $2")
+        .bind(vault_id)
+        .bind(waiting_user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to dismiss a waiting member"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to dismiss a waiting member"))?;
+    Ok(SuccessResponse { success: true })
+}
+
+/// Takes the Sync order and only then decides whether the User manages this Vault.
+pub(super) async fn begin_managed_vault_change<'a>(
+    pool: &'a PgPool,
+    vault_id: &str,
+    user_id: &str,
+) -> Result<Transaction<'a, Postgres>, AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start vault change"))?;
+    find_vault_access(&mut *transaction, vault_id, user_id)
+        .await?
+        .filter(|access| access.role.can_manage())
+        .ok_or_else(|| AppError::forbidden("Access denied"))?;
+    Ok(transaction)
 }
 
 struct ManagedVaultActor {

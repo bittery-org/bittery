@@ -837,7 +837,7 @@ pub(crate) async fn apply_move_item(
         .await;
     }
     let new_version = query_scalar::<_, i32>(
-        "UPDATE item SET vault_id = $1, encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
+        "UPDATE item SET vault_id = $1, in_vault_since = clock_timestamp(), encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
     )
     .bind(&input.target_vault_id)
     .bind(&input.encrypted_data)

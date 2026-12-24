@@ -19,6 +19,8 @@ macro_rules! bootstrap_vault_summary_shape {
             key_rotation_due: bool,
             // Everybody who is in the Vault, the reader too.
             members: Vec<$member> = each,
+            // Who lost access while others stayed. Only for owners and admins, empty for everybody else.
+            former_members: Vec<$crate::domains::vaults::FormerVaultMember>,
         } }
     };
 }

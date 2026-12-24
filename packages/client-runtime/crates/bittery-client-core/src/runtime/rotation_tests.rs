@@ -325,7 +325,7 @@ async fn setup(behaviour: Behaviour) -> Setup {
     .unwrap();
     let server = Arc::new(VaultServer {
         state: Mutex::new(State {
-            item: serde_json::to_value(item.as_ref()).unwrap(),
+            item: crate::test_fixtures::item_as_sent(item.as_ref()),
             vault,
             members: vec![("member-3", other_rsa_identity().public_key.clone())],
             wrapped: HashMap::new(),

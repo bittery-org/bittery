@@ -75,9 +75,9 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
-**Can start now**, because it touches neither Core nor the WASM files: 151 for Desktop; the function in 152 that says what
-a field is for, with its test pages; a trial of 155 in Chrome; and the Server part of 138, 139, 143 and 149. The Server
-parts share the OpenAPI document and its counts, so they are merged one after the other.
+**Can start now**, because it touches neither Core nor the WASM files: 151 for Desktop, and the function in 152 that says
+what a field is for, with its test pages. The Server parts of 138, 139, 142, 143, 144 and 149 are done. The
+trial of 155 in Chrome is done too.
 
 **After steps 10 and 11 of 124**, in lanes that can run side by side. Inside a lane the order counts, because the tickets
 change the same files. Every lane changes the Core protocol and the WASM files, so rebuild those after each merge.

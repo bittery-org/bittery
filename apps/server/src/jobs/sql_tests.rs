@@ -5,7 +5,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::{
     cleanup_expired_sessions, cleanup_pending_attachment_uploads, cleanup_tombstones,
-    prune_rate_limit_state, prune_sync_events,
+    cleanup_verification_codes, prune_rate_limit_state, prune_sync_events,
 };
 use crate::domains::{stored_objects::delete_unused, vaults::rotation::cleanup_rotation_plans};
 use crate::test_support::{
@@ -356,6 +356,37 @@ async fn rotation_plan_cleanup_deletes_expired_plans_and_cascades_staged_data() 
         .await
         .unwrap();
         assert_eq!(child_rows, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn codes_go_when_nobody_can_use_them_and_nothing_counts_them() {
+    with_api_test_app("jobs_verification_codes", |app| async move {
+        seed_user(&app.pool, "alice", "Alice", "alice@example.com").await;
+        seed_vault(&app.pool, "vault", "Vault", "personal", "alice", None).await;
+        seed_item(&app.pool, "item", "vault", "login", "data", "iv", "alice").await;
+        for statement in [
+            "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at, ended_at) SELECT id, 'item', 'alice', id, status::share_link_status, content, content, content, content, now() + interval '1 day', CASE WHEN content IS NULL THEN now() END FROM (VALUES ('open', 'active', 'x'), ('ended', 'revoked', NULL)) AS link (id, status, content)",
+            "INSERT INTO verification_code (id, purpose, share_link_id, user_id, email, code_hash, expires_at, used_at) SELECT id, purpose, link, person, 'a@example.com', id, now() + age::interval, CASE WHEN used THEN now() END FROM (VALUES
+                ('recovery_old', 'recovery', NULL, NULL, '-1 minute', true),
+                ('recovery_used', 'recovery', NULL, NULL, '1 minute', true),
+                ('change_old', 'email_change', NULL, 'alice', '-1 minute', false),
+                ('change_new', 'email_change', NULL, 'alice', '1 minute', false),
+                ('share_open', 'share_email', 'open', NULL, '-1 minute', true),
+                ('share_ended', 'share_email', 'ended', NULL, '-1 minute', true)
+             ) AS code (id, purpose, link, person, age, used)",
+        ] {
+            query(statement).execute(&app.pool).await.unwrap();
+        }
+
+        assert_eq!(cleanup_verification_codes(&app.pool).await.unwrap(), 3);
+
+        let left: Vec<String> = query_scalar("SELECT id FROM verification_code ORDER BY id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, ["change_new", "recovery_used", "share_open"]);
     })
     .await;
 }
