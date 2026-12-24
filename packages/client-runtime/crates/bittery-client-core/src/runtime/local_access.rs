@@ -4,7 +4,11 @@ use super::password_here::{is_silence, no_connection};
 use super::session::{ended_meanwhile, Session};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
-use crate::{device_timer::within, platform_storage::AccountMetadataDocument};
+use crate::{
+    device_timer::within,
+    platform_storage::AccountMetadataDocument,
+    server_address::{whole_address, ServerAddress},
+};
 use std::collections::HashSet;
 
 /// The whole ceremony has several requests, and the keys take a moment as well.
@@ -234,8 +238,9 @@ impl Runtime {
         Ok(())
     }
 
-    /// Where a browser has a cookie, only the Server knows the secret part. It tells everybody who came
-    /// in with it.
+    /// The Server under the address that opened it here, which is not always the one it calls its own.
+    /// Where a browser has a cookie, only the Server knows the secret part. It tells everybody who came in
+    /// with it.
     pub(super) async fn address_to_pass_on(
         &self,
         metadata: &AccountMetadataDocument,
@@ -249,7 +254,8 @@ impl Runtime {
         );
         let http = self.sessionless_http(server_url, confirmed)?;
         let answer = http.server_address(RequestCancellation::new()).await?;
-        Ok(answer.address)
+        let door = ServerAddress::parse(&answer.address, confirmed)?.door;
+        Ok(whole_address(server_url, door.as_ref()))
     }
 
     /// What the person types on another Device to sign in there.

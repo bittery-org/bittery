@@ -1793,6 +1793,7 @@
 	"door_unclear_text": "Etwas anderes hat geantwortet, oder niemand. Prüfe deine Verbindung und einen Proxy vor dem Server.",
 	"door_check_again": "Noch einmal prüfen",
 	"door_address_text": "Sie steht in jeder Einladung und auf jedem Notfall-Kit. Wer sie kennt, kommt bis zur Anmeldung, aber nicht weiter.",
+	"door_other_address": "Du bist hier unter {here}. Einladungen nehmen die Adresse oben, denn so ist der Server eingerichtet (WEB_APP_URL).",
 	"door_links": "Links nach draußen",
 	"door_links_on": "Auch Leute von außen können öffnen, was ihr mit einem Link teilt.",
 	"door_links_off": "Links öffnen sich nur für Leute, die eure ganze Adresse haben.",

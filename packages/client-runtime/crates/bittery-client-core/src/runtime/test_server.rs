@@ -201,6 +201,8 @@ pub(super) struct ServerState {
     pub(super) offline: bool,
     /// The secret part of its address.
     pub(super) door: String,
+    /// The transport is a browser with the cookie, so the secret is in no header.
+    pub(super) has_cookie: bool,
     /// Accepted work gets no answer, everything else does.
     pub(super) writes_fail: bool,
     /// Decides, and drops the answer.
@@ -1130,8 +1132,13 @@ impl ServerState {
         if self.offline {
             return network_failure();
         }
-        if request.header("bittery-door") != Some(&self.door) {
+        if !self.has_cookie && request.header("bittery-door") != Some(&self.door) {
             return problem(403, "SERVER_CLOSED");
+        }
+        if request.path == "/api/v1/door" {
+            // Its own name is not the one that this Device uses.
+            let address = format!("https://official.example.test/open#{}", self.door);
+            return completed(200, &json!({ "address": address, "shareLinksOpen": true }));
         }
         if let Some((path, answer)) = &self.strange {
             if request.path.contains(path) {
@@ -1322,6 +1329,7 @@ impl TestServer {
                 received: Vec::new(),
                 offline: false,
                 door: DOOR.into(),
+                has_cookie: false,
                 writes_fail: false,
                 lose_replies: 0,
                 lose_file_replies: 0,

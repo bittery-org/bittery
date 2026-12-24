@@ -122,6 +122,39 @@ async fn only_what_somebody_passes_on_shows_the_secret() {
     assert_eq!(disclosure.server_url, whole);
 }
 
+/// The secret comes from the Server, and the place is where this Device has reached it.
+#[tokio::test]
+async fn a_browser_passes_on_the_address_that_it_uses_itself() {
+    let device = device().await;
+    let state = device.runtime.require_snapshot(&account()).unwrap();
+    let storage = &device.runtime.platform_storage;
+    let metadata = storage.load_account_metadata(&state.account_id, &state.incarnation);
+    let mut metadata = metadata.await.unwrap().unwrap();
+    metadata.door = None;
+    storage.store_account_metadata(&metadata).await.unwrap();
+    device.server.state().has_cookie = true;
+
+    let setup = RuntimeRequest::DeviceSetup {
+        account_id: account(),
+    };
+    let RuntimeResponse::DeviceSetup { disclosure } = device.request(setup).await.unwrap() else {
+        panic!("expected the setup of a Device")
+    };
+    assert_eq!(disclosure.server_url, format!("{HOME_SERVER}/open#{DOOR}"));
+
+    let official = RuntimeRequest::ReadServerAddress {
+        account_id: account(),
+    };
+    let RuntimeResponse::ServerAddress { address, .. } = device.request(official).await.unwrap()
+    else {
+        panic!("expected the address of the Server")
+    };
+    assert_eq!(
+        &*address,
+        format!("https://official.example.test/open#{DOOR}")
+    );
+}
+
 #[tokio::test]
 async fn a_host_gets_the_address_of_a_picture_that_opens() {
     let device = device().await;

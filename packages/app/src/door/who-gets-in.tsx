@@ -4,6 +4,7 @@ import {
 	useRuntimeSetShareLinksOpen,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
+import { readServerAddress } from "@bittery/shared/server-address";
 import { Avatar, Button, cn, Paper, Row, Switch, toast } from "@bittery/ui";
 import {
 	IconCircleAlert,
@@ -52,6 +53,9 @@ export function WhoGetsIn() {
 		},
 	};
 	const now = known && said[known];
+	// The Server writes its own address into Invitations.
+	const official =
+		read.status === "ready" ? readServerAddress(read.data.address)?.url : null;
 	const isLinkOpen = read.status === "ready" && read.data.shareLinksOpen;
 	return (
 		<Paper aria-label={m.door_title()} data-testid="who-gets-in">
@@ -104,6 +108,14 @@ export function WhoGetsIn() {
 					<p className="mt-2.5 max-w-xl text-pretty text-ink-quiet text-small">
 						{m.door_address_text()}
 					</p>
+					{official && official !== readServerAddress(serverUrl)?.url && (
+						<p
+							className="mt-2.5 max-w-xl text-pretty text-ink-soft text-small"
+							data-testid="other-address"
+						>
+							{m.door_other_address({ here: serverUrl })}
+						</p>
+					)}
 				</li>
 			)}
 			{read.status === "ready" && (

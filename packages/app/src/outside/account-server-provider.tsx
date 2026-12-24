@@ -1,6 +1,9 @@
 import type { ApiFetch } from "@bittery/api-contract";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
-import { readServerAddress } from "@bittery/shared/server-address";
+import {
+	readServerAddress,
+	wholeAddress,
+} from "@bittery/shared/server-address";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import { type ReactNode, useMemo, useState } from "react";
 import { type AccountServer, AccountServerContext } from "./account-server";
@@ -58,8 +61,12 @@ export function AccountServerProvider({
 			url: address,
 			insecureTransportConfirmed,
 			api,
-			wholeAddress: async () =>
-				secret === null ? (await api.door.address()).data.address : address,
+			// The Server may call itself something else than what the person has opened.
+			wholeAddress: async () => {
+				if (secret !== null) return address;
+				const named = (await api.door.address()).data.address;
+				return wholeAddress(url, readServerAddress(named)?.secret ?? null);
+			},
 		};
 	};
 	const [isClosed, setIsClosed] = useState(false);

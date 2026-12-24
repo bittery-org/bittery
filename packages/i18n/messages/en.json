@@ -1793,6 +1793,7 @@
 	"door_unclear_text": "Something else answered, or nothing did. Check your connection and any proxy in front of the server.",
 	"door_check_again": "Check again",
 	"door_address_text": "It is in every invitation and on every Emergency Kit. Whoever knows it gets as far as the sign-in, but no further.",
+	"door_other_address": "You are here under {here}. Invitations use the address above, because the server is set up with it (WEB_APP_URL).",
 	"door_links": "Share links",
 	"door_links_on": "People outside can open what you share with a link.",
 	"door_links_off": "Links open only for people who have your whole address.",
