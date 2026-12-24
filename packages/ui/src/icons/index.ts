@@ -91,7 +91,6 @@ export {
 	Smartphone as IconSmartphone,
 	Sparkles as IconSparkles,
 	SquareArrowOutUpRight as IconOpenExternal,
-	SquareTerminal as IconSquareTerminal,
 	Star as IconStar,
 	Sun as IconSun,
 	SunMoon as IconSunMoon,
