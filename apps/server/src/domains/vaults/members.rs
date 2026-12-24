@@ -122,7 +122,7 @@ pub(crate) async fn add_vault_member(
         .await?
         .is_some()
     {
-        return Err(AppError::conflict("User is already a member of this vault"));
+        return Err(AppError::already_vault_member());
     }
     query(
 			"INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role, created_at) VALUES ($1, $2, $3, $4, $5::vault_role, $6)",

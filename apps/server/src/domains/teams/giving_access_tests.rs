@@ -128,6 +128,18 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         assert_eq!(added.status, StatusCode::OK, "{}", added.body);
         let waiting = seen(&app, "alice", members, bob, "waitingVaults").await;
         assert_eq!(waiting, json!([]));
+
+        // Once more, with another role: the answer has a code of its own, and nothing changes.
+        let key = json!({ "role": "admin", "encryptedVaultKey": "again", "vaultKeyVersion": 1 });
+        let again = send(&app, "alice", Method::PUT, path, Some(key)).await;
+        assert_eq!(again.status, StatusCode::CONFLICT);
+        assert_eq!(again.body["code"], "ALREADY_VAULT_MEMBER");
+        assert_eq!(again.body["retryable"], false);
+        let held: (String, String) = sqlx::query_as("SELECT role::text, encrypted_vault_key FROM vault_key WHERE user_id = 'bob' AND vault_id = 'managed'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(held, ("member".into(), "for-bob".into()));
     })
     .await;
 }
