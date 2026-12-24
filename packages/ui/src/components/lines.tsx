@@ -24,7 +24,11 @@ export function Line({
 	children?: ReactNode;
 }) {
 	return (
-		<li className={cn("border-t first:border-t-0", className)} {...props}>
+		<li className={cn(
+				// The line takes no room, so that every row has the same height.
+				"shadow-[0_-1px_0_var(--color-line)] first:shadow-none",
+				className,
+			)} {...props}>
 			<div
 				className={cn(
 					"flex min-h-11 items-center gap-3 [&>.lucide]:text-ink-quiet",

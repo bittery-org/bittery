@@ -370,7 +370,7 @@ function ChooserLayer({
 					className={cn(
 						floatingPlace,
 						// The keyboard of a phone covers the lower half.
-						"phone:h-[74dvh] phone:has-[input:not([readonly]):focus]:h-[calc(100dvh-1rem)]",
+						"phone:h-[calc(74dvh-0.5rem)] phone:has-[input:not([readonly]):focus]:h-[calc(100dvh-1rem)]",
 					)}
 				>
 					<Combobox.Popup
