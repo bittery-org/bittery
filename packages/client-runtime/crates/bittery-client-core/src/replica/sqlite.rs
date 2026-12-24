@@ -192,7 +192,7 @@ fn kind_name(kind: RowKind) -> &'static str {
         RowKind::Vault => "vault",
         RowKind::Item => "item",
         RowKind::Operation => "operation",
-        RowKind::LastUsed => "lastUsed",
+        RowKind::DeviceNotes => "deviceNotes",
     }
 }
 
@@ -201,7 +201,7 @@ fn kind_from(name: &str) -> Option<RowKind> {
         RowKind::Vault,
         RowKind::Item,
         RowKind::Operation,
-        RowKind::LastUsed,
+        RowKind::DeviceNotes,
     ]
     .into_iter()
     .find(|kind| kind_name(*kind) == name)

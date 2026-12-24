@@ -13,12 +13,12 @@ use crate::{
     auth_http::Failure,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-        AuthorityVaultType, SyncCursor, VaultMember,
+        AuthorityVaultType, FormerMemberRecord, SyncCursor, VaultMember,
     },
     server_contract::{
         BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
-        BootstrapVaultSummary, SyncChangesResponse, SyncCursorResponse, SyncEntityType,
-        SyncEventType, VaultMemberResponse, VaultRole, VaultType,
+        BootstrapVaultSummary, FormerVaultMember, SyncChangesResponse, SyncCursorResponse,
+        SyncEntityType, SyncEventType, VaultMemberResponse, VaultRole, VaultType,
     },
 };
 use std::collections::BTreeMap;
@@ -114,6 +114,7 @@ impl Runtime {
                 let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 self.seal_waiting_work_again(state, keys);
+                self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
                     state.end_applied(&operation.operation_id);
                 }
@@ -244,6 +245,7 @@ impl Runtime {
                 for (item_id, item) in &fetched {
                     take_item(state, keys, item_id, item);
                 }
+                self.settle_equal_versions(state, keys);
                 state.cursor = next.clone();
                 Ok(!changes.has_more && !state.needs_refresh)
             })
@@ -470,6 +472,7 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         key_rotation_due: vault.key_rotation_due,
         role: vault_role(&vault.role),
         members: vault.members.iter().map(vault_member).collect(),
+        former_members: vault.former_members.iter().map(former_member).collect(),
     })
 }
 
@@ -479,6 +482,14 @@ fn vault_member(member: &VaultMemberResponse) -> VaultMember {
         name: member.name.clone(),
         email: member.email.clone(),
         role: vault_role(&member.role),
+    }
+}
+
+fn former_member(former: &FormerVaultMember) -> FormerMemberRecord {
+    FormerMemberRecord {
+        user_id: former.user_id.clone(),
+        name: former.name.clone(),
+        access_ended_at: former.access_ended_at.clone(),
     }
 }
 
@@ -506,6 +517,7 @@ pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> Aut
         last_modified_by: item.last_modified_by.clone(),
         created_at: item.created_at.clone(),
         updated_at: item.updated_at.clone(),
+        in_vault_since: item.in_vault_since.clone(),
         deleted_at: item.deleted_at.clone(),
         attachments: item
             .attachments

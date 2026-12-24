@@ -116,7 +116,7 @@ export const ItemRow = memo(function ItemRow({
 				</span>
 			}
 			place={
-				item.unsaved ? (
+				item.unsaved || item.ownVersion ? (
 					<span className="text-danger-ink" data-testid="item-status-unsaved">
 						{m.unsaved_status()}
 					</span>

@@ -91,7 +91,7 @@ impl Runtime {
     }
 }
 
-fn no_such_change() -> RuntimeError {
+pub(super) fn no_such_change() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
         "there is no such change to decide about",
@@ -179,5 +179,6 @@ fn unsaved_change(
         rejection_code: shown.rejection_code.unwrap_or_default(),
         has_content: operation.has_content(),
         items: overlays.into_iter().map(item).collect(),
+        is_question: super::versions::is_question(state, operation),
     }
 }

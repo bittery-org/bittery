@@ -1,10 +1,12 @@
 //! The Items a person sees: what the Server confirmed, and on top of it what still waits.
+use super::device_notes::OpenedNotes;
+use super::former_members::former_members;
 use super::item_content::{
     decode_item_plaintext, decrypt_attachment_projections, open_sealed_item, SealedItem,
 };
-use super::last_used::UsedLines;
 use super::reseal::decrypt_overlay;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
+use super::versions::{is_question, show_own_versions};
 use super::*;
 use crate::{
     protocol::{
@@ -12,7 +14,7 @@ use crate::{
     },
     replica::ItemOverlay,
     server_contract::VaultColor,
-    ItemAuthor, LastUsed, VaultProjection,
+    FormerMember, ItemAuthor, LastUsed, VaultProjection,
 };
 use std::collections::BTreeMap;
 
@@ -28,9 +30,10 @@ pub(super) struct ShownItems {
     /// The same object until something about them changes, so nobody has to compare or send them
     /// with every change of an Item.
     pub(super) vaults: Arc<ShownVaults>,
-    pub(super) used: UsedLines,
-    /// The same object until something in it changes.
+    pub(super) notes: OpenedNotes,
+    /// The same object until something in it changes, like the next one.
     pub(super) last_used: Arc<LastUsed>,
+    pub(super) former_members: Arc<Vec<FormerMember>>,
 }
 
 #[derive(Default)]
@@ -51,6 +54,9 @@ impl Drop for ShownItems {
     fn drop(&mut self) {
         for item in &mut self.items {
             item.data.zeroize();
+            if let Some(own) = &mut item.own_version {
+                own.data.zeroize();
+            }
         }
         for item in self.unsaved.iter_mut().flat_map(|change| &mut change.items) {
             item.title.zeroize();
@@ -81,6 +87,8 @@ fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
         .values()
         .filter(|operation| operation.rejected.is_none() || operation.has_content())
         .filter(|operation| !state.is_hidden(operation))
+        // The question stands at its Item.
+        .filter(|operation| !is_question(state, operation))
         .collect();
     operations.sort_by_key(|operation| (operation.rejected.is_some(), operation.position));
     for operation in operations {
@@ -267,29 +275,36 @@ pub(super) fn show(
         let favorite = waiting.get(item_id).copied().unwrap_or_else(confirmed);
         is_same &= std::mem::replace(&mut item.favorite, favorite) == favorite;
     }
+    is_same &= !show_own_versions(state, material, &mut items);
     items.sort_by(|left, right| left.item_id.cmp(&right.item_id));
     let unsaved = super::unsaved_changes::unsaved_changes(state, material);
     is_same &= known.is_empty() && unreadable == previous.unreadable && unsaved == previous.unsaved;
-    let used = std::mem::take(&mut previous.used).follow(state, material);
-    let last_used = used.of(&items);
+    let notes = std::mem::take(&mut previous.notes).follow(state, material);
+    let last_used = keep(&previous.last_used, notes.last_used(&items));
+    let former_members = former_members(state, &items, &notes.handled());
+    let former_members = keep(&previous.former_members, former_members);
     ShownItems {
         state: Some(state.clone()),
         items,
         items_number: previous.items_number + u64::from(!is_same),
         unreadable,
         unsaved,
-        last_used: if last_used == *previous.last_used {
-            Arc::clone(&previous.last_used)
-        } else {
-            Arc::new(last_used)
-        },
-        used,
+        last_used,
+        former_members,
+        notes,
         vaults: shown_vaults(
             before.as_deref(),
             state,
             std::mem::take(&mut previous.vaults),
         ),
     }
+}
+
+fn keep<T: PartialEq>(before: &Arc<T>, now: T) -> Arc<T> {
+    if now == **before {
+        return Arc::clone(before);
+    }
+    Arc::new(now)
 }
 
 /// Also remembers what does not open, so that it is tried once.
@@ -336,6 +351,7 @@ fn show_confirmed<'a>(
         changed_by: author(state, item),
         status: ItemProjectionStatus::Authoritative,
         unsaved: None,
+        own_version: None,
         edit_guard: Some(ItemEditGuard {
             item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),
@@ -404,6 +420,7 @@ fn show_change<'a>(
             rejection_code: spelled(code),
             item_count: u32::try_from(change.item_count).unwrap_or(u32::MAX),
         }),
+        own_version: None,
         edit_guard: operation.rejected.is_none().then(|| ItemEditGuard {
             item_id: change.item_id.clone(),
             vault_id: vault_id.to_owned(),

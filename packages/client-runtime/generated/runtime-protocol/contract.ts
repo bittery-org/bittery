@@ -35,6 +35,9 @@ export type RuntimeResponse = ({
 results: GivenAccess[]
 type: "accessGiven"
 } | {
+type: "formerMemberHidden"
+userId: string
+} | {
 type: "waitingVaultDismissed"
 userId: string
 vaultId: string
@@ -228,6 +231,9 @@ type: "localDataReset"
 accountId: string
 type: "lostChangesAcknowledged"
 } | {
+itemId: string
+type: "versionChosen"
+} | {
 accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
@@ -315,7 +321,7 @@ itemId: string
 links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
-type: "useNoted"
+type: "noted"
 } | {
 logins: LoginsForPage
 type: "loginsFound"
@@ -529,6 +535,10 @@ userId: string
 vaultId: string
 } | {
 accountId: string
+type: "hideFormerMember"
+userId: string
+} | {
+accountId: string
 type: "readKeyWords"
 userId: (string | null)
 } | {
@@ -714,6 +724,12 @@ vaultId: string
 accountId: string
 operationId: string
 type: "dismissUnsavedChange"
+} | {
+accountId: string
+guard: ItemEditGuard
+keep: VersionToKeep
+operationId: string
+type: "chooseVersion"
 } | {
 email: string
 insecureTransportConfirmed: boolean
@@ -933,6 +949,11 @@ type: "noteVaultOpened"
 vaultId: string
 } | {
 accountId: string
+isHandled: boolean
+itemId: string
+type: "notePasswordHandled"
+} | {
+accountId: string
 itemId: string
 type: "trashItem"
 } | {
@@ -1025,6 +1046,7 @@ type: "words"
 export type AuditActionGroupFilter = ("all" | "auth" | "team" | "vault" | "item" | "share" | "other")
 export type AuditResultFilter = ("all" | "success" | "failure")
 export type CreateVaultType = ("personal" | "shared")
+export type VersionToKeep = ("own" | "theirs")
 export type AccountKeyKind = ("secretKey" | "recoveryKey")
 /**
  * The two keys are the ones that `PrepareAccountKey` created.
@@ -1770,6 +1792,10 @@ vaultType: VaultProjectionType
 }
 export interface ItemsProjection {
 accountId: string
+/**
+ * Who could see passwords that still count. The one who left last comes first.
+ */
+formerMembers?: FormerMember[]
 items: ItemProjection[]
 lastUsed: LastUsed
 /**
@@ -1791,6 +1817,40 @@ unsaved?: UnsavedChange[]
  */
 vaults: VaultProjection[]
 }
+/**
+ * Somebody who lost access to Vaults that this person manages. They could see these passwords. Whether
+ * they looked at one or copied it, nobody knows.
+ */
+export interface FormerMember {
+/**
+ * How many were changed since then or ticked off.
+ */
+handled: number
+/**
+ * The name at the time when the access ended.
+ */
+name: string
+/**
+ * What still opens something. A changed password leaves the list by itself.
+ */
+passwords: SeenPassword[]
+userId: string
+/**
+ * The last one first.
+ */
+vaults: EndedAccess[]
+}
+export interface SeenPassword {
+itemId: string
+/**
+ * The person could not see this Item, but this one, which had the same password.
+ */
+sameAs?: (string | null)
+}
+export interface EndedAccess {
+endedAt: string
+vaultId: string
+}
 export interface ItemProjection {
 accountId: string
 attachments?: AttachmentProjection[]
@@ -1806,6 +1866,11 @@ favorite: boolean
  */
 hasTotp?: boolean
 itemId: string
+/**
+ * Two people changed this Item. The entry shows the version of the Server, and this one of the
+ * person waits until they say which counts.
+ */
+ownVersion?: (OwnVersion | null)
 status: ItemProjectionStatus
 /**
  * Only for a change that was not saved. It is then about this change and not about an Item.
@@ -1884,6 +1949,23 @@ itemId: string
 vaultId: string
 }
 /**
+ * What this person wrote at the same time as somebody else.
+ */
+export interface OwnVersion {
+changedAt: string
+data: PublicItemDraft
+/**
+ * The names of the fields that say something else than the entry. There is at least one, and it may
+ * be the key that `data` lacks.
+ */
+differs: string[]
+/**
+ * It makes one-time codes. `data` lacks their key, like the entry.
+ */
+hasTotp?: boolean
+operationId: string
+}
+/**
  * Which change was not saved, and why.
  */
 export interface UnsavedMark {
@@ -1929,6 +2011,10 @@ acceptedAt: string
  */
 hasContent: boolean
 /**
+ * The person is asked at the Item which version counts. See `ItemProjection::own_version`.
+ */
+isQuestion: boolean
+/**
  * Empty when the change is about the Vault itself.
  */
 items: UnsavedItem[]
@@ -1950,6 +2036,7 @@ title: (string | null)
  */
 export interface ItemsUpdate {
 accountId: string
+formerMembers?: (FormerMember[] | null)
 items?: (ItemProjection[] | null)
 lastUsed?: (LastUsed | null)
 nextVaultColor?: (VaultColor | null)

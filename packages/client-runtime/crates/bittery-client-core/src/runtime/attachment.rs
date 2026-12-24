@@ -748,7 +748,12 @@ async fn fetch_item(
         return Err(retryable("the Item was moved while its files were read"));
     }
     let files = files.into_iter().map(authority_attachment_from_dto);
+    // This answer does not say since when the Item is in its Vault, and only a Move changes that.
+    let known = flow.expected.item(item_id);
+    let known = known.filter(|known| known.vault_id == item.vault_id);
+    let in_vault_since = known.map_or(&item.updated_at, |known| &known.in_vault_since);
     Ok(AuthorityItemRecord {
+        in_vault_since: in_vault_since.clone(),
         id: item.id,
         vault_id: item.vault_id,
         category: item.category.into(),

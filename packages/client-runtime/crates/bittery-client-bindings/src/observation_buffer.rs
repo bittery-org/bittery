@@ -123,6 +123,7 @@ mod tests {
             vaults: Vec::new(),
             next_vault_color: core::server_contract::VaultColor::Teal,
             last_used: core::LastUsed::default(),
+            former_members: Vec::new(),
         })
     }
 

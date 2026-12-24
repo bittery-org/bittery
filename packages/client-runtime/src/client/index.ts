@@ -535,6 +535,11 @@ export interface RuntimeClient {
 		>,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Nobody who manages these Vaults sees any more what this former Member could see. */
+	hideFormerMember(
+		input: Omit<Extract<RuntimeRequest, { type: "hideFormerMember" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** The words of a person of the Team, or without a User the own ones. They are only shown. */
 	readKeyWords(
 		input: Omit<Extract<RuntimeRequest, { type: "readKeyWords" }>, "type">,
@@ -951,6 +956,12 @@ export interface RuntimeClient {
 	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
+	/** Ticks off a password that a former Member could see. Only this Device remembers it. */
+	notePasswordHandled(
+		accountId: string,
+		itemId: string,
+		isHandled: boolean,
+	): Promise<void>;
 	trashItem(
 		input: TrashItemInput,
 		options?: RuntimeCallOptions,
@@ -988,6 +999,15 @@ export interface RuntimeClient {
 		input: SaveUnsavedChangeInput,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/**
+	 * Answers which version of an Item counts that two people changed. The other password is in the
+	 * Password history afterwards. `false` means that somebody has changed the Item again since then:
+	 * nothing happened, and the question is about the new version.
+	 */
+	chooseVersion(
+		input: Omit<Extract<RuntimeRequest, { type: "chooseVersion" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<boolean>;
 	/** The person lets a refused change go. Its content is gone afterwards. */
 	dismissUnsavedChange(
 		input: DismissUnsavedChangeInput,
@@ -1159,6 +1179,13 @@ export function createRuntimeClient(
 			await call(
 				{ type: "dismissWaitingVault", ...input },
 				"waitingVaultDismissed",
+				options,
+			);
+		},
+		hideFormerMember: async (input, options) => {
+			await call(
+				{ type: "hideFormerMember", ...input },
+				"formerMemberHidden",
 				options,
 			);
 		},
@@ -1706,7 +1733,7 @@ export function createRuntimeClient(
 		async noteItemUsed(accountId, itemId) {
 			await call(
 				{ type: "noteItemUsed", accountId, itemId },
-				"useNoted",
+				"noted",
 				undefined,
 			);
 		},
@@ -1755,7 +1782,14 @@ export function createRuntimeClient(
 		async noteVaultOpened(accountId, vaultId) {
 			await call(
 				{ type: "noteVaultOpened", accountId, vaultId },
-				"useNoted",
+				"noted",
+				undefined,
+			);
+		},
+		async notePasswordHandled(accountId, itemId, isHandled) {
+			await call(
+				{ type: "notePasswordHandled", accountId, itemId, isHandled },
+				"noted",
 				undefined,
 			);
 		},
@@ -1805,6 +1839,14 @@ export function createRuntimeClient(
 				"importBatchAccepted",
 				callOptions,
 			);
+		},
+		async chooseVersion(input, callOptions) {
+			const answer = await call(
+				{ type: "chooseVersion", ...input },
+				["versionChosen", "itemEditNotSaved"],
+				callOptions,
+			);
+			return answer.type === "versionChosen";
 		},
 		async dismissUnsavedChange(input, callOptions) {
 			await call(
