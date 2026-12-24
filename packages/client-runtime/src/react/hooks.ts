@@ -2,6 +2,7 @@ import { type UseMutationResult, useMutation } from "@tanstack/react-query";
 import type {
 	ItemsProjection,
 	OperationsProjection,
+	TravelModeProjection,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
@@ -27,6 +28,17 @@ export function useRuntimeItems(
 	return useRuntimeStore(
 		accountId == null ? null : client.items(accountId),
 		IDLE_SNAPSHOT as RuntimeSnapshot<ItemsProjection>,
+	);
+}
+
+/** Whether Travel mode is on for an Account. Only the setting itself says so. */
+export function useRuntimeTravelMode(
+	accountId: string | null | undefined,
+): RuntimeSnapshot<TravelModeProjection> {
+	const client = useRuntimeClient();
+	return useRuntimeStore(
+		accountId == null ? null : client.travelMode(accountId),
+		IDLE_SNAPSHOT as RuntimeSnapshot<TravelModeProjection>,
 	);
 }
 
