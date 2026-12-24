@@ -247,6 +247,8 @@ Losing access and replacing the key are two steps.
 
 Someone who leaves a team, is removed from a team or vault, or deletes their account loses access at once: the server deletes their wrapped vault keys in a single transaction, and leaving or being removed from a team also ends their sessions. Nothing about keys can delay this.
 
+Whoever removes a member can also lock their account, if it was made with an invitation of this team. A locked account gets no session, and recovery and its share links end. The server says so only to somebody who has proved the password. Nothing is deleted: the owner and the admins of the team can unlock it, and so does the end of the team. Locking cannot reach what the person has copied before, or a device that stays offline.
+
 Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
 
 1. A new random vault key is generated on the device of the owner or admin
