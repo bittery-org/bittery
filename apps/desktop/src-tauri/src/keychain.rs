@@ -17,7 +17,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use bittery_client_core::SecretString;
+use bittery_client_core::{RuntimeError, RuntimeErrorCode, SecretString};
+use bittery_client_native::DeviceSecrets;
 use keyring::Entry;
 use serde::de::{MapAccess, Visitor};
 use serde_json::value::RawValue;
@@ -103,6 +104,34 @@ fn decode_protected_map(raw: &str) -> Result<Vec<(String, &RawValue)>, String> {
         .end()
         .map_err(|_| "Invalid protected credential map".to_owned())?;
     Ok(entries)
+}
+
+impl DeviceSecrets for KeychainVault {
+    fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError> {
+        let value = self.get_value(key).map_err(|_| unavailable())?;
+        Ok(value.map(SecretString::from))
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError> {
+        self.set_value(key, value).map_err(|_| unavailable())
+    }
+
+    fn delete(&self, key: &str) -> Result<(), RuntimeError> {
+        let deleted = self.delete_value(key);
+        deleted.map(|_| ()).map_err(|_| unavailable())
+    }
+
+    fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
+        KeychainVault::delete_prefix(self, prefix).map_err(|_| unavailable())
+    }
+}
+
+fn unavailable() -> RuntimeError {
+    RuntimeError {
+        code: RuntimeErrorCode::StorageUnavailable,
+        message: "The keychain is unavailable".into(),
+        team_page_problem: None,
+    }
 }
 
 impl KeychainVault {

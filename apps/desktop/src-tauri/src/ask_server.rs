@@ -2,11 +2,9 @@
 //! of a page inside an app, so it would not let the page read the answer. Only these questions get
 //! through, they carry nothing that belongs to an Account, and everything else goes through Core.
 
-use crate::{
-    runtime_host::{exact_http_client, exact_http_url},
-    tauri_api::{AskServerArgs, ServerAnswer},
-};
+use crate::tauri_api::{AskServerArgs, ServerAnswer};
 use bittery_client_core::normalize_server_url;
+use bittery_client_native::{exact_http_client, exact_http_url};
 use std::time::Duration;
 use tauri::State;
 
