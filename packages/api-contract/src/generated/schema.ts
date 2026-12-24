@@ -2068,6 +2068,8 @@ export interface components {
             /** Format: int32 */
             readonly accessCount: number;
             readonly accessMode: components["schemas"]["ShareLinkAccessMode"];
+            /** @description Whom an email-restricted link is for. */
+            readonly allowedEmail?: string | null;
             readonly createdAt: string;
             readonly expiresAt: string;
             readonly id: string;
@@ -2482,6 +2484,8 @@ export interface components {
             readonly createdAt: string;
             readonly id: string;
             readonly imageUrl?: string | null;
+            /** @description Who invited the reader, as long as that person is in the Team. */
+            readonly invitedBy?: string | null;
             readonly memberCount: components["schemas"]["DecimalString"];
             readonly name: string;
             readonly ownerId: string;
@@ -2489,6 +2493,11 @@ export interface components {
             readonly teamType: components["schemas"]["TeamType"];
             readonly updatedAt: string;
             readonly userRole: components["schemas"]["TeamRole"];
+            /**
+             * Format: int32
+             * @description How many Vaults the reader still waits for.
+             */
+            readonly waitingVaultCount: number;
         };
         readonly TeamEvent: {
             readonly action: string;

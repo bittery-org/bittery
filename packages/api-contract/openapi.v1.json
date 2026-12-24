@@ -15275,6 +15275,13 @@
           "accessMode": {
             "$ref": "#/components/schemas/ShareLinkAccessMode"
           },
+          "allowedEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whom an email-restricted link is for."
+          },
           "createdAt": {
             "type": "string"
           },
@@ -16920,7 +16927,8 @@
           "userRole",
           "memberCount",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "waitingVaultCount"
         ],
         "properties": {
           "createdAt": {
@@ -16934,6 +16942,13 @@
               "string",
               "null"
             ]
+          },
+          "invitedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who invited the reader, as long as that person is in the Team."
           },
           "memberCount": {
             "$ref": "#/components/schemas/DecimalString"
@@ -16955,6 +16970,12 @@
           },
           "userRole": {
             "$ref": "#/components/schemas/TeamRole"
+          },
+          "waitingVaultCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many Vaults the reader still waits for.",
+            "minimum": 0
           }
         }
       },
