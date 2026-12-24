@@ -206,6 +206,8 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 					...toHostItemData(item.ownVersion.data.data),
 					operationId: item.ownVersion.operationId,
 					changedAt: item.ownVersion.changedAt,
+					/** It makes one-time codes. A different key is `totpSecret` in `differs`. */
+					hasTotp: item.ownVersion.hasTotp === true,
 					/** The names of the fields that say something else than this entry. */
 					differs: item.ownVersion.differs,
 				}

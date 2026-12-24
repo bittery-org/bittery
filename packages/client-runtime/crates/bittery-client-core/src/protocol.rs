@@ -3373,7 +3373,11 @@ pub struct OwnVersion {
     pub operation_id: String,
     pub changed_at: String,
     pub data: PublicItemDraft,
-    /// The names of the fields of `data` that say something else than the entry. There is at least one.
+    /// It makes one-time codes. `data` lacks their key, like the entry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_totp: bool,
+    /// The names of the fields that say something else than the entry. There is at least one, and it may
+    /// be the key that `data` lacks.
     pub differs: Vec<String>,
 }
 

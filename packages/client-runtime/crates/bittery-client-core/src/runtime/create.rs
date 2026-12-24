@@ -433,23 +433,28 @@ impl Runtime {
     ) -> Result<OperationRecord, RuntimeError> {
         let mut current = state.current_item(item_id);
         let intent = match intent {
-            ExistingItemIntent::Update { draft, guard } => {
+            ExistingItemIntent::Update { mut draft, guard } => {
                 if guard.item_id != item_id {
                     return Err(invalid("the edit guard belongs to another Item"));
                 }
-                match edit_conflict(state, material, current.as_ref(), &guard)? {
-                    None => ExistingItemIntent::Update { draft, guard },
-                    Some(RejectionCode::ItemVersionConflict)
-                        if self.says_the_same(state, material, item_id, &draft) =>
+                let conflict = edit_conflict(state, material, current.as_ref(), &guard)?;
+                let theirs = conflict.and_then(|_| {
+                    let theirs = versions::current_content(state, material, item_id).ok()?;
+                    draft.settle_totp_key(&theirs);
+                    Some(theirs)
+                });
+                match (conflict, theirs) {
+                    (None, _) => ExistingItemIntent::Update { draft, guard },
+                    (Some(RejectionCode::ItemVersionConflict), Some(theirs))
+                        if versions::is_same(&draft, &theirs) =>
                     {
-                        let theirs = self.current_content(state, material, item_id)?;
                         let draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
                         let draft = Box::new(draft);
                         ExistingItemIntent::PrivateUpdate { draft }
                     }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
-                    Some(reason) => {
+                    (Some(reason), _) => {
                         let shown = item_of_the_form(&guard, &draft, accepted_at);
                         current = Some((shown, None));
                         ExistingItemIntent::Refused { draft, reason }

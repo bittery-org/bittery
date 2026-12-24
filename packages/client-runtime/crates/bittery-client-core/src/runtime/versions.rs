@@ -59,12 +59,16 @@ pub(super) fn show_own_versions(
     for item in items.iter_mut().filter(|item| item.unsaved.is_none()) {
         let question = questions.get(item.item_id.as_str());
         let own = question.and_then(|operation| {
-            let own = PublicItemDraft::from(&own_content(state, material, operation)?);
-            let differs = differing(&own, &item.data);
+            let mut own = PublicItemDraft::from(&own_content(state, material, operation)?);
+            // The list leaves something out, so it is not enough to compare with it.
+            let theirs = current_content(state, material, &item.item_id).ok()?;
+            let differs = differing(&own, &PublicItemDraft::from(&theirs));
+            let has_totp = own.hide_totp_key();
             (!differs.is_empty()).then(|| OwnVersion {
                 operation_id: operation.given_id().to_owned(),
                 changed_at: operation.accepted_at.clone(),
                 data: own,
+                has_totp,
                 differs,
             })
         });
@@ -104,9 +108,21 @@ fn differing(one: &PublicItemDraft, other: &PublicItemDraft) -> Vec<String> {
     names.into_iter().cloned().collect()
 }
 
-fn is_same(one: &ItemDraft, other: &ItemDraft) -> bool {
+pub(super) fn is_same(one: &ItemDraft, other: &ItemDraft) -> bool {
     let (one, other) = (PublicItemDraft::from(one), PublicItemDraft::from(other));
     differing(&one, &other).is_empty()
+}
+
+pub(super) fn current_content(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+    item_id: &str,
+) -> Result<ItemDraft, RuntimeError> {
+    let gone = super::unsaved_changes::no_such_change;
+    let (item, sealed_under) = state.current_item(item_id).ok_or_else(gone)?;
+    let vault = state.vault(&item.vault_id).ok_or_else(gone)?;
+    let content = open_current(state, material, vault, &item, sealed_under.as_ref())?;
+    decode_item_plaintext(&content, &item.category)
 }
 
 /// The version that counts, with what must not get lost of the other one.
@@ -163,7 +179,7 @@ impl Runtime {
                 }
                 let own = own_content(state, keys, &question)
                     .ok_or_else(super::unsaved_changes::no_such_change)?;
-                let theirs = self.current_content(state, keys, &guard.item_id)?;
+                let theirs = current_content(state, keys, &guard.item_id)?;
                 let answer = match keep {
                     VersionToKeep::Own => with_the_rest_of(own, &theirs, &now),
                     VersionToKeep::Theirs => with_the_rest_of(theirs.clone(), &own, &now),
@@ -201,7 +217,7 @@ impl Runtime {
         for (item_id, question) in questions {
             let (Some(own), Ok(theirs)) = (
                 own_content(state, material, &question),
-                self.current_content(state, material, &item_id),
+                current_content(state, material, &item_id),
             ) else {
                 continue;
             };
@@ -217,31 +233,6 @@ impl Runtime {
                 state.operations.remove(&question.operation_id);
             }
         }
-    }
-
-    /// Whether the current version of the Item needs no question about this one.
-    pub(super) fn says_the_same(
-        &self,
-        state: &AccountState,
-        material: &VaultKeyMaterial,
-        item_id: &str,
-        draft: &ItemDraft,
-    ) -> bool {
-        let theirs = self.current_content(state, material, item_id);
-        theirs.is_ok_and(|theirs| is_same(draft, &theirs))
-    }
-
-    pub(super) fn current_content(
-        &self,
-        state: &AccountState,
-        material: &VaultKeyMaterial,
-        item_id: &str,
-    ) -> Result<ItemDraft, RuntimeError> {
-        let gone = super::unsaved_changes::no_such_change;
-        let (item, sealed_under) = state.current_item(item_id).ok_or_else(gone)?;
-        let vault = state.vault(&item.vault_id).ok_or_else(gone)?;
-        let content = open_current(state, material, vault, &item, sealed_under.as_ref())?;
-        decode_item_plaintext(&content, &item.category)
     }
 
     fn store_content(

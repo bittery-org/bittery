@@ -233,3 +233,54 @@ async fn no_answer_loses_a_passkey() {
         assert_eq!(passkeys(&device), Some(1));
     }
 }
+
+/// No list shows the key of the codes, so a form does not mention it. It stays, and the question names it
+/// only when the two keys are different.
+#[tokio::test]
+async fn the_key_of_the_codes_survives_a_question_that_does_not_show_it() {
+    let with_key = |password: &str, key: Option<&str>| {
+        let ItemDraft::Login(mut data) = mail(password) else {
+            unreachable!("a Login")
+        };
+        data.totp_secret = key.map(str::to_owned);
+        ItemDraft::Login(data)
+    };
+    let device = device().await;
+    device
+        .server
+        .edit_item("mail", &with_key("first", Some("KEYONE")));
+    device.settle().await;
+    let guard = device.item("mail").unwrap().edit_guard.unwrap();
+    device
+        .server
+        .edit_item("mail", &with_key("theirs", Some("KEYONE")));
+    device.settle().await;
+    // The form was open the whole time.
+    let late = RuntimeRequest::UpdateItem {
+        account_id: account(),
+        item_id: "mail".into(),
+        guard,
+        draft: with_key("mine", None),
+    };
+    device.request(late).await.unwrap();
+    let own = question(&device).unwrap();
+    assert_eq!(own.differs, ["password"]);
+    assert!(own.has_totp);
+    assert!(!serde_json::to_string(&own).unwrap().contains("KEYONE"));
+
+    device
+        .request(choose(&device, VersionToKeep::Own))
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+    assert_eq!(stored(&device)["totpSecret"], "KEYONE");
+    assert_eq!(passwords(&device).0, "mine");
+
+    change_at_once(
+        &device,
+        with_key("mine", Some("KEYTWO")),
+        &with_key("mine", Some("KEYTHREE")),
+    )
+    .await;
+    assert_eq!(question(&device).unwrap().differs, ["totpSecret"]);
+}
