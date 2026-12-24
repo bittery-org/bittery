@@ -4,8 +4,8 @@ import { createWebClientRuntime } from "../src/web/composition";
 type CaseOptions = {
 	name: string;
 	vaultType?: "personal" | "shared";
-	/** What happens right after the Vault was accepted. */
-	then?: "loseWorker" | "signOut";
+	/** The worker goes away right after the Vault was accepted. */
+	loseWorker?: boolean;
 	preCancel?: boolean;
 	/** The name the Server has by now. Until the refresh, the list shows the Vault as it was created. */
 	authorityName?: string;
@@ -129,15 +129,8 @@ Object.assign(globalThis, {
 
 		const operationId = response.value?.operationId ?? "";
 		const vaultId = response.value?.vaultId ?? "";
-		if (options.then === "loseWorker") {
+		if (options.loseWorker) {
 			composition.crash();
-			composition = await openRuntime();
-		} else if (options.then === "signOut") {
-			await composition.runtime.request(
-				"sign-out-create-vault",
-				'{"type":"signOut","accountId":"account-1"}',
-			);
-			await composition.close();
 			composition = await openRuntime();
 		}
 

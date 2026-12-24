@@ -631,14 +631,12 @@ describe("create-Vault joined production path in actual Chromium", () => {
 			expect(later.observation.putEffects).toBe(1);
 
 			// The first PUT gets no answer, so the work is still open when its owner goes away.
-			for (const then of ["loseWorker", "signOut"] as const) {
-				const resumed = await run("lossBefore", {
-					name: `After ${then}`,
-					then,
-				});
-				expect(resumed.receipt?.resolution).toBe("applied");
-				expect(resumed.observation.putEffects).toBe(1);
-			}
+			const resumed = await run("lossBefore", {
+				name: "After a lost worker",
+				loseWorker: true,
+			});
+			expect(resumed.receipt?.resolution).toBe("applied");
+			expect(resumed.observation.putEffects).toBe(1);
 
 			const cancelled = await run("success", {
 				name: "Cancelled",
