@@ -2023,7 +2023,7 @@
 	"unlock_wrong_again": "Das passt noch nicht. Ist die Feststelltaste an? Wenn du E-Mail oder Secret Key auf einem anderen Gerät geändert hast, nimm „Anderes Konto“.",
 	"unlock_other_account": "Anderes Konto",
 	"unlock_leave_title": "Mit einem anderen Konto anmelden?",
-	"unlock_leave_text": "Bittery vergisst dann hier den Secret Key von {email} und löscht die Einträge auf diesem Gerät. Für die Rückkehr brauchst du dein Notfall-Kit.",
+	"unlock_leave_text": "Bittery vergisst dann hier den Secret Key von {email}. Für die Rückkehr brauchst du dein Notfall-Kit.",
 	"unlock_leave_action": "Konto wechseln",
 	"unlock_leave_busy": "Wird abgemeldet",
 	"unlock_leave_failed": "Das hat nicht geklappt, es ist noch alles da. Versuch es noch einmal.",

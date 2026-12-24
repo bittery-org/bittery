@@ -1,4 +1,4 @@
-export { AccountServerProvider } from "./account-server";
+export { AccountServerProvider } from "./account-server-provider";
 export { InvitationPage } from "./invitation-page";
 export { downloadKit } from "./kit-file";
 export { LoginPage } from "./login-page";

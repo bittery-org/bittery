@@ -3,7 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
 import { WaitingPage } from "./outside-page";
@@ -25,15 +25,17 @@ export function LoginPage({
 	const [shown, setShown] = useState(state);
 	if (state !== "unlocked" && state !== shown) setShown(state);
 
+	// `href` keeps the search parameters of the requested page.
+	const open = () => void navigate({ href: returnTo, replace: true });
+	const openAtOnce = useEffectEvent(open);
 	useEffect(() => {
-		// `href` keeps the search parameters of the requested page.
-		if (state === "unlocked") void navigate({ href: returnTo, replace: true });
-	}, [state, navigate, returnTo]);
+		if (shown === "unlocked") openAtOnce();
+	}, [shown]);
 
-	if (shown === "locked") return <UnlockPage />;
+	if (shown === "locked") return <UnlockPage onOpen={open} />;
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
 	if (shown === "unavailable") return <StoppedPage />;
-	return <SignIn returnTo={returnTo} />;
+	return <SignIn returnTo={returnTo} onOpen={open} />;
 }
 
 /** What does the work did not start, or is gone. Only a new page gets another one. */
@@ -58,7 +60,13 @@ function StoppedPage() {
 }
 
 /** On a new Server nobody can sign in yet. Its first person begins with an Account. */
-function SignIn({ returnTo }: { returnTo: string }) {
+function SignIn({
+	returnTo,
+	onOpen,
+}: {
+	returnTo: string;
+	onOpen: () => void;
+}) {
 	const { url } = useAccountServer();
 	const signUp = useSignUpIsOpen();
 	const navigate = useNavigate();
@@ -79,5 +87,5 @@ function SignIn({ returnTo }: { returnTo: string }) {
 			/>
 		);
 	if (signUp.isOpen !== false) return <WaitingPage />;
-	return <SignInSteps key={url} />;
+	return <SignInSteps key={url} onOpen={onOpen} />;
 }

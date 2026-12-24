@@ -28,11 +28,14 @@ export const SIGN_IN_STEPS = ["email", "secretKey", "password"] as const;
 export function SignInSteps({
 	email: knownEmail = "",
 	onBack,
+	onOpen,
 }: {
 	/** The address somebody was invited with. */
 	email?: string;
 	/** Out of the first step, to the page that led here. */
 	onBack?: () => void;
+	/** Core has stored everything that the next visit needs. */
+	onOpen?: () => void;
 }) {
 	const { m } = useI18n();
 	const { askAgain } = useAccountServer();
@@ -88,6 +91,7 @@ export function SignInSteps({
 			secretKey={secretKey}
 			step={marks(3)}
 			onBack={goBack}
+			onOpen={onOpen}
 		/>
 	);
 }
@@ -193,11 +197,13 @@ function PasswordStep({
 	secretKey,
 	step,
 	onBack,
+	onOpen,
 }: {
 	email: string;
 	secretKey: string;
 	step: Marks;
 	onBack: () => void;
+	onOpen?: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -218,6 +224,7 @@ function PasswordStep({
 					insecureTransportConfirmed,
 				});
 				toast.success(m.sign_in_done());
+				onOpen?.();
 			} catch (cause) {
 				setError(
 					cause instanceof RuntimeRequestError &&

@@ -29,9 +29,12 @@ const STUBBORN_TRIES = 3;
 /** Somebody Bittery knows. The field is the one that later holds the search, and the list sleeps below. */
 export function UnlockPage({
 	said,
+	onOpen,
 }: {
 	/** Why somebody has to unlock, if it is not just the lock. */
 	said?: string;
+	/** Core has stored everything that the next visit needs. */
+	onOpen?: () => void;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
@@ -66,6 +69,7 @@ export function UnlockPage({
 			try {
 				await runtime.quickUnlock({ accountId, masterPassword });
 				announce(m.unlock_done());
+				onOpen?.();
 			} catch (error) {
 				// A lock was faster. The page stays what it is.
 				if (isCancelled(error)) return;

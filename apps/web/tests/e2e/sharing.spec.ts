@@ -199,7 +199,7 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 			item.username,
 		);
 		const website = sharedField(view, RECIPIENT_COPY.fieldWebsite);
-		await expect(website).toContainText(new URL(item.url).host);
+		await expect(website).toContainText(item.url.replace("https://", ""));
 		await expect(website.getByRole("link")).toHaveAttribute("href", item.url);
 
 		// The password arrives concealed; only the button beside it un-conceals it.

@@ -2023,7 +2023,7 @@
 	"unlock_wrong_again": "That still does not fit. Is Caps Lock on? If you changed your email or Secret Key on another device, use “Other account”.",
 	"unlock_other_account": "Other account",
 	"unlock_leave_title": "Sign in with another account?",
-	"unlock_leave_text": "Bittery then forgets the Secret Key of {email} here and deletes the items on this device. To come back you need your Emergency Kit.",
+	"unlock_leave_text": "Bittery then forgets the Secret Key of {email} here. To come back you need your Emergency Kit.",
 	"unlock_leave_action": "Switch account",
 	"unlock_leave_busy": "Signing out",
 	"unlock_leave_failed": "That did not work, everything is still here. Try again.",
