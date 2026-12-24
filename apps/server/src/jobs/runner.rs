@@ -11,7 +11,8 @@ use tracing::{error, info};
 
 use super::sql::{
     cleanup_expired_invitations, cleanup_expired_sessions, cleanup_pending_attachment_uploads,
-    cleanup_share_links, cleanup_tombstones, prune_rate_limit_state, prune_sync_events,
+    cleanup_share_links, cleanup_tombstones, cleanup_verification_codes, prune_rate_limit_state,
+    prune_sync_events,
 };
 use crate::domains::stored_objects::delete_unused;
 use crate::domains::vaults::{
@@ -308,6 +309,7 @@ fn run_expired_session_cleanup(context: JobContext) -> JobFuture {
     let pool = context.pool;
     Box::pin(async move {
         cleanup_expired_sessions(&pool).await?;
+        cleanup_verification_codes(&pool).await?;
         Ok(())
     })
 }

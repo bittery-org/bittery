@@ -49,6 +49,19 @@ pub async fn cleanup_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error>
     Ok(total_deleted)
 }
 
+/// Deletes codes that nobody can use any more. Those of a share link that is still open stay, because
+/// their number limits how many one address gets.
+pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query("DELETE FROM verification_code code WHERE expires_at < now() AND NOT EXISTS (SELECT 1 FROM share_link link WHERE link.id = code.share_link_id AND link.status = 'active')")
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if deleted > 0 {
+        info!(deleted, "verification-code-cleanup completed");
+    }
+    Ok(deleted)
+}
+
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(SYNC_EVENT_RETENTION_DAYS);
     let deleted = query("DELETE FROM sync_event WHERE created_at < $1")
