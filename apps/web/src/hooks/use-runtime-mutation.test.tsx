@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { createRuntimeClient } from "@bittery/client-runtime/client";
+import {
+	createRuntimeClient,
+	type RuntimeClient,
+} from "@bittery/client-runtime/client";
 import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +10,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useAcceptItem } from "./use-accept-item";
 import { useUpdateItem } from "./use-runtime-item-mutations";
+
+function shownItem(runtime: RuntimeClient) {
+	const shown = runtime.items("account").getSnapshot();
+	const item = shown.state === "ready" ? shown.value.items[0] : undefined;
+	if (!item) throw new Error("The Item is not in the list");
+	return item;
+}
 
 for (const kind of ["update", "create"] as const)
 	for (const departure of [
@@ -85,12 +95,9 @@ for (const kind of ["update", "create"] as const)
 							favorite: false,
 							status: "authoritative",
 							editGuard: {
-								accountId: "account",
-								incarnation: "incarnation-1",
-								lockEpoch: "0",
 								itemId: "item",
 								vaultId: "vault",
-								itemVersion: 1,
+								contentId: "content",
 							},
 							createdAt: "2026-01-01",
 							updatedAt: "2026-01-01",
@@ -107,9 +114,7 @@ for (const kind of ["update", "create"] as const)
 				start = () =>
 					kind === "update"
 						? update.mutateAsync({
-								accountId: "account",
-								itemId: "item",
-								vaultId: "vault",
+								item: shownItem(runtime),
 								data: { password: "new private password" },
 							})
 						: create.accept({

@@ -274,7 +274,7 @@ impl AccountState {
     }
 
     /// Whether an earlier change has to arrive first. Changes of one Item, and those of a Vault and
-    /// what is in it, keep their order.
+    /// what is in it or leaves it, keep their order.
     pub(crate) fn waits_for_another(&self, operation: &OperationRecord) -> bool {
         let concerns_a_vault = |operation: &OperationRecord| {
             matches!(
@@ -282,13 +282,17 @@ impl AccountState {
                 OperationKind::UpdateVault | OperationKind::DeleteVault
             )
         };
+        let share_a_vault = |one: &OperationRecord, other: &OperationRecord| {
+            let of_the_other = other.vault_ids();
+            one.vault_ids().iter().any(|id| of_the_other.contains(id))
+        };
         self.waiting().any(|earlier| {
             earlier.position < operation.position
                 && match (earlier.target.item_id(), operation.target.item_id()) {
                     (Some(earlier), Some(item)) if earlier == item => true,
                     _ => {
                         (concerns_a_vault(earlier) || concerns_a_vault(operation))
-                            && earlier.vault_id() == operation.vault_id()
+                            && share_a_vault(earlier, operation)
                     }
                 }
         })
@@ -317,13 +321,13 @@ impl AccountState {
         }
     }
 
-    /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
     /// Refused changes, until the person has decided about them. A hidden Vault has none.
     pub(crate) fn unsaved(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
         let operations = self.operations.values();
         operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
     }
 
+    /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
         let hidden = self.hidden_vault_ids();
         !hidden.is_empty() && operation.vault_ids().iter().any(|id| hidden.contains(id))

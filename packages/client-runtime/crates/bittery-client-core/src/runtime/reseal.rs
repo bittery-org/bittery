@@ -301,6 +301,7 @@ fn renewed(operation: &OperationRecord) -> OperationRecord {
     OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         superseded: false,
+        applied: false,
         accepted_as: Some(operation.given_id().to_owned()),
         ..operation.clone()
     }

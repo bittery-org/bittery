@@ -630,12 +630,9 @@ describe("Runtime client requests", () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
 		const guard = {
-			accountId: "account-1",
-			incarnation: "incarnation-1",
-			lockEpoch: "0",
 			itemId: "item-1",
 			vaultId: "vault-1",
-			itemVersion: 1,
+			contentId: "content-1",
 		};
 		const mutations = [
 			client.updateItem({
@@ -710,12 +707,9 @@ describe("Runtime client requests", () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
 		const editGuard = {
-			accountId: "account-1",
-			incarnation: "incarnation-1",
-			lockEpoch: "3",
 			itemId: "item-1",
 			vaultId: "vault-1",
-			itemVersion: 2,
+			contentId: "content-1",
 		};
 		const duplicateGuard = {
 			accountId: "account-1",

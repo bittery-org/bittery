@@ -25,6 +25,34 @@ pub(crate) trait DeviceTimer: TimerRequirements {
     /// one only costs one wasted Replica read, because eligibility is re-derived from durable
     /// `not_before_ms` and never from the timer.
     async fn sleep_ms(&self, milliseconds: u64);
+
+    /// Time that only runs forward, from any start. Somebody may correct the clock of the Device, and
+    /// no wait may get longer by that.
+    fn elapsed_ms(&self) -> u64 {
+        elapsed_ms()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn elapsed_ms() -> u64 {
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
+    u64::try_from(START.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// `performance` lives on the global scope of a Window and of a Worker alike.
+#[cfg(target_arch = "wasm32")]
+fn elapsed_ms() -> u64 {
+    use wasm_bindgen::{JsCast, JsValue};
+    let read = || {
+        let performance =
+            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("performance"))?;
+        let now = js_sys::Reflect::get(&performance, &JsValue::from_str("now"))?;
+        now.dyn_into::<js_sys::Function>()?.call0(&performance)
+    };
+    let read: Result<JsValue, JsValue> = read();
+    let now = read.ok().and_then(|now| now.as_f64());
+    now.unwrap_or_else(js_sys::Date::now) as u64
 }
 
 pub(crate) struct SystemDeviceTimer;

@@ -195,7 +195,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
         .unwrap();
     for request in [
         RuntimeRequest::UpdateItem {
-            guard: crate::ItemEditGuard::test_fixture(account_id.clone(), &item_id),
+            guard: h.runtime.edit_guard_of(&account_id, &item_id),
             account_id: account_id.clone(),
             item_id: item_id.clone(),
             draft: draft(),

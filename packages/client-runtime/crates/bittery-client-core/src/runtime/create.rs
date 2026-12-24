@@ -4,7 +4,7 @@ use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{
         AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-        ImmutableHttpRequest, ItemOverlay, OperationKind, ResourceRef, SealedUnder,
+        ImmutableHttpRequest, ItemOverlay, OperationKind, RejectionCode, ResourceRef, SealedUnder,
     },
     server_contract::{
         CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
@@ -13,6 +13,8 @@ use crate::{
     ItemDraft,
 };
 use bittery_crypto_core::{encrypt_with_aad, AadContext};
+use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Preserve the existing Login history policy at the Core acceptance boundary.
@@ -51,24 +53,35 @@ fn apply_login_password_history(
     }
 }
 
-fn require_current_edit_selection(
+/// Tells one content of an Item from another. Only this Runtime can compare, so it says nothing about
+/// the content to anybody else.
+pub(super) fn content_id(content: &ItemDraft) -> String {
+    static SALT: LazyLock<[u8; 32]> = LazyLock::new(bittery_crypto_core::generate_encryption_key);
+    let content = Zeroizing::new(item_plaintext(content).unwrap_or_default());
+    let salted = Sha256::new_with_prefix(*SALT).chain_update(content.as_bytes());
+    hex::encode(salted.finalize())
+}
+
+/// Why an edit no longer fits the Item it was made for.
+fn edit_conflict(
     state: &AccountState,
-    item: &AuthorityItemRecord,
+    material: &VaultKeyMaterial,
+    current: Option<&(AuthorityItemRecord, Option<SealedUnder>)>,
     guard: &crate::protocol::ItemEditGuard,
-) -> Result<(), RuntimeError> {
-    if guard.account_id != state.account_id
-        || guard.incarnation != state.incarnation
-        || guard.lock_epoch != state.lock_epoch
-        || guard.item_id != item.id
-        || guard.vault_id != item.vault_id
-        || guard.item_version != item.version
-    {
-        return Err(RuntimeError::new(
-            RuntimeErrorCode::InvariantViolation,
-            "the selected Item edit guard is stale or belongs to another Item",
-        ));
+) -> Result<Option<RejectionCode>, RuntimeError> {
+    let Some((item, content_key)) = current else {
+        return Ok(Some(RejectionCode::ItemNotFound));
+    };
+    if item.vault_id != guard.vault_id {
+        return Ok(Some(RejectionCode::SourceVaultMismatch));
     }
-    Ok(())
+    let vault = state
+        .vault(&item.vault_id)
+        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    let content = open_current(state, material, vault, item, content_key.as_ref())?;
+    let content = super::item_content::decode_item_plaintext(&content, &item.category)?;
+    let is_same = content_id(&content) == guard.content_id;
+    Ok((!is_same).then_some(RejectionCode::ItemVersionConflict))
 }
 
 pub(super) struct ZeroizingJsonValue(serde_json::Value);
@@ -134,6 +147,11 @@ pub(super) enum ExistingItemIntent {
         draft: Box<ItemDraft>,
         guard: crate::protocol::ItemEditGuard,
     },
+    /// An edit that does not fit any more. It is never sent.
+    Refused {
+        draft: Box<ItemDraft>,
+        reason: RejectionCode,
+    },
     RemovePasskey {
         guard: crate::protocol::ItemEditGuard,
         rp_id: String,
@@ -142,7 +160,6 @@ pub(super) enum ExistingItemIntent {
     },
     PrivateUpdate {
         draft: Box<ItemDraft>,
-        guard: crate::protocol::ItemEditGuard,
     },
     SetFavorite(bool),
     Trash,
@@ -234,10 +251,17 @@ impl Runtime {
                     let intent = intent.clone();
                     let operation = self
                         .prepare_existing_item_operation(state, material, &item_id, intent, now)?;
-                    Ok((operation, ()))
+                    let rejected = operation.rejected;
+                    Ok((operation, rejected))
                 },
             )
             .await?;
+        if let Some(code) = work.value {
+            return Ok(RuntimeResponse::ItemEditNotSaved {
+                operation_id: work.operation_id,
+                rejection_code: spelled(code),
+            });
+        }
         Ok(RuntimeResponse::Accepted {
             operation_id: work.operation_id,
             item_id,
@@ -254,9 +278,34 @@ impl Runtime {
         intent: ExistingItemIntent,
         accepted_at: &str,
     ) -> Result<OperationRecord, RuntimeError> {
-        let (item, sealed_under) = state
-            .current_item(item_id)
-            .ok_or_else(|| invalid("the selected Item is not there any more"))?;
+        let mut current = state.current_item(item_id);
+        let intent = match intent {
+            ExistingItemIntent::Update { draft, guard } => {
+                if guard.item_id != item_id {
+                    return Err(invalid("the edit guard belongs to another Item"));
+                }
+                match edit_conflict(state, material, current.as_ref(), &guard)? {
+                    None => ExistingItemIntent::Update { draft, guard },
+                    // Nothing of the current Item may be overwritten, and nothing the person typed may
+                    // get lost.
+                    Some(reason) => {
+                        let favorite = current.is_some_and(|(item, _)| item.favorite);
+                        let shown = item_of_the_form(&guard, &draft, favorite, accepted_at);
+                        current = Some((shown, None));
+                        ExistingItemIntent::Refused { draft, reason }
+                    }
+                }
+            }
+            ExistingItemIntent::RemovePasskey { ref guard, .. } => {
+                if edit_conflict(state, material, current.as_ref(), guard)?.is_some() {
+                    return Err(invalid("the selected Item says something else by now"));
+                }
+                intent
+            }
+            intent => intent,
+        };
+        let (item, sealed_under) =
+            current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
         let current = (&item, sealed_under.as_ref());
         self.prepare_change_of(state, material, current, intent, accepted_at)
     }
@@ -280,12 +329,11 @@ impl Runtime {
         let source_vault = writable_vault(state, &item.vault_id)?;
         let intent = match intent {
             ExistingItemIntent::RemovePasskey {
-                guard,
                 rp_id,
                 credential_id,
                 public_key_fingerprint,
+                ..
             } => {
-                require_current_edit_selection(state, item, &guard)?;
                 if item.category != AuthorityItemCategory::Login {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
@@ -327,7 +375,6 @@ impl Runtime {
                 removed.private_key.zeroize();
                 ExistingItemIntent::PrivateUpdate {
                     draft: Box::new(ItemDraft::Login(login)),
-                    guard,
                 }
             }
             other => other,
@@ -360,10 +407,14 @@ impl Runtime {
             value: format!("\"{expected_version}\""),
         };
         let private_update = matches!(&intent, ExistingItemIntent::PrivateUpdate { .. });
+        let rejected = match &intent {
+            ExistingItemIntent::Refused { reason, .. } => Some(*reason),
+            _ => None,
+        };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
-            ExistingItemIntent::Update { mut draft, guard }
-            | ExistingItemIntent::PrivateUpdate { mut draft, guard } => {
-                require_current_edit_selection(state, item, &guard)?;
+            ExistingItemIntent::Update { mut draft, .. }
+            | ExistingItemIntent::Refused { mut draft, .. }
+            | ExistingItemIntent::PrivateUpdate { mut draft } => {
                 if authority_item_category(draft.category()) != item.category {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
@@ -372,13 +423,14 @@ impl Runtime {
                 }
                 let vault_key = sealing_key(state, source_vault, master_unlock_key)?;
                 if let ItemDraft::Login(login) = draft.as_mut() {
-                    if !private_update {
-                        if !login.passkeys.is_empty() {
-                            return Err(RuntimeError::new(
-                                RuntimeErrorCode::InvariantViolation,
-                                "ordinary Item edits cannot submit private credentials",
-                            ));
-                        }
+                    if !private_update && !login.passkeys.is_empty() {
+                        return Err(RuntimeError::new(
+                            RuntimeErrorCode::InvariantViolation,
+                            "ordinary Item edits cannot submit private credentials",
+                        ));
+                    }
+                    // A refused edit takes over nothing from the Item that it does not fit.
+                    if !private_update && rejected.is_none() {
                         let previous_plaintext = open_current(
                             state,
                             master_unlock_key,
@@ -614,9 +666,37 @@ impl Runtime {
             overlay: Some(overlay),
             sealed_under,
             superseded: false,
-            rejected: None,
+            applied: false,
+            rejected,
             position: 0,
         })
+    }
+}
+
+/// Stands for the Item as the form showed it, so that an edit which does not fit any more can be kept
+/// in the Vault where the person made it. The content comes from the form.
+fn item_of_the_form(
+    guard: &crate::protocol::ItemEditGuard,
+    draft: &ItemDraft,
+    favorite: bool,
+    accepted_at: &str,
+) -> AuthorityItemRecord {
+    AuthorityItemRecord {
+        id: guard.item_id.clone(),
+        vault_id: guard.vault_id.clone(),
+        category: authority_item_category(draft.category()),
+        favorite,
+        encrypted_data: String::new(),
+        encryption_iv: String::new(),
+        encryption_algorithm: String::new(),
+        version: 1,
+        encryption_version: 1,
+        encrypted_by_user_id: String::new(),
+        last_modified_by: String::new(),
+        created_at: accepted_at.to_owned(),
+        updated_at: accepted_at.to_owned(),
+        deleted_at: None,
+        attachments: Vec::new(),
     }
 }
 
@@ -723,6 +803,7 @@ pub(super) fn prepare_create(
         }),
         sealed_under: wrap_sealing_key(vault, &vault_key, material),
         superseded: false,
+        applied: false,
         rejected: None,
         position: 0,
     })

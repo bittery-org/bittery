@@ -63,6 +63,19 @@ fn stall(device: &TestRuntime, path: &str) {
     device.server.state().stalled = Some(path.into());
 }
 
+/// What another tab stores while this one is busy.
+async fn store_in_another_tab(device: &TestRuntime, mut change: impl FnMut(&mut AccountState)) {
+    let rows = crate::replica::SerializedReplicaPersistence::new(device.disk.clone());
+    let other = Replica::new(Arc::new(rows));
+    other
+        .update(&account(), |state| {
+            change(state);
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 async fn go_on(device: &TestRuntime) {
     device.server.change(|state| state.stalled = None);
     device.settle().await;
@@ -336,6 +349,99 @@ async fn a_cursor_that_the_server_forgot_leads_to_a_new_start() {
     assert_eq!(device.server.state().refreshes, refreshes + 1);
 }
 
+/// The Server cannot name this one Item. What comes after it must not wait for that.
+#[tokio::test]
+async fn an_item_that_the_server_cannot_answer_for_does_not_hold_up_the_changes_after_it() {
+    let device = device().await;
+    let refreshes = device.server.state().refreshes;
+    let answer = problem(500, "INTERNAL_ERROR");
+    device.server.state().strange = Some(("/items/mail/authority".into(), answer));
+    device.server.edit_item("mail", &login("Mail, changed"));
+    device.server.edit_item("wiki", &login("Wiki, changed"));
+
+    device.wait_a_while().await;
+
+    let titles: Vec<_> = device
+        .titles()
+        .into_iter()
+        .map(|(title, _)| title)
+        .collect();
+    assert_eq!(titles, ["Mail, changed", "Wiki, changed"]);
+    assert_eq!(device.server.state().refreshes, refreshes + 1);
+}
+
+#[tokio::test]
+async fn a_long_time_without_a_connection_is_no_reason_to_fetch_everything_again() {
+    let device = device().await;
+    let refreshes = device.server.state().refreshes;
+    device.server.state().offline = true;
+    device.wait_a_while().await;
+    device.server.edit_item("mail", &login("Mail, changed"));
+    device.server.change(|state| state.offline = false);
+    device.wait_a_while().await;
+
+    assert_eq!(device.titles()[0].0, "Mail, changed");
+    assert_eq!(device.server.state().refreshes, refreshes);
+}
+
+/// Somebody else is busy, and the Server says so every second.
+#[tokio::test]
+async fn news_do_not_hurry_a_server_that_cannot_answer() {
+    let device = device().await;
+    let answer = problem(500, "INTERNAL_ERROR");
+    device.server.state().strange = Some(("/sync/changes".into(), answer));
+    let asked = || {
+        let state = device.server.state();
+        let received = state.received.iter();
+        received
+            .filter(|request| request.path == "/api/v1/sync/changes")
+            .count()
+    };
+    let before = asked();
+
+    for number in 0..60 {
+        let title = format!("Mail {number}");
+        device.server.edit_item("mail", &login(&title));
+        device.advance(1_000).await;
+    }
+
+    assert!(
+        (5..=8).contains(&(asked() - before)),
+        "{}",
+        asked() - before
+    );
+}
+
+/// The Server cannot take one change, and meanwhile somebody corrects the clock of the Device.
+#[tokio::test]
+async fn a_clock_that_is_set_back_makes_no_wait_longer() {
+    for correction in [HOUR / 15, 24 * HOUR] {
+        let device = device().await;
+        let in_home = format!("/vaults/{HOME}/items/");
+        let answer = problem(500, "INTERNAL_ERROR");
+        device.server.state().strange = Some((in_home, answer));
+        let work = device.accept(create(HOME, "Offline")).await;
+        device.wait_a_while().await;
+        let attempts = device.server.writes().len();
+        while device.server.writes().len() == attempts {
+            device.use_the_page().await;
+            device.advance(1_000).await;
+        }
+
+        // Five minutes at most lie between two attempts, and most of them are over.
+        for second in 0..300 {
+            if second == 270 {
+                device.set_clock_back(correction);
+                device.server.state().strange = None;
+            }
+            device.use_the_page().await;
+            device.advance(1_000).await;
+        }
+
+        assert!(applied(&device, &work), "{correction}");
+    }
+}
+
 #[tokio::test]
 async fn a_server_that_always_has_more_changes_does_not_keep_the_device_busy() {
     let device = device().await;
@@ -568,6 +674,95 @@ async fn a_change_is_not_skipped_because_another_tab_stored_an_older_one() {
     }
 }
 
+/// This tab asks for the Item after its own change. Before the answer is here, somebody deletes the
+/// Item, and another tab has stored that already.
+#[tokio::test]
+async fn an_item_that_was_deleted_for_good_does_not_come_back_with_an_older_answer() {
+    let device = device().await;
+    device.server.state().on_the_way = Some("/items/mail/authority".into());
+    device.accept(favorite("mail")).await;
+    device.settle().await;
+    let deleted = device.server.change(|state| {
+        state.on_the_way = None;
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+        state.last_event()
+    });
+    store_in_another_tab(&device, |state| {
+        state.items.remove("mail");
+        let id = deleted.clone();
+        state.cursor = crate::replica::SyncCursor::CapturedValue { id };
+    })
+    .await;
+
+    device.server.let_arrive();
+    device.settle().await;
+    device.wait_a_while().await;
+
+    assert!(!device.has_pending_work());
+    assert!(device.item("mail").is_none());
+}
+
+/// The same with an answer about a file.
+#[tokio::test]
+async fn an_answer_about_a_file_does_not_bring_its_item_back() {
+    let server = server();
+    server.add_file("mail");
+    let device = TestRuntime::start(&server).await;
+    device.server.state().on_the_way = Some("/items/mail/attachments".into());
+    let rename = RuntimeRequest::RenameAttachment {
+        account_id: account(),
+        attachment_id: "file".into(),
+        name: "renamed.txt".into(),
+    };
+    let rename = in_background(&device, rename);
+    device.settle().await;
+    device.server.change(|state| {
+        state.on_the_way = None;
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+    });
+    device.settle().await;
+    assert!(device.item("mail").is_none());
+
+    device.server.let_arrive();
+    let _ = rename.await.unwrap();
+    device.wait_a_while().await;
+
+    assert!(device.item("mail").is_none());
+}
+
+/// Both tabs wait for a refresh, and the other one is through first. It does not know what this one
+/// has just sent.
+#[tokio::test]
+async fn an_import_ends_also_when_another_tab_did_the_refresh() {
+    let (first, second) = two_tabs().await;
+    first.disk.has_no_turns.store(true, Ordering::SeqCst);
+    stall(&first, "/travel-mode");
+    second
+        .runtime
+        .require_authority_refresh(&account())
+        .await
+        .unwrap();
+    second.settle().await;
+    let work = first.accept(import(HOME, &["One", "Two"])).await;
+    first.settle().await;
+    assert_eq!(first.server.state().effects.len(), 1);
+
+    // The other tab stores what it fetched before the Import, and then it is closed.
+    first.server.state().on_the_way = Some("/sync/changes".into());
+    go_on(&first).await;
+    first.server.let_arrive();
+    first.settle().await;
+    drop(second);
+    first.server.state().on_the_way = None;
+    first.server.let_arrive();
+    first.deliver().await;
+
+    assert!(applied(&first, &work));
+    assert_eq!(first.items().len(), 4);
+}
+
 #[tokio::test]
 async fn a_change_that_another_tab_let_go_was_never_applied() {
     let (first, second) = two_tabs().await;
@@ -663,6 +858,28 @@ async fn changes_of_a_vault_arrive_in_their_order() {
 
     assert_eq!(device.server.state().vaults[0].name, "Third");
     assert_eq!(device.server.state().effects.len(), 3);
+}
+
+/// The Move gets no answer at first. Deleting the Vault that the Item leaves must not overtake it.
+#[tokio::test]
+async fn an_item_that_moves_out_of_a_vault_survives_the_deletion_of_that_vault() {
+    let device = device().await;
+    device.server.state().strange = Some(("/moves".into(), problem(500, "INTERNAL_ERROR")));
+    device.accept(move_item("mail", WORK)).await;
+    let delete = RuntimeRequest::DeleteVault {
+        account_id: account(),
+        vault_id: HOME.into(),
+    };
+    device.request(delete).await.unwrap();
+    device.settle().await;
+    assert!(device.server.state().effects.is_empty());
+
+    device.server.state().strange = None;
+    device.deliver().await;
+
+    assert_eq!(device.server.state().effects.len(), 2);
+    assert!(stored(&device, "mail").contains("Mail"));
+    assert_eq!(device.item("mail").unwrap().vault_id, WORK);
 }
 
 // ------------------------------------------------------------------ several changes of one Item
@@ -834,6 +1051,75 @@ async fn several_edits_survive_a_new_vault_key() {
     assert!(device.item("mail").unwrap().favorite);
 }
 
+/// My first change expects version 2. Somebody else's version 2 wins, and my form is still open. The
+/// number is the same, the content is not.
+#[tokio::test]
+async fn a_form_does_not_overwrite_what_somebody_else_saved_meanwhile() {
+    let device = device().await;
+    device.server.state().offline = true;
+    device.accept(device.edit("mail", "Mine, first")).await;
+    let form = device.edit("mail", "Mine, second");
+    device.server.edit_item("mail", &login("Theirs"));
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+
+    let answer = device.request(form).await.unwrap();
+    let RuntimeResponse::ItemEditNotSaved { rejection_code, .. } = answer else {
+        panic!("expected an edit that was not saved, got {answer:?}");
+    };
+    assert_eq!(rejection_code, "item_version_conflict");
+    device.wait_a_while().await;
+
+    assert!(stored(&device, "mail").contains("Theirs"));
+    let titles = device.titles();
+    assert!(titles.contains(&("Theirs".into(), ItemProjectionStatus::Authoritative)));
+    assert!(titles.contains(&("Mine, second".into(), ItemProjectionStatus::Failed)));
+}
+
+/// The form is about an Item that is gone when the person saves it.
+#[tokio::test]
+async fn what_was_typed_for_an_item_that_is_gone_is_not_lost() {
+    let device = device().await;
+    let form = device.edit("mail", "Mine");
+    device.server.change(|state| {
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+    });
+    device.settle().await;
+    assert!(device.item("mail").is_none());
+
+    device.request(form).await.unwrap();
+
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 1);
+    assert_eq!(unsaved[0].rejection_code, "item_not_found");
+    let saved = save_as_new(&device, &unsaved[0].operation_id, WORK).await;
+    device.deliver().await;
+    assert!(stored(&device, &saved.item_ids[0]).contains("Mine"));
+}
+
+/// Neither changes what the Item says.
+#[tokio::test]
+async fn a_form_stays_valid_when_the_vault_gets_a_new_key_or_somebody_marks_the_item() {
+    let device = device().await;
+    let form = device.edit("mail", "Mine");
+    device.server.change(|state| {
+        let mail = state.items.iter_mut().find(|item| item.id == "mail");
+        let mail = mail.unwrap();
+        (mail.version, mail.favorite) = (mail.version + 1, true);
+        state.event("item_updated", "item", "mail", Some(HOME));
+    });
+    device.server.replace_key(HOME, NEW_KEY);
+    device.wait_a_while().await;
+
+    let edit = device.accept(form).await;
+    device.deliver().await;
+    assert!(applied(&device, &edit));
+
+    assert!(stored(&device, "mail").contains("Mine"));
+    assert!(device.item("mail").unwrap().favorite);
+}
+
 /// A storage that takes its time with a file.
 struct SlowStorage(Arc<tokio::sync::Semaphore>);
 
@@ -975,6 +1261,28 @@ async fn an_import_that_could_not_be_saved_goes_into_another_vault() {
     assert!(device.unsaved().is_empty());
 }
 
+/// Its Items are entries of their own in the list. A decision at one of them is about all.
+#[tokio::test]
+async fn an_item_of_a_refused_import_says_how_many_belong_to_it() {
+    let device = device().await;
+    let path = format!("/vaults/{HOME}/item-imports");
+    device.server.state().strange = Some((path, problem(400, "BAD_REQUEST")));
+    device.accept(import(HOME, &["One", "Two", "Three"])).await;
+    device.settle().await;
+    let in_home = format!("/vaults/{HOME}/items/");
+    device.server.state().strange = Some((in_home, problem(400, "BAD_REQUEST")));
+    device.accept(create(HOME, "Alone")).await;
+    device.settle().await;
+
+    let count = |wanted: &str| {
+        let entry = device.items().into_iter();
+        let mut entry = entry.filter(|item| title(&item.data) == wanted);
+        entry.next().unwrap().unsaved.unwrap().item_count
+    };
+    assert_eq!([count("One"), count("Two"), count("Three")], [3; 3]);
+    assert_eq!(count("Alone"), 1);
+}
+
 /// Saving it once more does not bring it back, whatever happens in between.
 #[tokio::test]
 async fn an_unsaved_change_is_saved_once() {
@@ -996,4 +1304,27 @@ async fn an_unsaved_change_is_saved_once() {
     );
     device.deliver().await;
     assert_eq!(device.server.state().effects.len(), 1);
+}
+
+/// The page still shows the entry when Travel mode hides its Vault.
+#[tokio::test]
+async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
+    let device = device().await;
+    let in_work = format!("/vaults/{WORK}/items/");
+    device.server.state().strange = Some((in_work, problem(400, "BAD_REQUEST")));
+    let work = device.accept(create(WORK, "Mine")).await;
+    device.settle().await;
+    device.server.hide_vaults(&[WORK]);
+    device.settle().await;
+
+    let discard = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: work.operation_id.clone(),
+    };
+    let answer = device.request(discard).await.unwrap_err();
+    assert_eq!(answer.code, RuntimeErrorCode::AuthorityMissing);
+
+    device.server.hide_vaults(&[]);
+    device.settle().await;
+    assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
 }
