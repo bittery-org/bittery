@@ -2312,5 +2312,15 @@
 	"window_sign_in_title": "Sign in",
 	"window_steps": "Step {step} of 3",
 	"window_stopped": "Bittery does not answer. Close this window and open it again.",
-	"window_open_in_bittery": "Open in Bittery"
+	"window_open_in_bittery": "Open in Bittery",
+	"mobile_app_name": "Bittery",
+	"mobile_error_stopped": "Bittery has stopped. Close the app and open it again.",
+	"mobile_error_unexpected": "Something unexpected happened. Check what is there before you try again.",
+	"mobile_error_account_unavailable": "This account cannot be used on this device right now. Unlock it or sign in again.",
+	"mobile_error_storage": "Bittery could not read or save its data on this device. Check the free space and open the app again.",
+	"mobile_error_gone": "This is no longer there, or you no longer have access.",
+	"mobile_storage_title": "Your saved data cannot be opened",
+	"mobile_storage_text": "Try again first. If that does not help, reset the local data. Bittery then loads everything again from your server.",
+	"mobile_storage_reset_text": "Bittery deletes the vaults and items stored on this device and loads them again after you unlock. Your Secret Key and quick unlock stay.",
+	"mobile_storage_reset_failed": "The reset is not finished. Try again."
 }

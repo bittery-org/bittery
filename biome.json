@@ -18,6 +18,7 @@
 			"!packages/crypto/wasm",
 			"!docs/design-explorations",
 			"!**/target",
+			"!apps/android/**/build",
 			"!**/.turbo",
 			"!**/.vscode",
 			"!**/routeTree.gen.ts",
