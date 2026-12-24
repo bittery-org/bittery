@@ -34,10 +34,10 @@ Bittery yet, so Desktop and Extension may look half new until their turn, but th
 
 ## Steps
 
-1. **Base UI instead of Radix**, with today's look and behaviour. First delete the parts that nobody uses.
-2. **The prototype is final**: `final.html` and `UEBERGABE.md` (values, parts, screens, rules, what is missing) in
+1. Done: **Base UI instead of Radix**, with today's look and behaviour. First delete the parts that nobody uses.
+2. Done: **the prototype is final**: `final.html` and `UEBERGABE.md` (values, parts, screens, rules, what is missing) in
    `docs/design-explorations/web-2027`, which Git ignores. The maintainer approves them.
-3. **The base**, by one person: tokens, the new `DESIGN.md`, the building blocks, the frame (header, column, bar on the
+3. Done: **the base**, by one person: tokens, the new `DESIGN.md`, the building blocks, the frame (header, column, bar on the
    phone) and, as the first real page, the list of Items with an open Item. Everybody copies from it afterwards.
 4. **The pages**, up to three groups at once:
    - Items: new, edit, search, favourites, tags, Trash, share links, Vaults and their members.
