@@ -217,6 +217,29 @@ async fn files_wait_for_a_change_that_is_still_to_be_sent() {
     assert_eq!(sent(&device, "POST", "/attachment-uploads"), 0);
 }
 
+#[tokio::test]
+async fn a_file_is_renamed_after_an_edit_that_was_still_waiting() {
+    let (device, _) = device().await;
+    device.accept(device.edit("bank", "Edited")).await;
+    assert!(device.has_pending_work());
+    device
+        .request_with(rename("renamed.txt"), None)
+        .await
+        .unwrap();
+    assert_eq!(names(&device), ["renamed.txt"]);
+    assert_eq!(device.titles()[0].0, "Edited");
+}
+
+#[tokio::test]
+async fn a_file_is_deleted_after_an_edit_that_was_still_waiting() {
+    let (device, _) = device().await;
+    device.accept(device.edit("bank", "Edited")).await;
+    assert!(device.has_pending_work());
+    device.request_with(delete(), None).await.unwrap();
+    assert!(names(&device).is_empty());
+    assert_eq!(device.titles()[0].0, "Edited");
+}
+
 /// Somebody chooses a file while they still fill in a new Item.
 #[tokio::test]
 async fn a_file_follows_the_new_item_it_was_chosen_for() {
