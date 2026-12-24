@@ -48,7 +48,7 @@ import { ChangeEmailDialog } from "@/components/settings/change-email-dialog";
 import { ChangePasswordDialog } from "@/components/settings/change-password-dialog";
 import { DeleteAccountDialog } from "@/components/settings/delete-account-dialog";
 import { DeviceManagement } from "@/components/settings/device-management";
-import { KeyWords } from "@/components/settings/key-words";
+import { OwnKeyWords } from "@/components/settings/key-words";
 import { RecoveryKeyDialog } from "@/components/settings/recovery-key-dialog";
 import { RegenerateSecretKeyDialog } from "@/components/settings/regenerate-secret-key-dialog";
 import { useImportOnboardingState } from "@/hooks/use-import-onboarding-state";
@@ -241,7 +241,7 @@ function SettingsPage() {
 				{/* ── Security Tab ── */}
 				<TabsContent value="security" className="mt-4">
 					<div className="space-y-6">
-						<KeyWords />
+						<OwnKeyWords />
 						<div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
 							<h2 className="font-semibold text-[10.5px] text-muted-foreground uppercase tracking-[0.06em]">
 								{m.settings_security_heading()}

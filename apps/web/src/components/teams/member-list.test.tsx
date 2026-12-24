@@ -12,6 +12,10 @@ mock.module("@bittery/client-runtime/react", () => ({
 		isPendingFor: () => false,
 	}),
 	useRuntimeGiveAccess: () => ({ mutate: give, isPending: false }),
+	useRuntimeKeyWords: (userId: string | null) => ({
+		status: "ready",
+		data: { de: [`Wort-${userId}`], en: [`word-${userId}`] },
+	}),
 }));
 mock.module("@/providers/i18n-provider", () => ({
 	useI18n: () => ({
@@ -53,8 +57,11 @@ describe("The list of Team members", () => {
 			/>,
 		);
 		expect(view.getByRole("status").textContent).toBe(
-			"team_members_waiting_vaults: Finance, Hosting",
+			"team_members_waiting_vaults: Finance (vaults_common_role_read_only), Hosting (vaults_common_role_read_only)",
 		);
+		// Whoever gives access sees the words of that person. For the others they are a click away.
+		expect(view.getByText("Wort-ann")).toBeTruthy();
+		expect(view.queryByText("Wort-ben")).toBeNull();
 		expect(give).not.toHaveBeenCalled();
 		fireEvent.click(view.getByText("team_members_action_give_access"));
 		expect(give.mock.calls[0]?.[0]).toEqual({

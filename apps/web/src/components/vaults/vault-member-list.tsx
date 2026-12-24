@@ -65,12 +65,15 @@ export function VaultMemberList({
 		removal.mutate(
 			{ vaultId, userId },
 			{
-				onSuccess: ({ vaultIdsDue, vaultsDueForOthers }) => {
+				onSuccess: ({ vaultIdsDue, vaultsDueForOthers, membersChanged }) => {
+					const due = [
+						vaultIdsDue.length + vaultsDueForOthers > 0 &&
+							m.vaults_member_list_toast_key_due(),
+						membersChanged && m.error_vault_members_changed(),
+					].filter(Boolean);
 					toast.success(
 						m.vaults_member_list_toast_member_removed(),
-						vaultIdsDue.length + vaultsDueForOthers > 0
-							? { description: m.vaults_member_list_toast_key_due() }
-							: undefined,
+						due.length > 0 ? { description: due.join(" ") } : undefined,
 					);
 				},
 				onError: (error) => {

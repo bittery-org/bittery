@@ -35,6 +35,7 @@ import {
 	IconUsers as UserPlus,
 } from "@bittery/ui/icons";
 import { useMemo, useState } from "react";
+import { PersonKeyWords } from "@/components/settings/key-words";
 import { useI18n } from "@/providers/i18n-provider";
 
 interface AddMemberDialogProps {
@@ -174,6 +175,15 @@ export function AddMemberDialog({ vaultId, members }: AddMemberDialogProps) {
 								</div>
 							))}
 						</div>
+					) : team.status !== "ready" ? (
+						<p
+							role="alert"
+							className="px-4 py-10 text-center text-muted-foreground text-sm"
+						>
+							{team.status === "failed"
+								? m.server_read_failed_title()
+								: m.server_read_offline_title()}
+						</p>
 					) : filteredMembers.length === 0 ? (
 						<div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
 							<UserPlus className="h-8 w-8 text-muted-foreground/50" />
@@ -210,6 +220,7 @@ export function AddMemberDialog({ vaultId, members }: AddMemberDialogProps) {
 											<div className="truncate text-muted-foreground text-xs">
 												{member.email}
 											</div>
+											<PersonKeyWords userId={member.userId} />
 										</div>
 										<div className="flex shrink-0 items-center gap-2">
 											{!isAdded && (

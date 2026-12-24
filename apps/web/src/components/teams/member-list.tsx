@@ -15,6 +15,7 @@ import {
 	toast,
 } from "@bittery/ui";
 import { IconUser as UserMinus } from "@bittery/ui/icons";
+import { PersonKeyWords } from "@/components/settings/key-words";
 import { useI18n } from "@/providers/i18n-provider";
 
 const REFRESHED_KEYS = [apiQueryKeys.teams.all];
@@ -40,9 +41,10 @@ export function MemberList({
 		removal.mutate(
 			{ teamId, userId },
 			{
-				onSuccess: ({ vaultIdsDue, vaultsDueForOthers }) => {
+				onSuccess: ({ vaultIdsDue, vaultsDueForOthers, membersChanged }) => {
 					const due = [
 						vaultIdsDue.length > 0 && m.team_members_toast_keys_due(),
+						membersChanged && m.error_vault_members_changed(),
 						vaultsDueForOthers === 1 &&
 							m.team_members_toast_keys_due_others_single(),
 						vaultsDueForOthers > 1 &&
@@ -108,6 +110,19 @@ export function MemberList({
 				return m.team_role_admin();
 			default:
 				return m.team_role_member();
+		}
+	};
+
+	const getVaultRoleLabel = (
+		role: TeamPageMember["waitingVaults"][number]["role"],
+	) => {
+		switch (role) {
+			case "admin":
+				return m.vaults_common_role_admin();
+			case "read-only":
+				return m.vaults_common_role_read_only();
+			default:
+				return m.vaults_common_role_member();
 		}
 	};
 
@@ -177,7 +192,10 @@ export function MemberList({
 								<p className="text-muted-foreground text-xs" role="status">
 									{m.team_members_waiting_vaults({
 										vaults: member.waitingVaults
-											.map(({ name }) => name)
+											.map(
+												({ name, role }) =>
+													`${name} (${getVaultRoleLabel(role)})`,
+											)
 											.join(", "),
 									})}
 								</p>
@@ -190,6 +208,13 @@ export function MemberList({
 									{m.team_members_action_give_access()}
 								</Button>
 							</div>
+						)}
+
+						{!isCurrentUser && (
+							<PersonKeyWords
+								userId={member.userId}
+								startsOpen={member.waitingVaults.length > 0}
+							/>
 						)}
 
 						<div className="mt-3 flex items-center justify-between border-t pt-3">
