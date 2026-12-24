@@ -113,6 +113,7 @@ async function fixture(withAttachment = false) {
 		accountId,
 		replicaRevision: "2",
 		nextVaultColor: "teal" as const,
+		lastUsed: { items: {}, vaults: {} },
 		vaults: [
 			{
 				vaultId: "vault",

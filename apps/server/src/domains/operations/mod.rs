@@ -98,9 +98,8 @@ impl ItemOperationEffect {
     /// The normalized concurrency precondition, or none where the route has none.
     fn precondition(&self) -> Option<i32> {
         match self {
-            Self::Create(_) => None,
+            Self::Create(_) | Self::SetFavorite(_) => None,
             Self::Update(input) => Some(input.expected_version),
-            Self::SetFavorite(input) => Some(input.expected_version),
             Self::Trash(input) => Some(input.expected_version),
             Self::Restore(input) => Some(input.expected_version),
             Self::Move(input) => Some(input.expected_version),

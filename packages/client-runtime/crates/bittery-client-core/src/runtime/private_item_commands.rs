@@ -32,7 +32,7 @@ impl Runtime {
         .await
     }
 
-    /// The selection and the ciphertext still have to describe the same revision.
+    /// The person duplicates what they saw, so the Item still has to be the same one.
     fn select_private_duplicate_source(
         state: &AccountState,
         session: &Session,
@@ -43,7 +43,6 @@ impl Runtime {
         if guard.account_id != state.account_id
             || guard.incarnation_id != state.incarnation
             || guard.lock_epoch != state.lock_epoch
-            || guard.replica_revision != state.revision
             || guard.source_item_id != source_item_id
         {
             return Err(stale_duplicate_source());

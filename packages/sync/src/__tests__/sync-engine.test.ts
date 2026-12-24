@@ -1328,10 +1328,7 @@ describe("outbound queue multi-account drain isolation", () => {
 				id: "later-edit",
 				type: "update",
 				encryptedPayload,
-				// Written against the version the favorite before it reaches, the way a real
-				// client chains: the retained outcome now reports that version, so a command
-				// still sitting on the stale one would rightly be refused.
-				baseVersion: 2,
+				// The favorite before it raises no version.
 				timestamp: 3,
 			}),
 		);
@@ -2095,9 +2092,8 @@ describe("outbound queue multi-account drain isolation", () => {
 			});
 			await queue.enqueue(
 				buildDeleteMutation("account_a", "item_a", {
-					id: "favorite",
-					type: "toggle_favorite",
-					favorite: true,
+					id: "restore",
+					type: "restore",
 					baseVersion: 1,
 				}),
 			);
@@ -2150,15 +2146,14 @@ describe("outbound queue multi-account drain isolation", () => {
 				),
 				etag: `"${version}"`,
 			});
-			client.items.setFavorite = async (
+			client.items.restore = async (
 				itemId: string,
-				_input: unknown,
 				options: TestWriteOptions,
 			) => {
 				requireCas(options);
 				version += 1;
 				return {
-					...appliedOutcome("set_item_favorite", itemId, version),
+					...appliedOutcome("restore_item", itemId, version),
 					etag: `"${version}"`,
 				};
 			};

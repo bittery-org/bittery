@@ -57,6 +57,7 @@ export interface SyncMetadataMap {
 	item_restored: DefaultSyncMetadata;
 	item_permanently_deleted: DefaultSyncMetadata;
 	item_moved: ItemMovedMetadata;
+	item_favorite_updated: DefaultSyncMetadata;
 	vault_created: DefaultSyncMetadata;
 	vault_updated: DefaultSyncMetadata;
 	vault_deleted: DefaultSyncMetadata;

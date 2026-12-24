@@ -34,6 +34,8 @@ pub(crate) struct AccountState {
     /// The key this Device trusts for each Vault it ever had. An entry outlives its Vault, so a
     /// Vault that comes back is compared with what it was.
     pub known_keys: BTreeMap<String, KnownKey>,
+    /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
+    pub last_used: BTreeMap<String, Arc<LastUsedRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
@@ -184,6 +186,7 @@ pub(crate) struct AuthorityItemRecord {
     pub id: String,
     pub vault_id: String,
     pub category: AuthorityItemCategory,
+    /// Starred by this person. Nobody else sees it, and it is no change of the Item.
     pub favorite: bool,
     pub encrypted_data: String,
     pub encryption_iv: String,
@@ -196,6 +199,15 @@ pub(crate) struct AuthorityItemRecord {
     pub updated_at: String,
     pub deleted_at: Option<String>,
     pub attachments: Vec<AuthorityAttachmentRecord>,
+}
+
+/// When this person used a Vault and its Items on this Device, sealed under the master unlock key. It
+/// is never sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LastUsedRecord {
+    pub vault_id: String,
+    pub sealed: String,
 }
 
 impl AccountState {
@@ -213,6 +225,7 @@ impl AccountState {
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
+            last_used: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
             operations: BTreeMap::new(),
@@ -237,11 +250,26 @@ impl AccountState {
         operations.filter(|operation| operation.rejected.is_none())
     }
 
-    /// The last change of an Item that the Server has not answered yet.
+    /// The last change of an Item that the Server has not answered yet. A star is none.
     pub(crate) fn waiting_change_of(&self, item_id: &str) -> Option<&Arc<OperationRecord>> {
         self.waiting()
             .filter(|operation| operation.target.item_id() == Some(item_id))
+            .filter(|operation| operation.overlay.is_some())
             .max_by_key(|operation| operation.position)
+    }
+
+    /// The stars that wait to be sent. The last one of an Item counts.
+    pub(crate) fn waiting_favorites(&self) -> BTreeMap<&str, bool> {
+        let stars = self.waiting().filter_map(|work| {
+            let item_id = work.target.item_id()?;
+            Some((work.position, item_id, work.favorite()?))
+        });
+        let mut stars: Vec<_> = stars.collect();
+        stars.sort_unstable();
+        let stars = stars.into_iter();
+        stars
+            .map(|(_, item_id, favorite)| (item_id, favorite))
+            .collect()
     }
 
     /// An Item as the person sees it: what the Server confirmed, with every change on top that waits.
@@ -261,7 +289,7 @@ impl AccountState {
             id: item_id.to_owned(),
             vault_id: change.vault_id().to_owned(),
             category: overlay.category.clone(),
-            favorite: overlay.favorite,
+            favorite: self.item(item_id).is_some_and(|item| item.favorite),
             encrypted_data: overlay.encrypted_data.clone(),
             encryption_iv: overlay.encryption_iv.clone(),
             encryption_algorithm: overlay.encryption_algorithm.clone(),
@@ -284,10 +312,18 @@ impl AccountState {
         let Some(refused) = refused.cloned() else {
             return;
         };
+        if refused.favorite().is_some() {
+            // The Item or its Vault is gone for this person, so there is nothing to decide about.
+            self.operations.remove(operation_id);
+            return;
+        }
         let item_id = refused.target.item_id();
+        // An Item that was never created has no stars. Otherwise they do not build on its content.
+        let ends_stars = refused.kind == OperationKind::CreateItem;
         let mut later: Vec<_> = self
             .waiting()
             .filter(|it| it.position > refused.position)
+            .filter(|it| ends_stars || it.favorite().is_none())
             .filter(|it| item_id.is_some() && it.target.item_id() == item_id)
             .cloned()
             .collect();
@@ -487,6 +523,8 @@ impl AccountState {
         self.items = shared(items, &self.items, |item| &item.id);
         self.items
             .retain(|_, item| self.vaults.contains_key(&item.vault_id));
+        self.last_used
+            .retain(|vault_id, _| self.vaults.contains_key(vault_id));
         for vault in self.vaults.values().cloned().collect::<Vec<_>>() {
             self.remember(&vault);
         }
@@ -501,6 +539,7 @@ impl AccountState {
         self.travel_policy = Some(policy);
         let hidden = self.hidden_vault_ids().to_vec();
         self.vaults.retain(|id, _| !hidden.contains(id));
+        self.last_used.retain(|id, _| !hidden.contains(id));
         self.items
             .retain(|_, item| !hidden.contains(&item.vault_id));
         for operation in self.operations.values_mut() {

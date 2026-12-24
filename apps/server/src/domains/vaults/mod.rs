@@ -125,7 +125,6 @@ pub(crate) struct UpdateItemEffectInput {
 pub(crate) struct FavoriteItemEffectInput {
     pub(crate) item_id: String,
     pub(crate) favorite: bool,
-    pub(crate) expected_version: i32,
     pub(crate) client_id: Option<String>,
 }
 

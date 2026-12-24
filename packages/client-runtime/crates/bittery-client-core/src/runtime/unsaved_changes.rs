@@ -105,13 +105,19 @@ fn refused_drafts(
     refused: &OperationRecord,
 ) -> Result<Vec<ImportItemDraft>, RuntimeError> {
     let key = vault_key_of(state, material, refused);
+    let imported = refused.imported().map_or(Vec::new(), |body| body.items);
+    let starred = |item_id: &str| {
+        imported
+            .iter()
+            .any(|it| it.item_id == item_id && it.favorite)
+    };
     overlays_of(state, refused)
         .into_iter()
         .map(|(item_id, overlay)| {
             let key = key.as_ref().map(|key| key.as_slice());
             Ok(ImportItemDraft {
                 draft: decrypt_overlay(material, key, refused, &item_id, &overlay)?,
-                favorite: overlay.favorite,
+                favorite: starred(&item_id),
             })
         })
         .collect()

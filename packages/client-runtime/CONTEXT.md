@@ -94,8 +94,8 @@ document. The generator is deterministic, committed output is compiled into the 
 fails on either OpenAPI drift or generator drift. Expanding the allowlist is an explicit Runtime
 network-contract change; unrelated Server schemas never enter this package automatically.
 
-The local store is `replica/` in Core. An Account is one head and three kinds of rows: `vault`, `item`
-and `operation`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
+The local store is `replica/` in Core. An Account is one head and four kinds of rows: `vault`, `item`,
+`operation` and `lastUsed`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
 and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
 again on what is there now, so every check belongs into the change itself. The head also remembers
 which key this Device trusts for each Vault (`known_keys`), because that has to outlive the row of the
@@ -146,10 +146,17 @@ against the Items it just received. The Members are kept in the row of their Vau
 without a connection and go when the Vault goes. An Item says who changed it last by the name in that
 list; somebody who is not in it any more is a former Member.
 
-The first frame is complete. With many Vaults and people the Vaults are larger than what somebody edits,
-so a later frame leaves them out while nothing about them changed (`ItemsUpdate`), and the registry in
-`src/client/` puts both together. A Lock takes back what no host has read, and the frame after it is
-complete again.
+The first frame is complete. Every later one names only what is different (`ItemsUpdate`), and the
+registry in `src/client/` puts both together: with many Vaults and people the Vaults are larger than what
+somebody edits, and a copied password changes no Item at all. A Lock takes back what no host has read,
+and the frame after it is complete again.
+
+A Favorite belongs to the person and not to the Item. Starring is accepted work like any other, but it
+names no version and raises none, so the edits before and after it do not notice it.
+
+`runtime/last_used.rs` remembers when this person used an Item or a Vault here. Each Vault has one row of
+its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
+locked, and new credentials start again without them. Nothing of it is ever sent.
 
 The first Login shape is a closed subset of the existing TypeScript `DecryptedItemData`: `title`,
 optional `url`, `urls`, optional `username`, optional `password`, optional `notes`, optional `note`,

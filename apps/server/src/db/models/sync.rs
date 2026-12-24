@@ -71,8 +71,9 @@ pub struct DbBootstrapVaultAccessRow {
 }
 
 /// Column list for `item` SELECTs that populate `DbBootstrapItemRow`.
-/// Must stay in sync with that struct's field order and casts.
-pub(crate) const BOOTSTRAP_ITEM_COLUMNS: &str = "id, vault_id, category::text AS category, favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by, created_at, updated_at, deleted_at, in_vault_since";
+/// Must stay in sync with that struct's field order and casts. `$2` is the User who looks, because
+/// everybody has their own Favorites.
+pub(crate) const BOOTSTRAP_ITEM_COLUMNS: &str = "id, vault_id, category::text AS category, EXISTS (SELECT 1 FROM item_favorite WHERE item_favorite.item_id = item.id AND item_favorite.user_id = $2) AS favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by, created_at, updated_at, deleted_at, in_vault_since";
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DbBootstrapItemRow {

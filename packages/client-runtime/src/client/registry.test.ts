@@ -9,6 +9,7 @@ function itemsProjection(accountId: string, title: string) {
 			accountId,
 			replicaRevision: "1",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{
@@ -132,10 +133,7 @@ describe("observation registry", () => {
 		const update = (title: string) => {
 			const { accountId, replicaRevision, items } = frame(title);
 			const value = { accountId, replicaRevision, items };
-			transport.publish({
-				type: "itemsUpdate",
-				value: { ...value, unreadable: [], unsaved: [] },
-			});
+			transport.publish({ type: "itemsUpdate", value });
 		};
 
 		const stop = store.subscribe(() => undefined);

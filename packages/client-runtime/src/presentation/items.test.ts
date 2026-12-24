@@ -31,6 +31,7 @@ const PERSONAL_VAULT = {
 
 const ONE_ITEM: ItemsProjection = {
 	nextVaultColor: "teal",
+	lastUsed: { items: {}, vaults: {} },
 	accountId: "account-1",
 	replicaRevision: "4",
 	vaults: [PERSONAL_VAULT],
@@ -120,6 +121,7 @@ describe("Runtime Items projection mapping", () => {
 			accountId: "account-1",
 			replicaRevision: "4",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{
@@ -169,6 +171,7 @@ describe("Runtime Items projection mapping", () => {
 			accountId: "account-1",
 			replicaRevision: "4",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{
@@ -217,6 +220,7 @@ describe("Runtime Items projection mapping", () => {
 			accountId: "account-1",
 			replicaRevision: "4",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{
@@ -436,6 +440,7 @@ describe("what an unfinished write looks like to the list", () => {
 			accountId: "account-1",
 			replicaRevision: "4",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{

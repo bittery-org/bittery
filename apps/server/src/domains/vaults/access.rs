@@ -73,8 +73,9 @@ pub(super) fn assert_item_write_access(role: VaultRole, message: &str) -> Result
 pub(super) async fn load_item_row<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     item_id: &str,
+    user_id: &str,
 ) -> Result<DbBootstrapItemRow, AppError> {
-    find_item_row(executor, item_id)
+    find_item_row(executor, item_id, user_id)
         .await?
         .ok_or_else(|| AppError::not_found("Item not found"))
 }
@@ -86,11 +87,13 @@ pub(super) async fn load_item_row<'e>(
 pub(super) async fn find_item_row<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     item_id: &str,
+    user_id: &str,
 ) -> Result<Option<DbBootstrapItemRow>, AppError> {
     query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
     )))
     .bind(item_id)
+    .bind(user_id)
     .fetch_optional(executor)
     .await
     .map_err(|error| database_error(error, "Failed to load item"))

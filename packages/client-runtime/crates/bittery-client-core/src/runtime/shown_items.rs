@@ -2,6 +2,7 @@
 use super::item_content::{
     decode_item_plaintext, decrypt_attachment_projections, open_sealed_item, SealedItem,
 };
+use super::last_used::UsedLines;
 use super::reseal::decrypt_overlay;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::*;
@@ -11,7 +12,7 @@ use crate::{
     },
     replica::ItemOverlay,
     server_contract::VaultColor,
-    ItemAuthor, VaultProjection,
+    ItemAuthor, LastUsed, VaultProjection,
 };
 use std::collections::BTreeMap;
 
@@ -20,11 +21,16 @@ use std::collections::BTreeMap;
 pub(super) struct ShownItems {
     pub(super) state: Option<Arc<AccountState>>,
     pub(super) items: Vec<ItemProjection>,
+    /// Another number whenever `items`, `unreadable` or `unsaved` says something else than before.
+    pub(super) items_number: u64,
     pub(super) unreadable: Vec<crate::UnreadableItem>,
     pub(super) unsaved: Vec<crate::UnsavedChange>,
     /// The same object until something about them changes, so nobody has to compare or send them
     /// with every change of an Item.
     pub(super) vaults: Arc<ShownVaults>,
+    pub(super) used: UsedLines,
+    /// The same object until something in it changes.
+    pub(super) last_used: Arc<LastUsed>,
 }
 
 #[derive(Default)]
@@ -32,6 +38,13 @@ pub(super) struct ShownVaults {
     pub(super) list: Vec<VaultProjection>,
     /// `None` only before anything is shown.
     pub(super) next_color: Option<VaultColor>,
+}
+
+impl ShownVaults {
+    pub(super) fn next_color(&self, state: &AccountState) -> VaultColor {
+        let next = self.next_color.clone();
+        next.unwrap_or_else(|| state.least_used_color())
+    }
 }
 
 impl Drop for ShownItems {
@@ -54,6 +67,8 @@ struct ShownChange<'a> {
     overlay: std::borrow::Cow<'a, ItemOverlay>,
     /// How many Items the operation is about.
     item_count: usize,
+    /// Only a refused Import says it this way. The stars of all others are in the Account.
+    is_imported_star: bool,
 }
 
 /// The changes in the list, by the identity of their entry. Of the changes that wait, the last one of
@@ -82,13 +97,18 @@ fn shown_changes(state: &AccountState) -> BTreeMap<String, ShownChange<'_>> {
                 operation,
                 overlay: std::borrow::Cow::Borrowed(overlay),
                 item_count: 1,
+                is_imported_star: false,
             };
             changes.insert(entry.to_owned(), change);
         } else if is_unsaved {
             let imported = imported_overlays(operation, &state.user_id);
             let item_count = imported.len();
+            let body = operation.imported().map_or(Vec::new(), |body| body.items);
+            let stars: Vec<_> = body.iter().filter(|it| it.favorite).collect();
             for (item_id, overlay) in imported {
+                let is_imported_star = stars.iter().any(|it| it.item_id == item_id);
                 let change = ShownChange {
+                    is_imported_star,
                     item_id: item_id.clone(),
                     operation,
                     overlay: std::borrow::Cow::Owned(overlay),
@@ -115,7 +135,6 @@ pub(super) fn imported_overlays(
             encryption_algorithm: item.encryption_algorithm,
             encryption_version: 1,
             encrypted_by_user_id: user_id.to_owned(),
-            favorite: item.favorite,
             version: 1,
             created_at: operation.accepted_at.clone(),
             updated_at: operation.accepted_at.clone(),
@@ -191,6 +210,7 @@ pub(super) fn show(
         let before = before.as_deref();
         before.is_some_and(|before| is_same_vault(before, state, vault_id))
     };
+    let mut is_same = before.is_some();
     let mut keys = VaultKeys::new();
     let mut items = Vec::with_capacity(state.items.len() + changes.len());
     let mut unreadable = Vec::new();
@@ -207,7 +227,11 @@ pub(super) fn show(
             && is_same_vault(&item.vault_id);
         let shown = match known.remove(item_id).filter(|_| is_unchanged) {
             Some(shown) => Some(shown),
-            None => show_confirmed(state, material, &mut keys, item),
+            None => {
+                let shown = show_confirmed(state, material, &mut keys, item);
+                is_same &= is_unchanged && shown.is_none();
+                shown
+            }
         };
         // While a refresh is due, its key may only be older than the Item.
         if shown.is_none() && !state.needs_refresh {
@@ -228,22 +252,38 @@ pub(super) fn show(
             && is_same_vault(change.operation.vault_id());
         let shown = match known.remove(entry_id).filter(|_| is_unchanged) {
             Some(shown) => Some(shown),
-            None => show_change(state, material, &mut keys, entry_id, change),
+            None => {
+                let shown = show_change(state, material, &mut keys, entry_id, change);
+                is_same &= is_unchanged && shown.is_none();
+                shown
+            }
         };
         items.extend(shown);
     }
-    for item in &mut items {
-        if let Some(guard) = &mut item.duplicate_source_guard {
-            guard.replica_revision = state.revision;
-            guard.lock_epoch = state.lock_epoch;
-        }
+    let waiting = state.waiting_favorites();
+    for item in items.iter_mut().filter(|item| item.unsaved.is_none()) {
+        let item_id = item.item_id.as_str();
+        let confirmed = || state.item(item_id).is_some_and(|item| item.favorite);
+        let favorite = waiting.get(item_id).copied().unwrap_or_else(confirmed);
+        is_same &= std::mem::replace(&mut item.favorite, favorite) == favorite;
     }
     items.sort_by(|left, right| left.item_id.cmp(&right.item_id));
+    let unsaved = super::unsaved_changes::unsaved_changes(state, material);
+    is_same &= known.is_empty() && unreadable == previous.unreadable && unsaved == previous.unsaved;
+    let used = std::mem::take(&mut previous.used).follow(state, material);
+    let last_used = used.of(&items);
     ShownItems {
         state: Some(state.clone()),
         items,
+        items_number: previous.items_number + u64::from(!is_same),
         unreadable,
-        unsaved: super::unsaved_changes::unsaved_changes(state, material),
+        unsaved,
+        last_used: if last_used == *previous.last_used {
+            Arc::clone(&previous.last_used)
+        } else {
+            Arc::new(last_used)
+        },
+        used,
         vaults: shown_vaults(
             before.as_deref(),
             state,
@@ -304,7 +344,6 @@ fn show_confirmed<'a>(
             lock_epoch: state.lock_epoch,
             source_item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),
-            replica_revision: state.revision,
             source: DuplicateSourceGuard::Authoritative {
                 item_version: item.version,
             },
@@ -342,7 +381,7 @@ fn show_change<'a>(
         item_id: entry_id.to_owned(),
         vault_id: vault_id.to_owned(),
         data: PublicItemDraft::from(&data),
-        favorite: overlay.favorite,
+        favorite: change.is_imported_star,
         deleted_at: overlay.deleted_at.clone(),
         attachments: key.map_or(Vec::new(), |key| {
             decrypt_attachment_projections(account_id, vault_id, key, &overlay.attachments)
@@ -370,7 +409,6 @@ fn show_change<'a>(
             lock_epoch: state.lock_epoch,
             source_item_id: entry_id.to_owned(),
             vault_id: vault_id.to_owned(),
-            replica_revision: state.revision,
             source: DuplicateSourceGuard::AcceptedOverlay {
                 operation_id: operation.operation_id.clone(),
             },

@@ -120,8 +120,12 @@ A free-text label the user puts on an item. Tags live inside the encrypted paylo
 _Avoid_: label, folder, category
 
 **Favorite**:
-A per-item mark that lifts it to the top of lists; the verb for setting it is "star". Unlike a tag it is unencrypted metadata.
+A mark that lifts an Item to the top of the lists of one User; the verb for setting it is "star". Nobody else sees it, and it is no change of the Item. Unlike a tag the Server can read it.
 _Avoid_: pinned, bookmark, shortcut
+
+**Last used**:
+When this person last copied a secret of an Item, filled it in, signed in with it or opened its website, or opened a Vault. Only this Device knows it.
+_Avoid_: recent, history
 
 **Trash**:
 Where a deleted item waits until it is restored or deleted forever. Deleting an item marks it, it does not remove it.

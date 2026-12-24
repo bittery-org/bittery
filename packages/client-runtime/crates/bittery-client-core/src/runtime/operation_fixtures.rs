@@ -554,9 +554,11 @@ impl FakeServer {
         let Some(operation_id) = request.header("idempotency-key") else {
             return completed(400, b"{}".to_vec());
         };
+        let is_star = request.url.ends_with("/favorite");
         let Some(expected_version) = request
             .header("if-match")
             .and_then(|value| value.trim_matches('"').parse::<i32>().ok())
+            .or(is_star.then_some(0))
         else {
             return completed(428, b"{}".to_vec());
         };
@@ -610,7 +612,11 @@ impl FakeServer {
             let Some(position) = position else {
                 return completed(500, b"{}".to_vec());
             };
-            let next_version = expected_version + 1;
+            let next_version = if is_star {
+                items[position].version
+            } else {
+                expected_version + 1
+            };
             if operation_kind == crate::replica::OperationKind::PermanentlyDeleteItem {
                 items.remove(position);
             } else {

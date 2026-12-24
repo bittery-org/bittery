@@ -36,7 +36,8 @@ impl Runtime {
             ended.gone().await;
             let raised = async {
                 let _storage = self.storage_of(account_id).await?;
-                self.raise_lock_number(account_id, held_number).await
+                self.raise_lock_number(account_id, held_number, |_| {})
+                    .await
             };
             result = result.and(raised.await);
         }
@@ -58,7 +59,8 @@ impl Runtime {
         let _sign_in = self.sign_in_of(account_id).await?;
         let state = self.require_snapshot(account_id)?;
         // First, so that no other tab stays open when this one is interrupted.
-        self.raise_lock_number(account_id, held_number).await?;
+        self.raise_lock_number(account_id, held_number, |state| state.last_used.clear())
+            .await?;
         self.forget_sign_in(account_id, &state.incarnation).await?;
         // A sign-in that was storing its result at that moment has called it locked.
         self.access().account(account_id).closed_as = signed_out;
@@ -96,6 +98,7 @@ impl Runtime {
         &self,
         account_id: &AccountId,
         held_number: Option<u64>,
+        forget: impl Fn(&mut AccountState),
     ) -> Result<(), RuntimeError> {
         let Some(stored) = self.replica.stored(account_id).await? else {
             return Ok(());
@@ -105,6 +108,7 @@ impl Runtime {
             .update(account_id, |state| {
                 if state.incarnation == stored.incarnation {
                     state.lock_epoch = state.lock_epoch.max(number);
+                    forget(state);
                 }
                 Ok(())
             })

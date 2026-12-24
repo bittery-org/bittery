@@ -262,7 +262,7 @@ pub(crate) async fn list_vault_attachments_page(
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<VaultAttachmentResponse>, AppError> {
-    let scoped_item = load_item_row(pool, &input.item_id).await?;
+    let scoped_item = load_item_row(pool, &input.item_id, user_id).await?;
     let _access = load_vault_access(pool, &scoped_item.vault_id, user_id).await?;
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
@@ -420,7 +420,7 @@ pub(crate) async fn delete_vault_attachment(
         }
         VaultRole::ReadOnly => return Err(AppError::forbidden("Access denied")),
     }
-    let item_version = load_item_row(&mut *transaction, &attachment.item_id)
+    let item_version = load_item_row(&mut *transaction, &attachment.item_id, user_id)
         .await?
         .version;
     let deleted =
