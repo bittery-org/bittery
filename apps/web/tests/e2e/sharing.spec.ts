@@ -686,14 +686,13 @@ test("two people get one link each, and each link opens once and only for its pe
 			await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 				timeout: VAULT_READY_TIMEOUT_MS,
 			});
-			await gotoRoute(
-				view,
-				url,
-				view.getByText(uiText("share_page_used_title")),
-			);
 		} finally {
 			await recipient.close();
 		}
+		const again = await openAsRecipient(browser, url, (view) =>
+			view.getByText(uiText("share_page_used_title")),
+		);
+		await again.close();
 	}
 });
 
