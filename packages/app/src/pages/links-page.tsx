@@ -154,7 +154,7 @@ function LinkRow({
 					aria-label={m.share_revoke_named({ title })}
 					onClick={() => onRevoke(title)}
 					data-testid="share-revoke-button"
-					className="relative justify-self-end phone:h-11"
+					className="relative justify-self-end phone:col-start-3 phone:row-start-1 phone:h-11"
 				>
 					{m.share_revoke()}
 				</Button>
