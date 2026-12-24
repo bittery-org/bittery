@@ -115,6 +115,8 @@ mod test_server;
 #[cfg(test)]
 mod vault_mutation_tests;
 #[cfg(test)]
+mod vault_people_tests;
+#[cfg(test)]
 mod worker_tests;
 
 pub use attachment::{

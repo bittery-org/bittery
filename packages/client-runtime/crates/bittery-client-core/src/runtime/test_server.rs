@@ -24,6 +24,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub(super) const USER: &str = "user-1";
+/// Somebody else, whom a test does not name.
+const NEIGHBOUR_USER: &str = "user-2";
 const CREATED_AT: &str = "2026-08-23T00:00:00Z";
 
 pub(super) const EMAIL: &str = "user-1@example.com";
@@ -78,16 +80,39 @@ pub(super) struct ServerVault {
     pub(super) key: [u8; 32],
     pub(super) key_version: i32,
     pub(super) wrapped_key: String,
+    /// Everybody else who is in it, in the order they joined.
+    pub(super) others: Vec<ServerMember>,
+}
+
+#[derive(Clone)]
+pub(super) struct ServerMember {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) role: &'static str,
+}
+
+impl ServerMember {
+    fn json(&self) -> Value {
+        let email = format!("{}@example.com", self.id);
+        json!({ "userId": self.id, "name": self.name, "email": email, "role": self.role })
+    }
 }
 
 impl ServerVault {
     fn json(&self) -> Value {
+        let person = ServerMember {
+            id: USER.into(),
+            name: "User One".into(),
+            role: self.role,
+        };
+        let members = [&person].into_iter().chain(&self.others);
+        let members: Vec<_> = members.map(ServerMember::json).collect();
         json!({
             "id": self.id, "name": self.name, "icon": self.icon, "imageUrl": null,
             "vaultType": if self.shared { "team" } else { "personal" },
             "role": self.role,
             "encryptedVaultKey": self.wrapped_key,
-            "keyVersion": self.key_version, "keyRotationDue": false, "members": [], "formerMembers": [],
+            "keyVersion": self.key_version, "keyRotationDue": false, "members": members, "formerMembers": [],
         })
     }
 }
@@ -388,8 +413,7 @@ impl ServerState {
     }
 
     pub(super) fn rename_vault(&mut self, vault_id: &str, name: &str) {
-        let mut vaults = self.vaults.iter_mut();
-        vaults.find(|vault| vault.id == vault_id).unwrap().name = name.into();
+        self.vault_mut(vault_id).name = name.into();
         self.event("vault_updated", "vault", vault_id, Some(vault_id));
     }
 
@@ -528,6 +552,13 @@ impl ServerState {
         self.vaults.iter().find(|vault| vault.id == vault_id)
     }
 
+    pub(super) fn vault_mut(&mut self, vault_id: &str) -> &mut ServerVault {
+        let mut vaults = self.vaults.iter_mut();
+        vaults
+            .find(|vault| vault.id == vault_id)
+            .expect("the Vault exists")
+    }
+
     fn item_mut(&mut self, item_id: &str) -> Option<&mut AuthorityItemRecord> {
         self.items.iter_mut().find(|item| item.id == item_id)
     }
@@ -659,6 +690,7 @@ impl ServerState {
             key: key.as_slice().try_into().unwrap(),
             key_version: 1,
             wrapped_key,
+            others: Vec::new(),
         });
         self.event("vault_created", "vault", vault_id, Some(vault_id));
         json!({ "status": "applied", "vaultId": vault_id })
@@ -1222,6 +1254,7 @@ impl TestServer {
                 key: TEST_VAULT_KEY,
                 key_version: 1,
                 wrapped_key: wrapped_vault_key(holds, vault_id, &TEST_VAULT_KEY, 1),
+                others: Vec::new(),
             });
             state.event("vault_created", "vault", vault_id, Some(vault_id));
         });
@@ -1248,14 +1281,54 @@ impl TestServer {
         });
     }
 
+    /// Somebody joins a Vault, or has another name now.
+    pub(super) fn add_member(&self, vault_id: &str, user_id: &str, name: &str) {
+        self.change(|state| {
+            let vault = state.vault_mut(vault_id);
+            let member = ServerMember {
+                id: user_id.into(),
+                name: name.into(),
+                role: "member",
+            };
+            match vault.others.iter_mut().find(|other| other.id == user_id) {
+                Some(known) => *known = member,
+                None => vault.others.push(member),
+            }
+            state.event(
+                "vault_member_added",
+                "vault_member",
+                user_id,
+                Some(vault_id),
+            );
+        });
+    }
+
+    pub(super) fn remove_member(&self, vault_id: &str, user_id: &str) {
+        self.change(|state| {
+            let vault = state.vault_mut(vault_id);
+            vault.others.retain(|other| other.id != user_id);
+            state.event(
+                "vault_member_removed",
+                "vault_member",
+                user_id,
+                Some(vault_id),
+            );
+        });
+    }
+
     /// Somebody else edits an Item.
     pub(super) fn edit_item(&self, item_id: &str, content: &ItemDraft) {
+        self.edit_item_as(NEIGHBOUR_USER, item_id, content);
+    }
+
+    pub(super) fn edit_item_as(&self, user_id: &str, item_id: &str, content: &ItemDraft) {
         self.change(|state| {
             let vault_id = state.item_mut(item_id).unwrap().vault_id.clone();
             let key = state.vault(&vault_id).unwrap().key;
             let item = state.item_mut(item_id).unwrap();
             item.version += 1;
             item.encryption_version = item.version;
+            item.last_modified_by = user_id.into();
             seal_item(item, content, &key);
             state.event("item_updated", "item", item_id, Some(&vault_id));
         });
@@ -1376,8 +1449,7 @@ impl TestServer {
 impl ServerState {
     /// Names a key as the next one of the Vault, whether or not its content is sealed under it.
     pub(super) fn hand_out_key(&mut self, vault_id: &str, key: [u8; 32]) {
-        let mut vaults = self.vaults.iter_mut();
-        let vault = vaults.find(|vault| vault.id == vault_id).unwrap();
+        let vault = self.vault_mut(vault_id);
         vault.key = key;
         vault.key_version += 1;
         vault.wrapped_key = wrapped_vault_key(vault.holds, vault_id, &key, vault.key_version);

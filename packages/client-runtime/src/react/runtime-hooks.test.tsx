@@ -32,6 +32,7 @@ function itemsProjection(accountId: string, title: string) {
 					favorite: false,
 					createdAt: "2026-08-23T00:00:00Z",
 					updatedAt: "2026-08-23T00:00:00Z",
+					changedBy: { type: "you" as const },
 				},
 			],
 		},
@@ -243,6 +244,7 @@ describe("writable Vault authority from React", () => {
 							name: "Alpha",
 							vaultType: "personal",
 							role: "owner",
+							members: [],
 						},
 						{
 							accountId: "account-2",
@@ -250,6 +252,7 @@ describe("writable Vault authority from React", () => {
 							name: "Beta",
 							vaultType: "team",
 							role: "admin",
+							members: [],
 						},
 					],
 				},
