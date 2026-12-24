@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(
             executor.requests.lock().unwrap().as_slice(),
             [
-                r#"{"dispatchId":"dispatch-7","method":"POST","url":"https://vault.example.test/auth/start","headers":[{"name":"x-first","value":"one"},{"name":"x-second","value":"two"}],"body":[0,1,255],"maxResponseBytes":2}"#
+                r#"{"dispatchId":"dispatch-7","method":"POST","url":"https://vault.example.test/auth/start","headers":[{"name":"x-first","value":"one"},{"name":"x-second","value":"two"}],"body":[0,1,255],"maxResponseBytes":2,"outlivesPage":false}"#
             ]
         );
         assert_eq!(
