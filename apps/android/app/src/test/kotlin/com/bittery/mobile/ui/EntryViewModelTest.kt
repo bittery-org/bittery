@@ -1,0 +1,259 @@
+package com.bittery.mobile.ui
+
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshots.Snapshot
+import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.Address
+import com.bittery.mobile.core.protocol.CreditCardItemData
+import com.bittery.mobile.core.protocol.CustomField
+import com.bittery.mobile.core.protocol.CustomFieldKind
+import com.bittery.mobile.core.protocol.EditableItemDraft
+import com.bittery.mobile.core.protocol.IdentityItemData
+import com.bittery.mobile.core.protocol.ItemAuthor
+import com.bittery.mobile.core.protocol.ItemCategory
+import com.bittery.mobile.core.protocol.ItemDraftField
+import com.bittery.mobile.core.protocol.ItemEditGuard
+import com.bittery.mobile.core.protocol.ItemProjection
+import com.bittery.mobile.core.protocol.ItemProjectionStatus
+import com.bittery.mobile.core.protocol.ItemSuggestions
+import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.NewPassword
+import com.bittery.mobile.core.protocol.NewPasswordStrength
+import com.bittery.mobile.core.protocol.ObservationRequest
+import com.bittery.mobile.core.protocol.OpenItemProjection
+import com.bittery.mobile.core.protocol.OpenedItem
+import com.bittery.mobile.core.protocol.PhoneNumber
+import com.bittery.mobile.core.protocol.PublicItemDraft
+import com.bittery.mobile.core.protocol.PublicLoginItemData
+import com.bittery.mobile.core.protocol.RuntimeOutcome
+import com.bittery.mobile.core.protocol.RuntimeProjection
+import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.TotpAlgorithm
+import com.bittery.mobile.core.protocol.TotpSetup
+import com.bittery.mobile.core.protocol.WrittenLine
+import com.bittery.mobile.ui.items.entry.AnotherWebsite
+import com.bittery.mobile.ui.items.entry.EntryViewModel
+import com.bittery.mobile.ui.items.entry.Line
+import com.bittery.mobile.ui.items.entry.Saved
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+private const val KEY = "JBSWY3DPEHPK3PXP"
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EntryViewModelTest {
+	/** Knows Netflix, refuses the card number `4111`, and has [stored] as the only Item. */
+	private class Notebook(private val stored: PublicItemDraft? = null, private val hasTotp: Boolean = false) : CoreClient {
+		val saved = mutableListOf<RuntimeRequest>()
+
+		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> {
+			val data = checkNotNull(stored)
+			val content =
+				ItemProjection(
+					accountId = "lena",
+					changedBy = ItemAuthor.You,
+					createdAt = "2026-12-01T10:00:00Z",
+					data = data,
+					editGuard = ItemEditGuard("content", "item", "private"),
+					favorite = false,
+					hasTotp = hasTotp,
+					itemId = "item",
+					status = ItemProjectionStatus.Authoritative,
+					updatedAt = "2026-12-01T10:00:00Z",
+					vaultId = "private",
+				)
+			val listed = ListedItem(category = ItemCategory.Login, favorite = false, itemId = "item", status = content.status, steps = emptyList(), title = "", vaultId = "private")
+			return flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content, listed))))
+		}
+
+		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
+			val answer =
+				when (request) {
+					is RuntimeRequest.SuggestItemValues -> RuntimeResponse.ItemValuesSuggested(suggest(request.written))
+					is RuntimeRequest.ReadTotpLink ->
+						RuntimeResponse.TotpLinkRead(TotpSetup("lena", TotpAlgorithm.Sha256, 6, "Stripe", 30, KEY).takeIf { request.link.startsWith("otpauth://") })
+					is RuntimeRequest.ItemTotpKey -> RuntimeResponse.ItemTotpKey(KEY)
+					is RuntimeRequest.RatePassword -> RuntimeResponse.PasswordRated(NewPasswordStrength.Weak)
+					is RuntimeRequest.MakePassword -> RuntimeResponse.PasswordMade(NewPassword("made-by-core", request.recipe, NewPasswordStrength.Strong))
+					is RuntimeRequest.CreateItem, is RuntimeRequest.UpdateItem, is RuntimeRequest.MoveItem -> {
+						saved += request
+						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
+						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
+						else RuntimeResponse.Accepted("new", "operation", "2")
+					}
+					else -> error("not asked here: $request")
+				}
+			return RuntimeOutcome.Succeeded(answer)
+		}
+
+		private fun suggest(written: WrittenLine?): ItemSuggestions {
+			val netflix = { text: String -> "netflix".takeIf { it in text.lowercase() } }
+			return when (written) {
+				is WrittenLine.LoginTitle ->
+					ItemSuggestions(usernames = emptyList(), website = netflix(written.text)?.let { "$it.com" }.orEmpty(), title = "Netflix".takeIf { '.' in written.text })
+				is WrittenLine.Website -> ItemSuggestions(usernames = emptyList(), title = netflix(written.text)?.let { "Netflix" }.orEmpty())
+				else -> ItemSuggestions(usernames = listOf("lena@brandt.example"))
+			}
+		}
+	}
+
+	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+	@After fun tearDown() = Dispatchers.resetMain()
+
+	private fun open(core: CoreClient, itemId: String? = null) = EntryViewModel(core, "lena", itemId, "", "private", "Lena Brandt", Locale.GERMAN)
+
+	private fun EntryViewModel.write(line: Line, text: String) {
+		form.text(line).setTextAndPlaceCursorAtEnd(text)
+		Snapshot.sendApplyNotifications()
+	}
+
+	private fun EntryViewModel.read(line: Line) = form.text(line).text.toString()
+
+	private val login =
+		PublicLoginItemData(
+			customFields = listOf(CustomField("field", "PIN", CustomFieldKind.Password, "1234")),
+			password = "old",
+			title = "GitHub",
+			totpIssuer = "GitHub",
+			url = "https://github.com/",
+			urls = listOf("https://github.example/login"),
+			username = "lena-brandt",
+		)
+
+	@Test
+	fun `name and website of a new login complete each other, but never what somebody wrote`() {
+		val model = open(Notebook())
+		assertEquals(listOf("lena@brandt.example"), model.usernames)
+		model.write(Line.Title, "Netflix")
+		assertEquals("netflix.com", model.read(Line.Website))
+		model.write(Line.Title, "Films")
+		assertEquals("", model.read(Line.Website))
+		model.write(Line.Website, "netflix.com/de")
+		assertEquals("Films", model.read(Line.Title))
+
+		val other = open(Notebook())
+		other.write(Line.Website, "netflix.com")
+		assertEquals("Netflix", other.read(Line.Title))
+	}
+
+	@Test
+	fun `a website written as the name becomes both once somebody goes on`() {
+		val model = open(Notebook())
+		model.write(Line.Title, "netflix.com")
+		assertEquals("netflix.com", model.read(Line.Title))
+		model.leaveTitle()
+		assertEquals("Netflix", model.read(Line.Title))
+		assertEquals("netflix.com", model.read(Line.Website))
+	}
+
+	@Test
+	fun `a line that cannot be right is named, and nothing is lost`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		assertTrue(model.isNothingYet)
+		model.choose(ItemCategory.CreditCard)
+		assertEquals("Lena Brandt", model.read(Line.CardHolder))
+		model.write(Line.CardNumber, "4111")
+		assertNull(model.save())
+		assertEquals(Line.CardNumber, model.form.problem)
+		model.write(Line.CardNumber, "4111111111111111")
+		assertNull(model.form.problem)
+		assertEquals("new", (model.save() as Saved.Done).itemId)
+	}
+
+	@Test
+	fun `whatever nobody touches is no change, and nothing is sent for it`() = runTest {
+		val drafts =
+			listOf(
+				PublicItemDraft.Login(login),
+				PublicItemDraft.CreditCard(CreditCardItemData(cardNumber = "3782 822463 10005", expiryDate = "8/2029", title = "Amex")),
+				PublicItemDraft.Identity(
+					IdentityItemData(
+						addresses = listOf(Address("Köln", "", "address", "", "Am Markt 1", "50667")),
+						dateOfBirth = "1984-05-14",
+						phoneNumbers = listOf(PhoneNumber("phone", "Fax", "0221 1")),
+						title = "Lena",
+					),
+				),
+			)
+		for (draft in drafts) {
+			val core = Notebook(draft)
+			val model = open(core, "item")
+			assertFalse(model.isChanged)
+			model.form.add(AnotherWebsite())
+			assertFalse("an empty line is nothing yet", model.isChanged)
+			assertTrue(model.save() is Saved.Done)
+			assertEquals(emptyList<RuntimeRequest>(), core.saved)
+		}
+	}
+
+	@Test
+	fun `what was taken away can be brought back until the form is saved`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login), hasTotp = true)
+		val model = open(core, "item")
+		val pin = model.form.fields.single()
+		model.form.remove(pin)
+		model.form.remove(Line.CodeKey)
+		assertTrue(model.isChanged)
+		model.form.bringBack(pin)
+		model.form.bringBack(Line.CodeKey)
+		assertFalse(model.isChanged)
+		model.form.remove(pin)
+		model.save()
+		val data = (core.saved.single() as RuntimeRequest.UpdateItem).draft.let { it as EditableItemDraft.Login }.data
+		assertEquals(emptyList<CustomField>(), data.customFields)
+		assertNull("nobody touched the key, so Core keeps its own", data.totpSecret)
+
+		model.form.remove(Line.CodeKey)
+		model.save()
+		assertEquals("", ((core.saved.last() as RuntimeRequest.UpdateItem).draft as EditableItemDraft.Login).data.totpSecret)
+	}
+
+	@Test
+	fun `another Vault is a move, and only that`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core, "item")
+		model.form.vaultId = "house"
+		assertTrue(model.isChanged)
+		model.save()
+		assertEquals(listOf(RuntimeRequest.MoveItem("lena", "item", "house")), core.saved)
+	}
+
+	@Test
+	fun `a link for an authenticator fills in everything it knows`() {
+		val model = open(Notebook())
+		model.choose(ItemCategory.Authenticator)
+		model.write(Line.CodeKey, "otpauth://totp/Stripe:lena?secret=$KEY")
+		assertEquals(listOf("Stripe", KEY, "lena"), listOf(Line.Title, Line.CodeKey, Line.CodeAccount).map { model.read(it) })
+		assertTrue(model.form.has(Line.CodeSettings))
+		assertEquals(TotpAlgorithm.Sha256, model.form.code.algorithm)
+	}
+
+	@Test
+	fun `a password that Bittery made keeps its rating until somebody changes it`() {
+		val model = open(Notebook())
+		model.maker.make()
+		Snapshot.sendApplyNotifications()
+		assertEquals("made-by-core", model.read(Line.Password))
+		assertEquals(NewPasswordStrength.Strong, model.maker.strength)
+		model.write(Line.Password, "made-by-me")
+		assertNull(model.maker.recipe)
+		assertEquals(NewPasswordStrength.Weak, model.maker.strength)
+	}
+}

@@ -28,6 +28,7 @@ import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.BottomSheet
+import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -72,10 +73,10 @@ fun AccountSheet(account: AccountStatus, all: List<AccountStatus>, actions: Acco
 			Text(account.label(all), color = look.inkQuiet, style = Type.small)
 		}
 		OtherAccounts(account, all, onChoose = { leaving { actions.choose(it) }() }, onAdd = leaving(actions::add))
-		Entry(R.drawable.lucide_settings, R.string.settings, leaving(actions::openSettings))
-		Entry(R.drawable.lucide_trash_2, R.string.trash, leaving(actions::openTrash))
-		Entry(R.drawable.lucide_lock, R.string.lock, leaving(actions::lock))
-		Entry(R.drawable.lucide_log_out, R.string.nav_menu_log_out, leaving(actions::signOut))
+		SheetEntry(R.drawable.lucide_settings, R.string.settings, leaving(actions::openSettings))
+		SheetEntry(R.drawable.lucide_trash_2, R.string.trash, leaving(actions::openTrash))
+		SheetEntry(R.drawable.lucide_lock, R.string.lock, leaving(actions::lock))
+		SheetEntry(R.drawable.lucide_log_out, R.string.nav_menu_log_out, leaving(actions::signOut))
 	}
 }
 
@@ -95,7 +96,7 @@ fun OtherAccountSheet(
 	}
 	BottomSheet(onLeave) {
 		OtherAccounts(account, all, onChoose = { leaving { onChoose(it) }() }, onAdd = leaving(onAdd))
-		Entry(R.drawable.lucide_log_out, R.string.account_remove_here, leaving(onRemove), look.dangerInk)
+		SheetEntry(R.drawable.lucide_log_out, R.string.account_remove_here, leaving(onRemove), look.dangerInk)
 	}
 }
 
@@ -111,7 +112,7 @@ private fun OtherAccounts(account: AccountStatus, all: List<AccountStatus>, onCh
 			style = Type.tiny.medium,
 		)
 	for (other in others) OtherAccount(other, all) { onChoose(other.accountId) }
-	Entry(R.drawable.lucide_plus, R.string.account_add, onAdd)
+	SheetEntry(R.drawable.lucide_plus, R.string.account_add, onAdd)
 }
 
 @Composable
@@ -134,21 +135,5 @@ private fun OtherAccount(account: AccountStatus, all: List<AccountStatus>, onCli
 			val locked = stringResource(R.string.account_is_locked)
 			Sign(R.drawable.lucide_lock, Modifier.semantics { contentDescription = locked }, 14.dp, look.inkQuiet)
 		}
-	}
-}
-
-@Composable
-private fun Entry(@DrawableRes sign: Int, @StringRes text: Int, onClick: () -> Unit, ink: Color = Color.Unspecified) {
-	Row(
-		Modifier.fillMaxWidth()
-			.clip(Shapes.inner)
-			.clickable(role = Role.Button, onClick = onClick)
-			.heightIn(min = 48.dp)
-			.padding(horizontal = 10.dp, vertical = 6.dp),
-		Arrangement.spacedBy(14.dp),
-		Alignment.CenterVertically,
-	) {
-		Sign(sign, tint = ink.takeOrElse { look.inkSoft })
-		Text(stringResource(text), color = ink)
 	}
 }

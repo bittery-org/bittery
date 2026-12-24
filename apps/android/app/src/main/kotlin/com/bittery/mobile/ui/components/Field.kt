@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -21,19 +22,26 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.ui.theme.Layer
@@ -61,6 +69,14 @@ fun Field(
 	writing: TextStyle = Type.row,
 	/** Puts what somebody writes into its form. */
 	transformation: InputTransformation? = null,
+	/** How it is read, when that is not how it is stored. */
+	reading: OutputTransformation? = null,
+	/** The least height of several lines. One line without it. */
+	paragraph: Dp? = null,
+	/** For a name that stands above the field. TalkBack still hears it. */
+	hasNameInside: Boolean = true,
+	/** At the end of the line, like the eye of a secret. */
+	trailing: (@Composable () -> Unit)? = null,
 	onDone: KeyboardActionHandler? = null,
 ) {
 	val interactions = remember { MutableInteractionSource() }
@@ -71,17 +87,24 @@ fun Field(
 		if (error != null || isFocused) listOf(Layer(true, 0.dp, 0.dp, 0.dp, 1.5.dp, edge)) else look.shadowWell
 	val inked = writing.copy(color = look.ink)
 	val decorated: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-		Column(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Arrangement.Center) {
-			Text(label, color = look.inkQuiet, style = Type.tiny.copy(lineHeight = Type.tiny.fontSize * 1.25))
-			Box {
-				if (state.text.isEmpty()) Placeholder(placeholder, writing)
-				inner()
+		Row(verticalAlignment = if (paragraph == null) Alignment.CenterVertically else Alignment.Top) {
+			Column(
+				Modifier.weight(1f).padding(start = 16.dp, top = 7.dp, end = if (trailing == null) 16.dp else 0.dp, bottom = 7.dp),
+				Arrangement.Center,
+			) {
+				if (hasNameInside) Text(label, color = look.inkQuiet, style = Type.tiny.copy(lineHeight = Type.tiny.fontSize * 1.25))
+				Box(if (paragraph == null) Modifier else Modifier.padding(vertical = 4.dp)) {
+					if (state.text.isEmpty()) Placeholder(placeholder, Type.row.copy(fontSize = writing.fontSize))
+					inner()
+				}
 			}
+			trailing?.invoke()
 		}
 	}
 	val field =
-		Modifier.fillMaxWidth().heightIn(min = 56.dp).surface(Shapes.inner, look.well, layers).semantics {
+		Modifier.fillMaxWidth().heightIn(min = paragraph ?: if (hasNameInside) 56.dp else 44.dp).surface(Shapes.inner, look.well, layers).semantics {
 			contentDescription = label
+			if (isSecret) saysOnlyDots(state)
 			if (error != null) error(error)
 		}
 	Column(modifier) {
@@ -91,7 +114,9 @@ fun Field(
 				field,
 				enabled = isEnabled,
 				textStyle = inked,
-				keyboardOptions = keyboard.copy(keyboardType = KeyboardType.Password),
+				inputTransformation = transformation,
+				// A number keeps its keys. Neither kind is learned.
+				keyboardOptions = if (keyboard.keyboardType == KeyboardType.NumberPassword) keyboard else keyboard.copy(keyboardType = KeyboardType.Password),
 				onKeyboardAction = onDone,
 				interactionSource = interactions,
 				cursorBrush = SolidColor(look.brand),
@@ -107,7 +132,8 @@ fun Field(
 				inputTransformation = transformation,
 				keyboardOptions = keyboard,
 				onKeyboardAction = onDone,
-				lineLimits = TextFieldLineLimits.SingleLine,
+				lineLimits = if (paragraph == null) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
+				outputTransformation = reading,
 				interactionSource = interactions,
 				cursorBrush = SolidColor(look.brand),
 				decorator = { decorated(it) },
@@ -121,6 +147,52 @@ fun Field(
 				style = Type.tiny,
 			)
 	}
+}
+
+/** What the eye cannot read is not in the text for a screen reader or another service either. */
+fun SemanticsPropertyReceiver.saysOnlyDots(state: TextFieldState) {
+	editableText = AnnotatedString("•".repeat(state.text.length))
+}
+
+/** A secret with an eye. What was there already starts hidden, and what somebody writes now can be seen. */
+@Composable
+fun SecretField(
+	state: TextFieldState,
+	label: String,
+	modifier: Modifier = Modifier,
+	startsShown: Boolean = false,
+	placeholder: String = "",
+	error: String? = null,
+	keyboard: KeyboardType = KeyboardType.Password,
+	transformation: InputTransformation? = null,
+	reading: OutputTransformation? = colored(),
+	hasNameInside: Boolean = true,
+	/** In place of the eye. */
+	trailing: (@Composable () -> Unit)? = null,
+) {
+	var isShown by remember { mutableStateOf(startsShown) }
+	Field(
+		state,
+		label,
+		modifier,
+		placeholder,
+		error = error,
+		isSecret = !isShown,
+		// The kind for passwords also keeps the keyboard from learning it.
+		keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboard),
+		writing = if (isShown) Type.secret else Type.row,
+		transformation = transformation,
+		reading = reading,
+		hasNameInside = hasNameInside,
+		trailing =
+			trailing ?: if (state.text.isEmpty()) null else ({
+				SignButton(
+					if (isShown) R.drawable.lucide_eye_off else R.drawable.lucide_eye,
+					stringResource(if (isShown) R.string.vaults_detail_items_detail_action_hide_field else R.string.vaults_detail_items_detail_action_show_field, label),
+					{ isShown = !isShown },
+				)
+			}),
+	)
 }
 
 /** What a field shows before anybody writes. TalkBack has the name of the field instead. */

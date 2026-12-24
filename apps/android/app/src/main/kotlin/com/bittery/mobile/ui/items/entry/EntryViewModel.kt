@@ -1,0 +1,283 @@
+package com.bittery.mobile.ui.items.entry
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.bittery.mobile.R
+import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.protocol.EditableItemDraft
+import com.bittery.mobile.core.protocol.ItemCategory
+import com.bittery.mobile.core.protocol.ItemDraftField
+import com.bittery.mobile.core.protocol.ItemEditGuard
+import com.bittery.mobile.core.protocol.ItemSuggestions
+import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.ObservationRequest
+import com.bittery.mobile.core.protocol.OpenedItem
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
+import com.bittery.mobile.core.protocol.RuntimeOutcome
+import com.bittery.mobile.core.protocol.RuntimeProjection
+import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.WordLanguage
+import com.bittery.mobile.core.protocol.WrittenLine
+import com.bittery.mobile.ui.text
+import java.util.Locale
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+
+/** How saving ended. */
+sealed interface Saved {
+	class Done(val itemId: String, val title: String) : Saved
+
+	/** Somebody else changed the Item meanwhile. Core keeps what was written, and the person decides. */
+	class NotSaved(val itemId: String) : Saved
+
+	/** Nothing is saved, and the form stays with everything in it. */
+	class Problem(@StringRes val text: Int) : Saved
+}
+
+/**
+ * The form of one Item. It keeps the Item as it was when the form opened, because what somebody writes
+ * belongs to that, whatever happens to the Item meanwhile.
+ */
+class EntryViewModel(
+	private val core: CoreClient,
+	private val accountId: String,
+	/** Nothing for a new one. */
+	private val itemId: String?,
+	/** What somebody was looking for and did not find. */
+	title: String,
+	vaultId: String?,
+	/** Whoever this is mostly holds the card as well. */
+	private val ownName: String,
+	locale: Locale,
+) : ViewModel() {
+	val isNew = itemId == null
+	val dates = DateWriting(locale)
+	val form = EntryForm(ItemCategory.Login, vaultId)
+	val maker =
+		PasswordMaker(core, viewModelScope, form.text(Line.Password), if (locale.language == Locale.GERMAN.language) WordLanguage.De else WordLanguage.En)
+
+	/** The Item as it was. */
+	private var before by mutableStateOf<OpenedItem?>(null)
+	private var start: EditableItemDraft = nothingOf(ItemCategory.Login)
+	private var first by mutableStateOf(form.draft(start, dates))
+	private var firstVaultId by mutableStateOf(vaultId)
+
+	val listed: ListedItem? get() = before?.listed
+
+	/** `false` until the Item is there. */
+	val isOpen get() = isNew || before != null
+
+	/** The addresses that somebody signs in with most. */
+	var usernames by mutableStateOf<List<String>>(emptyList())
+		private set
+
+	var isSaving by mutableStateOf(false)
+		private set
+
+	/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
+	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || form.draft(start, dates) != first) }
+
+	/** A new Item needs at least a name, or a card its number. */
+	val isNothingYet by derivedStateOf {
+		isNew && form.text(Line.Title).text.isBlank() && form.text(Line.CardNumber).text.isEmpty()
+	}
+
+	/** What Core said about a line. Whatever else stands there was written by the person, and it stays. */
+	private val guessed = mutableMapOf<Line, String>()
+
+	/** The name that a website in the line for the name stands for. */
+	private var nameOfWebsite: String? = null
+
+	init {
+		viewModelScope.launch {
+			if (itemId != null) open(itemId)
+			else {
+				help()
+				form.text(Line.Title).setTextAndPlaceCursorAtEnd(title)
+			}
+		}
+		viewModelScope.launch {
+			val changes = Line.entries.map { line -> snapshotFlow { form.text(line).text.toString() }.drop(1).map { line } }
+			merge(*changes.toTypedArray()).collect { if (form.problem == it) form.problem = null }
+		}
+		viewModelScope.launch {
+			// A link for an authenticator, pasted in the place of the key.
+			snapshotFlow { form.text(Line.CodeKey).text.toString() }.collectLatest { if (it.contains("://")) readLink(it) }
+		}
+	}
+
+	private suspend fun open(itemId: String) {
+		val opened =
+			core.observeOpen(ObservationRequest.OpenItem(accountId, itemId))
+				.map { (it as RuntimeProjection.OpenItem?)?.value?.item }
+				.filterNotNull()
+				.first()
+		val key = if (opened.content.hasTotp) answerTo(RuntimeRequest.ItemTotpKey(accountId, itemId)) as? RuntimeResponse.ItemTotpKey else null
+		start = opened.content.data.editable(key?.key)
+		form.vaultId = opened.content.vaultId
+		firstVaultId = opened.content.vaultId
+		beginWith(start)
+		before = opened
+	}
+
+	private fun beginWith(draft: EditableItemDraft) {
+		form.startOver(draft.kind)
+		form.fill(draft, dates)
+		form.begin()
+		first = form.draft(draft, dates)
+	}
+
+	/** Another kind of Item. What somebody has written so far goes along as far as it fits. */
+	fun choose(kind: ItemCategory) {
+		start = nothingOf(kind)
+		guessed.clear()
+		nameOfWebsite = null
+		form.startOver(kind)
+		if (kind == ItemCategory.CreditCard) form.guess(Line.CardHolder, ownName)
+	}
+
+	/** Lets the name and the website of a new Item complete each other. */
+	private fun help() {
+		viewModelScope.launch {
+			snapshotFlow { form.vaultId }.collectLatest { usernames = suggestions(null)?.usernames.orEmpty() }
+		}
+		viewModelScope.launch {
+			val changes =
+				listOf(Line.Title, Line.Website, Line.CardNumber, Line.FirstName, Line.LastName).map { line ->
+					snapshotFlow { form.text(line).text.toString() }.drop(1).map { line to it }
+				}
+			merge(*changes.toTypedArray()).collectLatest { (line, text) ->
+				if (line == Line.Title) nameOfWebsite = null
+				if (text == guessed[line]) return@collectLatest
+				val written = written(line) ?: return@collectLatest
+				val guess = suggestions(written) ?: return@collectLatest
+				// It takes the place of the website only once somebody goes on.
+				if (written is WrittenLine.LoginTitle) nameOfWebsite = guess.title else form.guess(Line.Title, guess.title)
+				form.guess(Line.Website, guess.website)
+				form.guess(Line.FirstName, guess.firstName)
+				form.guess(Line.LastName, guess.lastName)
+			}
+		}
+	}
+
+	private fun written(line: Line): WrittenLine? {
+		fun of(line: Line) = form.text(line).text.toString()
+		return when (form.category to line) {
+			ItemCategory.Login to Line.Title -> WrittenLine.LoginTitle(of(line))
+			ItemCategory.Login to Line.Website -> WrittenLine.Website(of(line))
+			ItemCategory.CreditCard to Line.CardNumber -> WrittenLine.CardNumber(of(line))
+			ItemCategory.Identity to Line.Title -> WrittenLine.IdentityTitle(of(line))
+			ItemCategory.Identity to Line.FirstName,
+			ItemCategory.Identity to Line.LastName -> WrittenLine.PersonName(of(Line.FirstName), of(Line.LastName))
+			else -> null
+		}
+	}
+
+	private suspend fun suggestions(written: WrittenLine?): ItemSuggestions? =
+		(answerTo(RuntimeRequest.SuggestItemValues(accountId, form.vaultId.orEmpty(), written)) as? RuntimeResponse.ItemValuesSuggested)?.suggestions
+
+	private fun EntryForm.guess(line: Line, text: String?) {
+		val now = text(line).text.toString()
+		if (text == null || (now.isNotEmpty() && now != guessed[line])) return
+		guessed[line] = text
+		if (now != text) text(line).setTextAndPlaceCursorAtEnd(text)
+	}
+
+	/** Once somebody goes on: a website written as the name is both. */
+	fun leaveTitle() {
+		val name = nameOfWebsite ?: return
+		nameOfWebsite = null
+		form.text(Line.Title).setTextAndPlaceCursorAtEnd(name)
+	}
+
+	/** From a camera or a clipboard. Answers whether [link] sets up one-time codes. */
+	suspend fun readLink(link: String): Boolean {
+		val setup = (answerTo(RuntimeRequest.ReadTotpLink(link)) as? RuntimeResponse.TotpLinkRead)?.setup ?: return false
+		fun write(line: Line, text: String?) {
+			if (!text.isNullOrEmpty()) form.text(line).setTextAndPlaceCursorAtEnd(text)
+		}
+		if (form.text(Line.Title).text.isEmpty()) write(Line.Title, setup.issuer ?: setup.accountName)
+		write(Line.CodeAccount, setup.accountName)
+		write(Line.CodeIssuer, setup.issuer)
+		write(Line.CodeKey, setup.secret)
+		form.code = CodeSettings(setup.algorithm, setup.digits, setup.period)
+		if (form.code != CodeSettings()) form.lines += Line.CodeSettings
+		if (form.category == ItemCategory.Authenticator && setup.issuer != null && setup.issuer != form.text(Line.Title).text.toString())
+			form.lines += Line.CodeIssuer
+		return true
+	}
+
+	/** `null` when a line is not right yet, or when it is being saved already. */
+	suspend fun save(): Saved? {
+		if (isSaving) return null
+		leaveTitle()
+		val vaultId = form.vaultId
+		if (vaultId == null) {
+			form.isVaultMissing = true
+			return null
+		}
+		isSaving = true
+		try {
+			val draft = form.draft(start, dates)
+			val opened = before
+			val outcome =
+				when {
+					opened == null -> core.request(RuntimeRequest.CreateItem(accountId, draft, vaultId))
+					draft == first -> null
+					else -> core.request(RuntimeRequest.UpdateItem(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone, opened.content.itemId))
+				}
+			val answer = (outcome as? RuntimeOutcome.Succeeded)?.value
+			val title = form.text(Line.Title).text.trim().toString()
+			return when {
+				outcome is RuntimeOutcome.Failed -> Saved.Problem(outcome.value.code.text)
+				answer is RuntimeResponse.ItemDraftRefused -> {
+					form.problem = answer.field.line
+					null
+				}
+				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
+				opened == null -> Saved.Done((answer as RuntimeResponse.Accepted).itemId, title)
+				vaultId == firstVaultId -> Saved.Done(opened.content.itemId, title)
+				else -> move(opened.content.itemId, vaultId) ?: Saved.Done(opened.content.itemId, title)
+			}
+		} finally {
+			isSaving = false
+		}
+	}
+
+	private suspend fun move(itemId: String, vaultId: String): Saved? =
+		(core.request(RuntimeRequest.MoveItem(accountId, itemId, vaultId)) as? RuntimeOutcome.Failed)?.let { Saved.Problem(it.value.code.text) }
+
+	private suspend fun answerTo(request: RuntimeRequest): RuntimeResponse? =
+		(core.request(request) as? RuntimeOutcome.Succeeded)?.value
+
+	override fun onCleared() = form.forget()
+
+	private companion object {
+		val gone = Saved.Problem(RuntimeErrorCode.AuthorityMissing.text)
+		val OpenedItem.guard: ItemEditGuard? get() = content.editGuard
+	}
+}
+
+private val ItemDraftField.line
+	get() =
+		when (this) {
+			ItemDraftField.Title -> Line.Title
+			ItemDraftField.CardNumber -> Line.CardNumber
+			ItemDraftField.ExpiryDate -> Line.CardExpiry
+			ItemDraftField.DateOfBirth -> Line.Birthday
+			ItemDraftField.TotpSecret -> Line.CodeKey
+		}

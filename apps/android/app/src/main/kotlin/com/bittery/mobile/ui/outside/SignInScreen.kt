@@ -53,6 +53,7 @@ import com.bittery.mobile.ui.kit.CodeScanner
 import com.bittery.mobile.ui.kit.GroupedKey
 import com.bittery.mobile.ui.kit.KitPicture
 import com.bittery.mobile.ui.kit.PrintedKey
+import com.bittery.mobile.ui.kit.Scanned
 import com.bittery.mobile.ui.kit.textInKitFile
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -306,7 +307,7 @@ private fun SecretKeyStep(model: SignInViewModel, now: SignIn) {
 			onLeave = { isMissing = false },
 		)
 	if (isScanning)
-		CodeScanner(onRead = { code -> model.readCode(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
+		CodeScanner(Scanned.Kit, onRead = { code -> model.readCode(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
 	now.otherKit?.let { OtherKitQuestion(it, model, now) }
 }
 

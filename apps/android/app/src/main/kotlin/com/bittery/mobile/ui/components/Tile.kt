@@ -52,6 +52,7 @@ fun Tile(
 	size: Dp = Sizes.spacingTile,
 	picture: Picture? = null,
 	@DrawableRes sign: Int? = null,
+	signSize: Dp = size * 0.56f,
 	/** A picture that comes with the app and fills the tile. */
 	@DrawableRes drawn: Int? = null,
 ) {
@@ -73,7 +74,7 @@ fun Tile(
 		when {
 			picture != null -> Box(Modifier.fillMaxSize().shows(picture, isDark))
 			drawn != null -> Image(painterResource(drawn), null, Modifier.fillMaxSize())
-			sign != null -> Sign(sign, size = size * 0.56f, tint = ink)
+			sign != null -> Sign(sign, size = signSize, tint = ink)
 			else ->
 				Text(
 					name.trim().take(1).uppercase(),

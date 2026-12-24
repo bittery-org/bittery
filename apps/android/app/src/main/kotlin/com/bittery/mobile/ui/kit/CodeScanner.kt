@@ -51,12 +51,25 @@ import kotlinx.coroutines.channels.Channel
 
 private enum class Camera { Asking, On, Refused, Missing }
 
+/** What somebody holds in front of the camera, and what the sheet says about it. */
+enum class Scanned(@StringRes val title: Int, @StringRes val text: Int, @StringRes val other: Int, @StringRes val refused: Int, @StringRes val missing: Int) {
+	Kit(R.string.kit_scan, R.string.kit_scan_text, R.string.kit_scan_other, R.string.mobile_scan_refused_text, R.string.kit_scan_missing_text),
+	CodeKey(
+		R.string.mobile_scan_key,
+		R.string.mobile_scan_key_text,
+		R.string.mobile_scan_key_other,
+		R.string.mobile_scan_key_refused,
+		R.string.mobile_scan_key_missing,
+	),
+}
+
 /**
- * Looks for the code of a kit with the camera. Nothing of the picture is kept or sent. The camera is on
+ * Looks for a code with the camera. Nothing of the picture is kept or sent. The camera is on
  * only while this sheet is open and somebody looks at the app.
  */
 @Composable
 fun CodeScanner(
+	what: Scanned,
 	/** Answers whether this was what somebody looks for. If not, the camera goes on. */
 	onRead: suspend (String) -> Boolean,
 	onLeave: () -> Unit,
@@ -82,7 +95,7 @@ fun CodeScanner(
 		)
 		when (camera) {
 			Camera.Refused -> {
-				Said(R.string.mobile_scan_refused_text)
+				Said(what.refused)
 				Button(
 					stringResource(R.string.mobile_open_settings),
 					{
@@ -93,7 +106,7 @@ fun CodeScanner(
 					size = ButtonSize.Wide,
 				)
 			}
-			Camera.Missing -> Said(R.string.kit_scan_missing_text)
+			Camera.Missing -> Said(what.missing)
 			else -> {
 				Box(
 					Modifier.padding(top = 14.dp).fillMaxWidth().aspectRatio(1f).surface(Shapes.inner, look.well, look.shadowWell).clip(Shapes.inner),
@@ -103,7 +116,7 @@ fun CodeScanner(
 					if (camera == Camera.On)
 						Picture(onCode = { isOther = !onRead(it) }, onMissing = { camera = Camera.Missing })
 				}
-				Said(if (isOther) R.string.kit_scan_other else R.string.kit_scan_text)
+				Said(if (isOther) what.other else what.text)
 			}
 		}
 	}

@@ -56,6 +56,7 @@ import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.ui.NothingHereYet
 import com.bittery.mobile.ui.OfflineLine
 import com.bittery.mobile.ui.components.Button
+import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
@@ -64,6 +65,7 @@ import com.bittery.mobile.ui.components.LoadingRows
 import com.bittery.mobile.ui.components.PaperRow
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.VaultSign
+import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
@@ -91,7 +93,7 @@ val aboveDock: PaddingValues
 
 /** The list of one place, or what somebody searches in it. */
 @Composable
-fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopies, onOpen: (itemId: String) -> Unit) {
+fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopies, onOpen: (itemId: String) -> Unit, onNew: (title: String) -> Unit) {
 	val place by model.place.collectAsStateWithLifecycle()
 	val list by model.list.collectAsStateWithLifecycle()
 	val places by model.places.collectAsStateWithLifecycle()
@@ -99,7 +101,7 @@ fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopie
 	val rows = rememberLazyListState()
 	LaunchedEffect(place) { rows.scrollToItem(0) }
 	BackHandler(place != ItemPlace.Everything) { model.goTo(ItemPlace.Everything) }
-	if (found != null) return SearchResults(checkNotNull(found), places, copies, onOpen, model::goTo)
+	if (found != null) return SearchResults(checkNotNull(found), places, copies, onOpen, model::goTo) { onNew(checkNotNull(found).query) }
 	val shown = list
 	val ways = places
 	if (offline != null && offline.completeAt == null && ways?.itemCount == 0L) return NothingHereYet()
@@ -108,7 +110,7 @@ fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopie
 	when {
 		shown == null || ways == null ->
 			LoadingRows(Modifier.padding(start = 16.dp, top = 46.dp, end = 16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
-		shown.sections.isEmpty() && shown.unreadable == 0L -> Nothing(place, ways, onLeave = { model.goTo(ItemPlace.Everything) })
+		shown.sections.isEmpty() && shown.unreadable == 0L -> Nothing(place, ways, onNew = { onNew("") }, onLeave = { model.goTo(ItemPlace.Everything) })
 		else -> ItemRows(shown, place, ways, rows, copies, onOpen, model::sort, model::goTo)
 	}
 }
@@ -286,14 +288,17 @@ private fun headingText(heading: ItemHeading): String =
 
 /** What stands where a list would be. */
 @Composable
-private fun Nothing(place: ItemPlace, places: ItemPlacesProjection, onLeave: () -> Unit) {
+private fun Nothing(place: ItemPlace, places: ItemPlacesProjection, onNew: () -> Unit, onLeave: () -> Unit) {
 	val around = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
 	val toAll: @Composable () -> Unit = {
 		Button(stringResource(R.string.all_items), onLeave, size = ButtonSize.Big)
 	}
 	when (place) {
 		ItemPlace.Everything ->
-			EmptyPlace(stringResource(R.string.welcome), stringResource(R.string.welcome_text), around, R.drawable.lucide_plus, isWelcome = true)
+			EmptyPlace(stringResource(R.string.welcome), stringResource(R.string.welcome_text), around, R.drawable.lucide_plus, isWelcome = true) {
+				if (places.vaults.any(VaultProjection::isWritable))
+					Button(stringResource(R.string.item_first), onNew, kind = ButtonKind.Main, size = ButtonSize.Big, sign = R.drawable.lucide_plus)
+			}
 		ItemPlace.Favorites ->
 			EmptyPlace(stringResource(R.string.favorites_none), stringResource(R.string.favorites_none_text), around) { toAll() }
 		is ItemPlace.Tag ->
@@ -302,7 +307,11 @@ private fun Nothing(place: ItemPlace, places: ItemPlacesProjection, onLeave: () 
 			val vault = places.vaults.find { it.vaultId == place.vaultId }
 			if (vault == null)
 				EmptyPlace(stringResource(R.string.vault_missing), stringResource(R.string.vault_missing_text), around) { toAll() }
-			else EmptyPlace(stringResource(R.string.vault_empty), whoSeesIt(vault), around)
+			else
+				EmptyPlace(stringResource(R.string.vault_empty), whoSeesIt(vault), around, R.drawable.lucide_plus.takeIf { vault.isWritable }) {
+					if (vault.isWritable)
+						Button(stringResource(R.string.item_first_login), onNew, kind = ButtonKind.Main, size = ButtonSize.Big, sign = R.drawable.lucide_plus)
+				}
 		}
 		ItemPlace.Trash -> Unit
 	}

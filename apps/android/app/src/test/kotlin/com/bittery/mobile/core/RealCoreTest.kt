@@ -5,14 +5,21 @@ import com.bittery.mobile.core.ffi.CoreConfig
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ActivityKind
+import com.bittery.mobile.core.protocol.EditableItemDraft
+import com.bittery.mobile.core.protocol.EditableLoginItemData
+import com.bittery.mobile.core.protocol.ItemDraftField
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemStep
+import com.bittery.mobile.core.protocol.NewPasswordStrength
 import com.bittery.mobile.core.protocol.ObservationRequest
+import com.bittery.mobile.core.protocol.PasswordRecipe
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.WordLanguage
+import com.bittery.mobile.core.protocol.WrittenLine
 import java.io.File
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -146,20 +153,15 @@ class RealCoreTest {
 	private suspend fun useAnItem(core: CoreClient, raw: BitteryCore, accountId: String, server: String) {
 		val places = core.observe(ObservationRequest.ItemPlaces(accountId)).first { it.places.vaults.isNotEmpty() }.places
 		val vaultId = places.vaults.single().vaultId
-		raw.ask("createItem") {
-			put("accountId", accountId)
-			put("vaultId", vaultId)
-			putJsonObject("draft") {
-				put("category", "login")
-				putJsonObject("data") {
-					put("title", "GitHub")
-					put("url", "github.com")
-					put("username", "lena-brandt")
-					put("password", "hidden password")
-					put("totpSecret", "JBSWY3DPEHPK3PXP")
-				}
-			}
-		}
+		val draft =
+			EditableLoginItemData(
+				password = "hidden password",
+				title = "GitHub",
+				totpSecret = "jbsw y3dp ehpk 3pxp",
+				url = "github.com",
+				username = "lena-brandt",
+			)
+		core.answer(RuntimeRequest.CreateItem(accountId, EditableItemDraft.Login(draft), vaultId))
 		suspend fun listed(place: ItemPlace) =
 			core.observe(ObservationRequest.ItemList(accountId, place, null, 60)).first { it.items.isNotEmpty() }.items.single()
 		val github = listed(ItemPlace.Everything)
@@ -167,6 +169,21 @@ class RealCoreTest {
 		assertEquals(listOf(ItemStep.Username, ItemStep.Password, ItemStep.Code), github.steps)
 		val open = core.observe(ObservationRequest.OpenItem(accountId, github.itemId)).first() as RuntimeProjection.OpenItem
 		assertEquals(github, open.value.item?.listed)
+
+		val key = core.answer(RuntimeRequest.ItemTotpKey(accountId, github.itemId)) as RuntimeResponse.ItemTotpKey
+		assertEquals("JBSWY3DPEHPK3PXP", key.key)
+		val link = core.answer(RuntimeRequest.ReadTotpLink("otpauth://totp/Stripe:lena?secret=JBSWY3DPEHPK3PXP")) as RuntimeResponse.TotpLinkRead
+		assertEquals("Stripe", link.setup?.issuer)
+		val written = RuntimeRequest.SuggestItemValues(accountId, vaultId, WrittenLine.LoginTitle("Netflix"))
+		assertEquals("netflix.com", (core.answer(written) as RuntimeResponse.ItemValuesSuggested).suggestions.website)
+		val made = core.answer(RuntimeRequest.MakePassword(PasswordRecipe.Words(4, WordLanguage.De))) as RuntimeResponse.PasswordMade
+		assertEquals(NewPasswordStrength.Fair, made.made.strength)
+		assertEquals(NewPasswordStrength.Weak, (core.answer(RuntimeRequest.RatePassword("sommer")) as RuntimeResponse.PasswordRated).strength)
+		val guard = checkNotNull(open.value.item?.content?.editGuard)
+		fun change(draft: EditableLoginItemData) = RuntimeRequest.UpdateItem(accountId, EditableItemDraft.Login(draft), guard, github.itemId)
+		val refused = core.answer(change(draft.copy(title = " "))) as RuntimeResponse.ItemDraftRefused
+		assertEquals(ItemDraftField.Title, refused.field)
+		assertTrue(core.answer(change(draft.copy(note = "changed", totpSecret = null))) is RuntimeResponse.Accepted)
 
 		val found = core.answer(RuntimeRequest.SearchItems(accountId, "git", null)) as RuntimeResponse.ItemsFound
 		assertEquals("GitHub", found.found.elsewhere.single().item.title)

@@ -46,6 +46,7 @@ import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.QuietLink
+import com.bittery.mobile.ui.components.saysOnlyDots
 import com.bittery.mobile.ui.stateOf
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -153,7 +154,10 @@ private fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
 		Modifier.fillMaxWidth()
 			.alpha(if (isPaused) 0.5f else 1f)
 			.surface(Shapes.round, look.well, look.shadowWell)
-			.semantics { contentDescription = label },
+			.semantics {
+				contentDescription = label
+				saysOnlyDots(model.masterPassword)
+			},
 		enabled = !isPaused,
 		textStyle = Type.title.copy(color = look.ink),
 		keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),

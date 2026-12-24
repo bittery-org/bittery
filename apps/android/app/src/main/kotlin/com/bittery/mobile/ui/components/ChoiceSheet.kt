@@ -8,9 +8,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +63,7 @@ fun <T> ChoiceSheet(
 	val fitting = choices.filter { it.alias.equals(typed, ignoreCase = true) || foundIn(it.label, typed).isNotEmpty() }
 	BottomSheet(onLeave) {
 		Text(title, Modifier.padding(bottom = 10.dp).semantics { heading() }, style = Type.lead)
-		if (isLong) Field(query, ask, Modifier.padding(bottom = 10.dp))
+		if (isLong) Field(query, ask, Modifier.padding(bottom = 10.dp), placeholder = ask, hasNameInside = false)
 		val rows: @Composable (List<Choice<T>>) -> Unit = { all ->
 			for (choice in all)
 				ChoiceRow(choice, typed, isChosen = choice.value == chosen) {
@@ -78,6 +83,46 @@ fun <T> ChoiceSheet(
 			}
 			else -> rows(choices)
 		}
+	}
+}
+
+/** Several of many. Nothing counts before somebody applies it. Typing something new makes it. */
+@Composable
+fun ManyChoiceSheet(
+	title: String,
+	choices: List<Choice<String>>,
+	chosen: List<String>,
+	onApply: (List<String>) -> Unit,
+	onLeave: () -> Unit,
+	ask: String,
+	create: @Composable (typed: String) -> String,
+) {
+	val query = rememberTextFieldState()
+	val typed = query.text.trim().toString()
+	var picked by remember { mutableStateOf(chosen) }
+	val made = picked.filter { one -> choices.none { it.value == one } }
+	val all = choices + made.map { Choice(it, it) }
+	fun toggle(value: String) {
+		picked = if (value in picked) picked - value else picked + value
+		query.clearText()
+	}
+	BottomSheet(onLeave) {
+		Text(title, Modifier.padding(bottom = 10.dp).semantics { heading() }, style = Type.lead)
+		Field(query, ask, Modifier.padding(bottom = 10.dp), placeholder = ask, hasNameInside = false)
+		if (typed.isNotEmpty() && all.none { it.label.equals(typed, ignoreCase = true) })
+			ChoiceRow(Choice(typed, create(typed)) { Sign(R.drawable.lucide_plus, size = 16.dp, tint = look.inkSoft) }, "", isChosen = false) { toggle(typed) }
+		for (choice in all.filter { typed.isEmpty() || foundIn(it.label, typed).isNotEmpty() })
+			ChoiceRow(choice, typed, isChosen = choice.value in picked) { toggle(choice.value) }
+		Button(
+			stringResource(R.string.ui_apply),
+			{
+				onApply(picked)
+				onLeave()
+			},
+			Modifier.padding(top = 14.dp),
+			ButtonKind.Main,
+			ButtonSize.Wide,
+		)
 	}
 }
 

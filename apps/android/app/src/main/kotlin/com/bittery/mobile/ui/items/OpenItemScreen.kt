@@ -60,6 +60,7 @@ import com.bittery.mobile.ui.components.Secret
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.VaultSign
+import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -84,6 +85,7 @@ fun OpenItemScreen(
 	vaults: List<VaultProjection>,
 	tagColor: (String) -> Int,
 	actions: ItemActions,
+	onEdit: () -> Unit,
 	onBack: () -> Unit,
 	modifier: Modifier = Modifier,
 ) {
@@ -100,7 +102,11 @@ fun OpenItemScreen(
 		Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
 			BackButton(onBack)
 			Box(Modifier.weight(1f))
-			if (item != null && item.content.unsaved == null && item.listed.deletedAt == null) Star(item, actions)
+			if (item != null && item.content.unsaved == null && item.listed.deletedAt == null) {
+				Star(item, actions)
+				if (vaults.find { it.vaultId == item.listed.vaultId }?.isWritable == true && item.content.editGuard != null)
+					SignButton(R.drawable.lucide_pencil, stringResource(R.string.item_edit), onEdit, tint = look.ink)
+			}
 		}
 		if (open is OpenItem.Gone) QuietPlace(R.drawable.lucide_key_round, text = stringResource(R.string.mobile_error_gone))
 		if (item != null) {
@@ -140,7 +146,7 @@ private fun Star(item: OpenedItem, actions: ItemActions) {
 }
 
 @StringRes
-private fun kindOf(category: ItemCategory) =
+fun kindOf(category: ItemCategory) =
 	when (category) {
 		ItemCategory.Login -> R.string.item_kind_login
 		ItemCategory.SecureNote -> R.string.item_kind_note

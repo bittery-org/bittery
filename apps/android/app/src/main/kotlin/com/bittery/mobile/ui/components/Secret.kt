@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +45,21 @@ fun Secret(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.
 		style = style.copy(fontFamily = Type.secret.fontFamily, fontFeatureSettings = Type.secret.fontFeatureSettings).quiet,
 	)
 }
+
+/** The same colours while somebody writes. */
+private data class Coloring(private val digit: Color, private val sign: Color) : OutputTransformation {
+	override fun TextFieldBuffer.transformOutput() {
+		for (at in 0 until length) {
+			val letter = charAt(at)
+			when {
+				letter.isDigit() -> addStyle(SpanStyle(digit), at, at + 1)
+				!letter.isLetter() && !letter.isWhitespace() && !letter.isSurrogate() -> addStyle(SpanStyle(sign), at, at + 1)
+			}
+		}
+	}
+}
+
+@Composable fun colored(): OutputTransformation = Coloring(look.brand, look.symbol)
 
 /** Always as many dots, whatever is behind them: their number would tell how long it is. */
 @Composable
