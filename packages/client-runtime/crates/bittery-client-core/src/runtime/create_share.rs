@@ -1,7 +1,7 @@
 //! Creating a share link: an online command that returns the link at once.
 //!
 //! Only this answer carries the key. The Server gets the hash of the token and ciphertext, and
-//! nothing is stored on this Device. When the answer is lost, the list of links shows one that
+//! nothing is stored on this Device. When every answer is lost, the list of links may show one that
 //! nobody can open; the person revokes it and creates another.
 use super::attachment::item_and_vault;
 use super::create::{item_plaintext, require_storable_item, ZeroizingJsonValue};
@@ -28,6 +28,9 @@ const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
     authentication_required,
     unreachable: RuntimeErrorCode::ConnectionRequired,
 };
+
+/// The first one, and two more when no answer comes.
+const ATTEMPTS: usize = 3;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,8 +91,7 @@ impl Runtime {
             return Ok(RuntimeResponse::ShareLinkRefused { reason });
         }
         let (command, link_key) = seal_share(&flow.expected, &flow.session.keys, &item_id, draft)?;
-        let answer = flow
-            .send(&command)
+        let answer = send_until_answered(&flow, &command)
             .await?
             .ok_or_else(|| invalid("the share link answer is empty"))?;
         let response = match answer {
@@ -115,6 +117,27 @@ impl Runtime {
         };
         Ok(response)
     }
+}
+
+/// The Server decides about one Operation ID once, so the same request again makes no second link.
+async fn send_until_answered(
+    flow: &ForegroundServerFlow<'_>,
+    command: &CreateShareCommand<'_>,
+) -> Result<Option<CreateShareOperationResult>, RuntimeError> {
+    for _ in 0..ATTEMPTS {
+        match flow.send(command).await {
+            Err(error)
+                if matches!(
+                    error.code,
+                    RuntimeErrorCode::ConnectionRequired | RuntimeErrorCode::RetryableTransport
+                ) => {}
+            answer => return answer,
+        }
+    }
+    Err(RuntimeError::new(
+        RuntimeErrorCode::OutcomeUnknown,
+        "nobody knows whether there is a share link now",
+    ))
 }
 
 fn is_only_a_secret(item: &AuthorityItemRecord) -> bool {

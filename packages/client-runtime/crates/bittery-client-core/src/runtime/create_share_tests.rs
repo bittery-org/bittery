@@ -207,40 +207,38 @@ async fn a_share_link_is_returned_at_once_and_only_its_holder_can_open_the_item(
 }
 
 #[tokio::test]
-async fn after_a_lost_answer_the_next_link_is_a_new_one() {
+async fn a_lost_answer_is_asked_for_again_and_there_is_one_link() {
     let harness = seeded_with_share_item(false).await;
     harness.server.lose_next_response();
 
-    let lost = create(&harness).await.unwrap_err();
-    assert_eq!(lost.code, RuntimeErrorCode::ConnectionRequired);
-    // Nothing is sent again behind the person's back.
-    assert_eq!(harness.server.shares(), 1);
-    assert_eq!(harness.server.created_share_links.lock().unwrap().len(), 1);
-
     let link = link(create(&harness).await.unwrap());
+
     let sent = sent(&harness);
-    assert_ne!(sent[0].0, sent[1].0);
-    open(&link.share_url, &sent[1].1);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1], "the same Operation with the same bytes");
     let on_server = harness.server.created_share_links.lock().unwrap().clone();
-    assert_eq!(on_server.len(), 2);
-    assert_eq!(link.share_link_id, on_server[1]);
+    assert_eq!(on_server, std::slice::from_ref(&link.share_link_id));
+    open(&link.share_url, &sent[0].1);
 }
 
 #[tokio::test]
-async fn offline_a_share_link_needs_a_connection_and_nothing_waits() {
+async fn without_any_answer_the_outcome_is_unknown_and_nothing_waits() {
     let harness = seeded_with_share_item(false).await;
-    harness.server.script([Fault::NetworkFailure]);
+    harness.server.script([
+        Fault::NetworkFailure,
+        Fault::NetworkFailure,
+        Fault::NetworkFailure,
+    ]);
 
     let error = create(&harness).await.unwrap_err();
 
-    assert_eq!(error.code, RuntimeErrorCode::ConnectionRequired);
-    assert!(harness
-        .server
-        .created_share_links
-        .lock()
-        .unwrap()
-        .is_empty());
+    assert_eq!(error.code, RuntimeErrorCode::OutcomeUnknown);
+    assert_eq!(sent(&harness).len(), 3);
     assert!(harness.operation().is_none());
+    // The next one is another link.
+    link(create(&harness).await.unwrap());
+    let sent = sent(&harness);
+    assert_ne!(sent[2].0, sent[3].0);
 }
 
 #[tokio::test]
