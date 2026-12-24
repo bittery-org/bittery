@@ -20,6 +20,7 @@ export function SharedRow({
 	value,
 	kind,
 	copies = value,
+	hint,
 	isAlone = false,
 	place,
 	isMore,
@@ -115,6 +116,11 @@ export function SharedRow({
 			>
 				<CopySign />
 			</IconButton>
+			{hint && (
+				<p className="col-span-3 col-start-2 -mt-1.5 pb-3 text-pretty text-ink-quiet text-small leading-4.5 phone:col-span-full phone:col-start-1 phone:mt-1 phone:pb-0">
+					{hint}
+				</p>
+			)}
 		</div>
 	);
 }

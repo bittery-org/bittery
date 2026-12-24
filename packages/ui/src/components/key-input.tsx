@@ -85,7 +85,7 @@ export function KeyField({
 				format={(raw) => groupKey(raw, groups, prefix)}
 				autoCapitalize="characters"
 				placeholder={prefix}
-				className="font-mono tracking-key group-data-tall/field:text-value phone:text-small phone:group-data-tall/field:pr-2 phone:group-data-tall/field:pl-3.5 phone:group-data-tall/field:text-small phone:group-data-tall/field:tracking-normal"
+				className="font-mono tracking-key group-data-tall/field:text-value phone:text-row phone:group-data-tall/field:text-row phone:group-data-tall/field:tracking-normal"
 				{...input}
 			/>
 		</Field>

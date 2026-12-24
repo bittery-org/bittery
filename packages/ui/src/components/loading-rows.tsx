@@ -12,7 +12,7 @@ export function LoadingRows({ label }: { label: string }) {
 				{WIDTHS.map((width) => (
 					<li
 						key={width}
-						className="relative grid h-row grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,0.95fr)_minmax(6.5rem,0.8fr)] items-center gap-mid px-inset before:absolute before:top-0 before:right-inset before:left-[calc(var(--spacing-inset)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line first:before:hidden phone:grid-cols-[var(--spacing-tile)_minmax(0,1fr)]"
+						className="relative grid h-row grid-cols-[var(--spacing-tile)_minmax(0,1fr)_minmax(0,0.95fr)_minmax(6.5rem,0.8fr)] items-center gap-mid px-inset pr-19 before:absolute before:top-0 before:right-inset before:left-[calc(var(--spacing-inset)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line first:before:hidden phone:grid-cols-[var(--spacing-tile)_minmax(0,1fr)] phone:pr-inset"
 					>
 						<span className="size-tile rounded-mark bg-quiet" />
 						<i className={bar} style={{ width: `${width}%` }} />

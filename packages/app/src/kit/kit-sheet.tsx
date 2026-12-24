@@ -26,7 +26,7 @@ function Sheet({
 	const { url } = useAccountServer();
 	return (
 		<div className="w-76 -rotate-2 rounded-in shadow-leaf">
-			<div className="light rounded-in bg-leaf px-5.5 pt-6 pb-5.5 text-ink">
+			<div className="light rounded-in bg-leaf px-5.5 pt-6 pb-5.5 text-ink phone:pb-8.5">
 				<p className="flex items-center gap-2.5 text-[1.125rem] tracking-[-0.015em]">
 					<LogoSign className="h-6 w-auto text-brand" />
 					<b className="font-semibold">{m.kit()}</b>
@@ -83,6 +83,10 @@ function KeyOnSheet({
 				"-mx-2.5 mb-1.5 rounded-in p-2.5 text-[0.75rem]",
 				look === "asked" && "bg-brand/13 shadow-ring",
 				look === "other" && "opacity-40",
+				// The phone shows only the top of the sheet, and the asked key has to be on it.
+				look === "other" &&
+					isSecretKey &&
+					"phone:py-1 phone:[&>:not(b)]:hidden",
 			)}
 		>
 			<b className="block font-semibold">
@@ -110,8 +114,8 @@ export function KitPicture({
 }) {
 	const dots = (prefix: string) => `${prefix}-••••••-••••••-…`;
 	return (
-		<div aria-hidden>
-			<Sheet isShort={asked === "secretKey"}>
+		<div aria-hidden data-asked={asked}>
+			<Sheet isShort>
 				{(["secretKey", "recoveryKey"] as const).map((name) => (
 					<KeyOnSheet
 						key={name}

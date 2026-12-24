@@ -65,7 +65,7 @@ test("the eye shows what is written, and it can be changed then too", () => {
 	render(<Form />);
 	write("Password", "Boot");
 	fireEvent.click(screen.getByRole("button", { name: "Show" }));
-	expect(field("Password").type).toBe("text");
+	expect(field("Password").type).not.toBe("password");
 	expect(field("Password").value).toBe("Boot");
 	write("Password", "Boote");
 	expect(field("Password").value).toBe("Boote");

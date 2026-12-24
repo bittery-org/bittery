@@ -27,6 +27,7 @@ import { useItemActions } from "../items/item-actions";
 import { ItemList } from "../items/item-list";
 import { type Item, useItems } from "../items/items-provider";
 import { useNoteVaultOpened } from "../items/note-use";
+import { usePlatform } from "../platform";
 import { InvitationNotices } from "../team/invitation-notices";
 import { NewcomersToday } from "../team/newcomers";
 import { useTeam } from "../team/use-team";
@@ -223,6 +224,7 @@ function RestLinks() {
 function NoItemsYet() {
 	const { m } = useI18n();
 	const { state } = useItems();
+	const { onLogOut } = usePlatform();
 	const navigate = useNavigate();
 	const router = useRouter();
 	if (state === "loading")
@@ -239,10 +241,15 @@ function NoItemsYet() {
 				title={m.vaults_unavailable_title()}
 				testId="vault-items-state"
 				actions={
-					<Button size="big" onClick={() => location.reload()}>
-						<IconRefresh />
-						{m.try_again()}
-					</Button>
+					<>
+						<Button size="big" onClick={() => location.reload()}>
+							<IconRefresh />
+							{m.try_again()}
+						</Button>
+						<Button size="big" onClick={onLogOut}>
+							{m.sign_in_again()}
+						</Button>
+					</>
 				}
 			>
 				{m.vaults_unavailable_description()}

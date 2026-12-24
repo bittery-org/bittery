@@ -39,6 +39,7 @@ export function useProblem(name: Problem): string | undefined {
 		title: m.form_problem_title,
 		cardNumber: m.form_problem_card_number,
 		expiryDate: m.form_problem_expiry,
+		dateOfBirth: m.form_problem_birthday,
 		totpSecret: m.form_problem_key,
 		vault: m.form_problem_vault,
 	}[name]();

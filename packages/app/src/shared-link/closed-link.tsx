@@ -157,27 +157,34 @@ export function BrokenLink({
 				</Button>
 			)}
 			{ASK.includes(problem) && (
-				<CopyButton
-					variant="main"
-					size="wide"
-					place="share-ask"
-					onClick={() =>
-						void copyText(
-							from
-								? m.share_page_ask_text_by({ name: from.split(" ")[0] ?? from })
-								: m.share_page_ask_text(),
-							{
-								isSecret: false,
-								place: "share-ask",
-								announcement: m.ui_copied(),
-							},
-						).catch(() =>
-							toast.error(m.vaults_detail_items_copy_toast_failed()),
-						)
-					}
-				>
-					{m.share_page_ask()}
-				</CopyButton>
+				<>
+					<p className="mb-4 text-pretty text-ink-soft leading-6">
+						{m.share_page_ask_why()}
+					</p>
+					<CopyButton
+						variant="main"
+						size="wide"
+						place="share-ask"
+						onClick={() =>
+							void copyText(
+								from
+									? m.share_page_ask_text_by({
+											name: from.split(" ")[0] ?? from,
+										})
+									: m.share_page_ask_text(),
+								{
+									isSecret: false,
+									place: "share-ask",
+									announcement: m.ui_copied(),
+								},
+							).catch(() =>
+								toast.error(m.vaults_detail_items_copy_toast_failed()),
+							)
+						}
+					>
+						{m.share_page_ask()}
+					</CopyButton>
+				</>
 			)}
 		</SheetMessage>
 	);

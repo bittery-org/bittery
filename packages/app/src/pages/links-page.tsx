@@ -77,7 +77,7 @@ function OpenLinks() {
 				<AsideRows
 					title={m.item_share_history()}
 					lead={m.share_links_intro()}
-					className="[--spacing-row:3.25rem] phone:[--spacing-row:5.75rem]"
+					className="[--spacing-row:3.25rem] phone:[--spacing-row:6.875rem]"
 				>
 					{links.data.map((each) => (
 						<LinkRow
@@ -134,8 +134,10 @@ function LinkRow({
 					</span>
 					<span className="block truncate leading-4.5">{whoMay(link)}</span>
 					<span className="block truncate text-ink-quiet text-tiny leading-4 phone:leading-4.5">
+						{validityOf(link)}
+						<span className="phone:hidden">, </span>
+						<br className="hidden phone:inline" />
 						{[
-							validityOf(link),
 							openedWord(link.accessCount),
 							link.isOneTimeUse && m.share_once_word(),
 						]
