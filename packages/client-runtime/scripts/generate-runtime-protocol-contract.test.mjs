@@ -9,6 +9,8 @@ import {
 	validateRuntimeRequest,
 } from "../generated/runtime-protocol/validator.js";
 
+import { kotlinProtocol } from "./kotlin-protocol.mjs";
+
 const run = promisify(execFile);
 
 test("generated Operations projections accept only the closed resolutions", () => {
@@ -714,4 +716,51 @@ test("Share Link actions require their explicit parent Item", () => {
 			true,
 		);
 	}
+});
+
+test("Kotlin gets only the shapes it names, and no value in a printed one", () => {
+	const text = { type: "string" };
+	const tagged = (type, properties = {}, required = []) => ({
+		type: "object",
+		properties: { type: { type: "string", const: type }, ...properties },
+		required: ["type", ...required],
+	});
+	const schema = {
+		$defs: {
+			RuntimeRequest: {
+				oneOf: [
+					tagged("signIn", { masterPassword: text, hint: text }, [
+						"masterPassword",
+					]),
+					tagged("wipe"),
+				],
+			},
+			ObservationRequest: { oneOf: [tagged("runtimeStatus")] },
+			RuntimeProjection: { oneOf: [tagged("runtimeStatus")] },
+			RuntimeOutcome: {
+				oneOf: [
+					tagged("failed", { value: { $ref: "#/$defs/Code" } }, ["value"]),
+				],
+			},
+			Code: {
+				oneOf: [
+					{ type: "string", enum: ["ACCESS_DENIED"] },
+					{ type: "string", const: "read-only" },
+				],
+			},
+		},
+	};
+	const kotlin = kotlinProtocol(schema, { RuntimeRequest: ["signIn"] });
+	assert.match(
+		kotlin,
+		/data class SignIn\(\n\t\tval masterPassword: String,\n\t\tval hint: String\? = null,/,
+	);
+	assert.match(kotlin, /override fun toString\(\) = "SignIn"/);
+	assert.match(kotlin, /@SerialName\("ACCESS_DENIED"\)\n\tAccessDenied,/);
+	assert.match(kotlin, /@SerialName\("read-only"\)\n\tReadOnly,/);
+	assert.doesNotMatch(kotlin, /Wipe/);
+	assert.throws(
+		() => kotlinProtocol(schema, { RuntimeRequest: ["signOff"] }),
+		/has no "signOff"/,
+	);
 });
