@@ -90,7 +90,7 @@ bg-selected shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-primary)_14%,
 **Brand moments** (the only sanctioned ambient purple):
 - Sidebar aurora: radial `primary-deep` wash at the top of the sidebar (8% light / 14% dark).
 - Account-switcher menu header: `from-primary-deep/20` top wash + a `via-primary/55` hairline top line.
-- Dialog headers: the same wash + hairline is built into `DialogContent` and `AlertDialogContent` (`DialogBrandAccent` in `packages/ui/src/components/dialog.tsx`) — never re-add it manually inside a dialog; opt out with `brandAccent={false}` only for palette-style surfaces (e.g. `CommandDialog`).
+- Dialog headers: the same wash + hairline is built into `DialogContent` and `AlertDialogContent` (`DialogBrandAccent` in `packages/ui/src/components/dialog.tsx`) — never re-add it manually inside a dialog; opt out with `brandAccent={false}` only for palette-style surfaces.
 - Item-detail header: radial `primary-deep` glow behind the title (6% light / 9% dark) + purple halo shadow on the icon tile.
 - Selection tint + indicator bars (above).
 

@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
 	cleanup();
-	// Radix releases its focus scope on a timer; keep DOM globals until that cleanup settles.
+	// Base UI finishes closing on a timer; keep DOM globals until that cleanup settles.
 	await new Promise<void>((resolve) => setTimeout(resolve, 0));
 	for (const key of domGlobals) {
 		const original = originals.get(key);

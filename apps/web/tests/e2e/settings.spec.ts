@@ -477,7 +477,7 @@ test("the security tab reports the Recovery Key signup configured and stores an 
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("regenerate-recovery-key-dialog")).toBeHidden();
 
-	// Auto-lock is the tab's only Select; Radix unmounts the other tabs' content.
+	// Auto-lock is the tab's only Select; Base UI unmounts the other tabs' content.
 	const autoLock = security.getByRole("combobox");
 	await expect(autoLock).toContainText(
 		uiText("settings_auto_lock_option_minutes_plural", { count: 10 }),
