@@ -1,7 +1,12 @@
 # 141 — A Server can send mail
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: nothing
+
+Built: the Server hands the three codes and the notice to any SMTP server, after its answer and in the language of the
+request (`integrations/smtp.rs`). It names `mail` in the capabilities of `/api/meta`, and the Web offers recovery and
+links for certain addresses only then. The admin page shows whether mail is set up and sends a test mail through Core's
+`sendTestMail`, which answers with one of seven outcomes.
 
 The maintainer wants this next, with any SMTP provider (2026-12-24). Found while building 134: codes only reach the
 development outbox, and production refuses that. So on a real Server nobody recovers an Account by emailed code, nobody
