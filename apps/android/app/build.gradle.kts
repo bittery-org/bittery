@@ -98,7 +98,75 @@ val sharedResources = tasks.register<SharedResources>("sharedResources") {
 	sources = layout.projectDirectory.dir("src/main/kotlin")
 }
 
+/**
+ * The native crate for this computer. Its library is what the JVM tests load, and UniFFI reads the Kotlin
+ * bindings out of it.
+ */
+abstract class HostCore : DefaultTask() {
+	@get:InputFiles
+	@get:PathSensitive(PathSensitivity.RELATIVE)
+	abstract val crates: ConfigurableFileCollection
+
+	@get:Internal
+	abstract val runtime: DirectoryProperty
+
+	@get:OutputDirectory
+	abstract val library: DirectoryProperty
+
+	@get:OutputDirectory
+	abstract val kotlin: DirectoryProperty
+
+	@get:Inject
+	abstract val exec: ExecOperations
+
+	@get:Inject
+	abstract val files: FileSystemOperations
+
+	private fun cargo(vararg arguments: String) {
+		exec.exec {
+			workingDir(runtime.get())
+			commandLine("cargo", *arguments)
+		}
+	}
+
+	@TaskAction
+	fun build() {
+		val crate = arrayOf("--package", "bittery-client-native", "--features", "bindgen")
+		cargo("rustc", *crate, "--lib", "--crate-type", "cdylib")
+		val name = System.mapLibraryName("bittery_client_native")
+		val built = runtime.get().file("target/debug/$name")
+		files.copy {
+			from(built)
+			into(library)
+		}
+		cargo(
+			"run", *crate, "--bin", "uniffi-bindgen", "--",
+			"generate", built.asFile.path, "--language", "kotlin", "--no-format", "--out-dir", kotlin.get().asFile.path,
+		)
+	}
+}
+
+val hostCore = tasks.register<HostCore>("hostCore") {
+	runtime = repository.resolve("packages/client-runtime")
+	crates.from(
+		fileTree(repository.resolve("packages/client-runtime")) {
+			include("Cargo.*", "crates/**/*.rs", "crates/**/*.toml", "crates/**/*.dat", "crates/**/*.txt")
+		},
+		fileTree(repository.resolve("packages/crypto/core/crates")) { include("**/*.rs", "**/*.toml") },
+	)
+	library = layout.buildDirectory.dir("host-core")
+}
+
+tasks.withType<Test>().configureEach {
+	val library = hostCore.flatMap { it.library }
+	inputs.dir(library)
+	jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Djna.library.path=${library.get().asFile}") }
+	// The address of a real Server. Without one, the tests that need it are skipped.
+	providers.environmentVariable("BITTERY_TEST_SERVER").orNull?.let { environment("BITTERY_TEST_SERVER", it) }
+}
+
 androidComponents.onVariants { variant ->
+	variant.sources.kotlin?.addGeneratedSourceDirectory(hostCore, HostCore::kotlin)
 	variant.sources.res?.addGeneratedSourceDirectory(sharedResources, SharedResources::res)
 	variant.sources.kotlin?.addGeneratedSourceDirectory(sharedResources, SharedResources::kotlin)
 }
@@ -114,6 +182,8 @@ dependencies {
 	implementation(libs.navigation3.ui)
 	implementation(libs.serialization.json)
 	implementation(libs.coroutines.android)
+	implementation(variantOf(libs.jna) { artifactType("aar") })
 	testImplementation(libs.junit)
+	testImplementation(libs.jna)
 	testImplementation(libs.coroutines.test)
 }

@@ -7,11 +7,21 @@ use crate::{
     object_storage::NativeObjectStorage,
     storage::{DeviceSecrets, NativePlatformStorage, OpenedStorage},
 };
-use bittery_client_core::{AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode};
+use bittery_client_core::{
+    AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, RuntimeRequest,
+};
 use std::{path::Path, sync::Arc};
 use tokio::{sync::watch, task::JoinHandle};
 
 type RuntimeRunner = JoinHandle<Result<(), RuntimeError>>;
+
+/// What a Runtime still answers when its databases cannot be read.
+pub fn works_without_storage(request: &RuntimeRequest) -> bool {
+    matches!(
+        request,
+        RuntimeRequest::Wipe | RuntimeRequest::InspectLocalData | RuntimeRequest::ResetLocalData
+    )
+}
 
 /// Owns the process Runtime and drives its futures. Whoever talks to `core` owns only its calls.
 /// The application must await `shutdown` before retiring this owner.
@@ -56,7 +66,7 @@ impl NativeRuntime {
             config,
         );
         core.install_local_databases(databases.clone());
-        core.install_object_storage(Arc::new(NativeObjectStorage::new()?));
+        core.install_object_storage(Arc::new(NativeObjectStorage::new(&directory)?));
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }

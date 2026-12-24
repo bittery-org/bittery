@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "com.bittery.mobile.core.ffi"
+cdylib_name = "bittery_client_native"
+
+[bindings.swift]
+module_name = "BitteryCore"

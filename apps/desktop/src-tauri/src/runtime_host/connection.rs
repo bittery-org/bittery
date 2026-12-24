@@ -3,6 +3,7 @@ use bittery_client_core::{
     ObservationHandle, ObservationSink, RequestCancellation, Runtime, RuntimeError,
     RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
 };
+use bittery_client_native::works_without_storage;
 use std::{
     collections::HashMap,
     sync::{
@@ -128,12 +129,7 @@ impl RuntimeConnection {
             )
         })?;
         if let Some(error) = &self.startup_error {
-            if !matches!(
-                request,
-                RuntimeRequest::Wipe
-                    | RuntimeRequest::InspectLocalData
-                    | RuntimeRequest::ResetLocalData
-            ) {
+            if !works_without_storage(&request) {
                 return Err(error.clone());
             }
         }
