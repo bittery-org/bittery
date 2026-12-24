@@ -1,11 +1,24 @@
 package com.bittery.mobile
 
 import android.content.Context
+import com.bittery.mobile.core.BiometricGate
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.openCore
+import com.bittery.mobile.platform.Pictures
+import com.bittery.mobile.platform.Presence
+import com.bittery.mobile.platform.SecretClipboard
+import com.bittery.mobile.ui.items.Copying
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** What lives as long as the process. ViewModels get it from here. */
 class AppGraph(context: Context) {
-	val core: CoreClient = openCore(context)
-	val activeAccount = StoredActiveAccount(context)
+	val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+	val biometricGate = BiometricGate()
+	val core: CoreClient = openCore(context, biometricGate)
+	val settings = AppSettings(context)
+	val presence = Presence(context, core, settings, scope)
+	val pictures = Pictures(core, scope)
+	val copying = Copying(core, SecretClipboard(context, scope), scope)
 }

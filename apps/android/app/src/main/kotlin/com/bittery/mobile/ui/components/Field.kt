@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,9 @@ fun Field(
 	isSecret: Boolean = false,
 	isEnabled: Boolean = true,
 	keyboard: KeyboardOptions = KeyboardOptions.Default,
+	writing: TextStyle = Type.row,
+	/** Puts what somebody writes into its form. */
+	transformation: InputTransformation? = null,
 	onDone: KeyboardActionHandler? = null,
 ) {
 	val interactions = remember { MutableInteractionSource() }
@@ -63,12 +69,12 @@ fun Field(
 	val edge = if (error != null) look.dangerInk else look.brand
 	val layers =
 		if (error != null || isFocused) listOf(Layer(true, 0.dp, 0.dp, 0.dp, 1.5.dp, edge)) else look.shadowWell
-	val writing = Type.row.copy(color = look.ink)
+	val inked = writing.copy(color = look.ink)
 	val decorated: @Composable (@Composable () -> Unit) -> Unit = { inner ->
 		Column(Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Arrangement.Center) {
 			Text(label, color = look.inkQuiet, style = Type.tiny.copy(lineHeight = Type.tiny.fontSize * 1.25))
 			Box {
-				if (state.text.isEmpty()) Placeholder(placeholder)
+				if (state.text.isEmpty()) Placeholder(placeholder, writing)
 				inner()
 			}
 		}
@@ -84,7 +90,7 @@ fun Field(
 				state,
 				field,
 				enabled = isEnabled,
-				textStyle = writing,
+				textStyle = inked,
 				keyboardOptions = keyboard.copy(keyboardType = KeyboardType.Password),
 				onKeyboardAction = onDone,
 				interactionSource = interactions,
@@ -97,7 +103,8 @@ fun Field(
 				state,
 				field,
 				enabled = isEnabled,
-				textStyle = writing,
+				textStyle = inked,
+				inputTransformation = transformation,
 				keyboardOptions = keyboard,
 				onKeyboardAction = onDone,
 				lineLimits = TextFieldLineLimits.SingleLine,
@@ -118,13 +125,14 @@ fun Field(
 
 /** What a field shows before anybody writes. TalkBack has the name of the field instead. */
 @Composable
-fun Placeholder(text: String) {
+fun Placeholder(text: String, style: TextStyle = LocalTextStyle.current) {
 	Text(
 		text,
 		Modifier.clearAndSetSemantics {},
 		color = look.inkQuiet,
 		overflow = TextOverflow.Ellipsis,
 		maxLines = 1,
+		style = style,
 	)
 }
 
