@@ -1,22 +1,23 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { FilledValue } from "@bittery/client-runtime/client";
 import { openPage } from "../page";
 
-const { fillFields, loginFields } = await import(
+const { fillFields, pageFields } = await import(
 	"../../src/runtime/fill-content"
 );
 
 const form = (name: string) =>
 	readFileSync(`${import.meta.dir}/../lib/forms/${name}.html`, "utf8");
-const values = {
-	userName: "mira",
-	password: "old password",
-	oneTimeCode: "123456",
-};
+const values: FilledValue[] = [
+	{ value: "userName", text: "mira" },
+	{ value: "password", text: "old password" },
+	{ value: "oneTimeCode", text: "123456" },
+];
 
-function fill(name: string): Record<string, string> {
+function fill(name: string, texts = values): Record<string, string> {
 	openPage(form(name));
-	fillFields(loginFields(document), values);
+	fillFields(pageFields(document), texts);
 	const inputs = [...document.querySelectorAll("input")];
 	return Object.fromEntries(
 		inputs.filter(({ value }) => value).map(({ id, value }) => [id, value]),
@@ -26,13 +27,42 @@ function fill(name: string): Record<string, string> {
 test("a page asks only for what it has fields for", () => {
 	const wanted = (name: string) => {
 		openPage(form(name));
-		return Object.keys(loginFields(document)).sort();
+		return [...new Set(pageFields(document).map(({ value }) => value))].sort();
 	};
 	expect(wanted("steps-1-user-name")).toEqual(["userName"]);
 	expect(wanted("steps-2-password")).toContain("password");
 	expect(wanted("steps-3-code")).toEqual(["oneTimeCode"]);
-	for (const name of ["sign-up-german", "newsletter-with-name", "contact"])
-		expect({ name, wanted: wanted(name) }).toEqual({ name, wanted: [] });
+	expect(wanted("card-german")).toEqual([
+		"cardCvv",
+		"cardExpiry",
+		"cardName",
+		"cardNumber",
+	]);
+	expect(wanted("checkout-as-guest")).toEqual([
+		"city",
+		"email",
+		"name",
+		"postalCode",
+		"street",
+	]);
+	// Nobody sends an address to a newsletter, and whoever signs up has no login yet.
+	expect(wanted("newsletter-with-name")).toEqual([]);
+	expect(wanted("sign-up-german")).not.toContain("userName");
+});
+
+test("the date of a card goes into one field or two, and into lists", () => {
+	const date: FilledValue[] = [{ value: "cardExpiry", text: "08/29" }];
+	expect(fill("card-german", date)).toEqual({ k3: "08/29" });
+	expect(fill("card-and-address", date)).toEqual({
+		expmonth: "08",
+		expyear: "2029",
+	});
+	openPage(`<form><input autocomplete="cc-number">
+		<select autocomplete="cc-exp-month"><option value="">MM<option value="7">07<option value="8">08</select>
+		<select autocomplete="cc-exp-year"><option value="">YY<option>28<option>29</select></form>`);
+	fillFields(pageFields(document), date);
+	const lists = [...document.querySelectorAll("select")];
+	expect(lists.map(({ value }) => value)).toEqual(["8", "29"]);
 });
 
 test("the old password goes only where the page asks for it", () => {

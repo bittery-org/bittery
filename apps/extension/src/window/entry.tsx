@@ -40,7 +40,7 @@ import {
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { openWebsite, type PageBelow } from "./page";
+import { hasFieldsFor, openWebsite, type PageBelow } from "./page";
 import { AddAddress, ForeignPage, NoEncryption } from "./warnings";
 
 type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
@@ -178,7 +178,8 @@ function Open({
 	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
 	const website = login ? null : websiteOf(item);
-	const canFill = page?.hasFields === true && item.category === "login";
+	const canFill = hasFieldsFor(page, item);
+	const isLogin = item.category === "login";
 	const toggle = () => setIsShown(!isShown);
 	const fill = (isForeign: boolean) =>
 		attempt.run(async () => {
@@ -203,10 +204,10 @@ function Open({
 	return (
 		<div className="px-3 pt-1 pb-2">
 			{login?.losesEncryption && <NoEncryption />}
-			{canFill && login && (
+			{canFill && (login || !isLogin) && (
 				<Button
 					// Without encryption nothing is suggested.
-					variant={login.losesEncryption ? "normal" : "main"}
+					variant={login?.losesEncryption ? "normal" : "main"}
 					size="big"
 					disabled={attempt.isRunning}
 					onClick={() => void fill(false)}

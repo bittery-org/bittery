@@ -1,8 +1,11 @@
-import type { LoginValue, LoginValues } from "@bittery/client-runtime/client";
+import type { FilledValue, PageValue } from "@bittery/client-runtime/client";
 
-/** From the small window to the page. Neither says which Login, so a page learns nothing from it. */
+/** From the small window to the page. Neither says which Item, so a page learns nothing from it. */
 export const LOOK_FOR_FIELDS = "bittery:look-for-fields";
 export const FILL_IN = "bittery:fill-in";
+
+/** What a page has fields for. It answers with all of them. */
+export type FillKind = "login" | "card" | "person";
 
 /** What somebody chose in the small window. */
 export interface FillWish {
@@ -19,6 +22,6 @@ export interface FillWish {
 export type ToFillWindow = "ready" | "filled" | "nothing";
 
 export type FromFillPage =
-	{ type: "wanted"; values: LoginValue[] } | { type: "done" };
+	{ type: "wanted"; values: PageValue[] } | { type: "done" };
 
-export type ToFillPage = LoginValues;
+export type ToFillPage = FilledValue[];

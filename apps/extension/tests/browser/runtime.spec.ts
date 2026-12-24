@@ -586,6 +586,80 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 	});
 });
 
+test("a card and an address go into a checkout", async () => {
+	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await helper.evaluate(
+			async (accountId) => {
+				const { client } = window;
+				const items = client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				const vaultId = items.value.vaults[0]?.vaultId ?? "";
+				const drafts: Parameters<typeof client.createItem>[0]["draft"][] = [
+					{
+						category: "credit-card",
+						data: {
+							title: "Family card",
+							cardNumber: "4242424242424242",
+							expiryDate: "08/29",
+							customFields: [],
+							tags: [],
+						},
+					},
+					{
+						category: "identity",
+						data: {
+							title: "Mira at home",
+							firstName: "Mira",
+							lastName: "Sommer",
+							addresses: [
+								{
+									id: "1",
+									street: "Amselgrund 12",
+									city: "Leinestadt",
+									state: "",
+									zip: "37073",
+									country: "Germany",
+								},
+							],
+							phoneNumbers: [],
+							customFields: [],
+							tags: [],
+						},
+					},
+				];
+				for (const draft of drafts)
+					await client.createItem({ accountId, vaultId, draft });
+			},
+			await accountId(helper),
+		);
+		const open = async (path: string) => {
+			await visit(path);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const typed = () =>
+			page
+				.locator("input, select")
+				.evaluateAll((fields) =>
+					fields.map((field) => (field as HTMLInputElement).value),
+				);
+		await open("checkout");
+		await click("Mira at home");
+		await click("Fill in");
+		const address = ["Mira Sommer", "Amselgrund 12", "37073"];
+		await expect.poll(typed).toEqual([...address, "", "", ""]);
+		await expect.poll(text).toBe("");
+
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Family card");
+		await click("Fill in");
+		const card = ["4242424242424242", "08", "2029"];
+		await expect.poll(typed).toEqual([...address, ...card]);
+		await expect.poll(text).toBe("");
+	});
+});
+
 test("somebody makes a password and copies it", async () => {
 	await withWindow(async ({ page, helper, visit, text, click }) => {
 		const made = () =>
