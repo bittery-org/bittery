@@ -1,9 +1,9 @@
-import "../../../../packages/client-runtime/src/testing/jsdom-preload";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import type { AccountStatus } from "@bittery/client-runtime/protocol";
 import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
+import { I18nProvider } from "@bittery/i18n/react/browser";
 import {
 	act,
 	cleanup,
@@ -11,7 +11,6 @@ import {
 	render,
 	within,
 } from "@testing-library/react";
-import { I18nProvider } from "../providers/i18n-provider";
 import { LostChangesNotice } from "./lost-changes-notice";
 import { ResetLocalData } from "./reset-local-data";
 

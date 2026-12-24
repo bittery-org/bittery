@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
+	enterCredentials,
 	expect,
 	generateTestUser,
 	signIn,
@@ -108,12 +109,14 @@ test("somebody who left the Team comes back and keeps their own Vault", async ({
 		await member.goto(link);
 		await unlock(member, returning.password);
 		await expect(
-			member.getByRole("heading", { name: uiText("auth_invite_header_title") }),
+			member.getByRole("heading", {
+				name: uiText("invite_title", { name: owner.name }),
+			}),
 		).toBeFocused({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(member.getByText(owner.organizationName)).toBeVisible();
-		await member
-			.getByRole("button", { name: uiText("auth_invite_action_accept") })
-			.click();
+		await expect(
+			member.getByText(uiText("invite_text", { team: owner.organizationName })),
+		).toBeVisible();
+		await member.getByRole("button", { name: uiText("invite_accept") }).click();
 		await expect(
 			toastWithText(
 				member,
@@ -197,31 +200,29 @@ test("an Invitation for another address is not answered before the Account is sw
 	await page.goto(link);
 	await expect(
 		page.getByText(
-			uiText("auth_invite_other_account", {
-				invitedEmail: invited.email,
-				currentEmail: owner.email,
+			uiText("invite_other_text", {
+				invited: invited.email,
+				current: owner.email,
 			}),
 		),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	const accept = page.getByRole("button", {
-		name: uiText("auth_invite_action_accept"),
+		name: uiText("invite_accept"),
 	});
 	await expect(accept).toHaveCount(0);
 
-	// Without an Account for that address the signup comes first; this person has one.
+	// The browser forgets the Secret Key of the other Account, so it asks first.
+	const switchAccount = uiText("unlock_leave_action");
+	await page.getByRole("button", { name: switchAccount }).click();
 	await page
-		.getByRole("button", { name: uiText("auth_invite_action_switch_account") })
+		.getByTestId("leave-account-question")
+		.getByRole("button", { name: switchAccount })
 		.click();
-	const signupForm = page.getByTestId("signup-form");
-	await expect(signupForm.locator("#email")).toHaveValue(invited.email, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
 	await page
-		.getByRole("button", { name: uiText("auth_signup_button_have_account") })
-		.click();
-	await page.locator("#email").fill(invited.email);
-	await page.locator("#secretKey").fill(invited.secretKey);
-	await unlock(page, invited.password);
+		.getByRole("button", { name: uiText("invite_have_account") })
+		.click({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(page.locator("#email")).toHaveValue(invited.email);
+	await enterCredentials(page, invited);
 
 	// This Account owns a Team, so the Server refuses, and the Invitation stays open.
 	await accept.click({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -229,9 +230,7 @@ test("an Invitation for another address is not answered before the Account is sw
 		toastWithText(page, uiText("team_invitation_error_refused")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-	await page
-		.getByRole("button", { name: uiText("auth_invite_action_decline") })
-		.click();
+	await page.getByRole("button", { name: uiText("invite_decline") }).click();
 	await expect(
 		toastWithText(page, uiText("dashboard_pending_toast_declined")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
@@ -239,6 +238,6 @@ test("an Invitation for another address is not answered before the Account is sw
 
 	await page.goto(link);
 	await expect(
-		page.getByRole("heading", { name: uiText("auth_invite_used_title") }),
+		page.getByRole("heading", { name: uiText("invite_declined_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });

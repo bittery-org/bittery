@@ -27,6 +27,7 @@ import {
 	openItemId,
 	openVault,
 	trashItem,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -477,13 +478,10 @@ test("Lock releases the held stream and real Quick Unlock resumes live reception
 	await waitForItemAuthority(writer, itemId);
 	expect(readerSync.snapshot().active).toEqual([]);
 	expect(readerSync.snapshot().opened).toBe(afterLock.opened);
-	await expect(
-		reader.getByRole("button", { name: "Unlock Vault", exact: true }),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await reader.locator("#password").fill(user.password);
-	await reader
-		.getByRole("button", { name: "Unlock Vault", exact: true })
-		.click();
+	await expect(reader.getByTestId("unlock-form")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await unlock(reader, user.password);
 	await reader.waitForURL((url) => url.pathname === lockedVault, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});

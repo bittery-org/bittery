@@ -20,6 +20,7 @@ import {
 	itemRow,
 	openItem,
 	openVault,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -191,8 +192,10 @@ function storedItem(
 
 async function installTransportControl(context: BrowserContext): Promise<{
 	disconnect: () => void;
-	/** How many requests the Server has not answered yet. */
-	waitingForAnswer: () => number;
+	/** The requests that the Server has not answered yet. */
+	waitingForAnswer: () => string[];
+	/** After a page is closed: nobody hears any more what became of its requests. */
+	forgetWaiting: () => void;
 	attemptedAfterDisconnect: TransportRecord[];
 	responsesAfterDisconnect: TransportRecord[];
 }> {
@@ -240,7 +243,9 @@ async function installTransportControl(context: BrowserContext): Promise<{
 		disconnect: () => {
 			disconnected = true;
 		},
-		waitingForAnswer: () => waiting.size,
+		waitingForAnswer: () =>
+			[...waiting].map((request) => `${request.method()} ${request.url()}`),
+		forgetWaiting: () => waiting.clear(),
 		attemptedAfterDisconnect,
 		responsesAfterDisconnect,
 	};
@@ -336,15 +341,16 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		);
 		await page.close();
 		await initialWorkerClosed;
+		authorityTransport.forgetWaiting();
 
 		// A new Page replaces both the browser document process and its dedicated
 		// Runtime Worker while preserving only this browser profile's durable stores.
 		page = await authorityContext.newPage();
 		page.on("console", (message) => consoleMessages.push(message.text()));
 		await page.goto("/vaults");
-		await expect(
-			page.getByRole("button", { name: "Unlock Vault", exact: true }),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		const replacementWorkers = page
 			.workers()
 			.filter((worker) => worker.url().includes("runtime.worker"));
@@ -357,10 +363,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			bootstrappedAuthority?.row.payload,
 		);
 
-		await page.locator("#password").fill(user.password);
-		await page
-			.getByRole("button", { name: "Unlock Vault", exact: true })
-			.click();
+		await unlock(page, user.password);
 		await page.waitForURL("**/vaults", { timeout: 120_000 });
 		await expect(appShell(page)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
@@ -391,7 +394,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 				})
 				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
 		);
-		await expect.poll(() => authorityTransport.waitingForAnswer()).toBe(0);
+		await expect.poll(() => authorityTransport.waitingForAnswer()).toEqual([]);
 		authorityTransport.disconnect();
 		await openVault(page, vaultId);
 		await expect(itemRow(page, title)).toBeVisible({

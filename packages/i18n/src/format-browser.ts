@@ -11,4 +11,5 @@ import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { createI18nFormatters } from "./formatters";
 
 export const { formatDate, formatDateTime, formatNumber, formatCurrency } =
-	createI18nFormatters(getLocale);
+	// The binding, not what it holds now: a host replaces the function when it starts.
+	createI18nFormatters(() => getLocale());

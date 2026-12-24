@@ -23,10 +23,14 @@ import {
 import {
 	createItem,
 	createVault,
+	cssAttributeValue,
+	expectAllSent,
 	gotoRoute,
 	itemCard,
 	openItem,
+	returnToTab,
 	toastWithText,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -47,18 +51,18 @@ const TEST_BUDGET_MS = 180000;
 
 /** What the recipient page says. */
 const RECIPIENT_COPY = {
-	notFoundTitle: uiText("share_access_not_found_title"),
-	expiredTitle: uiText("share_access_expired_title"),
-	revokedTitle: uiText("share_access_revoked_title"),
-	exhaustedTitle: uiText("share_access_exhausted_title"),
-	decryptionFailedTitle: uiText("share_access_error_title"),
-	missingKey: uiText("share_access_error_missing_key"),
-	emailGateTitle: uiText("share_access_email_title"),
-	sendCode: uiText("share_access_email_action_send_code"),
-	verifyAndAccess: uiText("share_access_email_action_verify"),
-	fieldWebsite: uiText("vaults_detail_items_detail_login_field_website"),
-	fieldUsername: uiText("vaults_detail_items_detail_login_field_username"),
-	fieldPassword: uiText("vaults_detail_items_detail_login_field_password"),
+	notFoundTitle: uiText("share_page_unknown_title"),
+	expiredTitle: uiText("share_page_expired_title"),
+	revokedTitle: uiText("share_page_revoked_title"),
+	exhaustedTitle: uiText("share_page_used_title"),
+	decryptionFailedTitle: uiText("share_page_cut_title"),
+	missingKey: uiText("share_page_cut_text"),
+	emailGateTitle: uiText("share_page_only_you"),
+	sendCode: uiText("recover_email_action"),
+	verifyAndAccess: uiText("share_page_code_action"),
+	fieldWebsite: uiText("item_value_website"),
+	fieldUsername: uiText("item_step_username"),
+	fieldPassword: uiText("item_step_password"),
 };
 
 // The dialog's copy button is the only way to clear its uncopied-link guard,
@@ -77,12 +81,15 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
-/** The row of the revealed item that holds one field. */
+/** The row of the shared Item that holds one field. */
 function sharedField(page: Page, label: string): Locator {
-	return page
-		.locator("div.space-y-1")
-		.filter({ has: page.getByText(label, { exact: true }) });
+	return page.locator(
+		`[data-testid="shared-row"][data-label="${cssAttributeValue(label)}"]`,
+	);
 }
+
+/** The one thing a recipient probably came for: the password of a login. */
+const sharedMain = (page: Page) => page.getByTestId("shared-main");
 
 /**
  * A per-test recipient address. Lowercase on purpose: the share dialog
@@ -106,6 +113,8 @@ async function signInWithItem(
 		await sheet.locator("#password").fill(item.password);
 		await sheet.locator("#url").fill(item.url);
 	});
+	// Only an Item that the Server has can be shared.
+	await expectAllSent(page);
 	return { itemId, item };
 }
 
@@ -180,40 +189,30 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 	}
 
 	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
-		view.getByText(uiText("share_access_gate_title"), { exact: true }),
+		view.getByRole("heading", { name: uiText("share_page_sent") }),
 	);
 	try {
 		const view = recipient.page;
-		await expect(
-			view.getByText(uiText("share_access_gate_access_anyone")),
-		).toBeVisible();
-		await expect(
-			view.getByText(uiText("share_access_gate_usage_multi")),
-		).toBeVisible();
+		await expect(view.getByTestId("share-opens-once")).toHaveCount(0);
 		await view.getByTestId("share-reveal-button").click();
 
 		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(
-			sharedField(view, RECIPIENT_COPY.fieldUsername).locator("input"),
-		).toHaveValue(item.username);
-		await expect(
-			sharedField(view, RECIPIENT_COPY.fieldWebsite).locator("input"),
-		).toHaveValue(item.url);
+		await expect(sharedField(view, RECIPIENT_COPY.fieldUsername)).toContainText(
+			item.username,
+		);
+		const website = sharedField(view, RECIPIENT_COPY.fieldWebsite);
+		await expect(website).toContainText(item.url.replace("https://", ""));
+		await expect(website.getByRole("link")).toHaveAttribute("href", item.url);
 
-		// The password arrives concealed; only the eye toggle un-conceals it.
-		const password = sharedField(view, RECIPIENT_COPY.fieldPassword);
-		await expect(password.locator("input")).toHaveAttribute("type", "password");
-		await expect(password.locator("input")).toHaveValue(item.password);
+		// The password arrives concealed; only the button beside it un-conceals it.
+		const password = sharedMain(view);
+		await expect(password).not.toContainText(item.password);
 		await password
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_detail_action_show_field", {
-					label: RECIPIENT_COPY.fieldPassword,
-				}),
-			})
+			.getByRole("button", { name: uiText("ui_show"), exact: true })
 			.click();
-		await expect(password.locator("input")).toHaveAttribute("type", "text");
+		await expect(password).toContainText(item.password);
 	} finally {
 		await recipient.close();
 	}
@@ -279,37 +278,45 @@ test("the recipient gets the own fields and further websites of a login, and all
 	for (const [link, shown] of [
 		[
 			loginLink,
-			{
-				[RECIPIENT_COPY.fieldWebsite]: "https://bank.example.com",
-				[uiText("vaults_detail_items_detail_login_field_additional_websites")]:
-					"https://cards.example.com",
-				Branch: "Berlin",
-			},
+			[
+				["", "bank.example.com"],
+				["", "cards.example.com"],
+				["Branch", "Berlin"],
+			],
 		],
 		[
 			identityLink,
-			{
-				[uiText("vaults_detail_items_form_identity_field_first_name")]: "Ada",
-				[uiText("vaults_detail_items_form_identity_field_last_name")]:
-					"Lovelace",
-				[uiText("vaults_detail_items_form_identity_field_passport_number")]:
+			[
+				[
+					uiText("vaults_detail_items_form_identity_field_passport_number"),
 					"C01X00T47",
-				[uiText("vaults_detail_items_form_identity_phone_type_mobile")]:
+				],
+				[
+					uiText("vaults_detail_items_form_identity_phone_type_mobile"),
 					"+49 30 1234567",
-				[uiText("vaults_detail_items_copy_label_address")]:
-					/^12 St James Square/,
-			},
+				],
+				// The name stands above the address, as on a letter.
+				[uiText("item_step_postal_address"), "Ada Lovelace"],
+				[uiText("item_step_postal_address"), "12 St James Square"],
+			],
 		],
 	] as const) {
 		const recipient = await openAsRecipient(browser, link, (view) =>
-			view.getByText(uiText("share_access_gate_title"), { exact: true }),
+			view.getByTestId("share-reveal-button"),
 		);
 		try {
-			await recipient.page.getByTestId("share-reveal-button").click();
-			for (const [label, value] of Object.entries(shown))
+			const view = recipient.page;
+			await view.getByTestId("share-reveal-button").click();
+			const item = view.getByTestId("shared-item");
+			await expect(item).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+			for (const secret of await item
+				.getByRole("button", { name: /^Show / })
+				.all())
+				await secret.click();
+			for (const [label, value] of shown)
 				await expect(
-					sharedField(recipient.page, label).locator("input"),
-				).toHaveValue(value, { timeout: VAULT_READY_TIMEOUT_MS });
+					label === "" ? item : sharedField(view, label),
+				).toContainText(value);
 		} finally {
 			await recipient.close();
 		}
@@ -328,25 +335,25 @@ test("a German browser gets the recipient page in German", async ({
 	const recipient = await openAsRecipient(
 		browser,
 		shareUrl,
-		(view) =>
-			view.getByText(german("share_access_gate_title"), { exact: true }),
+		(view) => view.getByRole("heading", { name: german("share_page_sent") }),
 		"de-DE",
 	);
 	try {
 		const view = recipient.page;
 		await view.getByTestId("share-reveal-button").click();
-		await expect(
-			sharedField(
-				view,
-				german("vaults_detail_items_detail_login_field_username"),
-			).locator("input"),
-		).toHaveValue(item.username, { timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(
-			view.getByText(german("share_access_item_encrypted")),
-		).toBeVisible();
+		await expect(sharedField(view, german("item_step_username"))).toContainText(
+			item.username,
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
 		await expect(
 			view.getByRole("button", { name: "Passwort kopieren", exact: true }),
 		).toBeVisible();
+
+		// The other language is one click away, and this browser does not keep it.
+		await view.getByRole("button", { name: "English", exact: true }).click();
+		await expect(sharedField(view, uiText("item_step_username"))).toBeVisible();
+		await expect(view.getByText(item.title, { exact: true })).toBeVisible();
+		expect((await keptInBrowser(view)).local).toEqual([]);
 	} finally {
 		await recipient.close();
 	}
@@ -361,22 +368,11 @@ test("a one-time link is spent by the first reveal", async ({
 	const shareUrl = await createShareLink(page, { oneTimeUse: true });
 
 	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
-		view.getByText(uiText("share_access_gate_title_one_time"), { exact: true }),
+		view.getByTestId("share-opens-once"),
 	);
 	try {
 		const view = recipient.page;
-		await expect(
-			view.getByText(uiText("share_access_gate_usage_one_time")),
-		).toBeVisible();
-		await expect(
-			view.getByText(uiText("share_access_gate_one_time_warning")),
-		).toBeVisible();
-
-		await view
-			.getByRole("button", {
-				name: uiText("share_access_gate_action_reveal_one_time"),
-			})
-			.click();
+		await view.getByTestId("share-reveal-button").click();
 		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
@@ -469,11 +465,10 @@ test("revoking a link disables it for the recipient", async ({
 
 	// A deliberate Runtime restart requires real Quick Unlock before reading persisted revocation.
 	await page.reload();
-	await expect(
-		page.getByRole("button", { name: "Unlock Vault", exact: true }),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.locator("#password").fill(user.password);
-	await page.getByRole("button", { name: "Unlock Vault", exact: true }).click();
+	await expect(page.getByTestId("unlock-form")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await unlock(page, user.password);
 	await openItem(page, item.title);
 	const refreshed = await openShareHistory(page);
 	await expect(
@@ -574,7 +569,8 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 		// Watermark before the request, or the code lands "before" the wait.
 		const since = mailOutboxNow();
 		await view.getByRole("button", { name: RECIPIENT_COPY.sendCode }).click();
-		await expect(view.locator("#code")).toBeVisible({
+		const digits = view.getByTestId("code-input").locator("input");
+		await expect(digits.first()).toBeFocused({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
@@ -583,7 +579,19 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 			email: recipientEmail,
 			since,
 		});
-		await view.locator("#code").fill(code);
+		// A wrong code is refused and uses nothing up.
+		const enterCode = async (code: string) => {
+			await digits.first().click();
+			for (const digit of code) await view.keyboard.press(digit);
+		};
+		await enterCode(code === "000000" ? "111111" : "000000");
+		await view
+			.getByRole("button", { name: RECIPIENT_COPY.verifyAndAccess })
+			.click();
+		await expect(view.getByRole("alert")).toHaveText(
+			uiText("share_page_refused"),
+		);
+		await enterCode(code);
 		await view
 			.getByRole("button", { name: RECIPIENT_COPY.verifyAndAccess })
 			.click();
@@ -591,9 +599,9 @@ test("an email-restricted link needs the code from the recipient's mailbox", asy
 		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(
-			sharedField(view, RECIPIENT_COPY.fieldUsername).locator("input"),
-		).toHaveValue(item.username);
+		await expect(sharedField(view, RECIPIENT_COPY.fieldUsername)).toContainText(
+			item.username,
+		);
 	} finally {
 		await recipient.close();
 	}
@@ -786,9 +794,14 @@ test("a one-time link survives when the browser cannot load what opens it", asyn
 		const reveal = view.getByTestId("share-reveal-button");
 		await gotoRoute(view, shareUrl, reveal);
 		await reveal.click();
-		await expect(view.locator("[data-sonner-toast]")).toBeVisible();
+		await expect(
+			view.getByRole("heading", { name: uiText("share_page_offline_title") }),
+		).toBeVisible();
 
 		await view.unroute("**/index_bg.wasm*");
+		await view
+			.getByRole("button", { name: uiText("outside_silent_retry") })
+			.click();
 		await reveal.click();
 		await expect(view.getByText(item.title, { exact: true })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
@@ -854,23 +867,145 @@ test("a link opens beside a signed-in Account without touching it", async ({
 test("one tab starts one Runtime, however it moves between a link and the app", async ({
 	page,
 }) => {
-	const home = page.getByRole("button", {
-		name: uiText("share_access_action_home"),
+	const link = page.getByRole("heading", {
+		name: uiText("share_page_unknown_title"),
 	});
 	const form = page.getByTestId("signin-form");
-	await gotoRoute(page, `/share/${nanoid(32)}#${nanoid(16)}`, home);
+	await gotoRoute(page, `/share/${nanoid(32)}#${nanoid(16)}`, link);
 	expect(page.workers()).toEqual([]);
 
-	await home.click();
+	// The page has no link into the app, so only the address leads there.
+	await page.evaluate(() => window.history.pushState(null, "", "/login"));
 	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	expect(page.workers()).toHaveLength(1);
 	const [worker] = page.workers();
 	await page.goBack();
-	await expect(home).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(link).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await page.goForward();
 	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	expect(page.workers()).toEqual([worker]);
 	await page.goto("/login");
 	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	expect(page.workers()).toHaveLength(1);
+});
+
+test("a stranger learns when the answer was lost, because the link may be used up", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signInWithItem(page);
+	const shareUrl = await createShareLink(page, { oneTimeUse: true });
+	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
+		view.getByTestId("share-reveal-button"),
+	);
+	try {
+		const view = recipient.page;
+		await view.route("**/accesses", async (route) => {
+			await route.fetch();
+			await route.abort("connectionreset");
+		});
+		await view.getByTestId("share-reveal-button").click();
+		await expect(
+			view.getByRole("heading", { name: uiText("share_page_lost_title") }),
+		).toBeFocused({ timeout: VAULT_READY_TIMEOUT_MS });
+		await view
+			.getByRole("button", { name: uiText("outside_silent_retry") })
+			.click();
+		await expect(
+			view.getByRole("heading", { name: RECIPIENT_COPY.exhaustedTitle }),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	} finally {
+		await recipient.close();
+	}
+});
+
+/** A link that says who sent it, or that opens once. The dialog cannot make the first one yet. */
+function createShareInCore(
+	page: Page,
+	itemId: string,
+	choices: { showSenderName?: boolean; isOneTimeUse?: boolean },
+): Promise<string> {
+	return page.evaluate(
+		async ({ module, itemId, choices }) => {
+			const { runtimeClient } = await import(module);
+			const answer = await runtimeClient.createShare({
+				accountId: runtimeClient.resolveAccount(),
+				itemId,
+				draft: {
+					accessMode: "anyone",
+					expiresIn: "7days",
+					isOneTimeUse: false,
+					showSenderName: false,
+					includeOneTimeSecret: false,
+					...choices,
+				},
+			});
+			return answer.link.shareUrl as string;
+		},
+		{ module: "/src/lib/runtime.ts", itemId, choices },
+	);
+}
+
+test("a stranger sees who sent the link, before and after opening it", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { itemId, item } = await signInWithItem(page);
+	const shareUrl = await createShareInCore(page, itemId, {
+		showSenderName: true,
+	});
+	const recipient = await openAsRecipient(browser, shareUrl, (view) =>
+		view.getByRole("heading", {
+			name: uiText("share_page_sent_by", { name: user.name }),
+		}),
+	);
+	try {
+		const view = recipient.page;
+		// Everybody chooses their own name. What cannot be chosen is the Server it comes from.
+		await expect(view.locator("footer")).toContainText("localhost:3010");
+		await view.getByTestId("share-reveal-button").click();
+		const shared = view.getByTestId("shared-item");
+		await expect(shared).toContainText(item.title, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expect(shared).toContainText(
+			uiText("share_page_from", { name: user.name }),
+		);
+	} finally {
+		await recipient.close();
+	}
+});
+
+test("what a link opened once stays, also when somebody comes back to the page", async ({
+	page,
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { itemId, item } = await signInWithItem(page);
+	const shareUrl = await createShareInCore(page, itemId, {
+		isOneTimeUse: true,
+	});
+	const context = await browser.newContext();
+	try {
+		const view = await context.newPage();
+		await view.clock.install();
+		const reveal = view.getByTestId("share-reveal-button");
+		await gotoRoute(view, shareUrl, reveal);
+		await reveal.click();
+		const shared = view.getByTestId("shared-item");
+		await expect(shared).toContainText(item.title, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+
+		// Somebody types the password into another tab and needs the user name after that.
+		await view.clock.fastForward("05:00");
+		await returnToTab(view);
+		await view.clock.runFor(2000);
+		await view.waitForTimeout(1500);
+		await expect(shared).toContainText(item.username);
+	} finally {
+		await context.close();
+	}
 });

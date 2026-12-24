@@ -38,7 +38,7 @@ export function SecretInput({
 			{isColored && (
 				<span
 					aria-hidden
-					className="pointer-events-none absolute inset-0 flex items-center whitespace-pre px-3 font-mono text-small [font-feature-settings:'zero'] phone:px-4 phone:text-row phone:group-data-word-inside/field:pt-5"
+					className="pointer-events-none absolute inset-0 flex items-center whitespace-pre px-3 font-mono text-small [font-feature-settings:'zero'] phone:px-4 phone:text-row phone:group-data-word-inside/field:pt-5 group-data-tall/field:px-4 group-data-tall/field:pt-5"
 				>
 					<ColoredSecret>{value}</ColoredSecret>
 				</span>

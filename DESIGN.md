@@ -13,6 +13,10 @@ prototype that the maintainer chose. Copy from the list of Items and the open It
 | `packages/app` | The pages, for Web and Desktop. |
 | `apps/web`, `apps/desktop` | The start, the routes, and what only that platform has. |
 
+The pages before the app are in `packages/app/src/outside`: unlock, sign-in, sign-up, Invitation, recovery
+and the Emergency Kit. `packages/app/src/shared-link` is the page of a share link. It starts no Runtime and
+stays small, so it imports nothing that does.
+
 A page is a component in `packages/app/src/pages` and a route file in each app that shows it. It gets the
 Items, Vaults and tags from `useItems()`, actions from `useItemActions()`, and what differs between Web and
 Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths that both apps share.
@@ -28,6 +32,8 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
   somebody points at.
 - **Weight says what matters**, not size. Names are 500, everything beside them is quieter in colour.
 - **Colours of Vaults and tags** stand only in their sign or dot, never behind words.
+- **A sheet of paper is white in the dark too**, like the Emergency Kit or a shared Item. `light` around it
+  gives everything inside the light values.
 - Never write a colour, a shadow or a duration into a component. If a token is missing, say so first.
 
 ## Behaviour
@@ -39,6 +45,8 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
   page carries `data-layer`, so that the layers below it know.
 - **A place to choose works with 60 Vaults**: `Chooser` and `ManyChooser`, not a menu. Up to eight options
   it shows no search field.
+- **Before the app** there is one question on a page (`OutsidePage`), its field is high (`isTall`), and the
+  back button of the browser leads one step back (`useStep`).
 - **1,500 Items**: `LongPaper` draws what is near the window. Look at every Item once, where they come in
   (`ItemsProvider`), and not on each key press.
 - **Nothing jumps.** What changes its weight has the room for the bold word from the start, and numbers
@@ -46,7 +54,9 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 - **Movement** says where something comes from and takes 280 ms at most. `prefers-reduced-motion` is
   handled once in `tokens.css`; a script asks `matches("calm")`.
 - **Secrets** stay hidden until somebody asks, are shown in Geist Mono (`Secret`) and are hidden again when
-  the card closes. No list shows a door code: `hideNumbers`.
+  the card closes. No list shows a door code: `hideNumbers`. Master password, Secret Key and Recovery Key
+  stay in the step that asks for them. A request that takes one goes through `useAttempt`, because a mutation
+  keeps its input.
 
 ## Widths
 
@@ -67,7 +77,7 @@ What changes without a click is said with `announce`.
 
 ## Not rebuilt yet
 
-Security, Team, settings, admin and sign-in, the forms of an Item, sharing, and all of Desktop and the
+Security, Team, settings and admin, the forms of an Item, sharing, and all of Desktop and the
 Extension still use the old parts (`select`, `popover`, `command`, `tabs`, `card`, `badge`, `checkbox`,
 `label`, `input-group` and the like) and the old names at the end of `tokens.css`. Do not use either in new
 code. Whoever rebuilds the last page that needs one deletes it.

@@ -154,6 +154,14 @@ test("Use a different account says when it failed, and then asks for everything"
 	const form = page.getByTestId("signin-form");
 	const different = page.getByTestId("use-different-account");
 	await expect(different).toBeVisible();
+	// It asks first, because this browser then forgets the Secret Key.
+	const question = page.getByTestId("leave-account-question");
+	const leave = question.getByRole("button", {
+		name: uiText("unlock_leave_action"),
+	});
+	await different.click();
+	await question.getByRole("button", { name: uiText("cancel") }).click();
+	await expect(question).toBeHidden();
 	await page.evaluate(async () => {
 		// @ts-expect-error Vite serves this browser-only module path to the E2E page.
 		const { runtimeClient } = await import("/src/lib/runtime.ts");
@@ -165,16 +173,16 @@ test("Use a different account says when it failed, and then asks for everything"
 	});
 
 	await different.click();
+	await leave.click();
 	await expect(
 		page.locator("[data-sonner-toast]").filter({
-			hasText: uiText("auth_signin_different_account_incomplete"),
+			hasText: uiText("unlock_leave_failed"),
 		}),
 	).toBeVisible();
-	await expect(form.locator("#email")).toBeDisabled();
+	await expect(page.getByTestId("unlock-form")).toBeAttached();
 
-	await different.click();
-	await expect(form.locator("#secretKey")).toBeVisible();
-	await expect(form.locator("#email")).toBeEnabled();
+	await leave.click();
+	await expect(form).toBeVisible();
 	await expect(form.locator("#email")).toHaveValue("");
 	await expect(different).toHaveCount(0);
 });

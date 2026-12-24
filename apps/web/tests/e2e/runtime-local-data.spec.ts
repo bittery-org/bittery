@@ -11,6 +11,7 @@ import {
 	createItem,
 	itemRow,
 	openVault,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -71,14 +72,8 @@ async function waitingCount(page: Page): Promise<number> {
 	});
 }
 
-async function unlock(page: Page, password: string): Promise<void> {
-	const submit = page.getByRole(
-		"button",
-		button(uiText("auth_signin_button_unlock_vault")),
-	);
-	await expect(submit).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.locator("#password").fill(password);
-	await submit.click();
+async function unlockVaults(page: Page, password: string): Promise<void> {
+	await unlock(page, password);
 	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
 }
 
@@ -132,7 +127,7 @@ test("a reset replaces unreadable local data, and the password alone brings ever
 		await outside.close();
 		await dialog.getByRole("button", action).click();
 
-		await unlock(page, device.user.password);
+		await unlockVaults(page, device.user.password);
 		await openVault(page, device.vaultId);
 		await expect(itemRow(page, device.title)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
@@ -183,18 +178,15 @@ test("an unreadable unsent change is reported once and does not stop the Account
 			.getByRole("button", button(uiText("local_data_lost_acknowledge")))
 			.click();
 		await expect(notice).toBeHidden();
-		await unlock(page, device.user.password);
+		await unlockVaults(page, device.user.password);
 		await openVault(page, device.vaultId);
 		await expect(itemRow(page, device.title)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		await page.reload();
-		await expect(
-			page.getByRole(
-				"button",
-				button(uiText("auth_signin_button_unlock_vault")),
-			),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		await expect(notice).toBeHidden();
 	} finally {
 		await context.close();

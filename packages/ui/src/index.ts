@@ -45,6 +45,7 @@ export * from "./components/separator";
 export * from "./components/shortcut";
 export * from "./components/skeleton";
 export * from "./components/spinner";
+export * from "./components/step-marks";
 export * from "./components/switch";
 export * from "./components/tabs";
 export * from "./components/tag";

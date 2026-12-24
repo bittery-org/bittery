@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { IconLoaderCircle, IconLock, IconLockOpen } from "../icons/index.js";
+import { useCallback, useEffect, useState } from "react";
+import { IconLock, IconLockOpen } from "../icons/index.js";
 import { cn } from "../lib/utils";
 
 const DEFAULT_LOGO_POSITION = "top-8 left-4 sm:top-9 sm:left-6";
@@ -12,7 +12,6 @@ const COMPLETE_DELAY_MS = 1500;
 
 type RevealAnimationPhase = "locked" | "unlocked" | "opening";
 type ControlledRevealPhase = "hidden" | RevealAnimationPhase;
-type InitialRevealPhase = "waiting" | RevealAnimationPhase | "done";
 
 interface AuthDoorsOverlayProps {
 	open: boolean;
@@ -27,10 +26,6 @@ interface AuthDoorsLoaderProps {
 interface AuthDoorsControlledRevealLoaderProps extends AuthDoorsLoaderProps {
 	isVisible: boolean;
 	onComplete?: () => void;
-}
-
-interface AuthDoorsInitialRevealLoaderProps extends AuthDoorsLoaderProps {
-	isLoading: boolean;
 }
 
 function runRevealSequence(
@@ -146,21 +141,6 @@ export function AuthDoorsOverlay({
 	);
 }
 
-export function AuthDoorsPendingLoader({
-	logoPositionClassName,
-}: AuthDoorsLoaderProps) {
-	return (
-		<AuthDoorsOverlay
-			open={false}
-			logoPositionClassName={logoPositionClassName}
-		>
-			<AuthDoorsMedallion>
-				<IconLoaderCircle className="size-6 animate-spin text-primary dark:drop-shadow-[0_0_6px_color-mix(in_oklab,var(--color-primary)_55%,transparent)]" />
-			</AuthDoorsMedallion>
-		</AuthDoorsOverlay>
-	);
-}
-
 export function AuthDoorsControlledRevealLoader({
 	isVisible,
 	onComplete,
@@ -187,44 +167,6 @@ export function AuthDoorsControlledRevealLoader({
 	}, [handleComplete, isVisible]);
 
 	if (phase === "hidden") {
-		return null;
-	}
-
-	return (
-		<AuthDoorsOverlay
-			open={phase === "opening"}
-			logoPositionClassName={logoPositionClassName}
-		>
-			<RevealStateIcon phase={phase} />
-		</AuthDoorsOverlay>
-	);
-}
-
-export function AuthDoorsInitialRevealLoader({
-	isLoading,
-	logoPositionClassName,
-}: AuthDoorsInitialRevealLoaderProps) {
-	const [phase, setPhase] = useState<InitialRevealPhase>("waiting");
-	const hasPlayed = useRef(false);
-
-	useEffect(() => {
-		if (hasPlayed.current) {
-			return;
-		}
-
-		if (isLoading) {
-			setPhase("waiting");
-			return;
-		}
-
-		hasPlayed.current = true;
-		runRevealSequence(
-			(nextPhase) => setPhase(nextPhase),
-			() => setPhase("done"),
-		);
-	}, [isLoading]);
-
-	if (phase === "waiting" || phase === "done") {
 		return null;
 	}
 

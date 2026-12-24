@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
+	openInvitedSignup,
 	signIn,
 	signUp,
 	signUpFromInvite,
@@ -498,14 +499,12 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 			view,
 			firstLink,
 			view.getByRole("heading", {
-				name: uiText("auth_invite_not_found_title"),
+				name: uiText("invite_gone_title"),
 			}),
 		);
 		// The replacement link is live and offers a signed-out visitor a signup.
-		await openInviteLink(view, secondLink, view.getByTestId("signup-form"));
-		await expect(view.getByTestId("signup-form").locator("#email")).toHaveValue(
-			inviteeEmail,
-		);
+		await openInvitedSignup(view, secondLink);
+		await expect(view.getByText(inviteeEmail)).toBeVisible();
 	} finally {
 		await stale.close();
 	}
@@ -531,7 +530,7 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 			view,
 			secondLink,
 			view.getByRole("heading", {
-				name: uiText("auth_invite_not_found_title"),
+				name: uiText("invite_gone_title"),
 			}),
 		);
 	} finally {

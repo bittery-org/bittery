@@ -34,7 +34,12 @@ const client = {
 };
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => client,
+	useRuntimeAccountIdentity: () => ({
+		name: "Lena Brandt",
+		email: "lena@brandt.example",
+	}),
 }));
+mock.module("@bittery/app", () => ({ downloadKit: async () => {} }));
 const i18n = {
 	useI18n: () => ({
 		m: new Proxy({}, { get: (_target, key) => () => String(key) }),

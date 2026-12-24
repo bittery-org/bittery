@@ -1,11 +1,18 @@
 import { useI18n } from "@bittery/i18n/react";
-import { isLayerOpen, SearchField, Shortcut, useEscape } from "@bittery/ui";
+import {
+	isLayerOpen,
+	matches,
+	SearchField,
+	Shortcut,
+	useEscape,
+} from "@bittery/ui";
 import {
 	type KeyboardEvent,
 	type RefObject,
 	useEffect,
 	useEffectEvent,
 } from "react";
+import { useFieldTravel } from "../outside/field-travel";
 import type { ResultKeys } from "../search/search-results";
 
 /** What somebody looks for. `null` means that nobody is searching and the page is there. */
@@ -34,6 +41,14 @@ export function SearchLine({
 }) {
 	const { m } = useI18n();
 	const isSearching = query !== null;
+	// Whoever has just unlocked looks for something. On the phone the keyboard would hide the list.
+	useFieldTravel(
+		"search",
+		() => input.current?.parentElement,
+		() => {
+			if (!matches("phone")) input.current?.focus({ preventScroll: true });
+		},
+	);
 	useEscape(isSearching, () => {
 		onChange(null);
 		input.current?.focus();

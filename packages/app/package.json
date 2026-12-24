@@ -8,7 +8,8 @@
 	],
 	"exports": {
 		".": "./src/index.ts",
-		"./dialogs": "./src/dialogs.ts"
+		"./dialogs": "./src/dialogs.ts",
+		"./shared-link": "./src/shared-link/index.ts"
 	},
 	"scripts": {
 		"check-types": "tsc --noEmit",
@@ -25,7 +26,8 @@
 		"@tanstack/react-query": "catalog:",
 		"@tanstack/react-router": "catalog:",
 		"nanoid": "catalog:",
-		"next-themes": "catalog:"
+		"next-themes": "catalog:",
+		"pdf-lib": "^1.17.1"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",

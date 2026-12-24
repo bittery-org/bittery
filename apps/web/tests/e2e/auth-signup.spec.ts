@@ -1,9 +1,12 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
 	createInvitation,
 	expect,
+	openInvitedSignup,
 	saveEmergencyKit,
 	signUp,
+	submitSignupForm,
 	type TestUser,
 	test,
 	vaultsOpenedByTypeScript,
@@ -16,80 +19,96 @@ import { appShell, gotoRoute, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
 /** PBKDF2 at 600k iterations, SRP registration and RSA key generation. */
 const SIGNUP_BUDGET_MS = 240000;
 
-/**
- * Any `toast.error`, whatever its wording.
- *
- * `@bittery/ui` renders every toast through `toast.custom`, so Sonner stamps
- * `data-type="default"` on all of them and the destructive icon tint is the
- * only thing in the DOM that distinguishes an error from a success. `.first()`
- * because an earlier one may still be on screen.
- */
-function errorToast(page: Page) {
-	return page
-		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-danger-ink") })
-		.first();
-}
-
 /** The address bar and everything that this origin stores as text. */
 function visibleToScripts(page: Page): Promise<string> {
 	return page.evaluate(() =>
-		JSON.stringify([location.href, { ...localStorage }, { ...sessionStorage }]),
+		JSON.stringify([
+			location.href,
+			history.state,
+			{ ...localStorage },
+			{ ...sessionStorage },
+		]),
 	);
 }
 
-/** Opens the signup form of an Invitation for this address. */
-async function openSignup(page: Page, user: TestUser) {
-	const form = page.getByTestId("signup-form");
-	await gotoRoute(
+/** Accepts an Invitation for this address, up to the first questions. */
+function openSignup(page: Page, user: TestUser) {
+	return openInvitedSignup(
 		page,
 		createInvitation(user.email, user.organizationName),
-		form,
-	);
-	return form;
-}
-
-function saveKit(page: Page) {
-	return saveEmergencyKit(
-		page,
-		page.getByTestId("emergency-kit-download-button"),
 	);
 }
 
-test("the Emergency Kit comes first and its keys stay off the page", async ({
+test("the Invitation names the Team, and the Emergency Kit comes before the Account", async ({
 	page,
 	testUser,
 }) => {
 	test.setTimeout(SIGNUP_BUDGET_MS);
-	const form = await openSignup(page, testUser);
-	// The Invitation is for this address and no other.
-	await expect(form.locator("#email")).toHaveValue(testUser.email);
-	await expect(form.locator("#email")).not.toBeEditable();
-	await expect(form).toContainText(
-		uiText("auth_signup_invited_to_join", {
-			teamName: testUser.organizationName,
-		}),
+	const invitation = createInvitation(
+		testUser.email,
+		testUser.organizationName,
 	);
+	const accept = page.getByRole("button", { name: uiText("invite_accept") });
+	await gotoRoute(page, invitation, accept);
+	await expect(
+		page.getByText(uiText("invite_text", { team: testUser.organizationName })),
+	).toBeVisible();
+	await accept.click();
 
-	const submit = page.getByTestId("signup-submit-button");
-	await expect(submit).toBeDisabled();
-	await expect(submit).toContainText(
-		uiText("auth_signup_button_download_kit_to_continue"),
+	// The Invitation is for this address and no other, so nobody is asked for one.
+	await expect(
+		page.getByText(uiText("sign_up_invited_email", { email: testUser.email })),
+	).toBeVisible();
+	await expect(page.locator("#email")).toHaveCount(0);
+
+	const next = page.getByRole("button", { name: uiText("outside_continue") });
+	await next.click();
+	await expect(page.locator("#name")).toBeFocused();
+	await page.locator("#name").fill(testUser.name);
+	await page.locator("#password").fill("short");
+	await next.click();
+	await expect(page.getByRole("alert")).toHaveText(
+		uiText("master_password_too_short"),
 	);
-	const kit = await saveKit(page);
+	await page.locator("#password").fill(testUser.password);
+	await next.click();
+
+	// Nobody gets on without the kit.
+	await expect(page.getByTestId("kit-download")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(page.getByTestId("kit-done")).toHaveCount(0);
+	const kit = await saveEmergencyKit(page);
+	await expect(page.getByTestId("kit-done")).toBeVisible();
 	const visible = await visibleToScripts(page);
 	expect(visible).not.toContain(kit.secretKey);
 	expect(visible).not.toContain(kit.recoveryKey);
-	await expect(submit).toBeEnabled();
-
-	// The kit no longer blocks the button, so the missing name does.
-	await submit.click();
-	expect(
-		await form
-			.locator("#name")
-			.evaluate((input: HTMLInputElement) => input.validity.valueMissing),
-	).toBe(true);
+	expect(visible).not.toContain(testUser.password);
+	// Saved, the keys are gone from the page.
+	expect(await page.locator("main").innerText()).not.toContain(
+		kit.secretKey.slice(-5),
+	);
 	await expect(page).toHaveURL(/\/invite\//);
+});
+
+test("the kit comes as text when nothing can make the PDF", async ({
+	page,
+	testUser,
+}) => {
+	test.setTimeout(SIGNUP_BUDGET_MS);
+	await page.route(/pdf-lib/, (route) => route.abort());
+	await openSignup(page, testUser);
+	await page.locator("#name").fill(testUser.name);
+	await page.locator("#password").fill(testUser.password);
+	await page.keyboard.press("Enter");
+	const [download] = await Promise.all([
+		page.waitForEvent("download", { timeout: VAULT_READY_TIMEOUT_MS }),
+		page.getByTestId("kit-download").click(),
+	]);
+	expect(download.suggestedFilename()).toBe("bittery-emergency-kit.txt");
+	const kit = await readFile(await download.path(), "utf8");
+	expect(kit).toMatch(/^Secret Key: A3-[A-Z2-7-]{31}$/m);
+	expect(kit).toMatch(/^Recovery Key: R1-[A-Z2-7-]{43}$/m);
 });
 
 test("a second Account for the same address is refused", async ({
@@ -105,23 +124,21 @@ test("a second Account for the same address is refused", async ({
 		await first.close();
 	}
 
-	const form = await openSignup(page, testUser);
-	await form.locator("#name").fill("Duplicate Signup");
-	await form.locator("#password").fill(testUser.password);
-	await saveKit(page);
-	await page.getByTestId("signup-submit-button").click();
-
-	await expect(errorToast(page)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
+	await openSignup(page, testUser);
+	const refused = await submitSignupForm(page, {
+		...testUser,
+		name: "Duplicate Signup",
 	});
-	await expect(page).toHaveURL(/\/invite\//);
+
 	// The saved kit belongs to an Account that does not exist, so the page asks for the new one.
-	await expect(page.getByTestId("auth-notice")).toHaveText(
-		uiText("auth_signup_notice_not_created"),
+	await expect(page.getByTestId("signup-ended")).toContainText(
+		uiText("sign_up_not_created_title"),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
 	);
-	await expect(page.getByTestId("signup-submit-button")).toBeDisabled();
-	await saveKit(page);
-	await expect(page.getByTestId("signup-submit-button")).toBeEnabled();
+	await expect(page).toHaveURL(/\/invite\//);
+	await expect(page.getByTestId("kit-done")).toHaveCount(0);
+	expect((await saveEmergencyKit(page)).secretKey).not.toBe(refused.secretKey);
+	await expect(page.getByTestId("kit-done")).toBeEnabled();
 });
 
 test("signing up ends in an unlocked Account", async ({ page, testUser }) => {

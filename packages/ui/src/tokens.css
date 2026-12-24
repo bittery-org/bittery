@@ -2,11 +2,12 @@
  * Every colour, size, distance, radius, shadow and duration of Bittery. One name for each value, and
  * the name says what it is for. `DESIGN.md` says how they belong together.
  *
- * Light stands in `@theme`, `.dark` replaces it. Sizes that a phone has differently follow below.
+ * Sizes stand in `@theme`, and what a phone has differently follows below. Colours and shadows stand
+ * under `:root` and `.dark`. `.light` keeps a part of a dark page light, like a sheet of paper.
  */
 @import "./fonts/fonts.css";
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
 /* One column, a bar for the thumb, and whatever opens fills the screen. */
 @custom-variant phone (@media (width <= 44rem));
 /* A list that is wide enough for words in place of signs. */
@@ -17,9 +18,178 @@
 @custom-variant low (@media (width > 44rem) and (height <= 48rem));
 
 @theme static {
+	--font-sans: "Inter", system-ui, sans-serif;
+	--font-mono: "Geist Mono", ui-monospace, monospace; /* secrets */
+
+	--text-mark: 0.6875rem; /* 11: keys, letters beside the list, initials */
+	--text-tiny: 0.75rem; /* 12, phone 13: hints, times, headings of groups */
+	--text-small: 0.8125rem; /* 13, phone 14: second line, labels, buttons */
+	--text-row: 0.875rem; /* 14, phone 16: names, fields, running text */
+	--text-value: 0.9375rem; /* 15, phone 17: a value in an open Item */
+	--text-lead: 1.0625rem; /* 17: title of a dialog, answers */
+	--text-big: 1.25rem; /* 20: title of a conversation, one-time codes */
+	--text-title: 1.375rem; /* 22, phone 24: name of the page and of the open Item */
+	--text-secret: 1.6875rem; /* 27, phone 26: a secret shown large */
+	--text-hero: 2rem; /* 32, phone 28: pages before the app, the very first start */
+
+	--tracking-hero: -0.026em;
+	--tracking-title: -0.021em;
+	--tracking-lead: -0.014em; /* 17 px and shown secrets */
+	--tracking-key: 0.01em;
+	--tracking-caps: 0.04em;
+
+	--font-weight-quiet: 450; /* quiet buttons, menu */
+	--font-weight-strong: 550; /* main button, what is chosen */
+
+	/* What you press is `rounded-full`. */
+	--radius-box: 1.25rem; /* what holds something: paper, card, dialog, menu */
+	--radius-in: 0.875rem; /* what lies in a box: field, menu entry, row under the pointer */
+	--radius-mark: 26%; /* the picture of an Item or a Vault, however large */
+
+	--spacing-row: 2.75rem; /* 44, phone 58 */
+	--spacing-inset: 0.75rem; /* from the edge of a row or a card inwards */
+	--spacing-mid: 0.75rem; /* 12, phone 10: between the sign and the words */
+	--spacing-tile: 1.75rem; /* 28, phone 34: tile and avatar in a row */
+	--spacing-tap: 1.875rem; /* 30, phone 36: button */
+	--spacing-label: 12.25rem; /* the column that says what a value is called */
+
+	--ease-move: cubic-bezier(
+		0.22,
+		1,
+		0.36,
+		1
+	); /* whatever moves; what goes takes `ease-in` */
+	--default-transition-duration: 120ms;
+	--transition-duration-fast: 120ms; /* colour, a press, a switch */
+	--transition-duration-slow: 220ms; /* whatever steps back or comes forward */
+
+	--z-index-search: 29;
+	--z-index-frame: 30; /* header and both columns: the ground behind the search never covers them */
+	--z-index-dock: 40;
+	--z-index-card: 60; /* an open card on the phone */
+	--z-index-dialog: 70;
+	--z-index-question: 80;
+	--z-index-message: 95;
+	--z-index-menu: 96;
+	--z-index-tip: 97;
+
+	--breakpoint-columns: 50rem; /* 800: the left column */
+	--breakpoint-shelf: 73.75rem; /* 1180: the right column */
+
+	--animate-rise: rise 200ms var(--ease-move);
+	--animate-menu: menu 140ms var(--ease-move);
+	--animate-late: rise 200ms 600ms var(--ease-move) backwards; /* only if it takes a while */
+	--animate-pulse-late: pulse-late 1.1s 200ms infinite alternate;
+	--animate-spinner: spinner 650ms linear infinite;
+	--animate-drain: drain 30s linear forwards;
+
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+		}
+	}
+	@keyframes menu {
+		from {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.985);
+		}
+	}
+	@keyframes pulse-late {
+		to {
+			opacity: 0.45;
+		}
+	}
+	@keyframes drain {
+		to {
+			transform: scaleX(0);
+		}
+	}
+	@keyframes spinner {
+		to {
+			transform: rotate(1turn);
+		}
+	}
+}
+
+/* Tailwind only has to know the names. The values follow below, once for each look. */
+@theme inline {
+	--color-page: var(--color-page);
+	--color-glow: var(--color-glow);
+	--color-lamp: var(--color-lamp);
+	--color-sheet: var(--color-sheet);
+	--color-sheet-end: var(--color-sheet-end);
+	--color-paper: var(--color-paper);
+	--color-search: var(--color-search);
+	--color-key: var(--color-key);
+	--color-well: var(--color-well);
+	--color-quiet: var(--color-quiet);
+	--color-quiet-strong: var(--color-quiet-strong);
+	--color-hover: var(--color-hover);
+	--color-veil: var(--color-veil);
+	--color-ink: var(--color-ink);
+	--color-ink-soft: var(--color-ink-soft);
+	--color-ink-quiet: var(--color-ink-quiet);
+	--color-ink-back: var(--color-ink-back);
+	--color-line: var(--color-line);
+	--color-line-strong: var(--color-line-strong);
+	--color-main: var(--color-main);
+	--color-main-hover: var(--color-main-hover);
+	--color-on-main: var(--color-on-main);
+	--color-brand: var(--color-brand);
+	--color-symbol: var(--color-symbol);
+	--color-danger: var(--color-danger);
+	--color-danger-ink: var(--color-danger-ink);
+	--color-good: var(--color-good);
+	--color-done: var(--color-done);
+	--color-on-done: var(--color-on-done);
+	--color-key-hover: var(--color-key-hover);
+	--color-ink-rest: var(--color-ink-rest);
+	--color-vault-teal: var(--color-vault-teal);
+	--color-vault-blue: var(--color-vault-blue);
+	--color-vault-green: var(--color-vault-green);
+	--color-vault-ochre: var(--color-vault-ochre);
+	--color-vault-orange: var(--color-vault-orange);
+	--color-vault-red: var(--color-vault-red);
+	--color-vault-pink: var(--color-vault-pink);
+	--color-vault-gray: var(--color-vault-gray);
+	--color-tag-0: var(--color-tag-0);
+	--color-tag-1: var(--color-tag-1);
+	--color-tag-2: var(--color-tag-2);
+	--color-tag-3: var(--color-tag-3);
+	--color-tag-4: var(--color-tag-4);
+	--color-tag-5: var(--color-tag-5);
+	--color-tag-6: var(--color-tag-6);
+	--color-tag-7: var(--color-tag-7);
+	--color-tag-8: var(--color-tag-8);
+	--color-tag-9: var(--color-tag-9);
+	--background-image-lift: var(--background-image-lift);
+	--background-image-leaf: var(--background-image-leaf);
+	--shadow-raise: var(--shadow-raise);
+	--shadow-float: var(--shadow-float);
+	--shadow-key: var(--shadow-key);
+	--shadow-main: var(--shadow-main);
+	--shadow-paper: var(--shadow-paper);
+	--shadow-leaf: var(--shadow-leaf);
+	--shadow-search: var(--shadow-search);
+	--shadow-well: var(--shadow-well);
+	--shadow-tile: var(--shadow-tile);
+	--shadow-ring: var(--shadow-ring);
+}
+
+:root,
+.light {
+	color-scheme: light;
+	--vault-lightness: 0.52;
+	--vault-tone: 0.52 0.12;
+	--tag-lightness: 0.56;
+
 	/* The ground, and what lies on it */
 	--color-page: oklch(0.942 0.0055 285); /* the ground of the page */
 	--color-glow: oklch(0.962 0.004 285); /* light on it, at the top */
+	--color-lamp: oklch(
+		0.78 0.1 58 / 0.055
+	); /* a little warmth before the app, where the person sits */
 	--color-sheet: oklch(1 0 0); /* card, dialog, menu */
 	--color-sheet-end: oklch(1 0 0); /* its lower end, behind the end of a form */
 	--color-paper: oklch(0.995 0.0008 285); /* the paper under a list */
@@ -96,118 +266,10 @@
 		oklch(1 0 0),
 		oklch(1 0 0)
 	); /* all that is raised */
-
-	--font-sans: "Inter", system-ui, sans-serif;
-	--font-mono: "Geist Mono", ui-monospace, monospace; /* secrets */
-
-	--text-mark: 0.6875rem; /* 11: keys, letters beside the list, initials */
-	--text-tiny: 0.75rem; /* 12, phone 13: hints, times, headings of groups */
-	--text-small: 0.8125rem; /* 13, phone 14: second line, labels, buttons */
-	--text-row: 0.875rem; /* 14, phone 16: names, fields, running text */
-	--text-value: 0.9375rem; /* 15, phone 17: a value in an open Item */
-	--text-lead: 1.0625rem; /* 17: title of a dialog, answers */
-	--text-big: 1.25rem; /* 20: title of a conversation, one-time codes */
-	--text-title: 1.375rem; /* 22, phone 24: name of the page and of the open Item */
-	--text-secret: 1.6875rem; /* 27, phone 26: a secret shown large */
-	--text-hero: 2rem; /* 32, phone 28: pages before the app, the very first start */
-
-	--tracking-hero: -0.026em;
-	--tracking-title: -0.021em;
-	--tracking-lead: -0.014em; /* 17 px and shown secrets */
-	--tracking-key: 0.01em;
-	--tracking-caps: 0.04em;
-
-	--font-weight-quiet: 450; /* quiet buttons, menu */
-	--font-weight-strong: 550; /* main button, what is chosen */
-
-	/* What you press is `rounded-full`. */
-	--radius-box: 1.25rem; /* what holds something: paper, card, dialog, menu */
-	--radius-in: 0.875rem; /* what lies in a box: field, menu entry, row under the pointer */
-	--radius-mark: 26%; /* the picture of an Item or a Vault, however large */
-
-	--spacing-row: 2.75rem; /* 44, phone 58 */
-	--spacing-inset: 0.75rem; /* from the edge of a row or a card inwards */
-	--spacing-mid: 0.75rem; /* 12, phone 10: between the sign and the words */
-	--spacing-tile: 1.75rem; /* 28, phone 34: tile and avatar in a row */
-	--spacing-tap: 1.875rem; /* 30, phone 36: button */
-	--spacing-label: 12.25rem; /* the column that says what a value is called */
-
-	--ease-move: cubic-bezier(
-		0.22,
-		1,
-		0.36,
-		1
-	); /* whatever moves; what goes takes `ease-in` */
-	--default-transition-duration: 120ms;
-	--transition-duration-fast: 120ms; /* colour, a press, a switch */
-	--transition-duration-slow: 220ms; /* whatever steps back or comes forward */
-
-	--z-index-search: 29;
-	--z-index-frame: 30; /* header and both columns: the ground behind the search never covers them */
-	--z-index-dock: 40;
-	--z-index-card: 60; /* an open card on the phone */
-	--z-index-dialog: 70;
-	--z-index-question: 80;
-	--z-index-message: 95;
-	--z-index-menu: 96;
-	--z-index-tip: 97;
-
-	--breakpoint-columns: 50rem; /* 800: the left column */
-	--breakpoint-shelf: 73.75rem; /* 1180: the right column */
-
-	--animate-rise: rise 200ms var(--ease-move);
-	--animate-menu: menu 140ms var(--ease-move);
-	--animate-pulse-late: pulse-late 1.1s 200ms infinite alternate;
-	--animate-spinner: spinner 650ms linear infinite;
-	--animate-drain: drain 30s linear forwards;
-
-	@keyframes rise {
-		from {
-			opacity: 0;
-			transform: translateY(4px);
-		}
-	}
-	@keyframes menu {
-		from {
-			opacity: 0;
-			transform: translateY(-4px) scale(0.985);
-		}
-	}
-	@keyframes pulse-late {
-		to {
-			opacity: 0.45;
-		}
-	}
-	@keyframes drain {
-		to {
-			transform: scaleX(0);
-		}
-	}
-	@keyframes spinner {
-		to {
-			transform: rotate(1turn);
-		}
-	}
-}
-
-/* Tailwind writes the value of a shadow into the class, so these take the way over a variable. */
-@theme inline {
-	--shadow-raise: var(--shadow-raise);
-	--shadow-float: var(--shadow-float);
-	--shadow-key: var(--shadow-key);
-	--shadow-main: var(--shadow-main);
-	--shadow-paper: var(--shadow-paper);
-	--shadow-search: var(--shadow-search);
-	--shadow-well: var(--shadow-well);
-	--shadow-tile: var(--shadow-tile);
-	--shadow-ring: var(--shadow-ring);
-}
-
-:root {
-	color-scheme: light;
-	--vault-lightness: 0.52;
-	--vault-tone: 0.52 0.12;
-	--tag-lightness: 0.56;
+	--background-image-leaf: linear-gradient(
+		oklch(0.995 0.002 90),
+		oklch(0.965 0.005 90)
+	); /* a real sheet of paper: the Emergency Kit */
 
 	--shadow-raise:
 		0 0 0 1px oklch(0.2 0.03 285 / 0.12),
@@ -227,6 +289,9 @@
 	--shadow-paper:
 		0 0 0 1px oklch(0.2 0.02 285 / 0.09), 0 1px 2px oklch(0.2 0.03 285 / 0.06),
 		0 12px 28px -18px oklch(0.2 0.04 285 / 0.18); /* paper under a list */
+	--shadow-leaf:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.08),
+		0 1.5rem 3rem -1.25rem oklch(0.2 0.04 285 / 0.35); /* a real sheet, on the table */
 	--shadow-search:
 		0 0 0 1px oklch(0.2 0.02 285 / 0.14), 0 1px 2px oklch(0.2 0.03 285 / 0.08),
 		0 4px 10px -4px oklch(0.2 0.03 285 / 0.08); /* search field */
@@ -298,6 +363,8 @@
 		inset 0 1px 0 oklch(1 0 0 / 0.24), inset 0 0 0 1px oklch(1 0 0 / 0.07),
 		0 1px 2px oklch(0 0 0 / 0.5);
 	--shadow-paper: none;
+	--shadow-leaf:
+		0 0 0 1px oklch(0 0 0 / 0.08), 0 1.5rem 3rem -1rem oklch(0 0 0 / 0.55);
 	--shadow-search:
 		inset 0 0 0 1px oklch(1 0 0 / 0.075), inset 0 1px 2px oklch(0 0 0 / 0.4);
 	--shadow-well:

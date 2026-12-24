@@ -1,7 +1,19 @@
 import { generateTotp } from "@bittery/shared/totp";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { codeOptions } from "./copying";
 import type { Item } from "./items-provider";
+
+/** What makes the codes of an Item. */
+type CodeKey = Pick<
+	Item,
+	"totpSecret" | "totpAlgorithm" | "totpDigits" | "totpPeriod"
+>;
+
+export const codeOptions = (item: CodeKey) => ({
+	secret: item.totpSecret ?? "",
+	algorithm: item.totpAlgorithm,
+	digits: item.totpDigits,
+	period: item.totpPeriod,
+});
 
 const listeners = new Set<() => void>();
 let clock: ReturnType<typeof setInterval> | undefined;
@@ -32,7 +44,7 @@ export function useSecondsLeft(period = 30): number {
 }
 
 /** The code of an Item, in two halves that are easier to read. Nothing if its key is damaged. */
-export function useOneTimeCode(item: Item): [string, string] | null {
+export function useOneTimeCode(item: CodeKey): [string, string] | null {
 	const { secret, algorithm, digits, period = 30 } = codeOptions(item);
 	const turn = useSyncExternalStore(
 		subscribe,

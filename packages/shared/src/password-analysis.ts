@@ -180,6 +180,16 @@ export function isWeakPassword(password: string): boolean {
 	return zxcvbn(password).score < WEAK_PASSWORD_THRESHOLD;
 }
 
+/** A longer one takes too long to look at, and is not easier to guess. */
+const RATED_LENGTH = 72;
+
+/** What a person reads about a password they are choosing. A strong one is long as well. */
+export function ratePassword(password: string): "weak" | "fair" | "strong" {
+	const { score } = zxcvbn(password.slice(0, RATED_LENGTH));
+	if (score < 3) return "weak";
+	return score === 4 && password.length >= 14 ? "strong" : "fair";
+}
+
 function generateRecommendations(
 	weakCount: number,
 	reusedCount: number,

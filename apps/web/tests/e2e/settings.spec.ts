@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
+	enterCredentials,
 	expect,
 	generateTestUser,
 	signIn,
@@ -127,14 +128,6 @@ async function expectAccountDeleted(page: Page): Promise<void> {
 /** The Secret Key hint the server keeps: the key's first two segments. */
 function secretKeyHint(secretKey: string): string {
 	return secretKey.split("-").slice(0, 2).join("-");
-}
-
-/** The toast Sonner marks with destructive text; `data-type` is always "default". */
-function errorToast(page: Page) {
-	return page
-		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-danger-ink") })
-		.first();
 }
 
 /**
@@ -634,18 +627,15 @@ test("changing the master password keeps this device open and replaces the old o
 
 		// The old password must no longer derive the auth key the server holds.
 		await signedIn.goto("/login");
-		await expect(signedIn.locator("#secretKey")).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
+		await enterCredentials(signedIn, {
+			email: user.email,
+			secretKey: user.secretKey,
+			password: previousPassword,
 		});
-		await signedIn.locator("#email").fill(user.email);
-		await signedIn.locator("#secretKey").fill(user.secretKey);
-		await signedIn.locator("#password").fill(previousPassword);
-		await signedIn
-			.getByRole("button", { name: "Sign In", exact: true })
-			.click();
-		await expect(errorToast(signedIn)).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await expect(signedIn.getByRole("alert")).toHaveText(
+			uiText("sign_in_wrong"),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
 		await expect(signedIn).toHaveURL(/\/login/);
 
 		await signIn(signedIn, user);
@@ -808,18 +798,15 @@ test("regenerating the Secret Key replaces the one a full sign-in needs", async 
 
 		// The replaced key derives a different auth key, so the server rejects it.
 		await signedIn.goto("/login");
-		await expect(signedIn.locator("#secretKey")).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
+		await enterCredentials(signedIn, {
+			email: user.email,
+			secretKey: previousSecretKey,
+			password: user.password,
 		});
-		await signedIn.locator("#email").fill(user.email);
-		await signedIn.locator("#secretKey").fill(previousSecretKey);
-		await signedIn.locator("#password").fill(user.password);
-		await signedIn
-			.getByRole("button", { name: "Sign In", exact: true })
-			.click();
-		await expect(errorToast(signedIn)).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await expect(signedIn.getByRole("alert")).toHaveText(
+			uiText("sign_in_wrong"),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
 		await expect(signedIn).toHaveURL(/\/login/);
 
 		await signIn(signedIn, user);
@@ -870,14 +857,12 @@ test("unlocking says that the Account was deleted if no answer ever came", async
 
 	await page.unroute("**/api/v1/users/me");
 	await page.goto("/login");
-	const form = page.getByTestId("signin-form");
-	await expect(form.locator("#email")).toBeDisabled();
 	await unlock(page, disposable.password);
 
 	await expect(
 		toastWithText(page, uiText("error_account_deleted")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(form.locator("#email")).toBeEnabled();
+	await expect(page.getByTestId("signin-form")).toBeVisible();
 	expect(await runtimeAccountKeys(page)).toEqual([]);
 });
 
@@ -908,7 +893,7 @@ test("the notice about the ended Session leads out of the app if the Account was
 	await expect(
 		toastWithText(page, uiText("error_account_deleted")),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByTestId("signin-form").locator("#email")).toBeEnabled();
+	await expect(page.getByTestId("signin-form")).toBeVisible();
 	expect(await runtimeAccountKeys(page)).toEqual([]);
 });
 
@@ -983,7 +968,7 @@ test("the next start finishes what a deletion left on the device", async ({
 	await page.waitForURL((url) => url.pathname === "/login", {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect(page.getByTestId("signin-form").locator("#email")).toBeEnabled();
+	await expect(page.getByTestId("signin-form")).toBeVisible();
 	expect(await runtimeAccountKeys(page)).toEqual([]);
 	expect(deletes).toBe(1);
 });
@@ -1039,18 +1024,15 @@ test("deleting the account destroys it on the server and removes it from the dev
 	try {
 		const signedIn = await next.newPage();
 		await signedIn.goto("/login");
-		await expect(signedIn.locator("#secretKey")).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
+		await enterCredentials(signedIn, {
+			email: user.email,
+			secretKey: user.secretKey,
+			password: user.password,
 		});
-		await signedIn.locator("#email").fill(user.email);
-		await signedIn.locator("#secretKey").fill(user.secretKey);
-		await signedIn.locator("#password").fill(user.password);
-		await signedIn
-			.getByRole("button", { name: "Sign In", exact: true })
-			.click();
-		await expect(errorToast(signedIn)).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await expect(signedIn.getByRole("alert")).toHaveText(
+			uiText("sign_in_wrong"),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
 		await expect(signedIn).toHaveURL(/\/login/);
 	} finally {
 		await next.close();

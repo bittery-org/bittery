@@ -1,7 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+	enterCredentials,
 	expect,
 	generateTestUser,
+	saveEmergencyKit,
 	signIn,
 	signOut,
 	signUp,
@@ -132,85 +134,78 @@ test.describe("recovery", () => {
 
 		await page.goto("/recover");
 
-		// Step 1 - email. Every step renders exactly one form with one submit.
-		const submit = page.locator('form button[type="submit"]');
-		await expect(page.locator("#email")).toBeVisible({
+		// Step 1 - email.
+		await expect(page.locator("#email")).toBeFocused({
 			timeout: COLD_START_MS,
 		});
 		await page.locator("#email").fill(user.email);
-		await submit.click();
+		await page.keyboard.press("Enter");
 
-		// Step 2 - the emailed recovery code.
-		const codeInput = page.locator("#code");
-		await expect(codeInput).toBeVisible({ timeout: COLD_START_MS });
+		// Step 2 - the emailed recovery code. A complete one can still be wrong.
+		const digits = page.getByTestId("code-input").locator("input");
+		await expect(digits.first()).toBeFocused({ timeout: COLD_START_MS });
 		const code = await waitForCode({
 			purpose: "recovery",
 			email: user.email,
 			since,
 		});
-		await codeInput.fill(code === "000000" ? "111111" : "000000");
-		await submit.click();
-		await expect(
-			page.getByText(uiText("auth_recover_toast_code_invalid_or_expired")),
-		).toBeVisible();
-		await codeInput.fill(code);
-		await submit.click();
+		const enterCode = async (code: string) => {
+			await digits.first().click();
+			for (const digit of code) await page.keyboard.press(digit);
+			await page.keyboard.press("Enter");
+		};
+		await enterCode(code === "000000" ? "111111" : "000000");
+		await expect(page.getByRole("alert")).toHaveText(
+			uiText("recover_code_wrong"),
+		);
+		await enterCode(code);
 
 		// Step 3 - a Recovery Key of somebody else first, then the right one.
 		const recoveryKeyInput = page.locator("#recoveryKey");
 		await expect(recoveryKeyInput).toBeVisible({ timeout: COLD_START_MS });
+		const next = page.getByRole("button", { name: uiText("outside_continue") });
 		// A typing error shows here already, not after the new password.
 		await recoveryKeyInput.fill(recoveryKey.slice(0, -1));
-		await submit.click();
-		await expect(
-			page.getByText(uiText("auth_recover_toast_recovery_key_invalid")),
-		).toBeVisible();
+		await expect(next).toBeDisabled();
+		await recoveryKeyInput.fill(user.secretKey);
+		await expect(page.getByRole("alert")).toHaveText(
+			uiText("recover_key_other"),
+		);
+		await recoveryKeyInput.fill(`${recoveryKey.slice(0, -1)}8`);
+		await next.click();
+		await expect(page.getByRole("alert")).toHaveText(uiText("key_mistyped"));
 		await recoveryKeyInput.fill(
 			"R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK",
 		);
-		await submit.click();
-		await page.locator("#newPassword").fill(newPassword);
-		await page.locator("#confirmPassword").fill(newPassword);
-		await submit.click();
-		await expect(
-			page.getByText(uiText("auth_recover_toast_recovery_key_rejected")),
-		).toBeVisible({ timeout: KEY_WORK_MS });
+		await next.click();
+		await page.locator("#password").fill(newPassword);
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("alert")).toHaveText(
+			uiText("recover_key_rejected"),
+			{ timeout: KEY_WORK_MS },
+		);
 		await recoveryKeyInput.fill(recoveryKey);
-		await submit.click();
+		await next.click();
 
 		// Step 4 - the new master password.
-		await expect(page.locator("#newPassword")).toBeVisible();
-		await page.locator("#newPassword").fill(newPassword);
-		await page.locator("#confirmPassword").fill(newPassword);
-		await submit.click();
+		await expect(page.locator("#password")).toHaveValue("");
+		await page.locator("#password").fill(newPassword);
+		await page.keyboard.press("Enter");
 
 		// Step 5 - the new Secret Key. Resetting the password mints a fresh one, so
-		// the Emergency Kit from signup is now stale.
-		await expect(page.locator("#newPassword")).toHaveCount(0, {
+		// the Emergency Kit from signup is now stale. There is no way on without saving it.
+		await expect(page.getByTestId("kit-download")).toBeVisible({
 			timeout: 240000,
 		});
-		const newSecretKey = (
-			await page.getByText(/^A3-[A-Z2-7-]+$/).innerText()
-		).trim();
+		await expect(page.getByTestId("kit-done")).toHaveCount(0);
+		const shown = page.getByTestId("kit-secretKey");
+		const newSecretKey = (await shown.innerText()).replace(/\s/g, "");
 		expect(newSecretKey).not.toBe(user.secretKey);
-
-		// The kit gate again: no way past this screen without saving the new key.
-		const continueToVault = page.getByRole("button", {
-			name: uiText("auth_recover_button_continue_to_vault"),
+		expect(await saveEmergencyKit(page)).toEqual({
+			secretKey: newSecretKey,
+			recoveryKey,
 		});
-		await expect(continueToVault).toBeDisabled();
-		const [download] = await Promise.all([
-			page.waitForEvent("download"),
-			page
-				.getByRole("button", {
-					name: uiText("auth_recover_button_download_kit"),
-				})
-				.click(),
-		]);
-		expect(download.suggestedFilename()).toMatch(
-			/^bittery-emergency-kit\.(pdf|txt)$/,
-		);
-		await expect(continueToVault).toBeEnabled();
+		await expect(page.getByTestId("kit-done")).toBeEnabled();
 
 		recoveredUser = {
 			...user,
@@ -238,25 +233,16 @@ test.describe("recovery", () => {
 
 	test("the previous password no longer signs in", async ({ page }) => {
 		await page.goto("/login");
-		await page.locator("#email").fill(user.email);
-		await page.locator("#secretKey").fill(user.secretKey);
-		await page.locator("#password").fill(user.password);
-		await page.getByTestId("signin-submit-button").click();
-		await expect(
-			page
-				.locator("[data-sonner-toast]")
-				.filter({ has: page.locator(".text-danger-ink") }),
-		).toBeVisible({ timeout: KEY_WORK_MS });
+		await enterCredentials(page, user);
+		await expect(page.getByRole("alert")).toHaveText(uiText("sign_in_wrong"), {
+			timeout: KEY_WORK_MS,
+		});
 		await expect(page).toHaveURL(/\/login/);
 	});
 
 	// Last, because a failure here skips every test after it.
 	test("recovering ends in an unlocked Account", async () => {
-		await recoveredPage
-			.getByRole("button", {
-				name: uiText("auth_recover_button_continue_to_vault"),
-			})
-			.click();
+		await recoveredPage.getByTestId("kit-done").click();
 		await expect(appShell(recoveredPage)).toBeVisible();
 	});
 });

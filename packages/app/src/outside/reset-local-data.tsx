@@ -1,8 +1,9 @@
 import type { LocalDataAccount } from "@bittery/client-runtime/client";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { Button, Question } from "@bittery/ui";
+import { useI18n } from "@bittery/i18n/react";
+import { Question } from "@bittery/ui";
 import { useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
+import { quietLink } from "./outside-page";
 
 type Problem = "inspect" | "reset";
 
@@ -29,7 +30,9 @@ export function ResetLocalData({ onReset }: { onReset: () => void }) {
 
 	return (
 		<>
-			<Button
+			<button
+				type="button"
+				className={quietLink}
 				disabled={busy}
 				onClick={() =>
 					void run("inspect", async () =>
@@ -38,9 +41,9 @@ export function ResetLocalData({ onReset }: { onReset: () => void }) {
 				}
 			>
 				{m.local_data_reset_action()}
-			</Button>
+			</button>
 			{problem === "inspect" && (
-				<p role="alert" className="w-full text-destructive text-sm">
+				<p role="alert" className="text-danger-ink text-small">
 					{m.local_data_reset_inspect_failed()}
 				</p>
 			)}

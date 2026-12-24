@@ -18,3 +18,23 @@ export function Wordmark({ className }: { className?: string }) {
 		</svg>
 	);
 }
+
+/** The b of the name, which stands alone where there is no room for all of it. */
+export const LOGO_SIGN = {
+	width: 79,
+	height: 102,
+	path: "M0 15C0 5.8 5.8 0 15 0L22.75 0L22.75 36.75C28.2 30.45 35.6 27 44.25 27C64.4 27 79 42.8 79 64C79 86.4 62.4 102 39.5 102C16.6 102 0 86.4 0 63ZM46.055 70.112A13.725 13.725 0 1 0 34.445 70.112L29.99 83.55L50.51 83.55Z",
+};
+
+export function LogoSign({ className }: { className?: string }) {
+	return (
+		<svg
+			viewBox={`0 0 ${LOGO_SIGN.width} ${LOGO_SIGN.height}`}
+			aria-hidden
+			className={className}
+			fill="currentColor"
+		>
+			<path d={LOGO_SIGN.path} />
+		</svg>
+	);
+}

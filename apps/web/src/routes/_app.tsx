@@ -1,4 +1,9 @@
-import { AppFrame, UnsavedChangesNotice } from "@bittery/app";
+import {
+	AppFrame,
+	SessionEndedNotice,
+	StorageAvailabilityBoundary,
+	UnsavedChangesNotice,
+} from "@bittery/app";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,13 +11,9 @@ import {
 	Outlet,
 	redirect,
 	useRouter,
-	useRouterState,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { z } from "zod";
-import { RevealLoader } from "@/components/loader";
-import { SessionEndedNotice } from "@/components/session-ended-notice";
-import { StorageAvailabilityBoundary } from "@/components/storage-availability-boundary";
 import { isUnlocked } from "@/lib/runtime-session";
 import { WebPlatform } from "@/providers/web-platform";
 
@@ -54,7 +55,6 @@ function LeaveLockedApp() {
 }
 
 function OpenApp() {
-	const isLoading = useRouterState({ select: (s) => s.isLoading });
 	return (
 		<WebPlatform>
 			<AppFrame
@@ -67,7 +67,6 @@ function OpenApp() {
 			>
 				<Outlet />
 			</AppFrame>
-			<RevealLoader isLoading={isLoading} />
 		</WebPlatform>
 	);
 }
