@@ -1020,6 +1020,7 @@ attachmentId: string
 type: "deleteAttachment"
 } | {
 accountId: string
+masterPassword: string
 type: "exportVaults"
 vaultIds: string[]
 } | {
@@ -2124,6 +2125,10 @@ displayIdentity?: (AccountDisplayIdentity | null)
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */
 lostChanges?: number
+/**
+ * Set while the Server does not answer.
+ */
+offline?: (OfflineStatus | null)
 replicaRevision: string
 /**
  * Refused changes that the person still has to decide about. `ItemsProjection` says which.
@@ -2134,6 +2139,15 @@ unsavedChanges?: number
  */
 unsentChanges?: number
 waitingReason?: (AccountWaitingReason | null)
+}
+/**
+ * The person sees what was complete at some time. A change after that may be missing.
+ */
+export interface OfflineStatus {
+/**
+ * `None` when this Device never had everything.
+ */
+completeAt: (string | null)
 }
 /**
  * A Vault that somebody gets, and their role in it.

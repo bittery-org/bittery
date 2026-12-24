@@ -59,6 +59,7 @@ async fn a_copied_password_is_remembered_here_and_told_to_nobody() {
     // The last customer is the one whose Item was used last.
     let expected = times(&[("bank", 1)], &[(WORK, 0), (HOME, 1)]);
     assert_eq!(device.last_used(), expected);
+    device.advance(1_000).await;
 
     device.lock().await;
     assert_eq!(device.last_used(), LastUsed::default());

@@ -30,6 +30,8 @@ pub(crate) struct AccountState {
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
     pub travel_policy: Option<TravelPolicy>,
+    /// When nothing was missing here. A few minutes old at most while the Server answers.
+    pub complete_at_ms: Option<u64>,
     /// Unsent changes that could not be read any more, until the person has seen the notice.
     pub lost_changes: u32,
     /// The last answers of the Server, for every tab that waits for one.
@@ -259,6 +261,7 @@ impl AccountState {
             cursor: SyncCursor::Cold,
             needs_refresh: true,
             travel_policy: None,
+            complete_at_ms: None,
             lost_changes: 0,
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
@@ -621,6 +624,7 @@ impl AccountState {
         self.operations.clear();
         self.applied.clear();
         self.lost_changes = 0;
+        self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;
         self.needs_refresh = true;
     }

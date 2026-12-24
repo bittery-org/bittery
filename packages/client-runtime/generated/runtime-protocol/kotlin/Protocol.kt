@@ -32,6 +32,7 @@ data class AccountStatus(
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
 	val lostChanges: Long = 0,
+	val offline: OfflineStatus? = null,
 	val replicaRevision: String,
 	val unsavedChanges: Long = 0,
 	val unsentChanges: Long = 0,
@@ -180,6 +181,13 @@ sealed interface ObservationRequest {
 	) : ObservationRequest {
 		override fun toString() = "RuntimeStatus"
 	}
+}
+
+@Serializable
+data class OfflineStatus(
+	val completeAt: String?,
+) {
+	override fun toString() = "OfflineStatus"
 }
 
 @Serializable

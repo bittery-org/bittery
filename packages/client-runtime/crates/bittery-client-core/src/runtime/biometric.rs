@@ -461,7 +461,10 @@ impl Runtime {
         // `None` when the Server does not answer. Then the last policy counts.
         let policy = match asked.map_err(local_failure)? {
             Ok(policy) => Some(policy),
-            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => None,
+            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => {
+                self.note_silence(account_id);
+                None
+            }
             Err(failure) => {
                 if let Reaction::GiveUp(reason) = react(&failure, About::Everything) {
                     self.note_end_of_session(account_id, reason);

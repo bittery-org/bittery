@@ -213,6 +213,7 @@ impl Runtime {
                 unsaved_changes: u32::try_from(state.unsaved().count()).unwrap_or(u32::MAX),
                 unsent_changes: u32::try_from(state.waiting().filter(|work| !work.applied).count())
                     .unwrap_or(u32::MAX),
+                offline: account.and_then(|account| account.contact.offline(&state)),
             }
         };
         states.map(status).collect()

@@ -791,6 +791,11 @@ export interface RuntimeClient {
 	): Promise<RuntimeTravelModeChange>;
 	/** Forgets a prepared signup, recovery or key. */
 	discardAccountSetup(options?: RuntimeCallOptions): Promise<void>;
+	/**
+	 * Opens an Account with the master password. The Server is asked first. If nobody answers, Core checks
+	 * the password on this Device, and `session().offline` says how old the state is that opened. Both
+	 * `CREDENTIALS_REJECTED` and `RATE_LIMITED`, with the seconds to wait, can come without a connection.
+	 */
 	quickUnlock(
 		input: QuickUnlockInput,
 		options?: RuntimeCallOptions,
@@ -828,7 +833,10 @@ export interface RuntimeClient {
 		input: DeleteAccountInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccountDeletion>;
-	/** Tries one master password on several Accounts. The ones without a `failure` are open. */
+	/**
+	 * Tries one master password on the other Accounts that nobody is opening right now. The ones without a
+	 * `failure` are open. Only a password that fits on this Device is sent to the Server of an Account.
+	 */
 	quickUnlockAccounts(
 		input: { accountIds: string[]; masterPassword: string },
 		options?: RuntimeCallOptions,
@@ -1074,7 +1082,10 @@ export interface RuntimeClient {
 		input: CreateShareInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCreatedShare>;
-	/** The opened content of these Vaults, for a backup that the host writes. */
+	/**
+	 * The opened content of these Vaults, for a backup that the host writes. Core checks the master
+	 * password on this Device first: `CREDENTIALS_REJECTED` for a wrong one, and `RATE_LIMITED` after five.
+	 */
 	exportVaults(
 		input: Omit<Extract<RuntimeRequest, { type: "exportVaults" }>, "type">,
 		options?: RuntimeCallOptions,

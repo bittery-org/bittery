@@ -1,9 +1,14 @@
 //! Opening an installed Account with its master password, and what a new Device needs for that.
 use super::changes::AccountScope;
+use super::password_here::{is_silence, no_connection};
 use super::session::{ended_meanwhile, Session};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
+use crate::device_timer::within;
 use std::collections::HashSet;
+
+/// The whole ceremony has several requests, and the keys take a moment as well.
+const PATIENCE_MS: u64 = 10_000;
 
 /// What the Server said about the master password.
 enum Checked {
@@ -31,18 +36,32 @@ impl Runtime {
             .run(cancellation, self.begin_signing_in(&account_id))
             .await?;
         let state = self.require_snapshot(&account_id)?;
-        let checked = self.check_password(&state, master_password, cancellation);
-        let verified = match alive.run(cancellation, checked).await? {
-            Checked::Verified(verified) => *verified,
-            Checked::Deleted => {
+        let scope = AccountScope::from(&state);
+        let checked = async {
+            // With bad reception nobody waits long for what is here anyway.
+            let patience_ms = match self.can_open_here(&state).await? {
+                true => PATIENCE_MS,
+                false => u64::MAX,
+            };
+            let checked = self.check_password(&state, master_password, cancellation);
+            let checked = within(&*self.device_timer, patience_ms, checked).await;
+            checked.unwrap_or_else(|| Err(no_connection()))
+        };
+        let opened = match alive.run(cancellation, checked).await {
+            Ok(Checked::Verified(verified)) => self.open_verified(&alive, &scope, *verified).await,
+            Err(silence) if is_silence(&silence) => {
+                self.open_without_connection(&alive, &scope, master_password, silence)
+                    .await
+            }
+            Err(error) => Err(error),
+            Ok(Checked::Deleted) => {
                 // The removal waits until nobody holds anything of the Account.
                 drop((signing_in, alive));
                 self.remove_deleted_account(account_id).await;
                 return Err(account_deletion::account_deleted());
             }
         };
-        self.open_verified(&alive, &AccountScope::from(&state), verified)
-            .await?;
+        opened?;
         // The worker goes on before anybody waits for it.
         drop(signing_in);
         self.after_unlock(&alive, &account_id, cancellation).await?;
@@ -52,7 +71,12 @@ impl Runtime {
         })
     }
 
-    /// One Account after the other. A Lock counts from the start, also for one that is not its turn yet.
+    /// The other Accounts that may have the same password, one after the other. A Lock counts from the
+    /// start, also for one that is not its turn yet.
+    ///
+    /// Nobody is opening these, so the password goes only to the Server of an Account that it opens here
+    /// already. Another one would count there as a failed sign-in. After a change of the password elsewhere
+    /// the person opens the Account itself, with `quick_unlock`.
     pub(super) async fn quick_unlock_accounts(
         &self,
         account_ids: Vec<AccountId>,
@@ -74,11 +98,19 @@ impl Runtime {
         for (account_id, begun) in targets {
             let unlocked = match begun {
                 Ok(begun) if begun.is_cancelled() => Err(ended_meanwhile()),
-                Ok(_) => {
-                    let unlock =
-                        self.quick_unlock(account_id.clone(), master_password, cancellation);
-                    Box::pin(unlock).await.map(|_| ())
-                }
+                Ok(_) => match self.fits_here(&account_id, master_password).await {
+                    Ok(()) => {
+                        let unlock =
+                            self.quick_unlock(account_id.clone(), master_password, cancellation);
+                        let unlocked = Box::pin(unlock).await.map(|_| ());
+                        let is_outdated = unlocked.as_ref().is_err_and(|error| {
+                            error.code == RuntimeErrorCode::CredentialsRejected
+                        });
+                        self.access().account(&account_id).has_other_password = is_outdated;
+                        unlocked
+                    }
+                    Err(error) => Err(error),
+                },
                 Err(error) => Err(error),
             };
             accounts.push(crate::AccountUnlockResult {
