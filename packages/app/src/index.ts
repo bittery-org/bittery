@@ -4,6 +4,7 @@ export { ItemTile } from "./items/item-tile";
 export { phoneLabel } from "./items/phone-label";
 export { saveFile, setHostSaveFile } from "./items/save-file";
 export * from "./outside";
+export { FormerMemberPage } from "./pages/former-member-page";
 export {
 	AllItemsPage,
 	FavoritesPage,

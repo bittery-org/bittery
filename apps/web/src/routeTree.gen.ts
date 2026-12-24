@@ -25,6 +25,7 @@ import { Route as AppVaultsIndexRouteImport } from './routes/_app/vaults/index'
 import { Route as AppVaultsFavoritesRouteImport } from './routes/_app/vaults/favorites'
 import { Route as AppVaultsLinksRouteImport } from './routes/_app/vaults/links'
 import { Route as AppVaultsTrashRouteImport } from './routes/_app/vaults/trash'
+import { Route as AppTeamFormerUserIdRouteImport } from './routes/_app/team/former.$userId'
 import { Route as AppVaultsVaultIdIndexRouteImport } from './routes/_app/vaults/$vaultId/index'
 import { Route as AppVaultsTagTagNameRouteImport } from './routes/_app/vaults/tag.$tagName'
 
@@ -106,6 +107,11 @@ const AppVaultsTrashRoute = AppVaultsTrashRouteImport.update({
   path: '/vaults/trash',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTeamFormerUserIdRoute = AppTeamFormerUserIdRouteImport.update({
+  id: '/team/former/$userId',
+  path: '/team/former/$userId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppVaultsVaultIdIndexRoute = AppVaultsVaultIdIndexRouteImport.update({
   id: '/vaults/$vaultId/',
   path: '/vaults/$vaultId/',
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof AppSettingsIndexRoute
   '/team/': typeof AppTeamIndexRoute
   '/vaults/': typeof AppVaultsIndexRoute
+  '/team/former/$userId': typeof AppTeamFormerUserIdRoute
   '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
   '/vaults/$vaultId/': typeof AppVaultsVaultIdIndexRoute
 }
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsIndexRoute
   '/team': typeof AppTeamIndexRoute
   '/vaults': typeof AppVaultsIndexRoute
+  '/team/former/$userId': typeof AppTeamFormerUserIdRoute
   '/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
   '/vaults/$vaultId': typeof AppVaultsVaultIdIndexRoute
 }
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/team/': typeof AppTeamIndexRoute
   '/_app/vaults/': typeof AppVaultsIndexRoute
+  '/_app/team/former/$userId': typeof AppTeamFormerUserIdRoute
   '/_app/vaults/tag/$tagName': typeof AppVaultsTagTagNameRoute
   '/_app/vaults/$vaultId/': typeof AppVaultsVaultIdIndexRoute
 }
@@ -191,6 +200,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/team/'
     | '/vaults/'
+    | '/team/former/$userId'
     | '/vaults/tag/$tagName'
     | '/vaults/$vaultId/'
   fileRoutesByTo: FileRoutesByTo
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/team'
     | '/vaults'
+    | '/team/former/$userId'
     | '/vaults/tag/$tagName'
     | '/vaults/$vaultId'
   id:
@@ -229,6 +240,7 @@ export interface FileRouteTypes {
     | '/_app/settings/'
     | '/_app/team/'
     | '/_app/vaults/'
+    | '/_app/team/former/$userId'
     | '/_app/vaults/tag/$tagName'
     | '/_app/vaults/$vaultId/'
   fileRoutesById: FileRoutesById
@@ -354,6 +366,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppVaultsTrashRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/team/former/$userId': {
+      id: '/_app/team/former/$userId'
+      path: '/team/former/$userId'
+      fullPath: '/team/former/$userId'
+      preLoaderRoute: typeof AppTeamFormerUserIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/vaults/$vaultId/': {
       id: '/_app/vaults/$vaultId/'
       path: '/vaults/$vaultId'
@@ -380,6 +399,7 @@ interface AppRouteChildren {
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppTeamIndexRoute: typeof AppTeamIndexRoute
   AppVaultsIndexRoute: typeof AppVaultsIndexRoute
+  AppTeamFormerUserIdRoute: typeof AppTeamFormerUserIdRoute
   AppVaultsTagTagNameRoute: typeof AppVaultsTagTagNameRoute
   AppVaultsVaultIdIndexRoute: typeof AppVaultsVaultIdIndexRoute
 }
@@ -393,6 +413,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppTeamIndexRoute: AppTeamIndexRoute,
   AppVaultsIndexRoute: AppVaultsIndexRoute,
+  AppTeamFormerUserIdRoute: AppTeamFormerUserIdRoute,
   AppVaultsTagTagNameRoute: AppVaultsTagTagNameRoute,
   AppVaultsVaultIdIndexRoute: AppVaultsVaultIdIndexRoute,
 }
