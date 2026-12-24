@@ -14,6 +14,7 @@ struct MainView: View {
 	@State private var copier: Copier
 	@State private var pictures: Pictures
 	@State private var isLeaving = false
+	@State private var isWriting = false
 	@Namespace private var rows
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
@@ -40,13 +41,25 @@ struct MainView: View {
 		.searchOpensWriting()
 		.sensoryFeedback(.selection, trigger: places.main)
 		.onChange(of: places.main) { _, main in if main != .search { search.end() } }
-		.environment(copier)
-		.environment(\.pictures, pictures)
 		.question(isPresented: $isLeaving, from: "person", in: rows) { LogOutQuestion(core: core, accountId: account.accountId) }
+		.sheet(isPresented: $isWriting) {
+			if let newVaultId {
+				EntryForm(
+					model: EntryModel(
+						core: core, accountId: account.accountId, messages: messages,
+						draft: EntryDraft(category: .login, vaultId: newVaultId)),
+					ways: items.places, person: account.displayIdentity?.name ?? "", onSaved: showNew
+				)
+				.growing(from: "new", in: rows)
+			}
+		}
 		.onChange(of: places.items) { _, place in
 			let before = items.places
 			items = ItemsModel(core: core, accountId: account.accountId, place: place, places: before)
 		}
+		// Sheets need them, too.
+		.environment(copier)
+		.environment(\.pictures, pictures)
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task(id: ObjectIdentifier(items)) { await items.noteOpened() }
 		.task(id: Order(model: ObjectIdentifier(items), sorting: items.sorting)) { await items.watchList() }
@@ -80,6 +93,18 @@ struct MainView: View {
 		}
 	}
 
+	/// The Vault that somebody looks at, or the first one that takes something new.
+	private var newVaultId: String? {
+		let writable = (items.places?.vaults ?? []).filter(\.canWrite)
+		return (writable.first { $0.vaultId == vault?.vaultId } ?? writable.first)?.vaultId
+	}
+
+	/// The new Item opens in its list. A list that does not have it makes room for the one of everything.
+	private func showNew(_ itemId: String, in vaultId: String) {
+		if vault?.vaultId != vaultId { places.show(.everything) } else { places.main = .items }
+		places.open(.item(itemId))
+	}
+
 	private var vault: VaultProjection? { if case .vault(let id) = items.place { items.vault(id) } else { nil } }
 
 	private func holdsItems(_ main: MainPlace) -> Bool { main == .items || main == .search }
@@ -104,8 +129,9 @@ struct MainView: View {
 
 	@ToolbarContentBuilder private var tools: some ToolbarContent {
 		ToolbarItem(placement: .topBarTrailing) {
-			Button {} label: { Image(.lucidePlus) }.accessibilityLabel(Text(.itemNew))
+			Button { isWriting = true } label: { Image(.lucidePlus) }.accessibilityLabel(Text(.itemNew)).disabled(newVaultId == nil)
 		}
+		.grows("new", in: rows)
 		BarGap()
 		ToolbarItem(placement: .topBarTrailing) {
 			PersonMenu(
@@ -129,8 +155,8 @@ struct MainView: View {
 
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
-			core: core, accountId: account.accountId, itemId: itemId, messages: messages, vaults: items.places?.vaults ?? [],
-			tags: items.places?.tags ?? [], onTag: { places.show(.tag(tag: $0)) },
+			core: core, accountId: account.accountId, itemId: itemId, messages: messages, ways: items.places,
+			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
 			onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}
 }

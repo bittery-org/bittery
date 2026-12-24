@@ -232,7 +232,7 @@ enum CustomFieldKind: String, Encodable, Decodable, Hashable, Sendable {
 	case url
 }
 
-enum DuplicateSourceGuard: Decodable, Hashable, Sendable, Unprinted {
+enum DuplicateSourceGuard: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	case authoritative(itemVersion: Int)
 	case acceptedOverlay(operationId: String)
 
@@ -242,6 +242,18 @@ enum DuplicateSourceGuard: Decodable, Hashable, Sendable, Unprinted {
 		case "authoritative": self = try .authoritative(itemVersion: fields.decode(Int.self, forKey: .itemVersion))
 		case "acceptedOverlay": self = try .acceptedOverlay(operationId: fields.decode(String.self, forKey: .operationId))
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "DuplicateSourceGuard"))
+		}
+	}
+
+	func encode(to encoder: any Encoder) throws {
+		var fields = encoder.container(keyedBy: CodingKeys.self)
+		switch self {
+		case let .authoritative(itemVersion):
+			try fields.encode("authoritative", forKey: .type)
+			try fields.encode(itemVersion, forKey: .itemVersion)
+		case let .acceptedOverlay(operationId):
+			try fields.encode("acceptedOverlay", forKey: .type)
+			try fields.encode(operationId, forKey: .operationId)
 		}
 	}
 
@@ -464,7 +476,7 @@ enum ItemDraftField: String, Decodable, Hashable, Sendable {
 	case totpSecret
 }
 
-struct ItemDuplicateGuard: Decodable, Hashable, Sendable, Unprinted {
+struct ItemDuplicateGuard: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var accountId: String
 	var incarnationId: String
 	var lockEpoch: String
@@ -675,6 +687,18 @@ struct LocalDataAccount: Decodable, Hashable, Sendable, Unprinted {
 	var unsentChanges: Int?
 }
 
+struct NewPassword: Decodable, Hashable, Sendable, Unprinted {
+	var password: String
+	var recipe: PasswordRecipe
+	var strength: NewPasswordStrength
+}
+
+enum NewPasswordStrength: String, Decodable, Hashable, Sendable {
+	case weak
+	case fair
+	case strong
+}
+
 enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 	case itemList(accountId: String, place: ItemPlace, sorting: ItemSorting?, utcOffsetMinutes: Int)
 	case itemPlaces(accountId: String)
@@ -760,6 +784,39 @@ enum PasskeyStatusReason: String, Decodable, Hashable, Sendable {
 struct PasswordHistoryEntry: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var changedAt: String
 	var password: String
+}
+
+enum PasswordRecipe: Encodable, Decodable, Hashable, Sendable, Unprinted {
+	case characters(digits: Bool, length: Int, symbols: Bool)
+	case words(count: Int, language: WordLanguage)
+
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		switch try fields.decode(String.self, forKey: .type) {
+		case "characters": self = try .characters(digits: fields.decode(Bool.self, forKey: .digits), length: fields.decode(Int.self, forKey: .length), symbols: fields.decode(Bool.self, forKey: .symbols))
+		case "words": self = try .words(count: fields.decode(Int.self, forKey: .count), language: fields.decode(WordLanguage.self, forKey: .language))
+		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "PasswordRecipe"))
+		}
+	}
+
+	func encode(to encoder: any Encoder) throws {
+		var fields = encoder.container(keyedBy: CodingKeys.self)
+		switch self {
+		case let .characters(digits, length, symbols):
+			try fields.encode("characters", forKey: .type)
+			try fields.encode(digits, forKey: .digits)
+			try fields.encode(length, forKey: .length)
+			try fields.encode(symbols, forKey: .symbols)
+		case let .words(count, language):
+			try fields.encode("words", forKey: .type)
+			try fields.encode(count, forKey: .count)
+			try fields.encode(language, forKey: .language)
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case count, digits, language, length, symbols, type
+	}
 }
 
 struct PhoneNumber: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -937,6 +994,7 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 }
 
 enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
+	case makePassword(recipe: PasswordRecipe)
 	case readEmergencyKit(text: String)
 	case inspectLocalData
 	case resetLocalData
@@ -958,6 +1016,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case removeAccount(accountId: String)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
 	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String)
+	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
 	case searchItems(accountId: String, query: String, vaultId: String?)
 	case suggestItemValues(accountId: String, vaultId: String, written: WrittenLine?)
@@ -965,13 +1024,18 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case readItemValue(accountId: String, itemId: String, step: ItemStep)
 	case noteItemUsed(accountId: String, itemId: String)
 	case noteVaultOpened(accountId: String, vaultId: String)
+	case trashItem(accountId: String, itemId: String)
 	case restoreItem(accountId: String, itemId: String)
+	case moveItem(accountId: String, itemId: String, targetVaultId: String)
 	case permanentlyDeleteItem(accountId: String, itemId: String)
 	case itemTotp(accountId: String, itemId: String)
 
 	func encode(to encoder: any Encoder) throws {
 		var fields = encoder.container(keyedBy: CodingKeys.self)
 		switch self {
+		case let .makePassword(recipe):
+			try fields.encode("makePassword", forKey: .type)
+			try fields.encode(recipe, forKey: .recipe)
 		case let .readEmergencyKit(text):
 			try fields.encode("readEmergencyKit", forKey: .type)
 			try fields.encode(text, forKey: .text)
@@ -1049,6 +1113,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .duplicateItem(accountId, sourceGuard, sourceItemId, title):
+			try fields.encode("duplicateItem", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(sourceGuard, forKey: .sourceGuard)
+			try fields.encode(sourceItemId, forKey: .sourceItemId)
+			try fields.encode(title, forKey: .title)
 		case let .setItemFavorite(accountId, favorite, itemId):
 			try fields.encode("setItemFavorite", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1080,10 +1150,19 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("noteVaultOpened", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
+		case let .trashItem(accountId, itemId):
+			try fields.encode("trashItem", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
 		case let .restoreItem(accountId, itemId):
 			try fields.encode("restoreItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .moveItem(accountId, itemId, targetVaultId):
+			try fields.encode("moveItem", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(targetVaultId, forKey: .targetVaultId)
 		case let .permanentlyDeleteItem(accountId, itemId):
 			try fields.encode("permanentlyDeleteItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1096,11 +1175,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, draft, email, enabled, favorite, insecureTransportConfirmed, itemId, kind, link, masterPassword, periodMs, promptMessage, query, secretKey, serverUrl, step, text, timeoutMs, type, vaultId, written
+		case `guard`, accountId, accountIds, address, draft, email, enabled, favorite, insecureTransportConfirmed, itemId, kind, link, masterPassword, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
 	}
 }
 
 enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
+	case passwordMade(made: NewPassword)
 	case itemTotp(code: String)
 	case emergencyKitRead(kit: EmergencyKit?)
 	case activityRecorded
@@ -1131,6 +1211,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	init(from decoder: any Decoder) throws {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
+		case "passwordMade": self = try .passwordMade(made: fields.decode(NewPassword.self, forKey: .made))
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
 		case "activityRecorded": self = .activityRecorded
@@ -1162,7 +1243,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, kit, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, suggestions, type, userId, value
+		case access, accountId, accounts, answer, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, suggestions, type, userId, value
 	}
 }
 
@@ -1336,6 +1417,11 @@ enum VaultProjectionRole: String, Decodable, Hashable, Sendable {
 enum VaultProjectionType: String, Decodable, Hashable, Sendable {
 	case personal
 	case team
+}
+
+enum WordLanguage: String, Encodable, Decodable, Hashable, Sendable {
+	case en
+	case de
 }
 
 enum WrittenLine: Encodable, Hashable, Sendable, Unprinted {

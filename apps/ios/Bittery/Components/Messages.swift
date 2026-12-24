@@ -7,11 +7,15 @@ final class Messages {
 		let id = UUID()
 		let text: LocalizedStringResource
 		var isProblem = false
+		/// Takes back what just happened.
+		var undo: (@MainActor () -> Void)?
+
+		static func == (one: Self, other: Self) -> Bool { one.id == other.id }
 	}
 
 	fileprivate(set) var shown: Message?
 
-	func say(_ text: LocalizedStringResource) { show(Message(text: text)) }
+	func say(_ text: LocalizedStringResource, undo: (@MainActor () -> Void)? = nil) { show(Message(text: text, undo: undo)) }
 
 	func problem(_ text: LocalizedStringResource) { show(Message(text: text, isProblem: true)) }
 
@@ -37,18 +41,26 @@ private struct ShownMessages: ViewModifier {
 					Sign(message.isProblem ? .lucideCircleAlert : .lucideCheck, size: 16)
 						.foregroundStyle(message.isProblem ? look.dangerInk : look.good)
 					Text(message.text).writing(.small.medium)
+					if let undo = message.undo {
+						Button {
+							messages.shown = nil
+							undo()
+						} label: { Text(.undo).writing(.small.strong).foregroundStyle(look.brand).frame(minHeight: 44).contentShape(.rect) }
+						.buttonStyle(PressedStyle())
+						.padding(.leading, 6)
+					}
 				}
 				.padding(.horizontal, 16)
 				.frame(minHeight: 40)
 				.floating(.rect(cornerRadius: 20))
 				.padding(.horizontal, 16)
 				.padding(.bottom, 88)
-				.accessibilityHidden(true)
+				.accessibilityHidden(message.undo == nil)
 				.onTapGesture { messages.shown = nil }
 				.transition(.move(edge: .bottom).combined(with: .opacity))
 				.id(message.id)
 				.task(id: message.id) {
-					try? await Task.sleep(for: .seconds(3.6))
+					try? await Task.sleep(for: .seconds(message.undo == nil ? 3.6 : 8))
 					if !Task.isCancelled { messages.shown = nil }
 				}
 			}
