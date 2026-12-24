@@ -73,7 +73,12 @@ export function SessionEndedNotice() {
 						? m.session_ended_error_rejected()
 						: errorText(cause),
 				);
-				if (rejection(cause) !== "ACCOUNT_DELETED") return;
+				if (
+					!["ACCOUNT_DELETED", "ACCOUNT_LOCKED"].includes(
+						rejection(cause) ?? "",
+					)
+				)
+					return;
 				// Nothing is left to go on with. The guard of the app leads to the sign-in.
 				toast.error(errorText(cause));
 				queryClient.clear();

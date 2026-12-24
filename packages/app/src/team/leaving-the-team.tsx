@@ -5,9 +5,9 @@ import {
 	useRuntimeRemoveTeamMember,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, toast } from "@bittery/ui";
+import { Question, Switch, toast } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useItems } from "../items/items-provider";
 import { firstNameOf, peopleWord } from "../vaults/people";
 import { useStrangers } from "../vaults/remembered-here";
@@ -33,23 +33,31 @@ export function RemoveQuestion({
 	const { rememberKnown } = useStrangers();
 	// The words stay while the question goes away.
 	const [asked, setAsked] = useState(person);
-	if (person && person !== asked) setAsked(person);
+	const [locksAccount, setLocksAccount] = useState(false);
+	const lockId = useId();
+	if (person && person !== asked) {
+		setAsked(person);
+		setLocksAccount(false);
+	}
 	const name = firstNameOf(asked?.name ?? "");
 	const vaults = sharedVaults(sortedVaults, asked?.userId ?? "").map(
 		({ vault }) => vault,
 	);
 	const remove = async () => {
 		if (!person) return;
+		const lockAccount = person.canBeLocked && locksAccount;
 		try {
 			const { vaultIdsDue, vaultsDueForOthers, membersChanged } =
 				await removal.mutateAsync({
 					teamId,
 					userId: person.userId,
+					lockAccount,
 				});
 			onRemoved();
 			if (membersChanged)
 				rememberKnown(vaults.filter(({ id }) => vaultIdsDue.includes(id)));
-			toast(m.person_removed({ name }), {
+			const done = lockAccount ? m.person_removed_locked : m.person_removed;
+			toast(done({ name }), {
 				description: membersChanged
 					? m.person_removed_strangers()
 					: vaultIdsDue.length + vaultsDueForOthers > 0
@@ -90,6 +98,29 @@ export function RemoveQuestion({
 				}
 				vaultIds={vaults.map(({ id }) => id)}
 			/>
+			{asked?.canBeLocked && (
+				<div className="mt-4 flex items-start justify-between gap-4 border-line border-t pt-4">
+					<div>
+						<label htmlFor={lockId} className="block font-medium">
+							{m.account_lock()}
+						</label>
+						<p
+							id={`${lockId}-text`}
+							className="text-pretty text-ink-soft text-small"
+						>
+							{m.account_lock_text({ name })}
+						</p>
+					</div>
+					<Switch
+						id={lockId}
+						aria-describedby={`${lockId}-text`}
+						checked={locksAccount}
+						disabled={removal.isPending}
+						onCheckedChange={setLocksAccount}
+						data-testid="lock-account"
+					/>
+				</div>
+			)}
 		</Question>
 	);
 }
