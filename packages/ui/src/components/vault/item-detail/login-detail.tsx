@@ -1,6 +1,7 @@
 import type { CompiledMessages } from "@bittery/i18n";
 import { useI18n } from "@bittery/i18n/react";
 import { useMemo, useState } from "react";
+import { IconCopy, IconTrash, IconTriangleAlert } from "../../../icons";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -14,10 +15,9 @@ import {
 import { Badge } from "../../badge";
 import { Button } from "../../button";
 import { copyWithToast } from "../../clipboard";
-import { Label } from "../../label";
 import { InlineTotpDisplay } from "../../inline-totp-display";
+import { Label } from "../../label";
 import { TagInput } from "../../tag-input";
-import { IconCopy, IconTrash, IconTriangleAlert } from "../../../icons";
 import {
 	DetailCustomField,
 	DetailField,
@@ -56,11 +56,17 @@ function formatPasskeyLastUsed(
 	}
 	if (deltaDays < 30) {
 		return deltaDays === 1
-			? m.vaults_detail_items_detail_login_passkeys_last_used_days_ago_single({ count: deltaDays })
-			: m.vaults_detail_items_detail_login_passkeys_last_used_days_ago_plural({ count: deltaDays });
+			? m.vaults_detail_items_detail_login_passkeys_last_used_days_ago_single({
+					count: deltaDays,
+				})
+			: m.vaults_detail_items_detail_login_passkeys_last_used_days_ago_plural({
+					count: deltaDays,
+				});
 	}
 
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(timestamp);
+	return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+		timestamp,
+	);
 }
 
 function formatStatusDate(
@@ -95,8 +101,13 @@ export function LoginDetail({
 	onOpenUrl,
 }: CategoryDetailProps<LoginDisplayData>) {
 	const { m } = useI18n();
-	const [removingCredentialId, setRemovingCredentialId] = useState<string | null>(null);
-	const [pendingRemoval, setPendingRemoval] = useState<{ credentialId: string; label: string } | null>(null);
+	const [removingCredentialId, setRemovingCredentialId] = useState<
+		string | null
+	>(null);
+	const [pendingRemoval, setPendingRemoval] = useState<{
+		credentialId: string;
+		label: string;
+	} | null>(null);
 
 	const passkeys = useMemo(() => {
 		return [...(data.passkeys ?? [])].sort((left, right) => {
@@ -182,11 +193,15 @@ export function LoginDetail({
 						<div>
 							<DetailGroupLabel>
 								{passkeys.length === 1
-									? m.vaults_detail_items_detail_login_passkeys_label_single({ count: passkeys.length })
-									: m.vaults_detail_items_detail_login_passkeys_label_plural({ count: passkeys.length })}
+									? m.vaults_detail_items_detail_login_passkeys_label_single({
+											count: passkeys.length,
+										})
+									: m.vaults_detail_items_detail_login_passkeys_label_plural({
+											count: passkeys.length,
+										})}
 							</DetailGroupLabel>
 							<DetailFieldGroup>
-								{passkeys.map((passkey, index) => {
+								{passkeys.map((passkey) => {
 									const displayName =
 										passkey.userDisplayName ||
 										passkey.userName ||
@@ -198,7 +213,7 @@ export function LoginDetail({
 
 									return (
 										<DetailRow
-											key={`${passkey.credentialId}-${index}`}
+											key={passkey.credentialId}
 											align="start"
 											actions={
 												<>
@@ -220,7 +235,10 @@ export function LoginDetail({
 															title={m.vaults_detail_items_detail_login_passkeys_action_remove()}
 															disabled={isRemoving}
 															onClick={() =>
-																setPendingRemoval({ credentialId: passkey.credentialId, label: displayName })
+																setPendingRemoval({
+																	credentialId: passkey.credentialId,
+																	label: displayName,
+																})
 															}
 														>
 															{isRemoving ? (
@@ -235,9 +253,14 @@ export function LoginDetail({
 										>
 											<div className="min-w-0">
 												<div className="flex items-center gap-2">
-													<p className="truncate text-sm text-foreground">{displayName}</p>
+													<p className="truncate text-sm text-foreground">
+														{displayName}
+													</p>
 													{isSuspect && (
-														<Badge variant="outline" className="border-destructive/40 text-destructive">
+														<Badge
+															variant="outline"
+															className="border-destructive/40 text-destructive"
+														>
 															{m.vaults_detail_items_detail_login_passkeys_item_badge_suspect()}
 														</Badge>
 													)}
@@ -245,23 +268,35 @@ export function LoginDetail({
 												<p className="truncate text-[11px] text-muted-foreground">
 													{passkey.rpId}
 													{" • "}
-													{m.vaults_detail_items_detail_login_passkeys_meta_used({
-														time: formatPasskeyLastUsed(passkey.lastUsedAt ?? passkey.createdAt, m),
-													})}
+													{m.vaults_detail_items_detail_login_passkeys_meta_used(
+														{
+															time: formatPasskeyLastUsed(
+																passkey.lastUsedAt ?? passkey.createdAt,
+																m,
+															),
+														},
+													)}
 													{" • "}
-													{m.vaults_detail_items_detail_login_passkeys_meta_sign_count({
-														count: passkey.signCount ?? 0,
-													})}
+													{m.vaults_detail_items_detail_login_passkeys_meta_sign_count(
+														{
+															count: passkey.signCount ?? 0,
+														},
+													)}
 												</p>
 												{isSuspect && (
 													<p className="mt-1 flex items-center gap-1 text-[11px] text-destructive">
 														<IconTriangleAlert className="size-3.5 shrink-0" />
-														{m.vaults_detail_items_detail_login_passkeys_item_suspect_reason({
-															reason:
-																passkey.statusReason ||
-																m.vaults_detail_items_detail_login_passkeys_item_reason_unknown(),
-															date: formatStatusDate(passkey.statusUpdatedAt, m),
-														})}
+														{m.vaults_detail_items_detail_login_passkeys_item_suspect_reason(
+															{
+																reason:
+																	passkey.statusReason ||
+																	m.vaults_detail_items_detail_login_passkeys_item_reason_unknown(),
+																date: formatStatusDate(
+																	passkey.statusUpdatedAt,
+																	m,
+																),
+															},
+														)}
 													</p>
 												)}
 											</div>
@@ -299,7 +334,11 @@ export function LoginDetail({
 					{data.customFields && data.customFields.length > 0 && (
 						<DetailFieldGroup>
 							{data.customFields.map((field) => (
-								<DetailCustomField key={field.id} field={field} onOpenUrl={onOpenUrl} />
+								<DetailCustomField
+									key={field.id}
+									field={field}
+									onOpenUrl={onOpenUrl}
+								/>
 							))}
 						</DetailFieldGroup>
 					)}
@@ -333,9 +372,11 @@ export function LoginDetail({
 							{m.vaults_detail_items_detail_login_passkeys_remove_dialog_title()}
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							{m.vaults_detail_items_detail_login_passkeys_remove_dialog_description({
-								label: pendingRemoval?.label ?? "",
-							})}
+							{m.vaults_detail_items_detail_login_passkeys_remove_dialog_description(
+								{
+									label: pendingRemoval?.label ?? "",
+								},
+							)}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

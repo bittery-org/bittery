@@ -65,4 +65,5 @@ function AvatarGroupCount({
 		/>
 	);
 }
-export { Avatar, AvatarImage, AvatarFallback, AvatarGroup, AvatarGroupCount };
+
+export { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage };

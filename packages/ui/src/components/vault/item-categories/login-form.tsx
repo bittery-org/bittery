@@ -1,6 +1,5 @@
-import { errorText } from "@bittery/client-runtime/presentation";
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: Using array index as key is acceptable here because the list order is stable and items do not get reordered */
-
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { isValidBase32 } from "@bittery/shared/totp";
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
@@ -8,9 +7,9 @@ import { useForm } from "@tanstack/react-form";
 import { nanoid } from "nanoid";
 import { useState } from "react";
 import {
-	IconPasskey,
 	IconEye,
 	IconEyeOff,
+	IconPasskey,
 	IconPlus,
 	IconTrash,
 	IconX,
@@ -81,10 +80,22 @@ export function LoginForm({
 }: LoginFormProps) {
 	const { m } = useI18n();
 	const customFieldTypes: { value: CustomField["type"]; label: string }[] = [
-		{ value: "text", label: m.vaults_detail_items_form_login_custom_field_type_text() },
-		{ value: "password", label: m.vaults_detail_items_form_login_custom_field_type_password() },
-		{ value: "email", label: m.vaults_detail_items_form_login_custom_field_type_email() },
-		{ value: "url", label: m.vaults_detail_items_form_login_custom_field_type_url() },
+		{
+			value: "text",
+			label: m.vaults_detail_items_form_login_custom_field_type_text(),
+		},
+		{
+			value: "password",
+			label: m.vaults_detail_items_form_login_custom_field_type_password(),
+		},
+		{
+			value: "email",
+			label: m.vaults_detail_items_form_login_custom_field_type_email(),
+		},
+		{
+			value: "url",
+			label: m.vaults_detail_items_form_login_custom_field_type_url(),
+		},
 	];
 	const { currentVaultId, setCurrentVaultId } = useFormVault(
 		vaults,
@@ -222,7 +233,9 @@ export function LoginForm({
 				</form.Field>
 			</FormSection>
 
-			<FormSection label={m.vaults_detail_items_form_login_section_credentials()}>
+			<FormSection
+				label={m.vaults_detail_items_form_login_section_credentials()}
+			>
 				<form.Field name="username">
 					{(field) => (
 						<div className="space-y-2">
@@ -369,20 +382,22 @@ export function LoginForm({
 										className="flex-1"
 									/>
 									<Select
-items={customFieldTypes}
-value={field.type}
-onValueChange={(type) => updateCustomField(field.id, { type })}
+										items={customFieldTypes}
+										value={field.type}
+										onValueChange={(type) =>
+											updateCustomField(field.id, { type })
+										}
 									>
 										<SelectTrigger className="w-32 shrink-0">
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-{customFieldTypes.map((option) => (
-<SelectItem key={option.value} value={option.value}>
-{option.label}
-</SelectItem>
-))}
-</SelectContent>
+											{customFieldTypes.map((option) => (
+												<SelectItem key={option.value} value={option.value}>
+													{option.label}
+												</SelectItem>
+											))}
+										</SelectContent>
 									</Select>
 									<Button
 										type="button"

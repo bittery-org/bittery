@@ -1,5 +1,5 @@
-import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { XIcon } from "lucide-react";
 import type * as React from "react";
 
 import { cn, portalLayer } from "../lib/utils.js";

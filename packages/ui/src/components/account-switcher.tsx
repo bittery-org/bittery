@@ -148,13 +148,11 @@ export function AccountSwitcher({
 		showSettingsAction ||
 		showLockAllAction;
 	const hasActionsBeforeLockAll =
-		showManageAccountsAction ||
-		showAddAccountAction ||
-		showSettingsAction;
+		showManageAccountsAction || showAddAccountAction || showSettingsAction;
 
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
-			<DropdownMenuTrigger  render={trigger} />
+			<DropdownMenuTrigger render={trigger} />
 
 			<DropdownMenuContent
 				align="start"
@@ -289,7 +287,6 @@ export function AccountSwitcher({
 						</span>
 					</DropdownMenuItem>
 				)}
-
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

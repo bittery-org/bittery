@@ -1,16 +1,16 @@
 import type { CompiledMessages } from "@bittery/i18n";
 import { useI18n } from "@bittery/i18n/react";
 import type { DecryptedItemData, ItemCategory } from "@bittery/shared/types";
+import { useState } from "react";
 import {
 	IconChevronLeft,
 	IconChevronRight,
+	IconContact,
 	IconCreditCard,
 	IconFileLock,
-	IconContact,
 	IconKey,
 	IconSmartphone,
 } from "../../icons";
-import { useState } from "react";
 import { Button } from "../button";
 import { DialogBrandAccent } from "../dialog";
 import {
@@ -61,10 +61,7 @@ const categories = [
 	},
 ];
 
-function getCategoryTitle(
-	category: ItemCategory,
-	m: CompiledMessages,
-) {
+function getCategoryTitle(category: ItemCategory, m: CompiledMessages) {
 	switch (category) {
 		case "login":
 			return m.vaults_detail_items_category_login_title();
@@ -81,10 +78,7 @@ function getCategoryTitle(
 	}
 }
 
-function getCategoryDescription(
-	category: ItemCategory,
-	m: CompiledMessages,
-) {
+function getCategoryDescription(category: ItemCategory, m: CompiledMessages) {
 	switch (category) {
 		case "login":
 			return m.vaults_detail_items_create_sheet_category_login_description();
@@ -136,9 +130,7 @@ export function CreateItemSheet({
 
 	const handleSubmit = async (data: DecryptedItemData, vaultId: string) => {
 		if (!vaultId) {
-			toast.error(
-				m.vaults_detail_items_create_sheet_toast_no_vault_selected(),
-			);
+			toast.error(m.vaults_detail_items_create_sheet_toast_no_vault_selected());
 			return;
 		}
 

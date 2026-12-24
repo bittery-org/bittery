@@ -12,7 +12,8 @@ const buttonVariants = cva(
 					"bg-linear-to-b from-primary to-primary-deep text-primary-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3)] hover:brightness-108 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3),0_0_14px_oklch(0.58_0.185_292/0.35)] dark:hover:shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3),0_0_20px_oklch(0.58_0.185_292/0.5)]",
 				destructive:
 					"bg-destructive text-white shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3)] hover:brightness-108 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
-				outline: "border bg-transparent hover:bg-accent hover:text-accent-foreground",
+				outline:
+					"border bg-transparent hover:bg-accent hover:text-accent-foreground",
 				secondary:
 					"bg-secondary text-secondary-foreground hover:bg-secondary/80",
 				ghost:

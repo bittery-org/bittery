@@ -8,10 +8,7 @@ import {
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
 import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
-import {
-	IconClipboardPaste,
-	IconKey,
-} from "../../../icons";
+import { IconClipboardPaste, IconKey } from "../../../icons";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../button";
 import { Input } from "../../input";

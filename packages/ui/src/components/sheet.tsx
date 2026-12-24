@@ -1,6 +1,6 @@
+import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
-import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import type * as React from "react";
 import { cn, portalLayer } from "../lib/utils.js";
 
@@ -104,4 +104,4 @@ function SheetDescription({
 	);
 }
 
-export { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription };
+export { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle };

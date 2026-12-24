@@ -211,8 +211,17 @@ function AttachmentRowContent({
 							autoFocus
 							disabled={isRenaming}
 						/>
-						<Button size="sm" variant="ghost" onClick={confirmRename} disabled={isRenaming}>
-							{isRenaming ? <Loader className="size-3 animate-spin" /> : <Check className="size-3" />}
+						<Button
+							size="sm"
+							variant="ghost"
+							onClick={confirmRename}
+							disabled={isRenaming}
+						>
+							{isRenaming ? (
+								<Loader className="size-3 animate-spin" />
+							) : (
+								<Check className="size-3" />
+							)}
 						</Button>
 						<Button
 							size="sm"
@@ -228,7 +237,9 @@ function AttachmentRowContent({
 						{displayName}
 					</p>
 				)}
-				<p className="text-muted-foreground text-xs">{formatBytes(attachment.fileSize)}</p>
+				<p className="text-muted-foreground text-xs">
+					{formatBytes(attachment.fileSize)}
+				</p>
 			</div>
 			<div className="flex items-center gap-1">
 				<Button
@@ -326,7 +337,7 @@ export function ItemAttachments({
 				toast.error(errorText(error));
 			}
 		},
-		[handleDownloadedFile, m, onDownload],
+		[handleDownloadedFile, onDownload],
 	);
 
 	const handleDelete = useCallback(
@@ -346,17 +357,28 @@ export function ItemAttachments({
 			<div className="flex items-center justify-between">
 				<span className="font-medium text-sm">
 					{m.vaults_detail_items_attachments_label()}
-					{attachments.length > 0 && <span className="ml-1">({attachments.length})</span>}
+					{attachments.length > 0 && (
+						<span className="ml-1">({attachments.length})</span>
+					)}
 				</span>
 				{canEdit && (
 					<>
-						<input ref={fileInputRef} type="file" className="hidden" onChange={handleFileChange} />
+						<input
+							ref={fileInputRef}
+							type="file"
+							className="hidden"
+							onChange={handleFileChange}
+						/>
 						<Button
 							size="sm"
 							variant="outline"
 							onClick={() => {
-								try { selectedUpload.current = onPrepareUpload?.() ?? onUpload; fileInputRef.current?.click(); }
-								catch (error) { toast.error(errorText(error)); }
+								try {
+									selectedUpload.current = onPrepareUpload?.() ?? onUpload;
+									fileInputRef.current?.click();
+								} catch (error) {
+									toast.error(errorText(error));
+								}
 							}}
 							disabled={!canUpload || isUploading || !!pendingFile}
 						>
@@ -370,8 +392,10 @@ export function ItemAttachments({
 			{pendingFile && (
 				<div className="space-y-2 rounded-md border p-3">
 					<p className="text-muted-foreground text-sm">
-						{m.vaults_detail_items_attachments_pending_display_name_for()} {" "}
-						<span className="font-medium text-foreground">{pendingFile.name}</span>
+						{m.vaults_detail_items_attachments_pending_display_name_for()}{" "}
+						<span className="font-medium text-foreground">
+							{pendingFile.name}
+						</span>
 					</p>
 					<div className="flex items-center gap-2">
 						<Input
@@ -389,7 +413,11 @@ export function ItemAttachments({
 							autoFocus
 							disabled={isUploading}
 						/>
-						<Button size="sm" onClick={handleConfirmUpload} disabled={isUploading}>
+						<Button
+							size="sm"
+							onClick={handleConfirmUpload}
+							disabled={isUploading}
+						>
 							{isUploading && <Loader className="mr-1 h-3 w-3 animate-spin" />}
 							{isUploading
 								? m.vaults_detail_items_attachments_action_uploading()

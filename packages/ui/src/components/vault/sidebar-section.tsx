@@ -1,7 +1,5 @@
-import {
-	IconChevronRight,
-	IconPlus,
-} from "../../icons";
+import { useCallback, useState } from "react";
+import { IconChevronRight, IconPlus } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import {
@@ -9,7 +7,6 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "../collapsible";
-import { useCallback, useState } from "react";
 
 interface SidebarSectionProps {
 	title: string;

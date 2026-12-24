@@ -22,10 +22,10 @@ export function VaultSelector({
 	return (
 		<Select value={selectedVault?.id ?? null} onValueChange={onVaultChange}>
 			{/*
-			  * `line-clamp-none` leaves the value span `overflow: visible`, so without `min-w-0` its
-			  * automatic minimum size is the full vault name and a long one paints over the actions.
-			  * `max-sm:` rules: full width on its own footer row, with a 44px tap target.
-			  */}
+			 * `line-clamp-none` leaves the value span `overflow: visible`, so without `min-w-0` its
+			 * automatic minimum size is the full vault name and a long one paints over the actions.
+			 * `max-sm:` rules: full width on its own footer row, with a 44px tap target.
+			 */}
 			<SelectTrigger className="h-auto w-auto min-w-52 gap-3 py-1.5 [&>span]:line-clamp-none! [&>span]:min-w-0 max-sm:min-h-11 max-sm:w-full max-sm:min-w-0">
 				<SelectValue placeholder="Select vault">
 					{selectedVault && (

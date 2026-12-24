@@ -80,7 +80,10 @@ export function IdentityDetail({
 			</div>
 
 			<div className="space-y-3.5">
-				{(data.firstName || data.lastName || data.email || data.dateOfBirth) && (
+				{(data.firstName ||
+					data.lastName ||
+					data.email ||
+					data.dateOfBirth) && (
 					<DetailSection
 						title={m.vaults_detail_items_detail_identity_section_personal_information()}
 					>
@@ -113,13 +116,17 @@ export function IdentityDetail({
 				)}
 
 				{data.phoneNumbers && data.phoneNumbers.length > 0 && (
-					<DetailSection title={m.vaults_detail_items_form_identity_section_phone_numbers()}>
+					<DetailSection
+						title={m.vaults_detail_items_form_identity_section_phone_numbers()}
+					>
 						{data.phoneNumbers.map((phone) => (
 							<DetailField
 								key={phone.id}
 								label={phoneNumberLabel(phone.label, m)}
 								value={formatPhoneNumber(phone.number)}
-								copyLabel={m.vaults_detail_items_copy_label_phone({ label: phoneNumberLabel(phone.label, m) })}
+								copyLabel={m.vaults_detail_items_copy_label_phone({
+									label: phoneNumberLabel(phone.label, m),
+								})}
 							/>
 						))}
 					</DetailSection>
@@ -144,7 +151,11 @@ export function IdentityDetail({
 										size="sm"
 										variant="outline"
 										onClick={() =>
-											copyWithToast(formatAddress(address), m.vaults_detail_items_copy_label_address(), m)
+											copyWithToast(
+												formatAddress(address),
+												m.vaults_detail_items_copy_label_address(),
+												m,
+											)
 										}
 										className="w-full"
 									>
@@ -158,7 +169,9 @@ export function IdentityDetail({
 				)}
 
 				{(data.ssn || data.passportNumber || data.driversLicense) && (
-					<DetailSection title={m.vaults_detail_items_form_identity_section_government_ids()}>
+					<DetailSection
+						title={m.vaults_detail_items_form_identity_section_government_ids()}
+					>
 						{data.ssn && (
 							<DetailPasswordField
 								label={m.vaults_detail_items_form_identity_field_social_security_number()}

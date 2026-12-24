@@ -1,6 +1,5 @@
-import { errorText } from "@bittery/client-runtime/presentation";
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: Using array index as key is acceptable here because the list order is stable and items do not get reordered */
-
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	type Address,
@@ -10,11 +9,7 @@ import {
 import { useForm } from "@tanstack/react-form";
 import { nanoid } from "nanoid";
 import { useState } from "react";
-import {
-	IconPlus,
-	IconTrash,
-	IconX,
-} from "../../../icons";
+import { IconPlus, IconTrash, IconX } from "../../../icons";
 import { Button } from "../../button";
 import { Input } from "../../input";
 import { Label } from "../../label";
@@ -69,10 +64,22 @@ export function IdentityForm({
 }: IdentityFormProps) {
 	const { m } = useI18n();
 	const phoneTypes: { value: string; label: string }[] = [
-		{ value: "Mobile", label: m.vaults_detail_items_form_identity_phone_type_mobile() },
-		{ value: "Home", label: m.vaults_detail_items_form_identity_phone_type_home() },
-		{ value: "Work", label: m.vaults_detail_items_form_identity_phone_type_work() },
-		{ value: "Other", label: m.vaults_detail_items_form_identity_phone_type_other() },
+		{
+			value: "Mobile",
+			label: m.vaults_detail_items_form_identity_phone_type_mobile(),
+		},
+		{
+			value: "Home",
+			label: m.vaults_detail_items_form_identity_phone_type_home(),
+		},
+		{
+			value: "Work",
+			label: m.vaults_detail_items_form_identity_phone_type_work(),
+		},
+		{
+			value: "Other",
+			label: m.vaults_detail_items_form_identity_phone_type_other(),
+		},
 	];
 	const { currentVaultId, setCurrentVaultId } = useFormVault(
 		vaults,
@@ -282,8 +289,8 @@ export function IdentityForm({
 				{phoneNumbers.map((phone) => (
 					<div key={phone.id} className="flex items-center gap-2">
 						<Select
-items={phoneTypes}
-value={phone.label}
+							items={phoneTypes}
+							value={phone.label}
 							onValueChange={(value) =>
 								updatePhoneNumber(phone.id, { label: value })
 							}
@@ -292,12 +299,12 @@ value={phone.label}
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-{phoneTypes.map((option) => (
-<SelectItem key={option.value} value={option.value}>
-{option.label}
-</SelectItem>
-))}
-</SelectContent>
+								{phoneTypes.map((option) => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
 						</Select>
 						<Input
 							type="tel"

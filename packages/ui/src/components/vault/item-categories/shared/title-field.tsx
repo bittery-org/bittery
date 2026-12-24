@@ -22,8 +22,7 @@ export function TitleField({
 }: TitleFieldProps) {
 	const { m } = useI18n();
 	const resolvedPlaceholder =
-		placeholder ??
-		m.vaults_detail_items_form_field_title_placeholder_default();
+		placeholder ?? m.vaults_detail_items_form_field_title_placeholder_default();
 	const resolvedLabel =
 		label ?? m.vaults_detail_items_form_field_title_label_required();
 

@@ -1,5 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
 import type { PasswordHistoryEntry } from "@bittery/shared/types";
+import { IconCopy } from "@bittery/ui/icons";
 import { useMemo, useState } from "react";
 import {
 	AlertDialog,
@@ -13,6 +14,7 @@ import {
 } from "../alert-dialog";
 import { Button } from "../button";
 import { Card, CardContent } from "../card";
+import { copyWithToast } from "../clipboard";
 import {
 	Dialog,
 	DialogContent,
@@ -20,8 +22,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "../dialog";
-import { copyWithToast } from "../clipboard";
-import { IconCopy } from "@bittery/ui/icons";
 
 export interface PasswordHistoryDialogProps {
 	open: boolean;
@@ -132,10 +132,10 @@ export function PasswordHistoryDialog({
 													variant="ghost"
 													size="sm"
 													onClick={() =>
-															copyWithToast(
-																historyEntry.password,
-																m.vaults_detail_items_copy_label_password(),
-																m,
+														copyWithToast(
+															historyEntry.password,
+															m.vaults_detail_items_copy_label_password(),
+															m,
 														)
 													}
 												>

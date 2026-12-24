@@ -1,6 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Textarea } from "../../../textarea";
 import { Label } from "../../../label";
+import { Textarea } from "../../../textarea";
 
 interface NotesFieldProps {
 	field: {
@@ -22,10 +22,8 @@ export function NotesField({
 }: NotesFieldProps) {
 	const { m } = useI18n();
 	const resolvedPlaceholder =
-		placeholder ??
-		m.vaults_detail_items_form_field_notes_placeholder_default();
-	const resolvedLabel =
-		label ?? m.vaults_detail_items_form_field_notes_label();
+		placeholder ?? m.vaults_detail_items_form_field_notes_placeholder_default();
+	const resolvedLabel = label ?? m.vaults_detail_items_form_field_notes_label();
 
 	return (
 		<div className="space-y-2">

@@ -2,15 +2,16 @@ import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { useCallback, useRef, useState } from "react";
-import { AccountAvatar } from "../account-avatar";
-import { Button } from "../button";
+import { IconImagePlus, IconUser, IconUsers, IconX } from "../../icons";
+import { isPictureFile, PICTURE_ACCEPT } from "../../lib/picture-file";
 import {
 	cn,
 	getAccountLabel,
 	hasAccountChoice,
 	resolveSelectedAccountId,
 } from "../../lib/utils";
-import { isPictureFile, PICTURE_ACCEPT } from "../../lib/picture-file";
+import { AccountAvatar } from "../account-avatar";
+import { Button } from "../button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog";
 import { Input } from "../input";
 import { Label } from "../label";
@@ -22,7 +23,6 @@ import {
 	SelectValue,
 } from "../select";
 import { toast } from "../sonner";
-import { IconImagePlus, IconUser, IconUsers, IconX } from "../../icons";
 import { VaultAvatar, vaultIconOptions } from "../vault-avatar";
 
 export interface AccountOption {

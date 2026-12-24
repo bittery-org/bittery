@@ -25,7 +25,9 @@ export function TotpDetail({
 	isUpdatingTags,
 }: CategoryDetailProps<TotpDisplayData>) {
 	const { m } = useI18n();
-	const subtitle = [data.totpIssuer, data.totpAccountName].filter(Boolean).join(" - ");
+	const subtitle = [data.totpIssuer, data.totpAccountName]
+		.filter(Boolean)
+		.join(" - ");
 
 	return (
 		<div className="space-y-4">
@@ -65,7 +67,9 @@ export function TotpDetail({
 					/>
 				</DetailFieldGroup>
 
-				<DetailSection title={m.vaults_detail_items_detail_totp_section_settings()}>
+				<DetailSection
+					title={m.vaults_detail_items_detail_totp_section_settings()}
+				>
 					<DetailField
 						label={m.vaults_detail_items_totp_settings_field_algorithm()}
 						value={data.totpAlgorithm || "SHA-1"}

@@ -2,9 +2,9 @@ import { useI18n } from "@bittery/i18n/react";
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
 import { useState } from "react";
 import {
-	IconSettings,
 	IconChevronDown,
 	IconChevronRight,
+	IconSettings,
 } from "../../../../icons";
 import { Input } from "../../../input";
 import { Label } from "../../../label";

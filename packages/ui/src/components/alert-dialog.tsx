@@ -1,7 +1,7 @@
 "use client";
 
-import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn, portalLayer } from "../lib/utils";
 import { buttonVariants } from "./button";
@@ -162,12 +162,12 @@ function AlertDialogCancel({
 
 export {
 	AlertDialog,
-	AlertDialogTrigger,
-	AlertDialogContent,
-	AlertDialogHeader,
-	AlertDialogFooter,
-	AlertDialogTitle,
-	AlertDialogDescription,
 	AlertDialogAction,
 	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
 };

@@ -5,15 +5,16 @@ import {
 	IconCircleAlert,
 	IconClock,
 	IconEarth,
-	IconMail,
 	IconEye,
 	IconLink,
 	IconLoaderCircle,
+	IconMail,
 	IconShieldCheck,
 	IconTrash,
 	IconUsers,
 } from "@bittery/ui/icons";
 import { useState } from "react";
+import { cn } from "../../lib/utils";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -27,7 +28,6 @@ import {
 import { Badge } from "../badge";
 import { Button } from "../button";
 import { Card, CardContent } from "../card";
-import { cn } from "../../lib/utils";
 import {
 	Dialog,
 	DialogContent,
@@ -211,10 +211,7 @@ export function ShareLinksList({
 		<>
 			<div className="space-y-3">
 				<p className="flex items-start gap-2 text-muted-foreground text-xs">
-					<IconCircleAlert
-						aria-hidden
-						className="mt-px size-3.5 shrink-0"
-					/>
+					<IconCircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
 					<span>{m.sharing_links_list_copy_once_explainer()}</span>
 				</p>
 				{links.map((link) => (
@@ -307,7 +304,7 @@ export function ShareLinksList({
 									<Button
 										size="sm"
 										variant="ghost"
-									onClick={() => handleShowAccessLogs(link)}
+										onClick={() => handleShowAccessLogs(link)}
 										title={m.sharing_links_list_action_view_access_logs()}
 									>
 										<IconUsers className="h-4 w-4" />
@@ -420,7 +417,7 @@ export function ShareLinksList({
 							{m.sharing_links_list_action_cancel()}
 						</AlertDialogCancel>
 						<AlertDialogAction
-								onClick={() => linkToRevoke && handleRevoke(linkToRevoke)}
+							onClick={() => linkToRevoke && handleRevoke(linkToRevoke)}
 							variant="destructive"
 						>
 							{isRevoking ? (

@@ -25,6 +25,8 @@ import { SecureNoteDetail } from "./secure-note-detail";
 import type { ItemDetailProps } from "./shared";
 import { TotpDetail } from "./totp-detail";
 
+export { phoneNumberLabel } from "./identity-detail";
+export type { CustomField, ItemDetailData, ItemDetailProps } from "./shared";
 export type {
 	CreditCardDisplayData,
 	IdentityDisplayData,
@@ -45,8 +47,6 @@ export {
 	DetailSection,
 	DetailUrlField,
 };
-export { phoneNumberLabel } from "./identity-detail";
-export type { CustomField, ItemDetailData, ItemDetailProps } from "./shared";
 
 export default function ItemDetail({
 	category,

@@ -6,11 +6,7 @@ import {
 } from "@bittery/shared/totp";
 import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
 import { useCallback } from "react";
-import {
-	IconClipboardPaste,
-	IconPlus,
-	IconTrash,
-} from "../../../../icons";
+import { IconClipboardPaste, IconPlus, IconTrash } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Button } from "../../../button";
 import { Input } from "../../../input";
@@ -47,62 +43,51 @@ export function TotpInputSection({
 }: TotpInputSectionProps) {
 	const { m } = useI18n();
 
-	const handlePasteFromClipboard = useCallback(
-		async () => {
-			try {
-				const text = await navigator.clipboard.readText();
-				if (text.startsWith("otpauth://")) {
-					const parsed = parseOtpAuthUri(text);
+	const handlePasteFromClipboard = useCallback(async () => {
+		try {
+			const text = await navigator.clipboard.readText();
+			if (text.startsWith("otpauth://")) {
+				const parsed = parseOtpAuthUri(text);
 
-					if (parsed.type !== "totp") {
-						toast.error(
-								m.vaults_detail_items_totp_toast_only_totp_supported(),
-							);
-						return false;
-					}
-
-					onChange({
-						...state,
-						secret: formatSecretForDisplay(parsed.secret),
-						issuer: parsed.issuer || state.issuer,
-						accountName: parsed.accountName || state.accountName,
-						algorithm: parsed.algorithm || state.algorithm,
-						digits: parsed.digits || state.digits,
-						period: parsed.period || state.period,
-					});
-
-					onSecretErrorChange(null);
-					toast.success(
-							m.vaults_detail_items_totp_toast_imported_successfully(),
-						);
-					return true;
+				if (parsed.type !== "totp") {
+					toast.error(m.vaults_detail_items_totp_toast_only_totp_supported());
+					return false;
 				}
 
-				if (isValidBase32(text.replace(/\s/g, ""))) {
-					onChange({
-						...state,
-						secret: formatSecretForDisplay(text),
-					});
-					onSecretErrorChange(null);
-					toast.success(
-							m.vaults_detail_items_totp_toast_setup_key_pasted(),
-						);
-					return true;
-				}
+				onChange({
+					...state,
+					secret: formatSecretForDisplay(parsed.secret),
+					issuer: parsed.issuer || state.issuer,
+					accountName: parsed.accountName || state.accountName,
+					algorithm: parsed.algorithm || state.algorithm,
+					digits: parsed.digits || state.digits,
+					period: parsed.period || state.period,
+				});
 
-				toast.error(
-						m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
-					);
-				return false;
-			} catch {
-				toast.error(
-						m.vaults_detail_items_totp_toast_clipboard_read_failed(),
-					);
-				return false;
+				onSecretErrorChange(null);
+				toast.success(m.vaults_detail_items_totp_toast_imported_successfully());
+				return true;
 			}
-		},
-		[state, onChange, onSecretErrorChange, m],
-	);
+
+			if (isValidBase32(text.replace(/\s/g, ""))) {
+				onChange({
+					...state,
+					secret: formatSecretForDisplay(text),
+				});
+				onSecretErrorChange(null);
+				toast.success(m.vaults_detail_items_totp_toast_setup_key_pasted());
+				return true;
+			}
+
+			toast.error(
+				m.vaults_detail_items_totp_toast_no_valid_setup_in_clipboard(),
+			);
+			return false;
+		} catch {
+			toast.error(m.vaults_detail_items_totp_toast_clipboard_read_failed());
+			return false;
+		}
+	}, [state, onChange, onSecretErrorChange, m]);
 
 	const validateSecret = (value: string) => {
 		if (value && !isValidBase32(value.replace(/\s/g, ""))) {
@@ -139,9 +124,7 @@ export function TotpInputSection({
 	return (
 		<>
 			<div className="space-y-2">
-				<Label>
-					{m.vaults_detail_items_form_totp_field_setup_key()}
-				</Label>
+				<Label>{m.vaults_detail_items_form_totp_field_setup_key()}</Label>
 				<div className="flex gap-2">
 					<Input
 						value={state.secret}
@@ -173,9 +156,7 @@ export function TotpInputSection({
 
 			<div className="grid grid-cols-2 gap-4">
 				<div className="space-y-2">
-					<Label>
-						{m.vaults_detail_items_form_totp_field_service()}
-					</Label>
+					<Label>{m.vaults_detail_items_form_totp_field_service()}</Label>
 					<Input
 						value={state.issuer}
 						onChange={(e) => onChange({ ...state, issuer: e.target.value })}
@@ -183,9 +164,7 @@ export function TotpInputSection({
 					/>
 				</div>
 				<div className="space-y-2">
-					<Label>
-						{m.vaults_detail_items_form_totp_field_account()}
-					</Label>
+					<Label>{m.vaults_detail_items_form_totp_field_account()}</Label>
 					<Input
 						value={state.accountName}
 						onChange={(e) =>

@@ -2,17 +2,14 @@ import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { useForm } from "@tanstack/react-form";
 import { useCallback, useRef, useState } from "react";
-import { Button } from "../button";
+import { IconImagePlus, IconX } from "../../icons";
 import { isPictureFile, PICTURE_ACCEPT } from "../../lib/picture-file";
 import { cn } from "../../lib/utils";
+import { Button } from "../button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog";
 import { Input } from "../input";
 import { Label } from "../label";
 import { toast } from "../sonner";
-import {
-	IconImagePlus,
-	IconX,
-} from "../../icons";
 import { VaultAvatar, vaultIconOptions } from "../vault-avatar";
 
 export interface EditVaultData {

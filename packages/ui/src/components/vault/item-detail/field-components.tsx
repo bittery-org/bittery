@@ -40,7 +40,10 @@ interface DetailFieldGroupProps {
 	className?: string;
 }
 
-export function DetailFieldGroup({ children, className }: DetailFieldGroupProps) {
+export function DetailFieldGroup({
+	children,
+	className,
+}: DetailFieldGroupProps) {
 	return (
 		<div
 			className={cn(
@@ -58,7 +61,10 @@ interface DetailGroupLabelProps {
 	className?: string;
 }
 
-export function DetailGroupLabel({ children, className }: DetailGroupLabelProps) {
+export function DetailGroupLabel({
+	children,
+	className,
+}: DetailGroupLabelProps) {
 	return <p className={cn(GROUP_LABEL_CLASSNAME, className)}>{children}</p>;
 }
 
@@ -97,11 +103,7 @@ export function DetailRow({
 				<div className="min-w-0 flex-1">{children}</div>
 			)}
 			{actions && (
-				<div
-					className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/frow:opacity-100"
-					onClick={(event) => event.stopPropagation()}
-					onKeyDown={(event) => event.stopPropagation()}
-				>
+				<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/frow:opacity-100">
 					{actions}
 				</div>
 			)}
@@ -116,11 +118,18 @@ interface DetailRowBodyProps {
 	valueClassName?: string;
 }
 
-function DetailRowBody({ label, value, title, valueClassName }: DetailRowBodyProps) {
+function DetailRowBody({
+	label,
+	value,
+	title,
+	valueClassName,
+}: DetailRowBodyProps) {
 	return (
 		<div className="min-w-0" title={title}>
 			{label && <p className={ROW_LABEL_CLASSNAME}>{label}</p>}
-			<div className={cn("truncate text-sm text-foreground", valueClassName)}>{value}</div>
+			<div className={cn("truncate text-sm text-foreground", valueClassName)}>
+				{value}
+			</div>
 		</div>
 	);
 }
@@ -305,7 +314,10 @@ interface DetailCustomFieldProps {
 	onOpenUrl?: (url: string) => void;
 }
 
-export function DetailCustomField({ field, onOpenUrl }: DetailCustomFieldProps) {
+export function DetailCustomField({
+	field,
+	onOpenUrl,
+}: DetailCustomFieldProps) {
 	switch (field.type) {
 		case "password":
 			return <DetailPasswordField label={field.label} value={field.value} />;
@@ -329,7 +341,12 @@ interface DetailNoteFieldProps {
 	className?: string;
 }
 
-export function DetailNoteField({ label, value, copyLabel, className }: DetailNoteFieldProps) {
+export function DetailNoteField({
+	label,
+	value,
+	copyLabel,
+	className,
+}: DetailNoteFieldProps) {
 	const { m } = useI18n();
 
 	if (!value) return null;
@@ -397,9 +414,13 @@ export function DetailHeader({ icon, title, subtitle }: DetailHeaderProps) {
 					</span>
 				)}
 				<div className="min-w-0 flex-1">
-					<h2 className="truncate font-semibold text-lg tracking-tight">{title}</h2>
+					<h2 className="truncate font-semibold text-lg tracking-tight">
+						{title}
+					</h2>
 					{subtitle && (
-						<p className="mt-1 truncate text-muted-foreground text-xs">{subtitle}</p>
+						<p className="mt-1 truncate text-muted-foreground text-xs">
+							{subtitle}
+						</p>
 					)}
 				</div>
 			</div>

@@ -250,14 +250,14 @@ export function ShareItemDialog({
 			<Dialog
 				open={open}
 				onOpenChange={(isOpen) =>
-						isOpen ? setOpen(true) : handleRequestClose()
-					}
+					isOpen ? setOpen(true) : handleRequestClose()
+				}
 			>
 				{!isControlled && (
-					<DialogTrigger  render={<Button size="sm" variant="outline" />}>
-							<IconShare className="mr-2 h-4 w-4" />
-							{m.sharing_item_dialog_trigger()}
-						</DialogTrigger>
+					<DialogTrigger render={<Button size="sm" variant="outline" />}>
+						<IconShare className="mr-2 h-4 w-4" />
+						{m.sharing_item_dialog_trigger()}
+					</DialogTrigger>
 				)}
 				<DialogContent className="sm:max-w-md" data-testid="share-item-dialog">
 					<DialogHeader>
@@ -319,9 +319,9 @@ export function ShareItemDialog({
 							<div className="space-y-2">
 								<Label>{m.sharing_item_dialog_field_access_mode()}</Label>
 								<Select
-items={accessModes}
-value={accessMode}
-onValueChange={setAccessMode}
+									items={accessModes}
+									value={accessMode}
+									onValueChange={setAccessMode}
 								>
 									<SelectTrigger>
 										<SelectValue />
@@ -343,9 +343,7 @@ onValueChange={setAccessMode}
 
 							{accessMode === "email-restricted" && (
 								<div className="space-y-2">
-									<Label>
-										{m.sharing_item_dialog_field_allowed_emails()}
-									</Label>
+									<Label>{m.sharing_item_dialog_field_allowed_emails()}</Label>
 									<div className="flex gap-2">
 										<Input
 											type="email"
@@ -388,9 +386,9 @@ onValueChange={setAccessMode}
 							<div className="space-y-2">
 								<Label>{m.sharing_item_dialog_field_expires_in()}</Label>
 								<Select
-items={expirationLabels}
-value={expiresIn}
-onValueChange={setExpiresIn}
+									items={expirationLabels}
+									value={expiresIn}
+									onValueChange={setExpiresIn}
 								>
 									<SelectTrigger>
 										<SelectValue />
@@ -463,31 +461,24 @@ onValueChange={setExpiresIn}
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle className="flex items-center gap-2">
-							<IconTriangleAlert
-								aria-hidden
-								className="size-5 text-warning"
-							/>
+							<IconTriangleAlert aria-hidden className="size-5 text-warning" />
 							{m.sharing_item_dialog_confirm_title()}
 						</AlertDialogTitle>
-						<AlertDialogDescription  render={<div  />}>
-								{m.sharing_item_dialog_confirm_description({
+						<AlertDialogDescription render={<div />}>
+							{m.sharing_item_dialog_confirm_description({
 								itemTitle: item.title,
-								})}
-								<br />
-								<br />
-								<strong>
-									{m.sharing_item_dialog_confirm_security_title()}
-								</strong>
-								<ul className="mt-2 list-inside list-disc">
-									<li>{m.sharing_item_dialog_confirm_security_item_data()}</li>
-									<li>
-										{m.sharing_item_dialog_confirm_security_item_access()}
-									</li>
-									<li>
-										{m.sharing_item_dialog_confirm_security_item_recommendation()}
-									</li>
-								</ul>
-							</AlertDialogDescription>
+							})}
+							<br />
+							<br />
+							<strong>{m.sharing_item_dialog_confirm_security_title()}</strong>
+							<ul className="mt-2 list-inside list-disc">
+								<li>{m.sharing_item_dialog_confirm_security_item_data()}</li>
+								<li>{m.sharing_item_dialog_confirm_security_item_access()}</li>
+								<li>
+									{m.sharing_item_dialog_confirm_security_item_recommendation()}
+								</li>
+							</ul>
+						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>
@@ -507,10 +498,7 @@ onValueChange={setExpiresIn}
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle className="flex items-center gap-2">
-							<IconTriangleAlert
-								aria-hidden
-								className="size-5 text-warning"
-							/>
+							<IconTriangleAlert aria-hidden className="size-5 text-warning" />
 							{m.sharing_item_dialog_close_without_copy_title()}
 						</AlertDialogTitle>
 						<AlertDialogDescription>
@@ -521,10 +509,7 @@ onValueChange={setExpiresIn}
 						<AlertDialogCancel>
 							{m.sharing_item_dialog_action_cancel()}
 						</AlertDialogCancel>
-						<AlertDialogAction
-							onClick={handleClose}
-							variant="destructive"
-						>
+						<AlertDialogAction onClick={handleClose} variant="destructive">
 							{m.sharing_item_dialog_action_close_anyway()}
 						</AlertDialogAction>
 					</AlertDialogFooter>

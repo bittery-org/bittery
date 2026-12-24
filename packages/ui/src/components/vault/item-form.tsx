@@ -15,16 +15,16 @@ import {
 } from "./item-categories/secure-note-form";
 import { TotpForm, type TotpFormData } from "./item-categories/totp-form";
 
+export type { CustomField } from "./types";
+/** ItemForm's Vault prop, owned by `client-runtime`; kept here for hosts like Mobile without it. */
 export type {
 	CreditCardFormData,
 	IdentityFormData,
 	LoginFormData,
 	SecureNoteFormData,
 	TotpFormData,
+	VaultOption,
 };
-export type { CustomField } from "./types";
-/** ItemForm's Vault prop, owned by `client-runtime`; kept here for hosts like Mobile without it. */
-export type { VaultOption };
 
 interface ItemFormProps {
 	mode?: "create" | "edit";

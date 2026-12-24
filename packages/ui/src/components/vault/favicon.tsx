@@ -8,6 +8,7 @@ import type {
 	DecryptedItemWithContext,
 	ItemCategory,
 } from "@bittery/shared/types";
+import { useState } from "react";
 import {
 	IconCreditCard,
 	IconEarth,
@@ -21,7 +22,6 @@ import {
 	readCachedLuminance,
 } from "../../lib/favicon-luminance";
 import { cn } from "../../lib/utils";
-import { useState } from "react";
 
 interface VaultFaviconProps {
 	item?: Pick<
@@ -170,9 +170,7 @@ export function VaultFavicon({
 						: cn(
 								"border",
 								"bg-accent",
-								showFaviconImage &&
-									luminance === "dark" &&
-									"dark:bg-white/90",
+								showFaviconImage && luminance === "dark" && "dark:bg-white/90",
 							),
 				className,
 			)}
@@ -197,24 +195,13 @@ export function VaultFavicon({
 					}}
 				/>
 			) : resolvedCategory === "login" && resolvedUrl ? (
-				<span className="select-none font-semibold text-white">
-					{initials}
-				</span>
+				<span className="select-none font-semibold text-white">{initials}</span>
 			) : resolvedCategory === "login" ? (
-				<IconEarth
-					className="text-muted-foreground"
-					size={iconSizes[size]}
-				/>
+				<IconEarth className="text-muted-foreground" size={iconSizes[size]} />
 			) : resolvedCategory === "credit-card" ? (
-				<IconCreditCard
-					className="text-white"
-					size={iconSizes[size]}
-				/>
+				<IconCreditCard className="text-white" size={iconSizes[size]} />
 			) : resolvedCategory === "identity" ? (
-				<IconUser
-					className="text-muted-foreground"
-					size={iconSizes[size]}
-				/>
+				<IconUser className="text-muted-foreground" size={iconSizes[size]} />
 			) : resolvedCategory === "totp" ? (
 				<IconSmartphone
 					className="text-muted-foreground"

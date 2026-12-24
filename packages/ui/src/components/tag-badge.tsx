@@ -25,11 +25,7 @@ export function getTagColorFromName(name: string): string {
 	return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length] ?? "#3b82f6";
 }
 
-export function TagBadge({
-	name,
-	onRemove,
-	onClick,
-}: TagBadgeProps) {
+export function TagBadge({ name, onRemove, onClick }: TagBadgeProps) {
 	const color = getTagColorFromName(name);
 
 	const baseClassName = cn(

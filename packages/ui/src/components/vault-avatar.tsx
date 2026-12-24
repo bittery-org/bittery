@@ -1,22 +1,22 @@
+import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
 import {
+	IconBanknote,
+	IconBriefcase,
 	IconCar,
 	IconFolder,
 	IconHeart,
 	IconKey,
 	IconLock,
-	IconShieldCheck,
-	IconBanknote,
 	IconMusic,
 	IconPiggyBank,
 	IconPlane,
-	IconSquareTerminal,
+	IconShieldCheck,
 	IconSparkles,
-	IconBriefcase,
+	IconSquareTerminal,
 	IconUsers,
 } from "../icons";
 import { cn, getInitials } from "../lib/utils";
-import type { LucideIcon } from "lucide-react";
-import { useState } from "react";
 
 type VaultIconName =
 	| "lock"
@@ -34,10 +34,7 @@ type VaultIconName =
 	| "square_terminal"
 	| "heart";
 
-const vaultIconMap: Record<
-	VaultIconName,
-	LucideIcon | typeof IconLock
-> = {
+const vaultIconMap: Record<VaultIconName, LucideIcon | typeof IconLock> = {
 	lock: IconLock,
 	shield: IconShieldCheck,
 	users: IconUsers,

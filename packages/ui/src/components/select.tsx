@@ -124,4 +124,4 @@ function SelectItem({
 	);
 }
 
-export { Select, SelectValue, SelectTrigger, SelectContent, SelectItem };
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };

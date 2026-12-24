@@ -4,12 +4,12 @@ import { useTheme } from "next-themes";
 import type * as React from "react";
 import {
 	Toaster as Sonner,
-	type ToasterProps,
 	toast as sonnerToast,
+	type ToasterProps,
 } from "sonner";
 import {
-	IconCircleCheck,
 	IconCircleAlert,
+	IconCircleCheck,
 	IconCircleX,
 	IconLoaderCircle,
 	IconTriangleAlert,
@@ -29,12 +29,7 @@ import { cn } from "../lib/utils";
  */
 
 type ToastKind =
-	| "default"
-	| "success"
-	| "error"
-	| "warning"
-	| "info"
-	| "loading";
+	"default" | "success" | "error" | "warning" | "info" | "loading";
 
 type KindConfig = {
 	Icon?: typeof IconCircleCheck;

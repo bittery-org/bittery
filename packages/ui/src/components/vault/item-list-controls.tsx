@@ -4,16 +4,16 @@ import type { ComponentType } from "react";
 import { useMemo, useState } from "react";
 import {
 	IconCalendar,
+	IconChevronDown,
+	IconChevronUp,
+	IconContact,
 	IconCreditCard,
 	IconFileLock,
-	IconLayoutGrid,
-	IconContact,
 	IconKey,
+	IconLayoutGrid,
 	IconSearch,
 	IconSmartphone,
 	IconSortDescending,
-	IconChevronDown,
-	IconChevronUp,
 	IconX,
 } from "../../icons";
 import { cn } from "../../lib/utils";
@@ -28,12 +28,7 @@ import {
 	DropdownMenuTrigger,
 } from "../dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-} from "../select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../select";
 
 type IconComponent = ComponentType<{ className?: string }>;
 
@@ -117,7 +112,9 @@ export function VaultItemListControls({
 		<div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b px-2">
 			<Select
 				value={categoryFilter}
-				onValueChange={(value) => onCategoryFilterChange(value as ItemListCategoryFilter)}
+				onValueChange={(value) =>
+					onCategoryFilterChange(value as ItemListCategoryFilter)
+				}
 			>
 				<SelectTrigger className="h-7 w-auto min-w-0 max-w-44 gap-1 rounded-md border-0 bg-transparent px-2 font-medium text-muted-foreground text-sm transition-colors hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground dark:bg-transparent dark:hover:bg-accent/50 dark:data-popup-open:bg-accent/50 [&>svg]:size-3">
 					<div className="flex min-w-0 items-center gap-1.5">
@@ -139,20 +136,30 @@ export function VaultItemListControls({
 
 			<div className="flex items-center gap-0.5">
 				<Popover open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-					<PopoverTrigger  render={<Button variant="ghost"
-							size="sm"
-							className={cn(
-								"size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50",
-								searchQuery &&
-									"bg-accent text-foreground dark:bg-accent/50",
-							)}
-							aria-label={m.vaults_detail_items_list_search_toggle()} />}>
-							<IconSearch className="size-3.5" />
-						</PopoverTrigger>
-					<PopoverContent align="end" className="w-64 overflow-hidden p-0" sideOffset={6}>
+					<PopoverTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="sm"
+								className={cn(
+									"size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50",
+									searchQuery && "bg-accent text-foreground dark:bg-accent/50",
+								)}
+								aria-label={m.vaults_detail_items_list_search_toggle()}
+							/>
+						}
+					>
+						<IconSearch className="size-3.5" />
+					</PopoverTrigger>
+					<PopoverContent
+						align="end"
+						className="w-64 overflow-hidden p-0"
+						sideOffset={6}
+					>
 						<div className="flex h-9 items-center gap-2 px-3">
 							<IconSearch className="size-3.5 shrink-0 text-muted-foreground" />
 							<input
+								// biome-ignore lint/a11y/noAutofocus: the person has just opened the search
 								autoFocus
 								value={searchQuery}
 								onChange={(event) => onSearchQueryChange(event.target.value)}
@@ -174,19 +181,27 @@ export function VaultItemListControls({
 				</Popover>
 
 				<DropdownMenu>
-					<DropdownMenuTrigger  render={<Button variant="ghost"
-							size="sm"
-							className="size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50"
-							aria-label={m.vaults_detail_items_list_sort_toggle()} />}>
-							<IconSortDescending className="size-3.5" />
-						</DropdownMenuTrigger>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="sm"
+								className="size-7 rounded-md p-0 data-popup-open:bg-accent data-popup-open:text-foreground dark:data-popup-open:bg-accent/50"
+								aria-label={m.vaults_detail_items_list_sort_toggle()}
+							/>
+						}
+					>
+						<IconSortDescending className="size-3.5" />
+					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-48">
 						<DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">
 							{m.vaults_detail_items_list_sort_menu_label()}
 						</DropdownMenuLabel>
 						<DropdownMenuRadioGroup
 							value={sortField}
-							onValueChange={(value) => onSortFieldChange(value as ItemListSortField)}
+							onValueChange={(value) =>
+								onSortFieldChange(value as ItemListSortField)
+							}
 						>
 							<DropdownMenuRadioItem value="title">
 								<IconSortDescending className="size-3.5" />
