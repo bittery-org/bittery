@@ -22,6 +22,11 @@ import {
 } from "@bittery/ui/icons";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useMemo } from "react";
+import {
+	NothingHereYet,
+	OfflineLine,
+	useHasNothingYet,
+} from "../frame/offline";
 import { PhoneFilters } from "../frame/phone-filters";
 import { useItemActions } from "../items/item-actions";
 import { ItemList } from "../items/item-list";
@@ -180,9 +185,18 @@ function ItemPage({
 	children: ReactNode;
 }) {
 	const { state } = useItems();
+	const hasNothingYet = useHasNothingYet();
+	if (hasNothingYet)
+		return (
+			<>
+				<h1 className="sr-only">{title}</h1>
+				<NothingHereYet />
+			</>
+		);
 	return (
 		<>
 			<PhoneFilters />
+			<OfflineLine />
 			{!notices && <h1 className="sr-only">{title}</h1>}
 			{state === "ready" ? (
 				<>

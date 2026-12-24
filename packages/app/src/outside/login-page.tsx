@@ -5,6 +5,7 @@ import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
+import { whyGivenUp } from "../account/given-up";
 import { useForgottenImports } from "../import/import-memory";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
@@ -53,8 +54,8 @@ export function LoginPage({
 function useGivenUp() {
 	const { m } = useI18n();
 	const session = useRuntimeSession();
-	const reason = session.waitingReason;
-	if (reason !== "deviceSignedOut" && reason !== "removedFromTeam") return {};
+	const reason = whyGivenUp(session);
+	if (!reason) return {};
 	return {
 		email: deriveActiveAccountDisplayIdentity(session)?.email,
 		why:

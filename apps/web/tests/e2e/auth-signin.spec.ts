@@ -247,9 +247,12 @@ test("without a connection the master password opens what is here already", asyn
 	await expect(itemRow(page, title)).toBeVisible({ timeout: SIGN_IN_MS });
 	// Every client can say how old this is.
 	expect(Date.parse((await offline()).completeAt)).toBeGreaterThan(0);
+	const line = page.getByRole("status").filter({ hasText: uiText("offline") });
+	await expect(line).toContainText(uiText("offline_changes"));
 
 	await context.setOffline(false);
 	await expect.poll(offline, { timeout: SIGN_IN_MS }).toBeNull();
+	await expect(line).toHaveCount(0);
 });
 
 test("after too many tries the page counts the pause down and then lets somebody try again", async ({

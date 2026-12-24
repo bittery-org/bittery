@@ -69,7 +69,7 @@ switch to.
 | C2 | The list of Items with its search, sections and order | The list needs no passwords, and the JVM cannot wipe strings |
 | C3 | One open Item | Only the opened one crosses |
 | C6 | Foreground and background as signals | Core cannot see them on a phone; `networkReturned` exists |
-| C8 | How fresh an Account is | "Empty", "offline" and "first sync" look different. Comes with [146](issues/146-open-without-a-connection.md) |
+| C8 | How fresh an Account is | "Empty", "offline" and "first sync" look different. |
 | C9 | Biometric unlock without a usable Session | ADR 0015 says so; today an expired Session asks for the password |
 
 One-time codes, Auto-lock, the Emergency Kit, the generator, `findLogins` and passkeys are in Core already.
@@ -172,6 +172,6 @@ composables.
 
 ## 8. Decided
 
-The master password opens the app without a connection (146). The application ID is `com.bittery.mobile`. The app suggests
+The master password opens the app without a connection. The application ID is `com.bittery.mobile`. The app suggests
 no Server (ADR 0016). Android 11 is the minimum. Nobody can allow screenshots. Who signs and where it is published is open;
 nothing in the repository depends on it.

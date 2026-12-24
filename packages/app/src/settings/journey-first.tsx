@@ -11,10 +11,7 @@ export function useIsTravelling(): boolean {
 	return travel.state === "ready" && travel.value.isOn;
 }
 
-/**
- * New credentials lock every Vault again, and during a journey not all of them are here. Only the open
- * card says so, because whoever looks over the shoulder should not learn it from the list.
- */
+/** New credentials seal the key of every Vault again, and during a journey not all of them are here. */
 export function JourneyFirst() {
 	const { m } = useI18n();
 	const { open } = useSettings();
