@@ -43,7 +43,7 @@ struct RootView: View {
 		}
 		.animation(.easeOut(duration: Sizes.durationSlow), value: model.root)
 		.showing(messages)
-		.modifier(Signals(core: core, accounts: model.accounts))
+		.modifier(Signals(core: core, onTouch: model.noteActivity))
 		.preferredColorScheme(colors.scheme)
 		.onChange(of: scenePhase) { _, phase in model.note(phase) }
 		.onChange(of: model.active?.accountId) { places = Places() }

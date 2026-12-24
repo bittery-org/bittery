@@ -140,9 +140,12 @@ impl BitteryCore {
         }))
     }
 
-    /// Always answers with a `RuntimeOutcome`. Dropping the call tells the Runtime that nobody waits any
-    /// more, and a change that has begun still comes to its end.
-    pub async fn request(&self, request_json: String) -> String {
+    /// Always answers with a `RuntimeOutcome`, also when something failed. Dropping the call tells the Runtime
+    /// that nobody waits any more, and a change that has begun still comes to its end.
+    ///
+    /// It never answers with `Err`. Only with a `Result` does Swift get a call that can throw, and then it is
+    /// the app that decides what happens if Rust stops in the middle of it.
+    pub async fn request(&self, request_json: String) -> Result<String, CoreError> {
         let request_json = Zeroizing::new(request_json);
         let outcome = match self.begin(&request_json) {
             Ok((answer, _cancel)) => answer.await.ok(),
@@ -153,7 +156,7 @@ impl BitteryCore {
                 RuntimeErrorCode::RuntimeClosed,
             )))
         });
-        std::mem::take(&mut *outcome)
+        Ok(std::mem::take(&mut *outcome))
     }
 
     pub fn observe(
