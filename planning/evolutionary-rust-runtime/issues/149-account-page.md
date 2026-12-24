@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 Blocked by: 124 (steps 10 and 11)
+Server: done. Core calls `changeName` (`PATCH /users/me`) and, after a right answer, `recordKitCheck`
+(`PUT /users/me/kit-check`). `me` answers `passwordChangedAt`, `recoveryKeyCreatedAt` and `kitCheckedAt`.
 
 Small things around the Account that the settings and the sign-in of the prototype need.
 

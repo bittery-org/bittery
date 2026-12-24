@@ -41,6 +41,7 @@ pub const SCOPE_RECOVERY_VERIFY: &str = "auth_recovery_verify";
 pub const SCOPE_SHARE_EMAIL_VERIFY: &str = "share_email_verify";
 pub const SCOPE_GENERIC_IP: &str = "auth_generic_ip";
 pub const SCOPE_SHARE_CREATE_DAILY: &str = "share_create_daily";
+pub const SCOPE_CHANGE_NAME_USER: &str = "auth_change_name_user";
 pub const SCOPE_UPDATE_EMAIL_USER: &str = "auth_update_email_user";
 pub const SCOPE_EMAIL_CHANGE_CODE_USER: &str = "auth_email_change_code_user";
 pub const SCOPE_EMAIL_CHANGE_CODE_EMAIL: &str = "auth_email_change_code_email";

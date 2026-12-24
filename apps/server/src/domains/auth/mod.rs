@@ -388,8 +388,8 @@ use bittery_crypto_core::srp6a::{HashAlgorithm, PrimeGroup};
 #[cfg(test)]
 use credentials::validate_encrypted_vault_keys;
 pub(crate) use credentials::{
-    change_password, regenerate_secret_key, request_email_change_code, store_recovery_key,
-    update_email,
+    change_name, change_password, record_kit_check, regenerate_secret_key,
+    request_email_change_code, store_recovery_key, update_email,
 };
 pub(crate) use devices::{do_refresh_session, get_me, list_devices, rename_device, revoke_device};
 #[cfg(test)]
@@ -461,10 +461,24 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The name of a person, without the space around it. Others read it, also on the page of a share link.
+fn validated_name(value: &str) -> Result<&str, AppError> {
+    let name = value.trim();
+    if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
+        Ok(name)
+    } else {
+        Err(bad_request_handler_error(
+            "A name has 1 to 100 characters and no control characters",
+        ))
+    }
+}
+
 fn bad_request_handler_error(message: &str) -> AppError {
     AppError::bad_request(message)
 }
 
+#[cfg(test)]
+mod account_page_tests;
 #[cfg(test)]
 mod email_change_tests;
 #[cfg(test)]

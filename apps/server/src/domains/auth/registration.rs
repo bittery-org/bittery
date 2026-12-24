@@ -1,8 +1,9 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, hash_normalized_email,
     login::load_auth_vault_keys_page, request_ip_key, validate_hex_string, validate_resource_id,
-    AuthSessionUserResponse, CheckEmailInput, CheckEmailResponse, RegistrationStatusResponse,
-    SignupInput, SignupResponse, SignupWithInvitationInput, ValidatedKdfProfile,
+    validated_name, AuthSessionUserResponse, CheckEmailInput, CheckEmailResponse,
+    RegistrationStatusResponse, SignupInput, SignupResponse, SignupWithInvitationInput,
+    ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
@@ -44,9 +45,10 @@ pub(super) fn validate_token(token: &str) -> Result<(), AppError> {
 pub(crate) async fn signup(
     app_state: &AppState,
     request: &RequestMetadata,
-    input: SignupInput,
+    mut input: SignupInput,
 ) -> Result<SignupResponse, AppError> {
     let kdf_profile = validate_signup_input(&input)?;
+    input.name = validated_name(&input.name)?.to_owned();
     let pool = &app_state.db_pool;
     let normalized_email = normalize_email(&input.email);
 
@@ -159,9 +161,10 @@ pub(crate) async fn signup(
 pub(crate) async fn signup_with_invitation(
     app_state: &AppState,
     request: &RequestMetadata,
-    input: SignupWithInvitationInput,
+    mut input: SignupWithInvitationInput,
 ) -> Result<SignupResponse, AppError> {
     let kdf_profile = validate_signup_with_invitation_input(&input)?;
+    input.name = validated_name(&input.name)?.to_owned();
     let pool = &app_state.db_pool;
     // Unauthenticated endpoint: apply the generic per-IP throttle so it cannot be
     // hammered to probe invitation tokens / emails.
@@ -349,7 +352,7 @@ async fn insert_user_account(
     params: CreateUserParams<'_>,
 ) -> Result<(), AppError> {
     query(
-        "INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, kdf_algorithm, kdf_iterations, kdf_schema_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        "INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, kdf_algorithm, kdf_iterations, kdf_schema_version, recovery_key_created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $10::text IS NOT NULL THEN now() END)",
     )
     .bind(params.user_id)
     .bind(params.email)

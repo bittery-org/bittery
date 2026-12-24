@@ -8,6 +8,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
+    app::NotifySyncExt,
     db::enums::{TeamRole, TeamType, VaultRole, VaultType},
     domains::{
         auth::{self, KdfParamsInput},
@@ -118,6 +119,10 @@ request_dto!(SecretKeyRotationRequest {
 request_dto!(RecoveryKeyRequest {
     encrypted_master_key: String,
     recovery_key_hint: String,
+});
+request_dto!(ChangeNameRequest {
+    #[schema(min_length = 1, max_length = 100)]
+    name: String,
 });
 request_dto!(DeleteAccountRequest {
     confirm_email: String,
@@ -544,6 +549,28 @@ async fn me(
     Ok(Json(auth::get_me(&state, &request.session).await?.into()))
 }
 
+#[utoipa::path(patch, path = "/users/me", operation_id = "changeName", request_body(content = ChangeNameRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 415, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 422, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+async fn change_name(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiMergePatch(input): ApiMergePatch<ChangeNameRequest>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    let client_id = request.effective_client_id();
+    auth::change_name(&state, &request.session, &input.name, client_id.as_deref())
+        .await
+        .notify_sync(&state)?;
+    Ok(Json(SuccessResponse { success: true }))
+}
+
+#[utoipa::path(put, path = "/users/me/kit-check", operation_id = "recordKitCheck", description = "The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes.", responses((status = 200, body = SuccessResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+async fn record_kit_check(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::record_kit_check(&state, &request.session).await?;
+    Ok(Json(SuccessResponse { success: true }))
+}
+
 #[utoipa::path(get, path = "/sessions", operation_id = "listSessions", params(PageRequest), responses((status = 200, body = CursorPage<SessionResponse>), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn list_sessions(
     State(state): State<AppState>,
@@ -774,7 +801,8 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(verify_recovery))
         .routes(routes!(recovery_data))
         .routes(routes!(reset_password))
-        .routes(routes!(me))
+        .routes(routes!(me, change_name))
+        .routes(routes!(record_kit_check))
         .routes(routes!(list_sessions))
         .routes(routes!(request_email_change_code))
         .routes(routes!(update_email))
@@ -962,7 +990,7 @@ mod tests {
             ("/users/me/password-changes", "post"),
             ("/users/me/secret-key-rotations", "post"),
             ("/users/me/recovery-key", "put"),
-            ("/users/me", "delete"),
+            ("/users/me", "patch"), ("/users/me/kit-check", "put"), ("/users/me", "delete"),
             ("/sessions/{sessionId}", "delete"),
             ("/sessions/{sessionId}", "patch"),
             ("/sessions/current/refresh", "post"),

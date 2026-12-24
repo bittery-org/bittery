@@ -200,7 +200,7 @@ impl SetupServer {
                 200,
                 json!({
                     "createdAt": "2026-08-23T00:00:00Z", "email": email, "id": user.id,
-                    "encryptedPrivateKey": user.encrypted_private_key, "hasRecoveryKey": true,
+                    "encryptedPrivateKey": user.encrypted_private_key, "hasRecoveryKey": true, "passwordChangedAt": "2026-01-01T00:00:00Z",
                     "name": user.name, "publicKey": user.public_key, "role": "owner",
                     "secretKeyHint": user.secret_key_hint, "teamAvatarUrl": null, "teamId": null,
                     "teamName": null, "teamType": null

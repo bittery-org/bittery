@@ -65,8 +65,8 @@ struct AuthCryptoFixture {
     encrypted_vault_key: String,
 }
 
-struct AuthAccountFixture {
-    user_id: String,
+pub(super) struct AuthAccountFixture {
+    pub(super) user_id: String,
     email: String,
     vault_id: String,
 }
@@ -2789,7 +2789,10 @@ async fn seed_team_invitation(
 		.expect("team invitation should seed");
 }
 
-async fn build_seeded_auth_account_fixture(pool: &PgPool, label: &str) -> AuthAccountFixture {
+pub(super) async fn build_seeded_auth_account_fixture(
+    pool: &PgPool,
+    label: &str,
+) -> AuthAccountFixture {
     let user_id = format!("auth_user_{label}");
     let email = format!("auth-{label}@example.com");
     let team_id = format!("auth_team_{label}");
@@ -3893,7 +3896,7 @@ pub(super) async fn email_change_code(
 }
 
 /// The path, body and headers of such a change, which covers the Account's own Vault.
-async fn credential_change(
+pub(super) async fn credential_change(
     app: &ApiTestApp,
     fixture: &AuthAccountFixture,
     change: &str,
