@@ -22,6 +22,7 @@ function itemsProjection(accountId: string, title: string) {
 			accountId,
 			replicaRevision: "1",
 			nextVaultColor: "teal" as const,
+			lastUsed: { items: {}, vaults: {} },
 			vaults: [],
 			items: [
 				{

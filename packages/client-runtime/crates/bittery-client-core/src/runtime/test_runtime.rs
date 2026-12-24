@@ -4,7 +4,7 @@
 //! stop at any write and a clock that only moves when a test moves it. Tests ask through `request`
 //! and look at what `observe` delivered.
 use super::operation_fixtures::{auth_config, MemoryPlatform, PlainReplica};
-use super::projections::SeenVaults;
+use super::projections::SeenParts;
 use super::test_files::chosen;
 use super::test_server::{Credentials, Step, Steps, TestServer, NEIGHBOUR, SECRET_KEY, USER};
 use super::*;
@@ -283,6 +283,9 @@ struct Seen {
     next_vault_color: Mutex<Option<crate::server_contract::VaultColor>>,
     /// How often the Vaults were sent.
     vault_frames: AtomicU64,
+    /// How often the Items were sent after the first time.
+    item_frames: AtomicU64,
+    last_used: Mutex<crate::LastUsed>,
     operations: Mutex<Vec<OperationProjection>>,
     status: Mutex<Option<AccountStatus>>,
 }
@@ -295,13 +298,25 @@ impl ObservationSink for Seen {
                 *self.unreadable.lock().unwrap() = items.unreadable;
                 *self.unsaved.lock().unwrap() = items.unsaved;
                 *self.vaults.lock().unwrap() = items.vaults;
+                *self.last_used.lock().unwrap() = items.last_used;
                 *self.next_vault_color.lock().unwrap() = Some(items.next_vault_color);
                 self.vault_frames.fetch_add(1, Ordering::SeqCst);
             }
-            RuntimeProjection::ItemsUpdate(items) => {
-                *self.items.lock().unwrap() = items.items;
-                *self.unreadable.lock().unwrap() = items.unreadable;
-                *self.unsaved.lock().unwrap() = items.unsaved;
+            RuntimeProjection::ItemsUpdate(update) => {
+                if let Some(items) = update.items {
+                    self.item_frames.fetch_add(1, Ordering::SeqCst);
+                    *self.items.lock().unwrap() = items;
+                    *self.unreadable.lock().unwrap() = update.unreadable.unwrap();
+                    *self.unsaved.lock().unwrap() = update.unsaved.unwrap();
+                }
+                if let Some(vaults) = update.vaults {
+                    *self.vaults.lock().unwrap() = vaults;
+                    *self.next_vault_color.lock().unwrap() = update.next_vault_color;
+                    self.vault_frames.fetch_add(1, Ordering::SeqCst);
+                }
+                if let Some(last_used) = update.last_used {
+                    *self.last_used.lock().unwrap() = last_used;
+                }
             }
             RuntimeProjection::Operations(operations) => {
                 *self.operations.lock().unwrap() = operations.operations;
@@ -318,6 +333,7 @@ impl ObservationSink for Seen {
         self.unreadable.lock().unwrap().clear();
         self.unsaved.lock().unwrap().clear();
         self.vaults.lock().unwrap().clear();
+        *self.last_used.lock().unwrap() = Default::default();
     }
 }
 
@@ -440,7 +456,7 @@ impl Runtime {
         &self,
         request: &ObservationRequest,
     ) -> Result<RuntimeProjection, RuntimeError> {
-        self.projection(&self.access(), request, &mut SeenVaults::default())
+        self.projection(&self.access(), request, &mut SeenParts::default())
     }
 
     pub(crate) fn lock_epoch(&self, account_id: &AccountId) -> Option<u64> {
@@ -999,6 +1015,14 @@ impl TestRuntime {
         members.into_iter().map(|member| member.name).collect()
     }
 
+    pub(super) fn item_frames(&self) -> u64 {
+        self.seen.item_frames.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn last_used(&self) -> crate::LastUsed {
+        self.seen.last_used.lock().unwrap().clone()
+    }
+
     pub(super) fn vault_frames(&self) -> u64 {
         self.seen.vault_frames.load(Ordering::SeqCst)
     }
@@ -1130,6 +1154,13 @@ pub(super) fn favorite(item_id: &str) -> RuntimeRequest {
         account_id: account(),
         item_id: item_id.into(),
         favorite: true,
+    }
+}
+
+pub(super) fn trash(item_id: &str) -> RuntimeRequest {
+    RuntimeRequest::TrashItem {
+        account_id: account(),
+        item_id: item_id.into(),
     }
 }
 

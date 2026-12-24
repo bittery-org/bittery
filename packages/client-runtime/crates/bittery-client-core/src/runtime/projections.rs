@@ -6,31 +6,42 @@ use crate::{
     replica::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
-    AccountStatus, ItemsProjection, ItemsUpdate, RuntimeStatusProjection, VaultMemberProjection,
-    VaultProjection, VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    AccountStatus, ItemsProjection, ItemsUpdate, LastUsed, RuntimeStatusProjection,
+    VaultMemberProjection, VaultProjection, VaultProjectionRole, VaultProjectionType,
+    WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 type VaultsOf = (AccountId, Arc<ShownVaults>);
 
-/// The Vaults that an observer got last. The same ones are not sent to it again.
+/// What an observer got last. The same is not sent to it again.
 #[derive(Default)]
-pub(super) struct SeenVaults(Vec<VaultsOf>);
+pub(super) struct SeenParts {
+    vaults: Vec<VaultsOf>,
+    items: Option<(u64, Arc<LastUsed>)>,
+}
 
-impl SeenVaults {
+impl SeenParts {
     pub(super) fn has(&self, vaults: &[VaultsOf]) -> bool {
         let is_same = |(one, other): (&VaultsOf, &VaultsOf)| {
             one.0 == other.0 && Arc::ptr_eq(&one.1, &other.1)
         };
-        self.0.len() == vaults.len() && self.0.iter().zip(vaults).all(is_same)
+        self.vaults.len() == vaults.len() && self.vaults.iter().zip(vaults).all(is_same)
     }
 
     /// Answers whether they are other ones than before.
-    pub(super) fn take_over(&mut self, vaults: &[VaultsOf]) -> bool {
-        let is_new = !self.has(vaults);
-        self.0 = vaults.to_vec();
+    fn take_over(&mut self, vaults: Vec<VaultsOf>) -> bool {
+        let is_new = !self.has(&vaults);
+        self.vaults = vaults;
         is_new
     }
+}
+
+/// Something changed that this observation does not show.
+pub(super) fn is_empty_update(projection: &RuntimeProjection) -> bool {
+    let RuntimeProjection::ItemsUpdate(update) = projection else {
+        return false;
+    };
+    update.items.is_none() && update.vaults.is_none() && update.last_used.is_none()
 }
 
 impl Runtime {
@@ -38,7 +49,7 @@ impl Runtime {
         &self,
         access: &Access,
         request: &ObservationRequest,
-        seen: &mut SeenVaults,
+        seen: &mut SeenParts,
     ) -> Result<RuntimeProjection, RuntimeError> {
         Ok(match request {
             ObservationRequest::TravelMode { account_id } => {
@@ -53,7 +64,7 @@ impl Runtime {
             }
             ObservationRequest::WritableVaultCatalog => {
                 let open = self.open_vaults(access);
-                seen.take_over(&open);
+                seen.take_over(open.clone());
                 RuntimeProjection::WritableVaultCatalog(WritableVaultCatalogProjection {
                     revision: access.revision,
                     vaults: writable_vaults(&open),
@@ -88,7 +99,7 @@ impl Runtime {
         &self,
         access: &Access,
         account_id: &AccountId,
-        seen: &mut SeenVaults,
+        seen: &mut SeenParts,
     ) -> Result<RuntimeProjection, RuntimeError> {
         let state = self.require_snapshot(account_id)?;
         let session = access.session(account_id).ok_or_else(|| {
@@ -98,40 +109,55 @@ impl Runtime {
             )
         })?;
         let shown = session.shown();
-        // The plaintext may be one change behind. The frame says which state it shows, and nothing of
-        // a Vault that is gone meanwhile.
-        let is_here = |vault_id: &String| state.vaults.contains_key(vault_id);
-        let items = shown.items.iter().filter(|item| is_here(&item.vault_id));
-        let unreadable = shown.unreadable.iter();
-        let unreadable = unreadable.filter(|item| is_here(&item.vault_id));
         let shown_state = shown.state.as_ref().unwrap_or(&state);
         let (account_id, replica_revision) = (account_id.clone(), shown_state.revision);
-        let items = items.cloned().collect();
-        let unreadable = unreadable.cloned().collect();
-        let unsaved = shown.unsaved.clone();
+        // The plaintext may be one change behind. Then nothing of a Vault that is gone meanwhile is in
+        // the frame, and the next one is complete again.
+        let is_here = |vault_id: &String| state.vaults.contains_key(vault_id);
         let vaults = vaults_that_are_here(&shown, &state);
-        Ok(if seen.take_over(&[(account_id.clone(), vaults.clone())]) {
-            RuntimeProjection::Items(ItemsProjection {
+        let is_behind = !Arc::ptr_eq(&vaults, &shown.vaults);
+        let is_known = seen.items.is_some() && !is_behind;
+        let has_new_vaults = seen.take_over(vec![(account_id.clone(), vaults.clone())]);
+        let before = seen
+            .items
+            .replace((shown.items_number, shown.last_used.clone()));
+        if is_known {
+            let before = before.expect("it was seen");
+            let has_new_items = before.0 != shown.items_number;
+            let has_new_times = !Arc::ptr_eq(&before.1, &shown.last_used);
+            return Ok(RuntimeProjection::ItemsUpdate(ItemsUpdate {
                 account_id,
                 replica_revision,
-                items,
-                unreadable,
-                unsaved,
-                next_vault_color: vaults
-                    .next_color
-                    .clone()
-                    .unwrap_or(state.least_used_color()),
-                vaults: vaults.list.clone(),
-            })
-        } else {
-            RuntimeProjection::ItemsUpdate(ItemsUpdate {
-                account_id,
-                replica_revision,
-                items,
-                unreadable,
-                unsaved,
-            })
-        })
+                items: has_new_items.then(|| shown.items.clone()),
+                unreadable: has_new_items.then(|| shown.unreadable.clone()),
+                unsaved: has_new_items.then(|| shown.unsaved.clone()),
+                next_vault_color: has_new_vaults.then(|| vaults.next_color(&state)),
+                vaults: has_new_vaults.then(|| vaults.list.clone()),
+                last_used: has_new_times.then(|| LastUsed::clone(&shown.last_used)),
+            }));
+        }
+        if is_behind {
+            *seen = SeenParts::default();
+        }
+        let items = shown.items.iter().filter(|item| is_here(&item.vault_id));
+        let items: Vec<_> = items.cloned().collect();
+        let unreadable = shown.unreadable.iter();
+        let unreadable = unreadable.filter(|item| is_here(&item.vault_id));
+        let mut last_used = LastUsed::clone(&shown.last_used);
+        last_used.vaults.retain(|vault_id, _| is_here(vault_id));
+        last_used
+            .items
+            .retain(|item_id, _| items.iter().any(|item| item.item_id == *item_id));
+        Ok(RuntimeProjection::Items(ItemsProjection {
+            account_id,
+            replica_revision,
+            unreadable: unreadable.cloned().collect(),
+            unsaved: shown.unsaved.clone(),
+            next_vault_color: vaults.next_color(&state),
+            vaults: vaults.list.clone(),
+            last_used,
+            items,
+        }))
     }
 
     /// The Vaults of every Account that is open.

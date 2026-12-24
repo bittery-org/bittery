@@ -208,7 +208,7 @@ async fn a_rename_or_a_deletion_that_never_arrived_changes_nothing() {
 async fn files_wait_for_a_change_that_is_still_to_be_sent() {
     let (device, _) = device().await;
     device.server.state().writes_fail = true;
-    device.accept(favorite("bank")).await;
+    device.accept(device.edit("bank", "Renamed")).await;
     device.settle().await;
     for request in [upload("bank", CONTENT), rename("renamed.txt"), delete()] {
         let refused = device.request_with(request, chosen(CONTENT)).await;

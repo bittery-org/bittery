@@ -73,7 +73,7 @@ pub use protocol::{
     DuplicateSourceGuard, EditableItemDraft, EditableLoginItemData, IdentityItemData,
     ImportItemDraft, Incarnation, InvitationAdminAction, InvitationCandidate, InvitationToken,
     InvitationUncertainPhase, ItemAuthor, ItemCategory, ItemDraft, ItemDuplicateGuard,
-    ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection, ItemsUpdate,
+    ItemEditGuard, ItemProjection, ItemProjectionStatus, ItemsProjection, ItemsUpdate, LastUsed,
     LocalDataAccount, LoginItemData, MyInvitationAction, MyTeamInvitation, ObservationRequest,
     ObservationSink, OperationProjection, OperationProjectionKind, OperationResolution,
     OperationsProjection, OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason,

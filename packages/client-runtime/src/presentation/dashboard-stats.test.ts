@@ -48,7 +48,7 @@ function vault(vaultId: string, vaultType: "personal" | "team" = "personal") {
 function stats(
 	projection: Omit<
 		ItemsProjection,
-		"accountId" | "replicaRevision" | "nextVaultColor"
+		"accountId" | "replicaRevision" | "nextVaultColor" | "lastUsed"
 	>,
 ) {
 	return deriveDashboardStats(
@@ -58,6 +58,7 @@ function stats(
 				accountId: "account-1",
 				replicaRevision: "1",
 				nextVaultColor: "teal",
+				lastUsed: { items: {}, vaults: {} },
 				...projection,
 			},
 		}),
@@ -117,7 +118,7 @@ describe("the Dashboard's Vault and Item counts", () => {
 function vaults(
 	projection: Omit<
 		ItemsProjection,
-		"accountId" | "replicaRevision" | "nextVaultColor"
+		"accountId" | "replicaRevision" | "nextVaultColor" | "lastUsed"
 	>,
 ) {
 	return deriveDashboardVaults(
@@ -127,6 +128,7 @@ function vaults(
 				accountId: "account-1",
 				replicaRevision: "1",
 				nextVaultColor: "teal",
+				lastUsed: { items: {}, vaults: {} },
 				...projection,
 			},
 		}),

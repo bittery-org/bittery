@@ -22,6 +22,7 @@ mod inactivity;
 mod install;
 mod invitations;
 mod item_content;
+mod last_used;
 mod local_access;
 mod local_data;
 mod lock;
@@ -76,6 +77,8 @@ mod import_tests;
 mod invitation_tests;
 #[cfg(test)]
 mod item_move_tests;
+#[cfg(test)]
+mod last_used_tests;
 #[cfg(test)]
 mod my_invitation_tests;
 #[cfg(test)]
@@ -547,6 +550,22 @@ impl Runtime {
                 )
                 .await
             }
+            Request::SetItemFavorite {
+                account_id,
+                item_id,
+                favorite,
+            } => {
+                self.accept_favorite(account_id, item_id, favorite, cancelled())
+                    .await
+            }
+            Request::NoteItemUsed {
+                account_id,
+                item_id,
+            } => self.note_item_used(account_id, &item_id).await,
+            Request::NoteVaultOpened {
+                account_id,
+                vault_id,
+            } => self.note_vault_opened(account_id, &vault_id).await,
             request => match create::ItemChange::of(request) {
                 Ok(change) => self.accept_item_change(change, cancelled()).await,
                 Err(request) => return self.while_unlocked(*request, file, cancellation).await,

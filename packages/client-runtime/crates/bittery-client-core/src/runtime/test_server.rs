@@ -691,6 +691,9 @@ impl ServerState {
                     "vault_deleted"
                 }),
             ),
+            ("PATCH", ["items", item_id, "favorite"]) => {
+                ("set_item_favorite", self.star(item_id, &body))
+            }
             (method, ["items", item_id, action @ ..]) => {
                 let if_match = request
                     .header("if-match")
@@ -760,6 +763,20 @@ impl ServerState {
         json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
     }
 
+    /// Nothing about the Item changes for anybody else, so there is no version to compare or to raise.
+    fn star(&mut self, item_id: &str, body: &Value) -> Value {
+        let Some(item) = self.items.iter().find(|item| item.id == item_id).cloned() else {
+            return rejected("item_not_found");
+        };
+        if self.vault(&item.vault_id).is_none() {
+            return rejected("vault_access_denied");
+        }
+        self.item_mut(item_id).unwrap().favorite = body["favorite"] == true;
+        let vault_id = Some(item.vault_id.as_str());
+        self.event("item_favorite_updated", "item", item_id, vault_id);
+        applied(&item)
+    }
+
     fn change_item(
         &mut self,
         method: &str,
@@ -770,7 +787,6 @@ impl ServerState {
     ) -> (&'static str, Value) {
         let (kind, event) = match (method, action) {
             ("PATCH", []) => ("update_item", "item_updated"),
-            ("PATCH", ["favorite"]) => ("set_item_favorite", "item_updated"),
             ("DELETE", []) => ("trash_item", "item_deleted"),
             ("POST", ["restore"]) => ("restore_item", "item_restored"),
             ("POST", ["moves"]) => ("move_item", "item_moved"),
@@ -809,7 +825,6 @@ impl ServerState {
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
         match kind {
-            "set_item_favorite" => item.favorite = body["favorite"] == true,
             "trash_item" => item.deleted_at = Some(CREATED_AT.into()),
             "restore_item" => item.deleted_at = None,
             "move_item" => {

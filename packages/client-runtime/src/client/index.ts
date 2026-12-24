@@ -825,6 +825,13 @@ export interface RuntimeClient {
 		input: SetItemFavoriteInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
+	/**
+	 * Somebody copied a secret of this Item, filled it in, signed in with it or opened its website.
+	 * Looking at it does not count. Only this Device remembers it, and nobody has to wait for it.
+	 */
+	noteItemUsed(accountId: string, itemId: string): Promise<void>;
+	/** Somebody opened a Vault. */
+	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
 	trashItem(
 		input: TrashItemInput,
 		options?: RuntimeCallOptions,
@@ -1465,6 +1472,20 @@ export function createRuntimeClient(
 					"accepted",
 					callOptions,
 				),
+			);
+		},
+		async noteItemUsed(accountId, itemId) {
+			await call(
+				{ type: "noteItemUsed", accountId, itemId },
+				"useNoted",
+				undefined,
+			);
+		},
+		async noteVaultOpened(accountId, vaultId) {
+			await call(
+				{ type: "noteVaultOpened", accountId, vaultId },
+				"useNoted",
+				undefined,
 			);
 		},
 		async trashItem(input, callOptions) {

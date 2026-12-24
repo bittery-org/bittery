@@ -136,7 +136,11 @@ async fn a_change_made_offline_is_shown_at_once_and_arrives_later() {
         );
         if work != Work::Import {
             let shown = device.item(&accepted.item_ids[0]).unwrap();
-            assert_eq!(shown.status, ItemProjectionStatus::Pending, "{work:?}");
+            // A star is no change of the Item.
+            let is_change = work != Work::Favorite;
+            let is_pending = shown.status == ItemProjectionStatus::Pending;
+            assert_eq!(is_pending, is_change, "{work:?}");
+            assert_eq!(shown.favorite, !is_change, "{work:?}");
         }
         // Another start of the app in between, still without a network.
         let device = device.crash_and_restart().await;

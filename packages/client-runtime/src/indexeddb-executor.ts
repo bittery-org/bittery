@@ -24,7 +24,7 @@ const LAYOUT: readonly IndexedDbStoreLayout[] = [
 	["rows", ["accountId", "kind", "id"], []],
 ];
 const STORES = LAYOUT.map(([name]) => name);
-const KINDS: readonly RowKind[] = ["vault", "item", "operation"];
+const KINDS: readonly RowKind[] = ["vault", "item", "operation", "lastUsed"];
 
 /** The local store in IndexedDB. It compares one mark and writes; Core decides the rest. */
 export class IndexedDbReplicaExecutor {

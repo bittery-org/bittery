@@ -101,7 +101,6 @@ pub(crate) struct ItemOverlay {
     pub encryption_algorithm: String,
     pub encryption_version: i32,
     pub encrypted_by_user_id: String,
-    pub favorite: bool,
     pub version: i32,
     /// In the RFC 3339 spelling of the Server, so one list can sort both.
     pub created_at: String,
@@ -184,6 +183,16 @@ impl OperationRecord {
     /// Everything that a host may still ask about by its identity.
     pub(crate) fn answers_for(&self, given_id: &str) -> bool {
         self.given_id() == given_id || self.stands_for.iter().any(|id| id == given_id)
+    }
+
+    /// Whether the person stars the Item with this, if it is about that.
+    pub(crate) fn favorite(&self) -> Option<bool> {
+        if self.kind != OperationKind::SetItemFavorite {
+            return None;
+        }
+        let body: crate::server_contract::FavoriteBody =
+            serde_json::from_slice(&self.request.body).ok()?;
+        Some(body.favorite)
     }
 
     /// Whether the person wrote something that exists nowhere else when this is refused.

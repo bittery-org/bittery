@@ -61,6 +61,7 @@ test("the list follows a revoked link and forgets a Vault that is hidden", async
 					accountId: "account-1",
 					replicaRevision: "1",
 					nextVaultColor: "blue",
+					lastUsed: { items: {}, vaults: {} },
 					items: [],
 					vaults: vaultIds.map(vault),
 				},

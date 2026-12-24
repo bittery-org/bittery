@@ -215,6 +215,7 @@ export class ObservationRegistry {
 		}
 		if (projection.type === "itemsUpdate") {
 			if (entry.latest === undefined) return;
+			// What stayed the same is not in it.
 			entry.latest = { ...entry.latest, ...projection.value };
 		} else {
 			if (projection.type !== entry.projectionType) return;

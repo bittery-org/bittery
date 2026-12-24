@@ -161,7 +161,6 @@ pub(super) enum ExistingItemIntent {
     PrivateUpdate {
         draft: Box<ItemDraft>,
     },
-    SetFavorite(bool),
     Trash,
     Restore,
     Move {
@@ -206,14 +205,6 @@ impl ItemChange {
                     credential_id,
                     public_key_fingerprint,
                 };
-                (account_id, item_id, intent)
-            }
-            Request::SetItemFavorite {
-                account_id,
-                item_id,
-                favorite,
-            } => {
-                let intent = ExistingItemIntent::SetFavorite(favorite);
                 (account_id, item_id, intent)
             }
             Request::TrashItem {
@@ -314,6 +305,9 @@ impl Runtime {
                 let (keys, intent) = (&session.keys, intent.clone());
                 let operation =
                     self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
+                if operation.kind == OperationKind::MoveItem {
+                    last_used::follow_item(state, keys, &item_id, operation.vault_id());
+                }
                 let rejected = operation.rejected;
                 Ok((operation, rejected))
             })
@@ -324,6 +318,57 @@ impl Runtime {
                 rejection_code: spelled(code),
             });
         }
+        Ok(RuntimeResponse::Accepted {
+            operation_id: work.operation_id,
+            item_id,
+            replica_revision: work.replica_revision,
+        })
+    }
+
+    /// Stars an Item for this person. It raises no version, so whatever else waits for the Item goes
+    /// on as if it was not there. Only a creation has to arrive first.
+    pub(super) async fn accept_favorite(
+        &self,
+        account_id: AccountId,
+        item_id: String,
+        favorite: bool,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let body = serde_json::to_vec(&FavoriteBody { favorite })
+            .map_err(|_| operation_serialization_error())?;
+        let work = self.accept_work(&account_id, &cancellation, |state, _, now| {
+            let current = state.current_item(&item_id);
+            let (item, _) =
+                current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
+            if state.vault(&item.vault_id).is_none() {
+                return Err(invalid("the selected Vault is not visible in this Replica"));
+            }
+            let operation = OperationRecord {
+                operation_id: bittery_crypto_core::generate_uuid(),
+                accepted_as: None,
+                stands_for: Vec::new(),
+                accepted_at: now.to_owned(),
+                kind: OperationKind::SetItemFavorite,
+                target: ResourceRef::Item {
+                    item_id: item_id.clone(),
+                    vault_id: item.vault_id,
+                },
+                request: ImmutableHttpRequest {
+                    method: HttpMethod::Patch,
+                    path: format!("/api/v1/items/{item_id}/favorite"),
+                    headers: vec![content_type("application/merge-patch+json")],
+                    body: body.clone(),
+                },
+                overlay: None,
+                sealed_under: None,
+                superseded: false,
+                applied: false,
+                rejected: None,
+                position: 0,
+            };
+            Ok((operation, ()))
+        });
+        let work = work.await?;
         Ok(RuntimeResponse::Accepted {
             operation_id: work.operation_id,
             item_id,
@@ -351,8 +396,7 @@ impl Runtime {
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
                     Some(reason) => {
-                        let favorite = current.is_some_and(|(item, _)| item.favorite);
-                        let shown = item_of_the_form(&guard, &draft, favorite, accepted_at);
+                        let shown = item_of_the_form(&guard, &draft, accepted_at);
                         current = Some((shown, None));
                         ExistingItemIntent::Refused { draft, reason }
                     }
@@ -450,7 +494,6 @@ impl Runtime {
             encryption_algorithm: item.encryption_algorithm.clone(),
             encryption_version: item.encryption_version,
             encrypted_by_user_id: item.encrypted_by_user_id.clone(),
-            favorite: item.favorite,
             version: item.version.checked_add(1).ok_or_else(|| {
                 RuntimeError::new(
                     RuntimeErrorCode::InvariantViolation,
@@ -574,18 +617,6 @@ impl Runtime {
                     format!("/api/v1/items/{item_id}"),
                     vec![content_type("application/merge-patch+json")],
                     body,
-                    item.vault_id.clone(),
-                )
-            }
-            ExistingItemIntent::SetFavorite(favorite) => {
-                overlay.favorite = favorite;
-                (
-                    OperationKind::SetItemFavorite,
-                    HttpMethod::Patch,
-                    format!("/api/v1/items/{item_id}/favorite"),
-                    vec![content_type("application/merge-patch+json")],
-                    serde_json::to_vec(&FavoriteBody { favorite })
-                        .map_err(|_| operation_serialization_error())?,
                     item.vault_id.clone(),
                 )
             }
@@ -740,14 +771,13 @@ impl Runtime {
 fn item_of_the_form(
     guard: &crate::protocol::ItemEditGuard,
     draft: &ItemDraft,
-    favorite: bool,
     accepted_at: &str,
 ) -> AuthorityItemRecord {
     AuthorityItemRecord {
         id: guard.item_id.clone(),
         vault_id: guard.vault_id.clone(),
         category: authority_item_category(draft.category()),
-        favorite,
+        favorite: false,
         encrypted_data: String::new(),
         encryption_iv: String::new(),
         encryption_algorithm: String::new(),
@@ -855,7 +885,6 @@ pub(super) fn prepare_create(
             encryption_algorithm: sealed.algorithm,
             encryption_version: CREATE_ITEM_ENCRYPTION_VERSION,
             encrypted_by_user_id: state.user_id.clone(),
-            favorite: false,
             version: 1,
             created_at: accepted_at.to_owned(),
             updated_at: accepted_at.to_owned(),
