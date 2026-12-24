@@ -35,11 +35,7 @@ export class WebStorage {
 		const take = (options: LockOptions) =>
 			new Promise<(() => void) | undefined>((resolve) => {
 				locks
-					.request(
-						TURN_LOCK + at,
-						options,
-						() => new Promise<void>(resolve),
-					)
+					.request(TURN_LOCK + at, options, () => new Promise<void>(resolve))
 					// A stolen turn ends the same way, long after it was handed out.
 					.catch(() => resolve(undefined));
 			});

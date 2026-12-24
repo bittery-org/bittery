@@ -27,6 +27,7 @@ function request(
 		],
 		body: [123, 34, 111, 107, 34, 58, 116, 114, 117, 101, 125],
 		maxResponseBytes: 64,
+		outlivesPage: false,
 		...overrides,
 	});
 }
@@ -63,6 +64,25 @@ function signedPutHeaders() {
 }
 
 describe("WebHttpTransportExecutor", () => {
+	test("the page sends what has to arrive after it is gone", async () => {
+		const inWorker = deferredFetch();
+		const onPage = deferredFetch();
+		const page = new WebHttpTransportExecutor(onPage.fetch);
+		const worker = new WebHttpTransportExecutor(inWorker.fetch, (json) =>
+			page.invoke(json),
+		);
+		const ending = JSON.stringify({
+			...JSON.parse(request()),
+			outlivesPage: true,
+		});
+		void worker.invoke(ending);
+		void worker.invoke(request({ dispatchId: "dispatch-2" }));
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(onPage.calls).toHaveLength(1);
+		expect(inWorker.calls).toHaveLength(1);
+	});
+
 	test("cancellation wipes parsed and digest upload buffers while hashing is held", async () => {
 		let parsedBody: number[] | undefined;
 		let digestBody: Uint8Array | undefined;

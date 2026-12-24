@@ -42,6 +42,8 @@ pub struct HttpRequest {
     pub headers: Vec<HttpHeader>,
     pub body: Vec<u8>,
     pub max_response_bytes: u32,
+    /// It still has to arrive when the page closes or loads again. Then nobody hears the answer.
+    pub outlives_page: bool,
 }
 
 impl Drop for HttpRequest {
@@ -57,9 +59,15 @@ pub(crate) struct HttpDispatch {
     headers: Vec<HttpHeader>,
     body: Zeroizing<Vec<u8>>,
     max_response_bytes: u32,
+    outlives_page: bool,
 }
 
 impl HttpDispatch {
+    pub(crate) fn outliving_the_page(mut self) -> Self {
+        self.outlives_page = true;
+        self
+    }
+
     pub(crate) fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push(HttpHeader {
             name: name.to_owned(),
@@ -81,6 +89,7 @@ impl HttpDispatch {
             headers,
             body: Zeroizing::new(body),
             max_response_bytes,
+            outlives_page: false,
         }
     }
 
@@ -92,6 +101,7 @@ impl HttpDispatch {
             headers: self.headers,
             body: std::mem::take(&mut *self.body),
             max_response_bytes: self.max_response_bytes,
+            outlives_page: self.outlives_page,
         }
     }
 }
