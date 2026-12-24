@@ -6,7 +6,7 @@
 	"scripts": {
 		"check-types": "tsc --noEmit",
 		"generate:bindings": "cargo test --manifest-path src-tauri/Cargo.toml export_bindings",
-		"test": "bun test src && node --test scripts/*.test.mjs",
+		"test": "node ../../packages/config/run-tests.mjs && node --test scripts/*.test.mjs",
 		"dev": "tauri dev",
 		"dev:vite": "vite",
 		"build:native-host:dev": "cd src-tauri && cargo build --bin bittery-native-host",
@@ -18,7 +18,9 @@
 		"tauri": "tauri"
 	},
 	"dependencies": {
+		"@base-ui/react": "catalog:",
 		"@bittery/api-contract": "workspace:*",
+		"@bittery/app": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
 		"@bittery/core": "workspace:*",
 		"@bittery/crypto-port": "workspace:*",
@@ -31,12 +33,14 @@
 		"@choochmeque/tauri-plugin-biometry-api": "^0.2.8",
 		"@dnd-kit/core": "catalog:",
 		"@tailwindcss/vite": "catalog:",
+		"@tanstack/react-form": "catalog:",
 		"@tanstack/react-query": "catalog:",
 		"@tanstack/react-router": "catalog:",
 		"@tauri-apps/api": "catalog:",
 		"@tauri-apps/plugin-opener": "~2.7.3",
 		"@tauri-apps/plugin-store": "~2.5.1",
 		"lucide-react": "catalog:",
+		"nanoid": "catalog:",
 		"next-themes": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",
@@ -45,6 +49,7 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
+		"@testing-library/react": "catalog:",
 		"@tanstack/router-plugin": "^1.170.1",
 		"@tauri-apps/cli": "~2.13.1",
 		"@types/react": "catalog:",

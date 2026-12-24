@@ -251,16 +251,13 @@ function SavePromptIframe() {
 					<OverlayActions>
 						<Button
 							onClick={() => setState("selecting")}
-							variant="outline"
-							size="sm"
 							className="h-7 flex-1"
 						>
 							{m.ext_save_try_again()}
 						</Button>
 						<Button
 							onClick={handleCancel}
-							variant="ghost"
-							size="sm"
+							variant="quiet"
 							className="h-7 flex-1"
 						>
 							{m.ext_save_cancel()}
@@ -289,12 +286,7 @@ function SavePromptIframe() {
 						}
 					/>
 					<OverlayActions>
-						<Button
-							onClick={handleCancel}
-							variant="outline"
-							size="sm"
-							className="h-7 w-full"
-						>
+						<Button onClick={handleCancel} className="h-7 w-full">
 							{m.ext_save_close()}
 						</Button>
 					</OverlayActions>
@@ -357,9 +349,9 @@ function SavePromptIframe() {
 					{data.hasDuplicates ? (
 						<>
 							<Button
+								variant="main"
 								onClick={() => submit(true)}
 								disabled={!selectedVaultId}
-								size="sm"
 								className="h-7 flex-1"
 							>
 								{m.ext_save_update_existing()}
@@ -367,8 +359,6 @@ function SavePromptIframe() {
 							<Button
 								onClick={() => submit(false)}
 								disabled={!selectedVaultId}
-								variant="outline"
-								size="sm"
 								className="h-7 flex-1"
 							>
 								{m.ext_save_new()}
@@ -376,9 +366,9 @@ function SavePromptIframe() {
 						</>
 					) : (
 						<Button
+							variant="main"
 							onClick={() => submit(false)}
 							disabled={!selectedVaultId}
-							size="sm"
 							className="h-7 flex-1"
 						>
 							{m.ext_save_button()}
@@ -386,8 +376,7 @@ function SavePromptIframe() {
 					)}
 					<Button
 						onClick={handleCancel}
-						variant="ghost"
-						size="sm"
+						variant="quiet"
 						className="h-7 shrink-0 px-3"
 					>
 						{m.ext_save_cancel()}

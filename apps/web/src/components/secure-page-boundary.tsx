@@ -1,3 +1,5 @@
+import { MessagePage } from "@bittery/app";
+import { IconLockOpen } from "@bittery/ui/icons";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 
@@ -14,16 +16,10 @@ export function SecurePageBoundary({ children }: { children: ReactNode }) {
 	);
 	if (isSecure) return children;
 	return (
-		<main className="flex min-h-dvh items-center justify-center bg-background p-6">
-			<section
-				role="alert"
-				className="max-w-md space-y-4 rounded-lg border bg-card p-6"
-			>
-				<h1 className="font-semibold text-lg">{m.insecure_page_title()}</h1>
-				<p className="text-muted-foreground text-sm">
-					{m.insecure_page_description()}
-				</p>
-			</section>
-		</main>
+		<MessagePage
+			sign={<IconLockOpen />}
+			title={m.insecure_page_title()}
+			text={m.insecure_page_description()}
+		/>
 	);
 }

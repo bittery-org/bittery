@@ -20,7 +20,7 @@ export function VaultHeader({ hasVaults, onNewItemClick }: VaultHeaderProps) {
 				<SearchCombobox />
 			</div>
 			<div className="flex-1" data-tauri-drag-region />
-			<Button onClick={onNewItemClick} disabled={!hasVaults}>
+			<Button variant="main" onClick={onNewItemClick} disabled={!hasVaults}>
 				<IconPlus />
 				{m.vaults_detail_action_new_item()}
 			</Button>

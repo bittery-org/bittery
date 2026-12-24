@@ -201,19 +201,14 @@ function PasskeyPickerIframe() {
 
 				<OverlayActions>
 					<Button
+						variant="main"
 						onClick={handleSelect}
-						size="sm"
 						className="h-7 flex-1"
 						disabled={!selectedCredentialId}
 					>
 						{m.ext_passkey_use()}
 					</Button>
-					<Button
-						onClick={handleCancel}
-						variant="ghost"
-						size="sm"
-						className="h-7 flex-1"
-					>
+					<Button onClick={handleCancel} variant="quiet" className="h-7 flex-1">
 						{m.ext_passkey_cancel()}
 					</Button>
 				</OverlayActions>

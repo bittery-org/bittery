@@ -4,17 +4,11 @@ import {
 	activeRailTarget,
 	Button,
 	cn,
-	type DragItemData,
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-	type DropVaultData,
-	getTagColorFromName,
-	SidebarCount,
-	SidebarSection,
-	VaultAvatar,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuTrigger,
 } from "@bittery/ui";
 import {
 	IconEllipsis,
@@ -26,6 +20,11 @@ import {
 import { useDroppable } from "@dnd-kit/core";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useRef } from "react";
+import { SidebarCount } from "@/components/old-ui/sidebar-count";
+import { SidebarSection } from "@/components/old-ui/sidebar-section";
+import { getTagColorFromName } from "@/components/old-ui/tag-badge";
+import type { DragItemData, DropVaultData } from "@/components/old-ui/types";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 import { useVaultDnd } from "../../providers/dnd-provider";
 import { useI18n } from "../../providers/i18n-provider";
 import { AccountSwitcher } from "../account-switcher";
@@ -179,19 +178,20 @@ function DroppableVaultEntry({
 				/>
 			</Link>
 			{vault.role === "owner" && (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="ghost"
-							size="sm"
-							className="absolute top-1/2 right-1 size-5 -translate-y-1/2 p-0 opacity-0 group-hover:opacity-100"
-							onClick={(e) => e.stopPropagation()}
-						>
-							<IconEllipsis className="size-3.5" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuItem
+				<Menu>
+					<MenuTrigger
+						render={
+							<Button
+								variant="quiet"
+								className="absolute top-1/2 right-1 size-5 -translate-y-1/2 p-0 opacity-0 group-hover:opacity-100"
+								onClick={(e) => e.stopPropagation()}
+							/>
+						}
+					>
+						<IconEllipsis className="size-3.5" />
+					</MenuTrigger>
+					<MenuContent align="end">
+						<MenuItem
 							onClick={() =>
 								onEditVault({
 									id: vault.vaultId,
@@ -203,10 +203,10 @@ function DroppableVaultEntry({
 						>
 							<IconPencil className="h-4 w-4" />
 							{m.vaults_page_card_action_edit_vault()}
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							variant="destructive"
+						</MenuItem>
+						<MenuSeparator />
+						<MenuItem
+							isDangerous
 							onClick={() =>
 								onDeleteVault({
 									id: vault.vaultId,
@@ -216,9 +216,9 @@ function DroppableVaultEntry({
 						>
 							<IconTrash className="h-4 w-4" />
 							{m.vaults_page_card_action_delete_vault()}
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 			)}
 		</div>
 	);

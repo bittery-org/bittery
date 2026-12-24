@@ -11,7 +11,6 @@ import {
 	mapRuntimeItemsProjection,
 	mapRuntimeVaults,
 	toRuntimeItemDraft,
-	vaultNavEntries,
 } from "./items";
 
 function session(
@@ -571,40 +570,16 @@ describe("the Vaults a create can use", () => {
 		expect(vaults.some((vault) => vault.needsNewKey)).toBe(false);
 	});
 
-	test("the nav sidebar reads the Runtime's Vaults, keys and all", () => {
+	test("a Vault says who may write and whether it needs a new key", () => {
 		expect(
-			vaultNavEntries(mapRuntimeVaults({ ...ONE_ITEM, vaults: VAULTS })),
+			mapRuntimeVaults({ ...ONE_ITEM, vaults: VAULTS }).map(
+				({ id, name, type, role, needsNewKey }) =>
+					[id, name, type, role, needsNewKey] as const,
+			),
 		).toEqual([
-			{
-				vaultId: "personal-1",
-				vaultName: "Personal",
-				vaultType: "personal",
-				vaultIcon: null,
-				vaultImageUrl: null,
-				role: "owner",
-				needsNewKey: true,
-				accountId: "account-1",
-			},
-			{
-				vaultId: "readonly-1",
-				vaultName: "Shared with me",
-				vaultType: "personal",
-				vaultIcon: null,
-				vaultImageUrl: null,
-				role: "read-only",
-				needsNewKey: false,
-				accountId: "account-1",
-			},
-			{
-				vaultId: "team-1",
-				vaultName: "Team",
-				vaultType: "team",
-				vaultIcon: null,
-				vaultImageUrl: null,
-				role: "member",
-				needsNewKey: false,
-				accountId: "account-1",
-			},
+			["personal-1", "Personal", "personal", "owner", true],
+			["readonly-1", "Shared with me", "personal", "read-only", false],
+			["team-1", "Team", "team", "member", false],
 		]);
 	});
 });

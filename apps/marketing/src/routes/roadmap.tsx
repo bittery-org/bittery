@@ -438,26 +438,28 @@ function RoadmapPage() {
 								community, share your ideas, or contribute directly on GitHub.
 							</p>
 							<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href="https://github.com/bittery-org/bittery"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Rocket className="size-4" />
-										Contribute on GitHub
-									</a>
+								<Button
+									size="lg"
+									className="gap-2 rounded-full px-7"
+									render={
+										<a
+											href="https://github.com/bittery-org/bittery"
+											target="_blank"
+											rel="noopener noreferrer"
+										/>
+									}
+								>
+									<Rocket className="size-4" />
+									Contribute on GitHub
 								</Button>
 								<Button
 									size="lg"
 									variant="outline"
 									className="gap-2 rounded-full px-7"
-									asChild
+									render={<Link to="/contact" />}
 								>
-									<Link to="/contact">
-										Share feedback
-										<ArrowRight className="size-4" />
-									</Link>
+									Share feedback
+									<ArrowRight className="size-4" />
 								</Button>
 							</div>
 						</div>

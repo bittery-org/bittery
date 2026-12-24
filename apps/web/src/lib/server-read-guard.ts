@@ -44,7 +44,7 @@ export function requireServerRead<T>(read: ServerReadState<T>): T {
 		case "ready":
 			return read.data;
 		case "locked":
-			throw redirect({ to: "/home" });
+			throw redirect({ to: "/vaults" });
 		case "offline":
 			throw new RuntimeRequestError(
 				"CONNECTION_REQUIRED",

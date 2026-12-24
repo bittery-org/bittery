@@ -14,13 +14,6 @@ export {
 	currentUserQuery,
 	readCurrentUser,
 } from "./current-user";
-export {
-	type DashboardStats,
-	type DashboardVault,
-	dashboardTeamCount,
-	deriveDashboardStats,
-	deriveDashboardVaults,
-} from "./dashboard-stats";
 export { errorText, isCancelled, refusalText } from "./error-text";
 export * from "./items";
 export {

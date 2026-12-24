@@ -1,0 +1,111 @@
+:root {
+	/* How far an open card reaches over the paper. */
+	--card-overhang: 0.75rem;
+	/* What stays at the top while the page scrolls. The frame of the app says how high it is. */
+	--below-frame: 0px;
+}
+@media (width >= 50rem) {
+	:root {
+		--card-overhang: 1rem;
+	}
+}
+@media (width >= 73.75rem) {
+	:root {
+		--card-overhang: 1.25rem;
+	}
+}
+
+.card-surface {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	display: none;
+	border-radius: var(--radius-box);
+	background: var(--background-image-lift);
+	box-shadow: var(--shadow-raise);
+}
+[data-card] > .card-surface,
+[data-closing] .card-surface {
+	display: block;
+}
+
+/*
+ * While a card is open, the light is on it. Everything else loses its colour and its rank, but every
+ * word stays readable: one grey with at least 4.5 to 1.
+ */
+@layer components {
+	.steps-back,
+	.steps-back * {
+		transition:
+			color var(--transition-duration-slow),
+			box-shadow var(--transition-duration-slow),
+			opacity var(--transition-duration-slow),
+			filter var(--transition-duration-slow),
+			background-color var(--transition-duration-fast);
+	}
+	:root:has([data-card]) .steps-back {
+		--color-ink: var(--color-ink-back);
+		--color-ink-soft: var(--color-ink-back);
+		--color-ink-quiet: var(--color-ink-back);
+		--color-key: transparent;
+		--shadow-key: inset 0 0 0 1px var(--color-line);
+	}
+	:root:has([data-card]) .steps-back .loses-color {
+		opacity: 0.5;
+		filter: saturate(0.6);
+	}
+	:root:has([data-card]) .steps-back:is(:hover, :focus-within) .loses-color {
+		opacity: 1;
+		filter: none;
+	}
+	.paper::before {
+		transition:
+			background-color var(--transition-duration-slow),
+			box-shadow var(--transition-duration-slow);
+	}
+}
+
+/* Above the utilities, because those give the paper its ground. */
+:root:has([data-card]) .paper::before {
+	background: color-mix(in oklch, var(--color-paper), var(--color-page) 62%);
+	box-shadow: 0 0 0 1px var(--color-line);
+}
+.dark:root:has([data-card]) .paper::before {
+	background: none;
+	box-shadow: none;
+}
+
+/* On the phone a card fills the screen, and the list behind it stays where it is. */
+@media (width <= 44rem) {
+	[data-card] > .card-surface {
+		position: fixed;
+		border-radius: 0;
+		box-shadow: none;
+	}
+	html:has([data-card]) {
+		overflow: hidden;
+	}
+}
+
+/* A picture of what goes, for a tenth of a second. What travels is left out of it. */
+.card-ghost {
+	position: fixed;
+	z-index: 7;
+	margin: 0;
+	list-style: none;
+	pointer-events: none;
+}
+.card-ghost::before {
+	content: none;
+}
+.card-ghost:not([data-whole]) :is([data-travels], .card-surface) {
+	visibility: hidden;
+}
+.card-ghost[data-whole] {
+	z-index: 5;
+}
+@media (width <= 44rem) {
+	.card-ghost[data-whole] {
+		z-index: 61;
+	}
+}

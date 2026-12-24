@@ -1,13 +1,8 @@
-import {
-	expect,
-	submitSignupForm,
-	test,
-	waitForAppReady,
-} from "../fixtures/auth";
+import { expect, finishSignup, test, waitForAppReady } from "../fixtures/auth";
 import { EMPTY_E2E_DATABASE, runE2eSql } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { openShareDialog } from "../fixtures/sharing";
-import { memberRow, openTeamPage } from "../fixtures/team";
+import { openShareForm } from "../fixtures/sharing";
+import { openTeamPage, personRow } from "../fixtures/team";
 import {
 	createItem,
 	createVault,
@@ -64,25 +59,34 @@ test("the first person becomes the administrator and closes the signup", async (
 		);
 	await useEmptyServer(page.context());
 
-	const form = page.getByTestId("signup-form");
-	await gotoRoute(page, "/signup", form);
-	await expect(
-		page.getByRole("heading", {
-			name: uiText("auth_signup_title_create_admin"),
-		}),
-	).toBeVisible();
-	await form.locator("#email").fill(testUser.email);
-	await submitSignupForm(page, testUser);
-	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
+	// Nobody can sign in on a new Server, so its start page leads to the first Account.
+	await gotoRoute(
+		page,
+		"/",
+		page.getByRole("heading", { name: uiText("sign_up_first_title") }),
+	);
+	await page
+		.getByRole("button", { name: uiText("sign_up_first_action") })
+		.click();
+	await page.locator("#name").fill(testUser.name);
+	await page.locator("#email").fill(testUser.email);
+	await page.keyboard.press("Enter");
+	await page.locator("#password").fill(testUser.password);
+	await page.keyboard.press("Enter");
+	await finishSignup(page, testUser);
+	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
 	await waitForAppReady(page);
 
 	await openTeamPage(page);
-	await expect(memberRow(page, testUser.email)).toContainText(
-		uiText("team_members_role_owner"),
+	await expect(personRow(page, testUser.email)).toContainText(
+		uiText("team_role_owner"),
 	);
-	await page.locator('a[href="/admin"]').first().click();
+	await page.getByTestId("user-menu").click();
+	await page
+		.getByRole("menuitem", { name: uiText("nav_item_admin"), exact: true })
+		.click();
 	await expect(
-		page.getByRole("tab", { name: uiText("admin_console_tab_people") }),
+		page.getByRole("heading", { level: 1, name: uiText("admin_title") }),
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(page.getByTestId("admin-mail")).toContainText(
 		uiText("admin_mail_not_set_up"),
@@ -92,15 +96,12 @@ test("the first person becomes the administrator and closes the signup", async (
 	await createItem(page, "login", async (sheet) => {
 		await sheet.locator("#title").fill("Shared without mail");
 	});
-	const dialog = await openShareDialog(page);
-	await dialog.getByRole("combobox").first().click();
-	const limited = page.getByRole("option").filter({
-		hasText: uiText("sharing_item_dialog_access_mode_email_restricted"),
-	});
-	await expect(limited).toContainText(
-		uiText("sharing_item_dialog_access_mode_no_mail"),
-	);
-	await expect(limited).toBeDisabled();
+	// Without mail nobody can get a code, so the choice is not there and the form says why.
+	const form = await openShareForm(page);
+	await expect(form).toContainText(uiText("share_no_mail"));
+	await expect(
+		form.getByRole("radio", { name: uiText("share_certain_people") }),
+	).toHaveCount(0);
 
 	const second = await browser.newContext();
 	try {
@@ -110,7 +111,7 @@ test("the first person becomes the administrator and closes the signup", async (
 			secondPage,
 			"/signup",
 			secondPage.getByRole("heading", {
-				name: uiText("auth_signup_closed_title"),
+				name: uiText("sign_up_closed_title"),
 			}),
 		);
 		await expect(secondPage.getByTestId("signup-form")).toHaveCount(0);
@@ -118,7 +119,7 @@ test("the first person becomes the administrator and closes the signup", async (
 		await gotoRoute(
 			secondPage,
 			"/recover",
-			secondPage.getByText(uiText("auth_recover_no_mail")),
+			secondPage.getByText(uiText("recover_no_mail_text")),
 		);
 		await expect(secondPage.locator("#email")).toHaveCount(0);
 	} finally {

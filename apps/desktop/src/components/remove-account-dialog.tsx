@@ -29,7 +29,7 @@ export function RemoveAccountDialog({
 			open={!!email}
 			onOpenChange={(open: boolean) => !open && onCancel()}
 		>
-			<DialogContent showCloseButton={false}>
+			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
 						{m.vaults_sidebar_account_switcher_menu_remove_account()}
@@ -41,10 +41,10 @@ export function RemoveAccountDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogFooter>
-					<Button variant="outline" onClick={onCancel}>
+					<Button onClick={onCancel}>
 						{m.settings_common_action_cancel()}
 					</Button>
-					<Button onClick={onConfirm} variant="destructive">
+					<Button onClick={onConfirm} variant="danger">
 						{m.vaults_sidebar_account_switcher_menu_remove_account()}
 					</Button>
 				</DialogFooter>

@@ -240,8 +240,8 @@ function PasskeySaveTargetIframe() {
 
 				<OverlayActions>
 					<Button
+						variant="main"
 						onClick={handleSubmit}
-						size="sm"
 						className="h-7 flex-1"
 						disabled={
 							!hasTarget ||
@@ -251,12 +251,7 @@ function PasskeySaveTargetIframe() {
 					>
 						{m.ext_passkey_save_continue()}
 					</Button>
-					<Button
-						onClick={handleCancel}
-						variant="ghost"
-						size="sm"
-						className="h-7 flex-1"
-					>
+					<Button onClick={handleCancel} variant="quiet" className="h-7 flex-1">
 						{m.ext_passkey_save_cancel()}
 					</Button>
 				</OverlayActions>

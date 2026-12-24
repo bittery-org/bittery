@@ -16,7 +16,6 @@
 			"!**/test-results",
 			"!**/dist",
 			"!packages/crypto/wasm",
-			"!packages/ui/src/components",
 			"!docs/design-explorations",
 			"!**/target",
 			"!**/.turbo",
@@ -32,7 +31,7 @@
 			"!**/paraglide",
 			"!**/project.inlang",
 			"!packages/crypto/core/wasm-index.generated.ts",
-			"!apps/web/src/lib/import/__tests__/fixtures",
+			"!packages/app/src/import/formats/__tests__/fixtures",
 			"!apps/extension/tests/lib/forms"
 		]
 	},

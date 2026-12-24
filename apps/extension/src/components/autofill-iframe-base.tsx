@@ -242,7 +242,7 @@ export function AutofillIframeBase({
 						description={notice.description}
 						action={
 							<Button
-								size="sm"
+								variant="main"
 								className="h-7 w-full"
 								onClick={notice.onAction}
 							>

@@ -1,4 +1,5 @@
 import { isUnauthorizedApiError } from "@bittery/api-contract";
+import { WaitingPage } from "@bittery/app";
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import {
 	errorText,
@@ -13,7 +14,6 @@ import {
 	QueryClientProvider,
 } from "@tanstack/react-query";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
-import { PendingLoader } from "./components/loader";
 import { runtimeClient } from "./lib/runtime";
 import { I18nProvider } from "./providers/i18n-provider";
 import { routeTree } from "./routeTree.gen";
@@ -37,7 +37,7 @@ export const queryClient = new QueryClient({
 			}
 			toast.error(errorText(error), {
 				action: {
-					label: m.server_read_retry(),
+					label: m.try_again(),
 					onClick: () => {
 						queryClient.invalidateQueries();
 					},
@@ -60,11 +60,12 @@ export const getRouter = () => {
 	const router = createTanStackRouter({
 		routeTree,
 		scrollRestoration: true,
-		scrollToTopSelectors: ["#auth-scroll-area", "#app-scroll-area"],
+		// A list and the card that opens in it are one place, so neither moves the other.
+		getScrollRestorationKey: ({ state }) => state.scrollKey ?? state.key ?? "",
 		defaultPreloadStaleTime: 0,
 		defaultPendingMinMs: 350,
 		context: { queryClient },
-		defaultPendingComponent: PendingLoader,
+		defaultPendingComponent: WaitingPage,
 		defaultNotFoundComponent: () => <div>Not Found</div>,
 		Wrap: ({ children }) => (
 			<I18nProvider>

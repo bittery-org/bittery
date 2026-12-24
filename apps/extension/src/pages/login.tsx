@@ -327,6 +327,7 @@ export function LoginPage() {
 					) : null}
 
 					<Button
+						variant="main"
 						type="submit"
 						className="mt-1 h-[34px] w-full rounded-lg"
 						disabled={loginMutation.isPending}

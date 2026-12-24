@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
+	enterCredentials,
 	expect,
 	generateTestUser,
 	signIn,
@@ -11,7 +12,8 @@ import {
 } from "../fixtures/auth";
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
-import { reloadRoute, unlock } from "../fixtures/vault";
+import { ApiErrors } from "../fixtures/network-helpers";
+import { createItem, reloadRoute, unlock } from "../fixtures/vault";
 
 /**
  * Sign-in, quick unlock, sign-out and the states the login screen shows in
@@ -29,21 +31,6 @@ const COLD_START_MS = 60000;
 const SIGN_IN_MS = 120000;
 
 const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
-/**
- * Any `toast.error`, whatever its wording.
- *
- * `@bittery/ui` renders every toast through `toast.custom`, so Sonner stamps
- * `data-type="default"` on all of them and the destructive icon tint is the
- * only thing in the DOM that distinguishes an error from a success. `.first()`
- * because one failure can raise more than one toast.
- */
-function errorToast(page: Page) {
-	return page
-		.locator("[data-sonner-toast]")
-		.filter({ has: page.locator(".text-destructive") })
-		.first();
-}
-
 /** The part of a Secret Key the server keeps, so it can be shown as a hint. */
 function secretKeyHint(secretKey: string): string {
 	return secretKey.split("-").slice(0, 2).join("-");
@@ -113,36 +100,92 @@ test("each stored value lives in the store that owns it, and all of them belong 
 	expect(runtimeSessionKeys[0]?.endsWith(":current-session")).toBe(true);
 });
 
-test("a fresh device signs in with email, Secret Key and password, and is offered the Secret Key hint", async ({
+test("a fresh device asks for email, Secret Key and password, and says how the key begins", async ({
 	page,
 }) => {
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
 
 	await page.goto("/login");
-	const form = page.getByTestId("signin-form");
-	// A context that has never held this account gets the full three-field form.
-	await expect(form.locator("#secretKey")).toBeVisible({
-		timeout: COLD_START_MS,
-	});
+	const email = page.getByTestId("signin-form").locator("#email");
+	await expect(email).toBeFocused({ timeout: COLD_START_MS });
+	await email.fill("not an address");
+	await email.press("Enter");
+	await expect(page.getByRole("alert")).toHaveText(
+		uiText("sign_in_email_invalid"),
+	);
+	await email.fill(user.email);
+	await email.press("Enter");
 
-	const hint = secretKeyHint(user.secretKey);
-	await expect(page.getByText(hint)).toHaveCount(0);
+	// The Server knows the start of the key from the address, and nothing more of it.
+	const key = page.locator("#secretKey");
+	await expect(key).toBeFocused();
+	await expect(
+		page.getByText(
+			uiText("sign_in_key_begins", { hint: secretKeyHint(user.secretKey) }),
+		),
+	).toBeVisible();
+	const next = page.getByRole("button", { name: uiText("outside_continue") });
+	await expect(next).toBeDisabled();
+	// Somebody types only what follows the beginning that stands there.
+	await key.pressSequentially(user.secretKey.slice(3).replaceAll("-", ""));
+	await expect(key).toHaveValue(user.secretKey);
+	await next.click();
 
-	await form.locator("#email").fill(user.email);
-	await form.locator("#email").blur();
-	// The hint is looked up from the typed address, so it can only appear once
-	// the server has recognised the account.
-	await expect(page.getByText(hint)).toBeVisible();
-
-	await form.locator("#secretKey").fill(user.secretKey);
-	await form.locator("#password").fill(user.password);
+	// The back button of the browser leads one step back, and nothing is lost.
+	await expect(page.locator("#password")).toBeFocused();
+	await page.goBack();
+	await expect(key).toHaveValue(user.secretKey);
+	await page.goForward();
+	await page.locator("#password").fill(user.password);
 	await page.getByTestId("signin-submit-button").click();
 
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
-test("quick unlock takes the master password alone", async ({ page }) => {
+test("nothing that somebody writes gets into the address, the history or the storage", async ({
+	page,
+}) => {
+	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
+	const kept = () =>
+		page.evaluate(() =>
+			JSON.stringify([
+				location.href,
+				history.state,
+				{ ...localStorage },
+				{ ...sessionStorage },
+			]),
+		);
+
+	await page.goto("/login");
+	await enterCredentials(page, {
+		...user,
+		password: `${user.password}-wrong`,
+	});
+	await expect(page.getByRole("alert")).toHaveText(uiText("sign_in_wrong"), {
+		timeout: SIGN_IN_MS,
+	});
+	expect(await kept()).not.toContain(user.secretKey);
+	expect(await kept()).not.toContain(user.password);
+
+	// A step that is left takes its secret along.
+	await page.getByRole("button", { name: uiText("ui_back") }).click();
+	await expect(page.locator("#secretKey")).toBeVisible();
+	expect(await page.content()).not.toContain(user.password);
+	await page.getByRole("button", { name: uiText("outside_continue") }).click();
+	await expect(page.locator("#password")).toHaveValue("");
+
+	// After a reload the page has forgotten everything and begins again.
+	await page.reload();
+	await expect(page.getByTestId("signin-form").locator("#email")).toHaveValue(
+		"",
+		{ timeout: COLD_START_MS },
+	);
+});
+
+test("quick unlock takes the master password alone and leads into the search", async ({
+	page,
+}) => {
 	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
 
 	// Quick unlock is offered exactly when the device still holds the Secret Key and
@@ -150,17 +193,89 @@ test("quick unlock takes the master password alone", async ({ page }) => {
 	await signIn(page, user);
 
 	await page.goto("/login");
-	const form = page.getByTestId("signin-form");
-	const email = form.locator("#email");
-	await expect(email).toBeDisabled({ timeout: COLD_START_MS });
-	await expect(email).toHaveValue(user.email);
-	await expect(form.locator("#secretKey")).toHaveCount(0);
+	const field = page.getByTestId("unlock-form").locator("#password");
+	await expect(field).toBeFocused({ timeout: COLD_START_MS });
+	await expect(page.locator("#secretKey")).toHaveCount(0);
+	await field.fill(`${user.password}-wrong`);
+	await field.press("Enter");
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_wrong"),
+		{ timeout: SIGN_IN_MS },
+	);
+	await expect(field).toBeFocused();
 
-	await form.locator("#password").fill(user.password);
-	await page.getByTestId("signin-submit-button").click();
-
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await unlock(page, user.password);
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
+	await expect(page.locator("search input")).toBeFocused();
+});
+
+test("after too many tries the page counts the pause down and then lets somebody try again", async ({
+	page,
+}) => {
+	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	await signIn(page, user);
+	await page.goto("/login");
+	const attempts = "**/api/v1/auth/login-attempts";
+	await page.route(attempts, (route) =>
+		route.fulfill({
+			status: 429,
+			contentType: "application/problem+json",
+			headers: {
+				"Retry-After": "4",
+				"Access-Control-Allow-Origin": "*",
+				"Access-Control-Expose-Headers": "Retry-After",
+			},
+			body: JSON.stringify({
+				...ApiErrors.RATE_LIMITED.body,
+				instance: "/api/v1/auth/login-attempts",
+			}),
+		}),
+	);
+	await unlock(page, user.password);
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_pause"),
+	);
+	await expect(page.getByTestId("unlock-pause")).toHaveText(
+		uiText("unlock_pause_seconds", { seconds: 2 }),
+	);
+	await expect(page.locator("#password")).toBeDisabled();
+	await expect(page.getByTestId("unlock-submit")).toBeDisabled();
+
+	await page.unroute(attempts);
+	await expect(page.getByTestId("unlock-said")).toHaveText(
+		uiText("unlock_pause_over"),
+	);
+	await expect(page.locator("#password")).toBeFocused();
+	await unlock(page, user.password);
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
+});
+
+test("the locked page gives nothing away about the Items", async ({ page }) => {
+	test.setTimeout(SIGN_IN_MS * 2 + COLD_START_MS);
+	await signIn(page, user);
+	const rows = page.locator("main ul[aria-hidden] li");
+	const lock = async () => {
+		await page.getByTestId("user-menu").click();
+		await page.getByTestId("lock-button").click();
+		await expect(page.getByTestId("unlock-form")).toBeVisible();
+		return rows.evaluateAll((all) =>
+			all.map((row) =>
+				[...row.children].map((part) => (part as HTMLElement).style.width),
+			),
+		);
+	};
+	const before = await lock();
+	expect(before).toHaveLength(12);
+
+	await unlock(page, user.password);
+	await waitForAppReady(page);
+	await createItem(page, "secure-note", async (sheet) => {
+		await sheet
+			.locator("#title")
+			.fill("A name that is much longer than any of the others");
+	});
+	expect(await lock()).toEqual(before);
 });
 
 test("a wrong master password is refused and keeps the user on /login", async ({
@@ -169,23 +284,16 @@ test("a wrong master password is refused and keeps the user on /login", async ({
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
 
 	await page.goto("/login");
-	const form = page.getByTestId("signin-form");
-	await expect(form.locator("#secretKey")).toBeVisible({
-		timeout: COLD_START_MS,
+	await enterCredentials(page, {
+		...user,
+		password: `${user.password}-wrong`,
 	});
 
-	await form.locator("#email").fill(user.email);
-	await form.locator("#secretKey").fill(user.secretKey);
-	await form.locator("#password").fill(`${user.password}-wrong`);
-	await page.getByTestId("signin-submit-button").click();
-
-	await expect(errorToast(page)).toContainText(
-		uiText("auth_signin_error_sign_in"),
-		{ timeout: SIGN_IN_MS },
-	);
-	await expect(form.locator("#password")).toBeFocused();
+	await expect(page.getByRole("alert")).toHaveText(uiText("sign_in_wrong"), {
+		timeout: SIGN_IN_MS,
+	});
+	await expect(page.locator("#password")).toBeFocused();
 	await expect(page).toHaveURL(/\/login/);
-	await expect(form.locator("#secretKey")).toBeVisible();
 	// Nothing was unlocked: no Account reached this Device.
 	const { local, session } = await browserStorage(page);
 	expect(local.bittery_runtime_account_id).toBeUndefined();
@@ -194,6 +302,23 @@ test("a wrong master password is refused and keeps the user on /login", async ({
 			key.startsWith(`${RUNTIME_STORAGE_PREFIX}account:`),
 		),
 	).toEqual([]);
+});
+
+test("a Server that does not answer is no reason to ask for anything", async ({
+	page,
+}) => {
+	await page.route("**/registration-status", (route) => route.abort());
+	await page.goto("/login");
+	await expect(
+		page.getByRole("heading", { name: uiText("outside_silent_title") }),
+	).toBeFocused({ timeout: COLD_START_MS });
+	await expect(page.getByRole("textbox")).toHaveCount(0);
+
+	await page.unroute("**/registration-status");
+	await page
+		.getByRole("button", { name: uiText("outside_silent_retry") })
+		.click();
+	await expect(page.getByTestId("signin-form")).toBeVisible();
 });
 
 test("signing out removes the account from the device and forces a full sign-in", async ({
@@ -209,10 +334,7 @@ test("signing out removes the account from the device and forces a full sign-in"
 	await signOut(page);
 
 	const form = page.getByTestId("signin-form");
-	await expect(form.locator("#secretKey")).toBeVisible({
-		timeout: COLD_START_MS,
-	});
-	await expect(form.locator("#email")).toBeEnabled();
+	await expect(form).toBeVisible({ timeout: COLD_START_MS });
 	await expect(form.locator("#email")).toHaveValue("");
 	// Sign-out on web removes the account outright, so no Secret Key is left for
 	// the next person at this browser profile.
@@ -237,14 +359,11 @@ test("an expired session keeps password-only Quick Unlock available", async ({
 	);
 
 	await page.goto("/login");
-	const form = page.getByTestId("signin-form");
-	await expect(form.locator("#email")).toBeDisabled({ timeout: COLD_START_MS });
-	await expect(form.locator("#email")).toHaveValue(user.email);
-	await expect(form.locator("#secretKey")).toHaveCount(0);
-
-	await form.locator("#password").fill(user.password);
-	await page.getByTestId("signin-submit-button").click();
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await expect(page.getByTestId("unlock-form")).toBeVisible({
+		timeout: COLD_START_MS,
+	});
+	await unlock(page, user.password);
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
@@ -254,20 +373,18 @@ test("a new document asks for the master password and leads back to its page wit
 	test.setTimeout(SIGN_IN_MS * 3 + COLD_START_MS);
 	await signIn(page, user);
 
-	const activity = page.getByRole("tab", {
-		name: uiText("admin_console_tab_activity"),
-		selected: true,
-	});
-	await reloadRoute(page, "/admin?tab=activity", user.password, activity);
+	const devices = page.getByTestId("setting-card");
+	const address = "/settings?setting=devices";
+	await reloadRoute(page, address, user.password, devices);
 	await page.reload();
 	await unlock(page, user.password);
-	await expect(activity).toBeVisible({ timeout: SIGN_IN_MS });
-	expect(new URL(page.url()).search).toBe("?tab=activity");
+	await expect(devices).toBeVisible({ timeout: SIGN_IN_MS });
+	expect(new URL(page.url()).search).toBe("?setting=devices");
 
 	// Anybody can write a link to the login page. It never leads out of the app.
 	await page.goto("/login?redirect=%2F%2Fevil.example%2Fvaults");
 	await unlock(page, user.password);
-	await page.waitForURL("**/home", { timeout: SIGN_IN_MS });
+	await page.waitForURL("**/vaults", { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);
 });
 
@@ -278,14 +395,7 @@ test("a deep link on a new device lands on its page after the sign-in", async ({
 
 	await page.goto("/vaults");
 	await page.waitForURL(/\/login/, { timeout: COLD_START_MS });
-	const form = page.getByTestId("signin-form");
-	await expect(form.locator("#secretKey")).toBeVisible({
-		timeout: COLD_START_MS,
-	});
-	await form.locator("#email").fill(user.email);
-	await form.locator("#secretKey").fill(user.secretKey);
-	await form.locator("#password").fill(user.password);
-	await page.getByTestId("signin-submit-button").click();
+	await enterCredentials(page, user);
 
 	await page.waitForURL(/\/vaults/, { timeout: SIGN_IN_MS });
 	await waitForAppReady(page);

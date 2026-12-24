@@ -1,10 +1,10 @@
 import { maskCardNumber } from "@bittery/shared/credit-card";
 import type { DecryptedItemWithContext } from "@bittery/shared/types";
-import { VaultItemListRow } from "@bittery/ui";
 import { IconClock, IconPasskey } from "@bittery/ui/icons";
 import { useDraggable } from "@dnd-kit/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { VaultItemListRow } from "@/components/old-ui/item-list-row";
 import type { DesktopPrivateDragItemData } from "../../lib/legacy-item-move";
 import { useVaultDnd } from "../../providers/dnd-provider";
 import { useI18n } from "../../providers/i18n-provider";

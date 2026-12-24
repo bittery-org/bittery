@@ -1,6 +1,6 @@
 import { useMoveItem } from "@bittery/core/hooks";
 import type { DecryptedItem } from "@bittery/shared/types";
-import { type DropVaultData, ItemDragPreview, toast } from "@bittery/ui";
+import { toast } from "@bittery/ui";
 import {
 	DndContext,
 	type DragEndEvent,
@@ -12,6 +12,8 @@ import {
 } from "@dnd-kit/core";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { ItemDragPreview } from "@/components/old-ui/item-drag-preview";
+import type { DropVaultData } from "@/components/old-ui/types";
 import { readCurrentAuthServerUrl } from "../lib/auth-server";
 import {
 	type DesktopPrivateDragItemData,

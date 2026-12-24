@@ -1,21 +1,6 @@
 import { useCoreContext, useTravelMode } from "@bittery/core/hooks";
 import type { AccountInfo } from "@bittery/core/services/account-resolver";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	Button,
-	Checkbox,
-	Input,
-	Label,
-	toast,
-} from "@bittery/ui";
-import { IconLoaderCircle } from "@bittery/ui/icons";
+import { Button, Checkbox, Input, Label, Question, toast } from "@bittery/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { SettingsSection } from "@/components/settings/settings-field";
@@ -167,13 +152,13 @@ function TravelModeAccountSettings({
 				{!isEnabled ? (
 					<>
 						<Button
-							variant="outline"
 							onClick={handleSaveSelection}
 							disabled={setHiddenVaults.isPending || isLoading}
 						>
 							{m.travel_mode_action_save_selection()}
 						</Button>
 						<Button
+							variant="main"
 							onClick={handleEnable}
 							disabled={enable.isPending || effectiveSelection.length === 0}
 						>
@@ -181,67 +166,36 @@ function TravelModeAccountSettings({
 						</Button>
 					</>
 				) : (
-					<Button
-						variant="destructive"
-						onClick={() => setIsDisableDialogOpen(true)}
-					>
+					<Button variant="danger" onClick={() => setIsDisableDialogOpen(true)}>
 						{m.travel_mode_action_disable()}
 					</Button>
 				)}
 			</div>
 
-			<AlertDialog
+			<Question
 				open={isDisableDialogOpen}
-				onOpenChange={(next) => {
-					if (isDisabling) {
-						return;
-					}
-					setIsDisableDialogOpen(next);
-				}}
+				onOpenChange={setIsDisableDialogOpen}
+				title={m.travel_mode_disable_title()}
+				description={m.travel_mode_disable_description()}
+				cancelLabel={m.team_common_action_cancel()}
+				confirmLabel={m.travel_mode_action_disable()}
+				onConfirm={handleDisable}
+				busy={isDisabling && m.travel_mode_action_disabling()}
+				isConfirmDisabled={!disablePassword}
+				staysOpen
 			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{m.travel_mode_disable_title()}</AlertDialogTitle>
-						<AlertDialogDescription>
-							{m.travel_mode_disable_description()}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<div className="space-y-2">
-						<Label
-							htmlFor={`travel-mode-disable-password-${account.accountId}`}
-						>
-							{m.travel_mode_disable_password_label()}
-						</Label>
-						<Input
-							id={`travel-mode-disable-password-${account.accountId}`}
-							type="password"
-							value={disablePassword}
-							onChange={(event) => setDisablePassword(event.target.value)}
-						/>
-					</div>
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={isDisabling}>
-							{m.team_common_action_cancel()}
-						</AlertDialogCancel>
-						<AlertDialogAction
-							onClick={(event) => {
-								event.preventDefault();
-								handleDisable();
-							}}
-							disabled={!disablePassword || isDisabling}
-						>
-							{isDisabling ? (
-								<>
-									<IconLoaderCircle className="h-4 w-4 animate-spin" />
-									{m.travel_mode_action_disabling()}
-								</>
-							) : (
-								m.travel_mode_action_disable()
-							)}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+				<div className="space-y-2">
+					<Label htmlFor={`travel-mode-disable-password-${account.accountId}`}>
+						{m.travel_mode_disable_password_label()}
+					</Label>
+					<Input
+						id={`travel-mode-disable-password-${account.accountId}`}
+						type="password"
+						value={disablePassword}
+						onChange={(event) => setDisablePassword(event.target.value)}
+					/>
+				</div>
+			</Question>
 		</div>
 	);
 }

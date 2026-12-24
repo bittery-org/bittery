@@ -9,13 +9,13 @@ import {
 	AccountAvatar,
 	Button,
 	cn,
+	copyText,
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 	getAccountLabel,
-	ScrollArea,
 	AccountSwitcher as SharedAccountSwitcher,
 	toast,
 } from "@bittery/ui";
@@ -25,7 +25,6 @@ import { ArrowLeftRight, CheckIcon, Copy, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { useAccount } from "@/contexts/account-context";
 import { storage } from "@/lib/storage";
-import { copyToClipboard } from "@/lib/tauri-commands";
 import { useI18n } from "@/providers/i18n-provider";
 import { useQueryInvalidator } from "@/providers/sync-provider";
 import { AddAccountDialog } from "./add-account-dialog";
@@ -174,7 +173,7 @@ export function AccountSwitcher() {
 
 	const handleCopy = async (value: string) => {
 		try {
-			await copyToClipboard({ text: value, isSecret: false });
+			await copyText(value, { isSecret: false });
 			toast.success(m.vaults_sidebar_account_switcher_toast_copied());
 		} catch (error) {
 			console.error("Failed to copy to clipboard:", error);
@@ -187,8 +186,7 @@ export function AccountSwitcher() {
 
 	const trigger = (
 		<Button
-			variant="ghost"
-			size="sm"
+			variant="quiet"
 			className="w-full justify-start gap-2 text-left text-foreground"
 			disabled={switchAccount.isPending}
 		>
@@ -216,7 +214,6 @@ export function AccountSwitcher() {
 				accounts={accountsData}
 				activeAccountId={activeAccountId}
 				unlockedAccountIds={unlockedAccountIdsList}
-				isLoading={switchAccount.isPending}
 				labels={{
 					accountsLabel: m.vaults_sidebar_account_switcher_menu_accounts(),
 					noAccountsAdded:
@@ -237,7 +234,6 @@ export function AccountSwitcher() {
 				showSettings={true}
 				onSettings={handleSettings}
 				trigger={trigger}
-				align="start"
 			/>
 
 			<Dialog open={showManageAccounts} onOpenChange={setShowManageAccounts}>
@@ -251,7 +247,7 @@ export function AccountSwitcher() {
 						</DialogDescription>
 					</DialogHeader>
 
-					<ScrollArea className="max-h-[65vh]">
+					<div className="max-h-[65vh] overflow-y-auto">
 						<div className="flex flex-col gap-3 px-5 pb-5">
 							{accountsData.length === 0 && (
 								<div className="rounded-lg border border-dashed px-4 py-10 text-center text-muted-foreground text-sm">
@@ -289,7 +285,7 @@ export function AccountSwitcher() {
 								{m.vaults_sidebar_account_switcher_menu_add_account()}
 							</button>
 						</div>
-					</ScrollArea>
+					</div>
 				</DialogContent>
 			</Dialog>
 
@@ -388,22 +384,15 @@ function ManageAccountCard({
 				</span>
 
 				{!isActive && (
-					<Button
-						size="sm"
-						variant="outline"
-						className="gap-1.5"
-						onClick={onSwitch}
-						disabled={isBusy}
-					>
+					<Button className="gap-1.5" onClick={onSwitch} disabled={isBusy}>
 						<ArrowLeftRight className="size-3.5" />
 						{m.vaults_sidebar_account_switcher_action_switch()}
 					</Button>
 				)}
 
 				<Button
-					size="icon"
-					variant="ghost"
-					className="size-7 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover/card:opacity-100"
+					variant="quiet"
+					className="size-tap px-0 size-7 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover/card:opacity-100"
 					onClick={onRemove}
 					aria-label={m.vaults_sidebar_account_switcher_menu_remove_account()}
 				>

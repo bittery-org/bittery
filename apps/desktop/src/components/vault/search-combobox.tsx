@@ -6,13 +6,13 @@ import {
 	CommandGroup,
 	CommandItem,
 	CommandList,
-	getTagColorFromName,
-	VaultAvatar,
 } from "@bittery/ui";
 import { IconSearch, IconTag } from "@bittery/ui/icons";
 import { cn } from "@bittery/ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { getTagColorFromName } from "@/components/old-ui/tag-badge";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 import { useI18n } from "../../providers/i18n-provider";
 import { Favicon } from "./favicon";
 

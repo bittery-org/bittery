@@ -1,0 +1,324 @@
+import {
+	type DuplicateItemInput,
+	RuntimeRequestError,
+} from "@bittery/client-runtime/client";
+import {
+	canWriteVault,
+	creatableVaults,
+	errorText,
+	isCancelled,
+	type RuntimeVaultOption,
+	unsavedReason,
+} from "@bittery/client-runtime/presentation";
+import {
+	useAccountPresentationState,
+	useRuntimeClient,
+	useRuntimeMutation,
+} from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import { toast } from "@bittery/ui";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useState,
+} from "react";
+import { useBackStep, useLeave } from "../frame/leaving";
+import { useAcceptItem } from "../runtime/use-accept-item";
+import {
+	useDeleteItem,
+	useMoveItem,
+	useRestoreItem,
+	useToggleFavorite,
+	useUpdateItem,
+} from "../runtime/use-runtime-item-mutations";
+import { CreatedLinkProvider } from "../sharing/created-link";
+import { useVaultKeyTalk } from "../vaults/vault-key-talk";
+import type { FileProgress, ItemChange } from "./entry/use-entry-form";
+import { type Item, ItemsWithOpened, useItems } from "./items-provider";
+import { type CreatedItem, NewItemDialog } from "./new-item-dialog";
+import { useOpenItem } from "./open-item";
+import { useItemEditor } from "./use-item-editor";
+
+/** What the open card shows instead of the Item. */
+export type CardView = "edit" | "share" | "links";
+
+interface ItemActions {
+	/** Opens the dialog for a new Item, in the Vault on the page if there is one. */
+	create: (title?: string) => void;
+	/** What the open card shows, if that is not the Item itself. */
+	view: CardView | undefined;
+	/** Turns the open card. */
+	show: (view: CardView, item: Item) => void;
+	/** Back to the Item, after asking if something would be lost. */
+	closeView: () => void;
+	/** Answers when everything is saved, and throws if the form has to stay. */
+	saveEdit: (change: ItemChange, files: FileProgress) => Promise<void>;
+	/** Core keeps the old one with the Item. Says whether it worked. */
+	changePassword: (item: Item, password: string) => Promise<boolean>;
+	move: (item: Item, target: RuntimeVaultOption) => Promise<void>;
+	duplicate: (item: Item) => void;
+	toggleFavorite: (item: Item) => void;
+	/** Into the Trash, with a way back. */
+	trash: (item: Item) => void;
+	/** Out of the Trash again. Says whether it worked. */
+	restore: (item: Item) => Promise<boolean>;
+	canWrite: (item: Item) => boolean;
+}
+
+const ActionsContext = createContext<ItemActions | null>(null);
+
+export function useItemActions(): ItemActions {
+	const actions = useContext(ActionsContext);
+	if (!actions) throw new Error("A page needs ItemActionsProvider above it.");
+	return actions;
+}
+
+/**
+ * What somebody can do with an Item. The work lives above the lists: a card is gone as soon as its Item
+ * has moved, and the answer still has to reach somebody.
+ */
+export function ItemActionsProvider({ children }: { children: ReactNode }) {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const navigate = useNavigate();
+	const { accountId, vaults, vaultById, sortedVaults } = useItems();
+	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
+	const [newTitle, setNewTitle] = useState<string | null>(null);
+	const askAboutKey = useVaultKeyTalk();
+
+	const acceptItem = useAcceptItem();
+	const deleteItem = useDeleteItem();
+	const restoreItem = useRestoreItem();
+	const moveItem = useMoveItem();
+	const updateItem = useUpdateItem();
+	const toggleFavorite = useToggleFavorite();
+	const duplicateItem = useRuntimeMutation({
+		accountId: () => accountId,
+		mutationFn: (input: DuplicateItemInput, signal) =>
+			runtime.duplicateItem(input, { signal }),
+	});
+	const { editor, view, show, turnBack, closeView } = useCardView(accountId);
+	const leave = useLeave();
+
+	/** Nothing is saved with a key that nobody has confirmed. Once it is cleared up, the work goes on. */
+	const askAboutKeys = async (...vaultIds: string[]) => {
+		for (const id of new Set(vaultIds)) {
+			const vault = vaultById.get(id);
+			if (vault?.unconfirmedKeyId && !(await askAboutKey(vault)))
+				throw new RuntimeRequestError("CANCELLED", "The key is not confirmed");
+		}
+	};
+	const attempt = async (work: () => Promise<unknown>) => {
+		try {
+			await work();
+			return true;
+		} catch (error) {
+			if (!isCancelled(error)) toast.error(errorText(error));
+			return false;
+		}
+	};
+	const address = (item: Item) => ({
+		itemId: item.id,
+		vaultId: item.vaultId,
+		accountId: item.accountId,
+	});
+	const openInVault = (targetVaultId: string, itemId: string) =>
+		navigate({
+			to: "/vaults/$vaultId",
+			params: { vaultId: targetVaultId },
+			search: { itemId },
+			// What somebody wrote is saved by now.
+			ignoreBlocker: true,
+		});
+	/** Stays in the Vault on the page if the Item lies there, and shows it among all others if not. */
+	const openNew = (targetVaultId: string, itemId: string) =>
+		vaultId === targetVaultId
+			? openInVault(targetVaultId, itemId)
+			: navigate({ to: "/vaults", search: { itemId }, ignoreBlocker: true });
+
+	const move = async (item: Item, target: RuntimeVaultOption) => {
+		const send = (to: string) =>
+			moveItem.mutateAsync({
+				accountId: item.accountId,
+				itemId: item.id,
+				targetAccountId: item.accountId,
+				targetVaultId: to,
+			});
+		const isMoved = await attempt(async () => {
+			await askAboutKeys(item.vaultId, target.id);
+			await send(target.id);
+		});
+		if (!isMoved) return;
+		// It has left this page, so the page goes along. A list of everything still has it.
+		if (vaultId) await openInVault(target.id, item.id);
+		toast(m.item_moved({ title: item.title, vault: target.name }), {
+			action: {
+				label: m.undo(),
+				onClick: () => void attempt(() => send(item.vaultId)),
+			},
+		});
+	};
+
+	const actions: ItemActions = {
+		create: (title = "") =>
+			leave(() => {
+				turnBack();
+				setNewTitle(title);
+			}),
+		view,
+		show,
+		closeView,
+		saveEdit: async (change, files) => {
+			const { item } = editor;
+			if (item) await askAboutKeys(item.vaultId);
+			const isSaved = await editor.submit(change, files);
+			const target = vaultById.get(change.vaultId);
+			if (isSaved && item && target && target.id !== item.vaultId)
+				await move(
+					{ ...item, title: change.data?.title ?? item.title },
+					target,
+				);
+		},
+		changePassword: async (item, password) => {
+			let isSaved = false;
+			await attempt(async () => {
+				await askAboutKeys(item.vaultId);
+				const edit = await updateItem.mutateAsync({
+					item: item.projection,
+					data: { password },
+				});
+				if (edit.type === "accepted") isSaved = true;
+				else
+					toast.error(m.unsaved_status(), {
+						description: unsavedReason(edit.rejectionCode),
+					});
+			});
+			return isSaved;
+		},
+		move,
+		duplicate: (item) =>
+			void attempt(async () => {
+				const sourceGuard = item.projection.duplicateSourceGuard;
+				if (!sourceGuard) throw new Error(m.error_gone());
+				await askAboutKeys(item.vaultId);
+				const { itemId } = await duplicateItem.mutateAsync({
+					accountId: item.accountId,
+					sourceItemId: item.id,
+					sourceGuard,
+					title: m.item_duplicate_title({ title: item.title }),
+				});
+				if (itemId) await openNew(item.vaultId, itemId);
+			}),
+		toggleFavorite: (item) =>
+			void attempt(() =>
+				toggleFavorite.mutateAsync({
+					...address(item),
+					favorite: !item.favorite,
+				}),
+			),
+		trash: (item) =>
+			void attempt(async () => {
+				await deleteItem.mutateAsync(address(item));
+				toast(m.item_trashed({ title: item.title }), {
+					action: {
+						label: m.undo(),
+						onClick: () =>
+							void attempt(() => restoreItem.mutateAsync(address(item))),
+					},
+				});
+			}),
+		restore: (item) =>
+			attempt(async () => {
+				await restoreItem.mutateAsync(address(item));
+				toast(m.item_restored({ title: item.title, vault: item.vault.name }), {
+					action: {
+						label: m.undo(),
+						onClick: () =>
+							void attempt(() => deleteItem.mutateAsync(address(item))),
+					},
+				});
+			}),
+		canWrite: (item) => !item.unsaved && canWriteVault(vaults, item.vaultId),
+	};
+
+	const writable = creatableVaults(sortedVaults);
+	const newVaultId = (writable.find(({ id }) => id === vaultId) ?? writable[0])
+		?.id;
+	return (
+		<ActionsContext.Provider value={actions}>
+			<ItemsWithOpened opened={editor.item}>
+				<CreatedLinkProvider>{children}</CreatedLinkProvider>
+			</ItemsWithOpened>
+			<NewItemDialog
+				isOpen={newTitle !== null}
+				title={newTitle ?? ""}
+				vaultId={newVaultId ?? ""}
+				onClose={() => setNewTitle(null)}
+				onCreate={async (category, { data, vaultId: targetVaultId }) => {
+					let created: CreatedItem | null = null;
+					await attempt(async () => {
+						if (!data || accountId === null) return;
+						await askAboutKeys(targetVaultId);
+						const { itemId } = await acceptItem.accept({
+							accountId,
+							vaultId: targetVaultId,
+							category,
+							data,
+						});
+						const { title } = data;
+						created = { accountId, vaultId: targetVaultId, itemId, title };
+					});
+					return created;
+				}}
+				onDone={(created) => {
+					setNewTitle(null);
+					void openNew(created.vaultId, created.itemId);
+					toast(m.item_saved({ title: created.title }));
+				}}
+			/>
+		</ActionsContext.Provider>
+	);
+}
+
+/** Which side of the card is up. It belongs to the open Item and ends with it. */
+function useCardView(accountId: string | null) {
+	const { openId } = useOpenItem();
+	const leave = useLeave();
+	const editor = useItemEditor(accountId);
+	const [turned, setTurned] = useAccountPresentationState<{
+		itemId: string;
+		view: Exclude<CardView, "edit">;
+	}>(accountId);
+	const turnedId = editor.item?.id ?? turned?.itemId;
+	const view: CardView | undefined =
+		openId === null || turnedId !== openId
+			? undefined
+			: editor.item
+				? "edit"
+				: turned?.view;
+	const turnBack = () => {
+		editor.close();
+		setTurned(null);
+	};
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when another card is open, or none
+	useEffect(() => {
+		if (turnedId && turnedId !== openId) turnBack();
+	}, [openId]);
+	const closeView = () => leave(turnBack);
+	useBackStep(view !== undefined, closeView);
+	return {
+		editor,
+		view,
+		turnBack,
+		closeView,
+		show: (next: CardView, item: Item) =>
+			leave(() =>
+				next === "edit"
+					? editor.open(item)
+					: setTurned({ itemId: item.id, view: next }),
+			),
+	};
+}

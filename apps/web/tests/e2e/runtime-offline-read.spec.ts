@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -11,12 +11,17 @@ import {
 import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import { uiText } from "../fixtures/messages";
 import {
+	appShell,
 	createItem,
 	detailRow,
+	expectAllSent,
+	gotoRoute,
+	itemCard,
 	itemRow,
 	openItem,
+	openVault,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
-	vaultNavLink,
 } from "../fixtures/vault";
 
 const TEST_BUDGET_MS = 480_000;
@@ -185,21 +190,12 @@ function storedItem(
 	return row ? { row, payload: JSON.parse(row.payload) } : null;
 }
 
-async function openRuntimeVault(page: Page, vaultId: string): Promise<void> {
-	await page.getByRole("link", { name: "Vaults", exact: true }).first().click();
-	await page.waitForURL("**/vaults");
-	await expect(vaultNavLink(page, vaultId)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await vaultNavLink(page, vaultId).click();
-	await page.waitForURL(`**/vaults/${vaultId}`);
-	await expect(page.getByTestId("new-item-button")).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-}
-
 async function installTransportControl(context: BrowserContext): Promise<{
 	disconnect: () => void;
+	/** The requests that the Server has not answered yet. */
+	waitingForAnswer: () => string[];
+	/** After a page is closed: nobody hears any more what became of its requests. */
+	forgetWaiting: () => void;
 	attemptedAfterDisconnect: TransportRecord[];
 	responsesAfterDisconnect: TransportRecord[];
 }> {
@@ -207,6 +203,13 @@ async function installTransportControl(context: BrowserContext): Promise<{
 	const attemptedAfterDisconnect: TransportRecord[] = [];
 	const responsesAfterDisconnect: TransportRecord[] = [];
 
+	const waiting = new Set<Request>();
+	context.on("request", (request) => {
+		if (request.url().includes("/api/v1/")) waiting.add(request);
+	});
+	const isOver = (request: Request) => waiting.delete(request);
+	context.on("requestfinished", isOver);
+	context.on("requestfailed", isOver);
 	context.on("response", (response) => {
 		if (disconnected && response.url().includes("/api/v1/")) {
 			responsesAfterDisconnect.push({
@@ -240,6 +243,9 @@ async function installTransportControl(context: BrowserContext): Promise<{
 		disconnect: () => {
 			disconnected = true;
 		},
+		waitingForAnswer: () =>
+			[...waiting].map((request) => `${request.method()} ${request.url()}`),
+		forgetWaiting: () => waiting.clear(),
 		attemptedAfterDisconnect,
 		responsesAfterDisconnect,
 	};
@@ -276,15 +282,13 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			?.trim();
 		if (!vaultId) throw new Error("Signup did not create a personal Vault.");
 
-		await openRuntimeVault(seedPage, vaultId);
+		await openVault(seedPage, vaultId);
 		const itemId = await createItem(seedPage, "login", async (sheet) => {
 			await sheet.locator("#title").fill(title);
 			await sheet.locator("#username").fill(plaintextMarker);
 			await sheet.locator("#password").fill(`Password-${suffix}!`);
 		});
-		await expect(seedPage.getByTestId("item-status-pending")).toHaveCount(0, {
-			timeout: 120_000,
-		});
+		await expectAllSent(seedPage);
 		await expect
 			.poll(
 				async () =>
@@ -297,7 +301,7 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		let page = await authorityContext.newPage();
 		page.on("console", (message) => consoleMessages.push(message.text()));
 		await signIn(page, user);
-		await openRuntimeVault(page, vaultId);
+		await openVault(page, vaultId);
 		await expect(itemRow(page, title)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
@@ -337,15 +341,16 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		);
 		await page.close();
 		await initialWorkerClosed;
+		authorityTransport.forgetWaiting();
 
 		// A new Page replaces both the browser document process and its dedicated
 		// Runtime Worker while preserving only this browser profile's durable stores.
 		page = await authorityContext.newPage();
 		page.on("console", (message) => consoleMessages.push(message.text()));
-		await page.goto("/home");
-		await expect(
-			page.getByRole("button", { name: "Unlock Vault", exact: true }),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await page.goto("/vaults");
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
 		const replacementWorkers = page
 			.workers()
 			.filter((worker) => worker.url().includes("runtime.worker"));
@@ -358,12 +363,9 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			bootstrappedAuthority?.row.payload,
 		);
 
-		await page.locator("#password").fill(user.password);
-		await page
-			.getByRole("button", { name: "Unlock Vault", exact: true })
-			.click();
-		await page.waitForURL("**/home", { timeout: 120_000 });
-		await expect(page.locator("#app-scroll-area")).toBeVisible({
+		await unlock(page, user.password);
+		await page.waitForURL("**/vaults", { timeout: 120_000 });
+		await expect(appShell(page)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		let firstItemsObservationId: string | undefined;
@@ -377,56 +379,21 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 			})
 			.toBeTruthy();
 		if (firstItemsObservationId === undefined) {
-			throw new Error("The home Items observation did not reach the Worker.");
+			throw new Error("The first Items observation did not reach the Worker.");
 		}
 
-		// Team has no Items consumer; Settings retains one for its Export dialog.
-		// Prove this navigation releases Home's observation before disconnecting, then
-		// require a fresh observation when the Vault is opened without transport.
-		await page.getByRole("link", { name: "Team", exact: true }).first().click();
-		await page.waitForURL("**/team");
-		await expect(
-			page
-				.getByRole("tab", {
-					name: uiText("team_page_tab_members"),
-					exact: true,
-				})
-				.or(page.getByText(uiText("team_page_empty_no_team"), { exact: true })),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect
-			.poll(async () => {
-				const commands = await runtimeObservationCommands(page);
-				return commands.some(
-					(command) =>
-						command.type === "unobserve" &&
-						command.observationId === firstItemsObservationId,
-				);
-			})
-			.toBe(true);
+		// The frame reads the Items on every page, so the one observation lives on. Without a network
+		// it has to fill a page that was never open before.
+		await gotoRoute(page, "/team", page.getByTestId("person-row").first());
+		await expect.poll(() => authorityTransport.waitingForAnswer()).toEqual([]);
 		authorityTransport.disconnect();
-
-		await openRuntimeVault(page, vaultId);
-		let offlineItemsObservationId: string | undefined;
-		await expect
-			.poll(async () => {
-				const commands = await runtimeObservationCommands(page);
-				offlineItemsObservationId = commands.find(
-					(command) =>
-						observesItemsFor(command, accountId) &&
-						command.observationId !== firstItemsObservationId,
-				)?.observationId;
-				return offlineItemsObservationId;
-			})
-			.toBeTruthy();
+		await openVault(page, vaultId);
 		await expect(itemRow(page, title)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		await openItem(page, title);
 		await expect(
-			detailRow(
-				page.getByTestId("item-detail-pane"),
-				uiText("vaults_detail_items_detail_login_field_username"),
-			),
+			detailRow(itemCard(page), uiText("item_step_username")),
 		).toContainText(plaintextMarker);
 
 		const offlineReplica = await replicaContents(page);
@@ -440,15 +407,9 @@ test("a replaced Runtime renders bootstrapped encrypted authority after transpor
 		const itemObserves = observationCommands.filter((command) =>
 			observesItemsFor(command, accountId),
 		);
-		expect(itemObserves).toHaveLength(2);
 		expect(itemObserves.map((command) => command.observationId)).toEqual([
 			firstItemsObservationId,
-			offlineItemsObservationId,
 		]);
-		expect(observationCommands).toContainEqual({
-			type: "unobserve",
-			observationId: firstItemsObservationId,
-		});
 		const offlineReadPaths = new Set([
 			"/api/v1/sync/bootstrap",
 			"/api/v1/sync/changes",

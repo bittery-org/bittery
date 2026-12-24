@@ -128,9 +128,8 @@ export function SettingsPage() {
 		<div className="flex h-full flex-col bg-background">
 			<header className="flex h-12 flex-none items-center gap-2 border-b px-3">
 				<Button
-					variant="ghost"
-					size="icon"
-					className="size-8"
+					variant="quiet"
+					className="size-tap px-0 size-8"
 					aria-label={m.ext_settings_back()}
 					onClick={() => navigate({ to: "/vault" })}
 				>
@@ -211,6 +210,7 @@ export function SettingsPage() {
 								</div>
 							</div>
 							<Select
+								items={AUTO_LOCK_OPTIONS}
 								value={autoLockTimeout}
 								onValueChange={handleAutoLockTimeoutChange}
 								disabled={autoLockTimeoutQuery.isLoading || desktopAvailable}
@@ -252,8 +252,7 @@ export function SettingsPage() {
 								</div>
 							</div>
 							<Button
-								variant="destructive"
-								size="sm"
+								variant="danger"
 								className="h-7 gap-1.5"
 								onClick={handleSignOut}
 								disabled={desktopAvailable}

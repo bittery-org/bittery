@@ -1,100 +1,38 @@
-import { Avatar as AvatarPrimitive } from "radix-ui";
-import type * as React from "react";
-import { cn } from "../lib/utils.js";
+import { type ReactNode, useState } from "react";
+import { cn, getInitials } from "../lib/utils";
 
-function Avatar({
+/** A person or a team: a picture if there is one, else the initials. A sign if it is nobody. */
+export function Avatar({
+	name = "",
+	picture,
+	sign,
 	className,
-	size = "default",
-	...props
-}: React.ComponentProps<typeof AvatarPrimitive.Root> & {
-	size?: "default" | "sm" | "lg";
+}: {
+	name?: string;
+	picture?: string | null;
+	sign?: ReactNode;
+	className?: string;
 }) {
-	return (
-		<AvatarPrimitive.Root
-			data-slot="avatar"
-			data-size={size}
-			className={cn(
-				"group/avatar relative flex size-8 shrink-0 select-none overflow-hidden rounded-full data-[size=lg]:size-10 data-[size=sm]:size-6",
-				className,
-			)}
-			{...props}
-		/>
-	);
-}
-function AvatarImage({
-	className,
-	...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
-	return (
-		<AvatarPrimitive.Image
-			data-slot="avatar-image"
-			className={cn("aspect-square size-full", className)}
-			{...props}
-		/>
-	);
-}
-function AvatarFallback({
-	className,
-	...props
-}: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
-	return (
-		<AvatarPrimitive.Fallback
-			data-slot="avatar-fallback"
-			className={cn(
-				"flex size-full items-center justify-center rounded-full bg-muted text-muted-foreground text-sm group-data-[size=sm]/avatar:text-xs",
-				className,
-			)}
-			{...props}
-		/>
-	);
-}
-function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
+	const [broken, setBroken] = useState<string | null>(null);
 	return (
 		<span
-			data-slot="avatar-badge"
+			aria-hidden
 			className={cn(
-				"absolute right-0 bottom-0 z-10 inline-flex select-none items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-background",
-				"group-data-[size=sm]/avatar:size-2 group-data-[size=sm]/avatar:[&>svg]:hidden",
-				"group-data-[size=default]/avatar:size-2.5 group-data-[size=default]/avatar:[&>svg]:size-2",
-				"group-data-[size=lg]/avatar:size-3 group-data-[size=lg]/avatar:[&>svg]:size-2",
+				"grid size-tile shrink-0 select-none place-items-center overflow-hidden rounded-full bg-linear-to-b from-[oklch(0.96_0.003_285)] to-[oklch(0.9_0.006_285)] font-semibold text-[oklch(0.35_0.015_285)] text-mark tracking-normal shadow-tile dark:from-[oklch(0.36_0.012_285)] dark:to-[oklch(0.29_0.012_285)] dark:text-[oklch(0.93_0.005_285)]",
+				sign && "text-ink-soft [&_svg]:size-[47%]",
 				className,
 			)}
-			{...props}
-		/>
-	);
-}
-function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
-	return (
-		<div
-			data-slot="avatar-group"
-			className={cn(
-				"group/avatar-group flex -space-x-2 *:data-[slot=avatar]:ring-2 *:data-[slot=avatar]:ring-background",
-				className,
+		>
+			{picture && picture !== broken ? (
+				<img
+					src={picture}
+					alt=""
+					onError={() => setBroken(picture)}
+					className="size-full object-cover"
+				/>
+			) : (
+				(sign ?? getInitials(name))
 			)}
-			{...props}
-		/>
+		</span>
 	);
 }
-function AvatarGroupCount({
-	className,
-	...props
-}: React.ComponentProps<"div">) {
-	return (
-		<div
-			data-slot="avatar-group-count"
-			className={cn(
-				"relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground text-sm ring-2 ring-background group-has-data-[size=lg]/avatar-group:size-10 group-has-data-[size=sm]/avatar-group:size-6 [&>svg]:size-4 group-has-data-[size=lg]/avatar-group:[&>svg]:size-5 group-has-data-[size=sm]/avatar-group:[&>svg]:size-3",
-				className,
-			)}
-			{...props}
-		/>
-	);
-}
-export {
-	Avatar,
-	AvatarImage,
-	AvatarFallback,
-	AvatarBadge,
-	AvatarGroup,
-	AvatarGroupCount,
-};

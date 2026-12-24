@@ -3,9 +3,9 @@ import { runE2eSql, sqlString } from "../fixtures/e2e-database";
 import {
 	createItem,
 	createVault,
+	expectAllSent,
 	itemRow,
 	renameItem,
-	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
 test("an Item is created and edited twice offline, and each change arrives once although every first answer is lost", async ({
@@ -37,9 +37,7 @@ test("an Item is created and edited twice offline, and each change arrives once 
 	await renameItem(page, "Second", "Third");
 	await context.setOffline(false);
 
-	await expect(page.getByTestId("item-status-pending")).toHaveCount(0, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	await expectAllSent(page);
 	await expect(itemRow(page, "Third")).toBeVisible();
 	await expect(page.getByTestId("item-row")).toHaveCount(1);
 	await expect(page.getByTestId("unsaved-changes-notice")).toHaveText("");

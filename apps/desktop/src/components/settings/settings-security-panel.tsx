@@ -96,7 +96,11 @@ export function SettingsSecurityPanel({
 				label={m.settings_security_auto_lock()}
 				description={m.settings_security_auto_lock_description()}
 			>
-				<Select value={autoLockTimeout} onValueChange={onAutoLockTimeoutChange}>
+				<Select
+					items={autoLockOptions}
+					value={autoLockTimeout}
+					onValueChange={onAutoLockTimeoutChange}
+				>
 					<SelectTrigger id="autoLockTimeout">
 						<SelectValue placeholder={m.settings_security_auto_lock()} />
 					</SelectTrigger>
@@ -116,6 +120,7 @@ export function SettingsSecurityPanel({
 				description={m.settings_dialog_master_password_reentry_description()}
 			>
 				<Select
+					items={masterPasswordReentryOptions}
 					value={masterPasswordReentry}
 					onValueChange={onMasterPasswordReentryChange}
 				>

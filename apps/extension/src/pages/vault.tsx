@@ -148,7 +148,7 @@ function VaultRow({
 			</button>
 			{isSuggested && (
 				<Button
-					size="sm"
+					variant="main"
 					onClick={onFill}
 					title={m.ext_vault_fill()}
 					className="absolute top-1/2 right-2 h-[22px] -translate-y-1/2 gap-1 rounded-full px-2.5 text-[11px] opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
@@ -483,15 +483,14 @@ export function VaultPage() {
 				<ExtensionAccountSwitcher />
 				<span className="flex-1" />
 				<Button
-					size="icon"
-					variant="ghost"
-					className="size-7 text-muted-foreground"
+					variant="quiet"
+					className="size-tap px-0 size-7 text-muted-foreground"
 					onClick={() => navigate({ to: "/settings" })}
 					title={m.ext_vault_settings()}
 				>
 					<IconSettings className="size-3.5" />
 				</Button>
-				<Button size="sm" onClick={handleNewItem}>
+				<Button variant="main" onClick={handleNewItem}>
 					<IconPlus className="size-3.5" />
 					{m.ext_vault_new_item()}
 				</Button>
@@ -542,11 +541,7 @@ export function VaultPage() {
 										: m.ext_vault_no_items_hint()}
 								</p>
 								{!searchQuery && (
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={handleOpenDesktopApp}
-									>
+									<Button onClick={handleOpenDesktopApp}>
 										{m.ext_vault_open_desktop()}
 									</Button>
 								)}

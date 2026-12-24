@@ -18,7 +18,7 @@ export {
 	useRuntimeItems,
 	useRuntimeOperations,
 	useRuntimeSession,
-	useRuntimeWritableVaults,
+	useRuntimeTravelMode,
 } from "./hooks";
 export { useAccountPresentationState } from "./presentation/use-account-presentation-state";
 export { useAvailableTags } from "./presentation/use-available-tags";

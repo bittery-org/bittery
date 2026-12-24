@@ -1,4 +1,4 @@
-import { AccountAvatar, Button, toast, type VaultIconState } from "@bittery/ui";
+import { AccountAvatar, Button, toast } from "@bittery/ui";
 import {
 	IconEye,
 	IconEyeOff,
@@ -46,7 +46,9 @@ export function UnlockPage() {
 		}
 	};
 	const [showPassword, setShowPassword] = useState(false);
-	const [vaultState, setVaultState] = useState<VaultIconState>("locked");
+	const [vaultState, setVaultState] = useState<
+		"locked" | "unlocking" | "unlocked"
+	>("locked");
 	const hasAttemptedBiometric = useRef(false);
 
 	// Get all accounts
@@ -293,6 +295,7 @@ export function UnlockPage() {
 						{m.ext_unlock_no_accounts()}
 					</p>
 					<Button
+						variant="main"
 						onClick={handleFullLogin}
 						className="h-[34px] w-full rounded-lg"
 					>
@@ -351,6 +354,7 @@ export function UnlockPage() {
 							</div>
 						</div>
 						<Button
+							variant="main"
 							type="button"
 							className="h-[34px] w-full rounded-lg"
 							onClick={handleUnlockDesktopApp}
@@ -402,6 +406,7 @@ export function UnlockPage() {
 						</form.Field>
 
 						<Button
+							variant="main"
 							type="submit"
 							className="h-[34px] w-full rounded-lg"
 							disabled={isPending}
@@ -423,7 +428,6 @@ export function UnlockPage() {
 								</div>
 								<Button
 									type="button"
-									variant="outline"
 									className="h-[34px] w-full rounded-lg"
 									disabled={isPending}
 									onClick={() => biometricUnlockMutation.mutate()}

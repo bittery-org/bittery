@@ -1,0 +1,91 @@
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import { Button } from "@bittery/ui";
+import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useAccountServer } from "./account-server";
+import { MessagePage } from "./message-page";
+import { WaitingPage } from "./outside-page";
+import { SignInSteps } from "./sign-in-steps";
+import { SilentServerPage } from "./silent-server-page";
+import { UnlockPage } from "./unlock-page";
+import { useSignUpIsOpen } from "./use-sign-up-is-open";
+
+/** The way in: with the master password if this Device knows the Account, with everything if not. */
+export function LoginPage({
+	returnTo = "/vaults",
+}: {
+	/** The page somebody asked for. */
+	returnTo?: string;
+}) {
+	const { state } = useRuntimeSession();
+	const navigate = useNavigate();
+	// What let somebody in stays until the next page is there.
+	const [shown, setShown] = useState(state);
+	if (state !== "unlocked" && state !== shown) setShown(state);
+
+	// `href` keeps the search parameters of the requested page.
+	const open = () => void navigate({ href: returnTo, replace: true });
+	const openAtOnce = useEffectEvent(open);
+	useEffect(() => {
+		if (shown === "unlocked") openAtOnce();
+	}, [shown]);
+
+	if (shown === "locked") return <UnlockPage onOpen={open} />;
+	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
+	if (shown === "unavailable") return <StoppedPage />;
+	return <SignIn returnTo={returnTo} onOpen={open} />;
+}
+
+/** What does the work did not start, or is gone. Only a new page gets another one. */
+function StoppedPage() {
+	const { m } = useI18n();
+	return (
+		<MessagePage
+			sign={<IconCircleAlert />}
+			title={m.outside_stopped_title()}
+			text={m.outside_stopped_text()}
+		>
+			<Button
+				variant="main"
+				size="wide"
+				onClick={() => window.location.reload()}
+			>
+				<IconRefresh />
+				{m.outside_stopped_action()}
+			</Button>
+		</MessagePage>
+	);
+}
+
+/** On a new Server nobody can sign in yet. Its first person begins with an Account. */
+function SignIn({
+	returnTo,
+	onOpen,
+}: {
+	returnTo: string;
+	onOpen: () => void;
+}) {
+	const { url } = useAccountServer();
+	const signUp = useSignUpIsOpen();
+	const navigate = useNavigate();
+	useEffect(() => {
+		if (signUp.isOpen)
+			void navigate({
+				to: "/signup",
+				search: returnTo === "/vaults" ? {} : { redirect: returnTo },
+				replace: true,
+			});
+	}, [signUp.isOpen, navigate, returnTo]);
+
+	if (signUp.isSilent)
+		return (
+			<SilentServerPage
+				onRetry={signUp.askAgain}
+				isRetrying={signUp.isAsking}
+			/>
+		);
+	if (signUp.isOpen !== false) return <WaitingPage />;
+	return <SignInSteps key={url} onOpen={onOpen} />;
+}

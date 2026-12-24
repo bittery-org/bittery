@@ -15,6 +15,7 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	TravelModeProjection,
 	VaultAccess,
 	VaultExport,
 	WritableVaultCatalogProjection,
@@ -179,6 +180,11 @@ export type RuntimeCredentialChange = Extract<
 		type: "credentialsChanged";
 	}
 >;
+/** `confirmed` is the only answer after which the Server is known to hold what was asked for. */
+export type RuntimeTravelModeChange = Extract<
+	RuntimeResponse,
+	{ type: "travelMode" }
+>["result"];
 export type QuickUnlockInput = Omit<
 	Extract<RuntimeRequest, { type: "quickUnlock" }>,
 	"type"
@@ -741,6 +747,16 @@ export interface RuntimeClient {
 		input: ChangeCredentialsInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCredentialChange>;
+	/** The Vaults that stay nowhere until Travel mode ends. At least one, and at most a hundred. */
+	enableTravelMode(
+		input: { accountId: string; hiddenVaultIds: string[] },
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTravelModeChange>;
+	/** `CREDENTIALS_REJECTED` means that the master password is wrong. */
+	disableTravelMode(
+		input: { accountId: string; masterPassword: string },
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeTravelModeChange>;
 	/** Forgets a prepared signup, recovery or key. */
 	discardAccountSetup(options?: RuntimeCallOptions): Promise<void>;
 	quickUnlock(
@@ -930,6 +946,8 @@ export interface RuntimeClient {
 	/** The Items observation for one Account. The same Account returns the same store. */
 	items(accountId: string): RuntimeStore<ItemsProjection>;
 	operations(accountId: string): RuntimeStore<OperationsProjection>;
+	/** Whether Travel mode is on, as this Device heard it last. */
+	travelMode(accountId: string): RuntimeStore<TravelModeProjection>;
 	/** Authority-only writable Vault metadata across all unlocked Accounts on this Device. */
 	writableVaults(): RuntimeStore<WritableVaultCatalogProjection>;
 	/** One Account's status, or the Device aggregate when no Account is named. */
@@ -1333,6 +1351,22 @@ export function createRuntimeClient(
 			);
 			return codeRequired;
 		},
+		async enableTravelMode(input, callOptions) {
+			const { result } = await call(
+				{ type: "enableTravelMode", ...input },
+				"travelMode",
+				callOptions,
+			);
+			return result;
+		},
+		async disableTravelMode(input, callOptions) {
+			const { result } = await call(
+				{ type: "disableTravelMode", ...input },
+				"travelMode",
+				callOptions,
+			);
+			return result;
+		},
 		changeCredentials(input, callOptions) {
 			return call(
 				{ type: "changeCredentials", ...input },
@@ -1663,6 +1697,12 @@ export function createRuntimeClient(
 		operations(accountId) {
 			return registry.store<OperationsProjection>({
 				type: "operations",
+				accountId,
+			});
+		},
+		travelMode(accountId) {
+			return registry.store<TravelModeProjection>({
+				type: "travelMode",
 				accountId,
 			});
 		},

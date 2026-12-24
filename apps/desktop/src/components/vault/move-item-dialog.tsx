@@ -13,9 +13,7 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	type MoveItemDialogProps,
 	toast,
-	VaultAvatar,
 } from "@bittery/ui";
 import {
 	IconCheck,
@@ -25,6 +23,8 @@ import {
 import { cn, getAccountLabel } from "@bittery/ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import type { MoveItemDialogProps } from "@/components/old-ui/types";
+import { VaultAvatar } from "@/components/old-ui/vault-avatar";
 import { privateMoveData } from "../../lib/legacy-item-move";
 import { useI18n } from "../../providers/i18n-provider";
 
@@ -286,13 +286,13 @@ export function MoveItemDialog({
 
 				<DialogFooter className="border-t p-4">
 					<Button
-						variant="outline"
 						onClick={() => handleOpenChange(false)}
 						disabled={moveItem.isPending}
 					>
 						{m.vaults_detail_items_detail_action_cancel()}
 					</Button>
 					<Button
+						variant="main"
 						onClick={handleMove}
 						disabled={!selectedVaultId || moveItem.isPending}
 					>

@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { appShell, VAULT_READY_TIMEOUT_MS } from "../fixtures/vault";
+import {
+	appShell,
+	openSetting,
+	openSettings,
+	settingsPage,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
 
 // Authentication in this file necessarily handles real passwords and Secret Keys. Keep
 // Playwright from persisting browser state or API-call arguments in retry artifacts.
@@ -34,22 +40,9 @@ async function openDeleteDialog(
 	page: Page,
 	user: { email: string; password: string },
 ): Promise<void> {
-	await page.locator('a[href="/settings"]').first().click();
-	await expect(page.getByTestId("settings-tab-account")).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await page.getByTestId("settings-tab-general").click();
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	const dialog = page.getByTestId("delete-account-dialog");
-	await dialog.locator("#confirmEmail").fill(user.email);
-	await dialog.locator("#deletePassword").fill(user.password);
-	await dialog
-		.locator("#confirmText")
-		.fill(uiText("settings_delete_account_dialog_confirm_phrase"));
+	await openSettings(page);
+	const card = await openSetting(page, "delete");
+	await card.locator("#delete-password").fill(user.password);
 }
 
 const runtimeAccountId = (page: Page) =>
@@ -153,6 +146,14 @@ test("Use a different account says when it failed, and then asks for everything"
 	const form = page.getByTestId("signin-form");
 	const different = page.getByTestId("use-different-account");
 	await expect(different).toBeVisible();
+	// It asks first, because this browser then forgets the Secret Key.
+	const question = page.getByTestId("leave-account-question");
+	const leave = question.getByRole("button", {
+		name: uiText("unlock_leave_action"),
+	});
+	await different.click();
+	await question.getByRole("button", { name: uiText("cancel") }).click();
+	await expect(question).toBeHidden();
 	await page.evaluate(async () => {
 		// @ts-expect-error Vite serves this browser-only module path to the E2E page.
 		const { runtimeClient } = await import("/src/lib/runtime.ts");
@@ -164,16 +165,16 @@ test("Use a different account says when it failed, and then asks for everything"
 	});
 
 	await different.click();
+	await leave.click();
 	await expect(
 		page.locator("[data-sonner-toast]").filter({
-			hasText: uiText("auth_signin_different_account_incomplete"),
+			hasText: uiText("unlock_leave_failed"),
 		}),
 	).toBeVisible();
-	await expect(form.locator("#email")).toBeDisabled();
+	await expect(page.getByTestId("unlock-form")).toBeAttached();
 
-	await different.click();
-	await expect(form.locator("#secretKey")).toBeVisible();
-	await expect(form.locator("#email")).toBeEnabled();
+	await leave.click();
+	await expect(form).toBeVisible();
 	await expect(form.locator("#email")).toHaveValue("");
 	await expect(different).toHaveCount(0);
 });
@@ -239,7 +240,7 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 		},
 	);
 	// The lock led to the lock screen, and a new document would lock again.
-	await page.evaluate(() => window.history.pushState(null, "", "/home"));
+	await page.evaluate(() => window.history.pushState(null, "", "/vaults"));
 	await expect(appShell(page)).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect.poll(() => runtimeAccountId(page)).toBe(accountId);
 	let deleteRequests = 0;
@@ -249,9 +250,10 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 	});
 	await refuseRemoval(page);
 	await openDeleteDialog(page, disposable);
-	const dialog = page.getByTestId("delete-account-dialog");
-	await expect(dialog).toHaveAttribute("data-account-id", accountId);
-	await expect(dialog).toHaveAttribute("data-account-email", disposable.email);
+	// The page names the person, and with them the Account that goes.
+	const person = settingsPage(page);
+	await expect(person).toContainText(disposable.email);
+	const dialog = page.getByTestId("setting-delete");
 
 	await dialog.getByTestId("delete-account-confirm").click();
 	await expect(
@@ -270,27 +272,16 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 		)
 		// An Account stays listed until all of it is gone, so the other one does not step in yet.
 		.toBe(accountId);
-	await expect(dialog).toHaveAttribute("data-account-id", accountId);
-	await expect(dialog).toHaveAttribute("data-account-email", disposable.email);
-	await expect(dialog).not.toContainText(fallback.email);
-	await dialog.getByTestId("delete-account-cancel").click();
-	await expect(dialog).toBeHidden();
-	await page
-		.getByRole("button", {
-			name: uiText("settings_delete_account_dialog_trigger"),
-		})
-		.click();
-	await expect(
-		dialog.getByTestId("delete-account-incomplete-areas"),
-	).toBeVisible();
-	await expect(dialog).toHaveAttribute("data-account-id", accountId);
-	await expect(dialog).toHaveAttribute("data-account-email", disposable.email);
-	await expect(dialog).not.toContainText(fallback.email);
+	await expect(person).not.toContainText(fallback.email);
 	await allowRemoval(page);
-	await dialog.getByTestId("delete-account-confirm").click();
+	await dialog
+		.getByRole("button", { name: uiText("outside_silent_retry") })
+		.click();
 	// The other Account of this browser is still open, so `/` leads there.
-	await page.waitForURL("**/home", { timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByTestId("user-menu")).toContainText(fallback.email);
+	await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
+	await page.getByTestId("user-menu").click();
+	await expect(page.getByRole("menu")).toContainText(fallback.email);
+	await page.keyboard.press("Escape");
 	expect(deleteRequests).toBe(1);
 	expect(
 		await page.evaluate(() =>

@@ -10,7 +10,8 @@ moved yet; new code does not copy their patterns.
 - `docs/adr/`: settled decisions. If a change conflicts with one, say so and amend the ADR first.
 - `planning/evolutionary-rust-runtime/map.md`: the Runtime migration. Read it before changing
   authentication, storage, Sync or which module owns client state. Tickets: `docs/agents/issue-tracker.md`.
-- `DESIGN.md` for UI, `RELEASING.md` for versions, `packages/crypto/core/DEVELOPMENT.md` for crypto.
+- `DESIGN.md` for UI: building blocks in `packages/ui`, the pages of Web and Desktop in `packages/app`.
+- `RELEASING.md` for versions, `packages/crypto/core/DEVELOPMENT.md` for crypto.
 
 ## Rules
 
@@ -35,7 +36,7 @@ moved yet; new code does not copy their patterns.
 ## Gotchas
 
 - Web and Extension tests need one `bun test` process per file because module mocks leak between
-  files. Web `.tsx` tests also need the DOM preload from `apps/web/scripts/run-tests.mjs`.
+  files. Web `.tsx` tests also need the DOM preload from `packages/config/run-tests.mjs`.
 - Server and end-to-end tests need Postgres: `pnpm db:start`.
 - Missing `paraglide` modules mean `pnpm i18n:generate` has not run. New text goes into both
   `en.json` and `de.json` in `packages/i18n/messages`.

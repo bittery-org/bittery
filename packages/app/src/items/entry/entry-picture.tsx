@@ -1,0 +1,57 @@
+import { cn, Tile } from "@bittery/ui";
+import {
+	IconCreditCard,
+	IconFileText,
+	IconGlobe,
+	IconIdCard,
+	IconSmartphone,
+} from "@bittery/ui/icons";
+import { type ReactNode, useEffect, useState } from "react";
+import { ItemTile } from "../item-tile";
+import type { Draft } from "./draft";
+import { isWebsite } from "./naming";
+
+/** As long as somebody writes an address, each letter would ask for another picture. */
+const SETTLED_MS = 350;
+
+const signs: Record<Draft["category"], ReactNode> = {
+	login: <IconGlobe />,
+	totp: <IconSmartphone />,
+	"credit-card": <IconCreditCard />,
+	"secure-note": <IconFileText />,
+	identity: <IconIdCard />,
+};
+
+/** The picture that the Item will have in the list, as far as it is known by now. */
+export function EntryPicture({ draft }: { draft: Draft }) {
+	const { title, url, cardNumber } = draft.text;
+	const settledUrl = useSettled(url);
+	const isNothingYet = title.trim() === "" && cardNumber === "";
+	const look = "[--spacing-tile:3.25rem] text-big";
+	return isNothingYet ? (
+		<Tile
+			name=""
+			sign={signs[draft.category]}
+			className={cn(look, "opacity-70 [&_.lucide]:size-5")}
+		/>
+	) : (
+		<ItemTile
+			item={{
+				title: title.trim(),
+				category: draft.category,
+				url: isWebsite(settledUrl) ? settledUrl : undefined,
+				cardNumber: cardNumber.replace(/\s/g, "") || undefined,
+			}}
+			className={cn(look, "[&_.lucide]:size-5")}
+		/>
+	);
+}
+
+function useSettled(value: string): string {
+	const [settled, setSettled] = useState(value);
+	useEffect(() => {
+		const timer = setTimeout(() => setSettled(value), SETTLED_MS);
+		return () => clearTimeout(timer);
+	}, [value]);
+	return settled;
+}
