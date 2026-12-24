@@ -568,9 +568,14 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 				name: uiText("import_short_form_take", { vault: sonnleitner }),
 			})
 			.click();
+		// The Server gets the first part, and the second one is still on its way when the page closes.
+		let parts = 0;
+		await first.route(/\/item-imports$/, async (route) => {
+			parts += 1;
+			if (parts === 1) await route.continue();
+		});
 		await asking.getByTestId("import-tidy-button").click();
-		// The first batch of 200 is there, and the last one is not.
-		await expect(card.getByTestId("import-running")).toContainText("200", {
+		await expect(card.getByTestId("import-running")).toContainText("400", {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		await first.close();

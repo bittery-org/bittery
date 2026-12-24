@@ -96,7 +96,10 @@ export function forgetImportsExceptOf(accountIds: readonly string[]) {
 	for (const listener of listeners) listener();
 }
 
-/** An Account can leave in many ways, also in another tab. All of them end here. */
+/**
+ * An Account can leave in many ways, also in another tab. All of them end here, at the latest when
+ * somebody opens the app again. A page of a stranger must not call it, because it starts the Runtime.
+ */
 export function useForgottenImports() {
 	const { accounts, state } = useRuntimeSession();
 	const isKnown = state !== "loading" && state !== "unavailable";
