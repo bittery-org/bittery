@@ -298,7 +298,7 @@ impl Config {
                         "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
                     )
                 })?,
-                door: door_key(&mut lookup)?,
+                door: door_key(&mut lookup, production)?,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
                     "REQUEST_TIMEOUT_SECONDS",
@@ -375,14 +375,26 @@ impl Config {
 }
 
 /// Says what is missing and how to make one, and never what was there.
-fn door_key(lookup: &mut impl FnMut(&str) -> Option<String>) -> Result<DoorKey, ConfigError> {
-    optional(lookup, "BITTERY_DOOR_KEY")
+/// Stands in `.env.example`, so everybody knows it.
+const DEVELOPMENT_DOOR_KEY: &str = "devd-evde-vdev-devd-evde";
+
+fn door_key(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    production: bool,
+) -> Result<DoorKey, ConfigError> {
+    let key = optional(lookup, "BITTERY_DOOR_KEY")
         .and_then(|value| DoorKey::parse(&value))
         .ok_or_else(|| {
             ConfigError::new(
                 "BITTERY_DOOR_KEY is required. It is the secret part of the address, 20 characters of 23456789abcdefghjkmnpqrstuvwxyz. Make one with: head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20",
             )
-        })
+        })?;
+    if production && key.opens(DEVELOPMENT_DOOR_KEY) {
+        return Err(ConfigError::new(
+            "BITTERY_DOOR_KEY still has the value for development, which everybody can read in the source code. Make one of your own with: head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20",
+        ));
+    }
+    Ok(key)
 }
 
 fn smtp_config(
@@ -575,6 +587,22 @@ mod tests {
                 .to_string();
             assert!(error.contains("BITTERY_DOOR_KEY") && error.contains("/dev/urandom"));
             assert!(!error.contains("k7qm"));
+        }
+    }
+
+    #[test]
+    fn the_secret_for_development_opens_no_server_in_production() {
+        for written in ["devd-evde-vdev-devd-evde", "DEVDEVDEVDEVDEVDEVDE"] {
+            let mut values = required_values();
+            values.retain(|(name, _)| *name != "BITTERY_DOOR_KEY");
+            values.push(("BITTERY_DOOR_KEY", written));
+            assert!(parse(&values).is_ok());
+            values.extend([
+                ("NODE_ENV", "production"),
+                ("DATABASE_MAX_CONNECTIONS", "5"),
+            ]);
+            let error = parse(&values).err().unwrap().to_string();
+            assert!(error.contains("BITTERY_DOOR_KEY still has the value for development"));
         }
     }
 
