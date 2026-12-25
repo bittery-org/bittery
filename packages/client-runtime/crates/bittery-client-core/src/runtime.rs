@@ -439,8 +439,14 @@ impl Runtime {
         cancellation: RequestCancellation,
         deliver: impl FnOnce(Result<RuntimeResponse, RuntimeError>) -> T,
     ) -> T {
+        #[cfg(test)]
+        let asked = crate::protocol::answers::type_of(&request);
         // Hosts compose many requests in one task, so the largest one must not fill their frames.
         let answer = Box::pin(self.handle(request, &mut file, &cancellation)).await;
+        #[cfg(test)]
+        if let Ok(response) = &answer.outcome {
+            crate::protocol::answers::check(&asked, response);
+        }
         self.hand_over(answer, file, deliver)
     }
 

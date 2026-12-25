@@ -10,12 +10,17 @@ struct OpenItemView: View {
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
 	let account: AccountStatus
+	let security: SecurityModel
+	let isTravelling: Bool
+	let onNewPassword: () -> Void
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
 	/// What lies above the page. It keeps the Item as it was, whatever another Device does with it meanwhile.
 	@State private var above: Above?
 	@State private var isMoving = false
+	/// iOS shows no sheet while another one goes.
+	@State private var wantsToMove = false
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
 	@State private var unsaved: UnsavedModel
@@ -23,13 +28,14 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
-		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
+		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?, security: SecurityModel, isTravelling: Bool,
+		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onNewPassword: @escaping () -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
 		let accountId = account.accountId
-		(self.account, self.accountId) = (account, accountId)
+		(self.account, self.accountId, self.security, self.onNewPassword) = (account, accountId, security, onNewPassword)
+		self.isTravelling = isTravelling
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -42,6 +48,9 @@ struct OpenItemView: View {
 					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
 					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
 					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
+					if item.content.unsaved == nil, item.content.ownVersion == nil {
+						PasswordHint(security: security, itemId: item.listed.itemId, onChange: onNewPassword)
+					}
 					ItemValues(item: item, model: model, isShown: isShown, messages: messages).padding(.top, 12)
 					foot(item.content)
 				}
@@ -60,7 +69,7 @@ struct OpenItemView: View {
 		}
 		.toolbar { tools }
 		.background { LinearGradient(colors: [look.lift.top, look.lift.bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-		.sheet(item: $above, onDismiss: leaveIfGone) { above in
+		.sheet(item: $above, onDismiss: { afterwards() }) { above in
 			switch above {
 			case .form(let item):
 				EntryForm(
@@ -86,10 +95,13 @@ struct OpenItemView: View {
 		}
 		.task { await model.watch() }
 		.onChange(of: model.isGone) { leaveIfGone() }
+		.onChange(of: isTravelling) { leaveIfGone() }
 	}
 
 	private enum Above: Identifiable {
 		case form(ItemProjection), link(ItemProjection), links(ItemProjection)
+
+		var item: ItemProjection { switch self { case .form(let item), .link(let item), .links(let item): item } }
 
 		var id: Int {
 			switch self {
@@ -100,15 +112,25 @@ struct OpenItemView: View {
 		}
 	}
 
+	private func afterwards() {
+		if wantsToMove { isMoving = true }
+		wantsToMove = false
+		leaveIfGone()
+	}
+
 	/// What somebody writes, and a link that stands here only once, stay until they are done with it.
-	private func leaveIfGone() { if model.isGone, above == nil { onGone() } }
+	/// Only a journey takes them away, together with the Vault that stays at home.
+	private func leaveIfGone() {
+		if !model.isGone { return }
+		if above == nil { onGone() } else if isTravelling, !vaults.contains(where: { $0.vaultId == above?.item.vaultId }) { above = nil }
+	}
 
 	/// Whoever has Bittery gets the Item in a Vault, and sees every change.
 	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {
 		guard canWrite(item), targets(item).contains(where: { $0.vaultType == .team }) else { return nil }
 		return {
+			wantsToMove = true
 			above = nil
-			isMoving = true
 		}
 	}
 
@@ -144,6 +166,7 @@ struct OpenItemView: View {
 						}
 					}
 				} label: { Image(.lucideEllipsis) }
+				.tint(look.ink)
 				.accessibilityLabel(Text(.itemMore))
 			}
 		}

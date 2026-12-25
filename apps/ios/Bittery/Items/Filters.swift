@@ -7,7 +7,10 @@ struct Filters: View {
 	let place: ItemPlace
 	let ways: ItemPlacesProjection?
 	let onChoose: (ItemPlace) -> Void
+	let onNewVault: () -> Void
 	@State private var choosesVault = false
+	/// iOS shows no sheet while another one goes.
+	@State private var wantsNewVault = false
 	@State private var choosesTag = false
 	@Namespace private var sheets
 
@@ -32,11 +35,17 @@ struct Filters: View {
 		.scrollClipDisabled()
 		// A filter is higher to the finger than it looks.
 		.padding(.vertical, -4)
-		.sheet(isPresented: $choosesVault) {
+		.sheet(
+			isPresented: $choosesVault,
+			onDismiss: {
+				if wantsNewVault { onNewVault() }
+				wantsNewVault = false
+			}
+		) {
 			Chooser(
 				title: .vaultOpen, ask: .vaultFind, choices: vaults.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm) },
 				first: Array((ways?.recentVaultIds ?? []).prefix(Self.mostRecent)), chosen: vaultId,
-				onChoose: { onChoose(.vault(vaultId: $0)) }
+				onChoose: { onChoose(.vault(vaultId: $0)) }, new: (.vaultNew, { wantsNewVault = true })
 			) { id in if let vault = vaults.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
 			.growing(from: "vault", in: sheets)
 		}

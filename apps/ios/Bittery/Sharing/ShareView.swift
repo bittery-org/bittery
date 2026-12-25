@@ -64,6 +64,7 @@ struct ShareView: View {
 			isForMany
 				? Text(.shareLeaveManyText(people: peopleWord(model.uncopied.compactMap(\.email)))) : Text(.shareLeaveText)
 		}
+		.showingMessages()
 		.task { await model.readOpenLinks() }
 		.task { if let url = account.displayIdentity?.serverUrl { await model.askAboutMail(url) } }
 		.bitteryLook()

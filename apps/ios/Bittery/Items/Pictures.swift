@@ -102,6 +102,7 @@ final class Pictures {
 	private let serverUrl: String
 	private var known: [String: Picture?] = [:]
 	private var loading: [String: Task<Picture?, Never>] = [:]
+	private var chosen: [String: UIImage] = [:]
 	private let core: any CoreClient
 
 	init(core: any CoreClient, serverUrl: String) {
@@ -117,6 +118,14 @@ final class Pictures {
 		loading[website] = task
 		let picture = await task.value
 		(known[website], loading[website]) = (.some(picture), nil)
+		return picture
+	}
+
+	/// The own picture of a Vault or a Team. Its address changes with it.
+	func own(_ url: String) async -> UIImage? {
+		if let picture = chosen[url] { return picture }
+		let picture = await core.picture(url).flatMap(UIImage.init(data:))
+		if let picture { chosen[url] = picture }
 		return picture
 	}
 

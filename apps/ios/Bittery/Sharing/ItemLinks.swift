@@ -54,6 +54,7 @@ struct ItemLinksView: View {
 		.presentationDetents([.large])
 		.presentationBackground { look.sheet }
 		.revoking($revoked, core: core, messages: messages) { _ in Task { await read() } }
+		.showingMessages()
 		.task { await read() }
 		.bitteryLook()
 	}
