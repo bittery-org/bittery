@@ -24,7 +24,13 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 
 | Data | Format | Can the server read it? |
 |------|--------|------------------------|
-| Email address | Plaintext | Yes |
+| Email address and name | Plaintext | Yes |
+| Vaults: name, icon, color, who is in it with which role | Plaintext | Yes |
+| Items: which vault, category, times of changes, star, who changed it last | Plaintext | Yes |
+| Files: size and who uploaded them. Their names are encrypted | Plaintext | Yes |
+| Websites whose icon an app asked for | Plaintext | Yes, see [Website Icons](#website-icons) |
+| Devices: name, browser, system, IP address, time of the last use | Plaintext | Yes |
+| Email address that a share link is for, and who opened it when | Plaintext | Yes |
 | Secret Key hint | First segment only (`A3-XXXXXX`) | Partial (for UX) |
 | Recovery Key hint | First segment only (`R1-XXXXXX`) | Partial (for UX) |
 | Recovery Key proof | SHA-256 of a value derived from the Recovery Key | No (only hash stored) |
@@ -39,6 +45,8 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 
 A stolen copy of the database opens nothing. The running server is another matter for vaults that are shared: it names the public key of the person who gets a vault. A server under somebody else's control can name a false key when a vault is given to a person for the first time, and then read that vault. Bittery does not promise that whoever runs the server can never read a shared vault. Anybody who wants to be sure compares eight words with the other person. See [Shared Vaults (Teams)](#shared-vaults-teams).
 
+Whoever runs the server also sees everything that the table calls plaintext, and when you use Bittery. So do not put a secret into the name of a vault.
+
 Keeping strangers away from the server therefore matters. Run it where only your team can reach it if you can, and keep it up to date.
 
 These protections assume an authentic, uncompromised client. They do not protect against malicious client code, a compromised device, or someone obtaining plaintext that was already disclosed. In particular, a server that can replace the Web client's delivered JavaScript can bypass client-side protections.
@@ -51,7 +59,7 @@ The address of a server has a secret part behind the `#`, made at the installati
 - **Browsers** exchange it once for a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`). No script can read the cookie itself, but the page of Bittery can ask the server for the secret, because it shows the address on the Emergency Kit and in the settings. Apps keep it beside the address of the account and send it as the header `Bittery-Door`, to that server only and after no redirect.
 - **Pictures** in an app cannot send a header, so their address has a key derived from the secret (HMAC-SHA256). It opens pictures and nothing else.
 - **What still knows it:** the history of a browser, everybody who was ever on the server, and any proxy of yours that logs headers. A link that opens the desktop app is an argument of its start on Linux and Windows, so other programs of the same computer can see it in the list of processes for as long as that takes.
-- **A new secret closes the server for every device** until somebody opens the new address there. That includes a device that was signed out, or whose user was removed, and has not heard of it yet: it cannot be told to delete its data any more. So sign out or remove first, wait until the device was online, and change the secret then. A device that stays offline keeps its encrypted copy.
+- **A new secret closes the server for every device** until somebody opens the new address there. That includes a device that was signed out, or whose user was removed or deleted their account, and has not heard of it yet: it cannot be told to delete its data any more. So sign out or remove first, wait until the device was online, and change the secret then. A device that stays offline keeps its encrypted copy.
 
 ### What Clients Do Not Send to the Server in Plaintext
 
@@ -60,7 +68,11 @@ The address of a server has a secret part behind the `#`, made at the installati
 - Master Unlock Key
 - Vault encryption keys (decrypted)
 - RSA private key (decrypted)
-- Plaintext passwords, notes, or any item data
+- Plaintext passwords, notes, or anything else that is written in an item, with one exception: the websites, for their icons
+
+### Website Icons
+
+The apps show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
 
 ### Data Leaks
 
@@ -88,15 +100,15 @@ The iteration count follows [OWASP recommendations](https://cheatsheetseries.owa
 Format: `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`
 
 - **Version prefix**: `A3` (version 3)
-- **Character set**: Base32 (`A-Z`, `2-7`) — excludes confusable characters (`0`, `1`, `8`, `9`, `O`, `I`, `L`)
-- **Entropy**: ~130 bits from a cryptographically secure random generator
-- **Storage**: Generated on signup, shown once to the user. Only the first segment (`A3-XXXXXX`) is stored server-side as a hint.
+- **Character set**: Base32 (`A-Z`, `2-7`), without the digits `0`, `1`, `8` and `9`
+- **Entropy**: 135 bits from a cryptographically secure random generator
+- **Storage**: Made on your device at the signup. The server gets only the first segment (`A3-XXXXXX`) as a hint, so 105 bits stay unknown to it. Your devices keep the whole key, see [Data Storage](#data-storage)
 
 The Secret Key ensures that even a weak master password cannot be brute-forced from the server database alone — an attacker would need both factors.
 
 ### Recovery Key
 
-Format: `R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, with the character set of the Secret Key and about 185 bits from a cryptographically secure random generator. It gives two values that say nothing about each other:
+Format: `R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, with the character set of the Secret Key and 185 bits from a cryptographically secure random generator. It gives two values that say nothing about each other:
 
 - **Encryption key**: PBKDF2-SHA256 with 100,000 iterations and your lowercase email as the salt. It encrypts the master key, and the server stores only the result.
 - **Proof**: HKDF-SHA256 without a salt (info: `"bittery-recovery-key-proof-v1"`), 32 bytes. The server stores only its SHA-256.
@@ -131,9 +143,9 @@ All cryptographic operations are implemented in a single Rust codebase (`package
 
 | Platform | Binding |
 |----------|---------|
-| Web | WebAssembly (WASM) |
+| Web and browser extension | WebAssembly (WASM) |
 | Server | Native Rust |
-| Desktop | Native Rust |
+| Desktop, Android and iOS | Native Rust |
 
 This eliminates the risk of JavaScript crypto implementation bugs and ensures consistent behavior across all platforms.
 
@@ -158,7 +170,7 @@ Bittery uses the **Secure Remote Password (SRP-6a)** protocol ([RFC 5054](https:
    - Server verifies the proof and responds with its own proof
 3. If successful, the server creates a random **session token** for the client and keeps only its SHA-256 hash.
 
-At no point does the server see the password, the Auth Key, or any value that could be used to derive them.
+At no point does the server see the password or the Auth Key. The verifier only lets somebody test guesses, and each guess needs the right Secret Key as well.
 
 ### Login KDF Policy and Pinning
 
@@ -169,7 +181,7 @@ The client enforces:
 - `algorithm` must be `pbkdf2-sha256`
 - `iterations` must fall within `600,000`–`1,200,000` — the upper bound keeps a tampered challenge from imposing unbounded work
 - `salt` must be valid hex and at least 16 bytes
-- after first successful login, the client pins values locally; future logins reject schema/algorithm/salt changes and iteration downgrades
+- after the first successful login, the client pins the schema, the algorithm and the iterations; later logins reject another schema or algorithm and fewer iterations. The salt is checked, but not pinned
 
 This blocks KDF downgrade/tampering attempts if the login challenge path is manipulated.
 
@@ -178,13 +190,13 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 ### Session Management
 
 - **Session token**: 256 random bits without any content. The server stores the SHA-256 hash and looks it up on every request, so a copy of the database holds no usable token
-- **Session duration**: 30 days, and 7 days in the browser extension
-- **Device tracking**: Each session records platform, browser, OS, and device name for the user to review and revoke
-- **Revocation**: Users can revoke individual sessions or all sessions from any device
+- **Session duration**: 24 hours on the web, 7 days in the browser extension, and 30 days in the apps for desktop and phones. An app that is in use renews its session when half of that is over
+- **Device tracking**: Each session records platform, browser, system, device name and IP address. You see your devices in the settings
+- **Revocation**: You can sign out each of your other devices. A new master password or email address ends every session, and a new Secret Key every other one
 
 ### Signing Out a Device
 
-You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team. Every other end of a session keeps the encrypted copy and asks for the master password.
+You can sign out another of your devices, for example one that you lost. The server remembers why a session ended until it would have expired anyway, and tells the device that comes back with it. That device then deletes everything of your account: its keys, its encrypted copy, the Secret Key, and changes that it has not sent yet. It needs no password for that and also does it while it is locked. The same happens on every device of a person who is removed from a team, or who deleted their account. Every other end of a session keeps the encrypted copy and asks for the master password.
 
 What this cannot do:
 
@@ -194,6 +206,8 @@ What this cannot do:
 ### Travel Mode
 
 For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
+
+A recovery is the exception. It needs a code from your email and your Recovery Key, and replaces the wrapped keys of all your vaults. So the server then sends the ID and the wrapped key of every vault, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 
 The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and an ID and the checksum of an encrypted key for each vault the device has had. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
 
@@ -207,7 +221,7 @@ Only refused sign-ins count, so nobody runs into a limit by signing in. The numb
 
 The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses you too. A device that is signed in already is not affected. Guessing gains nothing from it, because every try needs the Secret Key as well.
 
-A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is.
+A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 
 **Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
 
@@ -245,7 +259,7 @@ SRP-6a Authentication
 ### Personal Vaults
 
 1. A random 256-bit vault key is generated when a vault is created
-2. The vault key is encrypted with your Master Unlock Key (`AES-GCM-AAD-V1`) and stored in the `vaultKey` table
+2. The vault key is encrypted with your Master Unlock Key (`AES-GCM-AAD-V1`) and stored in the `vault_key` table
 3. Each item in the vault is encrypted with the vault key using AES-256-GCM with a fresh random IV and deterministic context binding
 
 ### Shared Vaults (Teams)
@@ -254,14 +268,14 @@ When you share a vault with another user:
 
 1. You choose the person and the vaults, and confirm with one click. The app never gives access by itself, whatever the server says.
 2. The Rust client runtime takes the public key of that person from the server. If this device has seen a key for them before, it has to be the same one.
-3. The vault key is encrypted with their **RSA-4096 public key** (OAEP padding) and stored in the `vaultKey` table for them.
+3. The vault key is encrypted with their **RSA-4096 public key** (OAEP padding) and stored in the `vault_key` table for them.
 4. They decrypt the vault key using their RSA private key, which is encrypted under their Master Unlock Key.
 
 An invitation carries no keys. It can name vaults, and after the person has joined, these vaults wait until somebody who manages them gives access.
 
 **What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for an account and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your own account and server. It survives locking, restarting the app, and signing out and in again. It says nothing about who is behind an account: somebody with a new account, or an account that only looks like theirs, has a new key, and your device takes it for a new person. A new device, or an account that is removed and added again, starts from what the server says then.
 
-**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-the-web-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
+**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-an-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
 
 **Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a versioned, domain-separated canonical public-key encoding, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
@@ -284,11 +298,11 @@ Each vault that others still use is then due for a new key, because the person m
 
 Data written under the new key cannot be decrypted with a copy of the old one.
 
-Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The web app then encrypts it again with the new key; the desktop app and the extension show it as failed instead.
+Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The app then encrypts it again with the new key, as soon as that key is confirmed.
 
-#### Which vault key the web app uses
+#### Which vault key an app uses
 
-For a shared vault the server hands out your wrapped copy of the key. The web app encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
+For a shared vault the server hands out your wrapped copy of the key. Every app of Bittery encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
 - it is encrypted with your own Master Unlock Key and is not older than the key your device trusts, or
 - it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
@@ -304,7 +318,6 @@ This does not cover everything:
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
-- **The extension.** It does not have this check yet.
 
 ## Secure Sharing (Share Links)
 
@@ -319,15 +332,16 @@ Items can be shared via encrypted links:
 - **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, five tries for each)
 - **Expiration**: Configurable from 1 hour to 30 days
 - **One-time use**: Optional single-access limit
-- **Audit logging**: Every access attempt is logged with email, IP, user agent, and success/failure
-- **Rate limiting**: Maximum 50 shares per user per day
+- **The end of a link**: The server deletes the encrypted snapshot when a link is used up or revoked, and about 15 minutes after it has expired at the latest
+- **Log**: Whoever made the link, and whoever manages the vault, sees when it was opened or refused and why, and the email address that somebody typed for it. Refusals for the same reason within an hour are one entry with their number. The log has neither an IP address nor a browser
+- **Rate limiting**: 50 new links per user per day, unless the settings of the server say something else
 
 ## Desktop App
 
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
 - **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
-- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, open a web link in the browser, and move the window.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, start the app again after an update, and move the window. A web link opens in the browser.
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
@@ -368,16 +382,17 @@ No key that opens your items is kept anywhere else, so the app is locked after e
 
 ### Soft Deletes
 
-Deleted items are not immediately removed — they are marked with a `deletedAt` timestamp, allowing recovery from the trash. This also preserves the audit trail.
+A deleted item stays in the trash, encrypted as before, and can be restored. The server removes it for good 90 days later, or at once if you delete it there.
 
 ### Audit Logging
 
-Security-relevant actions are logged with:
-- User ID, action type, and affected entity
-- IP address and user agent
-- Arbitrary metadata for context
+The owner and the administrators of a team can read what its members did since they joined:
 
-Audit logs use a non-foreign-key user reference so they survive account deletion.
+- **Every entry** has the person, the time, what was done, and the ID of the vault, item, link or person it was done to
+- **Vaults, items and links** are only in it if the vault belongs to the team. What happens in a personal vault is not written down
+- **Sign-ins, recoveries**, new credentials, signed out devices and changes of the membership are in it for every member. Only sign-ins and recoveries, also failed ones, have an IP address and a browser
+
+An entry is deleted after one year. That an account was deleted stays, with its ID and without a name or an email address.
 
 ## Cryptographic Parameters Summary
 
@@ -394,9 +409,9 @@ Audit logs use a non-foreign-key user reference so they survive account deletion
 | Asymmetric encryption | RSA-4096 OAEP (SHA-256) |
 | SRP group | 4,096-bit safe prime (RFC 5054) |
 | SRP hash | SHA-256 |
-| Secret Key entropy | ~130 bits |
+| Secret Key entropy | 135 bits |
 | Session token | 256 random bits, stored as a SHA-256 hash |
-| Session duration | 30 days, browser extension 7 days |
+| Session duration | Web 24 hours, browser extension 7 days, desktop and phones 30 days |
 
 ## Third-Party Audits
 
