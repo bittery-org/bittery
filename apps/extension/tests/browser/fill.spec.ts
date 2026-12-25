@@ -461,6 +461,40 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 	});
 });
 
+test("a login of another address says so, and Enter in the field does not take it", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		await addLogin(helper, {
+			title: "Office",
+			url: "http://intern.agentur.example",
+			username: "mira",
+		});
+		await page.goto(`http://blog.agentur.example:${port}/login`);
+		await page.click("[name=user]");
+		const row = () =>
+			page
+				.frames()
+				.find((it) => it.url().endsWith("/list.html"))
+				?.getByRole("menuitem");
+		await expect
+			.poll(async () => (await row()?.textContent()) ?? "")
+			.toContain("mira");
+		expect(await row()?.textContent()).toContain("intern.agentur.example");
+		await page.waitForTimeout(800);
+		// It is the Enter of the page, which sends its empty form.
+		await page.keyboard.press("Enter");
+		await page.waitForURL("**/session?user=&password=");
+
+		await page.goBack();
+		await page.click("[name=user]");
+		await expect.poll(() => row() !== undefined).toBe(true);
+		await row()?.hover();
+		await page.waitForTimeout(800);
+		await row()?.click();
+		await expect(page.locator("[name=user]")).toHaveValue("mira");
+	});
+});
+
 test("the keys and the right mouse button fill in, and whatever is unclear is asked first", async () => {
 	await withWindow(async ({ page, helper, text }) => {
 		const { port } = new URL(website.url);

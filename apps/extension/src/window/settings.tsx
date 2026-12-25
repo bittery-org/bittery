@@ -10,6 +10,7 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, IconButton } from "@bittery/ui";
 import { IconArrowUpRight, IconX } from "@bittery/ui/icons";
 import { useCallback, useEffect, useState } from "react";
+import { hostOf } from "@/lib/host-of";
 import {
 	chooseTheme,
 	readStoredThemePreference,
@@ -19,7 +20,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useIsInApp } from "./app";
 import { attempt } from "./attempt";
 import { Heading, Page, Sheet } from "./frame";
-import { hostOf, openWebsite } from "./page";
+import { openWebsite } from "./page";
 
 /** What belongs to this browser. Everything else is in Bittery itself. */
 export function Settings({ onBack }: { onBack: () => void }) {

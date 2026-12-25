@@ -49,6 +49,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { hostOf } from "@/lib/host-of";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
 import { tellApp } from "./app";
@@ -59,7 +60,6 @@ import {
 	fillIn,
 	givesTo,
 	hasFieldsFor,
-	hostOf,
 	openWebsite,
 	type PageBelow,
 	pointAtFields,

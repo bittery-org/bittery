@@ -7,9 +7,10 @@ import {
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, toast } from "@bittery/ui";
 import { IconCircleAlert, IconTriangleAlert } from "@bittery/ui/icons";
+import { hostOf } from "@/lib/host-of";
 import { useI18n } from "@/providers/i18n-provider";
 import { differenceOf } from "./difference";
-import { hostOf, openWebsite, type PageBelow } from "./page";
+import { openWebsite, type PageBelow } from "./page";
 
 export function NoEncryption() {
 	const { m } = useI18n();

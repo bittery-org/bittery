@@ -11,6 +11,7 @@ import type {
 	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
+import { hostOf } from "../lib/host-of";
 import type { AppLink } from "./app-link";
 import { type CodeTarget, readCode, targetsFor, withCodes } from "./code-desk";
 import { type FillDesk, wantedOf } from "./fill-desk";
@@ -617,6 +618,8 @@ async function find(
 		title: string;
 		note: string;
 		losesEncryption?: boolean;
+		/** Only of a login: it was saved for this page, and not for another one of the same website. */
+		isExact?: boolean;
 	}
 	const listOf = (
 		kind: FillKind,
@@ -650,8 +653,8 @@ async function find(
 				type: "rows",
 				kind,
 				gives,
-				// Of a card or a person somebody has to read first what goes over.
-				marked: kind === "login" ? 0 : null,
+				// Of anything else somebody has to read first what it is.
+				marked: entries[0]?.isExact ? 0 : null,
 				rows: rowsFor(all, ""),
 			},
 		};
@@ -689,7 +692,12 @@ async function find(
 			logins.map((it) => ({
 				...it,
 				title: it.userName || it.title,
-				note: hasTwins && it.userName ? it.title : "",
+				note: [
+					!it.isExact && hostOf(it.address),
+					hasTwins && it.userName && it.title,
+				]
+					.filter(Boolean)
+					.join(" · "),
 			})),
 		);
 	}

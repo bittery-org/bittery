@@ -321,6 +321,28 @@ test("a page without a login of its own hears nothing, and only the sign of Bitt
 	}
 });
 
+test("a login of another address names it, and nobody takes it with Enter", async () => {
+	const other = {
+		...LOGIN,
+		address: "https://intern.leine-bank.example",
+		isExact: false,
+	};
+	const { allowed, open, frame } = setUp({ logins: [other] });
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	expect(list.received).toMatchObject([
+		{
+			marked: null,
+			rows: [{ title: "mira", note: "intern.leine-bank.example · Private" }],
+		},
+	]);
+	expect(page.received).toEqual([{ type: "show", id }]);
+	await page.say({ type: "take" });
+	expect(list.received).toHaveLength(1);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toHaveLength(1);
+});
+
 test("whoever unlocks in the window goes on at the same field", async () => {
 	const unlockFrom = async (hasField: boolean, isAgain = false) => {
 		const it = setUp({ access: "locked", hasField });
