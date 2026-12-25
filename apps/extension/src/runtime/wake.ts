@@ -15,6 +15,8 @@ export const APP_WINDOW_PORT = "bittery:app-window";
  * else opens would reach it as well, and then nobody noticed any more that the Runtime is gone.
  */
 export const APP_PORT = "bittery:app:";
+/** In place of a message of the app: no app is connected to this browser. */
+export const NO_APP = "bittery:no-app";
 /** The only page of the Extension that a website can put into a frame. */
 export const LIST_PAGE = "list.html";
 

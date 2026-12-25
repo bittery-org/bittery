@@ -14,6 +14,7 @@ import type {
 	UnlockKeyRequest,
 } from "@bittery/client-runtime/client";
 import type { ThemePreference } from "../lib/theme";
+import { NO_APP } from "./wake";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -32,10 +33,11 @@ export type FromAppWindow =
 	/** With the finger, or with the password in the app itself. */
 	| { type: "unlock"; withBiometrics: boolean };
 
-export type ToAppWindow =
-	| { type: "state"; biometrics: State["biometrics"] }
-	/** The app has it open, and its key does not open it here. */
-	| { type: "refused" };
+export interface ToAppWindow {
+	biometrics: State["biometrics"];
+	/** The app has it open, and its key does not open it here. Then only the password does. */
+	hasRefused: boolean;
+}
 
 /** After the app has ended, or was started anew. */
 const AGAIN_AFTER_MS = 1_000;
@@ -80,6 +82,7 @@ export function createAppLink(
 	let state: State | undefined;
 	let lookedAt = Number.NEGATIVE_INFINITY;
 	let usedAt = Number.NEGATIVE_INFINITY;
+	let hasRefused = false;
 	let shown: ThemePreference | undefined;
 	let settled = Promise.resolve();
 	let settle = () => {};
@@ -102,9 +105,12 @@ export function createAppLink(
 	const biometrics = () => state?.biometrics ?? null;
 	const tell = (window: Port) =>
 		window.postMessage({
-			type: "state",
 			biometrics: biometrics(),
+			hasRefused,
 		} satisfies ToAppWindow);
+	const tellWindows = () => {
+		for (const window of windows) tell(window);
+	};
 	const inApp = () =>
 		client
 			.session()
@@ -134,11 +140,18 @@ export function createAppLink(
 					say({ type: "requestUnlockKey", request });
 				}),
 		);
-		return (await Promise.all(opened)).includes(true);
+		const isOpen = (await Promise.all(opened)).includes(true);
+		if (requests.length > 0 && app) {
+			hasRefused = !isOpen;
+			tellWindows();
+		}
+		return isOpen;
 	};
 	const follow = async (from: Port, next: State) => {
 		state = next;
-		for (const window of windows) tell(window);
+		// Once the app has locked, it starts anew.
+		if (!next.accounts.some(({ isOpen }) => isOpen)) hasRefused = false;
+		tellWindows();
 		const requests = await client.followDesktopApp(id, next.accounts);
 		if (app !== from) return;
 		lookAlike();
@@ -167,8 +180,10 @@ export function createAppLink(
 	};
 	const listen = (mine: Port) => {
 		app = mine;
-		mine.onMessage.addListener((message: FromDesktopApp) => {
+		mine.onMessage.addListener((message: FromDesktopApp | typeof NO_APP) => {
 			if (app !== mine) return;
+			if (message === NO_APP)
+				return void client.followDesktopApp(id, []).catch(() => {});
 			// Whoever cannot follow must not go on with what was said before.
 			if (message.type === "state")
 				follow(mine, message).catch(() => mine.disconnect());
@@ -179,8 +194,9 @@ export function createAppLink(
 			const wasThere = state !== undefined;
 			app = undefined;
 			state = undefined;
+			hasRefused = false;
 			for (const answer of [...waiting.values()]) answer(false);
-			for (const window of windows) tell(window);
+			tellWindows();
 			void client.followDesktopApp(id, null).catch(() => {});
 			if (!wasThere) return settle();
 			begin();
@@ -226,10 +242,7 @@ export function createAppLink(
 			port.onMessage.addListener(async (message: FromAppWindow) => {
 				if (message.type === "lock") say({ type: "lock" });
 				if (message.type === "use") noteUse();
-				if (message.type !== "unlock") return;
-				const isHelping = await unlock(message.withBiometrics);
-				if (!isHelping && windows.has(port))
-					port.postMessage({ type: "refused" } satisfies ToAppWindow);
+				if (message.type === "unlock") await unlock(message.withBiometrics);
 			});
 			// So the window does not begin with a lock that opens by itself.
 			void settled.then(() => windows.has(port) && tell(port));

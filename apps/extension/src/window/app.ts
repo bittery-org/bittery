@@ -16,28 +16,18 @@ export async function tellApp(message: FromAppWindow): Promise<void> {
 	(await connected()).postMessage(message);
 }
 
-export interface App {
-	/** Set when a finger would open the app now. */
-	biometrics: Extract<ToAppWindow, { type: "state" }>["biometrics"];
-	/** It has the Account open and cannot open it here. */
-	hasRefused: boolean;
-}
-
 /** `null` until it is known whether the app opens it by itself. */
-const AppContext = createContext<App | null>(null);
+const AppContext = createContext<ToAppWindow | null>(null);
 export const AppProvider = AppContext.Provider;
 export const useApp = () => useContext(AppContext);
 
 /** Listens for as long as the window is there. */
-export function useAppState(): App | null {
-	const [app, setApp] = useState<App | null>(null);
+export function useAppState(): ToAppWindow | null {
+	const [app, setApp] = useState<ToAppWindow | null>(null);
 	useEffect(() => {
 		let isHere = true;
 		const listen = (message: ToAppWindow) => {
-			if (!isHere) return;
-			if (message.type === "refused")
-				setApp({ biometrics: null, hasRefused: true });
-			else setApp({ biometrics: message.biometrics, hasRefused: false });
+			if (isHere) setApp(message);
 		};
 		void connected().then((port) => port.onMessage.addListener(listen));
 		return () => {

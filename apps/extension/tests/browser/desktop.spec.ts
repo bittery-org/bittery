@@ -215,8 +215,14 @@ test("switched off, the browser has no way to the app any more", async () => {
 	expect(existsSync(entry)).toBe(true);
 	const page = await openWindow();
 	await expectSession(page, "unlocked");
+	const hasKeptSession = () =>
+		page.evaluate(() =>
+			Object.keys(localStorage).some((key) => key.endsWith(":kept-session")),
+		);
+	expect(await hasKeptSession()).toBe(true);
 	await ask("off", "open");
 	await expectSession(page, "locked");
+	await expect.poll(hasKeptSession).toBe(false);
 	expect(existsSync(entry)).toBe(false);
 	await page.reload();
 	await page.getByPlaceholder("Master password").fill(PERSON.masterPassword);

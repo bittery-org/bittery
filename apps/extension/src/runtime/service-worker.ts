@@ -7,6 +7,7 @@
 import {
 	APP_PORT,
 	type AskTab,
+	NO_APP,
 	OFFSCREEN_PAGE,
 	type OpenApp,
 	type OpenWindow,
@@ -67,8 +68,9 @@ async function openApp({ name }: OpenApp): Promise<void> {
 	port.onMessage.addListener((message) => app.postMessage(message));
 	port.onDisconnect.addListener(() => app.disconnect());
 	app.onDisconnect.addListener(() => {
-		// Without the app Chrome wants somebody to have seen the reason.
-		void chrome.runtime.lastError;
+		// The app takes its entry out of the browser when somebody disconnects it. Otherwise the entry stays.
+		const reason = chrome.runtime.lastError?.message ?? "";
+		if (reason.includes("host not found")) port.postMessage(NO_APP);
 		port.disconnect();
 	});
 }

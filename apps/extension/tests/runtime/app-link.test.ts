@@ -4,6 +4,7 @@ import type {
 	ToDesktopApp,
 } from "@bittery/client-runtime/client";
 import { createAppLink, type ToAppWindow } from "../../src/runtime/app-link";
+import { NO_APP } from "../../src/runtime/wake";
 
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const TOUCH_ID = { hasHardware: true, isEnrolled: true, kind: "touchId" };
@@ -149,6 +150,31 @@ test("a click asks the app to open, and fetches the key when it is open there", 
 	}
 });
 
+test("a key that opens nothing here leads to the password, and the app is not asked again", async () => {
+	const { link, core, last, hear } = await setUp();
+	const window = port<ToAppWindow>();
+	link.serveWindow(window.port);
+	core.asksFor = ["1"];
+	core.opens = false;
+	const accounts = [{ serverUrl: "s", userId: "u", isOpen: true }];
+	await hear({ accounts });
+	await last().say({ type: "unlockKey", answer: { requestId: "1" } });
+	expect(window.received.at(-1)?.hasRefused).toBe(true);
+	core.asksFor = [];
+	await hear({ accounts });
+	expect(window.received.at(-1)?.hasRefused).toBe(true);
+	expect(last().received).toHaveLength(1);
+	await hear({ accounts: [{ ...accounts[0], isOpen: false }] });
+	expect(window.received.at(-1)?.hasRefused).toBe(false);
+});
+
+test("a browser without an entry of the app says that no app has the Account", async () => {
+	const { followed, last } = await setUp();
+	await last().say(NO_APP);
+	await last().leave();
+	expect(followed).toEqual([[], null]);
+});
+
 test("somebody who waits for the app is not left waiting when it goes", async () => {
 	const { link, core, last, hear } = await setUp();
 	core.account.inDesktopApp = "unlocked";
@@ -175,9 +201,10 @@ test("a window hears of the app once it is known whether that opens by itself", 
 	await settle();
 	expect(later.received).toEqual([]);
 	await last().say({ type: "unlockKey", answer: { requestId: "1" } });
-	expect(later.received).toEqual([
-		{ type: "state", biometrics: TOUCH_ID },
-	] as never);
+	expect(later.received.at(-1)).toEqual({
+		biometrics: TOUCH_ID,
+		hasRefused: false,
+	} as never);
 
 	await later.say({ type: "lock" });
 	await later.say({ type: "use" });
