@@ -728,7 +728,7 @@ impl FakeServer {
         let file = files.iter().find(|file| file["id"] == id).unwrap();
         let mut grant = json!({
             "attachmentId": id,
-            "downloadUrl": "https://objects.example.test/attachment",
+            "downloadUrl": format!("https://objects.example.test/attachment?{}", bittery_crypto_core::generate_uuid()),
         });
         for field in [
             "itemId",

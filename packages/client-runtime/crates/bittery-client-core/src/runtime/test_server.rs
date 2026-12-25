@@ -977,7 +977,7 @@ impl ServerState {
                         "attachmentId": id, "itemId": file.item_id, "vaultId": file.vault_id,
                         "blobVaultId": file.blob_vault_id, "storageKey": file.storage_key,
                         "envelopeVersion": file.envelope_version, "uploadedBy": file.uploaded_by,
-                        "downloadUrl": format!("https://objects.example.test/{id}"),
+                        "downloadUrl": format!("https://objects.example.test/{id}?signature={}", self.received.len()),
                         "encryptedName": file.encrypted_name, "encryptionIv": file.encryption_iv,
                         "encryptedContentType": file.encrypted_content_type,
                         "encryptedContentTypeIv": file.encrypted_content_type_iv,
