@@ -213,8 +213,80 @@ jobs:
       - name: Generate i18n
         run: pnpm run i18n:generate
 
+      # Signing. As long as a secret is missing, the app is built without it, and the release says so.
+      # RELEASING.md names the certificates and secrets.
+      - name: Prepare signing for macOS
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::There is no certificate from Apple. This build is not signed."
+            exit 0
+          fi
+          : "${CERTIFICATE_PASSWORD:?}" "${API_ISSUER:?}" "${API_KEY_ID:?}" "${API_KEY:?}"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          (
+            umask 077
+            printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+            printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/notary.p8"
+          )
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)".*/\1/p' | head -n 1)"
+          : "${identity:?The certificate is no Developer ID Application}"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$identity"
+            echo "APPLE_API_ISSUER=$API_ISSUER"
+            echo "APPLE_API_KEY=$API_KEY_ID"
+            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/notary.p8"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare signing for Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SIGNING_CLI_VERSION: "0.12.0"
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AZURE_CLIENT_SECRET" ]; then
+            echo "::warning::There is no access to a certificate for Windows. This build is not signed."
+            exit 0
+          fi
+          : "${AZURE_TENANT_ID:?}" "${AZURE_CLIENT_ID:?}" "${ENDPOINT:?}" "${ACCOUNT:?}" "${PROFILE:?}"
+          cargo install artifact-signing-cli --version "$SIGNING_CLI_VERSION" --locked
+          {
+            echo "AZURE_TENANT_ID=$AZURE_TENANT_ID"
+            echo "AZURE_CLIENT_ID=$AZURE_CLIENT_ID"
+            echo "AZURE_CLIENT_SECRET=$AZURE_CLIENT_SECRET"
+            echo "WINDOWS_SIGNING_ENDPOINT=$ENDPOINT"
+            echo "WINDOWS_SIGNING_ACCOUNT=$ACCOUNT"
+            echo "WINDOWS_SIGNING_PROFILE=$PROFILE"
+          } >> "$GITHUB_ENV"
+
       - name: Build desktop native host
         run: node apps/desktop/scripts/prepare-native-host.mjs ${{ matrix.target }}
+
+      - name: Tell Tauri how to sign
+        shell: bash
+        run: node apps/desktop/scripts/signing.mjs ${{ matrix.target }} > apps/desktop/src-tauri/target/signing.conf.json
 
       - name: Build desktop app
         uses: tauri-apps/tauri-action@v1
@@ -222,7 +294,38 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
-          args: --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }}
+          args: --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }} --config src-tauri/target/signing.conf.json
+
+      # Looks at what was built. A certificate that is there and signs nothing ends the release.
+      - name: Check the signature on macOS
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          state=unsigned
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            app="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+            state=signed
+          fi
+          echo "$state" > "signing-${{ matrix.target }}.txt"
+
+      - name: Check the signature on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $state = "unsigned"
+          if ($env:WINDOWS_SIGNING_ACCOUNT) {
+            $files = @(Get-ChildItem "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe") +
+              @(Get-Item "apps/desktop/src-tauri/target/bundle-resources/bittery-native-host.exe")
+            foreach ($file in $files) {
+              $signature = Get-AuthenticodeSignature $file
+              if ($signature.Status -ne "Valid") { throw "$($file.Name): $($signature.Status)" }
+            }
+            $state = "signed"
+          }
+          Set-Content "signing-${{ matrix.target }}.txt" $state
 
       - name: Archive desktop artifacts
         shell: bash
@@ -242,6 +345,10 @@ jobs:
           if [ -z "$(ls -A release-upload)" ]; then
             echo "No desktop artifacts found for ${{ matrix.target }}"
             exit 1
+          fi
+          # Not on Linux, where nobody asks for it.
+          if [ -f "signing-${{ matrix.target }}.txt" ]; then
+            mv "signing-${{ matrix.target }}.txt" release-upload/
           fi
           tar -czf "desktop-${{ matrix.target }}.tar.gz" -C release-upload .
 
@@ -463,7 +570,23 @@ jobs:
           \`\`\`
 
           See [deploy/docker](https://github.com/${GITHUB_REPOSITORY}/tree/main/deploy/docker) for the Docker Compose stack.
+
+          ## The desktop app
+
           EOF
+          is_signed() {
+            [ "$(tr -d '\r\n' < "release-artifacts/signing-$1.txt")" = signed ]
+          }
+          if is_signed aarch64-apple-darwin; then
+            echo "- **macOS:** signed and notarized by Apple."
+          else
+            echo "- **macOS: not signed.** macOS refuses to open it at first. Check its provenance as above, try to open it once, then choose *Open Anyway* in *System Settings, Privacy & Security*."
+          fi >> release-notes.md
+          if is_signed x86_64-pc-windows-msvc; then
+            echo "- **Windows:** signed."
+          else
+            echo "- **Windows: not signed.** Windows warns before it starts the installer. Check its provenance as above, then choose *More info* and *Run anyway*."
+          fi >> release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
