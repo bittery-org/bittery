@@ -6,7 +6,7 @@ use bittery_client_core::{
     PlatformStorageResponse, RuntimeError, RuntimeErrorCode, SecretString,
     SerializedPlatformStorageExecutor,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 #[cfg(test)]
 use std::sync::Mutex;
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -102,12 +102,15 @@ impl NativePlatformStorage {
         secrets: Arc<dyn DeviceSecrets>,
     ) -> Result<Self, RuntimeError> {
         let mut device = Connection::open(path).map_err(|_| unavailable())?;
-        let version: u32 = device
+        // Another process may create it at the same time, so it is looked at under the same lock.
+        let transaction = device
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| unavailable())?;
+        let version: u32 = transaction
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|_| unavailable())?;
         match version {
             0 => {
-                let transaction = device.transaction().map_err(|_| unavailable())?;
                 // Version zero previously accepted only an empty file. Check every schema object
                 // before CREATE, including views that an ordinary table count would miss.
                 validate_native_sqlite_schema(&transaction, "").map_err(|_| unavailable())?;
@@ -117,13 +120,13 @@ impl NativePlatformStorage {
                 transaction
                     .pragma_update(None, "user_version", 1)
                     .map_err(|_| unavailable())?;
-                transaction.commit().map_err(|_| unavailable())?;
             }
             1 => {
-                validate_native_sqlite_schema(&device, SCHEMA).map_err(|_| unavailable())?;
+                validate_native_sqlite_schema(&transaction, SCHEMA).map_err(|_| unavailable())?;
             }
             _ => return Err(unavailable()),
         }
+        transaction.commit().map_err(|_| unavailable())?;
         for (setting, value) in [("synchronous", "FULL"), ("secure_delete", "ON")] {
             device
                 .pragma_update(None, setting, value)
@@ -432,6 +435,22 @@ mod tests {
             let error = result.expect_err("an unsupported physical layout must be refused");
             assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable, "{case}");
         }
+    }
+
+    #[test]
+    fn two_processes_can_start_for_the_first_time_at_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("platform.sqlite");
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        std::thread::scope(|scope| {
+            let opening = scope.spawn(|| open(&path).map(|_| ()));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            other
+                .execute_batch(&format!("{SCHEMA} PRAGMA user_version = 1; COMMIT;"))
+                .unwrap();
+            opening.join().unwrap().unwrap();
+        });
     }
 
     #[tokio::test]
