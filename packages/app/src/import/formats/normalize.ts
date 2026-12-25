@@ -1,5 +1,9 @@
 import { isValidBase32, parseOtpAuthUri } from "@bittery/shared/totp";
-import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
+import type {
+	CustomField,
+	TotpAlgorithm,
+	TotpDigits,
+} from "@bittery/shared/types";
 
 /**
  * Shared normalization helpers for import providers.
@@ -17,6 +21,13 @@ interface ParsedTotpValue {
 	digits?: TotpDigits;
 	period?: number;
 }
+
+/**
+ * A value as it stands in the file. Spaces around it can belong to it, so only names are trimmed. Nothing
+ * but spaces is no value.
+ */
+export const filled = (value: unknown): string | undefined =>
+	typeof value === "string" && value.trim() !== "" ? value : undefined;
 
 /**
  * Turn a loosely formatted URL into something a browser can open.
@@ -128,3 +139,15 @@ export function parseTotpValue(raw: string): ParsedTotpValue | null {
 export function buildCustomFieldId(itemId: string, index: number): string {
 	return `${itemId}-custom-${index + 1}`;
 }
+
+/** The key of a code that Bittery cannot make. It stays with the Item, and nobody sees it by accident. */
+export const keptTotpField = (
+	itemId: string,
+	index: number,
+	value: string,
+): CustomField => ({
+	id: buildCustomFieldId(itemId, index),
+	label: "TOTP",
+	value,
+	type: "password",
+});

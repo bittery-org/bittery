@@ -90,12 +90,15 @@ function SharedLink() {
 			setIsOpening(false);
 		}
 	};
+	/** The link may have been used up or taken back while this page was open. Then the page says so itself. */
+	const wordFor = async (refused: unknown) => {
+		const { data } = await query.refetch();
+		return data?.valid ? refusal(refused) : null;
+	};
 	const openForAnybody = async () => {
 		const refused = await open(() => api.share.access(token));
-		if (refused === undefined) return;
-		// It may have been used up or taken back while this page was open. Then the page says so.
-		const { data } = await query.refetch();
-		if (data?.valid) toast.error(refusal(refused));
+		const word = refused === undefined ? null : await wordFor(refused);
+		if (word) toast.error(word);
 	};
 	const tryAgain = () => {
 		setFailure(null);
@@ -145,14 +148,14 @@ function SharedLink() {
 							await api.share.verifyEmail(token, { email });
 							return null;
 						} catch (error) {
-							return refusal(error);
+							return wordFor(error);
 						}
 					}}
 					onOpen={async (email, code) => {
 						const refused = await open(() =>
 							api.share.emailAccess(token, { email, code }),
 						);
-						return refused === undefined ? null : refusal(refused);
+						return refused === undefined ? null : wordFor(refused);
 					}}
 				/>
 			);

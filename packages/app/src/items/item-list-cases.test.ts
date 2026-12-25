@@ -79,8 +79,12 @@ for (const { query, hits, reason, near = [] } of expected.searches)
 	test(`a search for "${query}"`, () => {
 		const { vaultIds, rest } = readShortForm(query, vaults);
 		const inNamed = vaultIds.size > 0 ? search.find(rest, vaultIds) : [];
-		const found = inNamed.length > 0 ? inNamed : search.find(query);
+		const isInNamed = inNamed.length > 0;
+		const found = isInNamed ? inNamed : search.find(query);
 		expect(ids(found.map(({ item }) => item))).toEqual(hits);
-		expect(found[0]?.reason).toEqual(reason);
+		const [first] = found;
+		expect(first && search.reasonOf(first, isInNamed ? rest : query)).toEqual(
+			reason,
+		);
 		expect(found.length > 0 ? [] : ids(search.near(query))).toEqual(near);
 	});
