@@ -11,6 +11,7 @@ use crate::{
         keys_on_server, prepare_authenticated_installation, PreparedAuthenticatedInstallation,
     },
     platform_storage::{AccountMetadataDocument, PendingAccountInstallIntent},
+    server_contract::EncryptedVaultKeyRequest,
     Incarnation,
 };
 use bittery_crypto_core::{generate_uuid, normalize_email, validate_secret_key, KdfProfile};
@@ -69,8 +70,9 @@ impl Runtime {
         &self,
         sign_in: Alive,
         verified: VerifiedAuthentication,
-        evidence: AuthenticationInstallationEvidence,
+        mut evidence: AuthenticationInstallationEvidence,
     ) -> Result<AccountId, RuntimeError> {
+        let own_keys = std::mem::take(&mut evidence.own_keys);
         let alive;
         let account_id = {
             let _catalog = self.catalog().await;
@@ -111,6 +113,7 @@ impl Runtime {
                     catalog.as_ref(),
                     previous.as_ref().map(|it| &*it.0),
                     &prepared,
+                    &own_keys,
                 )
                 .await;
             let state = match installed {
@@ -196,6 +199,7 @@ impl Runtime {
         original: Option<&DeviceCatalogDocument>,
         before: Option<&AccountState>,
         prepared: &PreparedAuthenticatedInstallation,
+        own_keys: &[EncryptedVaultKeyRequest],
     ) -> Result<Arc<AccountState>, RuntimeError> {
         let storage = &self.platform_storage;
         let metadata = &prepared.metadata;
@@ -232,6 +236,7 @@ impl Runtime {
                     user_id,
                     incarnation.clone(),
                     Some(policy),
+                    own_keys,
                 )
                 .await
         };
@@ -319,7 +324,7 @@ impl Runtime {
         let _storage = self.storage_of(&account_id).await?;
         let state = self
             .replica
-            .install(account_id.clone(), user_id, incarnation, None)
+            .install(account_id.clone(), user_id, incarnation, None, &[])
             .await?;
         self.replica.cache(state);
         self.access().account(&account_id).identity = None;

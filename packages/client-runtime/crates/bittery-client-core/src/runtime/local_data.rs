@@ -155,6 +155,7 @@ impl Runtime {
                         metadata.user_id.clone(),
                         active.clone(),
                         None,
+                        &[],
                     )
                     .await?;
             }

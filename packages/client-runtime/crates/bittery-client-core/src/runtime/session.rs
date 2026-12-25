@@ -277,6 +277,12 @@ pub(super) struct Access {
     sign_in: Lifetime,
     /// What waits for the next request of a signup, a recovery or a new key.
     pub(super) setup: Option<AccountSetup>,
+    /// The person was here a moment ago.
+    #[cfg(feature = "mobile")]
+    pub(super) person: Option<super::phone_passkeys::Person>,
+    /// Apps that a website has named as its own, until the next Lock.
+    #[cfg(feature = "mobile")]
+    pub(super) app_links: std::collections::HashSet<super::app_links::AppLink>,
     observers: BTreeMap<u64, Observer>,
     next_observer: u64,
     /// Counts what hosts can see besides the Items and the accepted work.
@@ -319,6 +325,11 @@ impl Access {
         account_id: &AccountId,
         closed_as: Option<AccountAccessState>,
     ) -> Ended {
+        #[cfg(feature = "mobile")]
+        {
+            self.person = None;
+            self.app_links.clear();
+        }
         let account = self.account(account_id);
         account.session = None;
         account.asked_unlock = None;

@@ -153,7 +153,6 @@ describe("active Account reconciliation", () => {
 		expect(storage.read()).toBe("account-before");
 
 		const recovering = client.recoverAccount({
-			recoveryKey: "R1-KEY",
 			newMasterPassword: "password",
 		});
 		await transport.settled();
@@ -162,7 +161,6 @@ describe("active Account reconciliation", () => {
 			value: {
 				type: "accountRecovered",
 				accountId: "account-new",
-				secretKey: "A3-NEW",
 			},
 		});
 		await recovering;

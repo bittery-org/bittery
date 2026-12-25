@@ -102,7 +102,8 @@ impl Runtime {
         self.open_session(alive.clone(), &self.require_snapshot(account_id)?, keys)
     }
 
-    /// Before something leaves an open Account in the clear.
+    /// Whatever asks for the master password of an open Account without the Server asks here, so that
+    /// all of it shares one pause.
     pub(super) async fn require_password(
         &self,
         session: &Session,

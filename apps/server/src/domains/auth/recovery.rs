@@ -1,6 +1,8 @@
 use super::{
     credentials::validated_email,
-    encode_hs256_token, enforce_window_limit, hash_normalized_email, request_ip_key,
+    email::deliver_recovered_notice,
+    encode_hs256_token, enforce_window_limit, hash_normalized_email, recovery_key_proof_hash,
+    request_ip_key,
     sign_in_log::{record, record_failure},
     validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse, LogoutResponse,
     RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
@@ -12,6 +14,7 @@ use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool};
+use subtle::ConstantTimeEq;
 use time::{Duration, OffsetDateTime};
 use tracing::info;
 
@@ -212,6 +215,8 @@ pub(crate) async fn reset_password(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    let new_proof_hash = recovery_key_proof_hash(&input.recovery_key_proof)?;
+    let current_proof_hash = recovery_key_proof_hash(&input.current_recovery_key_proof)?;
     let pool = &app_state.db_pool;
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -224,15 +229,19 @@ pub(crate) async fn reset_password(
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
             .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+    require_recovery_key(app_state, &recovery_claims, &current_proof_hash).await?;
     let user_id = reset_user_password_with_recovery(
         pool,
         &recovery_claims.verification_id,
         &recovery_claims.user_id,
         &input,
+        &current_proof_hash,
+        &new_proof_hash,
         kdf_profile,
         &app_state.config,
     )
     .await?;
+    deliver_recovered_notice(&app_state.config, &recovery_claims.email, request.language);
     app_state.notify_sessions_ended(&user_id);
     let session = app_state
         .sessions
@@ -255,6 +264,30 @@ pub(crate) async fn reset_password(
         user_id,
     })
 }
+
+/// The code from the mail alone changes nothing. A wrong Recovery Key counts like a wrong code.
+async fn require_recovery_key(
+    app_state: &AppState,
+    claims: &RecoveryTokenClaims,
+    proof_hash: &str,
+) -> Result<(), AppError> {
+    let pool = &app_state.db_pool;
+    let stored: Option<String> =
+        query_scalar("SELECT recovery_key_proof_hash FROM \"user\" WHERE id = $1")
+            .bind(&claims.user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to load recovery account"))?
+            .flatten();
+    if stored.is_some_and(|stored| bool::from(stored.as_bytes().ct_eq(proof_hash.as_bytes()))) {
+        return Ok(());
+    }
+    VerificationCodeService::new(pool, &app_state.config)
+        .count_wrong_recovery_key(&claims.verification_id)
+        .await?;
+    Err(unauthorized_handler_error("Invalid Recovery Key"))
+}
+
 async fn load_recovery_data(
     pool: &PgPool,
     verification_id: &str,
@@ -294,11 +327,14 @@ async fn load_recovery_vault_keys(
         .collect())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn reset_user_password_with_recovery(
     pool: &PgPool,
     verification_id: &str,
     user_id: &str,
     input: &ResetPasswordInput,
+    current_proof_hash: &str,
+    new_proof_hash: &str,
     kdf_profile: ValidatedKdfProfile,
     config: &Config,
 ) -> Result<String, AppError> {
@@ -318,16 +354,17 @@ async fn reset_user_password_with_recovery(
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
 
     let user_id = query_scalar::<_, String>(
-        "SELECT id FROM \"user\" u WHERE id = $1 AND LOWER(email) = LOWER($2) AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
+        "SELECT id FROM \"user\" u WHERE id = $1 AND LOWER(email) = LOWER($2) AND recovery_key_proof_hash = $3 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) FOR UPDATE",
     )
     .bind(user_id)
     .bind(&verification.email)
+    .bind(current_proof_hash)
     .fetch_optional(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to load recovery account"))?
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = COALESCE($6, secret_key_hint), kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9 WHERE id = $10",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = COALESCE($6, secret_key_hint), kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
@@ -338,6 +375,7 @@ async fn reset_user_password_with_recovery(
     .bind(kdf_profile.algorithm)
     .bind(kdf_profile.iterations)
     .bind(kdf_profile.schema_version)
+    .bind(new_proof_hash)
     .bind(&user_id)
     .execute(transaction.as_mut())
     .await

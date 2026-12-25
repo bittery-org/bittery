@@ -10,8 +10,9 @@
 //! go on meanwhile. Lock and removal cancel its requests instead of waiting for them.
 
 use super::account_setup::{
-    kdf_params, not_applied, outcome_unknown, require_not_cancelled, settle_submission,
-    vault_keys_were_outdated, AccountSetup, SubmittedCredentials, MAX_SUBMISSIONS,
+    kdf_params, not_applied, outcome_unknown, recovery_key_proof, require_not_cancelled,
+    settle_submission, vault_keys_were_outdated, AccountSetup, SubmittedCredentials,
+    MAX_SUBMISSIONS,
 };
 use super::changes::AccountScope;
 use super::session::ended_meanwhile;
@@ -30,10 +31,8 @@ use crate::{
     AccountKeyKind, CredentialChange, EmergencyKit, SecretString,
 };
 use bittery_crypto_core::{
-    derive_keys, generate_recovery_key, generate_secret_key, get_secret_key_hint, normalize_email,
-    KdfProfile,
+    generate_recovery_key, generate_secret_key, get_secret_key_hint, normalize_email, KdfProfile,
 };
-use subtle::ConstantTimeEq;
 
 /// An unlocked Account, and what this Device stores about how it is opened.
 pub(super) struct Installed {
@@ -167,17 +166,8 @@ impl Runtime {
         if kind == AccountKeyKind::SecretKey {
             require_every_vault(&installed.state)?;
         }
-        let typed = derive_keys(
-            current_master_password,
-            &installed.quick_unlock.secret_key,
-            &normalize_email(&installed.metadata.email),
-            &installed.metadata.pinned_kdf_profile,
-        )
-        .map_err(|_| startup_invariant("Account keys could not be derived"))?;
-        let live = &session.keys.master_unlock_key;
-        if !bool::from(live.ct_eq(&typed.master_unlock_key)) {
-            return Err(credentials_rejected());
-        }
+        self.require_password(session, current_master_password)
+            .await?;
         let key = Zeroizing::new(match kind {
             AccountKeyKind::SecretKey => generate_secret_key(),
             AccountKeyKind::RecoveryKey => generate_recovery_key(),
@@ -450,6 +440,7 @@ impl Runtime {
                 &recovery_key,
             )?,
             recovery_key_hint: get_secret_key_hint(&recovery_key),
+            recovery_key_proof: recovery_key_proof(&recovery_key)?,
         });
         require_not_cancelled(cancellation)?;
         let never = RequestCancellation::new();

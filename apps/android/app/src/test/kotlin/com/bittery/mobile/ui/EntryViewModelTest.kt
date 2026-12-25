@@ -94,6 +94,7 @@ class EntryViewModelTest {
 		}
 
 		var isOnline = true
+		var takesMoves = true
 
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
@@ -102,6 +103,7 @@ class EntryViewModelTest {
 		}
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
+			if (request is RuntimeRequest.MoveItem && !takesMoves) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AuthorityMissing, ""))
 			val answer =
 				when (request) {
 					is RuntimeRequest.SuggestItemValues -> RuntimeResponse.ItemValuesSuggested(suggest(request.written))
@@ -201,11 +203,11 @@ class EntryViewModelTest {
 		model.choose(ItemCategory.CreditCard)
 		assertEquals("Lena Brandt", model.read(Line.CardHolder))
 		model.write(Line.CardNumber, "4111")
-		assertNull(model.save())
+		assertNull(model.save(listOf("private", "team")))
 		assertEquals(Line.CardNumber, model.form.problem)
 		model.write(Line.CardNumber, "4111111111111111")
 		assertNull(model.form.problem)
-		assertEquals("new", (model.save() as Saved.Done).itemId)
+		assertEquals("new", (model.save(listOf("private", "team")) as Saved.Done).itemId)
 	}
 
 	@Test
@@ -229,7 +231,7 @@ class EntryViewModelTest {
 			assertFalse(model.isChanged)
 			model.form.add(AnotherWebsite())
 			assertFalse("an empty line is nothing yet", model.isChanged)
-			assertTrue(model.save() is Saved.Done)
+			assertTrue(model.save(listOf("private", "team")) is Saved.Done)
 			assertEquals(emptyList<RuntimeRequest>(), core.saved)
 		}
 	}
@@ -265,7 +267,7 @@ class EntryViewModelTest {
 			val core = Notebook(draft, hasTotp = draft is PublicItemDraft.Login)
 			val model = open(core, "item")
 			model.write(Line.Title, "Another name")
-			assertTrue(model.save() is Saved.Done)
+			assertTrue(model.save(listOf("private", "team")) is Saved.Done)
 			val sent = (core.saved.single() as RuntimeRequest.UpdateItem).draft
 			val expected = draft.editable(codeKey = null).let {
 				when (it) {
@@ -295,13 +297,13 @@ class EntryViewModelTest {
 		model.form.bringBack(Line.CodeKey)
 		assertFalse(model.isChanged)
 		model.form.remove(pin)
-		model.save()
+		model.save(listOf("private", "team"))
 		val data = (core.saved.single() as RuntimeRequest.UpdateItem).draft.let { it as EditableItemDraft.Login }.data
 		assertEquals(emptyList<CustomField>(), data.customFields)
 		assertNull("nobody touched the key, so Core keeps its own", data.totpSecret)
 
 		model.form.remove(Line.CodeKey)
-		model.save()
+		model.save(listOf("private", "team"))
 		assertEquals("", ((core.saved.last() as RuntimeRequest.UpdateItem).draft as EditableItemDraft.Login).data.totpSecret)
 	}
 
@@ -323,7 +325,7 @@ class EntryViewModelTest {
 		assertEquals("Zweimal klingeln", model.form.text(Line.Text).text.toString())
 		model.choose(ItemCategory.Login)
 		assertFalse(model.hasLeftover)
-		model.save()
+		model.save(listOf("private", "team"))
 		val login = (core.saved.single() as RuntimeRequest.CreateItem).draft as EditableItemDraft.Login
 		assertEquals("lena" to "Zweimal klingeln", login.data.username to login.data.notes)
 	}
@@ -337,7 +339,7 @@ class EntryViewModelTest {
 		assertFalse(model.isChanged)
 		model.form.remove(model.form.passkeys.first())
 		assertTrue(model.isChanged)
-		model.save()
+		model.save(listOf("private", "team"))
 		assertEquals(listOf("old"), (core.saved.single() as RuntimeRequest.UpdateItem).removedPasskeys)
 	}
 
@@ -349,8 +351,34 @@ class EntryViewModelTest {
 		model.maker.make()
 		model.maker.make()
 		assertEquals(emptyList<RuntimeRequest>(), core.saved)
-		model.save()
+		model.save(listOf("private", "team"))
 		assertEquals("made-by-core", core.saved.filterIsInstance<RuntimeRequest.NoteMadePassword>().single().password)
+	}
+
+	@Test
+	fun `a Vault that is gone meanwhile is asked for again, and what was written stays`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		model.write(Line.Title, "Shop")
+		model.form.vaultId = "team"
+		assertNull(model.save(listOf("private")))
+		assertTrue(model.form.isVaultMissing)
+		assertEquals(emptyList<RuntimeRequest>(), core.saved)
+		model.form.vaultId = "private"
+		assertTrue(model.save(listOf("private")) is Saved.Done)
+	}
+
+	@Test
+	fun `a move that failed is tried again without sending the rest once more`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+		val model = open(core, "item")
+		model.write(Line.Title, "Laden")
+		model.form.vaultId = "team"
+		core.takesMoves = false
+		assertTrue(model.save(listOf("private", "team")) is Saved.Problem)
+		core.takesMoves = true
+		assertTrue(model.save(listOf("private", "team")) is Saved.Done)
+		assertEquals(1, core.saved.filterIsInstance<RuntimeRequest.UpdateItem>().size)
 	}
 
 	@Test
@@ -359,7 +387,7 @@ class EntryViewModelTest {
 		val model = open(core, "item")
 		model.form.vaultId = "house"
 		assertTrue(model.isChanged)
-		model.save()
+		model.save(listOf("private", "house"))
 		assertEquals(listOf(RuntimeRequest.MoveItem("lena", "item", "house")), core.saved)
 	}
 
@@ -394,7 +422,7 @@ class EntryViewModelTest {
 		model.write(Line.Title, "Passport")
 		model.form.add(picked("one.pdf"))
 		model.form.add(picked("two.pdf"))
-		assertNull(model.save())
+		assertNull(model.save(listOf("private", "team")))
 		assertEquals(R.string.files_left_offline, model.left?.problem)
 		assertEquals(2, model.left?.files?.size)
 		core.isOnline = true
@@ -409,10 +437,10 @@ class EntryViewModelTest {
 		val model = open(core, "item")
 		model.form.add(picked("one.pdf"))
 		assertTrue(model.isChanged)
-		model.save()
+		model.save(listOf("private", "team"))
 		assertFalse(model.isChanged)
 		model.form.files.single().name.setTextAndPlaceCursorAtEnd("other.pdf")
-		model.save()
+		model.save(listOf("private", "team"))
 		assertEquals(
 			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "file-7", "other.pdf")),
 			core.saved,
@@ -425,11 +453,11 @@ class EntryViewModelTest {
 		val model = open(core, "item")
 		model.form.add(picked("one.pdf"))
 		model.write(Line.Title, " ")
-		assertNull(model.save())
+		assertNull(model.save(listOf("private", "team")))
 		assertEquals(Line.Title, model.form.problem)
 		assertTrue(core.saved.isEmpty())
 		model.write(Line.Title, "GitLab")
-		model.save()
+		model.save(listOf("private", "team"))
 		assertEquals(listOf(true, false), core.saved.map { it is RuntimeRequest.UploadAttachment })
 	}
 }

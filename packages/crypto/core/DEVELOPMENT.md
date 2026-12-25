@@ -31,6 +31,18 @@ pnpm run build:crypto-wasm
 An implementation-only change should not normally alter generated source, although it will
 produce a new ignored binary.
 
+## Labels of the key derivation
+
+Every value that HKDF-SHA256 derives has a label (`info`) of its own. A new one never takes a label from
+this list. What each value is for is in `SECURITY.md`.
+
+| Label | From | Gives |
+| --- | --- | --- |
+| `bittery-auth-key` | master key, salt: email | what SRP proves |
+| `bittery-unlock-key` | master key, salt: email | the master unlock key |
+| `bittery-recovery-key-proof-v1` | Recovery Key, no salt | what a recovery proves to the Server |
+| `bittery-unlock-handover-v1` | P-256 secret and Secret Key, no salt | the key between Desktop and Extension |
+
 ## Exported API changes
 
 Add the primitive to `bittery-crypto-core`, then expose it from

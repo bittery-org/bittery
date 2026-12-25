@@ -61,6 +61,7 @@ pub(super) struct AuthCryptoFixture {
     pub(super) encrypted_private_key: String,
     pub(super) encrypted_master_key: String,
     pub(super) recovery_key_hint: String,
+    pub(super) recovery_key_proof: String,
     pub(super) encrypted_vault_key: String,
 }
 
@@ -340,7 +341,7 @@ async fn auth_protected_handlers_require_authentication() {
 				(Method::POST, "/api/v1/users/me/email-changes", Some(json!({ "newEmail": "new@example.com", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
 				(Method::POST, "/api/v1/users/me/password-changes", Some(json!({ "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
 				(Method::POST, "/api/v1/users/me/secret-key-rotations", Some(json!({ "secretKeyHint": "SK1-TEST", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::PUT, "/api/v1/users/me/recovery-key", Some(json!({ "encryptedMasterKey": "master", "recoveryKeyHint": "hint" }))),
+				(Method::PUT, "/api/v1/users/me/recovery-key", Some(json!({ "encryptedMasterKey": "master", "recoveryKeyHint": "hint", "recoveryKeyProof": "ab".repeat(32) }))),
 				(Method::DELETE, "/api/v1/users/me", Some(json!({ "confirmEmail": "user@example.com" }))),
 				(Method::GET, "/api/v1/sessions", None),
 				(Method::DELETE, "/api/v1/sessions/session_target_01", None),
@@ -387,6 +388,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "encryptedPrivateKey": missing_crypto.encrypted_private_key,
                         "encryptedMasterKey": missing_crypto.encrypted_master_key,
                         "recoveryKeyHint": missing_crypto.recovery_key_hint,
+                        "recoveryKeyProof": missing_crypto.recovery_key_proof,
                         "encryptedVaultKey": missing_crypto.encrypted_vault_key,
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -417,6 +419,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "encryptedPrivateKey": crypto.encrypted_private_key,
                         "encryptedMasterKey": crypto.encrypted_master_key,
                         "recoveryKeyHint": crypto.recovery_key_hint,
+                        "recoveryKeyProof": crypto.recovery_key_proof,
                         "encryptedVaultKey": crypto.encrypted_vault_key,
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -455,6 +458,7 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
                 "encryptedPrivateKey": crypto.encrypted_private_key,
                 "encryptedMasterKey": crypto.encrypted_master_key,
                 "recoveryKeyHint": crypto.recovery_key_hint,
+                "recoveryKeyProof": crypto.recovery_key_proof,
                 "encryptedVaultKey": crypto.encrypted_vault_key,
                 "kdfParams": floor_kdf_params_json(),
             })),
@@ -572,6 +576,8 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                         "encryptedPrivateKey": next_crypto.encrypted_private_key,
                         "encryptedMasterKey": next_crypto.encrypted_master_key,
                         "recoveryKeyHint": next_crypto.recovery_key_hint,
+                        "recoveryKeyProof": next_crypto.recovery_key_proof,
+                        "currentRecoveryKeyProof": recovery_key_proof("recovery"),
                         "secretKeyHint": next_crypto.secret_key_hint,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
@@ -600,6 +606,8 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                         "encryptedPrivateKey": next_crypto.encrypted_private_key,
                         "encryptedMasterKey": next_crypto.encrypted_master_key,
                         "recoveryKeyHint": next_crypto.recovery_key_hint,
+                        "recoveryKeyProof": next_crypto.recovery_key_proof,
+                        "currentRecoveryKeyProof": recovery_key_proof("recovery"),
                         "secretKeyHint": next_crypto.secret_key_hint,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
@@ -625,6 +633,8 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                         "encryptedPrivateKey": next_crypto.encrypted_private_key,
                         "encryptedMasterKey": next_crypto.encrypted_master_key,
                         "recoveryKeyHint": next_crypto.recovery_key_hint,
+                        "recoveryKeyProof": next_crypto.recovery_key_proof,
+                        "currentRecoveryKeyProof": recovery_key_proof("recovery"),
                         "secretKeyHint": next_crypto.secret_key_hint,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
@@ -836,7 +846,8 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                     "/api/v1/users/me/recovery-key",
                     Some(json!({
                         "encryptedMasterKey": "stored-master-key",
-                        "recoveryKeyHint": "stored-hint"
+                        "recoveryKeyHint": "stored-hint",
+                        "recoveryKeyProof": "ab".repeat(32)
                     })),
                     authenticated_json_headers(&recovery_session.token),
                 )
@@ -889,7 +900,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             (
                 Method::PUT,
                 "recovery-key",
-                json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF" }),
+                json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF", "recoveryKeyProof": "ab".repeat(32) }),
             ),
             (Method::POST, "password-changes", credentials(json!({}))),
             (
@@ -2564,6 +2575,99 @@ fn fake_hint_is_case_insensitive() {
     assert_eq!(lower.len(), 11);
 }
 
+/// Answers the token of a recovery whose code was right.
+async fn begin_recovery(app: &ApiTestApp, email: &str) -> String {
+    let email = json!(email);
+    let asked = app.api_json(
+        Method::POST,
+        "/api/v1/auth/recovery-verifications",
+        Some(json!({ "email": email })),
+        unauthenticated_json_headers(),
+    );
+    asked.await.assert_contract_status();
+    let code = latest_recovery_code(&app.pool, email.as_str().unwrap()).await;
+    let verified = app.api_json(
+        Method::POST,
+        "/api/v1/auth/recovery-verifications/verify",
+        Some(json!({ "email": email, "code": code })),
+        unauthenticated_json_headers(),
+    );
+    let verified = verified.await;
+    verified.body["recoveryToken"].as_str().unwrap().to_owned()
+}
+
+async fn recover(
+    app: &ApiTestApp,
+    fixture: &AuthAccountFixture,
+    token: &str,
+    current: &str,
+    next: &str,
+) -> crate::test_support::ApiTestResponse {
+    let crypto = build_auth_crypto_fixture(next, "recovered-password");
+    app.api_json(
+        Method::POST,
+        "/api/v1/auth/recovery-sessions/reset-password",
+        Some(json!({
+            "recoveryToken": token,
+            "srpSalt": crypto.srp_salt,
+            "srpVerifier": crypto.srp_verifier,
+            "encryptedPrivateKey": crypto.encrypted_private_key,
+            "encryptedMasterKey": crypto.encrypted_master_key,
+            "recoveryKeyHint": crypto.recovery_key_hint,
+            "recoveryKeyProof": crypto.recovery_key_proof,
+            "currentRecoveryKeyProof": recovery_key_proof(current),
+            "secretKeyHint": crypto.secret_key_hint,
+            "encryptedVaultKeys": [{
+                "vaultId": fixture.vault_id, "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1
+            }],
+            "kdfParams": floor_kdf_params_json(),
+        })),
+        unauthenticated_json_headers(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_recovery_needs_the_current_recovery_key() {
+    with_api_test_app(
+        "a_recovery_needs_the_current_recovery_key",
+        |app| async move {
+            let fixture = build_seeded_auth_account_fixture(&app.pool, "proof").await;
+            let verifier = || async {
+                query_scalar::<_, String>("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+                    .bind(&fixture.user_id)
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap()
+            };
+            let before = verifier().await;
+
+            // Five wrong ones end the recovery, also for the right one.
+            let token = begin_recovery(&app, &fixture.email).await;
+            for _ in 0..5 {
+                let wrong = recover(&app, &fixture, &token, "another", "new").await;
+                wrong.assert_contract_status();
+                assert_handler_error(&wrong.body, "UNAUTHORIZED", "Invalid Recovery Key");
+            }
+            let late = recover(&app, &fixture, &token, "proof", "new").await;
+            assert_handler_error(&late.body, "UNAUTHORIZED", "Invalid recovery session");
+            assert_eq!(verifier().await, before);
+
+            let token = begin_recovery(&app, &fixture.email).await;
+            let right = recover(&app, &fixture, &token, "proof", "new").await;
+            assert_eq!(right.status, StatusCode::OK);
+
+            // From now on only the new one counts.
+            let token = begin_recovery(&app, &fixture.email).await;
+            let old = recover(&app, &fixture, &token, "proof", "newer").await;
+            assert_handler_error(&old.body, "UNAUTHORIZED", "Invalid Recovery Key");
+            let new = recover(&app, &fixture, &token, "new", "newer").await;
+            assert_eq!(new.status, StatusCode::OK);
+        },
+    )
+    .await;
+}
+
 #[test]
 fn auth_email_normalization_uses_nfkc() {
     assert_eq!(
@@ -2591,8 +2695,14 @@ pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> Aut
         encrypted_private_key: format!("encrypted-private-key-{label}"),
         encrypted_master_key: format!("encrypted-master-key-{label}"),
         recovery_key_hint: format!("recovery-key-hint-{label}"),
+        recovery_key_proof: recovery_key_proof(label),
         encrypted_vault_key: format!("encrypted-vault-key-{label}"),
     }
+}
+
+/// What a client derives from the Recovery Key of this fixture.
+pub(super) fn recovery_key_proof(label: &str) -> String {
+    hash_token(&format!("recovery-key-{label}"))
 }
 
 pub(super) fn build_login_ephemeral_fixture() -> LoginEphemeralFixture {
@@ -2738,12 +2848,13 @@ pub(super) async fn build_seeded_auth_account_fixture(
     )
     .await;
     query(
-			"UPDATE \"user\" SET secret_key_hint = $1, encrypted_master_key = $2, recovery_key_hint = $3 WHERE id = $4",
+			"UPDATE \"user\" SET secret_key_hint = $1, encrypted_master_key = $2, recovery_key_hint = $3, recovery_key_proof_hash = $5 WHERE id = $4",
 		)
 		.bind(format!("SEED-HINT-{label}"))
 		.bind(format!("seed-master-key-{label}"))
 		.bind(format!("seed-recovery-hint-{label}"))
 		.bind(&user_id)
+		.bind(hash_token(&recovery_key_proof(label)))
 		.execute(pool)
 		.await
 		.expect("seeded account should update");
@@ -3358,6 +3469,7 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
         "encryptedPrivateKey": crypto.encrypted_private_key,
         "encryptedMasterKey": crypto.encrypted_master_key,
         "recoveryKeyHint": crypto.recovery_key_hint,
+        "recoveryKeyProof": crypto.recovery_key_proof,
         "encryptedVaultKey": crypto.encrypted_vault_key,
         "kdfParams": floor_kdf_params_json(),
     })
@@ -3815,23 +3927,10 @@ pub(super) async fn credential_change(
         "kdfParams": floor_kdf_params_json(),
     });
     if change == "recovery" {
-        app.api_json(
-            Method::POST,
-            "/api/v1/auth/recovery-verifications",
-            Some(json!({ "email": fixture.email })),
-            unauthenticated_json_headers(),
-        )
-        .await;
-        let code = latest_recovery_code(&app.pool, &fixture.email).await;
-        let verified = app
-            .api_json(
-                Method::POST,
-                "/api/v1/auth/recovery-verifications/verify",
-                Some(json!({ "email": fixture.email, "code": code })),
-                unauthenticated_json_headers(),
-            )
-            .await;
-        body["recoveryToken"] = verified.body["recoveryToken"].clone();
+        body["recoveryToken"] = json!(begin_recovery(app, &fixture.email).await);
+        let label = fixture.user_id.strip_prefix("auth_user_").unwrap();
+        body["currentRecoveryKeyProof"] = json!(recovery_key_proof(label));
+        body["recoveryKeyProof"] = json!(next.recovery_key_proof);
         body["encryptedMasterKey"] = json!(next.encrypted_master_key);
         body["recoveryKeyHint"] = json!(next.recovery_key_hint);
         return (
@@ -3979,7 +4078,7 @@ async fn requests_that_wait_behind_a_credential_change_are_refused() {
                     app.api_json(
                         Method::PUT,
                         "/api/v1/users/me/recovery-key",
-                        Some(json!({ "encryptedMasterKey": "late", "recoveryKeyHint": "R1-LATE" })),
+                        Some(json!({ "encryptedMasterKey": "late", "recoveryKeyHint": "R1-LATE", "recoveryKeyProof": "ab".repeat(32) })),
                         recovery_key_headers,
                     )
                     .await

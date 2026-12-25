@@ -263,7 +263,7 @@ test("the same file recovers the Account, with only the Recovery Key from it", a
 		timeout: TEST_BUDGET_MS,
 	});
 	const recovered = readSheet(await saveSheet(page));
-	expect(recovered.recoveryKey).toBe(user.recoveryKey);
+	expect(recovered.recoveryKey).not.toBe(user.recoveryKey);
 	expect(recovered.secretKey).not.toBe(user.secretKey);
 	await page.getByTestId("kit-later").click();
 	await waitForAppReady(page);

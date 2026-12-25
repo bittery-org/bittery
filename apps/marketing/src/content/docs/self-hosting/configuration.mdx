@@ -99,8 +99,6 @@ replaces the header.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RATE_LIMIT_ADAPTER` | `auto` | Rate limiter backend: `auto`, `postgres`, or `redis`. `auto` uses Redis when `RATE_LIMIT_REDIS_URL` is set, otherwise Postgres. `redis` requires `RATE_LIMIT_REDIS_URL` (fails at startup if unset). There is no in-memory backend |
-| `RATE_LIMIT_REDIS_URL` | — | Redis/Valkey URL for the Redis rate-limiting backend |
 | `SHARE_LINK_DAILY_LIMIT` | `50` | Maximum shared links a user can create per fixed 24-hour window |
 
 ### Tuning limits
@@ -140,12 +138,6 @@ external providers.
 | `BITTERY_STORAGE_REGION` | `auto` | S3 region |
 | `BITTERY_STORAGE_URL_STYLE` | `path` | `virtual` when the bucket is a subdomain of the endpoint, as `bucket.s3.example.com` |
 | `BITTERY_STORAGE_CDN_URL` | — | Public base URL for team and vault images. `https://<your domain>/cdn` lets the server deliver them |
-
-## Cache (Redis / Valkey)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `REDIS_URL` | — | Redis/Valkey connection URL for pub/sub and caching |
 
 ## Built-in PostgreSQL
 

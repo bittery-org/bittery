@@ -144,6 +144,8 @@ fun ColumnScope.KeyForm(
 	onBack: () -> Unit,
 	/** How the key begins, if the Server says it: whoever has two kits sees which one is meant. */
 	begins: String? = null,
+	/** What is going on while the key is checked. */
+	busy: String? = null,
 ) {
 	var isMissing by rememberSaveable { mutableStateOf(false) }
 	var isScanning by rememberSaveable { mutableStateOf(false) }
@@ -180,19 +182,21 @@ fun ColumnScope.KeyForm(
 		writing = Type.secret,
 		transformation = GroupedKey(entry.kind),
 		onDone = { onDone() },
+		isEnabled = busy == null,
 	)
 	Button(
 		stringResource(R.string.kit_open_file),
 		{ pickFile.launch(arrayOf("application/pdf", "text/plain")) },
 		Modifier.fillMaxWidth().padding(top = 8.dp),
 		sign = R.drawable.lucide_file_up,
+		isEnabled = busy == null,
 		busy = if (entry.isReading) stringResource(R.string.kit_read_busy) else null,
 	)
-	if (!isEmpty) Button(stringResource(R.string.kit_scan), { isScanning = true }, Modifier.fillMaxWidth(), sign = R.drawable.lucide_camera)
-	Button(stringResource(R.string.outside_continue), onDone, Modifier.padding(top = 8.dp), ButtonKind.Main, ButtonSize.Wide, isEnabled = missing <= 0)
+	if (!isEmpty) Button(stringResource(R.string.kit_scan), { isScanning = true }, Modifier.fillMaxWidth(), sign = R.drawable.lucide_camera, isEnabled = busy == null)
+	Button(stringResource(R.string.outside_continue), onDone, Modifier.padding(top = 8.dp), ButtonKind.Main, ButtonSize.Wide, isEnabled = missing <= 0, busy = busy)
 	QuietLinks {
 		QuietLink(stringResource(R.string.kit_missing), { isMissing = true })
-		QuietLink(stringResource(R.string.ui_back), onBack)
+		QuietLink(stringResource(R.string.ui_back), onBack, isEnabled = busy == null)
 	}
 	if (isMissing)
 		Question(

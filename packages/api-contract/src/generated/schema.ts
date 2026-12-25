@@ -2358,6 +2358,7 @@ export interface components {
         readonly RecoveryKeyRequest: {
             readonly encryptedMasterKey: string;
             readonly recoveryKeyHint: string;
+            readonly recoveryKeyProof: string;
         };
         readonly RecoverySessionRequest: {
             readonly recoveryToken: string;
@@ -2397,11 +2398,15 @@ export interface components {
             readonly vaultId: string;
         };
         readonly ResetPasswordRequest: {
+            /** @description Of the Recovery Key that the person has typed. */
+            readonly currentRecoveryKeyProof: string;
             readonly encryptedMasterKey: string;
             readonly encryptedPrivateKey: string;
             readonly encryptedVaultKeys: readonly components["schemas"]["EncryptedVaultKeyRequest"][];
             readonly kdfParams: components["schemas"]["KdfParamsRequest"];
             readonly recoveryKeyHint: string;
+            /** @description Of the new Recovery Key. */
+            readonly recoveryKeyProof: string;
             readonly recoveryToken: string;
             readonly secretKeyHint?: string | null;
             readonly srpSalt: string;
@@ -2516,6 +2521,8 @@ export interface components {
             readonly name: string;
             readonly publicKey: string;
             readonly recoveryKeyHint: string;
+            /** @description Proves the Recovery Key at a recovery. The Server stores only its SHA-256. */
+            readonly recoveryKeyProof: string;
             readonly secretKeyHint: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;

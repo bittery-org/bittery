@@ -6281,13 +6281,28 @@
           ]
         },
         {
-          "description": "Opens the Account with its Recovery Key and gives it a new master password and Secret Key. Every\nerror but `OutcomeUnknown` means that the old credentials stay. After `ConnectionRequired` and\n`RetryableTransport` the host may ask again; every other error ends the recovery.",
+          "description": "Checks the Recovery Key and creates the two keys that take the place of the old ones, so that the\nperson can save them before they count. Nothing changes yet. Core answers with them only here.",
+          "type": "object",
+          "properties": {
+            "recoveryKey": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "prepareRecovery"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "recoveryKey"
+          ]
+        },
+        {
+          "description": "Gives the Account the new master password and the two prepared keys. The old ones open nothing\nfrom then on. Every error but `OutcomeUnknown` means that the old credentials stay. After\n`ConnectionRequired`, `RetryableTransport` and `RateLimited` the host may ask again with the same\nkeys; every other error ends the recovery.",
           "type": "object",
           "properties": {
             "newMasterPassword": {
-              "type": "string"
-            },
-            "recoveryKey": {
               "type": "string"
             },
             "type": {
@@ -6298,7 +6313,6 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "recoveryKey",
             "newMasterPassword"
           ]
         },
@@ -9705,6 +9719,27 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "recoveryKey": {
+              "type": "string"
+            },
+            "secretKey": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "recoveryPrepared"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "secretKey",
+            "recoveryKey"
+          ]
+        },
+        {
           "description": "The Account has the new credentials. `account_id` as in `SignupCompleted`.",
           "type": "object",
           "properties": {
@@ -9714,9 +9749,6 @@
                 "null"
               ]
             },
-            "secretKey": {
-              "type": "string"
-            },
             "type": {
               "type": "string",
               "const": "accountRecovered"
@@ -9725,8 +9757,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId",
-            "secretKey"
+            "accountId"
           ]
         },
         {
@@ -11932,6 +11963,20 @@
         "password"
       ]
     },
+    "UnconfirmedKeyReason": {
+      "oneOf": [
+        {
+          "description": "Somebody who manages the Vault may have replaced its key. The person can ask them.",
+          "type": "string",
+          "const": "replaced"
+        },
+        {
+          "description": "The Vault belongs to the person, and still somebody else made its key. That is right only if they\ntook it over from somebody who left, or if somebody who manages it with them replaced the key. There\nmay be nobody to ask but themselves.",
+          "type": "string",
+          "const": "notMadeByYou"
+        }
+      ]
+    },
     "UnlockKeyRequest": {
       "description": "The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).\nWhoever passes this on learns nothing from it.",
       "type": "object",
@@ -12270,10 +12315,21 @@
           ]
         },
         "unconfirmedKeyId": {
-          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
+          "description": "Set while the Vault has a key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
           "type": [
             "string",
             "null"
+          ]
+        },
+        "unconfirmedKeyReason": {
+          "description": "Why the person is asked about that key. The request is the same for both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnconfirmedKeyReason"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "vaultId": {

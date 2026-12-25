@@ -335,8 +335,11 @@ type: "recoveryCodeChecked"
 } | {
 type: "recoveryKeyRejected"
 } | {
-accountId: (string | null)
+recoveryKey: string
 secretKey: string
+type: "recoveryPrepared"
+} | {
+accountId: (string | null)
 type: "accountRecovered"
 } | {
 type: "accountSetupDiscarded"
@@ -565,6 +568,7 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
  * translation table between the two.
  */
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
+export type UnconfirmedKeyReason = ("replaced" | "notMadeByYou")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
 /**
@@ -1017,8 +1021,10 @@ insecureTransportConfirmed: boolean
 serverUrl: string
 type: "verifyRecovery"
 } | {
-newMasterPassword: string
 recoveryKey: string
+type: "prepareRecovery"
+} | {
+newMasterPassword: string
 type: "recoverAccount"
 } | {
 type: "discardAccountSetup"
@@ -1998,10 +2004,14 @@ role: ("owner" | "admin" | "member" | "read-only")
  */
 shortForm?: (string | null)
 /**
- * Set while the Vault has a new key that Core could not check. The Vault can be read, and
+ * Set while the Vault has a key that Core could not check. The Vault can be read, and
  * nothing is saved or shared in it until `ConfirmVaultKey` names this key.
  */
 unconfirmedKeyId?: (string | null)
+/**
+ * Why the person is asked about that key. The request is the same for both.
+ */
+unconfirmedKeyReason?: (UnconfirmedKeyReason | null)
 vaultId: string
 vaultType: VaultProjectionType
 }

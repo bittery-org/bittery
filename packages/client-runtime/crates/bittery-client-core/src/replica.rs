@@ -4,6 +4,7 @@
 //! unless somebody else stored something in between. Then the change runs again on what is there
 //! now. So every check belongs into the change itself.
 use crate::protocol::Incarnation;
+use crate::server_contract::EncryptedVaultKeyRequest;
 use crate::{AccountId, RuntimeError, RuntimeErrorCode};
 use async_trait::async_trait;
 use std::{
@@ -154,12 +155,15 @@ impl Replica {
     /// Stores a sign-in: a new incarnation of an Account that may be here already. Its work and the
     /// Vaults and Items stay, unless the Travel policy that came with it hides them, and a refresh
     /// follows. It is not shown until the caller has stored everything else and calls `cache`.
+    ///
+    /// `own_keys` are the ones that this person made or opened a moment ago.
     pub(crate) async fn install(
         &self,
         account_id: AccountId,
         user_id: String,
         incarnation: Incarnation,
         travel_policy: Option<&TravelPolicy>,
+        own_keys: &[EncryptedVaultKeyRequest],
     ) -> Result<Arc<AccountState>, RuntimeError> {
         if account_id.as_str().is_empty() || user_id.is_empty() || incarnation.as_str().is_empty() {
             return Err(invariant("an installed Account needs its identities"));
@@ -182,6 +186,10 @@ impl Replica {
                     ..AccountState::clone(stored)
                 },
             };
+            for key in own_keys {
+                let version = key.vault_key_version;
+                next.remember_own_key(&key.vault_id, version, &key.encrypted_vault_key);
+            }
             if let Some(policy) = travel_policy {
                 next.apply_travel_policy(policy.clone());
             }

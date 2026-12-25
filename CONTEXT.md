@@ -66,7 +66,7 @@ A key that wraps the copy of the master unlock key which biometric unlock releas
 _Avoid_: local key, machine key
 
 **Recovery key**:
-A separately generated key (`R1-…`) holding a second wrapping of the master key, so a forgotten master password can be reset without losing vault data. Optional, and invalidated whenever the password, Secret Key or email changes.
+A separately generated key (`R1-…`) holding a second wrapping of the master key, so a forgotten master password can be reset without losing vault data. Optional, and invalidated whenever the password, Secret Key or email changes. It counts once: a recovery gives a new one.
 _Avoid_: recovery code, reset code, backup key
 
 **Emergency Kit**:
