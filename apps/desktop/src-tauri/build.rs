@@ -18,6 +18,7 @@ fn main() {
         "browsers_connected",
         "connect_browsers",
         "copy_to_clipboard",
+        "has_key",
         "restart",
         "save_file",
         "take_server_link",

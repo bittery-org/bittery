@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = $3",
+  "query": "SELECT entity_id, expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = ANY($3)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "entity_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key_rotation_plan_record",
+            "name": "entity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "expected_version",
         "type_info": "Int4",
         "origin": {
@@ -30,12 +41,13 @@
             }
           }
         },
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
+      false,
       false
     ]
   },
-  "hash": "e7120e27b28492723e59b2d827ec64eb24f664d00303d66b13cc2706993eb434"
+  "hash": "fa19448cf038bcd9d6ad7d117e8d3c8f3acbee5c2826c896ced27b52ad0dfb82"
 }

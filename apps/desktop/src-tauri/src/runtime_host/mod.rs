@@ -9,6 +9,7 @@ mod renderer;
 
 pub(crate) use renderer::{development_url, is_app_url, plugin};
 
+use crate::keychain::DeviceKey;
 use biometry::NativeBiometricPort;
 use bittery_client_core::{AuthClientConfig, ClientPlatform};
 use bittery_client_native::{device_id, NativeRuntime};
@@ -24,10 +25,11 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
     "Linux"
 };
 
-/// Opens the one Runtime of this process. Its files and its entry in the keychain carry the
-/// identifier of the app, so a test build never touches those of the installed one.
+/// Opens the one Runtime of this process. Its files lie under the identifier of the app, so a test build
+/// never touches those of the installed one.
 pub(crate) async fn open<R: Runtime>(
     app: &AppHandle<R>,
+    key: DeviceKey,
 ) -> Result<Arc<NativeRuntime>, Box<dyn std::error::Error>> {
     let directory = app.path().app_data_dir()?;
     std::fs::create_dir_all(&directory)?;
@@ -38,8 +40,9 @@ pub(crate) async fn open<R: Runtime>(
     )
     .and_then(|config| config.with_system(SYSTEM.into()))
     .map_err(|error| error.message)?;
-    let service = &app.config().identifier;
-    let runtime = native::open(directory.join("runtime"), service, config).await;
+    let directory = directory.join("runtime");
+    std::fs::create_dir_all(&directory)?;
+    let runtime = native::open(directory, key, config).await;
     let runtime = runtime.map_err(|error| error.message)?;
     let biometrics = Arc::new(NativeBiometricPort::new(app.clone()));
     runtime.core().install_biometric_port(biometrics);

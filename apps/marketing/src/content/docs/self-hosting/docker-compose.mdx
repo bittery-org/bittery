@@ -11,55 +11,62 @@ Deploy Bittery on any Linux server with Docker Compose. The stack includes Caddy
 
 ## Quick install
 
-The installer script handles everything — downloading configs, generating secrets, and starting services:
-
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bittery-org/bittery/main/deploy/install.sh | bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
 ```
 
-At the end it shows the whole address of your server. Its last part is secret, see
-[Who Gets In](/docs/self-hosting/address). The installer checks that nobody gets in without it, and stops
-Bittery if somebody would.
+It installs the newest release and asks for:
 
-The installer will prompt you for:
-- Your **domain name** (e.g. `bittery.example.com`)
-- The exact **Bittery release** to install (e.g. `0.5.0`)
-- **Database choice** — built-in PostgreSQL or external
-- **Install directory** (default: `~/bittery`)
+- your **domain**, for example `bittery.example.com`
+- the **database**: the built-in PostgreSQL, or one that you have already
+- the **folder**, by default `~/bittery`
+
+At the end it shows the whole address of your server. Its last part is secret, see
+[Who Gets In](/docs/self-hosting/address). Open it: the first person becomes the administrator.
+
+If something does not work, the installer says what. Remove the cause, then look again:
+
+```bash
+cd ~/bittery
+./bittery check
+```
+
+Most often the domain does not lead to this computer yet. It needs an A record with its public IP address, and the ports
+80 and 443 have to be open. Caddy then gets a certificate by itself.
 
 <Callout type="info">
-For non-interactive installs, pass flags directly:
+To install without questions, download the script first:
 ```bash
-bash install.sh --domain bittery.example.com --release 0.5.0 --install-dir /opt/bittery
+curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/install.sh
+bash install.sh --domain bittery.example.com --install-dir /opt/bittery
 ```
 </Callout>
 
 ## Manual setup
 
-If you prefer to set things up manually:
+The same without the installer. Everything comes from one release:
 
 <Steps>
-<Step title="Create a directory">
+<Step title="Download the files">
 ```bash
 mkdir -p ~/bittery && cd ~/bittery
-```
-</Step>
-<Step title="Download the configuration files">
-```bash
-curl -fsSL https://raw.githubusercontent.com/bittery-org/bittery/main/deploy/docker/docker-compose.yml -o docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/bittery-org/bittery/main/deploy/docker/Caddyfile -o Caddyfile
-curl -fsSL https://raw.githubusercontent.com/bittery-org/bittery/main/deploy/docker/bittery -o bittery
+RELEASE=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/bittery-org/bittery/releases/latest)
+RELEASE=${RELEASE##*/v}
+for file in docker-compose.yml Caddyfile bittery; do
+  curl -fsSLO "https://raw.githubusercontent.com/bittery-org/bittery/v$RELEASE/deploy/docker/$file"
+done
 chmod +x bittery
 ```
 </Step>
-<Step title="Create an .env file">
-Generate secrets and configure your domain:
+<Step title="Write .env">
+Put your own domain in the first line:
 
 ```bash
+DOMAIN=bittery.example.com
 umask 077
 cat > .env << EOF
-DOMAIN=bittery.example.com
-BITTERY_RELEASE=0.5.0
+DOMAIN=$DOMAIN
+BITTERY_RELEASE=$RELEASE
 JWT_SECRET=$(openssl rand -hex 32)
 DB_PASSWORD=$(openssl rand -hex 16)
 BITTERY_DOOR_KEY=$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20)
@@ -67,32 +74,17 @@ COMPOSE_PROFILES=builtin-db
 EOF
 ```
 
-Replace `bittery.example.com` with your actual domain.
+For a database of your own, write `DATABASE_URL=postgresql://user:pass@host:5432/bittery` instead of `DB_PASSWORD`, and
+leave `COMPOSE_PROFILES` empty.
 </Step>
-<Step title="Point DNS to your server">
-Create an A record for your domain pointing to your server's public IP address. Caddy will automatically provision a TLS certificate once DNS propagates.
-</Step>
-<Step title="Start the services">
+<Step title="Start it">
 ```bash
 docker compose up -d
-```
-
-For an external database, add `DATABASE_URL=postgresql://user:pass@host:5432/bittery` to `.env` and take
-`builtin-db` out of `COMPOSE_PROFILES`.
-</Step>
-<Step title="Verify">
-```bash
-docker compose ps
-```
-
-All services should show `(healthy)`. Then see whether strangers stay outside, and get your address:
-
-```bash
 ./bittery check
 ./bittery address
 ```
 
-Open the whole address to create your first account.
+Open the whole address to create your account.
 </Step>
 </Steps>
 
@@ -154,27 +146,7 @@ See [Email](/docs/self-hosting/configuration#email) for all settings and the tes
 ### Limits
 
 The server counts requests in the database, so that nobody can guess passwords or codes quickly.
-
-The per-endpoint limits can be tuned via optional environment variables (the time windows are fixed in code):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `RATE_LIMIT_LOGIN_IP` | `20` | Refused sign-ins per 15 minutes per IP. Ten times as many may be started |
-| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Refused sign-ins per 15 minutes for one email from one IP |
-| `RATE_LIMIT_SIGNUP_IP` | `10` | Signups per hour per IP |
-| `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Signups per hour per email |
-| `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour |
-| `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Recovery verification attempts before lockout |
-| `RATE_LIMIT_RECOVERY_LOCK_MINUTES` | `15` | Recovery lockout duration in minutes |
-| `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Failed share-link email verification attempts before lockout |
-| `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Share-link email verification lockout duration in minutes |
-| `RATE_LIMIT_AUTH_IP` | `30` | Requests per 15 minutes per IP for other auth endpoints |
-| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for sensitive account mutations |
-| `RATE_LIMIT_KEY_ROTATION` | `100` | Started vault key replacements per hour per user |
-| `RATE_LIMIT_DEVICE_REVOKE` | `10` | Session revocations per 15 minutes per authenticated device |
-| `RATE_LIMIT_DEVICE_RENAME` | `30` | Session renames per 15 minutes per authenticated device |
-
-See [Configuration Reference](/docs/self-hosting/configuration#rate-limiting) for the full explanation.
+[Rate limiting](/docs/self-hosting/configuration#rate-limiting) lists every limit and how to change it.
 
 ## Reverse proxy
 
@@ -200,33 +172,55 @@ to send sessions over plaintext HTTP. The Web app is no such client: a browser w
 it needs from any page that came over HTTP from another computer. Internal container traffic such as Caddy-to-server and
 Caddy-to-storage may remain HTTP when it is confined to the deployment's private network.
 
-The `BITTERY_RELEASE` value pins the server and web images to the same release. Change that one
-value to upgrade or roll back the pair; do not replace it with `latest` on a durable install.
+`BITTERY_RELEASE` in `.env` holds the server and the web app at the same release. Change it only with
+[`./bittery update`](/docs/self-hosting/updating), never to `latest`.
 
 ## Backups
 
-### Database
-
-If using the built-in PostgreSQL, back up the database regularly:
-
 ```bash
-docker compose exec postgres pg_dump -U bittery bittery > backup-$(date +%Y%m%d).sql
+./bittery backup
 ```
 
-### File storage
+This writes the database, the files of the `storage` profile and your settings into one file in the folder `backups`.
+Bittery stands still meanwhile, usually for less than a minute. `./bittery update` does the same by itself before it
+changes anything.
 
-If you use the `storage` profile, copy its data directory as well:
+<Callout type="warning">
+The backup holds the secrets of `.env`. Copy it to another computer or disk, to a place that only you can read. A backup
+that lies only on the same computer is gone together with it. Nobody can read your passwords in it: they are encrypted with
+your master password and your Secret Key.
+</Callout>
 
-```bash
-docker compose cp storage:/data ./storage-$(date +%Y%m%d)
+To make one every night, add this line with `crontab -e`:
+
+```text
+0 3 * * * $HOME/bittery/bittery backup
 ```
+
+Delete the ones that you no longer need. If your files lie with an S3 provider, they are not in the backup, so look for
+backups there.
 
 ### Restoring
 
 ```bash
-docker compose exec -T postgres psql -U bittery bittery < backup-20250101.sql
+./bittery restore backups/bittery-0.6.0-2027-01-31-030000.tar
 ```
 
-<Callout type="tip">
-For production deployments, consider using an external managed PostgreSQL service with automated backups.
-</Callout>
+This replaces everything on the server with the backup and brings back the release that belongs to it. If anything fails while
+the database is read in, the server stays as it was.
+
+What is newer on a device than in the backup stays there as "not saved", and one click saves it again. The devices do not
+bring back names of vaults, stars, and the content of files that were added after the backup.
+
+Whoever has changed their master password, Secret Key or Recovery Key after the backup signs in with the old one again. So
+keep an old Emergency Kit as long as you keep backups from its time.
+
+### On a new computer
+
+Install Docker, let the domain lead to the new computer, and copy the backup there. Then:
+
+```bash
+mkdir -p ~/bittery && cd ~/bittery
+tar -xf ~/bittery-0.6.0-2027-01-31-030000.tar --strip-components=1 bittery/bittery
+./bittery restore ~/bittery-0.6.0-2027-01-31-030000.tar
+```

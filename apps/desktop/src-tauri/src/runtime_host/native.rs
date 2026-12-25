@@ -1,18 +1,18 @@
-//! The Runtime of this process with the keychain of the system, and what the page may do with it.
+//! The Runtime of this process with its sealed secrets, and what the page may do with it.
 
 use super::connection::RuntimeConnection;
-use crate::keychain::KeychainVault;
+use crate::keychain::DeviceKey;
 use bittery_client_core::{AuthClientConfig, RuntimeError};
 use bittery_client_native::NativeRuntime;
 use std::{path::Path, sync::Arc};
 
 pub(super) async fn open(
     directory: impl AsRef<Path>,
-    keychain_service: &str,
+    key: DeviceKey,
     config: AuthClientConfig,
 ) -> Result<NativeRuntime, RuntimeError> {
-    let secrets = Arc::new(KeychainVault::new(keychain_service));
-    NativeRuntime::open(directory, secrets, config).await
+    let secrets = key.open(directory.as_ref())?;
+    NativeRuntime::open(directory, Arc::new(secrets), config).await
 }
 
 pub(super) fn connection(runtime: &NativeRuntime) -> RuntimeConnection {
@@ -31,18 +31,21 @@ mod hidden_vault_acceptance;
 mod tests {
     use super::super::files::{given, Opened};
     use super::*;
+    use crate::keychain::tests::TestStore;
     use bittery_client_core::{
         AccountAccessState, AccountId, ClientPlatform, ItemProjectionStatus, ObservationRequest,
-        ObservationSink, PlatformStorageArea, PlatformStorageRequest, PlatformStorageResponse,
-        RequestCancellation, RequestFile, Runtime, RuntimeErrorCode, RuntimeProjection,
-        RuntimeRequest, RuntimeResponse, SecretString, SerializedPlatformStorageExecutor,
-        TeardownStatus,
+        ObservationSink, RequestCancellation, RequestFile, Runtime, RuntimeErrorCode,
+        RuntimeProjection, RuntimeRequest, RuntimeResponse, SecretString, TeardownStatus,
     };
-    use bittery_client_native::{DeviceLeaseMode, NativeDeviceLease, NativePlatformStorage};
+    use bittery_client_native::{DeviceLeaseMode, NativeDeviceLease};
     use std::sync::Mutex;
     use zeroize::Zeroizing;
 
-    const KEYCHAIN_SERVICE: &str = "com.bittery.desktop.test";
+    /// The key of a test, the same at every start in this folder.
+    fn key(directory: &Path) -> DeviceKey {
+        std::fs::create_dir_all(directory).unwrap();
+        TestStore::new(directory).key().unwrap()
+    }
 
     /// More than Core reads at once.
     const ATTACHMENT_BYTES: usize = 256 * 1024 * 2 + 17;
@@ -285,7 +288,7 @@ mod tests {
     }
 
     pub(super) async fn cleanup_acceptance_account(native: &NativeRuntime) -> Result<(), String> {
-        // This catalog belongs only to the fresh directory. Never wipe the shared OS keychain.
+        // This catalog belongs only to the fresh directory.
         let RuntimeProjection::RuntimeStatus(status) = snapshot(
             native.core(),
             ObservationRequest::RuntimeStatus { account_id: None },
@@ -410,7 +413,7 @@ mod tests {
                 let acknowledged =
                     std::fs::read_to_string(&credentials.network_acknowledgement).ok();
                 if acknowledged.as_deref() == Some(mode)
-                    || (mode == "deletion-first"
+                    || (mode == "deletion-only"
                         && acknowledged.as_deref() == Some("offline")
                         && std::fs::metadata(&credentials.network_deletion_reply)
                             .is_ok_and(|metadata| metadata.len() > 0))
@@ -771,7 +774,7 @@ mod tests {
         )
         .await
         .map_err(|error| format!("Sign-in Vault mutation acceptance: {error}"))?;
-        acceptance_network(credentials, "deletion-first").await?;
+        acceptance_network(credentials, "deletion-only").await?;
         super::vault_acceptance::await_lost_reply(
             &account_id,
             directory,
@@ -853,13 +856,11 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "Requires a real Server, uniquely provisioned Account, protected credentials file, and real OS keychain; run alone"]
+    #[ignore = "Requires a real Server, uniquely provisioned Account, and protected credentials file; run alone"]
     async fn real_server_sign_in_and_authenticated_reopen() -> Result<(), String> {
-        crate::keychain::require_linux_os_keychain_acceptance()?;
         const PHASE: &str = "BITTERY_NATIVE_ACCEPTANCE_CHILD_PHASE";
         const DIRECTORY: &str = "BITTERY_NATIVE_ACCEPTANCE_RUNTIME_DIRECTORY";
         let Some(phase) = std::env::var_os(PHASE) else {
-            // Each child runs exactly one ignored test, so keychain mock initializers cannot run.
             let directory =
                 tempfile::tempdir().map_err(|_| "Cannot create isolated Runtime directory")?;
             let executable = std::env::current_exe()
@@ -905,7 +906,7 @@ mod tests {
             .map(std::path::PathBuf::from)
             .ok_or("Child acceptance phase requires its isolated Runtime directory")?;
         let credentials = acceptance_credentials()?;
-        let native = open(&directory, KEYCHAIN_SERVICE, config())
+        let native = open(&directory, key(&directory), config())
             .await
             .map_err(|error| format!("Runtime open failed: {:?}", error.code))?;
         if let Ok(RuntimeProjection::RuntimeStatus(status)) = snapshot(
@@ -974,92 +975,11 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "Requires the real OS keychain; run this exact test alone with --ignored"]
-    async fn real_os_keychain_roundtrip_and_scoped_cleanup() -> Result<(), RuntimeError> {
-        crate::keychain::require_linux_os_keychain_acceptance()
-            .unwrap_or_else(|reason| panic!("{reason}"));
-        let directory = tempfile::tempdir().unwrap();
-        let platform = NativePlatformStorage::open(
-            directory.path().join("platform.sqlite"),
-            Arc::new(KeychainVault::new(KEYCHAIN_SERVICE)),
-        )?;
-        let key = format!(
-            "bittery:runtime:acceptance:{}:secret",
-            directory.path().file_name().unwrap().to_string_lossy()
-        );
-        async fn invoke(
-            platform: &NativePlatformStorage,
-            request: PlatformStorageRequest,
-        ) -> Result<PlatformStorageResponse, RuntimeError> {
-            let response = platform
-                .invoke(Zeroizing::new(serde_json::to_string(&request).unwrap()))
-                .await?;
-            Ok(serde_json::from_str(&response).unwrap())
-        }
-
-        let roundtrip = async {
-            invoke(
-                &platform,
-                PlatformStorageRequest::Set {
-                    area: PlatformStorageArea::DeviceSecret,
-                    key: key.clone(),
-                    value: SecretString::from("disposable-keychain-capability-probe"),
-                },
-            )
-            .await?;
-            invoke(
-                &platform,
-                PlatformStorageRequest::Get {
-                    area: PlatformStorageArea::DeviceSecret,
-                    key: key.clone(),
-                },
-            )
-            .await
-        }
-        .await;
-        // Even a failed Set can be ambiguous: always attempt this probe's individual cleanup.
-        let cleanup = invoke(
-            &platform,
-            PlatformStorageRequest::Delete {
-                area: PlatformStorageArea::DeviceSecret,
-                key: key.clone(),
-            },
-        )
-        .await;
-        if let Err(error) = &roundtrip {
-            eprintln!("Real OS keychain roundtrip failed: {:?}", error.code);
-        }
-        if let Err(error) = &cleanup {
-            eprintln!("Real OS keychain scoped cleanup failed: {:?}", error.code);
-        }
-        let response = roundtrip?;
-        cleanup?;
-        assert!(matches!(
-            &response,
-            PlatformStorageResponse::Value { value: Some(value) }
-                if value.as_ref() == "disposable-keychain-capability-probe"
-        ));
-        let response = invoke(
-            &platform,
-            PlatformStorageRequest::Get {
-                area: PlatformStorageArea::DeviceSecret,
-                key,
-            },
-        )
-        .await?;
-        assert!(matches!(
-            response,
-            PlatformStorageResponse::Value { value: None }
-        ));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn an_unreadable_database_is_reported_and_only_a_reset_replaces_it() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("replica.sqlite");
         std::fs::write(&path, b"not a database").unwrap();
-        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), key(directory.path()), config())
             .await
             .expect("a failed open still answers the renderer");
         let connection = connection(&native);
@@ -1102,7 +1022,7 @@ mod tests {
         ));
         native.shutdown().await.unwrap();
 
-        let reopened = open(directory.path(), KEYCHAIN_SERVICE, config())
+        let reopened = open(directory.path(), key(directory.path()), config())
             .await
             .unwrap();
         assert!(reopened.startup_error().is_none());
@@ -1112,7 +1032,7 @@ mod tests {
     #[tokio::test]
     async fn dropped_native_owner_retires_core_while_renderer_connection_survives() {
         let directory = tempfile::tempdir().unwrap();
-        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), key(directory.path()), config())
             .await
             .unwrap();
         let connection = connection(&native);
@@ -1152,7 +1072,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         assert!(matches!(
-            open(directory.path(), KEYCHAIN_SERVICE, config()).await,
+            open(directory.path(), key(directory.path()), config()).await,
             Err(RuntimeError {
                 code: RuntimeErrorCode::StorageUnavailable,
                 ..
@@ -1160,7 +1080,7 @@ mod tests {
         ));
         assert!(!directory.path().join("replica.sqlite").exists());
         drop(maintenance);
-        let native = open(directory.path(), KEYCHAIN_SERVICE, config())
+        let native = open(directory.path(), key(directory.path()), config())
             .await
             .unwrap();
         assert!(
@@ -1180,7 +1100,7 @@ mod tests {
     async fn real_sqlite_owner_survives_renderer_detach_and_reopens_after_shutdown() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("runtime");
-        let native = open(&path, KEYCHAIN_SERVICE, config()).await.unwrap();
+        let native = open(&path, key(&path), config()).await.unwrap();
         let first = connection(&native);
         first.close();
 
@@ -1214,7 +1134,7 @@ mod tests {
         assert_eq!(error.code, RuntimeErrorCode::RuntimeClosed);
         drop(native);
 
-        let reopened = open(&path, KEYCHAIN_SERVICE, config()).await.unwrap();
+        let reopened = open(&path, key(&path), config()).await.unwrap();
         let projections = Arc::new(Projections::default());
         connection(&reopened)
             .observe(

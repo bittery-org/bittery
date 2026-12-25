@@ -2,6 +2,8 @@
 	"runtime_storage_unavailable_title": "Lokaler Speicher nicht verfügbar",
 	"runtime_storage_unavailable_description": "Bittery konnte deine gespeicherten Daten nicht öffnen. Schließe andere Bittery-Tabs und versuche es erneut. Wenn das nicht hilft, setze die lokalen Daten zurück.",
 	"runtime_storage_unavailable_retry": "Erneut versuchen",
+	"desktop_key_missing_title": "Dein Computer gibt den Schlüssel nicht heraus",
+	"desktop_key_missing_text": "Bittery bewahrt den Schlüssel zu deinen gespeicherten Daten im Passwortspeicher deines Systems auf: im Schlüsselbund auf dem Mac, in der Anmeldeinformationsverwaltung unter Windows, in GNOME Keyring oder KWallet unter Linux. Schalte ihn ein, entsperre ihn und erlaube Bittery den Zugriff. Versuche es dann noch einmal.",
 	"local_data_reset_action": "Lokale Daten zurücksetzen",
 	"local_data_reset_title": "Lokale Daten zurücksetzen?",
 	"local_data_reset_description": "Bittery löscht die in diesem Browser gespeicherten Tresore und Einträge und lädt sie nach der Anmeldung neu. Dein Secret Key und die Schnellentsperrung bleiben erhalten.",
