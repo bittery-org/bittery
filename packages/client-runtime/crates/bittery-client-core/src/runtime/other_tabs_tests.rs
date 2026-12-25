@@ -416,3 +416,30 @@ async fn a_tab_reads_the_rows_only_when_something_changed() {
     assert_eq!(second.items().len(), 2);
     assert!(first.disk.full_reads() > before);
 }
+
+/// Otherwise every copied password would send all Items to every other tab again.
+#[tokio::test]
+async fn nobody_gets_the_items_again_while_they_are_the_same() {
+    let (first, second) = two_tabs().await;
+    let item_id = first.items()[0].item_id.clone();
+    let frames = (first.item_frames(), second.item_frames());
+    let used = RuntimeRequest::NoteItemUsed {
+        account_id: account(),
+        item_id: item_id.clone(),
+    };
+    first.request(used).await.unwrap();
+    second.recheck().await;
+    // The Server names a change that this Device knows already.
+    first.server.change(|state| {
+        let vault_id = state.items[0].vault_id.clone();
+        state.event("item_updated", "item", &item_id, Some(&vault_id));
+    });
+    first.settle().await;
+    second.recheck().await;
+    assert_eq!((first.item_frames(), second.item_frames()), frames);
+
+    first.server.edit_item(&item_id, &login("Changed"));
+    first.settle().await;
+    second.recheck().await;
+    assert!(first.item_frames() > frames.0 && second.item_frames() > frames.1);
+}

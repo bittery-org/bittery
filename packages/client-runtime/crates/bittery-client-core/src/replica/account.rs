@@ -631,6 +631,10 @@ impl AccountState {
     /// Stores an Item that the Server just sent, unless its Vault is not here. A Server that sends an
     /// older one than before has lost something, and the refresh deals with that.
     pub(crate) fn put_item(&mut self, item: AuthorityItemRecord) {
+        if self.item(&item.id) == Some(&item) {
+            // The same row stays the same object, so nobody opens it again.
+            return;
+        }
         let is_older = self
             .item(&item.id)
             .is_some_and(|stored| stored.version > item.version);
@@ -760,6 +764,25 @@ impl AccountState {
         self.cursor = SyncCursor::Cold;
         self.history = None;
         self.needs_refresh = true;
+    }
+}
+
+impl AccountState {
+    /// Another tab may have changed one row. All others stay the objects that they are here.
+    pub(super) fn sharing_with(mut self, held: &Self) -> Self {
+        fn keep<T: PartialEq>(
+            rows: &mut BTreeMap<String, Arc<T>>,
+            held: &BTreeMap<String, Arc<T>>,
+        ) {
+            for (id, row) in rows {
+                if let Some(same) = held.get(id).filter(|same| *same == row) {
+                    *row = Arc::clone(same);
+                }
+            }
+        }
+        keep(&mut self.items, &held.items);
+        keep(&mut self.operations, &held.operations);
+        self
     }
 }
 
