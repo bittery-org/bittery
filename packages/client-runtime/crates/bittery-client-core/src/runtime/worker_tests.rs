@@ -828,6 +828,49 @@ async fn an_answer_about_a_file_does_not_bring_its_item_back() {
     assert!(device.item("mail").is_none());
 }
 
+/// Somebody else changes the files of the Item while an answer about one of them is on its way.
+#[tokio::test]
+async fn a_late_answer_about_a_file_does_not_undo_what_happened_since() {
+    type Change = fn(&mut ServerState);
+    let adds: Change = |state| {
+        let mut other = state.items[0].attachments[0].clone();
+        other.id = "of-somebody-else".into();
+        state.items[0].attachments.push(other);
+    };
+    let removes: Change = |state| state.items[0].attachments.clear();
+    // Also what does not open here.
+    let stored = |device: &TestRuntime| {
+        let state = device.runtime.replica.snapshot(&account()).unwrap();
+        state.item("mail").unwrap().attachments.len()
+    };
+    for (change, files) in [(adds, 2), (removes, 0)] {
+        let server = server();
+        server.add_file("mail");
+        let device = TestRuntime::start(&server).await;
+        server.state().on_the_way = Some("/items/mail/attachments".into());
+        let rename = RuntimeRequest::RenameAttachment {
+            account_id: account(),
+            attachment_id: "file".into(),
+            name: "renamed.txt".into(),
+        };
+        let rename = in_background(&device, rename);
+        device.settle().await;
+        server.change(|state| {
+            state.on_the_way = None;
+            change(state);
+            state.event("item_updated", "item", "mail", Some(HOME));
+        });
+        device.settle().await;
+        assert_eq!(stored(&device), files);
+
+        server.let_arrive();
+        rename.await.unwrap().unwrap();
+        device.wait_a_while().await;
+
+        assert_eq!(stored(&device), files);
+    }
+}
+
 /// Both tabs wait for a refresh, and the other one is through first. It does not know what this one
 /// has just sent.
 #[tokio::test]
@@ -1373,4 +1416,60 @@ async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
     device.server.hide_vaults(&[]);
     device.settle().await;
     assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
+}
+
+// ------------------------------------------------------------------ changes that arrive while locked
+
+/// A locked Device cannot store the new content, because nothing here can prove that it opens. Until it
+/// can, the person sees what they saved, also without a network.
+#[tokio::test]
+async fn what_arrives_while_the_account_is_locked_stays_in_view() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let made = device.accept(create(HOME, "Made")).await;
+    let edited = device.accept(device.edit("mail", "Mail, second")).await;
+    device.settle().await;
+    let again = device.accept(device.edit("mail", "Mail, third")).await;
+    device.accept(favorite("wiki")).await;
+    device.accept(trash("wiki")).await;
+    device.settle().await;
+    device.lock().await;
+
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    device.advance(60_000).await;
+
+    assert_eq!(device.server.state().effects.len(), 5);
+    for work in [&made, &edited, &again] {
+        assert!(applied(&device, work));
+    }
+    assert_eq!(device.status().unsent_changes, 0);
+
+    device.server.state().offline = true;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    let titles = |device: &TestRuntime| -> Vec<_> {
+        let titles = device.titles().into_iter();
+        titles.map(|(title, _)| title).collect()
+    };
+    assert_eq!(titles(&device), ["Made", "Mail, third", "Wiki"]);
+    let wiki = device.item("wiki").unwrap();
+    assert!(wiki.favorite && wiki.deleted_at.is_some());
+
+    // The next change builds on what is shown.
+    device.accept(device.edit("mail", "Mail, fourth")).await;
+    device.server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(titles(&device), ["Made", "Mail, fourth", "Wiki"]);
+    let is_known = |(_, status): &(String, ItemProjectionStatus)| {
+        *status == ItemProjectionStatus::Authoritative
+    };
+    assert!(device.titles().iter().all(is_known));
+    assert_eq!(device.server.state().effects.len(), 6);
+    assert!(device.unsaved().is_empty());
 }
