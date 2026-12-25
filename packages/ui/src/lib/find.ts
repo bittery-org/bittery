@@ -3,12 +3,15 @@
  * and "mueller word" both find "WordPress, Müller GmbH".
  */
 
-/** Small letters without their dots and accents. */
+const withoutStroke: Record<string, string> = { ø: "o", ł: "l", đ: "d" };
+
+/** Small letters without their dots, accents and strokes. */
 export const plain = (text: string): string =>
 	text
 		.toLowerCase()
 		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "");
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/[øłđ]/g, (letter) => withoutStroke[letter] ?? letter);
 
 const spelledOut: Record<string, string> = {
 	ä: "ae",

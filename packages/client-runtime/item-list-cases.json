@@ -1,0 +1,582 @@
+{
+	"now": "2026-03-18T12:00:00Z",
+	"vaults": [
+		{
+			"vaultId": "linden",
+			"name": "Lindenhof",
+			"vaultType": "team",
+			"shortForm": "AB"
+		},
+		{
+			"vaultId": "private",
+			"name": "Privat",
+			"vaultType": "personal",
+			"icon": "person"
+		},
+		{
+			"vaultId": "fields",
+			"name": "Äcker",
+			"vaultType": "personal",
+			"icon": "leaf"
+		},
+		{
+			"vaultId": "office-10",
+			"name": "Büro 10",
+			"vaultType": "team"
+		},
+		{
+			"vaultId": "office-9",
+			"name": "Büro 9",
+			"vaultType": "team"
+		}
+	],
+	"items": [
+		{
+			"itemId": "netflix",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Netflix",
+				"username": "mira@home.example",
+				"url": "netflix.com",
+				"tags": ["Film", "Home"]
+			},
+			"updatedAt": "2026-03-18T12:00:00Z",
+			"usedAt": "2026-03-18T12:00:00Z"
+		},
+		{
+			"itemId": "router",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Router",
+				"username": "net@brandt.example",
+				"url": "http://192.168.0.1",
+				"tags": ["Home"]
+			},
+			"updatedAt": "2026-03-17T12:00:00Z"
+		},
+		{
+			"itemId": "my-net",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Mein Netz"
+			},
+			"updatedAt": "2026-03-11T12:00:00Z",
+			"usedAt": "2026-03-17T12:00:00Z"
+		},
+		{
+			"itemId": "wp-a",
+			"vaultId": "linden",
+			"category": "login",
+			"data": {
+				"title": "WordPress",
+				"username": "admin",
+				"url": "https://customer-a.example/wp-admin"
+			},
+			"updatedAt": "2026-03-01T12:00:00Z"
+		},
+		{
+			"itemId": "wp-b",
+			"vaultId": "office-10",
+			"category": "login",
+			"data": {
+				"title": "WordPress",
+				"username": "admin",
+				"url": "https://customer-b.example"
+			},
+			"updatedAt": "2026-02-10T12:00:00Z",
+			"usedAt": "2026-02-02T12:00:00Z"
+		},
+		{
+			"itemId": "wp-mueller",
+			"vaultId": "linden",
+			"category": "login",
+			"data": {
+				"title": "WordPress, Müller GmbH",
+				"url": "https://www.mueller.example"
+			},
+			"updatedAt": "2025-12-24T12:00:00Z"
+		},
+		{
+			"itemId": "tram",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Straßenbahn"
+			},
+			"updatedAt": "2026-03-10T12:00:00Z"
+		},
+		{
+			"itemId": "ostrich",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Strauß"
+			},
+			"updatedAt": "2026-03-02T12:00:00Z"
+		},
+		{
+			"itemId": "egypt",
+			"vaultId": "fields",
+			"category": "secure-note",
+			"data": {
+				"title": "Ägypten",
+				"note": "Der Schlüssel liegt beim Nachbarn, Code 483920 am Tor\nzweite Zeile"
+			},
+			"updatedAt": "2026-01-05T12:00:00Z"
+		},
+		{
+			"itemId": "server-10",
+			"vaultId": "office-9",
+			"category": "login",
+			"data": {
+				"title": "Server 10",
+				"username": "root",
+				"url": "ssh.ten.example"
+			},
+			"updatedAt": "2026-01-06T12:00:00Z"
+		},
+		{
+			"itemId": "server-9",
+			"vaultId": "office-9",
+			"category": "login",
+			"data": {
+				"title": "Server 9",
+				"username": "root",
+				"url": "ssh.nine.example"
+			},
+			"updatedAt": "2026-01-07T12:00:00Z"
+		},
+		{
+			"itemId": "card",
+			"vaultId": "private",
+			"category": "credit-card",
+			"data": {
+				"title": "Visa Gold",
+				"cardNumber": "4222 2222 2222 2",
+				"cardholderName": "Lena"
+			},
+			"updatedAt": "2026-01-08T12:00:00Z"
+		},
+		{
+			"itemId": "lena",
+			"vaultId": "private",
+			"category": "identity",
+			"data": {
+				"title": "Lena Brandt",
+				"firstName": "Lena",
+				"lastName": "Brandt",
+				"email": "lena@brandt.example"
+			},
+			"updatedAt": "2026-01-09T12:00:00Z"
+		},
+		{
+			"itemId": "github",
+			"vaultId": "linden",
+			"category": "authenticator",
+			"data": {
+				"title": "GitHub",
+				"totpSecret": "",
+				"totpAccountName": "",
+				"totpIssuer": "GitHub Inc"
+			},
+			"updatedAt": "2025-11-03T12:00:00Z"
+		},
+		{
+			"itemId": "proton",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Proton",
+				"username": "lena",
+				"url": "account.proton.me",
+				"totpIssuer": "Proton AG",
+				"totpAccountName": "lena.codes"
+			},
+			"updatedAt": "2025-11-04T12:00:00Z"
+		},
+		{
+			"itemId": "2fa",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "2FA"
+			},
+			"updatedAt": "2025-11-05T12:00:00Z"
+		},
+		{
+			"itemId": "1and1",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "1&1"
+			},
+			"updatedAt": "2025-11-06T12:00:00Z"
+		},
+		{
+			"itemId": "oresund",
+			"vaultId": "fields",
+			"category": "login",
+			"data": {
+				"title": "Øresund"
+			},
+			"updatedAt": "2025-11-07T12:00:00Z"
+		},
+		{
+			"itemId": "zoo",
+			"vaultId": "fields",
+			"category": "login",
+			"data": {
+				"title": "Zoo",
+				"tags": ["Home"]
+			},
+			"updatedAt": "2025-11-08T12:00:00Z"
+		},
+		{
+			"itemId": "apple",
+			"vaultId": "fields",
+			"category": "login",
+			"data": {
+				"title": "Apfel",
+				"username": "lena"
+			},
+			"updatedAt": "2025-11-09T12:00:00Z"
+		},
+		{
+			"itemId": "bank",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Bank",
+				"username": "lena",
+				"password": "sesame",
+				"customFields": [
+					{
+						"id": "f",
+						"label": "PIN",
+						"value": "sesame",
+						"type": "password"
+					},
+					{
+						"id": "g",
+						"label": "Kundennummer",
+						"value": "Kornblume 778899",
+						"type": "text"
+					}
+				]
+			},
+			"updatedAt": "2025-11-10T12:00:00Z"
+		},
+		{
+			"itemId": "printer",
+			"vaultId": "office-10",
+			"category": "login",
+			"data": {
+				"title": "Drucker",
+				"url": "im Keller links"
+			},
+			"updatedAt": "2025-11-11T12:00:00Z"
+		},
+		{
+			"itemId": "old-net",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Netzwerk alt"
+			},
+			"updatedAt": "2025-11-12T12:00:00Z",
+			"deletedAt": "2026-03-01T12:00:00Z"
+		}
+	],
+	"expected": {
+		"vaults": ["private", "fields", "office-9", "office-10", "linden"],
+		"tags": ["Home", "Film"],
+		"details": {
+			"netflix": "mira@home.example",
+			"router": "net@brandt.example",
+			"my-net": "",
+			"wp-a": "customer-a.example",
+			"wp-b": "customer-b.example",
+			"wp-mueller": "www.mueller.example",
+			"tram": "",
+			"ostrich": "",
+			"egypt": "Der Schlüssel liegt beim Nachbarn, Code •••• am Tor",
+			"server-10": "root",
+			"server-9": "root",
+			"card": "ends in 2222",
+			"lena": "lena@brandt.example",
+			"github": "GitHub Inc",
+			"proton": "lena",
+			"2fa": "",
+			"1and1": "",
+			"oresund": "",
+			"zoo": "",
+			"apple": "lena",
+			"bank": "lena",
+			"printer": ""
+		},
+		"lists": [
+			{
+				"sorting": "name",
+				"sections": [
+					[
+						"",
+						[
+							"1and1",
+							"2fa",
+							"egypt",
+							"apple",
+							"bank",
+							"printer",
+							"github",
+							"lena",
+							"my-net",
+							"netflix",
+							"oresund",
+							"proton",
+							"router",
+							"server-9",
+							"server-10",
+							"tram",
+							"ostrich",
+							"card",
+							"wp-a",
+							"wp-b",
+							"wp-mueller",
+							"zoo"
+						]
+					]
+				]
+			},
+			{
+				"sorting": "used",
+				"sections": [
+					["Today", ["netflix"]],
+					["Yesterday", ["my-net"]],
+					["February", ["wp-b"]],
+					[
+						"Never used here",
+						[
+							"1and1",
+							"2fa",
+							"egypt",
+							"apple",
+							"bank",
+							"printer",
+							"github",
+							"lena",
+							"oresund",
+							"proton",
+							"router",
+							"server-9",
+							"server-10",
+							"tram",
+							"ostrich",
+							"card",
+							"wp-a",
+							"wp-mueller",
+							"zoo"
+						]
+					]
+				]
+			},
+			{
+				"sorting": "changed",
+				"sections": [
+					["Today", ["netflix"]],
+					["Yesterday", ["router"]],
+					["In the last 7 days", ["my-net"]],
+					["Earlier in March", ["tram", "ostrich", "wp-a"]],
+					["February", ["wp-b"]],
+					["January", ["lena", "card", "server-9", "server-10", "egypt"]],
+					["December 2025", ["wp-mueller"]],
+					[
+						"November 2025",
+						[
+							"printer",
+							"bank",
+							"apple",
+							"zoo",
+							"oresund",
+							"1and1",
+							"2fa",
+							"proton",
+							"github"
+						]
+					]
+				]
+			},
+			{
+				"sorting": "vault",
+				"sections": [
+					[
+						"private",
+						[
+							"netflix",
+							"my-net",
+							"1and1",
+							"2fa",
+							"bank",
+							"lena",
+							"proton",
+							"router",
+							"tram",
+							"ostrich",
+							"card"
+						]
+					],
+					["office-10", ["wp-b", "printer"]],
+					["fields", ["egypt", "apple", "oresund", "zoo"]],
+					["office-9", ["server-9", "server-10"]],
+					["linden", ["github", "wp-a", "wp-mueller"]]
+				],
+				"usedVaults": 2
+			},
+			{
+				"sorting": "name",
+				"vaultId": "fields",
+				"sections": [["", ["egypt", "apple", "oresund", "zoo"]]]
+			},
+			{
+				"sorting": "used",
+				"vaultId": "private",
+				"sections": [
+					["Today", ["netflix"]],
+					["Yesterday", ["my-net"]],
+					[
+						"Never used here",
+						[
+							"1and1",
+							"2fa",
+							"bank",
+							"lena",
+							"proton",
+							"router",
+							"tram",
+							"ostrich",
+							"card"
+						]
+					]
+				]
+			}
+		],
+		"searches": [
+			{
+				"query": "net",
+				"hits": ["netflix", "my-net", "router"]
+			},
+			{
+				"query": "NETZ",
+				"hits": ["my-net"]
+			},
+			{
+				"query": "mueller word",
+				"hits": ["wp-mueller"]
+			},
+			{
+				"query": "word",
+				"hits": ["wp-b", "wp-a", "wp-mueller"]
+			},
+			{
+				"query": "lindenhof",
+				"hits": ["github", "wp-a", "wp-mueller"]
+			},
+			{
+				"query": "ab",
+				"hits": ["github", "wp-a", "wp-mueller"]
+			},
+			{
+				"query": "ab word",
+				"hits": ["wp-a", "wp-mueller"]
+			},
+			{
+				"query": "nachbar",
+				"hits": ["egypt"],
+				"reason": {
+					"before": "… liegt beim ",
+					"found": "Nachbar",
+					"after": "n, Code •••• am Tor zweite Zeile"
+				}
+			},
+			{
+				"query": "sesame",
+				"hits": [],
+				"near": []
+			},
+			{
+				"query": "netflux",
+				"hits": [],
+				"near": ["netflix"]
+			},
+			{
+				"query": "proton ag",
+				"hits": ["proton"]
+			},
+			{
+				"query": "lena.codes",
+				"hits": ["proton"]
+			},
+			{
+				"query": "keller",
+				"hits": ["printer"]
+			},
+			{
+				"query": "strasse",
+				"hits": ["tram"]
+			},
+			{
+				"query": "straße",
+				"hits": ["tram"]
+			},
+			{
+				"query": "server 9",
+				"hits": ["server-9", "server-10"]
+			},
+			{
+				"query": "kornblume",
+				"hits": ["bank"],
+				"reason": {
+					"before": "Kundennummer ",
+					"found": "Kornblume",
+					"after": " ••••"
+				}
+			},
+			{
+				"query": "home",
+				"hits": ["netflix", "router", "zoo"]
+			},
+			{
+				"query": "lena brandt",
+				"hits": ["lena"]
+			},
+			{
+				"query": "apfle",
+				"hits": [],
+				"near": ["apple"]
+			},
+			{
+				"query": "ne",
+				"hits": ["netflix", "my-net", "router"]
+			},
+			{
+				"query": "oresund",
+				"hits": ["oresund"]
+			},
+			{
+				"query": "mira@home.example",
+				"hits": ["netflix"]
+			},
+			{
+				"query": "lena@",
+				"hits": ["apple", "bank", "lena", "proton"]
+			},
+			{
+				"query": "Яндекс",
+				"hits": [],
+				"near": []
+			}
+		]
+	}
+}

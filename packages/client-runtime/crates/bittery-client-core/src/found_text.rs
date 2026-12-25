@@ -3,13 +3,25 @@
 use std::cmp::Ordering;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
-/// Small letters without their dots and accents.
+/// Small letters without their dots, accents and strokes.
 pub(crate) fn plain(text: &str) -> String {
     let small = text.to_lowercase();
-    small
-        .nfkd()
-        .filter(|sign| !is_combining_mark(*sign))
-        .collect()
+    let without_marks = small.nfkd().filter(|sign| !is_combining_mark(*sign));
+    let without_strokes = without_marks.map(|sign| match sign {
+        'ø' => 'o',
+        'ł' => 'l',
+        'đ' => 'd',
+        _ => sign,
+    });
+    without_strokes.collect()
+}
+
+/// Where a name stands in the alphabet. A search takes these letters as they are written.
+fn in_alphabet(text: &str) -> String {
+    plain(text)
+        .replace('ß', "ss")
+        .replace('æ', "ae")
+        .replace('œ', "oe")
 }
 
 fn words_in(plain: &str) -> impl Iterator<Item = String> + '_ {
@@ -59,7 +71,7 @@ pub(crate) fn letters_apart(one: &str, other: &str) -> usize {
 
 /// The order of names in a list. Equal ones are only told apart by their exact spelling.
 pub(crate) fn by_name(one: &str, other: &str) -> Ordering {
-    let (one_plain, other_plain) = (plain(one), plain(other));
+    let (one_plain, other_plain) = (in_alphabet(one), in_alphabet(other));
     natural(&one_plain, &other_plain).then_with(|| one.cmp(other))
 }
 

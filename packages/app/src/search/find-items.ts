@@ -176,8 +176,12 @@ function scoreOf(index: Index, words: string[]): number {
 	const begins = (list: string[], part: string) =>
 		list.some((word) => word.startsWith(part));
 	const inName = words.filter((part) => begins(nameWords, part)).length;
-	const missing = words.filter(
-		(part) => !begins(nameWords, part) && !begins(otherWords, part),
+	// Whoever types a whole address means all of its words.
+	const missing = words.filter((word) =>
+		word
+			.split(/[^a-z0-9]+/)
+			.filter(Boolean)
+			.some((part) => !begins(nameWords, part) && !begins(otherWords, part)),
 	);
 	if (missing.length === 0) return words.length > 1 ? 2 + inName / 10 : 1;
 	// The rest may stand in a note, but not all of it if there is only half a word.
