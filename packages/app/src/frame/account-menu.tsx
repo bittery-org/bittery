@@ -86,7 +86,7 @@ export function AccountMenu() {
 							onChoose={(choose) =>
 								leave(() => {
 									// The Vault or the Item in the address belongs to the Account before.
-									void navigate({ to: "/vaults" });
+									void navigate({ to: "/vaults", ignoreBlocker: true });
 									choose();
 								})
 							}
