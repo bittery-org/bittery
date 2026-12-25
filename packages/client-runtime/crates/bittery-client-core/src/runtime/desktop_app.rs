@@ -146,12 +146,12 @@ impl Runtime {
         for account_id in self.unlocked_accounts() {
             self.keep_session(&account_id).await;
         }
-        let requests = to_ask
-            .iter()
-            .filter_map(|account_id| self.ask_for_unlock_key(account_id, asker, false).ok());
-        Ok(RuntimeResponse::UnlockKeysRequested {
-            requests: requests.collect(),
-        })
+        let mut requests = Vec::new();
+        for account_id in &to_ask {
+            let asked = self.ask_for_unlock_key(account_id, asker, false);
+            requests.extend(asked.await.ok());
+        }
+        Ok(RuntimeResponse::UnlockKeysRequested { requests })
     }
 
     /// A browser forgets the Session at its end, and then the key from the app would open an Account that

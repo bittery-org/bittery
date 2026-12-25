@@ -330,6 +330,7 @@ impl Runtime {
         let mut accounts = Vec::new();
         let mut targets = Vec::new();
         for (account_id, locked) in begun {
+            self.until_locks_are_stored(&account_id).await;
             let material = self.biometric_material(&account_id, &hardware, period);
             let failure = match (material.await, locked) {
                 (Ok((_, _, document)), Ok(locked)) => match document.device_key() {

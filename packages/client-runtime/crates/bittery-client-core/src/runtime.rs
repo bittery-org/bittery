@@ -530,7 +530,7 @@ impl Runtime {
                 self.follow_desktop_app(&asker, accounts).await
             }
             Request::RequestUnlockKey { account_id, asker } => {
-                self.request_unlock_key(&account_id, &asker)
+                self.request_unlock_key(&account_id, &asker).await
             }
             Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
             Request::Lock { account_id } => {

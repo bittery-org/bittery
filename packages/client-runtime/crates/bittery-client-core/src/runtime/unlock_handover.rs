@@ -39,24 +39,26 @@ impl UnlockKeyRequest {
 
 impl Runtime {
     /// After a click of the person.
-    pub(super) fn request_unlock_key(
+    pub(super) async fn request_unlock_key(
         &self,
         account_id: &AccountId,
         asker: &str,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let request = self.ask_for_unlock_key(account_id, asker, true)?;
+        let request = self.ask_for_unlock_key(account_id, asker, true).await?;
         Ok(RuntimeResponse::UnlockKeysRequested {
             requests: vec![request],
         })
     }
 
     /// `asker` is what the desktop app sees of this program.
-    pub(super) fn ask_for_unlock_key(
+    pub(super) async fn ask_for_unlock_key(
         &self,
         account_id: &AccountId,
         asker: &str,
         is_by_hand: bool,
     ) -> Result<UnlockKeyRequest, RuntimeError> {
+        let begun = self.until_lock(account_id)?.cancellation();
+        self.until_locks_are_stored(account_id).await;
         let alive = self.until_lock(account_id)?;
         let state = self.require_snapshot(account_id)?;
         let at = self.moment()?;
@@ -71,7 +73,10 @@ impl Runtime {
             public_key: key.public_key(),
         };
         // Somebody may have locked it since the app said that it is open there.
-        if alive.is_over() || (account.desktop_app.is_locked_by_hand && !is_by_hand) {
+        if begun.is_cancelled()
+            || alive.is_over()
+            || (account.desktop_app.is_locked_by_hand && !is_by_hand)
+        {
             return Err(ended_meanwhile());
         }
         account.asked_unlock = Some(AskedUnlock {
