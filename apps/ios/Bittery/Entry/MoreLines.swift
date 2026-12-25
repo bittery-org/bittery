@@ -3,12 +3,19 @@ import SwiftUI
 /// Everything that is not in the form yet and could be.
 struct MoreLines: View {
 	let model: EntryModel
+	@State private var isChoosing = false
+	@State private var isUnreadable = false
 
 	var body: some View {
+		VStack(alignment: .leading, spacing: 4) { menu }
+	}
+
+	@ViewBuilder private var menu: some View {
 		Menu {
 			ofKind
 			if model.draft.category != .secureNote { line(.text(.notes), .itemValueNote, .lucideFileText) }
 			line(.tags, .tags, .lucideTag)
+			Button { isChoosing = true } label: { Label { Text(.itemValueFile) } icon: { Image(.lucidePaperclip) } }
 			Button { model.add(CustomField(id: UUID().uuidString, label: "", type: .text, value: ""), to: \.fields) } label: {
 				Label { Text(.formOwnField) } icon: { Image(.lucidePencil) }
 			}
@@ -23,6 +30,14 @@ struct MoreLines: View {
 		}
 		.bitteryButton(.quiet)
 		.frame(maxWidth: .infinity, alignment: .leading)
+		.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
+			let files = ((try? chosen.get()) ?? []).map(ChosenFile.init)
+			isUnreadable = files.contains { $0 == nil }
+			for file in files.compactMap(\.self) {
+				model.add(EntryFile(id: UUID().uuidString, name: file.name, size: file.size, chosen: file), to: \.files)
+			}
+		}
+		if isUnreadable { Problem(.errorFileUnreadable) }
 	}
 
 	@ViewBuilder private var ofKind: some View {

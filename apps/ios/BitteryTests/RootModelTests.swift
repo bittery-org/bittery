@@ -38,6 +38,21 @@ struct RootModelTests {
 		}
 	}
 
+	@Test(.timeLimit(.minutes(1))) func aLockTakesAwayWhatIsOpenWhateverLiesAboveThePage() async {
+		let core = FakeCore()
+		await watching(core) { model in
+			var left = 0
+			model.onLeave = { left += 1 }
+			await shows(.unlock(.lena), model)
+			_ = await core.request(.quickUnlock(accountId: "lena", masterPassword: "richtig"))
+			await shows(.main(open), model)
+			let before = left
+			_ = await core.request(.lock(accountId: "lena"))
+			await shows(.unlock(.lena), model)
+			#expect(left == before + 1)
+		}
+	}
+
 	@Test(.timeLimit(.minutes(1))) func withoutAnAccountSomebodySignsIn() async {
 		await watching(FakeCore(accounts: [])) { await shows(.signIn(nil), $0) }
 	}

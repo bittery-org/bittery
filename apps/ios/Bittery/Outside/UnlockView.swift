@@ -34,7 +34,8 @@ struct UnlockView: View {
 		.task(id: root.visits) {
 			guard UIApplication.shared.applicationState != .background else { return }
 			await model.readBiometrics(of: root.accounts.map(\.accountId))
-			if !root.wasLockedByHand, model.isWithBiometrics { await model.openWithBiometrics() }
+			// It must not end with this page: the page goes as soon as Core says that the Account is open.
+			if !root.wasLockedByHand, model.isWithBiometrics { prompt() }
 		}
 		.sensoryFeedback(trigger: model.unlock) { _, now in
 			if case .refused = now { .error } else { nil }

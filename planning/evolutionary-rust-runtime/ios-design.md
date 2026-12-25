@@ -58,6 +58,8 @@ apps/ios/
 | Biometric key | P-256 in the Secure Enclave for each Account, with `.privateKeyUsage` and `.biometryCurrentSet`. The public half seals without a prompt. There is no way around it with the code of the phone |
 | Database | Excluded from backups, file protection `complete` |
 | New installation | The Keychain outlives a deleted app. If the folder is not there, what is left in the Keychain goes first |
+| Auto-lock in the background | iOS can stop the app soon after somebody left it, and then no clock runs in it. It locks when somebody comes back and before anything can be seen, and until then the keys stay in the memory of the stopped app |
+| Files of an Item | A file that somebody looks at lies in a folder of its own, excluded from backups and with file protection `complete`. It is deleted when it is closed, with a Lock, and when the app starts. A PDF is shown from the memory, because Quick Look keeps a copy of it that the app cannot delete |
 | App switcher | A window of its own above everything, also above sheets, as soon as the app is no longer active |
 | Screenshots | iOS cannot forbid them. While the screen is recorded or mirrored, secrets stay hidden |
 | Clipboard | `localOnly` with an expiration of 30 seconds. The system clears it, also when the app is gone |
