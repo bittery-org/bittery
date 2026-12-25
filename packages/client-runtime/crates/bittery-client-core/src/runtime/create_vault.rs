@@ -43,7 +43,7 @@ impl Runtime {
             *text = text.trim().to_owned();
         }
         vault.short_form = vault.short_form.map(|it| it.trim().to_owned());
-        if !(2..=VAULT_NAME_MAX_CHARS).contains(&vault.name.chars().count()) {
+        if !(1..=VAULT_NAME_MAX_CHARS).contains(&vault.name.chars().count()) {
             return Err(invalid_request("Vault name is outside the shared bound"));
         }
         if !(1..=VAULT_ICON_MAX_CHARS).contains(&vault.icon.chars().count()) {

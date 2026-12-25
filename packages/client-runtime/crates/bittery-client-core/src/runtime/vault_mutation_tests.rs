@@ -61,7 +61,7 @@ async fn rename_is_durably_accepted_without_publishing_unconfirmed_vault_authori
 async fn invalid_metadata_is_rejected_before_durable_acceptance() {
     let h = seeded(true).await;
     for (name, icon) in [
-        (Some(" x ".into()), VaultTextPatch::Unchanged),
+        (Some("  ".into()), VaultTextPatch::Unchanged),
         (Some("x".repeat(201)), VaultTextPatch::Unchanged),
         (
             None,
