@@ -1,9 +1,9 @@
 import type { AuditLogEvent } from "@bittery/client-runtime/protocol";
 import { m } from "@bittery/i18n/paraglide/messages";
-import { firstNameOf } from "../vaults/people";
 
 /** What the page knows about the ids in an event, as far as this person may see it. */
 export interface KnownNames {
+	/** As short as it can be without meaning somebody else too. */
 	person: (userId: string) => string | undefined;
 	vault: (vaultId: string) => string | undefined;
 	item: (itemId: string) => { title: string; vaultId: string } | undefined;
@@ -42,10 +42,8 @@ export function eventWord(event: AuditLogEvent, known: KnownNames): string {
 		const name = known.vault(vaultId);
 		return name ? m.event_quoted({ name }) : m.event_a_vault();
 	};
-	const personNamed = (userId = id) => {
-		const name = known.person(userId);
-		return name ? firstNameOf(name) : m.admin_somebody();
-	};
+	const personNamed = (userId = id) =>
+		known.person(userId) ?? m.admin_somebody();
 	const role = roleWord(details.role);
 	const itemNamed = () => {
 		const item = known.item(id);

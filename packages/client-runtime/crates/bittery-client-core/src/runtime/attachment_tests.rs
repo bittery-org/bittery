@@ -101,6 +101,36 @@ async fn a_file_that_is_shorter_or_longer_than_it_said_is_not_stored() {
     assert_eq!(storage.running.load(Ordering::SeqCst), 0);
 }
 
+/// The person hears it before anything is sent.
+#[tokio::test]
+async fn a_file_that_no_server_takes_is_refused_at_once() {
+    let (device, storage) = device().await;
+    let asked = device.server.state().received.len();
+    for (file_size, is_too_large) in [(1_207_959_498_u64, false), (1_207_959_499, true)] {
+        let mut request = upload("bank", CONTENT);
+        let RuntimeRequest::UploadAttachment {
+            file_size: size, ..
+        } = &mut request
+        else {
+            unreachable!("this is an upload")
+        };
+        *size = file_size;
+        let refused = device.request_with(request, chosen(CONTENT)).await;
+        assert_eq!(code(refused), RuntimeErrorCode::SizeRejected);
+        let is_unasked = device.server.state().received.len() == asked;
+        if is_too_large {
+            continue;
+        }
+        assert!(
+            !is_unasked,
+            "{file_size} is allowed, and only the file is shorter"
+        );
+        device.server.state().received.truncate(asked);
+    }
+    assert_eq!(device.server.state().received.len(), asked);
+    assert_eq!(storage.stored.lock().unwrap().len(), 1);
+}
+
 /// Without an answer the file may have arrived, so the Server decides whether it has one.
 #[tokio::test]
 async fn an_uncertain_upload_counts_when_the_server_has_it_and_a_refused_one_never() {

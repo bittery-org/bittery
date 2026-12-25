@@ -1,6 +1,7 @@
 import { creatableVaults } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { Chooser, ChosenField, Field, toast } from "@bittery/ui";
+import { Chooser, ChosenField, Field } from "@bittery/ui";
+import { useToast } from "../../frame/messages";
 import { useMakeVault } from "../../vaults/use-make-vault";
 import { MOST_RECENT, useVaultChoices } from "../../vaults/vault-look";
 import { useItems } from "../items-provider";
@@ -10,6 +11,7 @@ import { useEntry } from "./use-entry-form";
 /** Where the Item lies, and who sees it there. A Vault that is not there yet is made on the way. */
 export function VaultLine() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { draft, change } = useEntry();
 	const { sortedVaults, recentVaultIds } = useItems();
 	const makeVault = useMakeVault();

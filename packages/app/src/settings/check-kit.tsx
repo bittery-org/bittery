@@ -1,7 +1,8 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button } from "@bittery/ui";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { LastCharactersField } from "../kit/last-characters";
 import { useCheckKit } from "../kit/use-check-kit";
@@ -21,6 +22,7 @@ export function CheckKit({
 	onDone: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const checkKit = useCheckKit();
 	const { accountId } = useItems();
 	const checking = useAttempt();

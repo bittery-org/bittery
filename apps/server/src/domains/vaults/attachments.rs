@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 
 use super::{
     access::{assert_item_write_access, assert_read_access, insert_item_sync_event, load_item_row},
-    key::require_current_vault_key,
+    key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, ItemIdInput, SuccessResponse,
     UpdateAttachmentInput, VaultAttachmentResponse,
@@ -31,7 +31,8 @@ use crate::{
 };
 
 const ATTACHMENT_ENVELOPE_VERSION: i32 = 1;
-const ATTACHMENT_UPLOAD_KEY_TTL_MS: i64 = 15 * 60 * 1000;
+/// An Item comes with the names of all its files, so together they have to fit into one answer.
+const FILES_PER_ITEM: i64 = 100;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -152,10 +153,11 @@ fn create_attachment_key(
     user_id: &str,
     item_id: &str,
     file_name: &str,
+    lifetime: time::Duration,
 ) -> Result<String, storage::StorageError> {
     let safe_name = storage::sanitize_file_name(file_name);
     let upload_id = random_uuid_like();
-    let expires_at_ms = now_unix_ms() + ATTACHMENT_UPLOAD_KEY_TTL_MS;
+    let expires_at_ms = now_unix_ms() + lifetime.whole_milliseconds() as i64;
     let signature = sign_attachment_upload_intent(
         signing_secret,
         &format!("{user_id}:{item_id}:{upload_id}:{expires_at_ms}"),
@@ -352,6 +354,13 @@ pub(crate) async fn update_vault_attachment(
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
+    if !is_storable_ciphertext(
+        &input.encrypted_name,
+        FILE_NAME_CIPHERTEXT_MAX_BYTES,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) {
+        return Err(AppError::bad_request("Invalid encrypted attachment name"));
+    }
     // The new name is encrypted for the Vault that the request names.
     if attachment.vault_id != input.vault_id {
         return Err(AppError::conflict("Attachment authority changed"));
@@ -492,8 +501,10 @@ pub(super) fn encrypted_attachment_storage_size(file_size: i32) -> i64 {
     40 + ciphertext_length + iv_length + "AES-GCM-AAD-V1".len() as i64
 }
 
-pub(super) fn pending_attachment_upload_expiry(now: OffsetDateTime) -> OffsetDateTime {
-    now + time::Duration::minutes(15)
+/// How long an upload may take, by its encrypted size. The clients allow a slow line one second for
+/// every 32 KiB, so nobody has sent everything and hears then that it was too late.
+pub(super) fn attachment_upload_lifetime(storage_size: i32) -> time::Duration {
+    time::Duration::minutes(15) + time::Duration::seconds(i64::from(storage_size) / (32 * 1024))
 }
 
 async fn load_attachment_access<'e>(
@@ -528,6 +539,7 @@ mod capability_token_tests {
             "user_123",
             "item_456",
             "secret file.enc",
+            time::Duration::minutes(15),
         )
         .expect("attachment key should be created");
 

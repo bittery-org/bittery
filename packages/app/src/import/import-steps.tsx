@@ -47,9 +47,12 @@ const endingsOf = (id: ImportProviderId) =>
 
 export function ChooseProvider({
 	begun,
+	isOverElsewhere = false,
 	onChoose,
 	onForget,
 }: {
+	/** Another tab was faster, so there is nothing left to do for this file. */
+	isOverElsewhere?: boolean;
 	/** What stopped in the middle, until the same file comes again. */
 	begun: readonly BegunImport[];
 	onChoose: (id: ImportProviderId) => void;
@@ -58,6 +61,11 @@ export function ChooseProvider({
 	const { m } = useI18n();
 	return (
 		<div className={settingStack}>
+			{isOverElsewhere && (
+				<SettingText role="status">
+					<b>{m.import_elsewhere_over()}</b>
+				</SettingText>
+			)}
 			{begun.map(({ hash, parts, total }) => (
 				<SettingText key={hash} data-testid="import-begun">
 					<b>
@@ -467,6 +475,23 @@ export function Running({
 						{m.import_hold()}
 					</Button>
 				)}
+			</SettingEnd>
+		</div>
+	);
+}
+
+/** Two imports at once would bring everything twice. */
+export function Elsewhere({ onBack }: { onBack: () => void }) {
+	const { m } = useI18n();
+	return (
+		<div className={settingStack} data-testid="import-elsewhere">
+			<SettingText role="status">
+				<b>{m.import_elsewhere()}</b> {m.import_elsewhere_text()}
+			</SettingText>
+			<SettingEnd>
+				<Button data-first-focus onClick={onBack}>
+					{m.ui_back()}
+				</Button>
 			</SettingEnd>
 		</div>
 	);

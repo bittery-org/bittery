@@ -112,7 +112,39 @@ impl Runtime {
         self.check_copy(to, &copy.item_id, &original, cancellation)
             .await?;
         self.fetch_from_server(from, cancellation).await?;
-        self.trash_unchanged(from, &original.record).await
+        let trashed = self.trash_unchanged(from, &original.record).await?;
+        self.look_again(from, &original.record, trashed).await
+    }
+
+    /// Somebody may have added a file after the last look and before the Trash. It is not in the copy, so
+    /// the original comes back. The same happens if the Server refused the Trash.
+    ///
+    /// Without an answer the copy counts. The original is in the Trash with everything that it has.
+    async fn look_again(
+        &self,
+        account_id: &AccountId,
+        copied: &AuthorityItemRecord,
+        trashed: String,
+    ) -> Result<(), RuntimeError> {
+        let never = RequestCancellation::new();
+        let item_id = copied.id.clone();
+        match self.at_the_server(account_id, &item_id, &never).await {
+            Ok(state) => {
+                let now = state.item(&item_id);
+                if now.is_none_or(|now| now.attachments == copied.attachments) {
+                    return Ok(());
+                }
+                let account_id = account_id.clone();
+                let back = ItemChange::restore(account_id, item_id);
+                self.accept_item_change(back, never).await?;
+            }
+            Err(error) if error.code == RuntimeErrorCode::NotApplied => {
+                let let_go = self.dismiss_unsaved_change(account_id.clone(), trashed);
+                let_go.await?;
+            }
+            Err(_) => return Ok(()),
+        }
+        Err(changed_meanwhile())
     }
 
     async fn fetch_from_server(
@@ -227,39 +259,35 @@ impl Runtime {
     }
 
     /// In one step with the last look at the original, so that no change of it gets lost. Nobody can
-    /// give up here: an error has to mean that the original is still there.
+    /// give up here: an error has to mean that the original is still there. Answers the Operation.
     async fn trash_unchanged(
         &self,
         account_id: &AccountId,
         copied: &AuthorityItemRecord,
-    ) -> Result<(), RuntimeError> {
-        self.accept_work(
-            account_id,
-            &RequestCancellation::new(),
-            |state, session, now| {
-                let current = state.item(&copied.id);
-                let is_unchanged = state.waiting_change_of(&copied.id).is_none()
-                    && current.is_some_and(|current| {
-                        current.version == copied.version
-                            && current.vault_id == copied.vault_id
-                            && current.attachments == copied.attachments
-                    });
-                if !is_unchanged {
-                    return Err(changed_meanwhile());
-                }
-                let intent = ExistingItemIntent::Trash;
-                let operation = self.prepare_existing_item_operation(
-                    state,
-                    &session.keys,
-                    &copied.id,
-                    intent,
-                    now,
-                )?;
-                Ok((operation, ()))
-            },
-        )
-        .await?;
-        Ok(())
+    ) -> Result<String, RuntimeError> {
+        let never = RequestCancellation::new();
+        let work = self.accept_work(account_id, &never, |state, session, now| {
+            let current = state.item(&copied.id);
+            let is_unchanged = state.waiting_change_of(&copied.id).is_none()
+                && current.is_some_and(|current| {
+                    current.version == copied.version
+                        && current.vault_id == copied.vault_id
+                        && current.attachments == copied.attachments
+                });
+            if !is_unchanged {
+                return Err(changed_meanwhile());
+            }
+            let intent = ExistingItemIntent::Trash;
+            let operation = self.prepare_existing_item_operation(
+                state,
+                &session.keys,
+                &copied.id,
+                intent,
+                now,
+            )?;
+            Ok((operation, ()))
+        });
+        Ok(work.await?.operation_id)
     }
 
     /// As far as this Device still can. Two Items are better than none.

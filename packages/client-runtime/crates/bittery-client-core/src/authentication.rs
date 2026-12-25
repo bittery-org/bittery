@@ -71,6 +71,9 @@ impl PreparedPasswordProof {
     }
 }
 
+/// As `SECURITY.md` says.
+const MIN_SALT_BYTES: usize = 16;
+
 pub(crate) async fn prepare_password_proof(
     http: &AuthHttpClient<'_>,
     input: AuthenticationInput<'_>,
@@ -116,6 +119,12 @@ pub(crate) async fn prepare_password_proof(
     .map_err(|_| authentication_failure("Account keys could not be derived"))?;
     ensure_not_cancelled(&cancellation)?;
 
+    // Whitespace is no digit here, so the length says how many bytes there are.
+    let is_salt = attempt.salt.len() >= 2 * MIN_SALT_BYTES
+        && attempt.salt.bytes().all(|digit| digit.is_ascii_hexdigit());
+    if !is_salt {
+        return Err(authentication_failure("SRP challenge is invalid"));
+    }
     let private_key = srp_private_key(&srp, &attempt.salt, &derived.auth_key)
         .map_err(|_| authentication_failure("SRP challenge is invalid"))?;
     let client_session = srp
@@ -425,13 +434,17 @@ mod tests {
     }
 
     fn start_response(kdf: Value) -> String {
+        start_response_with(kdf, SALT, "02")
+    }
+
+    fn start_response_with(kdf: Value, salt: &str, server_public_key: &str) -> String {
         completed(
             201,
             json!({
                 "attemptId": "attempt-1",
                 "kdfParams": kdf,
-                "salt": SALT,
-                "serverPublicKey": "02"
+                "salt": salt,
+                "serverPublicKey": server_public_key
             }),
         )
     }
@@ -683,5 +696,37 @@ mod tests {
 
         assert_eq!(verified.kdf_profile, stronger);
         assert_eq!(executor.requests().len(), 3);
+    }
+
+    /// Whatever a Server sends here is an answer, and never the end of the app.
+    #[tokio::test]
+    async fn a_challenge_that_no_server_sends_is_refused() {
+        let number = "ab".repeat(512);
+        let kdf = || {
+            let profile = current_kdf_profile();
+            json!({
+                "algorithm": profile.algorithm,
+                "iterations": profile.iterations,
+                "schemaVersion": profile.schema_version
+            })
+        };
+        for (salt, public) in [
+            (&SALT[..30], number.as_str()),
+            (&SALT[..63], &number),
+            ("", &number),
+            (&"zz".repeat(16), &number),
+            (&format!("{}  ", &SALT[..30]), &number),
+            (SALT, "abc"),
+            (SALT, ""),
+            (SALT, &"ab".repeat(513)),
+            (SALT, &"00".repeat(512)),
+        ] {
+            let answer = start_response_with(kdf(), salt, public);
+            let (transport, url) = client(Arc::new(ScriptedExecutor::new(vec![answer])));
+            let http = AuthHttpClient::new(&transport, &url, false, metadata()).unwrap();
+            let refused = prepare_password_proof(&http, input(None), RequestCancellation::new());
+            let error = refused.await.err().expect("it is refused");
+            assert_eq!(error.message, "SRP challenge is invalid", "{salt} {public}");
+        }
     }
 }

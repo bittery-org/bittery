@@ -31,7 +31,7 @@ impl Runtime {
                 .platform_storage
                 .load_account_metadata(account_id, &state.incarnation)
                 .await?
-                .ok_or_else(|| startup_invariant("active Account has no generation metadata"))?;
+                .ok_or_else(crate::replica::unreadable_local_data)?;
             if state.user_id != metadata.user_id {
                 return Err(crate::replica::unreadable_local_data());
             }

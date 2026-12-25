@@ -14,6 +14,8 @@ mock.module("@bittery/ui", () => ({
 	toast: Object.assign(say("ok"), { error: say("not") }),
 }));
 mock.module("../team/use-team", () => ({ TEAM_KEYS: [] }));
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeGiveAccess: () => ({
 		mutateAsync: async (input: {

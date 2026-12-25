@@ -13,7 +13,6 @@ import {
 	QuietPlace,
 	Row,
 	RowGroup,
-	toast,
 } from "@bittery/ui";
 import {
 	IconChevronDown,
@@ -24,6 +23,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { useFrame } from "../frame/frame-context";
+import { useToast } from "../frame/messages";
 import { ItemUnder } from "../items/item-card";
 import { ItemTile } from "../items/item-tile";
 import { type Item, useItems } from "../items/items-provider";
@@ -331,6 +331,7 @@ function PasswordRow({
 /** Somebody took care of it in another way. It can come back, so nobody is asked. */
 function useTickOff() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const note = async ({ accountId, id }: Item, isHandled: boolean) => {
 		try {

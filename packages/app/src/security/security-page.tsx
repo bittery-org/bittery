@@ -2,12 +2,11 @@ import { useI18n } from "@bittery/i18n/react";
 import {
 	CardList,
 	LoadingRows,
-	Paper,
+	LongPaper,
 	PaperHeading,
 	QuietPlace,
 	Row,
 	type RowCard,
-	toast,
 } from "@bittery/ui";
 import {
 	IconChevronDown,
@@ -17,8 +16,9 @@ import {
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ComponentProps, useEffect, useRef } from "react";
 import { useFrame } from "../frame/frame-context";
+import { useToast } from "../frame/messages";
 import { useMadePasswords } from "../items/entry/made-passwords";
 import { ItemUnder } from "../items/item-card";
 import { ItemTile } from "../items/item-tile";
@@ -100,7 +100,8 @@ function ToDo({ report }: { report: PasswordReport }) {
 	const { focusSearch } = useFrame();
 	const { openId, open, close } = useOpenItem();
 	const { isComplete } = useLeakCheck();
-	useWordAboutWaiting(openId);
+	const { waitingFor } = useMadePasswords();
+	useWordAboutWaiting(openId, waitingFor);
 	const items = report.groups.flatMap(({ items }) => items);
 	const title =
 		report.toDo === 1
@@ -121,11 +122,16 @@ function ToDo({ report }: { report: PasswordReport }) {
 			</AsideLead>
 			<LeakQuestion />
 			{report.groups.map((group) => (
-				<Group key={group.items[0].id} group={group}>
-					{group.items.map((item) => (
+				<Group
+					key={group.items[0].id}
+					group={group}
+					openIndex={group.items.findIndex(({ id }) => id === openId)}
+				>
+					{(item) => (
 						<PasswordRow
 							key={item.id}
 							item={item}
+							waits={waitingFor(item) !== undefined}
 							isLeaked={group.problem === "leaked"}
 							onOpen={() => (item.id === openId ? close() : open(item.id))}
 							card={
@@ -139,7 +145,7 @@ function ToDo({ report }: { report: PasswordReport }) {
 									: null
 							}
 						/>
-					))}
+					)}
 				</Group>
 			))}
 		</CardList>
@@ -148,11 +154,10 @@ function ToDo({ report }: { report: PasswordReport }) {
 
 function Group({
 	group: { problem, items, isAlsoWeak },
-	children,
+	...rows
 }: {
 	group: PasswordGroup;
-	children: ReactNode;
-}) {
+} & Pick<ComponentProps<typeof LongPaper<Item>>, "openIndex" | "children">) {
 	const { m } = useI18n();
 	const { vaultById } = useItems();
 	const [first] = items;
@@ -179,18 +184,21 @@ function Group({
 	return (
 		<section>
 			<PaperHeading>{heading}</PaperHeading>
-			<Paper aria-label={heading}>{children}</Paper>
+			<LongPaper aria-label={heading} entries={items} {...rows} />
 		</section>
 	);
 }
 
 function PasswordRow({
 	item,
+	waits,
 	isLeaked,
 	onOpen,
 	card,
 }: {
 	item: Item;
+	/** Somebody has taken a new password along, and nobody has said that it is set. */
+	waits: boolean;
 	isLeaked: boolean;
 	onOpen: () => void;
 	card: RowCard | null;
@@ -198,7 +206,6 @@ function PasswordRow({
 	const { m } = useI18n();
 	const { names, vaultById } = useItems();
 	const vault = vaultById.get(item.vaultId)?.name;
-	const waits = useMadePasswords().waitingFor(item) !== undefined;
 	const isTwinHere = names.hasTwinInVault(item);
 	return (
 		<Row
@@ -250,10 +257,13 @@ function PasswordRow({
 }
 
 /** Whoever closes the card after they have taken the new password along learns that it is still here. */
-function useWordAboutWaiting(openId: string | null) {
+function useWordAboutWaiting(
+	openId: string | null,
+	waitingFor: (item: Item) => string | undefined,
+) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { items } = useItems();
-	const { waitingFor } = useMadePasswords();
 	const lastId = useRef(openId);
 	useEffect(() => {
 		const last = items.find(({ id }) => id === lastId.current);

@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useLeaveCard } from "../frame/leaving";
 import { useOpenCard } from "../frame/open-card";
 
 export type SettingId =
@@ -33,7 +34,10 @@ interface Settings {
 	/** The one setting that is open as a card. */
 	openId: string | null;
 	open: (id: SettingId) => void;
+	/** Asks first if something would be lost. */
 	close: () => void;
+	/** Everything is saved, so there is nothing to ask. */
+	finish: () => void;
 	/** What the open card shows, if that is not what it shows first. */
 	view: string | undefined;
 	turnTo: (view: string | undefined) => void;
@@ -52,7 +56,8 @@ export function useSettings(): Settings {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-	const { openId, open, close } = useOpenCard("setting");
+	const { openId, open, close: finish } = useOpenCard("setting");
+	const leaveCard = useLeaveCard();
 	const newSheet = useRef<NewSheet | null>(null);
 	const [shown, setShown] = useState<{ id: string | null; view?: string }>({
 		id: openId,
@@ -70,8 +75,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 	const settings = useMemo(
 		(): Settings => ({
 			openId,
-			open,
-			close,
+			open: (id) => leaveCard(() => open(id)),
+			close: () => leaveCard(finish),
+			finish,
 			view: shown.id === openId ? shown.view : undefined,
 			turnTo: (view) => setShown({ id: openId, view }),
 			openNewSheet: (sheet) => {
@@ -80,7 +86,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 			},
 			newSheet,
 		}),
-		[openId, open, close, shown],
+		[openId, open, finish, leaveCard, shown],
 	);
 	return (
 		<SettingsContext.Provider value={settings}>

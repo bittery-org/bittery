@@ -12,6 +12,7 @@ use crate::{
     auth_http::{DeletionAnswer, Failure},
     authentication::credentials_rejected,
     protocol::AccountDeletionOutcome,
+    server_contract::ErrorCode,
     SecretString,
 };
 use bittery_crypto_core::{generate_uuid, normalize_email};
@@ -97,8 +98,9 @@ impl Runtime {
         Err(outcome_unknown())
     }
 
-    /// Whether a deletion whose answer got lost is the reason why the Server refused a sign-in. This
-    /// never deletes anything itself: it repeats the request only for a Session that has ended.
+    /// Whether the Server refused a sign-in because the Account is gone: deleted on another Device, or by
+    /// a request from here whose answer got lost. This never deletes anything itself: it repeats that
+    /// request only for a Session that has ended.
     pub(super) async fn was_deleted(
         &self,
         http: &AuthHttpClient<'_>,
@@ -110,10 +112,7 @@ impl Runtime {
             .platform_storage
             .load_current_session(&snapshot.account_id, &snapshot.incarnation)
             .await?;
-        let Some((session, request_id)) = session
-            .as_ref()
-            .and_then(|session| Some((session, session.deletion_request_id.as_deref()?)))
-        else {
+        let Some(session) = session else {
             return Ok(false);
         };
         let no_answer = || {
@@ -127,9 +126,18 @@ impl Runtime {
             .await
         {
             Ok(_) => return Ok(false),
+            Err(Failure::Refused {
+                code: ErrorCode::AccountDeleted,
+                ..
+            }) => return Ok(true),
             Err(Failure::Refused { status: 401, .. }) => {}
+            // The refusal stands. Only an unanswered deletion makes it worth to find out more.
+            Err(_) if session.deletion_request_id.is_none() => return Ok(false),
             Err(_) => return Err(no_answer()),
         }
+        let Some(request_id) = session.deletion_request_id.as_deref() else {
+            return Ok(false);
+        };
         match http
             .delete_account(&session.token, request_id, email, cancellation)
             .await?

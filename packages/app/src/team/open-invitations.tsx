@@ -16,11 +16,11 @@ import {
 	PaperHeading,
 	Question,
 	Row,
-	toast,
 } from "@bittery/ui";
 import { IconMail, IconX } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
 import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
@@ -190,6 +190,7 @@ const linkPlace = (invitationId: string) => `invitation:${invitationId}`;
 /** Both belong to the list and not to a row: that goes before the answer has been said. */
 function useInvitationCommands(teamId: string) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();

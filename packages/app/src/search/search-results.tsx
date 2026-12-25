@@ -1,5 +1,13 @@
+import { formatNumber } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { announce, Button, CardList, QuietPlace, Shortcut } from "@bittery/ui";
+import {
+	announce,
+	Button,
+	CardList,
+	hitId,
+	QuietPlace,
+	Shortcut,
+} from "@bittery/ui";
 import { IconPlus, IconSearch } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -15,9 +23,13 @@ import {
 import { useCopy } from "../items/copying";
 import { useItemActions } from "../items/item-actions";
 import { useItemCards } from "../items/item-card";
+import { useItems } from "../items/items-provider";
 import { stepsOf } from "../items/steps";
 import { ResultRow } from "./result-row";
 import { type Entry, useSections } from "./sections";
+
+/** The hits, for the field that they belong to. */
+export const HITS = "hits";
 
 /** What the keys in the search field do with the results. */
 export interface ResultKeys {
@@ -31,6 +43,7 @@ export function SearchResults({
 	query: typed,
 	vaultId,
 	keys,
+	field,
 	onLeave,
 	onLeaveTop,
 }: {
@@ -38,6 +51,8 @@ export function SearchResults({
 	/** The search begins in the Vault on the page. */
 	vaultId: string | undefined;
 	keys: RefObject<ResultKeys | null>;
+	/** Where somebody types. The focus stays there. */
+	field: RefObject<HTMLInputElement | null>;
 	/** Somebody went to a place or did something. */
 	onLeave: () => void;
 	onLeaveTop: () => void;
@@ -90,12 +105,26 @@ export function SearchResults({
 	}));
 
 	const hits = entries.filter(({ kind }) => kind === "item").length;
+	const found =
+		hits + sections.reduce((sum, { more = 0 }) => sum + Math.max(0, more), 0);
 	useEffect(() => {
-		if (query)
-			announce(
-				hits === 1 ? m.search_found_one() : m.search_found({ count: hits }),
-			);
-	}, [query, hits, m]);
+		if (!query) return;
+		const count = formatNumber(found);
+		announce(
+			found === 1
+				? m.search_found_one()
+				: found > hits
+					? m.search_found_first({ count, shown: formatNumber(hits) })
+					: m.search_found({ count }),
+		);
+	}, [query, hits, found, m]);
+	const markedId = openId === null && selected ? hitId(selected.id) : null;
+	useEffect(() => {
+		const input = field.current;
+		if (!input || markedId === null) return;
+		input.setAttribute("aria-activedescendant", markedId);
+		return () => input.removeAttribute("aria-activedescendant");
+	}, [field, markedId]);
 
 	if (entries.length === 0) return <NothingFound query={query} />;
 
@@ -106,9 +135,12 @@ export function SearchResults({
 			onClose={close}
 			onLeaveTop={onLeaveTop}
 		>
-			{/* biome-ignore lint/a11y/noStaticElementInteractions: the keys do the same in the search field */}
+			{/* biome-ignore lint/a11y/useSemanticElements: a row opens into a card, and no table can do that */}
 			<div
 				ref={box}
+				id={HITS}
+				role="grid"
+				aria-label={m.search_hits()}
 				className="relative isolate pt-0.5"
 				onMouseMove={(event) => {
 					// The pointer chooses too, but only when it really moves.
@@ -123,19 +155,23 @@ export function SearchResults({
 				}}
 			>
 				{sections.map((section) => (
+					// biome-ignore lint/a11y/useSemanticElements: it is a part of the grid above
 					<section
 						key={section.title ?? "elsewhere"}
+						role="rowgroup"
+						aria-label={section.title ?? undefined}
 						className="mt-5 first:mt-2.5"
 					>
 						{section.title && (
-							<h2
+							<p
+								aria-hidden
 								data-moves
 								className="steps-back mb-1.5 flex h-6 items-center px-inset font-medium text-ink-quiet text-tiny tracking-normal"
 							>
 								{section.title}
-							</h2>
+							</p>
 						)}
-						<ul>
+						<ul role="presentation">
 							{section.entries.map((entry) => (
 								<ResultRow
 									key={entry.id}
@@ -172,6 +208,7 @@ export function SearchResults({
 function useRun(onLeave: () => void) {
 	const navigate = useNavigate();
 	const { restore } = useItemActions();
+	const { tagAddresses } = useItems();
 	return (entry: Exclude<Entry, { kind: "item" | "elsewhere" }>) => {
 		onLeave();
 		switch (entry.kind) {
@@ -182,8 +219,8 @@ function useRun(onLeave: () => void) {
 				});
 			case "tag":
 				return void navigate({
-					to: "/vaults/tag/$tagName",
-					params: { tagName: encodeURIComponent(entry.tag) },
+					to: "/vaults/tag/$tagId",
+					params: { tagId: tagAddresses.wordFor(entry.tag) },
 				});
 			case "person":
 				return void navigate({

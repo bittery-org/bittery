@@ -10,7 +10,7 @@ use super::{
     StoreRecoveryKeyInput, UpdateEmailInput, ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 
@@ -111,7 +111,6 @@ pub(crate) async fn update_email(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
     let new_email = validated_email(&input.new_email)?;
     // A wrong code is counted here, where no later failure takes that back.
     let verification_id = if app_state.config.sends_mail() {
@@ -131,23 +130,6 @@ pub(crate) async fn update_email(
     .await?;
     deliver_email_changed_notice(&app_state.config, &old_email, language);
     app_state.notify_sessions_ended(&session.user_id);
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "email_changed",
-        "user",
-        &session.user_id,
-        Some(
-            json!({ "newEmail": new_email, "vaultKeysUpdated": input.encrypted_vault_keys.len() }),
-        ),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record email change audit event");
-        AppError::internal("Failed to record email change audit event")
-    })?;
-
     Ok(LogoutResponse { success: true })
 }
 
@@ -192,9 +174,7 @@ async fn check_email_change_code(
         .await?;
     match outcome {
         LockoutVerificationCodeOutcome::Valid { verification_id } => Ok(verification_id),
-        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => {
-            Err(wrong_email_change_code())
-        }
+        LockoutVerificationCodeOutcome::Invalid => Err(wrong_email_change_code()),
         LockoutVerificationCodeOutcome::Locked { again_in }
         | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
             Err(rate_limited_error(again_in))
@@ -213,25 +193,9 @@ pub(crate) async fn change_password(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
 
-    update_user_password_data(pool, session, &input, kdf_profile).await?;
+    update_user_password_data(&app_state.db_pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "password_changed",
-        "user",
-        &session.user_id,
-        Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record password change audit event");
-        AppError::internal("Failed to record password change audit event")
-    })?;
-
     Ok(LogoutResponse { success: true })
 }
 
@@ -246,25 +210,9 @@ pub(crate) async fn regenerate_secret_key(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
 
-    update_user_secret_key_data(pool, session, &input, kdf_profile).await?;
+    update_user_secret_key_data(&app_state.db_pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "secret_key_regenerated",
-        "user",
-        &session.user_id,
-        Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record secret key regeneration audit event");
-        AppError::internal("Failed to record secret key regeneration audit event")
-    })?;
-
     Ok(LogoutResponse { success: true })
 }
 
@@ -274,37 +222,7 @@ pub(crate) async fn store_recovery_key(
     input: StoreRecoveryKeyInput,
 ) -> Result<LogoutResponse, AppError> {
     require_recent_sign_in(session.password_proved_at)?;
-    let pool = &app_state.db_pool;
-    let user = query_as::<_, DbAccountMutationUserRow>(
-        "SELECT encrypted_master_key FROM \"user\" WHERE id = $1 LIMIT 1",
-    )
-    .bind(&session.user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load user"))?
-    .ok_or_else(|| AppError::not_found("User not found"))?;
-    let had_recovery_key = user.encrypted_master_key.is_some();
-
-    store_recovery_key_data(pool, session, &input).await?;
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        if had_recovery_key {
-            "recovery_key_regenerated"
-        } else {
-            "recovery_key_setup"
-        },
-        "user",
-        &session.user_id,
-        None,
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record recovery key audit event");
-        AppError::internal("Failed to record recovery key audit event")
-    })?;
-
+    store_recovery_key_data(&app_state.db_pool, session, &input).await?;
     Ok(LogoutResponse { success: true })
 }
 
@@ -387,7 +305,26 @@ async fn begin_credential_change<'pool>(
     Ok(transaction)
 }
 
-/// Answers the old address and the Sessions that ended.
+/// In the transaction of the change, so there is never one without the other.
+async fn log_change(
+    transaction: &mut Transaction<'_, Postgres>,
+    session: &VerifiedSession,
+    action: &str,
+    metadata: Option<Value>,
+) -> Result<(), AppError> {
+    insert_audit_event(
+        &mut **transaction,
+        &generate_resource_id("audit"),
+        &session.user_id,
+        action,
+        "user",
+        &session.user_id,
+        metadata,
+    )
+    .await
+}
+
+/// Answers the old address.
 async fn update_user_email_data(
     app_state: &AppState,
     session: &VerifiedSession,
@@ -442,6 +379,8 @@ async fn update_user_email_data(
         &input.encrypted_vault_keys,
     )
     .await?;
+    let metadata = json!({ "newEmail": new_email });
+    log_change(&mut transaction, session, "email_changed", Some(metadata)).await?;
     transaction
         .commit()
         .await
@@ -476,6 +415,7 @@ async fn update_user_password_data(
         &input.encrypted_vault_keys,
     )
     .await?;
+    log_change(&mut transaction, session, "password_changed", None).await?;
     transaction
         .commit()
         .await
@@ -516,6 +456,7 @@ async fn update_user_secret_key_data(
         &input.encrypted_vault_keys,
     )
     .await?;
+    log_change(&mut transaction, session, "secret_key_regenerated", None).await?;
     transaction
         .commit()
         .await
@@ -529,6 +470,12 @@ async fn store_recovery_key_data(
     input: &StoreRecoveryKeyInput,
 ) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
+    let had_recovery_key: bool =
+        query_scalar("SELECT encrypted_master_key IS NOT NULL FROM \"user\" WHERE id = $1")
+            .bind(&session.user_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to load user"))?;
     query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_proof_hash = $3, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $4")
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
@@ -537,6 +484,12 @@ async fn store_recovery_key_data(
         .execute(transaction.as_mut())
         .await
         .map_err(|error| database_error(error, "Failed to store recovery key"))?;
+    let action = if had_recovery_key {
+        "recovery_key_regenerated"
+    } else {
+        "recovery_key_setup"
+    };
+    log_change(&mut transaction, session, action, None).await?;
     transaction
         .commit()
         .await
@@ -597,9 +550,4 @@ pub(super) async fn apply_encrypted_vault_key_updates(
         return Err(AppError::vault_key_superseded());
     }
     Ok(())
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct DbAccountMutationUserRow {
-    encrypted_master_key: Option<String>,
 }

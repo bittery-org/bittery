@@ -22,7 +22,7 @@ export function TagDot({
 }
 
 const chip =
-	"inline-flex h-7 min-w-0 items-center gap-2 rounded-full bg-quiet px-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-8 phone:px-3";
+	"finger inline-flex h-7 min-w-0 items-center gap-2 rounded-full bg-quiet px-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-8 phone:px-3";
 
 /** A tag. A click shows everything that has it. */
 export function Tag({

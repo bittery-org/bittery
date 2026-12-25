@@ -1,7 +1,8 @@
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, toast } from "@bittery/ui";
+import { Question } from "@bittery/ui";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 
 /** Asks before a link opens nothing any more, because nobody can take that back. */
 export function useRevoke<Link>(revoke: (link: Link) => Promise<unknown>): {
@@ -9,6 +10,7 @@ export function useRevoke<Link>(revoke: (link: Link) => Promise<unknown>): {
 	question: ReactNode;
 } {
 	const { m } = useI18n();
+	const toast = useToast();
 	const [isOpen, setIsOpen] = useState(false);
 	// The words stay while the question goes away.
 	const [asked, setAsked] = useState<{ link: Link; title: string } | null>(

@@ -5,9 +5,10 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, cn, Line, Lines, Spinner, toast } from "@bittery/ui";
+import { Button, cn, Line, Lines, Spinner } from "@bittery/ui";
 import { IconChevronDown, IconLink } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItemActions } from "../items/item-actions";
 import type { Item } from "../items/items-provider";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
@@ -79,6 +80,7 @@ function LinkLine({
 	loadAccesses: (linkId: string) => Promise<readonly ShareAccessLog[]>;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const [accesses, setAccesses] = useState<
 		readonly ShareAccessLog[] | "loading" | null
 	>(null);
@@ -157,7 +159,11 @@ function LinkLine({
 										access.success ? "text-ink" : "text-danger-ink",
 									)}
 								>
-									{access.success ? m.share_access_ok() : m.share_access_no()}
+									{access.success
+										? m.share_access_ok()
+										: access.tries > 1
+											? m.share_access_no_often({ count: access.tries })
+											: m.share_access_no()}
 								</b>{" "}
 								{[
 									dayAndTime(access.accessedAt),

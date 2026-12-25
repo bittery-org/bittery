@@ -47,3 +47,6 @@ ls backups
 ./bittery check
 docker compose logs -f server
 ```
+
+`./bittery check` also looks at the database. The address `/healthz` does not: it says only that the server itself runs, so
+that Docker does not restart it when the database is missing.

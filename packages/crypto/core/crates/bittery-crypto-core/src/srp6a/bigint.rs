@@ -13,10 +13,17 @@ use crate::error::CryptoError;
 use crate::system_rng;
 
 /// SRP integer with optional hex length for padding
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SrpInt {
     value: BigUint,
     hex_length: Option<usize>,
+}
+
+/// Many of them are secret.
+impl std::fmt::Debug for SrpInt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SrpInt([redacted])")
+    }
 }
 
 impl SrpInt {
@@ -50,7 +57,8 @@ impl SrpInt {
                 "Hex string cannot be empty".to_string(),
             ));
         }
-        if !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
+        // Whole bytes only, because that is how every number is hashed.
+        if cleaned.len() % 2 != 0 || !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(CryptoError::InvalidInput("Invalid hex string".to_string()));
         }
         let hex_length = cleaned.len();
@@ -106,17 +114,15 @@ impl SrpInt {
         self.value.to_bytes_be()
     }
 
-    /// Set padding length
-    pub fn pad(&self, hex_length: usize) -> Self {
-        if let Some(current) = self.hex_length {
-            if hex_length < current {
-                panic!("Cannot pad to shorter length");
-            }
+    /// Set padding length. Fails for a number that is longer, which only somebody else can send.
+    pub fn pad(&self, hex_length: usize) -> Result<Self, CryptoError> {
+        if self.hex_length.is_some_and(|current| hex_length < current) {
+            return Err(CryptoError::InvalidInput("Number is too long".to_string()));
         }
-        Self {
+        Ok(Self {
             value: self.value.clone(),
             hex_length: Some(hex_length),
-        }
+        })
     }
 
     /// Check if zero
@@ -251,13 +257,15 @@ mod tests {
     #[test]
     fn test_from_hex_invalid_returns_error() {
         assert!(SrpInt::from_hex("ZZZZ").is_err());
+        assert!(SrpInt::from_hex("abc").is_err());
     }
 
     #[test]
     fn test_padding() {
         let int = SrpInt::from_hex("ff").unwrap();
-        let padded = int.pad(8);
+        let padded = int.pad(8).unwrap();
         assert_eq!(padded.to_hex(), "000000ff");
+        assert!(padded.pad(6).is_err());
     }
 
     #[test]

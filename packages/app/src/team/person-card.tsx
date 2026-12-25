@@ -4,13 +4,8 @@ import {
 	useRuntimeUpdateTeamMemberRole,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import {
-	Button,
-	DialogFooter,
-	FieldGroup,
-	Segmented,
-	toast,
-} from "@bittery/ui";
+import { Button, DialogFooter, FieldGroup, Segmented } from "@bittery/ui";
+import { useToast } from "../frame/messages";
 import { firstNameOf } from "../vaults/people";
 import { Foldable } from "./foldable";
 import { GiveVaults } from "./give-vaults";
@@ -100,6 +95,7 @@ function TeamRole({
 	canChange: boolean;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const change = useRuntimeUpdateTeamMemberRole(TEAM_KEYS);
 	if (!canChange || role === "owner")
 		return (

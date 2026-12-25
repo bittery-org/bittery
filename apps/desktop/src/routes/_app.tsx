@@ -1,6 +1,7 @@
 import { knockAt, OpenApp, type Platform, requireUnlocked } from "@bittery/app";
 import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
+import { RELEASES_PAGE_URL } from "@bittery/shared/releases";
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { askServer } from "@/lib/ask-server";
@@ -27,6 +28,7 @@ function AppLayout() {
 		(): Omit<Platform, "onLogOut"> => ({
 			serverUrl,
 			version: import.meta.env.VITE_APP_VERSION,
+			releasesUrl: RELEASES_PAGE_URL,
 			publicApi: () =>
 				createApiClientForServer(serverUrl, undefined, {
 					// The Account is here, so the person has agreed to its Server.

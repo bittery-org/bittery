@@ -327,13 +327,16 @@ impl SerializedHttpExecutor for KeyServer {
             answer(&json!({ "enabled": false, "stayingVaultIds": [] }))
         } else if path.ends_with("/sync/changes") {
             let events = std::mem::take(&mut state.events);
-            let cursor = events.last().map(|event| json!({ "id": event["id"] }));
+            let cursor = events
+                .last()
+                .map_or("history_0", |event| event["id"].as_str().unwrap());
+            let cursor = json!({ "id": cursor });
             answer(
                 &json!({ "events": events, "cursor": cursor, "hasMore": false,
-                "requiresFullRefresh": false }),
+                "requiresFullRefresh": false, "historyId": "history" }),
             )
         } else if path.ends_with("/sync/bootstrap") {
-            let mut page = json!({ "nextCursor": null, "syncCursor": null, "hasMore": false });
+            let mut page = json!({ "nextCursor": null, "syncCursor": { "id": "history_0" }, "historyId": "history", "hasMore": false });
             if url.query().unwrap().contains("phase=vaults") {
                 state.refreshes += 1;
                 page["phase"] = json!("vaults");

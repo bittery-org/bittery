@@ -71,6 +71,11 @@ authoritative data. Durable sync uses cursor-paginated HTTP bootstrap and change
 A full bootstrap replaces the cache in one step, after every page has arrived. The previous
 offline cache remains usable until then.
 
+A place in the event log is its history and a number, and it counts for every User, also for one who sees
+none of the events. The log keeps 30 days. Whoever stopped before its beginning, or names a place of
+another history, gets the answer to load everything again. A restore from a backup begins a new history
+with `UPDATE sync_history SET id = DEFAULT`.
+
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future
 deprecation uses standard `Deprecation` and `Sunset` headers.

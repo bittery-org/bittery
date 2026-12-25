@@ -27,6 +27,7 @@ import {
 	openVault,
 	toastWithText,
 	trashItem,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -228,9 +229,18 @@ test("tagging an item adds a tag to the column that lists only the tagged items"
 	await expect(tagLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await tagLink.click();
 
-	await page.waitForURL(`**/vaults/tag/${tagName}**`);
+	await page.waitForURL("**/vaults/tag/**");
 	await expect(itemRow(page, tagged)).toBeVisible();
 	await expect(itemRow(page, untagged)).toHaveCount(0);
+
+	// The address goes to the Server with a reload, and stands on the page to unlock.
+	expect(page.url()).not.toContain(suffix);
+	await page.reload();
+	await unlock(page, user.password);
+	await page.waitForURL((url) => url.pathname === "/vaults");
+	await expect(itemRow(page, untagged)).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 });
 
 test("starring an item lists it under Favorites, and unstarring empties that list", async ({

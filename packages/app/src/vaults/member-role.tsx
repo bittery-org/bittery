@@ -8,8 +8,9 @@ import {
 	useRuntimeUpdateVaultMemberRole,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, toast } from "@bittery/ui";
+import { Question } from "@bittery/ui";
 import type { ReactNode } from "react";
+import { useToast } from "../frame/messages";
 import { TEAM_KEYS } from "../team/use-team";
 import { WhatLeavingMeans } from "../team/what-leaving-means";
 import { firstNameOf } from "./people";
@@ -29,6 +30,7 @@ export function MemberRole({
 	onRemove: () => void;
 }): ReactNode {
 	const { m } = useI18n();
+	const toast = useToast();
 	const updateRole = useRuntimeUpdateVaultMemberRole(TEAM_KEYS);
 	const role = vaultRoleName[member.role](m);
 	const canChange =
@@ -67,6 +69,7 @@ export function RemoveFromVault({
 	onChange: (isOpen: boolean) => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const name = firstNameOf(member.name);
 	const removal = useRuntimeRemoveVaultMember(TEAM_KEYS);
 	const { rememberKnown } = useStrangers();

@@ -5,7 +5,7 @@ import {
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { readServerAddress } from "@bittery/shared/server-address";
-import { Avatar, Button, cn, Paper, Row, Switch, toast } from "@bittery/ui";
+import { Avatar, Button, cn, Paper, Row, Switch } from "@bittery/ui";
 import {
 	IconCircleAlert,
 	IconCircleCheck,
@@ -13,12 +13,14 @@ import {
 	IconLock,
 } from "@bittery/ui/icons";
 import { useQuery } from "@tanstack/react-query";
+import { useToast } from "../frame/messages";
 import { usePlatform } from "../platform";
 import { AddressToCopy } from "./address-to-copy";
 
 /** For administrators: whether strangers stay outside, the address, and the one way in without it. */
 export function WhoGetsIn() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { knock, serverUrl } = usePlatform();
 	const check = useQuery({
 		queryKey: ["door", "knock", serverUrl],

@@ -7,7 +7,7 @@ order: 1
 
 # Zero-Knowledge Architecture
 
-Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. The server never sees your master password, Secret Key, or any plaintext vault data.
+Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. The server never sees your master password, your Secret Key, or a password, note or file in plain form. What it does see is [in the table below](#what-the-server-stores).
 
 ## What "zero-knowledge" means
 
@@ -69,12 +69,18 @@ Every encryption operation uses a fresh random IV. For item and attachment data,
 
 | Data | Encrypted? | Can the server read it? |
 |------|-----------|----------------|
-| Email | No | Yes |
+| Email and name | No | Yes |
+| Names of vaults, and who is in them | No | Yes |
+| Category of an item and when it changed | No | Yes |
+| Websites, for their icons | No | Yes, without whose they are |
+| Your devices, with IP address | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
 | Vault items | Yes (AES-GCM-AAD-V1) | No |
 | Vault keys | Yes (AES-GCM-AAD-V1, or RSA-4096 for a member) | No |
 | RSA private key | Yes (AES-GCM-AAD-V1) | No |
 | RSA public key | No | Yes (it's public by design) |
+
+The apps ask your server for the icon of a website, so that the website does not learn about you. That is how the server knows for which websites its users have logins.
 
 ## Where you trust the server
 

@@ -51,12 +51,13 @@ pub(crate) async fn end_vault_access(
         .fetch_all(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to hand over Vaults"))?;
+    // As `insert_vault_audit_event` has it: nothing about a personal Vault.
     let ids: Vec<String> = handovers
         .iter()
         .map(|_| generate_resource_id("audit"))
         .collect();
     let (handed_over, new_owners): (Vec<String>, Vec<String>) = handovers.into_iter().unzip();
-    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT id, $4, 'vault_ownership_transferred', 'vault', vault_id, jsonb_build_object('previousOwnerId', $5::text, 'newOwnerId', new_owner_id), now() FROM unnest($1::text[], $2::text[], $3::text[]) AS handover(id, vault_id, new_owner_id)")
+    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT handover.id, $4, 'vault_ownership_transferred', 'vault', vault_id, jsonb_build_object('previousOwnerId', $5::text, 'newOwnerId', new_owner_id), now() FROM unnest($1::text[], $2::text[], $3::text[]) AS handover(id, vault_id, new_owner_id) JOIN vault ON vault.id = vault_id AND vault.team_id IS NOT NULL")
         .bind(&ids)
         .bind(&handed_over)
         .bind(&new_owners)

@@ -5,8 +5,8 @@ import {
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { TEAM_KEYS } from "./use-team";
 
@@ -23,6 +23,7 @@ interface NewInvitation {
 /** Makes an Invitation and answers with its link, or with nothing if there is none. */
 export function useInvite() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();

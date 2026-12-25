@@ -18,9 +18,19 @@ mock.module("@bittery/ui", () => ({
 	...ui,
 	toast: Object.assign(success, { success, error: failed }),
 }));
-const { useState } = await import("react");
+const { useRef, useState } = await import("react");
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
-	useAccountPresentationState: () => useState(null),
+	useAccountPresentationState: () => {
+		const [value, setValue] = useState<unknown>(null);
+		const current = useRef<unknown>(null);
+		const set = (next: unknown) => {
+			current.current = next;
+			setValue(next);
+		};
+		return [value, set, () => current.current];
+	},
 	useRuntimeItemsView: () => ({ accountId: "account", vaults }),
 	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
 }));
@@ -96,6 +106,34 @@ test("a form sends what the Item was when it opened", async () => {
 	]);
 	expect(success).toHaveBeenCalledWith("item_changes_saved");
 	expect(form.result.current.item).toBeNull();
+});
+
+test("an answer that comes late does not close the form that somebody opened since", async () => {
+	let accept = (_answer: object) => {};
+	updateItem.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				accept = resolve;
+			}),
+	);
+	const form = openedForm();
+	const saving = form.result.current.submit(typed, done);
+	const other = { ...shown, id: "other" };
+	act(() => form.result.current.open(other));
+	await act(async () => {
+		accept({ type: "accepted" });
+		await saving;
+	});
+	expect(form.result.current.item).toBe(other);
+});
+
+test("saved is not said before the Item has reached its other Vault", async () => {
+	const form = openedForm();
+	await act(async () => {
+		await form.result.current.submit({ ...typed, vaultId: "other" }, done);
+	});
+	expect(updateItem).toHaveBeenCalled();
+	expect(success).not.toHaveBeenCalled();
 });
 
 test("a form says when the edit was kept and not saved", async () => {

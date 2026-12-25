@@ -135,19 +135,9 @@ impl Runtime {
         let key = unwrap_vault_key(&vault, &flow.expected.user_id, &flow.session.keys)
             .map_err(|error| invariant(&error.message))?;
         let key = open_attachment_key(&key, &source)?;
-        let grant = flow
-            .answered(|token| {
-                let (http, id, cancelled) = (&flow.http, &attachment_id, cancellation.clone());
-                async move {
-                    http.create_attachment_download_grant(&token, id, cancelled)
-                        .await
-                }
-            })
-            .await?
-            .ok_or_else(|| retryable("Attachment download grant failed"))?;
-        let grant = validate_download_grant(grant, &source)?;
+        let url = download_address(&flow, &source).await?;
         let most = attachment_response_bound(source.file_size)?;
-        let mut checked = Arriving::open(self, &*storage, &grant.download_url, most).await?;
+        let mut checked = Arriving::open(self, &*storage, &url, most).await?;
         let mut scanner = AttachmentEnvelopeScanner::new();
         while let Some(content) = checked.next().await? {
             for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
@@ -171,7 +161,9 @@ impl Runtime {
             expected: source.file_size as u64,
         };
         let not_authentic = |_| retryable("Attachment ciphertext authentication failed");
-        let mut sealed = Arriving::open(self, &*storage, &grant.download_url, most).await?;
+        // On a slow line the first address is over by now.
+        let url = download_address(&flow, &source).await?;
+        let mut sealed = Arriving::open(self, &*storage, &url, most).await?;
         while let Some(content) = sealed.next().await? {
             for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
                 let plaintext = decryptor.push(chunk).map_err(not_authentic)?;
@@ -504,6 +496,23 @@ impl Runtime {
     }
 }
 
+/// Where the content of a file is, for a few minutes.
+async fn download_address(
+    flow: &ForegroundServerFlow<'_>,
+    source: &AuthorityAttachmentRecord,
+) -> Result<String, RuntimeError> {
+    let grant = flow.answered(|token| {
+        let (http, cancelled) = (&flow.http, flow.cancellation.clone());
+        async move {
+            http.create_attachment_download_grant(&token, &source.id, cancelled)
+                .await
+        }
+    });
+    let grant = grant.await?;
+    let grant = grant.ok_or_else(|| retryable("Attachment download grant failed"))?;
+    Ok(validate_download_grant(grant, source)?.download_url)
+}
+
 /// The encrypted content of a download. It is never longer than its file can be.
 struct Arriving<'a> {
     runtime: &'a Runtime,
@@ -652,7 +661,9 @@ impl Upload {
         if self.content_type.trim().is_empty() || self.content_type.len() > 255 {
             return Err(size_rejected("Attachment content type is invalid"));
         }
-        if self.file_size == 0 || self.file_size > i32::MAX as u64 {
+        // The Server counts the encrypted size in the same way, so nobody has to ask it first.
+        let sealed = encrypted_attachment_storage_size(self.file_size)?;
+        if self.file_size == 0 || sealed > i32::MAX as u64 {
             return Err(size_rejected("Attachment size is invalid"));
         }
         Ok(())

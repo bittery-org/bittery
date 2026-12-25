@@ -23,12 +23,13 @@ use crate::{
         VaultRole, VaultType,
     },
     db::events::{
-        begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
+        begin_sync_event_transaction, generate_resource_id, insert_sync_event,
+        insert_vault_audit_event,
     },
     domains::{
         operations::{
-            begin_operation, finish_operation, operation_fingerprint, reject_operation, Decision,
-            Operation, OperationResolution,
+            begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+            OperationResolution,
         },
         sessions::{control::require_session, service::VerifiedSession},
         vaults::key::validate_encrypted_vault_key,
@@ -264,16 +265,7 @@ pub(crate) async fn execute_create_vault_operation(
                 insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
                 Decision::Applied(json!({ "vaultId": vault_id }))
             }
-            Err(code) => {
-                reject_operation(
-                    &mut transaction,
-                    user_id,
-                    &input.operation_id,
-                    "vault_create_rejected",
-                    code,
-                )
-                .await?
-            }
+            Err(code) => Decision::rejected(code),
         };
     finish_operation(transaction, &operation, decision).await
 }
@@ -302,6 +294,10 @@ async fn authorize_create_vault(
         .ok_or(OperationRejectionCode::TeamMembershipRequired))
 }
 
+fn is_icon(value: &str) -> bool {
+    value == value.trim() && (1..=VAULT_ICON_MAX_CHARS).contains(&value.chars().count())
+}
+
 /// Two to five visible characters, for example the initials of a customer.
 fn is_short_form(value: &str) -> bool {
     (VAULT_SHORT_FORM_MIN_CHARS..=VAULT_SHORT_FORM_MAX_CHARS).contains(&value.chars().count())
@@ -328,10 +324,7 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
     let name_chars = input.name.chars().count();
     let valid_name = input.name == input.name.trim()
         && (VAULT_NAME_MIN_CHARS..=VAULT_NAME_MAX_CHARS).contains(&name_chars);
-    let valid_icon = input.icon.as_deref().is_some_and(|icon| {
-        let chars = icon.chars().count();
-        icon == icon.trim() && (1..=VAULT_ICON_MAX_CHARS).contains(&chars)
-    });
+    let valid_icon = input.icon.as_deref().is_some_and(is_icon);
     if !valid_name
         || !valid_icon
         || !input.short_form.as_deref().is_none_or(is_short_form)
@@ -379,6 +372,7 @@ pub(crate) async fn convert_vault_type(
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to team"))?;
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
     } else {
         let member_count: i64 =
             query_scalar("SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1")
@@ -391,6 +385,8 @@ pub(crate) async fn convert_vault_type(
                 "Team vault can only be converted to personal when the owner is the only member",
             ));
         }
+        // The last thing that the Team reads about it.
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
         query("UPDATE vault SET type = 'personal'::vault_type, team_id = NULL, updated_at = $1 WHERE id = $2")
 			.bind(OffsetDateTime::now_utc())
 			.bind(&input.vault_id)
@@ -405,7 +401,6 @@ pub(crate) async fn convert_vault_type(
         input.client_id.as_deref().or(request_client_id),
     )
     .await?;
-    insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
     transaction
         .commit()
         .await
@@ -477,9 +472,9 @@ async fn insert_vault_created_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_created",
         "vault",
@@ -514,9 +509,9 @@ async fn insert_vault_updated_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_updated",
         "vault",
@@ -533,9 +528,9 @@ pub(crate) async fn insert_vault_audit_log_with_metadata<'e>(
     user_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "vault",
@@ -613,9 +608,9 @@ async fn insert_vault_deleted_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_deleted",
         "vault",

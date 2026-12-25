@@ -7,10 +7,10 @@ import {
 	Question,
 	QuietPlace,
 	Row,
-	toast,
 } from "@bittery/ui";
 import { IconTrash } from "@bittery/ui/icons";
 import { useMemo, useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItemActions } from "../items/item-actions";
 import { ItemTile } from "../items/item-tile";
 import { type Item, useItems } from "../items/items-provider";
@@ -157,6 +157,7 @@ function DeleteQuestion({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const deleteForGood = usePermanentDeleteItem();
 	const [isDeleting, setIsDeleting] = useState(false);
 	// The words stay while the question goes away.

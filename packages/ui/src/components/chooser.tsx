@@ -29,6 +29,8 @@ export interface Choice {
 	label: string;
 	/** A `ColorSign`, a `TagDot` or an `Avatar`. */
 	sign?: ReactNode;
+	/** Quiet, below the label, where two can have the same one. Typing finds it too. */
+	detail?: string;
 	/** Quiet, at the right end. */
 	note?: string;
 	/** Leads here too, typed as a whole, like the short form of a Vault. */
@@ -134,6 +136,7 @@ export function ManyChooser({
 	onApply,
 	applyLabel,
 	createLabel,
+	extra,
 	startsOpen = false,
 	...rest
 }: Omit<ChooserProps, "create"> & {
@@ -145,6 +148,8 @@ export function ManyChooser({
 	applyLabel: string;
 	/** Lets somebody add what is not there yet: "New tag “Garden”". */
 	createLabel?: (name: string) => string;
+	/** One more choice that holds for all of them. */
+	extra?: ReactNode;
 }) {
 	const { m } = useI18n();
 	const [draft, setDraft] = useState<string[] | null>(
@@ -211,31 +216,38 @@ export function ManyChooser({
 					)
 				}
 				footer={
-					<div className={foot}>
-						<span
-							aria-live="polite"
-							className="min-w-0 flex-1 truncate text-ink-soft text-small tabular-nums"
-						>
-							{chosen.length === 0
-								? m.ui_chosen_none()
-								: chosen.length < 3
-									? props.options
-											.filter((option) => chosen.includes(option.value))
-											.map((option) => option.label)
-											.join(", ")
-									: m.ui_chosen_count({ count: chosen.length })}
-						</span>
-						<Button
-							variant="quiet"
-							onClick={() => setDraft([])}
-							className={cn(chosen.length === 0 && "invisible")}
-						>
-							{m.ui_choose_none()}
-						</Button>
-						<Button variant="main" onClick={() => setOpen(false)}>
-							{applyLabel}
-						</Button>
-					</div>
+					<>
+						{extra && (
+							<div className="border-t px-2.5 pt-2.5 pb-1 -mx-1.5 mt-1.5">
+								{extra}
+							</div>
+						)}
+						<div className={foot}>
+							<span
+								aria-live="polite"
+								className="min-w-0 flex-1 truncate text-ink-soft text-small tabular-nums"
+							>
+								{chosen.length === 0
+									? m.ui_chosen_none()
+									: chosen.length < 3
+										? props.options
+												.filter((option) => chosen.includes(option.value))
+												.map((option) => option.label)
+												.join(", ")
+										: m.ui_chosen_count({ count: chosen.length })}
+							</span>
+							<Button
+								variant="quiet"
+								onClick={() => setDraft([])}
+								className={cn(chosen.length === 0 && "invisible")}
+							>
+								{m.ui_choose_none()}
+							</Button>
+							<Button variant="main" onClick={() => setOpen(false)}>
+								{applyLabel}
+							</Button>
+						</div>
+					</>
 				}
 			/>
 		</Combobox.Root>
@@ -260,7 +272,10 @@ function useChoices(
 				({ alias }) => alias && plain(alias) === word,
 			);
 			const found = options.filter(
-				(option) => named.includes(option) || fits(option.label, query),
+				(option) =>
+					named.includes(option) ||
+					fits(option.label, query) ||
+					fits(option.detail ?? "", query),
 			);
 			const top = [
 				...named,
@@ -488,6 +503,11 @@ function Option({
 				className={cn("min-w-0 flex-1 text-pretty", query && "text-ink-soft")}
 			>
 				<FoundText query={query}>{option.label}</FoundText>
+				{option.detail && (
+					<span className="block text-ink-quiet text-tiny leading-4 [overflow-wrap:anywhere]">
+						<FoundText query={query}>{option.detail}</FoundText>
+					</span>
+				)}
 			</span>
 			{option.note && (
 				<span className="shrink-0 text-ink-quiet text-tiny">{option.note}</span>
@@ -578,7 +598,7 @@ export function RemovableMark({
 			type="button"
 			aria-label={removeLabel}
 			onClick={onRemove}
-			className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
+			className="finger inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
 		>
 			{typeof children === "string" ? (
 				<span className="truncate">{children}</span>
