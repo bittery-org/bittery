@@ -215,3 +215,87 @@ async fn an_abandoned_upload_request_stops_waiting_for_the_write_order() {
     )
     .await;
 }
+
+/// An Item comes with the names of all its files, and one large name would be in the way of the others.
+#[tokio::test]
+async fn the_names_and_the_number_of_files_are_bounded() {
+    with_api_test_app_state(
+        "attachment_limits",
+        |state| {
+            state.with_object_storage(Arc::new(
+                RecordingObjectStorage::succeeding_with_object_size(storage_size()),
+            ))
+        },
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let session = app.issue_session(&fixture.owner_user_id).await;
+            let headers = authenticated_json_headers(&session.token);
+            let item = &fixture.movable_item_id;
+            let vault = &fixture.main_vault_id;
+            let ask = async |method, path: String, body| {
+                let answer = app.api_json(method, &path, Some(body), headers.clone());
+                answer.await
+            };
+            let grant = || {
+                let path = format!("/api/v1/items/{item}/attachment-uploads");
+                ask(Method::POST, path, grant_body(vault))
+            };
+            let granted = grant().await;
+            let register = async |change: Value| {
+                let mut body = metadata(vault, &granted.body);
+                body.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+                ask(Method::POST, format!("/api/v1/items/{item}/attachments"), body).await
+            };
+            for refused in [
+                json!({ "encryptedName": "x".repeat(4097) }),
+                json!({ "encryptedName": "\u{1}" }),
+                json!({ "encryptedContentType": "x".repeat(4097) }),
+                json!({ "encryptedContentType": "a b" }),
+                json!({ "encryptionIv": "x".repeat(65) }),
+            ] {
+                let answer = register(refused).await;
+                assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.body);
+            }
+            let stored = register(json!({ "encryptedName": "x".repeat(4096) })).await;
+            assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+
+            let file = granted.body["attachmentId"].as_str().unwrap();
+            for (name, status) in [
+                ("\"".to_owned(), StatusCode::BAD_REQUEST),
+                ("x".repeat(4097), StatusCode::BAD_REQUEST),
+                ("renamed".to_owned(), StatusCode::OK),
+            ] {
+                let body = json!({
+                    "vaultId": vault, "vaultKeyVersion": 1, "encryptedName": name,
+                    "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1"
+                });
+                let renamed = ask(Method::PATCH, format!("/api/v1/attachments/{file}"), body).await;
+                assert_eq!(renamed.status, status, "{}", renamed.body);
+            }
+
+            let files: i64 = query_scalar("SELECT COUNT(*) FROM item_attachment WHERE item_id = $1")
+                .bind(item)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            query("INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, file_size, uploaded_by) SELECT 'file_' || n, $1, $2, $2, 'key_' || n, 'name', 'type', 'iv', 'iv', 'a', 'key', 'iv', 'a', 1, $3 FROM generate_series(1, $4) AS n")
+                .bind(item)
+                .bind(vault)
+                .bind(&fixture.owner_user_id)
+                .bind(99 - files)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(grant().await.status, StatusCode::OK);
+            query("INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, file_size, uploaded_by) VALUES ('last', $1, $2, $2, 'last', 'name', 'type', 'iv', 'iv', 'a', 'key', 'iv', 'a', 1, $3)")
+                .bind(item)
+                .bind(vault)
+                .bind(&fixture.owner_user_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(grant().await.status, StatusCode::BAD_REQUEST);
+        },
+    )
+    .await;
+}

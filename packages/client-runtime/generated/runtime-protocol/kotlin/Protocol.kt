@@ -88,6 +88,8 @@ enum class AccountWaitingReason {
 	DeviceSignedOut,
 	@SerialName("removedFromTeam")
 	RemovedFromTeam,
+	@SerialName("accountDeleted")
+	AccountDeleted,
 	@SerialName("serverClosed")
 	ServerClosed,
 }
@@ -490,6 +492,8 @@ enum class ErrorCode {
 	DeviceSignedOut,
 	@SerialName("REMOVED_FROM_TEAM")
 	RemovedFromTeam,
+	@SerialName("ACCOUNT_DELETED")
+	AccountDeleted,
 	@SerialName("SERVER_CLOSED")
 	ServerClosed,
 	@SerialName("CONFLICT")
@@ -3785,6 +3789,7 @@ data class ShareAccessLog(
 	val id: String,
 	val ipAddress: String?,
 	val success: Boolean,
+	val tries: Int,
 	val userAgent: String?,
 ) {
 	override fun toString() = "ShareAccessLog"

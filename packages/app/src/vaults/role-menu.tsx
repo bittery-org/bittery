@@ -20,7 +20,8 @@ export const vaultRoleName: Record<VaultRole, (m: typeof messages) => string> =
 		"read-only": (m) => m.vaults_common_role_read_only(),
 	};
 
-const ROLES = ["admin", "member", "read-only"] as const;
+/** What somebody can get. A Vault has one owner. */
+export const ROLES = ["admin", "member", "read-only"] as const;
 
 /** What somebody may do in a Vault, and the way to take it from them. */
 export function RoleMenu({

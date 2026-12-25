@@ -154,7 +154,7 @@ struct MainView: View {
 		switch account.waitingReason {
 		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction) { root.enterAddress() }
 		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction) { isSigningIn = true }
-		case .deviceSignedOut, .removedFromTeam, nil: nil
+		case .deviceSignedOut, .removedFromTeam, .accountDeleted, nil: nil
 		}
 	}
 

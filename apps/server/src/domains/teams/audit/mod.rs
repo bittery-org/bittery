@@ -49,6 +49,7 @@ struct ShareAccessEventRow {
     user_agent: Option<String>,
     success: bool,
     failure_reason: Option<String>,
+    tries: i32,
     accessed_at: OffsetDateTime,
 }
 
@@ -137,7 +138,7 @@ async fn load_audit_events(
 		     NOT EXISTS (SELECT 1 FROM user_travel_mode WHERE user_id = $12)
 		     OR CASE entity_type
 		       WHEN 'vault' THEN stays_with($12, entity_id)
-		       WHEN 'item' THEN EXISTS (SELECT 1 FROM item i WHERE i.id = entity_id AND stays_with($12, i.vault_id))
+		       WHEN 'item' THEN stays_with($12, metadata::jsonb->>'vaultId') AND NOT EXISTS (SELECT 1 FROM item i WHERE i.id = entity_id AND NOT stays_with($12, i.vault_id))
 		       WHEN 'share_link' THEN EXISTS (SELECT 1 FROM share_link sl JOIN item i ON i.id = sl.item_id WHERE sl.id = entity_id AND stays_with($12, i.vault_id))
 		       ELSE metadata IS NULL OR stays_with($12, metadata::jsonb->>'vaultId')
 		     END
@@ -169,10 +170,11 @@ async fn load_share_access_events(
     result_filter: &str,
 ) -> Result<Vec<ShareAccessEventRow>, AppError> {
     query_as::<_, ShareAccessEventRow>(
-		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.ip_address, sal.user_agent, sal.success, sal.failure_reason, sal.accessed_at
+		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.ip_address, sal.user_agent, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
 		 INNER JOIN item i ON i.id = sl.item_id
+		 INNER JOIN vault v ON v.id = i.vault_id AND v.team_id = (SELECT team_id FROM \"user\" WHERE id = $10)
 		 WHERE sl.created_by_id = ANY($1)
 		   AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = sl.created_by_id)
 		   AND ($2::text IS NULL OR sl.created_by_id = $2)
@@ -568,6 +570,7 @@ fn to_share_access_event(
         },
         metadata: Some(json!({
             "failureReason": row.failure_reason,
+            "tries": row.tries,
             "createdByUserId": row.created_by_id,
             "createdByName": created_by.and_then(|entry| entry.name.clone()),
             "createdByEmail": created_by.and_then(|entry| entry.email.clone()),

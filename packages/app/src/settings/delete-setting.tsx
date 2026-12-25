@@ -45,6 +45,7 @@ export function DeleteSetting() {
 		if (left !== null) return;
 		// The cache holds opened Items of an Account that no longer exists.
 		queryClient.clear();
+		// It is about no Account any more, and names none.
 		toast(m.account_deleted());
 		await navigate({ to: "/" });
 	};

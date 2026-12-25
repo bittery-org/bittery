@@ -1,6 +1,9 @@
 //! Legacy and retained routes share the same locked Vault metadata effect.
 use super::*;
-use crate::domains::stored_objects::{self, Picture};
+use crate::domains::{
+    operations::reject_operation,
+    stored_objects::{self, Picture},
+};
 
 pub(crate) struct UpdateVaultOperationInput {
     pub(crate) operation_id: String,
@@ -22,6 +25,11 @@ fn validate_update(input: &UpdateVaultInput, retained: bool) -> Result<(), AppEr
         if name.trim().chars().count() < if retained { VAULT_NAME_MIN_CHARS } else { 1 }
             || name.chars().count() > VAULT_NAME_MAX_CHARS
         {
+            return Err(AppError::bad_request("Invalid params"));
+        }
+    }
+    if let Some(Some(icon)) = &input.icon {
+        if !is_icon(icon) {
             return Err(AppError::bad_request("Invalid params"));
         }
     }
@@ -225,6 +233,7 @@ async fn apply_delete(
         )
         .await?;
     }
+    insert_vault_deleted_audit_log(&mut **transaction, &input.vault_id, user_id).await?;
     query("DELETE FROM item_attachment WHERE vault_id = $1")
         .bind(&input.vault_id)
         .execute(&mut **transaction)
@@ -245,7 +254,6 @@ async fn apply_delete(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to delete vault"))?;
-    insert_vault_deleted_audit_log(&mut **transaction, &input.vault_id, user_id).await?;
     Ok(true)
 }
 
@@ -396,6 +404,7 @@ async fn execute_vault_mutation(
             &mut transaction,
             user_id,
             &operation_id,
+            mutation.vault_id(),
             mutation.rejected_audit_action(),
             OperationRejectionCode::VaultAccessDenied,
         )

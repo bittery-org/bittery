@@ -31,6 +31,8 @@ pub enum ErrorCode {
     DeviceSignedOut,
     /// 401 — the User was removed from their Team, so every device gives up what it has of them.
     RemovedFromTeam,
+    /// 401 — the User deleted their Account, so every device gives up what it has of them.
+    AccountDeleted,
     /// 403 — the request lacks the secret part of the Server's address, so nothing else was looked at.
     ServerClosed,
     /// 409 — the request conflicts with the current state of the resource.
@@ -114,6 +116,7 @@ impl ErrorCode {
         Self::Unauthorized,
         Self::DeviceSignedOut,
         Self::RemovedFromTeam,
+        Self::AccountDeleted,
         Self::ServerClosed,
         Self::Conflict,
         Self::RateLimited,
@@ -157,6 +160,7 @@ impl ErrorCode {
             Self::Unauthorized => "UNAUTHORIZED",
             Self::DeviceSignedOut => "DEVICE_SIGNED_OUT",
             Self::RemovedFromTeam => "REMOVED_FROM_TEAM",
+            Self::AccountDeleted => "ACCOUNT_DELETED",
             Self::ServerClosed => "SERVER_CLOSED",
             Self::Conflict => "CONFLICT",
             Self::RateLimited => "RATE_LIMITED",

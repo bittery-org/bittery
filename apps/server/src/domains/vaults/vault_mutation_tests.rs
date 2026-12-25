@@ -266,6 +266,8 @@ async fn syntactically_invalid_mutations_do_not_retain_outcomes() {
             ("metadata-updates", json!({"name":" x "})),
             ("metadata-updates", json!({"imageKey":"not-a-wire-field"})),
             ("metadata-updates", json!({"shortForm":"A"})),
+            ("metadata-updates", json!({"icon": "x".repeat(129)})),
+            ("metadata-updates", json!({"icon": " "})),
             ("metadata-updates", json!({"shortForm":"ABCDEF"})),
             ("metadata-updates", json!({"shortForm":"A B"})),
             ("metadata-updates", json!({"color":"purple"})),

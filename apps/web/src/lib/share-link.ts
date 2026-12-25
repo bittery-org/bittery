@@ -1,4 +1,5 @@
 import { type ApiClient, createApiClient } from "@bittery/api-contract";
+import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { resolveInsecureTransportPolicy } from "@bittery/shared/server-transport-policy";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import { nanoid } from "nanoid";
@@ -22,6 +23,8 @@ export function shareLinkApi(): ApiClient {
 			id,
 			platform: "web",
 			version: import.meta.env.VITE_APP_VERSION ?? "0.0.0",
+			// The email with the code speaks like this page.
+			language: getLocale(),
 		}),
 	});
 }

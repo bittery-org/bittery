@@ -66,7 +66,7 @@ type Part = "overview" | "check" | "newKit" | "newSecretKey";
 
 /** Every way out of a part that is not finished forgets its keys, because they live in the part. */
 function KitCard() {
-	const { turnTo, newSheet, close } = useSettings();
+	const { turnTo, newSheet, finish } = useSettings();
 	const isTravelling = useIsTravelling();
 	// Whoever has just changed the password comes here with the new sheet.
 	const [sheet] = useState(() => newSheet.current ?? undefined);
@@ -82,7 +82,7 @@ function KitCard() {
 		case "overview":
 			return <Overview goTo={goTo} />;
 		case "check":
-			return <CheckKit onMissing={() => goTo("newKit")} onDone={close} />;
+			return <CheckKit onMissing={() => goTo("newKit")} onDone={finish} />;
 		case "newKit":
 			return <NewKit sheet={sheet} onCancel={() => goTo("overview")} />;
 		case "newSecretKey":

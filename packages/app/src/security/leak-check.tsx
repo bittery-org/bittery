@@ -1,14 +1,16 @@
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, cn, Paper, toast } from "@bittery/ui";
+import { Button, cn, Paper } from "@bittery/ui";
 import { IconShield } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { longDate } from "../items/time-word";
 
 /** How far the check is. What nobody has answered yet is never called safe. */
 export function useLeakCheck() {
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId, items, leakCheck } = useItems();
 	const [isBusy, setIsBusy] = useState(false);

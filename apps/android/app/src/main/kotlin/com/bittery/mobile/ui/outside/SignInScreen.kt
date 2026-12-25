@@ -151,6 +151,7 @@ private fun ServerStep(
 		else when (why) {
 			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
 			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
+			AccountWaitingReason.AccountDeleted -> R.string.gone_account_title to R.string.gone_account_text
 			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused
 			else -> R.string.server_step_title to R.string.server_step_text
 		}

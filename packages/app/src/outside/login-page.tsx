@@ -56,6 +56,11 @@ function useGivenUp() {
 	const session = useRuntimeSession();
 	const reason = whyGivenUp(session);
 	if (!reason) return {};
+	// Nobody signs in to that one again, so the field stays empty.
+	if (reason === "accountDeleted")
+		return {
+			why: { title: m.gone_account_title(), text: m.gone_account_text() },
+		};
 	return {
 		email: deriveActiveAccountDisplayIdentity(session)?.email,
 		why:

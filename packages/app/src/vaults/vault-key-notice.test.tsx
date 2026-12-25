@@ -25,6 +25,8 @@ mock.module("@bittery/ui", () => ({
 	...ui,
 	toast: { success, error: failed },
 }));
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => client,
 	useRuntimeSession: () => ({ accountId: "lena" }),

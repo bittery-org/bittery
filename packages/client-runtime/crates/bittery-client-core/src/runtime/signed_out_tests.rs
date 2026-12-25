@@ -61,6 +61,7 @@ async fn an_open_device_closes_at_once() {
     for (code, reason) in [
         ("DEVICE_SIGNED_OUT", AccountWaitingReason::DeviceSignedOut),
         ("REMOVED_FROM_TEAM", AccountWaitingReason::RemovedFromTeam),
+        ("ACCOUNT_DELETED", AccountWaitingReason::AccountDeleted),
     ] {
         let device = device().await;
         device.server.end_sessions(Some(code));
@@ -68,6 +69,21 @@ async fn an_open_device_closes_at_once() {
         device.settle().await;
         assert_nothing_is_left(&device, reason).await;
     }
+}
+
+/// The Server refuses every sign-in to it, which alone looks like a wrong password.
+#[tokio::test]
+async fn an_unlock_says_that_the_account_was_deleted_on_another_device() {
+    let device = device().await;
+    device.lock().await;
+    device.server.end_sessions(Some("ACCOUNT_DELETED"));
+    device.server.state().change_password("nobody knows it");
+
+    let refused = device.enter_password(PASSWORD).await.unwrap_err();
+
+    assert_eq!(refused.code, RuntimeErrorCode::AccountDeleted);
+    assert!(device.runtime.replica.snapshot(&account()).is_none());
+    assert!(!device.disk.stored().await.contains("bank"));
 }
 
 /// The page hears only that the Session is over. Core asks why.

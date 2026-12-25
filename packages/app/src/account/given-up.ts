@@ -11,10 +11,12 @@ export function whyGivenUp({
 }: Pick<RuntimeSessionSnapshot, "state" | "waitingReason">):
 	| "deviceSignedOut"
 	| "removedFromTeam"
+	| "accountDeleted"
 	| null {
 	if (state !== "signedOut") return null;
 	return waitingReason === "deviceSignedOut" ||
-		waitingReason === "removedFromTeam"
+		waitingReason === "removedFromTeam" ||
+		waitingReason === "accountDeleted"
 		? waitingReason
 		: null;
 }

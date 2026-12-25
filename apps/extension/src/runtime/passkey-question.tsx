@@ -223,7 +223,8 @@ export function PasskeyQuestionPage({
 				>
 					<SecretInput
 						autoFocus
-						autoComplete="current-password"
+						// To unlock the browser may help. To prove who sits here somebody has to type it.
+						autoComplete={isLocked ? "current-password" : "new-password"}
 						value={password}
 						onValueChange={setPassword}
 					/>

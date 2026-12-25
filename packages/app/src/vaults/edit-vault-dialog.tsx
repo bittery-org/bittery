@@ -5,7 +5,8 @@ import {
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { DialogContent, DialogHeader, DialogTitle, toast } from "@bittery/ui";
+import { DialogContent, DialogHeader, DialogTitle } from "@bittery/ui";
+import { useToast } from "../frame/messages";
 import { vaultDialogLook } from "./new-vault-dialog";
 import { type VaultDraft, VaultForm } from "./vault-form";
 
@@ -18,6 +19,7 @@ export function EditVaultDialog({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId, id: vaultId } = vault;
 	const start: VaultDraft = {
