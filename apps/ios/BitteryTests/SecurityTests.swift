@@ -1,0 +1,134 @@
+import Foundation
+import Testing
+@testable import Bittery
+
+@MainActor
+struct SecurityTests {
+	private actor SecurityCore: CoreClient {
+		private(set) var requests: [RuntimeRequest] = []
+		private var made = 0
+		private let (reports, sender) = AsyncThrowingStream.makeStream(of: RuntimeProjection?.self)
+
+		nonisolated func send(_ report: PasswordReportProjection?) { sender.yield(report.map(RuntimeProjection.passwordReport)) }
+
+		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+			requests.append(request)
+			switch request {
+			case .makePassword(let recipe):
+				made += 1
+				return .succeeded(.passwordMade(made: NewPassword(password: "new-\(made)", recipe: recipe, strength: .strong)))
+			case .setLoginPassword(_, let id, _): return .succeeded(.accepted(itemId: id, operationId: "1", replicaRevision: "1"))
+			default: return .succeeded(.noted)
+			}
+		}
+
+		func request(_ request: RuntimeRequest, file _: Int32) async -> RuntimeOutcome { await self.request(request) }
+
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { reports }
+	}
+
+	private func reported(_ id: String, sameAs: String? = nil, protects: Protects? = nil, since: String = "2024-01-01T00:00:00Z") -> ReportedPassword {
+		ReportedPassword(
+			item: ListedItem(category: .login, favorite: false, itemId: id, status: .authoritative, steps: [], title: id, vaultId: "privat"),
+			length: 6, protects: protects, sameAs: sameAs, since: since)
+	}
+
+	private func report(
+		_ passwords: [ReportedPassword], isRated: Bool = true, isAlsoWeak: Bool = false, leaks: LeakProgress = LeakProgress(isOn: false, unchecked: 0)
+	) -> PasswordReportProjection {
+		PasswordReportProjection(
+			accountId: "lena", formerMembers: [], groups: [PasswordGroup(isAlsoWeak: isAlsoWeak, passwords: passwords, problem: .reused)],
+			isRated: isRated, leaks: leaks, seen: [], toChange: 1, total: 2)
+	}
+
+	private var shop: ItemProjection {
+		ItemProjection(
+			accountId: "lena", changedBy: .you, createdAt: "", data: .login(data: PublicLoginItemData(password: "old", title: "Shop")),
+			favorite: false, itemId: "shop", status: .authoritative, updatedAt: "", vaultId: "privat")
+	}
+
+	/// Runs until the model shows what `isThere` waits for.
+	private func watching(_ core: SecurityCore, _ model: SecurityModel, until isThere: () -> Bool) async {
+		let watch = Task { await model.watch() }
+		while !isThere(), !Task.isCancelled { await Task.yield() }
+		watch.cancel()
+	}
+
+	@Test(.timeLimit(.minutes(1))) func nothingIsSaidBeforeEveryPasswordWasLookedAt() async {
+		let core = SecurityCore()
+		let model = SecurityModel(core: core, accountId: "lena", messages: Messages())
+		core.send(report([reported("a")], isRated: false))
+		var first = report([reported("b")])
+		first.toChange = 3
+		core.send(first)
+		await watching(core, model) { model.report != nil }
+		#expect(model.toDo == 3)
+	}
+
+	@Test(.timeLimit(.minutes(1))) func aLockTakesItAway() async {
+		let core = SecurityCore()
+		let model = SecurityModel(core: core, accountId: "lena", messages: Messages())
+		core.send(report([reported("a")]))
+		await watching(core, model) { model.report != nil }
+		let locked = SecurityCore()
+		let again = SecurityModel(core: locked, accountId: "lena", messages: Messages())
+		locked.send(report([reported("a")]))
+		let watch = Task { await again.watch() }
+		while again.report == nil, !Task.isCancelled { await Task.yield() }
+		locked.send(nil)
+		while again.report != nil, !Task.isCancelled { await Task.yield() }
+		watch.cancel()
+		#expect(again.toDo == 0)
+	}
+
+	@Test(.timeLimit(.minutes(1))) func onlyACompleteCheckSaysThatNothingIsInALeak() async {
+		for (unchecked, isComplete) in [(0, true), (2, false)] {
+			let core = SecurityCore()
+			let model = SecurityModel(core: core, accountId: "lena", messages: Messages())
+			core.send(report([], leaks: LeakProgress(checkedAt: "2026-12-25T00:00:00Z", isOn: true, unchecked: unchecked)))
+			await watching(core, model) { model.report != nil }
+			#expect(model.isLeakCheckComplete == isComplete)
+		}
+	}
+
+	@Test(.timeLimit(.minutes(1))) func theNewPasswordWaitsUntilItIsSaved() async throws {
+		let core = SecurityCore()
+		let messages = Messages()
+		let security = SecurityModel(core: core, accountId: "lena", messages: messages)
+		core.send(report([reported("shop", sameAs: "shop"), reported("blog", sameAs: "shop")]))
+		await watching(core, security) { security.report != nil }
+		#expect(security.others(like: "shop").map(\.itemId) == ["blog"])
+
+		let model = ChangePasswordModel(core: core, item: shop, security: security, messages: messages)
+		#expect(model.step == 1 && model.password == nil)
+		await model.begin()
+		#expect(model.step == 2 && model.password == "new-1")
+		model.takeAlong()
+		// Somebody comes back to the page.
+		let again = ChangePasswordModel(core: core, item: shop, security: security, messages: messages)
+		#expect(again.step == 3 && again.password == "new-1" && security.hasTaken("shop"))
+		// The website did not want it.
+		await again.makeOther()
+		#expect(again.step == 2 && again.password == "new-2" && !security.hasTaken("shop"))
+		#expect(await core.requests.last == .makePassword(recipe: .characters(digits: true, length: 12, symbols: false)))
+		again.takeAlong()
+		#expect(await again.save())
+		#expect(await core.requests.last == .setLoginPassword(accountId: "lena", itemId: "shop", password: "new-2"))
+		#expect(!security.hasTaken("shop"))
+		#expect(messages.shown?.text.key == LocalizedStringResource.changeSavedBoth(title: "blog").key)
+	}
+
+	@Test func whatWaitsEndsWithTheOldPassword() {
+		let security = SecurityModel(core: SecurityCore(), accountId: "lena", messages: Messages())
+		security.take("new", along: "shop", insteadOf: "old")
+		#expect(security.taken(for: "shop", now: "old") == "new")
+		#expect(security.taken(for: "shop", now: "from elsewhere") == nil)
+	}
+
+	@Test func aRowSaysWhyItMattersOrHowOldItIs() throws {
+		let now = try #require(moment("2026-12-25T00:00:00Z"))
+		#expect(reported("a", protects: .money).word(now: now) == String(localized: .protectsMoney))
+		#expect(reported("a").word(now: now).contains(String(localized: .passwordSinceYears(count: "3"))))
+		#expect(reported("a", since: "2026-10-01T00:00:00Z").word(now: now).contains(String(localized: .passwordSinceThisYear)))
+	}
+}

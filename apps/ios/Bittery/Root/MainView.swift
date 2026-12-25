@@ -16,6 +16,7 @@ struct MainView: View {
 	@State private var pictures: Pictures
 	@State private var unsaved: UnsavedModel
 	@State private var isLeaving = false
+	@State private var security: SecurityModel
 	@State private var isWriting = false
 	@State private var isSigningIn = false
 	@Namespace private var rows
@@ -31,6 +32,7 @@ struct MainView: View {
 		_lately = State(initialValue: ItemsModel(core: core, accountId: id, place: .everything, sorting: .byUse))
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
+		_security = State(initialValue: SecurityModel(core: core, accountId: id, messages: messages))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
@@ -41,6 +43,7 @@ struct MainView: View {
 				Tab(value: main, role: main == .search ? .search : nil) { place(main) } label: {
 					Label { Text(main.label) } icon: { Image(main.sign) }
 				}
+				.badge(main == .security ? security.toDo : 0)
 			}
 		}
 		.shrinkingTabBar()
@@ -69,6 +72,7 @@ struct MainView: View {
 		.environment(copier)
 		.environment(\.pictures, pictures)
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
+		.task { await security.watch() }
 		.task(id: ObjectIdentifier(items)) { await items.noteOpened() }
 		.task(id: Order(model: ObjectIdentifier(items), sorting: items.sorting)) { await items.watchList() }
 	}
@@ -146,7 +150,8 @@ struct MainView: View {
 		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
 			waiting: waiting)
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
-		case .security, .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
+		case .security: SecurityPage(model: security, vaults: items.places?.vaults ?? []) { places.open(.newPassword($0)) }
+		case .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
 		}
 	}
 
@@ -174,14 +179,18 @@ struct MainView: View {
 			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: items.places?.vaults ?? [])
 				.background { AppGround().ignoresSafeArea() }
 		case .links: OwnLinksView(core: core, accountId: account.accountId, messages: messages).background { AppGround().ignoresSafeArea() }
+		case .newPassword(let id):
+			ChangePasswordPage(
+				core: core, accountId: account.accountId, itemId: id, security: security, vaults: items.places?.vaults ?? [], messages: messages,
+				onDone: { places[main].removeAll { $0 == place } })
 		case .item(let id): item(id, in: main).navigationTransition(.zoom(sourceID: id, in: rows))
 		}
 	}
 
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
-			core: core, account: account, itemId: itemId, messages: messages, ways: items.places,
+			core: core, account: account, itemId: itemId, messages: messages, ways: items.places, security: security,
 			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
-			onGone: { places[main].removeAll { $0 == .item(itemId) } })
+			onNewPassword: { places.open(.newPassword(itemId)) }, onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}
 }

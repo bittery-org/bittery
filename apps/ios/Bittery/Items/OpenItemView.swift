@@ -10,6 +10,8 @@ struct OpenItemView: View {
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
 	let account: AccountStatus
+	let security: SecurityModel
+	let onNewPassword: () -> Void
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
@@ -23,13 +25,13 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
-		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
+		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?, security: SecurityModel,
+		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onNewPassword: @escaping () -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
 		let accountId = account.accountId
-		(self.account, self.accountId) = (account, accountId)
+		(self.account, self.accountId, self.security, self.onNewPassword) = (account, accountId, security, onNewPassword)
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -42,6 +44,9 @@ struct OpenItemView: View {
 					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
 					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
 					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
+					if item.content.unsaved == nil, item.content.ownVersion == nil {
+						PasswordHint(security: security, itemId: item.listed.itemId, onChange: onNewPassword)
+					}
 					ItemValues(item: item, model: model, isShown: isShown, messages: messages).padding(.top, 12)
 					foot(item.content)
 				}

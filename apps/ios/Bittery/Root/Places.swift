@@ -30,6 +30,8 @@ enum Place: Hashable {
 	/// Every link that this person has made.
 	case links
 	case item(String)
+	/// The way to a better password for an Item.
+	case newPassword(String)
 }
 
 /// Every Account has places of its own. While one page goes and the other one comes both are there, and neither
