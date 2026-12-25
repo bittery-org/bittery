@@ -1802,6 +1802,8 @@
 	"browser_asks_no_finger": "That did not work. Enter your master password.",
 	"browser_asks_too_many": "Too many tries. Wait a moment.",
 	"browser_asks_failed": "That did not work. Check the connection to the server and try again.",
+	"browser_asks_two_title": "Two programs asked at the same time",
+	"browser_asks_two_text": "Bittery has given nothing to either of them. Try again in your browser.",
 	"server_title": "Sign in",
 	"server_text": "The server asks for this before it shows the page.",
 	"server_realm": "It calls itself “{realm}”",

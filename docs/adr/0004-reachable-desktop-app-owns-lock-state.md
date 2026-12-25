@@ -49,8 +49,10 @@ is the only time that a Secret Key crosses over.
 
 - **Only while somebody waits for it.** The request comes after a click in the small window of the extension. It lives for 60
   seconds, and only as long as the connection. The small window cannot count: the browser closes it as soon as the app comes to
-  the front. There is one question at a time. After a "no", and after no answer, the app does not ask again for this browser
-  until somebody opens its settings or it starts anew. With the connection switched off there is no question.
+  the front. There is one question at a time. When a second one comes meanwhile, both get a "no" and the app says
+  so, because nobody can tell which of them was the browser of the person. After a "no", after no answer and when whoever asked
+  is gone, the app does not ask again for any browser until the person does something in the app: they open its settings, they
+  confirm that they have read about the two, or they start it anew. With the connection switched off there is no question.
 - **The app asks every time**, in its own window, and says when the answer is no: when somebody else than the person has
   clicked in the browser. The native host says which browser it is, not the message. "Connect" does not have the focus and
   counts only once the question has been visible for half a second.

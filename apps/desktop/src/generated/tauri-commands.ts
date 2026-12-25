@@ -38,7 +38,11 @@ export type BrowserQuestion = { id: string,
 /**
  * `None` for one that nobody knows.
  */
-browser: string | null, };
+browser: string | null, 
+/**
+ * Two have asked at once, and neither has got anything. A "no" says that somebody has read that.
+ */
+twoAsked: boolean, };
 
 /**
  * Why a "yes" did not count.

@@ -1802,6 +1802,8 @@
 	"browser_asks_no_finger": "Das hat nicht geklappt. Gib dein Master-Passwort ein.",
 	"browser_asks_too_many": "Zu viele Versuche. Warte einen Moment.",
 	"browser_asks_failed": "Das hat nicht geklappt. Prüf die Verbindung zum Server und versuch es noch einmal.",
+	"browser_asks_two_title": "Zwei Programme haben gleichzeitig gefragt",
+	"browser_asks_two_text": "Bittery hat beiden nichts gegeben. Versuch es noch einmal in deinem Browser.",
 	"server_title": "Anmelden",
 	"server_text": "Der Server fragt danach, bevor er die Seite zeigt.",
 	"server_realm": "Er nennt sich „{realm}“",
