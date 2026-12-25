@@ -14,6 +14,7 @@ import {
 	type OpenApp,
 	type OpenWindow,
 	type TabAnswer,
+	type TakePicture,
 	WAKE,
 } from "./wake";
 
@@ -60,6 +61,22 @@ async function openWindow({ tabId }: OpenWindow): Promise<void> {
 	await chrome.action.openPopup({ windowId });
 }
 
+async function takePicture({ tabId, origin }: TakePicture): Promise<string> {
+	const look = async () => {
+		const { active, windowId, url } = await chrome.tabs.get(tabId);
+		if (!active || !url || new URL(url).origin !== origin)
+			throw new Error("Nobody looks at this page.");
+		return windowId;
+	};
+	const windowId = await look();
+	const picture = await chrome.tabs.captureVisibleTab(windowId, {
+		format: "png",
+	});
+	// Somebody may have gone to another tab meanwhile.
+	await look();
+	return picture;
+}
+
 async function askTab({ tabId, question }: AskTab): Promise<TabAnswer> {
 	const { url: address } = await chrome.tabs.get(tabId);
 	if (!address) return null;
@@ -89,12 +106,16 @@ function workFor(
 	sender: chrome.runtime.MessageSender,
 ): Promise<unknown> | undefined {
 	if (message === WAKE) return wake();
-	const { type } = Object(message) as Partial<OpenWindow | AskTab | OpenApp>;
+	const { type } = Object(message) as Partial<
+		OpenWindow | AskTab | OpenApp | TakePicture
+	>;
 	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
 	if (type === "bittery:open-window" && isFromRuntime)
 		return openWindow(message as OpenWindow);
 	if (type === "bittery:open-app" && isFromRuntime)
 		return openApp(message as OpenApp);
+	if (type === "bittery:take-picture" && isFromRuntime)
+		return takePicture(message as TakePicture);
 	if (type === "bittery:ask-tab" && isFromRuntime)
 		return askTab(message as AskTab);
 }

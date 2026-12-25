@@ -55,19 +55,24 @@ export function answerServers(wake: () => Promise<void>): void {
 		const arrived = (it: { requestId: string; statusCode: number }) => {
 			if (it.requestId !== requestId || it.statusCode === 401) return;
 			port.postMessage({ type: "letIn" } satisfies FromBrowser);
+			// The next server on the way is a question of its own.
+			leave();
 			// The document has more to say to the page than this worker has to wait for.
-			setTimeout(end, 1_000);
+			setTimeout(() => port.disconnect(), 1_000);
 		};
 		const ended = (it: { requestId: string }) => {
 			if (it.requestId === requestId) end();
 		};
 		const { onBeforeRedirect, onResponseStarted, onErrorOccurred } =
 			chrome.webRequest;
-		const end = () => {
+		const leave = () => {
 			onBeforeRedirect.removeListener(arrived);
 			onResponseStarted.removeListener(arrived);
 			onErrorOccurred.removeListener(ended);
-			requests.delete(requestId);
+			if (requests.get(requestId) === request) requests.delete(requestId);
+		};
+		const end = () => {
+			leave();
 			request.answer?.({});
 			port.disconnect();
 		};

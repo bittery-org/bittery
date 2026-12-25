@@ -189,7 +189,7 @@ export function createFillDesk(
 						isForeign,
 						address,
 						wanted,
-						place: String(tabId),
+						place: only ? null : String(tabId),
 					});
 					port.postMessage(values satisfies ToFillPage);
 					// The rest of a Login comes by itself, on the pages after this one.

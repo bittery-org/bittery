@@ -37,6 +37,7 @@ import {
 	type OpenApp,
 	type OpenWindow,
 	type TabAnswer,
+	type TakePicture,
 } from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
@@ -159,6 +160,12 @@ serveCallers(chrome.runtime.onConnect, {
 		listAgain: async (tabId) =>
 			(await askTab(tabId, LIST_AGAIN))?.answer === true,
 		questionFor: save.questionFor,
+		takePicture: async (tabId, origin) =>
+			(await chrome.runtime.sendMessage({
+				type: "bittery:take-picture",
+				tabId,
+				origin,
+			} satisfies TakePicture)) || null,
 		activeAccount: () => activeAccount.read(),
 		app,
 	}),

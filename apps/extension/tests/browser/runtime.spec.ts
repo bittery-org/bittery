@@ -893,6 +893,91 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 	});
 });
 
+test("a login gets its one-time codes from the QR code of the page", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		const own = `http://cloud.localhost:${port}`;
+		await expectItems(helper);
+		await helper.evaluate(
+			async ({ accountId, url }) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				for (const username of ["karla@example.com", "mira@example.com"])
+					await window.client.createItem({
+						accountId,
+						vaultId: items.value.vaults[0]?.vaultId ?? "",
+						draft: {
+							category: "login",
+							data: {
+								title: "Cloud",
+								url,
+								username,
+								password: "never-shown",
+								customFields: [],
+								tags: [],
+							},
+						},
+					});
+			},
+			{ accountId: await accountId(helper), url: own },
+		);
+		const list = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		const words = async () =>
+			(await list()
+				?.locator("body")
+				.innerText()
+				.catch(() => "")) ?? "";
+		const press = async (name: string) => {
+			const button = list()?.locator("button", { hasText: name });
+			await button?.hover();
+			await page.waitForTimeout(800);
+			await button?.click();
+		};
+		const code = page.locator("[name=code]");
+		const setUp = "Set up one-time codes";
+
+		await page.goto(`${own}/security/without`);
+		await code.click();
+		await expect.poll(words).toContain(setUp);
+		await press(setUp);
+		await expect.poll(words).toContain("no QR code");
+
+		await page.goto(`${own}/security`);
+		await code.click();
+		await expect.poll(words).toContain(setUp);
+		await press(setUp);
+		await expect.poll(words).toContain("Goes to");
+		// The page says whose code it is, and nothing is saved yet.
+		await expect(
+			list()?.getByRole("radio", { name: "mira@example.com" }) ?? code,
+		).toBeChecked();
+		await expect(code).toHaveValue("");
+		await press("Set up");
+		await expect(code).toHaveValue(/^\d{6}$/);
+		await expect.poll(list).toBeUndefined();
+		const withCodes = await helper.evaluate(
+			(accountId) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") return [];
+				return items.value.items.flatMap(({ data, hasTotp }) =>
+					hasTotp && data.category === "login" && data.data.title === "Cloud"
+						? [data.data.username]
+						: [],
+				);
+			},
+			await accountId(helper),
+		);
+		expect(withCodes).toEqual(["mira@example.com"]);
+
+		// From now on it is there like anywhere else.
+		await page.goto(`${own}/security`);
+		await code.click();
+		await expect.poll(words).toContain("mira@example.com");
+		expect(await words()).not.toContain(setUp);
+	});
+});
+
 test("one choice is enough for a sign-in over three pages, and only there", async () => {
 	const { port } = new URL(website.url);
 	const own = `http://steps.localhost:${port}`;
@@ -1345,6 +1430,18 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		await page.goto(at("own", "staff/again"));
 		await expect(heading).toBeVisible();
 		expect(await text()).toBe("");
+
+		// It lets somebody in and sends them on to another server, which asks as well.
+		await add("next", "Next", "right");
+		const fourth = page.goto(at("own", "staff/moved?to=next"));
+		await expect.poll(text).toContain("next.localhost");
+		// Whatever belongs to the first server is over by now.
+		await page.waitForTimeout(1_500);
+		await click("Sign in");
+		await fourth;
+		await expect(heading).toBeVisible();
+		expect(page.url()).toBe(at("next"));
+		await expect.poll(text).toBe("");
 
 		// A picture in another page opens nothing and gets nothing, although there is a login for it.
 		await add("late", "Late", "right");

@@ -16,7 +16,12 @@ import {
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
 import { LIST_AGAIN, type OpenList } from "./list-messages";
-import { AT_FIELD, type AtField, type Shortcut } from "./shortcut-messages";
+import {
+	AT_FIELD,
+	type AtField,
+	type OnlyValue,
+	type Shortcut,
+} from "./shortcut-messages";
 import { knowsShown, learnShown } from "./shown-content";
 
 const SIGN_PX = 26;
@@ -35,7 +40,9 @@ interface Place {
 	field: Control;
 	kind: FillKind | "newPassword";
 	/** Set when somebody wants only this, and in this field. */
-	only?: Exclude<Shortcut, "login" | "newPassword">;
+	only?: OnlyValue;
+	/** The page wants a one-time code here. */
+	isCode?: boolean;
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
 	root: ShadowRoot;
@@ -70,6 +77,7 @@ export function offerTheList(): void {
 			return false;
 		const isNew = field.value === "newPassword";
 		place = stand(field.input, isNew ? "newPassword" : field.kind);
+		place.isCode = field.value === "oneTimeCode";
 		offer();
 		return true;
 	};
@@ -250,8 +258,11 @@ function fillFrom({ kind, only, field }: Place): Promise<void> {
 	return kind === "newPassword" ? fillNewPassword(field) : fillPage();
 }
 
-function whatFor({ kind, field }: Place): OpenList {
-	if (kind === "login") return { type: "open", kind };
+function whatFor({ kind, only, isCode, field }: Place): OpenList {
+	if (kind === "login") {
+		const takesCode = isCode || only === "oneTimeCode";
+		return { type: "open", kind, only, isCode: takesCode };
+	}
 	if (kind !== "newPassword")
 		return { type: "open", kind, values: offeredValues(kind) };
 	const { maxLength = -1 } = field as HTMLInputElement;

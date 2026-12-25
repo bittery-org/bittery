@@ -274,3 +274,21 @@ test("a made password goes once into the page that it is for, and nothing of an 
 	expect(wrong.received).toEqual([]);
 	expect(wrong.end.isClosed).toBe(true);
 });
+
+test("whoever wants a single value gets only this one, here and later", async () => {
+	const { asked, tab, desk, page } = setUp(undefined, false);
+	desk.allow({ ...wish, only: ["password"] });
+	await page().say(wanted);
+	expect(asked).toEqual([
+		{
+			accountId: "a",
+			itemId: "bank",
+			isForeign: false,
+			address: bank.origin,
+			wanted: ["password"],
+			place: null,
+		},
+	]);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(tab.looks).toBe(0);
+});

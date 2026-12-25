@@ -2,7 +2,11 @@ import { Button, cn } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import type { SaveAnswer, SaveContent } from "@/runtime/save-messages";
+import type {
+	LoginToChange,
+	SaveAnswer,
+	SaveContent,
+} from "@/runtime/save-messages";
 import type { Really } from "./use-seen";
 
 /** Asks once, and says who will see it. The password itself is never here. */
@@ -121,7 +125,7 @@ export function SaveCard({
 	);
 }
 
-function Failed() {
+export function Failed() {
 	const { m } = useI18n();
 	return (
 		<p role="alert" className="mt-2 text-danger-ink text-small">
@@ -206,34 +210,56 @@ function Changes({
 					{m.save_change_text({ name: only.userName || only.title })}
 				</p>
 			) : (
-				<fieldset className="rounded-in bg-well shadow-well">
-					<legend className="mb-1.5 text-ink-soft">{m.save_which()}</legend>
-					{logins.map((login, at) => (
-						<label
-							key={`${login.vaultName}:${login.title}:${login.userName}`}
-							className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
-						>
-							<input
-								type="radio"
-								name="login"
-								checked={chosen === at}
-								onChange={() => onChoose(at)}
-							/>
-							<span className="min-w-0">
-								<span className="block truncate font-medium">
-									{login.userName || login.title}
-								</span>
-								<span className="block truncate text-ink-soft">
-									{login.vaultName}
-								</span>
-							</span>
-						</label>
-					))}
-				</fieldset>
+				<Logins
+					legend={m.save_which()}
+					logins={logins}
+					chosen={chosen}
+					onChoose={onChoose}
+				/>
 			)}
 			{others > 0 && (
 				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
 			)}
 		</div>
+	);
+}
+
+/** Whose it is, and in which Vault. */
+export function Logins({
+	legend,
+	logins,
+	chosen,
+	onChoose,
+}: {
+	legend: string;
+	logins: readonly LoginToChange[];
+	chosen: number | null;
+	onChoose: (login: number) => void;
+}) {
+	return (
+		<fieldset className="rounded-in bg-well shadow-well">
+			<legend className="mb-1.5 text-ink-soft">{legend}</legend>
+			{logins.map((login, at) => (
+				<label
+					key={`${login.vaultName}:${login.title}:${login.userName}`}
+					className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
+				>
+					<input
+						type="radio"
+						name="login"
+						checked={chosen === at}
+						onChange={() => onChoose(at)}
+					/>
+					<span className="min-w-0">
+						<span className="block truncate font-medium">
+							{login.userName || login.title}
+						</span>
+						<span className="block truncate text-ink-soft">
+							{login.vaultName}
+						</span>
+					</span>
+				</label>
+			))}
+		</fieldset>
 	);
 }

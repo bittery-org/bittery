@@ -23,6 +23,7 @@ import type {
 } from "@/runtime/list-messages";
 import type { SaveContent, SaveFailed } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
+import { CodeCard } from "./code-card";
 import { Pointing } from "./pointing";
 import { SaveCard } from "./save-card";
 import { StrongPassword } from "./strong-password";
@@ -53,7 +54,7 @@ window.addEventListener("message", async ({ data, source }) => {
 			<I18nProvider>
 				<Frame
 					// Something else gets its own time to be seen.
-					key={shown.type}
+					key={shown.type === "code" ? shown.step.type : shown.type}
 					content={shown}
 					hasFailed={hasFailed}
 					say={say}
@@ -119,6 +120,15 @@ function Frame({
 					}
 					onClose={() => say({ type: "close" })}
 				/>
+			) : content.type === "code" ? (
+				<CodeCard
+					content={content}
+					hasFailed={hasFailed}
+					really={really}
+					onRead={() => say({ type: "readCode" })}
+					onSetUp={(login) => say({ type: "setUpCode", login })}
+					onClose={() => say({ type: "close" })}
+				/>
 			) : content.type === "point" ? (
 				<Pointing content={content} onCancel={() => say({ type: "close" })} />
 			) : (
@@ -141,7 +151,7 @@ function List({
 	onOpenWindow: openWindow,
 	onUnlock: unlock,
 }: {
-	content: Exclude<ListContent, { type: "newPassword" }>;
+	content: Exclude<ListContent, { type: "newPassword" | "code" }>;
 	really: Really;
 	say: Say;
 	onOpenWindow: (event: { nativeEvent: Event }) => void;
