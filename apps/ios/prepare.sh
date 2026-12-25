@@ -19,9 +19,7 @@ node "$repository/scripts/generate-ios-resources.mjs" "$generated/Resources" "$a
 case "${1:-}" in
 	--release)
 		targets="aarch64-apple-ios aarch64-apple-ios-sim" profile=mobile folder=mobile
-		# Rust writes the place of each source file into the library, and whoever gets the app would read the name of
-		# whoever built it.
-		export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$repository=bittery"
+		export RUSTFLAGS="${RUSTFLAGS:-} $("$repository/packages/crypto/core/plain-paths.sh")"
 		;;
 	*) targets="aarch64-apple-ios-sim" profile=dev folder=debug ;;
 esac
@@ -51,3 +49,8 @@ rm -rf "$generated/Core" "$generated/BitteryCore.xcframework"
 mkdir -p "$generated/Core"
 mv "$work/bindings/BitteryCore.swift" "$generated/Core/"
 xcodebuild -create-xcframework "$@" -output "$generated/BitteryCore.xcframework" >/dev/null
+
+if [ "$profile" = mobile ] && LC_ALL=C grep -rqF "$HOME/" "$generated/BitteryCore.xcframework"; then
+	echo "The library names folders of whoever built it." >&2
+	exit 1
+fi
