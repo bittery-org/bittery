@@ -99,6 +99,11 @@ export function createSaveDesk(
 		savedAt?: number;
 	}
 	const typedIn = new Map<number, Typed>();
+	/** Who signed in there last. */
+	const names = new Map<
+		number,
+		{ origin: string; userName: string; until: number }
+	>();
 
 	const forget = (tabId: number) => {
 		const typed = typedIn.get(tabId);
@@ -108,8 +113,9 @@ export function createSaveDesk(
 	};
 	client.session().subscribe(() => {
 		const { state, accounts } = client.session().getSnapshot();
-		if (state !== "loading" && accounts.length === 0)
-			for (const tabId of [...typedIn.keys()]) forget(tabId);
+		if (state === "loading" || accounts.length > 0) return;
+		for (const tabId of [...typedIn.keys()]) forget(tabId);
+		names.clear();
 	});
 
 	const watch = (tabId: number, typed: Typed) => {
@@ -179,15 +185,18 @@ export function createSaveDesk(
 				if (userName === "" && password === "") return;
 				const { state, accounts } = client.session().getSnapshot();
 				if (state !== "loading" && accounts.length === 0) return;
-				const before = typedIn.get(tabId);
-				const isNext =
-					before?.origin === origin &&
-					before.password === "" &&
-					userName === "";
 				forget(tabId);
+				// The page for the password does not say whose it is, however often it is sent.
+				const before = names.get(tabId);
+				const isKnown = before?.origin === origin && Date.now() < before.until;
+				const name = userName.trim() || (isKnown ? before.userName : "");
+				if (name) {
+					const until = Date.now() + forgetAfterMs;
+					names.set(tabId, { origin, userName: name, until });
+				} else names.delete(tabId);
 				const typed: Typed = {
 					origin,
-					userName: isNext ? before.userName : userName.trim(),
+					userName: name,
 					password,
 					since: Date.now(),
 				};

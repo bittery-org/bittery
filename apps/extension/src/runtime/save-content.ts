@@ -87,8 +87,18 @@ export function loginIn(
 	return userName || password ? { userName, password } : undefined;
 }
 
-async function tell(login: SentLogin): Promise<void> {
-	(await connectToRuntime(SAVE_PORT)).postMessage(login);
+/** A click and what it sends are one sign-in. */
+const SAME_FOR_MS = 1_000;
+let told: string | undefined;
+
+async function tell(sent: SentLogin): Promise<void> {
+	const login = JSON.stringify(sent);
+	if (told === login) return;
+	told = login;
+	setTimeout(() => {
+		if (told === login) told = undefined;
+	}, SAME_FOR_MS);
+	(await connectToRuntime(SAVE_PORT)).postMessage(sent);
 }
 
 const hasPasswordField = () =>

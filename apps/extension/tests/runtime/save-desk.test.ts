@@ -282,6 +282,27 @@ test("a name from the page before belongs to the password, but only on the same 
 	expect(other.asked[0]).toMatchObject({ typed: { userName: "" } });
 });
 
+test("the name stays with the sign-in, however often the page for the password is sent", async () => {
+	const { desk, asked, send } = setUp({ forgetAfterMs: 120 });
+	const names = () =>
+		asked.map((it) => (it as { typed: typeof typed }).typed.userName);
+	send({ userName: "new.person", password: "" });
+	send({ userName: "", password: "typed secret" });
+	send({ userName: "", password: "typed secret" });
+	await wait();
+	expect(new Set(names())).toEqual(new Set(["new.person"]));
+	// Also after they said no, on a page that asks for the password once more.
+	await desk.questionFor(7)?.answer({ type: "notNow" });
+	send({ userName: "", password: "typed secret" });
+	await wait();
+	expect(new Set(names())).toEqual(new Set(["new.person"]));
+	// Later nobody knows any more who it is.
+	await wait(150);
+	send({ userName: "", password: "typed secret" });
+	await wait();
+	expect(names().at(-1)).toBe("");
+});
+
 test("on the way over another website it waits, and what fails can be tried again", async () => {
 	const { state, desk, send } = setUp();
 	state.answer = { type: "elsewhere" };
