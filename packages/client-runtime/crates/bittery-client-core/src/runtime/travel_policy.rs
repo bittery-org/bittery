@@ -4,7 +4,15 @@ use super::failure::{react, About, Reaction};
 use super::password_here::no_connection;
 use super::worker::Link;
 use super::*;
-use crate::{auth_http::Failure, platform_storage::CurrentSessionDocument, replica::TravelPolicy};
+use crate::{
+    auth_http::Failure,
+    device_timer::{within, REQUEST_MS},
+    platform_storage::CurrentSessionDocument,
+    replica::TravelPolicy,
+};
+
+/// Somebody holds the phone and waits.
+pub(super) const PATIENCE_MS: u64 = 3_000;
 
 impl Runtime {
     /// Fails without a readable answer. The previous policy stays in force then.
@@ -35,8 +43,42 @@ impl Runtime {
         Ok(answer.await?.into())
     }
 
+    /// `None` when nobody answers within this time. Every other failure is the Server's last word.
+    pub(super) async fn hear_travel_policy(
+        &self,
+        alive: &Alive,
+        session: &CurrentSessionDocument,
+        patience_ms: u64,
+        cancellation: &RequestCancellation,
+    ) -> Result<Option<TravelPolicy>, RuntimeError> {
+        let account_id = &session.account_id;
+        let asked = async {
+            let asking = self.ask_for_travel_policy(session);
+            let answer = within(self.http_transport.timer(), patience_ms, asking).await;
+            Ok(answer.unwrap_or(Err(Failure::NoAnswer)))
+        };
+        match alive.run(cancellation, asked).await? {
+            Ok(policy) => {
+                self.note_contact(account_id, true);
+                Ok(Some(policy))
+            }
+            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => {
+                self.note_silence(account_id);
+                Ok(None)
+            }
+            Err(failure) => {
+                if let Reaction::GiveUp(reason) = react(&failure, About::Everything) {
+                    self.note_end_of_session(account_id, reason);
+                }
+                Err(failure.into())
+            }
+        }
+    }
+
     /// Before an unlock without the password. It uses the Session that is here and never makes or renews
-    /// one. Without an answer the last policy counts, and without one the Account stays closed.
+    /// one. Without an answer the last policy counts, and without one the Account stays closed. A Device
+    /// that knows one does not wait long, and the answer still counts when it comes: the worker asks again
+    /// once the Account is open, and a Core that only answers does it in `hear_late_policies`.
     ///
     /// Returns with the storage held, so that nothing changes until the Account is open.
     pub(super) async fn check_travel_policy(
@@ -47,20 +89,11 @@ impl Runtime {
         cancellation: &RequestCancellation,
     ) -> Result<tokio::sync::OwnedMutexGuard<()>, RuntimeError> {
         let account_id = &scope.account_id;
-        let asked = async { Ok(self.ask_for_travel_policy(session).await) };
-        let policy = match alive.run(cancellation, asked).await? {
-            Ok(policy) => Some(policy),
-            Err(failure) if react(&failure, About::Everything) == Reaction::Retry => {
-                self.note_silence(account_id);
-                None
-            }
-            Err(failure) => {
-                if let Reaction::GiveUp(reason) = react(&failure, About::Everything) {
-                    self.note_end_of_session(account_id, reason);
-                }
-                return Err(failure.into());
-            }
-        };
+        let is_known = self.require_snapshot(account_id)?.travel_policy.is_some();
+        let patience_ms = if is_known { PATIENCE_MS } else { REQUEST_MS };
+        let policy = self
+            .hear_travel_policy(alive, session, patience_ms, cancellation)
+            .await?;
         if policy.is_none() && self.require_snapshot(account_id)?.travel_policy.is_none() {
             return Err(no_connection());
         }

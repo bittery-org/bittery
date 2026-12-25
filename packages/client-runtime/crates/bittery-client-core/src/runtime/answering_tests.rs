@@ -203,6 +203,52 @@ async fn a_vault_that_stays_at_home_is_not_there_either() {
     assert_eq!(found(&beside, SHOP).await, ["shop"]);
 }
 
+/// Bad reception: the request goes out, and nothing comes back for a while.
+async fn opened_with_bad_reception(app: &TestRuntime) -> TestRuntime {
+    let beside = app.answering_beside().await;
+    app.server.state().stalled = Some("/".into());
+    let unlocking = beside.begin(quick_unlock(PASSWORD), None);
+    beside.settle().await;
+    beside.advance(2_999).await;
+    assert!(!unlocking.is_finished());
+    beside.advance(1).await;
+    assert!(unlocking.is_finished());
+    unlocking.await.unwrap().unwrap();
+    beside
+}
+
+#[tokio::test]
+async fn it_waits_three_seconds_and_what_the_server_says_later_still_counts() {
+    let app = app().await;
+    app.server.hide_vaults(&[WORK]);
+    let beside = opened_with_bad_reception(&app).await;
+    assert_eq!(found(&beside, WIKI).await, ["wiki"]);
+    // Nobody answers this request either, and the next one brings it.
+    beside.advance(31_000).await;
+    app.server.change(|state| state.stalled = None);
+    beside.advance(3_000).await;
+    assert!(found(&beside, WIKI).await.is_empty());
+    assert_eq!(found(&beside, SHOP).await, ["shop"]);
+
+    // Then it is quiet.
+    let asked = app.server.state().received.len();
+    beside.advance(60_000).await;
+    assert_eq!(app.server.state().received.len(), asked);
+}
+
+#[tokio::test]
+async fn a_device_that_was_signed_out_elsewhere_closes_when_the_server_says_so_later() {
+    let app = app().await;
+    app.lock().await;
+    let beside = opened_with_bad_reception(&app).await;
+    assert_eq!(found(&beside, SHOP).await, ["shop"]);
+    app.server.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    app.server.change(|state| state.stalled = None);
+    beside.settle().await;
+    assert!(found(&beside, SHOP).await.is_empty());
+    assert!(filled(&beside, "shop", SHOP).await.is_err());
+}
+
 #[tokio::test]
 async fn the_app_sends_the_passkey_that_was_made_beside_it() {
     let app = app().await;

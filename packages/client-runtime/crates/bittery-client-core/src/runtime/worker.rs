@@ -206,7 +206,7 @@ impl<K> Default for SideBySide<'_, K> {
 }
 
 impl<'a, K: PartialEq> SideBySide<'a, K> {
-    fn contains(&self, key: &K) -> bool {
+    pub(super) fn contains(&self, key: &K) -> bool {
         self.0.iter().any(|(known, _)| known == key)
     }
 
@@ -232,9 +232,13 @@ impl Runtime {
     #[doc(hidden)]
     pub async fn run_background_work(self: Arc<Self>) {
         let config = self.auth_client_config.as_ref();
-        if config.is_none_or(|config| config.only_answers) {
-            // Nobody can sign in here, or somebody else does all of it.
+        if config.is_none() {
+            // Nobody can sign in here.
             return;
+        }
+        #[cfg(feature = "mobile")]
+        if self.only_answers() {
+            return self.hear_late_policies().await;
         }
         #[cfg(feature = "mobile")]
         let ratings = self.rate_passwords();
