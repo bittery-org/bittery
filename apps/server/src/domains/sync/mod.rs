@@ -152,7 +152,11 @@ pub(crate) async fn get_events_since(
         FoundPlace::Gone { was_restored } => {
             return Ok(GetEventsSinceResponse {
                 events: Vec::new(),
-                cursor: history.latest(),
+                cursor: if was_restored {
+                    history.beginning()
+                } else {
+                    history.latest()
+                },
                 has_more: false,
                 requires_full_refresh: true,
                 was_restored,

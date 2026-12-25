@@ -664,8 +664,8 @@ impl ServerState {
         let id = format!("{:08}-{}", self.events.len() + 1, self.issued_events);
         self.events.push(json!({
             "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
-            "vaultId": vault_id, "clientId": null, "metadata": null, "timestamp": "1700000000000",
-            "version": 1
+            "vaultId": vault_id, "clientId": null, "metadata": null,
+            "timestamp": self.now_ms.to_string(), "version": 1
         }));
     }
 
@@ -1104,7 +1104,7 @@ impl ServerState {
         if !is_here {
             return completed(
                 200,
-                &json!({ "events": [], "cursor": self.cursor(), "hasMore": false,
+                &json!({ "events": [], "cursor": self.place(""), "hasMore": false,
                 "requiresFullRefresh": true, "wasRestored": true }),
             );
         }

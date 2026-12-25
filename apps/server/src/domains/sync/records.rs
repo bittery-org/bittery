@@ -139,8 +139,15 @@ pub enum FoundPlace {
 impl SyncHistory {
     pub fn latest(&self) -> SyncCursorResponse {
         let latest = self.latest_seq.zip(self.latest_id.as_deref());
-        let (seq, event_id) = latest.unwrap_or((self.pruned_through, BEFORE_ALL_EVENTS));
-        self.cursor(seq, event_id)
+        latest.map_or_else(
+            || self.beginning(),
+            |(seq, event_id)| self.cursor(seq, event_id),
+        )
+    }
+
+    /// Before every event that is still in the log.
+    pub fn beginning(&self) -> SyncCursorResponse {
+        self.cursor(self.pruned_through, BEFORE_ALL_EVENTS)
     }
 
     pub fn cursor(&self, seq: i64, event_id: &str) -> SyncCursorResponse {

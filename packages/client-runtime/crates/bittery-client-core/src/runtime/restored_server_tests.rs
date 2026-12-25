@@ -341,6 +341,90 @@ async fn an_item_that_was_changed_since_the_restore_is_a_question() {
     assert_eq!(title(&own.data), "Mail of today");
 }
 
+/// The clock of this Device is an hour ahead, and it was locked when its changes arrived. The version of the
+/// other person has a lower number, or the same one.
+#[tokio::test]
+async fn what_somebody_wrote_since_the_restore_counts_whatever_the_clock_says() {
+    for edits in [2, 1] {
+        let device = device().await;
+        let backup = device.server.state().backup();
+        device.server.state().offline = true;
+        device.sleep(3_600_000);
+        for _ in 0..edits {
+            device.accept(device.edit("mail", "Mail of today")).await;
+        }
+        device.lock().await;
+        device.server.state().offline = false;
+        device.advance(60_000).await;
+        device.server.change(|state| state.restore(&backup));
+        device.server.edit_item("mail", &login("Written since"));
+        unlock_again(&device).await;
+        assert_eq!(newer(&device), ["Mail of today"], "{edits}");
+
+        assert_eq!(save_all(&device, None).await, (0, 0), "{edits}");
+        device.wait_a_while().await;
+
+        assert!(contents_of(&device, HOME).contains("Written since"));
+        assert_eq!(titles(&device), ["Wiki", "Written since"]);
+        assert!(device.unsaved()[0].is_question);
+    }
+}
+
+/// Another Device has brought back one Item of an Import, and somebody has changed it there.
+#[tokio::test]
+async fn an_import_brings_back_only_what_is_missing() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    device.server.state().offline = true;
+    device.sleep(3_600_000);
+    device
+        .accept(import(WORK, &["Imported today", "Imported too"]))
+        .await;
+    device.lock().await;
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    let rows = crate::replica::InMemoryReplica::default();
+    let other = TestRuntime::start_on(&device.server, PlainReplica::new(rows)).await;
+    restore(&other, &backup).await;
+    unlock_again(&device).await;
+    assert_eq!((newer(&device).len(), newer(&other).len()), (1, 2));
+    let [brought_back] = &save_one(&other, WORK).await[..] else {
+        panic!("expected one Item");
+    };
+    other.deliver().await;
+    other
+        .accept(other.edit(brought_back, "Written since"))
+        .await;
+    other.deliver().await;
+    device.wait_a_while().await;
+
+    save_all(&device, None).await;
+    device.deliver().await;
+
+    assert_eq!(device.server.contents().len(), 4);
+    assert!(contents_of(&device, WORK).contains("Written since"));
+}
+
+/// The clock of this Device goes behind, and the edit has not been sent yet.
+#[tokio::test]
+async fn an_edit_that_waits_is_newer_than_what_the_server_has_lost() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    device.accept(device.edit("mail", "Mail of today")).await;
+    device.deliver().await;
+    restore(&device, &backup).await;
+    device.server.state().offline = true;
+    device.set_clock_back(3_600_000);
+    device.accept(device.edit("mail", "Written since")).await;
+
+    assert_eq!(save_all(&device, None).await, (0, 0));
+    device.server.state().offline = false;
+    device.deliver().await;
+
+    assert!(contents_of(&device, HOME).contains("Written since"));
+    assert!(device.unsaved()[0].is_question);
+}
+
 /// The Device stopped at a place from before the backup, so it hears what happened after it.
 #[tokio::test]
 async fn what_ended_before_the_backup_does_not_come_back() {
@@ -369,6 +453,56 @@ async fn what_ended_before_the_backup_does_not_come_back() {
         let left = ["Door", "Wiki"];
         assert_eq!(titles(&other), left[usize::from(with_a_vault)..]);
     }
+}
+
+/// The Device does not know a place in the log of this Server, and it still hears what ended since the restore.
+#[tokio::test]
+async fn what_ended_after_the_restore_does_not_come_back() {
+    let device = device().await;
+    device.server.add_vault("shared", Holds::AsMember);
+    device.server.add_item("shared", "door", &login("Door"));
+    let backup = device.server.state().backup();
+    device.accept(create(HOME, "Made today")).await;
+    device.deliver().await;
+    let other = locked_device_beside(&device).await;
+    device.server.change(|state| {
+        state.restore(&backup);
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+        let wiki = state.items.iter_mut().find(|item| item.id == "wiki");
+        wiki.unwrap().vault_id = "vault-of-somebody".into();
+        state.event("item_moved", "item", "wiki", Some(WORK));
+    });
+    device.server.revoke_access("shared");
+
+    unlock_again(&other).await;
+
+    assert_eq!(newer(&other), ["Made today"]);
+    assert_eq!(save_all(&other, Some(HOME)).await, (1, 0));
+    other.deliver().await;
+    assert_eq!(titles(&other), ["Made today"]);
+}
+
+/// The log also names what ended before the backup. Somebody got it back after that and wrote in it.
+#[tokio::test]
+async fn what_was_written_in_a_vault_after_the_access_came_back_is_kept() {
+    let device = device().await;
+    device.server.add_vault("shared", Holds::AsMember);
+    device.server.add_item("shared", "door", &login("Door"));
+    device.wait_a_while().await;
+    let with_access = device.server.state().vaults.clone();
+    device.server.revoke_access("shared");
+    device.wait_a_while().await;
+    let backup = device.server.state().backup();
+    device.server.change(|state| {
+        state.vaults = with_access;
+        state.event("vault_updated", "vault", "shared", Some("shared"));
+    });
+    device.wait_a_while().await;
+    device.accept(create("shared", "Door of today")).await;
+    device.deliver().await;
+    restore(&device, &backup).await;
+    assert_eq!(newer(&device), ["Door of today"]);
 }
 
 /// The answer to its own change is newer than the last place that this Device knows, and the Server still knows
@@ -588,7 +722,8 @@ async fn a_change_that_arrived_before_the_restore_is_not_lost_either() {
 
     let all = ["Imported today", "Made today", "Mail of today"];
     assert_eq!(newer(&device), all);
-    assert_eq!(save_all(&device, None).await, (4, 0));
+    // Nobody can say which version of the Item that is there is the later one.
+    assert_eq!(save_all(&device, None).await, (3, 0));
     device.deliver().await;
     assert_eq!(
         titles(&device),
@@ -596,10 +731,12 @@ async fn a_change_that_arrived_before_the_restore_is_not_lost_either() {
             "Imported today",
             "Imported too",
             "Made today",
-            "Mail of today",
+            "Mail",
             "Wiki"
         ]
     );
+    let own = device.item("mail").unwrap().own_version.unwrap();
+    assert_eq!(title(&own.data), "Mail of today");
 }
 
 /// Without the keys nobody can compare, so a locked Device does not even ask. A Lock on the way ends the

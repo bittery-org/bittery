@@ -1816,10 +1816,19 @@ async fn a_restored_server_says_that_it_never_had_an_event() {
         sql("UPDATE sync_history SET id = DEFAULT").await.unwrap();
         assert_eq!(get(page).await.status, StatusCode::BAD_REQUEST);
         assert_eq!(changes_since(&before_the_backup).await, (false, false));
+        // The answer names the beginning of the log, so a Device still hears what ended since the restore.
+        let place = get(format!("/api/v1/sync/changes?sinceId={after_the_backup}")).await.body;
+        let place = place["cursor"]["id"].as_str().expect("every answer names a place");
+        let log = get(format!("/api/v1/sync/changes?sinceId={place}")).await.body;
+        assert_eq!(log["requiresFullRefresh"], json!(false));
+        assert_eq!(log["events"][0]["id"], json!(fixture.old_primary_event_id));
         // With it the Server knows it even about an event that it would not keep any more.
         crate::jobs::sql::prune_sync_events(&app.pool).await.unwrap();
         assert_eq!(changes_since(&before_the_backup).await, (true, true));
         assert_eq!(changes_since(&after_the_backup).await, (true, true));
+        let place = get(format!("/api/v1/sync/changes?sinceId={after_the_backup}")).await.body;
+        let place = place["cursor"]["id"].as_str().expect("every answer names a place");
+        assert_eq!(changes_since(place).await, (false, false));
     })
     .await;
 }

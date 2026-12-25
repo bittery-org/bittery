@@ -156,8 +156,7 @@ impl Runtime {
         for (item_id, overlay) in overlays_of(state, operation) {
             let own = decrypt_overlay(material, key, operation, &item_id, &overlay)?;
             let current = changed.current_item(&item_id).map(|(item, _)| item);
-            let since = current.as_ref().map(|item| &item.updated_at);
-            if since.is_some_and(|since| is_later(since, &overlay.updated_at)) {
+            if current.is_some() && operation.target.item_id().is_none() {
                 // It is there, and only others of its Import are lost.
                 continue;
             }
@@ -215,19 +214,17 @@ fn in_its_place(
     }
 }
 
-/// Whether somebody has written something else in the Item that was lost.
+/// Whether somebody may have written something else in the Item that was lost. Only two times of the Server
+/// say which one is later. What this Device has sent has a time of its own clock, and so has what waits.
 fn has_changed_since(state: &AccountState, operation: &OperationRecord) -> bool {
-    let current = || state.current_item(operation.target.item_id()?);
-    let overlay = operation.overlay.as_ref();
-    overlay
-        .zip(current())
-        .is_some_and(|(overlay, (item, _))| is_later(&item.updated_at, &overlay.updated_at))
-}
-
-/// Both are times of the Server.
-fn is_later(one: &str, other: &str) -> bool {
+    let (Some(item_id), Some(lost)) = (operation.target.item_id(), &operation.overlay) else {
+        return false;
+    };
+    let was_sent = !operation.request.path.is_empty();
     let read = |time: &str| OffsetDateTime::parse(time, &Rfc3339).ok();
-    read(one) > read(other)
+    let item = state.item(item_id);
+    state.waiting_change_of(item_id).is_some()
+        || item.is_some_and(|item| was_sent || read(&item.updated_at) > read(&lost.updated_at))
 }
 
 /// The person decides about a change that waits for a key. What they did to the same Item afterwards
