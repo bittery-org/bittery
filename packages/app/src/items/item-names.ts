@@ -1,5 +1,5 @@
 import { getDomainFromUrl } from "@bittery/shared/favicon";
-import { plain } from "@bittery/ui";
+import { plain, wordsOf } from "@bittery/ui";
 import type { Item } from "./items-provider";
 import { accountOf } from "./steps";
 
@@ -38,7 +38,7 @@ export class ItemNames {
 			item.category === "login" &&
 			website !== "" &&
 			!SERVICE.test(website) &&
-			!plain(website).includes(plain(item.title).split(/[^a-z0-9]+/)[0] ?? "");
+			!plain(website).includes(wordsOf(item.title)[0] ?? "");
 		return this.hasTwin(item) && saysMore ? website : account || website;
 	}
 

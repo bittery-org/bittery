@@ -14,7 +14,6 @@ import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
 import { PasswordReportProvider } from "../security/password-reports";
-import { WaitingPasswordsProvider } from "../security/waiting-passwords";
 import { SettingsColumn } from "../settings/settings-column";
 import { InviteDialog } from "../team/invite-dialog";
 import { useTeam } from "../team/use-team";
@@ -49,9 +48,7 @@ export function AppFrame(props: AppFrameProps) {
 					<VaultKeyTalkProvider>
 						<ItemActionsProvider>
 							<PasswordReportProvider>
-								<WaitingPasswordsProvider>
-									<Frame {...props} />
-								</WaitingPasswordsProvider>
+								<Frame {...props} />
 							</PasswordReportProvider>
 						</ItemActionsProvider>
 					</VaultKeyTalkProvider>

@@ -153,3 +153,46 @@ test("an Item that nobody has changed is not sent again", async () => {
 	expect(result.current.changeOf(result.current.draft).data).toBeNull();
 	expect(transport.pendingRequests()).toEqual([]);
 });
+
+test("another kind keeps what somebody wrote and asks again for the rest", async () => {
+	const form = await opened({ start: blank() });
+	const { result, suggest, write, text } = form;
+	await suggest({});
+	await write("title", "Netflix");
+	await suggest({ website: "netflix.com" });
+	await write("password", "secret");
+	const choose = (kind: Parameters<typeof result.current.chooseKind>[0]) =>
+		act(async () => {
+			result.current.chooseKind(kind);
+			await form.transport.settled();
+		});
+	await choose("secure-note");
+	expect(result.current.isMissingSome).toBe(true);
+	expect(result.current.isChanged).toBe(true);
+	await choose("login");
+	expect(result.current.isMissingSome).toBe(false);
+	expect(text()).toMatchObject({ title: "Netflix", password: "secret" });
+	await suggest({ website: "netflix.com" });
+	expect(text().url).toBe("netflix.com");
+});
+
+test("a made password that somebody wants to save is noted, and one of their own is not", async () => {
+	const { result, transport, write } = await opened({ start: blank() });
+	const noted = async () => {
+		await act(async () => {
+			await result.current.finish();
+			await transport.settled();
+		});
+		return transport.calls
+			.flatMap((call) =>
+				call.type === "request" ? [JSON.parse(call.requestJson)] : [],
+			)
+			.filter(({ type }) => type === "noteMadePassword");
+	};
+	await act(async () => result.current.writeMade("made by Bittery"));
+	expect(await noted()).toMatchObject([
+		{ password: "made by Bittery", waitsFor: null },
+	]);
+	await write("password", "my own");
+	expect(await noted()).toHaveLength(1);
+});

@@ -120,6 +120,25 @@ async fn a_website_that_is_known_is_not_forgotten() {
     assert_eq!(made(&device).await.unwrap(), expected);
 }
 
+/// In a form it stands as somebody wrote it.
+#[tokio::test]
+async fn a_website_needs_no_https_in_front() {
+    let device = TestRuntime::start(&TestServer::new()).await;
+    for (password, address) in [
+        ("made-1", "shop.example/login?user=mira"),
+        ("made-2", "im Keller links"),
+        ("made-3", ""),
+    ] {
+        device.request(note(password, Some(address))).await.unwrap();
+    }
+    let expected = [
+        ("made-3".into(), None),
+        ("made-2".into(), None),
+        ("made-1".into(), Some("https://shop.example".into())),
+    ];
+    assert_eq!(made(&device).await.unwrap(), expected);
+}
+
 #[tokio::test]
 async fn nothing_is_left_after_the_sign_out() {
     let device = TestRuntime::start(&TestServer::new()).await;

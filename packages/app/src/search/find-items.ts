@@ -1,5 +1,14 @@
 import { getDomainFromUrl } from "@bittery/shared/favicon";
-import { fits, lettersApart, plain, queryWords, wordsOf } from "@bittery/ui";
+import {
+	fits,
+	isBegin,
+	isEnough,
+	lettersApart,
+	plain,
+	queryWords,
+	wordsIn,
+	wordsOf,
+} from "@bittery/ui";
 import { latestFirst } from "../items/arrange";
 import type { Item } from "../items/items-provider";
 import { hideNumbers } from "../items/steps";
@@ -46,7 +55,7 @@ export class ItemSearch {
 	 * `vaultIds` it looks only there, and without a word everything in them is a hit.
 	 */
 	find(query: string, vaultIds?: ReadonlySet<string>): ItemHit[] {
-		const words = queryWords(query).filter((word) => /[a-z0-9]/.test(word));
+		const words = queryWords(query).filter((word) => wordsIn(word).length > 0);
 		if (words.length === 0 && !vaultIds) return [];
 		const scored: { item: Item; score: number }[] = [];
 		for (const item of this.items) {
@@ -178,23 +187,22 @@ function scoreOf(index: Index, words: string[]): number {
 	const inName = words.filter((part) => begins(nameWords, part)).length;
 	// Whoever types a whole address means all of its words.
 	const missing = words.filter((word) =>
-		word
-			.split(/[^a-z0-9]+/)
-			.filter(Boolean)
-			.some((part) => !begins(nameWords, part) && !begins(otherWords, part)),
+		wordsIn(word).some(
+			(part) => !begins(nameWords, part) && !begins(otherWords, part),
+		),
 	);
 	if (missing.length === 0) return words.length > 1 ? 2 + inName / 10 : 1;
 	// The rest may stand in a note, but not all of it if there is only half a word.
 	return missing.every((part) => placeIn(text, part) >= 0) ? 0.5 : 0;
 }
 
-/** Where a word of at least three letters begins with this. */
+/** Where a word begins with this. */
 function placeIn(text: string, part: string): number {
-	if (part.length < 3) return -1;
+	if (!isEnough(part)) return -1;
 	const small = plain(text);
 	if (small.length !== text.length) return -1;
 	for (let at = small.indexOf(part); at >= 0; at = small.indexOf(part, at + 1))
-		if (at === 0 || !/[a-z0-9]/.test(small[at - 1] ?? "")) return at;
+		if (isBegin(small, at)) return at;
 	return -1;
 }
 

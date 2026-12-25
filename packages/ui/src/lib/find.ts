@@ -3,15 +3,56 @@
  * and "mueller word" both find "WordPress, Müller GmbH".
  */
 
-const withoutStroke: Record<string, string> = { ø: "o", ł: "l", đ: "d" };
+const oneOfEach: Record<string, string> = {
+	ø: "o",
+	ł: "l",
+	đ: "d",
+	ı: "i",
+	ς: "σ",
+};
 
-/** Small letters without their dots, accents and strokes. */
+/**
+ * In Hindi or Thai a mark can be a vowel, which belongs to the word. Hebrew and Arabic are mostly
+ * written without theirs.
+ */
+const LEFT_OUT = /(?!\p{Alphabetic})\p{M}|(?=[\u0590-\u06ff])\p{M}/gu;
+
+/** Chinese, Japanese, Thai, Lao, Burmese and Khmer have no spaces between words. */
+const NO_SPACES =
+	/[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\u{20000}-\u{3ffff}]/u;
+
+const NO_WORD = /[^\p{Alphabetic}\p{N}]+/u;
+
+/** Small letters without their dots, accents and strokes. Core does the same in `found_text.rs`. */
 export const plain = (text: string): string =>
 	text
 		.toLowerCase()
 		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.replace(/[øłđ]/g, (letter) => withoutStroke[letter] ?? letter);
+		.replace(LEFT_OUT, "")
+		.replace(/[øłđıς]/g, (letter) => oneOfEach[letter] ?? letter);
+
+/** Without spaces a word can begin at every sign. */
+export const wordsIn = (plain: string): string[] =>
+	plain
+		.split(NO_WORD)
+		.filter(Boolean)
+		.flatMap((word) => {
+			if (!NO_SPACES.test(word)) return [word];
+			const signs = [...word];
+			return signs.flatMap((sign, at) =>
+				at === 0 || NO_SPACES.test(sign) ? [signs.slice(at).join("")] : [],
+			);
+		});
+
+/** Whether somebody has typed so much that it may also stand inside a longer text. */
+export const isEnough = (part: string): boolean =>
+	part.length > 2 || NO_SPACES.test(part);
+
+/** Whether a word begins at this place. */
+export const isBegin = (plain: string, at: number): boolean =>
+	at === 0 ||
+	NO_SPACES.test(plain.charAt(at)) ||
+	NO_WORD.test(plain.charAt(at - 1));
 
 const spelledOut: Record<string, string> = {
 	ä: "ae",
@@ -24,9 +65,9 @@ const spelledOut: Record<string, string> = {
 export function wordsOf(text: string): string[] {
 	const small = text.toLowerCase();
 	const other = small.replace(/[äöüß]/g, (letter) => spelledOut[letter] ?? "");
-	const words = plain(small).split(/[^a-z0-9]+/);
-	if (other !== small) words.push(...plain(other).split(/[^a-z0-9]+/));
-	return words.filter(Boolean);
+	const words = wordsIn(plain(small));
+	if (other !== small) words.push(...wordsIn(plain(other)));
+	return words;
 }
 
 export const queryWords = (query: string): string[] =>
@@ -39,7 +80,7 @@ export function fits(text: string, query: string): boolean {
 	return queryWords(query).every(
 		(part) =>
 			words.some((word) => word.startsWith(part)) ||
-			(part.length > 2 && whole.includes(part)),
+			(isEnough(part) && whole.includes(part)),
 	);
 }
 
@@ -74,7 +115,7 @@ export function foundPieces(text: string, query: string): Piece[] {
 /** Better at the beginning of a word than in the middle of one. */
 function startOf(text: string, word: string): number {
 	for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1))
-		if (at === 0 || !/[a-z0-9]/.test(text[at - 1] ?? "")) return at;
+		if (isBegin(text, at)) return at;
 	return text.indexOf(word);
 }
 

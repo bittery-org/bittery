@@ -26,6 +26,8 @@ enum MainPlace: CaseIterable, Hashable {
 /// What opens on top of a place.
 enum Place: Hashable {
 	case settings
+	/// The settings with the list of devices open.
+	case devices
 	case trash
 	/// Every link that this person has made.
 	case links

@@ -4,13 +4,19 @@ import SwiftUI
 struct SecurityPage: View {
 	let model: SecurityModel
 	let vaults: [VaultProjection]
+	let onLostDevice: () -> Void
 	let onChange: (String) -> Void
 	@Environment(\.look) private var look
 
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
-				if let report = model.report { content(report) } else { LoadingRows() }
+				if let report = model.report {
+					content(report)
+					LostDevice(onOpen: onLostDevice)
+				} else {
+					LoadingRows()
+				}
 			}
 			.padding(.horizontal, 16)
 			.padding(.bottom, 24)
@@ -87,7 +93,7 @@ struct SecurityPage: View {
 			VStack(alignment: .leading, spacing: 0) {
 				Text(verbatim: password.item.title.isEmpty ? String(localized: .untitled) : password.item.title).writing(.row.medium).lineLimit(1)
 				Group {
-					if model.hasTaken(password.item.itemId) { Text(.changeWaits).foregroundStyle(look.ink) }
+					if model.taken(for: password.item.itemId) != nil { Text(.changeWaits).foregroundStyle(look.ink) }
 					else if isLeaked { Text(.securityInLeak).fontWeight(.medium).foregroundStyle(look.dangerInk) }
 					else { Text(verbatim: password.word()).foregroundStyle(look.inkSoft) }
 				}
@@ -124,6 +130,29 @@ private struct LeakQuestion: View {
 }
 
 /// Below the passwords: when they were checked, how many were not, and the way to end it.
+/// Whoever comes here because something went wrong may look for this.
+private struct LostDevice: View {
+	let onOpen: () -> Void
+	@Environment(\.look) private var look
+
+	var body: some View {
+		Button(action: onOpen) {
+			HStack(spacing: 8) {
+				Sign(.lucideSmartphone, size: 16)
+				Text(.securityLostDevice)
+				Text(.securitySignOutThere).underline().foregroundStyle(look.inkSoft)
+			}
+			.writing(.small)
+			.foregroundStyle(look.inkQuiet)
+			.frame(minHeight: 44)
+			.contentShape(.rect)
+		}
+		.buttonStyle(PressedStyle())
+		.padding(.horizontal, Sizes.spacingInset)
+		.padding(.top, 12)
+	}
+}
+
 private struct LeakState: View {
 	let model: SecurityModel
 	let leaks: LeakProgress

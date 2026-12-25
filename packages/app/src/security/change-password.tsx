@@ -6,6 +6,7 @@ import { Button, CopyButton, cn, Secret, toast } from "@bittery/ui";
 import { IconArrowUpRight, IconCheck } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { placeOf, useCopy } from "../items/copying";
+import { useMadePasswords } from "../items/entry/made-passwords";
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { stepLabel, stepsOf } from "../items/steps";
@@ -14,7 +15,6 @@ import { useWhoSaw } from "../team/former-member";
 import { firstNameOf, hostOf, peopleWord } from "../vaults/people";
 import { alike } from "./password-report";
 import { useGroupOf } from "./password-reports";
-import { useWaitingPasswords } from "./waiting-passwords";
 
 type Characters = Extract<PasswordRecipe, { type: "characters" }>;
 
@@ -132,19 +132,20 @@ function Steps({
 	const { copyValue } = useCopy();
 	const { changePassword } = useItemActions();
 	const group = useGroupOf(item);
-	const waiting = useWaitingPasswords();
-	const taken = waiting.of(item);
+	const { waitingFor, takeAlong, readAgain } = useMadePasswords();
+	const taken = waitingFor(item);
 	const [made, setMade] = useState<string | null>(null);
+	const [copied, setCopied] = useState<string | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
-	const password = taken ?? made;
+	const password = made ?? taken;
 	const isPlain = password?.length === PLAIN.length;
-	const step = taken ? 3 : made ? 2 : 1;
+	const isTaken = password === taken || password === copied;
+	const step = !password ? 1 : isTaken ? 3 : 2;
 	const website = websiteOf(item);
 
 	const make = async (recipe: PasswordRecipe) => {
 		try {
 			const answer = await runtime.makePassword(recipe);
-			waiting.forget(item);
 			setMade(answer.password);
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
@@ -160,10 +161,20 @@ function Steps({
 				: m.change_other_made_plain({ count }),
 		);
 	};
+	const noteTaken = async (password: string) => {
+		setCopied(password);
+		try {
+			await takeAlong(item, password);
+		} catch (error) {
+			if (!isCancelled(error)) toast.error(errorText(error));
+		}
+	};
 	const save = async () => {
 		if (!password) return;
 		setIsSaving(true);
 		const isSaved = await changePassword(item, password);
+		// Otherwise the page would still say that it waits.
+		if (isSaved) await readAgain();
 		setIsSaving(false);
 		if (!isSaved) return;
 		onSaved();
@@ -226,7 +237,7 @@ function Steps({
 									placeOf(item, "new-password"),
 									true,
 								);
-								if (isCopied) waiting.keep(item, password);
+								if (isCopied) await noteTaken(password);
 							}}
 						>
 							{m.change_copy_new()}

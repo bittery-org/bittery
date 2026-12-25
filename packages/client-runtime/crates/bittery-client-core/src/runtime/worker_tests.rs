@@ -614,6 +614,101 @@ async fn an_ended_session_stops_only_the_server_work() {
 
 // ------------------------------------------------------------------ another tab was faster
 
+/// A tab that is busy for long loses its turn, and nobody tells it. Then both send the same changes,
+/// each at its own pace. One of them stops at every place where it waits, and the other one goes on.
+#[tokio::test]
+async fn two_tabs_that_send_the_same_changes_lose_and_double_nothing() {
+    for step in 0.. {
+        let (first, second) = two_tabs().await;
+        first.disk.has_no_turns.store(true, Ordering::SeqCst);
+        first.server.state().offline = true;
+        let mut accepted = vec![first.accept(create(HOME, "New")).await];
+        let new = accepted[0].item_ids[0].clone();
+        accepted.push(first.accept(first.edit(&new, "New, changed")).await);
+        accepted.push(first.accept(first.edit("mail", "First")).await);
+        second.recheck().await;
+        accepted.push(second.accept(second.edit("mail", "Second")).await);
+        first.recheck().await;
+        first.advance(300_000).await;
+
+        let steps = Arc::clone(&first.server.steps);
+        steps.hold_one_after(step);
+        first.server.change(|state| state.offline = false);
+        for tab in [&first, &second] {
+            tab.runtime.note_network_returned();
+        }
+        first.settle().await;
+        let is_over = tokio::time::timeout(std::time::Duration::ZERO, steps.reached());
+        let is_over = is_over.await.is_err();
+        // Whoever waits for the network may also give up and send it again.
+        if step % 2 == 1 {
+            first.advance(30_000).await;
+        }
+        steps.go_on();
+        first.settle().await;
+        first.wait_a_while().await;
+
+        let mut effects = first.server.state().effects.clone();
+        effects.sort();
+        let mut expected: Vec<_> = accepted.iter().map(|it| it.operation_id.clone()).collect();
+        expected.sort();
+        assert_eq!(effects, expected, "step {step}");
+        assert!(stored(&first, &new).contains("New, changed"));
+        assert!(stored(&first, "mail").contains("Second"));
+        for tab in [&first, &second] {
+            tab.recheck().await;
+            assert!(!tab.has_pending_work(), "step {step}");
+            let titles = ["New, changed", "Second", "Wiki"];
+            let titles = titles.map(|title| (title.into(), ItemProjectionStatus::Authoritative));
+            assert_eq!(tab.titles(), titles, "step {step}");
+        }
+        if is_over {
+            assert!(step > 20, "only {step} steps");
+            return;
+        }
+    }
+}
+
+/// This Device waits for half a minute, but the request may still be on its way and arrive at any time.
+#[tokio::test]
+async fn a_request_that_arrives_late_has_no_effect_of_its_own() {
+    for arrival in 0..4 {
+        let device = device().await;
+        stall(&device, "/items/");
+        let made = device.accept(create(HOME, "New")).await;
+        let made_id = made.item_ids[0].clone();
+        device.advance(30_000).await;
+        let is_write = |request: &&Received| request.header("idempotency-key").is_some();
+        let received = device.server.state().received.clone();
+        let late = received.iter().find(is_write).unwrap();
+        let arrive = |now| {
+            if now == arrival {
+                device.server.change(|state| state.answer(late));
+            }
+        };
+
+        arrive(0);
+        go_on(&device).await;
+        device.deliver().await;
+        arrive(1);
+        let edit = device.edit(&made_id, "New, changed");
+        let changed = device.accept(edit).await;
+        device.deliver().await;
+        arrive(2);
+        device.wait_a_while().await;
+        assert!(stored(&device, &made_id).contains("New, changed"));
+        let trashed = device.accept(trash(&made_id)).await;
+        device.deliver().await;
+        arrive(3);
+        device.wait_a_while().await;
+
+        let effects = [made, changed, trashed].map(|work| work.operation_id);
+        assert_eq!(device.server.state().effects, effects, "{arrival}");
+        let trashed = device.item(&made_id).unwrap();
+        assert!(trashed.deleted_at.is_some(), "{arrival}");
+    }
+}
+
 /// This tab has every page and is about to store them when the other one turns Travel mode on.
 #[tokio::test]
 async fn an_older_refresh_does_not_bring_hidden_vaults_back() {
