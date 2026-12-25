@@ -73,21 +73,67 @@ export function isFieldVisible(input: Control): boolean {
 		return false;
 	}
 	let strength = 1;
-	for (
-		let element: Element | null = input;
-		element;
-		element = element.parentElement
-	) {
+	for (let element: Element | null = input; element; element = above(element)) {
 		const style = getComputedStyle(element);
 		strength *= strengthOf(style);
 		if (style.display === "none" || strength < FAINTEST) return false;
 		if (element === input && style.visibility === "hidden") return false;
-		if (element !== input && style.overflow === "hidden") {
-			const around = element.getBoundingClientRect();
-			if (around.width < 2 || around.height < 2) return false;
-		}
 	}
-	return !isCovered(input, box);
+	return !isCutAway(input, box) && !isCovered(input, box);
+}
+
+/** What stands around it, also from inside a building block of the page. */
+const above = (element: Element): Element | null => {
+	const root = element.getRootNode();
+	return (
+		element.assignedSlot ??
+		element.parentElement ??
+		(root instanceof ShadowRoot ? root.host : null)
+	);
+};
+
+const CUTS = /hidden|clip/;
+const SCROLLS = /auto|scroll/;
+
+/** Whether what stands around it leaves nothing of it that somebody sees or can scroll to. */
+function isCutAway(input: Control, box: DOMRect): boolean {
+	const page = [document.body, document.documentElement];
+	let across = [box.left, box.right] as const;
+	let down = [box.top, box.bottom] as const;
+	/** What is left of a line between two others, or all of what somebody can scroll to. */
+	const rest = (
+		overflow: string,
+		[from, to]: readonly [number, number],
+		...[begin, end]: readonly [number, number]
+	): readonly [number, number] =>
+		CUTS.test(overflow)
+			? [Math.max(from, begin), Math.min(to, end)]
+			: SCROLLS.test(overflow)
+				? [begin, end]
+				: [from, to];
+	const isGone = () => across[1] - across[0] < 2 || down[1] - down[0] < 2;
+	let { position } = getComputedStyle(input);
+	for (
+		let around = above(input);
+		around && !page.includes(around as HTMLElement);
+		around = above(around)
+	) {
+		const style = getComputedStyle(around);
+		const isPlace = (style.transform || "none") !== "none";
+		// It only cuts what is placed inside it.
+		if (position === "fixed" && !isPlace) continue;
+		if (position === "absolute" && !isPlace && style.position === "static")
+			continue;
+		position = style.position;
+		const { left, right, top, bottom } = around.getBoundingClientRect();
+		across = rest(style.overflowX, across, left, right);
+		down = rest(style.overflowY, down, top, bottom);
+		if (isGone()) return true;
+	}
+	// Nobody can scroll the page to the side then.
+	if (page.some((it) => CUTS.test(getComputedStyle(it).overflowX)))
+		across = rest("hidden", across, 0, window.innerWidth);
+	return isGone();
 }
 
 function strengthOf({ opacity, filter }: CSSStyleDeclaration): number {

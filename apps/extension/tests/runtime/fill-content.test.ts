@@ -60,6 +60,34 @@ test("a field that nobody comes across counts for no person", () => {
 	expect(offeredValues("card")).toEqual([]);
 });
 
+test("what is cut away counts for nobody, and what somebody can scroll to does", () => {
+	const field = (around: string, left = 0) =>
+		`<div style="${around}"><input autocomplete="name" style="left:${left}px"></div>`;
+	const isSeen = (html: string) => {
+		openPage(`<form>${html}<input autocomplete="email"></form>`);
+		return offeredValues("person").includes("name");
+	};
+	for (const hidden of [
+		field("height:0px;overflow-y:hidden"),
+		field("height:0px;overflow-x:clip;overflow-y:clip"),
+		field("height:0px;overflow-y:auto"),
+		field("overflow-x:hidden", 900),
+		`<div style="height:0px;overflow-y:hidden">${field("")}</div>`,
+	])
+		expect({ hidden, isSeen: isSeen(hidden) }).toEqual({
+			hidden,
+			isSeen: false,
+		});
+	for (const seen of [
+		field("height:0px"),
+		field("overflow-x:auto", 900),
+		field("height:50px;overflow-y:hidden"),
+		// It stands somewhere else than in the box around it.
+		'<div style="height:0px;overflow-y:hidden"><input autocomplete="name" style="position:fixed"></div>',
+	])
+		expect({ seen, isSeen: isSeen(seen) }).toEqual({ seen, isSeen: true });
+});
+
 test("the date of a card goes into one field or two, and into lists", () => {
 	const date: FilledValue[] = [{ value: "cardExpiry", text: "08/29" }];
 	expect(fill("card-german", date)).toEqual({ k3: "08/29" });
