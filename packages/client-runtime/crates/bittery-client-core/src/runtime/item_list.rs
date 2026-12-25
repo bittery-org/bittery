@@ -460,7 +460,11 @@ impl Titles {
             website: website.filter(|host| !is_server(host)),
             card: card_scheme(&item.data),
             favorite: item.favorite,
-            status: item.status,
+            // What this person wrote waits for an answer, so it is not saved either.
+            status: match item.own_version {
+                Some(_) => ItemProjectionStatus::Failed,
+                None => item.status,
+            },
             steps: steps(item),
             deleted_at: item.deleted_at.clone(),
         }

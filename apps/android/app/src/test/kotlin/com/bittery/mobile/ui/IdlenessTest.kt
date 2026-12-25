@@ -18,6 +18,8 @@ class IdlenessTest {
 		override fun choose(accountId: String) {
 			id.value = accountId
 		}
+
+		override fun keepOnly(accountIds: Set<String>) = Unit
 	}
 
 	private var clock = 0L

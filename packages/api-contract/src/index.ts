@@ -79,7 +79,6 @@ export type {
 	PublicShareAccess,
 	PublicShareInfo,
 	PublicTeamInvitation,
-	RecoveryVerificationInput,
 	RefreshSessionResponse,
 	RegistrationStatus,
 	RenameSessionInput,

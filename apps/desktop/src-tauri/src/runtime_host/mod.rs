@@ -15,6 +15,15 @@ use bittery_client_native::{device_id, NativeRuntime};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime};
 
+/// The Server names the Device after it.
+const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "macOS"
+} else if cfg!(windows) {
+    "Windows"
+} else {
+    "Linux"
+};
+
 /// Opens the one Runtime of this process. Its files and its entry in the keychain carry the
 /// identifier of the app, so a test build never touches those of the installed one.
 pub(crate) async fn open<R: Runtime>(
@@ -27,6 +36,7 @@ pub(crate) async fn open<R: Runtime>(
         ClientPlatform::Desktop,
         env!("CARGO_PKG_VERSION").into(),
     )
+    .and_then(|config| config.with_system(SYSTEM.into()))
     .map_err(|error| error.message)?;
     let service = &app.config().identifier;
     let runtime = native::open(directory.join("runtime"), service, config).await;

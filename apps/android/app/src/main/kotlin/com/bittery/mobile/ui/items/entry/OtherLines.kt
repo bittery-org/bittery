@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
+import com.bittery.mobile.ui.AppWords
 import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
 import com.bittery.mobile.ui.components.Field
@@ -157,7 +158,7 @@ private val PHONE_KINDS = listOf("Mobile", "Home", "Work", "Other")
 private fun PhoneLine(form: EntryForm, phone: Phone) {
 	val label = stringResource(R.string.item_value_phone)
 	val words = LocalResources.current
-	val kind = phoneLabel(phone.kind, words)
+	val kind = phoneLabel(phone.kind, AppWords(words))
 	var isChoosing by remember { mutableStateOf(false) }
 	val name = stringResource(R.string.form_phone_kind, kind)
 	Removable(form, phone, label) {
@@ -185,7 +186,7 @@ private fun PhoneLine(form: EntryForm, phone: Phone) {
 	if (isChoosing)
 		ChoiceSheet(
 			label,
-			(listOf(phone.kind) + PHONE_KINDS).distinct().sortedBy(PHONE_KINDS::indexOf).map { Choice(it, phoneLabel(it, words)) },
+			(listOf(phone.kind) + PHONE_KINDS).distinct().sortedBy(PHONE_KINDS::indexOf).map { Choice(it, phoneLabel(it, AppWords(words))) },
 			phone.kind,
 			{ phone.kind = it },
 			onLeave = { isChoosing = false },

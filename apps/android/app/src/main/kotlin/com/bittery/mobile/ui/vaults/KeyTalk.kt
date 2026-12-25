@@ -20,7 +20,7 @@ import com.bittery.mobile.ui.components.Point
 fun KeyNotice(vault: VaultProjection, keyId: String, accountId: String, me: String, deeds: VaultDeeds) {
 	// Another key could come while somebody is on the phone, and nobody has asked about that one.
 	var askedKey by remember { mutableStateOf<String?>(null) }
-	val isRefused = deeds.memory.isRefused(keyId)
+	val isRefused = deeds.memoryOf(accountId).isRefused(keyId)
 	val name = vault.host?.let(::firstNameOf)
 	Notice(
 		R.drawable.lucide_key_round,
@@ -74,7 +74,7 @@ private fun KeyTalk(vault: VaultProjection, keyId: String, accountId: String, me
 		Button(
 			if (name == null) stringResource(R.string.key_talk_no_somebody) else stringResource(R.string.key_talk_no, name),
 			{
-				deeds.memory.setRefused(keyId, true)
+				deeds.memoryOf(accountId).setRefused(keyId, true)
 				hasRefused = true
 			},
 			size = ButtonSize.Wide,

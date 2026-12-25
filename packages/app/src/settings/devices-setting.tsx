@@ -201,7 +201,7 @@ function DeviceLine({
 	const [isNaming, setIsNaming] = useState(false);
 	const name = nameOfDevice(device);
 	const kind = `${device.platform} ${device.osName}`;
-	const Sign = /ios|android/i.test(kind)
+	const Sign = /mobile|ios|android/i.test(kind)
 		? IconSmartphone
 		: /windows|linux/i.test(kind)
 			? IconMonitor

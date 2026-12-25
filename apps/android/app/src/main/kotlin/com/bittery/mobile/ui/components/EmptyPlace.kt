@@ -44,6 +44,8 @@ fun EmptyPlace(
 	modifier: Modifier = Modifier,
 	/** In the first tile: a plus, if the main button makes the first one. */
 	@DrawableRes sign: Int? = null,
+	/** People belong here, so the tiles are round. */
+	hasPeople: Boolean = false,
 	/** The very first look at Bittery. */
 	isWelcome: Boolean = false,
 	actions: @Composable ColumnScope.() -> Unit = {},
@@ -62,7 +64,7 @@ fun EmptyPlace(
 					val isNew = row == 0 && sign != null
 					Box(
 						Modifier.size(Sizes.spacingTile)
-							.background(if (isNew) look.brand.copy(alpha = 0.16f) else look.ink.copy(alpha = 0.07f), Shapes.mark),
+							.background(if (isNew) look.brand.copy(alpha = 0.16f) else look.ink.copy(alpha = 0.07f), if (hasPeople) Shapes.round else Shapes.mark),
 						Alignment.Center,
 					) {
 						if (isNew) Sign(sign, tint = look.brand)

@@ -60,7 +60,7 @@ fun Opener(
 
 /** One of several that were chosen. Pressing it takes it away, and TalkBack says so with [label]. */
 @Composable
-fun Chosen(text: String, label: String, onRemove: () -> Unit, modifier: Modifier = Modifier, sign: @Composable () -> Unit) {
+fun Chosen(text: String, label: String, onRemove: () -> Unit, modifier: Modifier = Modifier, sign: @Composable () -> Unit = {}) {
 	Row(
 		modifier.padding(vertical = 4.dp)
 			.surface(Shapes.round, look.quiet)

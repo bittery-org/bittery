@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -16,12 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +41,7 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
@@ -48,6 +50,7 @@ import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.QuietLink
 import com.bittery.mobile.ui.components.saysOnlyDots
 import com.bittery.mobile.ui.stateOf
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -59,11 +62,11 @@ private const val SHOWN_IN_SECONDS = 90
 
 /** Somebody Bittery knows. The list sleeps below. */
 @Composable
-fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onOtherAccount: () -> Unit) {
+fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit, onForgotten: () -> Unit) {
 	val prompt = stringResource(R.string.biometric_prompt_unlock_bittery)
 	// It ends with this page, and what somebody typed ends with it.
 	val model =
-		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce, onOpen) }
+		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce, onOpen, onRefused) }
 	val biometrics by model.biometrics.collectAsStateWithLifecycle()
 	val unlock by model.unlock.collectAsStateWithLifecycle()
 	val name = account.displayIdentity?.let { it.name.ifEmpty { it.email } }.orEmpty()
@@ -99,6 +102,7 @@ fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, 
 			)
 			QuietLinks(Modifier.padding(top = 2.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
 				QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
+				QuietLink(stringResource(R.string.master_password_forgot), onForgotten)
 			}
 		}
 	}
@@ -147,7 +151,7 @@ private fun Said(unlock: Unlock, account: AccountStatus, biometrics: Biometrics,
 }
 
 @Composable
-private fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
+fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
 	val label = stringResource(R.string.master_password)
 	BasicSecureTextField(
 		model.masterPassword,

@@ -69,14 +69,17 @@ fun validityOf(link: ShareLinkSummary): String =
 		ShareLinkStatus.Expired -> stringResource(R.string.share_link_expired)
 		ShareLinkStatus.Exhausted -> stringResource(R.string.share_link_used)
 		ShareLinkStatus.Revoked -> stringResource(R.string.share_link_revoked)
-		ShareLinkStatus.Active ->
-			when (val left = leftUntil(OffsetDateTime.parse(link.expiresAt), OffsetDateTime.now(), ZoneId.systemDefault())) {
-				is Left.Days -> stringResource(R.string.share_left_days, left.count)
-				Left.Tomorrow -> stringResource(R.string.share_left_tomorrow)
-				is Left.Hours -> if (left.count == 1) stringResource(R.string.share_left_hour) else stringResource(R.string.share_left_hours, left.count)
-				Left.Minutes -> stringResource(R.string.share_left_minutes)
-				Left.Nothing -> stringResource(R.string.share_link_expired)
-			}
+		ShareLinkStatus.Active -> validUntil(link.expiresAt)
+	}
+
+@Composable
+fun validUntil(expiresAt: String): String =
+	when (val left = leftUntil(OffsetDateTime.parse(expiresAt), OffsetDateTime.now(), ZoneId.systemDefault())) {
+		is Left.Days -> stringResource(R.string.share_left_days, left.count)
+		Left.Tomorrow -> stringResource(R.string.share_left_tomorrow)
+		is Left.Hours -> if (left.count == 1) stringResource(R.string.share_left_hour) else stringResource(R.string.share_left_hours, left.count)
+		Left.Minutes -> stringResource(R.string.share_left_minutes)
+		Left.Nothing -> stringResource(R.string.share_link_expired)
 	}
 
 @Composable
