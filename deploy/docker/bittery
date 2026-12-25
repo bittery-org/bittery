@@ -206,9 +206,15 @@ database_tool() {
 
 start() { docker compose up -d || echo "  ✗ Bittery stands still. Start it with: docker compose up -d" >&2; }
 
+backup_is_there() { echo "  ✓ The backup is there. See whether everything works with: ./bittery check" >&2; }
+
 start_again() {
   start
-  [[ -f "$BACKUP" ]] || echo "  ✗ There is no backup, and nothing has changed." >&2
+  if [[ -f "$BACKUP" ]]; then
+    backup_is_there
+  else
+    echo "  ✗ There is no backup, and nothing has changed." >&2
+  fi
 }
 
 # Sets BACKUP. Bittery stands still afterwards.
@@ -248,7 +254,7 @@ backup() {
   ON_FAILURE=start_again
   write_backup
   docker compose up -d
-  ON_FAILURE=""
+  ON_FAILURE=backup_is_there
   check 30
 }
 
@@ -380,6 +386,13 @@ restored_but() {
   echo "    Remove the cause, then repeat the same command." >&2
 }
 
+is_restored() { echo "  ✓ The backup is restored. See whether everything works with: ./bittery check" >&2; }
+
+restored_and_start() {
+  start
+  is_restored
+}
+
 # Everything happens in one transaction. If anything in it fails, the database is as it was before. Its end is the
 # last line here and not left to psql, which would also keep the half of a backup that breaks off.
 restore_database() {
@@ -443,10 +456,10 @@ restore() {
   if [[ -f "${WORK}/parts/docker-compose.override.yml" ]]; then
     mv -f "${WORK}/parts/docker-compose.override.yml" .
   fi
-  ON_FAILURE=start
+  ON_FAILURE=restored_and_start
   docker compose up -d
   docker compose restart caddy
-  ON_FAILURE=""
+  ON_FAILURE=is_restored
   can_be_broken_off
   check 30
   echo "  ✓ Bittery ${release} is running, as it was in the backup"

@@ -184,6 +184,9 @@ function problem(command, how, it) {
 	// Nobody reads any more what is said after the connection is lost.
 	if (!isRunning && (["HUP", "PIPE"].includes(how) || !saysWhatToDo))
 		return `Bittery does not run (${it.running || "stopped"}, .env ${release})`;
+	const last = it.said.trim().split("\n").at(-1);
+	if (["INT", "TERM"].includes(how) && /One moment|at work/.test(last))
+		return "it does not say how it ended";
 	if (it.left.length > 0) return `${it.left} is left`;
 	if (/There is no backup/.test(it.said) && it.backups > 0)
 		return "there is a backup, and it says that there is none";
