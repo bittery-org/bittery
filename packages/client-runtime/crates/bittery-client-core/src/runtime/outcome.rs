@@ -112,6 +112,7 @@ impl Runtime {
                     if state.operation(operation_id).is_none() {
                         return Ok(true);
                     }
+                    let mut is_here = true;
                     if let Some(item_id) = item_id {
                         // Another tab may know something newer by now, such as that the Item is gone for good.
                         // Its Cursor is past that, so nobody would correct an older answer again.
@@ -120,7 +121,7 @@ impl Runtime {
                         {
                             return Ok(false);
                         }
-                        take_item(state, keys, item_id, &fetched);
+                        is_here = take_item(state, keys, item_id, &fetched);
                     }
                     match outcome {
                         Outcome::Applied => {
@@ -130,7 +131,12 @@ impl Runtime {
                                 let row = state.vaults.entry(vault.id.clone());
                                 row.or_insert_with(|| Arc::new(vault));
                             }
-                            state.end_applied(operation_id);
+                            if is_here {
+                                state.end_applied(operation_id);
+                            } else {
+                                // Until the refresh, the change itself is all that shows the new content.
+                                state.change_waiting(operation_id, |it| it.applied = true);
+                            }
                             state.needs_refresh |= is_new_vault;
                         }
                         Outcome::Rejected(_) if is_superseded => {

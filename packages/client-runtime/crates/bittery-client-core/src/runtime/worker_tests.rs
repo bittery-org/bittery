@@ -1374,3 +1374,59 @@ async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
     device.settle().await;
     assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
 }
+
+// ------------------------------------------------------------------ changes that arrive while locked
+
+/// A locked Device cannot store the new content, because nothing here can prove that it opens. Until it
+/// can, the person sees what they saved, also without a network.
+#[tokio::test]
+async fn what_arrives_while_the_account_is_locked_stays_in_view() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let made = device.accept(create(HOME, "Made")).await;
+    let edited = device.accept(device.edit("mail", "Mail, second")).await;
+    device.settle().await;
+    let again = device.accept(device.edit("mail", "Mail, third")).await;
+    device.accept(favorite("wiki")).await;
+    device.accept(trash("wiki")).await;
+    device.settle().await;
+    device.lock().await;
+
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    device.advance(60_000).await;
+
+    assert_eq!(device.server.state().effects.len(), 5);
+    for work in [&made, &edited, &again] {
+        assert!(applied(&device, work));
+    }
+    assert_eq!(device.status().unsent_changes, 0);
+
+    device.server.state().offline = true;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    let titles = |device: &TestRuntime| -> Vec<_> {
+        let titles = device.titles().into_iter();
+        titles.map(|(title, _)| title).collect()
+    };
+    assert_eq!(titles(&device), ["Made", "Mail, third", "Wiki"]);
+    let wiki = device.item("wiki").unwrap();
+    assert!(wiki.favorite && wiki.deleted_at.is_some());
+
+    // The next change builds on what is shown.
+    device.accept(device.edit("mail", "Mail, fourth")).await;
+    device.server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(titles(&device), ["Made", "Mail, fourth", "Wiki"]);
+    let is_known = |(_, status): &(String, ItemProjectionStatus)| {
+        *status == ItemProjectionStatus::Authoritative
+    };
+    assert!(device.titles().iter().all(is_known));
+    assert_eq!(device.server.state().effects.len(), 6);
+    assert!(device.unsaved().is_empty());
+}
