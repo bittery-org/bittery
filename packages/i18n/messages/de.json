@@ -494,6 +494,7 @@
 	"unlock_done": "Entsperrt",
 	"unlock_wrong": "Das war es nicht. Versuch es noch einmal.",
 	"unlock_wrong_again": "Das passt noch nicht. Ist die Feststelltaste an? Wenn du E‑Mail oder Secret Key auf einem anderen Gerät geändert hast, nimm „Anderes Konto“.",
+	"unlock_wrong_ended": "Das passt nicht zu den Angaben auf diesem Gerät. Wenn du E‑Mail oder Secret Key auf einem anderen Gerät geändert hast, nimm „Anderes Konto“.",
 	"unlock_other_account": "Anderes Konto",
 	"unlock_leave_title": "Mit einem anderen Konto anmelden?",
 	"unlock_leave_text": "Bittery vergisst dann hier den Secret Key von {email}. Für die Rückkehr brauchst du dein Notfall-Kit.",

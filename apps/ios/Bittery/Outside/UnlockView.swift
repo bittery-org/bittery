@@ -37,6 +37,7 @@ struct UnlockView: View {
 			// It must not end with this page: the page goes as soon as Core says that the Account is open.
 			if !root.wasLockedByHand, model.isWithBiometrics { prompt() }
 		}
+		.onChange(of: account.waitingReason, initial: true) { _, reason in model.isSessionOver = reason == .reauthenticationRequired }
 		.sensoryFeedback(trigger: model.unlock) { _, now in
 			if case .refused = now { .error } else { nil }
 		}

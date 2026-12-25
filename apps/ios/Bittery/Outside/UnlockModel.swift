@@ -23,6 +23,8 @@ final class UnlockModel {
 	/// The periodic question for the master password.
 	private(set) var isPasswordDue = false
 	private(set) var unlock = Unlock.asking
+	/// Something was changed elsewhere. Then the right password can fail, because the Secret Key here is the old one.
+	var isSessionOver = false
 	private var wrongTries = 0
 	private var times = 0
 	private var isPrompting = false
@@ -103,7 +105,7 @@ final class UnlockModel {
 		case .cancelled: unlock = .asking
 		case .credentialsRejected:
 			wrongTries += 1
-			refuse(wrong ?? (wrongTries < Self.stubbornTries ? .unlockWrong : .unlockWrongAgain))
+			refuse(wrong ?? (isSessionOver ? .unlockWrongEnded : wrongTries < Self.stubbornTries ? .unlockWrong : .unlockWrongAgain))
 		case .accountLocked, .accountDeleted:
 			onRefused(error.code)
 			refuse(error.code.text)

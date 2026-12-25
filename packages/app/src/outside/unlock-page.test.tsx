@@ -1,5 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import type { RuntimeBiometricAvailability } from "@bittery/client-runtime/client";
+import {
+	type RuntimeBiometricAvailability,
+	RuntimeRequestError,
+} from "@bittery/client-runtime/client";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -37,6 +40,9 @@ const client = {
 		},
 		accounts: [{ accountId: "mine", ...availability }],
 	}),
+	quickUnlock: async () => {
+		throw new RuntimeRequestError("CREDENTIALS_REJECTED", "");
+	},
 	biometricUnlock: async ({ accountIds }: { accountIds: string[] }) => {
 		prompts.push(accountIds);
 		return [{ accountId: "mine", failure: answer }];
@@ -132,4 +138,16 @@ test("without a sensor, or when the password is due, only the password is asked 
 	show();
 	await waitFor(() => expect(said()).toStartWith("Today you need your master"));
 	expect(screen.queryByTestId("unlock-biometric")).toBeNull();
+});
+
+test("once the Session has ended, the first wrong password already names the way out", async () => {
+	availability = { hasHardware: false, enabled: false, failure: "unavailable" };
+	Object.assign(session, { waitingReason: "reauthenticationRequired" });
+	show();
+	const field = screen.getByLabelText<HTMLInputElement>("Master password");
+	fireEvent.input(field, {
+		target: { value: "right, with an old Secret Key" },
+	});
+	fireEvent.click(screen.getByTestId("unlock-submit"));
+	await waitFor(() => expect(said()).toContain("Secret Key"));
 });
