@@ -38,6 +38,7 @@ struct EntryDraft: Hashable {
 	var addresses: [Address] = []
 	var fields: [CustomField] = []
 	var tags: [String] = []
+	var files: [EntryFile] = []
 	var lines: Set<OptionalLine> = []
 	/// The lines and entries that go when the form is saved. Until then somebody can bring them back.
 	var removed: Set<String> = []
@@ -63,6 +64,7 @@ struct EntryDraft: Hashable {
 	/// One that is there.
 	init(_ item: ItemProjection) {
 		(category, vaultId, before) = (item.data.category, item.vaultId, item.data)
+		files = item.attachments.map { EntryFile(id: $0.attachmentId, name: $0.name, size: $0.fileSize) }
 		hasStoredKey = item.hasTotp
 		switch item.data {
 		case .login(let data):
@@ -118,7 +120,7 @@ struct EntryDraft: Hashable {
 	func changed(to category: ItemCategory) -> EntryDraft {
 		var next = EntryDraft(category: category, vaultId: vaultId, title: self[.title])
 		next[.notes] = self[.notes]
-		(next.tags, next.fields) = (tags, fields)
+		(next.tags, next.fields, next.files) = (tags, fields, files)
 		next.lines.formUnion(lines.intersection([.text(.notes), .tags]))
 		return next
 	}

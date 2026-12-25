@@ -40,6 +40,8 @@ struct PasswordLine: View {
 	let model: EntryModel
 	@State private var maker = PasswordMaker()
 	@State private var isAdjusting = false
+	/// How easily somebody guesses what was typed.
+	@State private var rating: NewPasswordStrength?
 	@Environment(\.look) private var look
 
 	var body: some View {
@@ -64,12 +66,14 @@ struct PasswordLine: View {
 					QuietLink(.formPasswordAdjust) { withAnimation(Sizes.easeMove(Sizes.durationSlow)) { isAdjusting.toggle() } }
 					QuietLink(.formPasswordOwn) { own("") }
 				} else {
+					if let rating { Quality(strength: rating, isOfWords: false) }
 					QuietLink(!model.isNew ? .formPasswordGenerate : model.draft[.password].isEmpty ? .formPasswordMake : .formPasswordRatherMake) { make() }
 				}
 			}
 			.padding(.horizontal, 16)
 			if isAdjusting, maker.made != nil { RecipeFields(maker: maker, onChange: make) }
 		}
+		.task(id: model.draft[.password]) { rating = maker.made == nil ? await model.rating() : nil }
 	}
 
 	/// The fields for the recipe need the room of the keyboard.

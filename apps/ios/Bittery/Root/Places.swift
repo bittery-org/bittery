@@ -30,6 +30,25 @@ enum Place: Hashable {
 	case item(String)
 }
 
+/// Every Account has places of its own. While one page goes and the other one comes both are there, and neither
+/// may ask for something of the other.
+@MainActor
+final class PlacesOfAccounts {
+	private var known: [String: Places] = [:]
+
+	subscript(accountId: String) -> Places {
+		if let places = known[accountId] { return places }
+		let places = Places()
+		known[accountId] = places
+		return places
+	}
+
+	func forget(allBut accountIds: some Sequence<String>) {
+		let here = Set(accountIds)
+		known = known.filter { here.contains($0.key) }
+	}
+}
+
 /// Where somebody is. It holds IDs and never what lies behind them.
 @MainActor @Observable
 final class Places {

@@ -6,14 +6,17 @@ struct RootView: View {
 	let core: any CoreClient
 	let life: Life
 	@State private var model: RootModel
-	@State private var places = Places()
+	@State private var places = PlacesOfAccounts()
 	@State private var messages = Messages()
+	@State private var opened: OpenedFiles
 	@AppStorage(Colors.key) private var colors = Colors.system
 	@Environment(\.scenePhase) private var scenePhase
 
 	init(core: any CoreClient, activeAccount: any ActiveAccount, life: Life) {
 		(self.core, self.life) = (core, life)
-		_model = State(initialValue: RootModel(core: core, activeAccount: activeAccount))
+		let (model, opened) = (RootModel(core: core, activeAccount: activeAccount), OpenedFiles(core: core))
+		model.onLeave = opened.forget
+		(_model, _opened) = (State(initialValue: model), State(initialValue: opened))
 	}
 
 	var body: some View {
@@ -37,7 +40,7 @@ struct RootView: View {
 					.id(account.accountId)
 					.transition(.opacity)
 			case .main(let account):
-				MainView(core: core, account: account, root: model, places: places, messages: messages)
+				MainView(core: core, account: account, root: model, places: places[account.accountId], messages: messages, opened: opened)
 					.id(account.accountId)
 					.transition(.opacity)
 			}
@@ -47,12 +50,12 @@ struct RootView: View {
 		.modifier(Signals(core: core, onTouch: model.noteActivity))
 		.preferredColorScheme(colors.scheme)
 		.onChange(of: scenePhase) { _, phase in model.note(phase) }
-		.onChange(of: model.active?.accountId) { places = Places() }
 		.onAppear { life.onStale = model.retry }
 		.task(id: model.tries) { await model.watch() }
 		.onChange(of: model.root, initial: true) { _, root in
 			if case .main = root { life.hasContent = true } else { life.hasContent = false }
-			if case .signIn = root { places = Places() }
+			// Whoever signs in anew begins at the beginning.
+			places.forget(allBut: model.accounts.filter { $0.access != .signedOut }.map(\.accountId))
 		}
 	}
 

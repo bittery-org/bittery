@@ -8,6 +8,7 @@ struct BitteryApp: App {
 
 	init() {
 		writeBars()
+		OpenedFiles.emptyAtStart()
 		core = Self.core()
 		life = Life(core: core)
 	}

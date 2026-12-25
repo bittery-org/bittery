@@ -4,6 +4,9 @@ import Foundation
 protocol CoreClient: Sendable {
 	func request(_ request: RuntimeRequest) async -> RuntimeOutcome
 
+	/// The same with a file that Core reads or fills. Core closes it, however that ends.
+	func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome
+
 	/// Every value is the whole state. `nil` says that nothing of the last one may be shown any more, because
 	/// the Account locked. Ends with a `CoreFailure` when there is nothing to observe, such as storage that
 	/// cannot be read.
@@ -21,6 +24,11 @@ protocol CoreClient: Sendable {
 }
 
 extension CoreClient {
+	func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
+		close(file)
+		return .failed(RuntimeError(code: .sourceFailure, message: ""))
+	}
+
 	func picture(_ url: String) async -> Data? { nil }
 	func sleep() async {}
 	func wake() async -> Bool { true }
