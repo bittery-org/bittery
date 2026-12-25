@@ -98,7 +98,8 @@ impl Runtime {
         RuntimeResponse::Noted
     }
 
-    /// What was written there is saved now, or among what was not saved.
+    /// What was written there is saved now, or among what was not saved. Of a new Item only the host knows
+    /// whether it was the one in the form.
     pub(super) fn end_draft(&self, account_id: &AccountId, saved: &DraftPlace) {
         let mut access = self.access();
         let draft = &mut access.account(account_id).draft;

@@ -47,7 +47,11 @@ function AppLayout() {
 			openFile: async (bytes, name) =>
 				void (await saveFile(new Blob([bytes]), name, { isOwn: false })),
 			onAddAccount: () =>
-				void navigate({ to: "/login", search: { isAdding: true } }),
+				void navigate({
+					to: "/login",
+					search: { isAdding: true },
+					ignoreBlocker: true,
+				}),
 		}),
 		[serverUrl, identity?.pictureKey, navigate],
 	);

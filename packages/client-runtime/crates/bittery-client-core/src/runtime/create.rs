@@ -317,14 +317,10 @@ impl Runtime {
         if let Some(field) = item_form::wrong_line(&draft, None) {
             return Ok(RuntimeResponse::ItemDraftRefused { field });
         }
-        let accepted = self
-            .accept_new_item(account_id.clone(), cancellation, |_, _| {
-                Ok((vault_id.clone(), draft.clone()))
-            })
-            .await?;
-        let category = draft.category();
-        self.end_draft(&account_id, &DraftPlace::New { category });
-        Ok(accepted)
+        self.accept_new_item(account_id, cancellation, |_, _| {
+            Ok((vault_id.clone(), draft.clone()))
+        })
+        .await
     }
 
     /// Creates an Item from a draft that is chosen from what is stored at that moment.

@@ -354,7 +354,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 						category,
 						data,
 					});
-					// It may have been kept as another kind.
+					// Core does not know which form a new Item comes from.
 					dropDraft();
 					const title = data.title.trim();
 					return { accountId, vaultId: targetVaultId, itemId, title };

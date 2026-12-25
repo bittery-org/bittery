@@ -1060,7 +1060,7 @@ export interface RuntimeClient {
 	): Promise<void>;
 	/** Asked right after an unlock. */
 	readDraft(accountId: string): Promise<FormDraft | null>;
-	/** Somebody has closed the form. */
+	/** Somebody has closed the form, or has saved a new Item with it. */
 	dropDraft(accountId: string): Promise<void>;
 	/** What goes with this Vault, also what nobody can read here. `items` are those outside the Trash. */
 	countVaultItems(
