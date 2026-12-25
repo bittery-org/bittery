@@ -245,6 +245,8 @@ val phoneCore = tasks.register<PhoneCore>("phoneCore") {
 tasks.withType<Test>().configureEach {
 	val library = hostCore.flatMap { it.library }
 	inputs.dir(library)
+	// Pages with fields, which the Extension reads as well.
+	inputs.file(repository.resolve("apps/extension/tests/lib/login-fields.json"))
 	jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Djna.library.path=${library.get().asFile}") }
 	// The address of a real Server. Without one, the tests that need it are skipped.
 	providers.environmentVariable("BITTERY_TEST_SERVER").orNull?.let {
