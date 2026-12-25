@@ -890,6 +890,8 @@
 	"share_says_end": "It ends {moment}.",
 	"share_says_once": "It opens only once.",
 	"share_says_once_end": "If nobody opens it, it ends {moment}.",
+	"share_form_leave_title": "Discard the addresses?",
+	"share_form_leave_text": "There is no link for them yet.",
 	"share_leave_title": "Close without the link?",
 	"share_leave_text": "You have not copied it yet, and Bittery cannot show it again.",
 	"share_leave": "Close anyway",

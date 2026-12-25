@@ -890,6 +890,8 @@
 	"share_says_end": "Er endet {moment}.",
 	"share_says_once": "Er geht nur einmal auf.",
 	"share_says_once_end": "Öffnet ihn niemand, endet er {moment}.",
+	"share_form_leave_title": "Adressen verwerfen?",
+	"share_form_leave_text": "Für sie gibt es noch keinen Link.",
 	"share_leave_title": "Ohne den Link schließen?",
 	"share_leave_text": "Du hast ihn noch nicht kopiert, und Bittery kann ihn nicht noch einmal zeigen.",
 	"share_leave": "Trotzdem schließen",

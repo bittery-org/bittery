@@ -18,6 +18,7 @@ import {
 	useEffect,
 	useRef,
 } from "react";
+import { useLoss } from "../frame/leaving";
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
@@ -139,6 +140,21 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 	const formId = view === "share" ? openId : null;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only when somebody leaves the form
 	useEffect(() => () => setWritten(null), [formId]);
+
+	// Asked here and not in the form, because its row may be gone. Links that are made ask for themselves.
+	useLoss(() => {
+		const { itemId, draft } = written ?? {};
+		const hasAddress =
+			draft && (draft.addresses.length > 0 || draft.text.trim() !== "");
+		return hasAddress && itemId === formId && itemId !== share?.itemId
+			? {
+					title: m.share_form_leave_title(),
+					text: m.share_form_leave_text(),
+					leave: m.form_leave(),
+					stay: m.form_stay(),
+				}
+			: null;
+	});
 
 	const isShown = view === "share" && share !== null && share.itemId === openId;
 	const wasShown = useRef(false);
