@@ -62,8 +62,11 @@ afterEach(() => {
 	app.answers.length = 0;
 });
 
-async function show(browser: string | null = "Google Chrome") {
-	app.question = { id: "1", browser };
+async function show(
+	browser: string | null = "Google Chrome",
+	twoAsked = false,
+) {
+	app.question = { id: "1", browser, twoAsked };
 	render(
 		<I18nProvider>
 			<QueryClientProvider client={new QueryClient()}>
@@ -127,6 +130,18 @@ test("a finger is enough, and when it fails the password takes its place", async
 	await waitFor(() => expect(app.answers).toHaveLength(2));
 	expect(app.answers[1]?.masterPassword).toBe("wrong");
 	expect(screen.getByTestId("browser-question")).toBeTruthy();
+});
+
+test("when two have asked it says so, and somebody can try again", async () => {
+	const notice = await show(null, true);
+	expect(notice.textContent).toContain("Two programs asked at the same time");
+	expect(notice.textContent).toContain("given nothing to either");
+	expect(screen.queryByRole("button", { name: "Connect" }) === null).toBe(true);
+	fireEvent.click(button("Got it"));
+	expect(app.answers).toEqual([]);
+	await waitFor(() => expect(button("Got it").disabled).toBe(false));
+	fireEvent.click(button("Got it"));
+	expect(app.answers).toEqual([{ ...NO, accountIds: [] }]);
 });
 
 test("the question goes when nobody waits for it any more", async () => {
