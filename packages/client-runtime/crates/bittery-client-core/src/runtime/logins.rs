@@ -251,7 +251,9 @@ impl Runtime {
                 PublicItemDraft::CreditCard(_) | PublicItemDraft::Identity(_) => {
                     has_encryption(&page)
                 }
-                PublicItemDraft::SecureNote(_) | PublicItemDraft::Authenticator(_) => false,
+                // It names no website, so only a person can say where its code goes.
+                PublicItemDraft::Authenticator(_) => is_foreign,
+                PublicItemDraft::SecureNote(_) => false,
             };
             if !is_allowed {
                 return Err(not_here());
