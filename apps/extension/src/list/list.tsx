@@ -1,9 +1,14 @@
 /** The list at a field of a website. It runs in a frame there, and the website cannot look into it. */
 
 import "./list.css";
-import { VaultSign } from "@bittery/app/for-extension";
+import { VaultSign, wayOf } from "@bittery/app/for-extension";
 import { Button, cn, type SignColor } from "@bittery/ui";
-import { IconLock, IconSearch, IconTriangleAlert } from "@bittery/ui/icons";
+import {
+	IconFingerprint,
+	IconLock,
+	IconSearch,
+	IconTriangleAlert,
+} from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
@@ -42,6 +47,8 @@ window.addEventListener("message", async ({ data, source }) => {
 			page?.render(
 				<I18nProvider>
 					<Frame
+						// Something else gets its own time to be seen.
+						key={shown.type}
 						content={shown}
 						outcome={isOutcome ? message : null}
 						say={say}
@@ -86,6 +93,7 @@ function Frame({
 			if (nativeEvent.isTrusted && isSeen(nativeEvent)) act();
 		};
 	const openWindow = () => say({ type: "openWindow" });
+	const unlock = () => say({ type: "unlock" });
 	return (
 		<div ref={box} className="bg-paper p-1">
 			{content.type === "rows" ||
@@ -96,6 +104,7 @@ function Frame({
 					really={really}
 					say={say}
 					onOpenWindow={really(openWindow)}
+					onUnlock={really(unlock)}
 				/>
 			) : (
 				<SaveCard
@@ -103,7 +112,7 @@ function Frame({
 					outcome={outcome}
 					really={really}
 					onAnswer={(answer) => say({ type: "answer", answer })}
-					onUnlock={openWindow}
+					onUnlock={unlock}
 				/>
 			)}
 		</div>
@@ -117,11 +126,13 @@ function List({
 	really,
 	say,
 	onOpenWindow: openWindow,
+	onUnlock: unlock,
 }: {
 	content: ListContent;
 	really: Really;
 	say: Say;
 	onOpenWindow: (event: { nativeEvent: Event }) => void;
+	onUnlock: (event: { nativeEvent: Event }) => void;
 }) {
 	const { m } = useI18n();
 	return (
@@ -171,8 +182,19 @@ function List({
 							/>
 						)
 					}
-					action={content.type === "locked" ? m.unlock_action() : m.list_look()}
-					onAct={openWindow}
+					action={
+						content.type !== "locked" ? (
+							m.list_look()
+						) : content.biometrics ? (
+							<>
+								<IconFingerprint />
+								{wayOf(content.biometrics, m)}
+							</>
+						) : (
+							m.unlock_action()
+						)
+					}
+					onAct={content.type === "locked" ? unlock : openWindow}
 				>
 					{content.type === "locked"
 						? m.list_locked()
@@ -236,7 +258,7 @@ function Say({
 	children,
 }: {
 	sign: ReactNode;
-	action: string;
+	action: ReactNode;
 	onAct: (event: { nativeEvent: Event }) => void;
 	children: ReactNode;
 }) {

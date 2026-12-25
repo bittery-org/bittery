@@ -4,6 +4,7 @@ import {
 	kindName,
 	labelOf,
 	latestFirst,
+	NewAddressNotice,
 	readShortForm,
 	useCopyKeys,
 	useItems,
@@ -46,6 +47,7 @@ import {
 } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
+import { tellApp } from "./app";
 import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
@@ -181,6 +183,7 @@ export function Home({
 		for (const { accountId, access } of runtime.session().getSnapshot()
 			.accounts)
 			if (access === "unlocked") void attempt(() => runtime.lock(accountId));
+		void tellApp({ type: "lock" });
 	};
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
 
@@ -212,6 +215,7 @@ export function Home({
 				</AccountMenu>
 			</header>
 			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
+				<NewAddressNotice />
 				{vault && (
 					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>

@@ -9,25 +9,41 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { Avatar, Button, cn } from "@bittery/ui";
+import { Avatar, Button, cn, toast } from "@bittery/ui";
 import { IconChevronDown } from "@bittery/ui/icons";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
+import { useIsOpenedByApp } from "./app";
 import { Door } from "./frame";
+import { OpenInApp } from "./open-in-app";
 
 export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
+	const { accounts, accountId } = useRuntimeSession();
+	const account = accounts.find((it) => it.accountId === accountId);
+	if (!useIsOpenedByApp(account))
+		return <WithPassword onAddAccount={onAddAccount} />;
+	return (
+		<OpenInApp account={account}>
+			{(text, buttons) => (
+				<Who text={text} onAddAccount={onAddAccount}>
+					{buttons}
+				</Who>
+			)}
+		</OpenInApp>
+	);
+}
+
+function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const identity = deriveActiveAccountDisplayIdentity(session);
 	const input = useRef<HTMLInputElement>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	const attempt = useAttempt();
 	const pause = usePause(() => setProblem(null));
 	const isPaused = pause.secondsLeft > 0;
 	const { accountId, waitingReason } = session;
-	const name = identity?.name || identity?.email || "";
 	const isEnded = waitingReason === "reauthenticationRequired";
 
 	const unlock = () =>
@@ -39,6 +55,9 @@ export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 				await runtime.quickUnlock({ accountId, masterPassword });
 			} catch (error) {
 				if (isCancelled(error)) return;
+				// The Account is gone from here, and this page with it.
+				if (transportErrorCode(error) === "ACCOUNT_LOCKED")
+					return void toast.error(errorText(error));
 				input.current?.select();
 				const seconds = pauseAfter(error);
 				if (seconds !== null) {
@@ -51,9 +70,8 @@ export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 		});
 
 	return (
-		<Door
-			picture={<Avatar name={name} className="mb-4 size-14 text-[1.25rem]" />}
-			title={m.unlock_greeting({ name: name.split(" ")[0] ?? "" })}
+		<Who
+			onAddAccount={onAddAccount}
 			text={
 				<span
 					role={problem ? "alert" : undefined}
@@ -97,6 +115,30 @@ export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
 					{isEnded ? m.sign_in_action() : m.unlock_action()}
 				</Button>
 			</form>
+		</Who>
+	);
+}
+
+/** Who it is, and which Server they belong to. */
+function Who({
+	text,
+	onAddAccount,
+	children,
+}: {
+	text: ReactNode;
+	onAddAccount: () => void;
+	children: ReactNode;
+}) {
+	const { m } = useI18n();
+	const identity = deriveActiveAccountDisplayIdentity(useRuntimeSession());
+	const name = identity?.name || identity?.email || "";
+	return (
+		<Door
+			picture={<Avatar name={name} className="mb-4 size-14 text-[1.25rem]" />}
+			title={m.unlock_greeting({ name: name.split(" ")[0] ?? "" })}
+			text={text}
+		>
+			{children}
 			<div className="mt-3.5 text-center">
 				<AccountMenu
 					trigger={

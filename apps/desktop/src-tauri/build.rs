@@ -15,10 +15,13 @@ fn main() {
     // Named here, a command works only for a window whose capability allows it.
     let app = tauri_build::AppManifest::new().commands(&[
         "ask_server",
+        "browsers_connected",
+        "connect_browsers",
         "copy_to_clipboard",
         "restart",
         "save_file",
         "take_server_link",
+        "tell_browsers",
     ]);
     let attributes = tauri_build::Attributes::new()
         .plugin("client-runtime", runtime)

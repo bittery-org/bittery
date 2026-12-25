@@ -19,6 +19,7 @@ export { type Knocked, type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-sends-mail";
 export { SecurityPage } from "./security/security-page";
+export { SettingLine } from "./settings/setting-line";
 export { SettingsPage } from "./settings/settings-page";
 export { AppProviders } from "./start/app-providers";
 export { isUnlocked, requireTeamManager, requireUnlocked } from "./start/guard";

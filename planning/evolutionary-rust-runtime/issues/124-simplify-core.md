@@ -35,14 +35,7 @@ Each step leaves the tree green and goes through Core, bindings, TypeScript, hos
     request, and an export is one request.
 12. Done: a Move to another Account is one online request. Core copies the Item with its files, opens the copy and
     then moves the original to the Trash. Whatever fails before that puts the copy into the Trash.
-13. Desktop to Extension as one message with the full state. The lock button of the Extension asks Desktop to lock, and
-    both lock. Unlocking stays with Desktop. Amend ADR 0004, which refuses both today.
-    Step 11 deleted the earlier transfer (`native_authority.rs`, `native_source_transport.rs`), which nothing started.
-    The new one keeps what it protected with: only extensions on the origin list, and the native binary names the origin,
-    never the browser; the executable of the peer is checked; the socket lies in a private directory; frames have a
-    limit (64 KiB in, 1 MiB out) and so have open calls; the end of the file closes the port and takes back at once
-    what it unlocked. Peer check, directory and origin list went with 66;
-    [76](76-extension-cutover.md) says where they are in Git.
+13. Done: Desktop and the Extension lock and open together ([ADR 0004](../../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)).
 14. Can wait: one contract script instead of ten.
 
 ## Tests
