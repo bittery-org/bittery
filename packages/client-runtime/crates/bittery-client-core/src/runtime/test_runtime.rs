@@ -107,7 +107,7 @@ impl DeviceTimer for ManualClock {
 pub(super) struct TestDisk {
     steps: Arc<Steps>,
     rows: Arc<dyn SerializedReplicaExecutor>,
-    documents: Arc<MemoryPlatform>,
+    pub(super) documents: Arc<MemoryPlatform>,
     /// How many more writes happen before the power goes out.
     writes_left: Mutex<Option<usize>>,
     /// How many more writes work before the disk is full.

@@ -71,6 +71,32 @@ async fn an_open_device_closes_at_once() {
     }
 }
 
+/// The page still says why, also after somebody was in another tab. The next start has nothing to show.
+#[tokio::test]
+async fn nothing_of_a_deleted_account_is_left_after_the_next_start() {
+    let device = device().await;
+    device.server.end_sessions(Some("ACCOUNT_DELETED"));
+    device.server.hint();
+    device.settle().await;
+    let recheck = device.request(RuntimeRequest::RecheckDevice).await.unwrap();
+    let nothing_to_do = RuntimeResponse::DeviceRechecked {
+        restart_required: false,
+    };
+    assert_eq!(recheck, nothing_to_do);
+    assert_nothing_is_left(&device, AccountWaitingReason::AccountDeleted).await;
+
+    let device = device.crash_and_restart().await;
+
+    assert!(device.runtime.replica.snapshot(&account()).is_none());
+    let left = device.disk.documents.values.lock().unwrap();
+    let left: Vec<_> = left.iter().map(|((_, key), value)| (key, value)).collect();
+    let names_it = |text: &str| text.contains(EMAIL) || text.contains(account().as_str());
+    let of_it = left
+        .iter()
+        .filter(|(key, value)| names_it(key) || names_it(value));
+    assert_eq!(of_it.count(), 0, "{left:?}");
+}
+
 /// The Server refuses every sign-in to it, which alone looks like a wrong password.
 #[tokio::test]
 async fn an_unlock_says_that_the_account_was_deleted_on_another_device() {

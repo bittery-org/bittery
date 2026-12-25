@@ -531,7 +531,7 @@
 	"left_team_title": "You are not in the team any more",
 	"left_team_text": "Bittery has deleted everything on this device. Your account still exists: sign in again, and you have your own vaults back.",
 	"gone_account_title": "Your account was deleted",
-	"gone_account_text": "You did that on another device, or somebody with your account did. Bittery has deleted everything here too. You can sign in with another account or create a new one.",
+	"gone_account_text": "Nothing of it is left on this device. If that was not you, tell the person who runs your server.",
 	"sign_in_email": "Email",
 	"sign_in_email_invalid": "That is not an email address yet.",
 	"sign_in_no_account": "No account yet? Then you need an invitation from somebody in your team.",

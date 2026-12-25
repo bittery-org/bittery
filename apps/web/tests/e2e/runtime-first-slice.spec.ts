@@ -352,7 +352,8 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 		const facts = JSON.parse(serverFacts.match(/\{.*\}/s)?.[0] ?? "{}");
 		expect(facts).toEqual({
 			items: 1,
-			audits: 1,
+			// The Vault is a personal one, so no Team reads about it.
+			audits: 0,
 			item_events: 1,
 			outcomes: 1,
 			operation_events: 1,
