@@ -30,7 +30,7 @@ import {
 	IconSmartphone,
 } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useLeave, useLoss } from "../frame/leaving";
+import { useLeave, useLoss, useNewItemLoss } from "../frame/leaving";
 import { useUploadFile } from "../runtime/use-runtime-item-attachments";
 import { type Draft, type FileChanges, newDraft } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
@@ -101,16 +101,7 @@ function NewItem({
 		files: readonly NewFile[];
 		problem: string;
 	} | null>(null);
-	useLoss(
-		form.isChanged && !left
-			? {
-					title: m.form_new_leave_title(),
-					text: m.form_new_leave_text(),
-					leave: m.form_leave(),
-					stay: m.form_stay(),
-				}
-			: null,
-	);
+	useNewItemLoss(form.isChanged && !left);
 	const { draft } = form;
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	const sendFiles = async (created: CreatedItem, files: readonly NewFile[]) => {

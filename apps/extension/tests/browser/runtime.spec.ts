@@ -1578,6 +1578,13 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 				);
 		await open();
 		await click("Create login");
+		await type("Draft", "#title");
+		await click("Back");
+		await expect.poll(text).toContain("Discard the new item?");
+		await click("Keep editing");
+		await click("Cancel");
+		await click("Discard");
+		await click("Create login");
 		// The website stands there already, and has no name that anybody could guess.
 		await type("Workshop", "#title");
 		await type("mira", "#username");
@@ -1590,6 +1597,11 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 		await expect.poll(text).toContain("Workshop");
 		await click("Edit");
 		await type("second-one", "#password");
+		await click("Cancel");
+		await expect.poll(text).toContain("Discard your changes?");
+		await click("Keep editing");
+		await click("Back");
+		await click("Keep editing");
 		await click("Save");
 		await click("Fill in");
 		await expect.poll(typed).toEqual(["mira", "second-one"]);
