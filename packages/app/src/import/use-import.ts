@@ -3,7 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { plain } from "@bittery/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
-import { waitForOperations } from "../runtime/runtime-import-progress";
+import { waitFor } from "../runtime/runtime-import-progress";
 import type { ImportProviderId } from "./formats";
 import {
 	type BegunImport,
@@ -16,6 +16,7 @@ import {
 	otherImportEnds,
 	rememberImport,
 	withArrived,
+	withSent,
 } from "./import-memory";
 import {
 	type ImportProgress,
@@ -28,6 +29,12 @@ import { withoutShortForm } from "./short-forms";
 
 /** Where the Items of each Vault of the file go. `null` is a new Vault with its name. */
 export type Targets = Readonly<Record<string, string | null>>;
+
+/** Somebody has said this. It holds as long as the same people see the Vault. */
+interface Chosen {
+	vaultId: string | null;
+	isShared: boolean;
+}
 
 /** A Vault of the file whose titles begin with a short form, and what the person makes of it. */
 export interface Suggestion {
@@ -42,7 +49,7 @@ interface Found {
 	providerId: ImportProviderId;
 	hash: string;
 	found: FoundExport;
-	targets: Targets;
+	chosen: Readonly<Record<string, Chosen>>;
 	suggestions: readonly Suggestion[];
 }
 
@@ -105,14 +112,11 @@ export function useImport() {
 			]);
 			if (signal?.aborted || accountId === null) return;
 			for (const vault of exported.vaults) vault.name = nameOfVault(vault, m);
-			const targets = Object.fromEntries(
-				exported.vaults.map(({ id, name }) => [id, sameName(name)]),
-			);
 			const found: Found = {
 				providerId,
 				hash,
 				found: exported,
-				targets,
+				chosen: {},
 				suggestions: exported.vaults.flatMap((vault) =>
 					vault.shortForm
 						? [{ vault, shortForm: vault.shortForm.shortForm, isOn: true }]
@@ -135,11 +139,27 @@ export function useImport() {
 			setState({ at: "file", providerId, error: importErrorText(error, m) });
 		}
 	};
-	/** Whoever has a Vault with this name already means that one. */
-	const sameName = (name: string): string | null =>
-		sortedVaults.find(
-			(vault) => vault.writable && plain(vault.name) === plain(name),
-		)?.id ?? null;
+	const isShared = (vaultId: string | null) =>
+		vaultById.get(vaultId ?? "")?.type === "team";
+	/**
+	 * Without a word about it, whoever has one Vault of their own with this name means that one. What other
+	 * people see is never a guess.
+	 */
+	const targetsOf = ({ found, chosen }: Found): Targets =>
+		Object.fromEntries(
+			found.vaults.map(({ id, name }) => {
+				const choice = chosen[id];
+				if (choice && choice.isShared === isShared(choice.vaultId))
+					return [id, choice.vaultId];
+				const [own, another] = sortedVaults.filter(
+					(vault) =>
+						vault.writable &&
+						vault.type !== "team" &&
+						plain(vault.name) === plain(name),
+				);
+				return [id, own && !another ? own.id : null];
+			}),
+		);
 
 	/** A Vault that is there already keeps its short form, and only who manages it can give it one. */
 	const canTakeShortForm = (vaultId: string | null | undefined): boolean => {
@@ -149,14 +169,11 @@ export function useImport() {
 			(!vault.shortForm && (vault.role === "owner" || vault.role === "admin"))
 		);
 	};
-	const suggestionsOf = ({ suggestions, targets }: Found) =>
-		suggestions.filter(({ vault }) => canTakeShortForm(targets[vault.id]));
 
-	const makeRun = (
-		{ hash, found, targets, suggestions }: Found,
-		begun?: BegunImport,
-	) => {
+	const makeRun = (asked: Found, begun?: BegunImport) => {
 		if (accountId === null) throw new Error("An import needs an Account.");
+		const { hash, found, suggestions } = asked;
+		const targets = targetsOf(asked);
 		return new ImportRun(
 			runtime,
 			accountId,
@@ -189,6 +206,8 @@ export function useImport() {
 				each.total === found.itemCount &&
 				each.parts.length === found.vaults.length,
 		);
+	const operationsNow = (accountId: string, signal: AbortSignal) =>
+		waitFor(runtime.operations(accountId), signal, (now) => now.operations);
 	/** The same, as Core knows it now. */
 	const begunNow = async (
 		found: Found,
@@ -196,13 +215,11 @@ export function useImport() {
 	) => {
 		const begun = begunOf(found);
 		if (!begun || accountId === null) return undefined;
-		const operations = await waitForOperations(
-			runtime,
-			accountId,
-			signal,
-			(now) => now.operations,
-		);
-		return withArrived(begun, operations);
+		const operations = await operationsNow(accountId, signal);
+		return {
+			...begun,
+			parts: begun.parts.map((part) => withArrived(part, operations)),
+		};
 	};
 	/** Shows how far this file is, if an import of it has begun. */
 	const goOnWith = (
@@ -254,6 +271,9 @@ export function useImport() {
 	) => {
 		if (accountId === null) return;
 		const { hash, found } = current.found;
+		const operations = await operationsNow(accountId, signal);
+		for (const each of begunImports(accountId))
+			if (each.sent) rememberImport(accountId, withSent(each, operations));
 		const begun = begunOf(current.found);
 		if (current.isBegun && !begun) {
 			run.current = null;
@@ -286,11 +306,16 @@ export function useImport() {
 				: current,
 		);
 
+	const targets =
+		state.at === "found" || state.at === "shortForms" ? targetsOf(state) : {};
 	return {
 		state,
+		targets,
 		suggestions:
 			state.at === "found" || state.at === "shortForms"
-				? suggestionsOf(state)
+				? state.suggestions.filter(({ vault }) =>
+						canTakeShortForm(targets[vault.id]),
+					)
 				: [],
 		read,
 		start,
@@ -317,8 +342,11 @@ export function useImport() {
 				current.at === "found" ? { ...current, at: "shortForms" } : current,
 			),
 		setTarget: (sourceId: string, vaultId: string | null) =>
-			change(({ targets }) => ({
-				targets: { ...targets, [sourceId]: vaultId },
+			change(({ chosen }) => ({
+				chosen: {
+					...chosen,
+					[sourceId]: { vaultId, isShared: isShared(vaultId) },
+				},
 			})),
 		setSuggestion: (
 			sourceId: string,

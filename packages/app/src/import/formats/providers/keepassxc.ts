@@ -1,6 +1,11 @@
 import type { DecryptedItemData } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
-import { normalizeUrl, parseTotpValue } from "../normalize";
+import {
+	filled,
+	keptTotpField,
+	normalizeUrl,
+	parseTotpValue,
+} from "../normalize";
 import type {
 	ImportDecryptedItem,
 	ImportPreview,
@@ -201,7 +206,7 @@ function parseCsvExport(text: string): ImportPreview {
 		const itemId = `${sourceVaultId}-row-${rowNumber}`;
 
 		const rawTitle = readCsvColumn(row, columns, "title").trim();
-		const username = readCsvColumn(row, columns, "username").trim();
+		const username = filled(readCsvColumn(row, columns, "username"));
 		const password = readCsvColumn(row, columns, "password");
 		const rawUrl = readCsvColumn(row, columns, "url").trim();
 		const notes = readCsvColumn(row, columns, "notes");
@@ -239,7 +244,7 @@ function parseCsvExport(text: string): ImportPreview {
 		const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 		if (rawTotp && !totp) {
 			warnings.push({
-				code: "totp-secret-missing",
+				code: "totp-kept-in-field",
 				params: { title },
 				sourceVaultId,
 				sourceItemId: itemId,
@@ -260,6 +265,9 @@ function parseCsvExport(text: string): ImportPreview {
 			...(username ? { username } : {}),
 			...(password ? { password } : {}),
 			...(notes ? { notes } : {}),
+			...(rawTotp && !totp
+				? { customFields: [keptTotpField(itemId, 0, rawTotp)] }
+				: {}),
 			...buildTotpFields(totp),
 		};
 

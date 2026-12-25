@@ -33,7 +33,12 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	const noted = useBegunImports(accountId).filter((it) => !isHandedOver(it));
 	const begun =
 		operations.state === "ready"
-			? noted.map((it) => withArrived(it, operations.value.operations))
+			? noted.map((it) => ({
+					...it,
+					parts: it.parts.map((part) =>
+						withArrived(part, operations.value.operations),
+					),
+				}))
 			: noted;
 	const isOpen = openId === "import";
 	// What somebody has only looked at is not kept. An import that has begun is.
@@ -94,6 +99,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			{state.at === "found" && (
 				<Found
 					{...state}
+					targets={importing.targets}
 					onTarget={importing.setTarget}
 					suggestionCount={suggestions.length}
 					onNext={importing.askShortForms}

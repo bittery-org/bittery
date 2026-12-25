@@ -38,6 +38,29 @@ const item = (changedBy: RuntimeListItem["changedBy"]) =>
 		},
 	}) as unknown as RuntimeListItem;
 
+test("where somebody has left nothing, that is said at once, and there is nothing to copy", () => {
+	const { ownVersion, ...theirs } = item({ type: "you" });
+	const emptied = {
+		...theirs,
+		notes: "door at the back",
+		ownVersion: { ...ownVersion, differs: ["notes"] },
+	} as unknown as RuntimeListItem;
+	render(
+		<I18nProvider>
+			<VersionQuestion
+				item={emptied}
+				isShown={false}
+				onToggleShown={() => {}}
+			/>
+		</I18nProvider>,
+	);
+	const own = screen.getByTestId("version-own");
+	expect(own.textContent).toContain(m.version_nothing());
+	const buttons = (side: HTMLElement) => side.querySelectorAll("button").length;
+	expect(buttons(own)).toBe(1);
+	expect(buttons(screen.getByTestId("version-theirs"))).toBe(2);
+});
+
 const ask = (changedBy: RuntimeListItem["changedBy"], isShown = false) =>
 	render(
 		<I18nProvider>

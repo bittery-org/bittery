@@ -60,14 +60,16 @@ test("of two that fit equally well the one that was used last comes first", () =
 });
 
 test("a hit in a note shows the place, and longer numbers in it as dots", () => {
-	const [hit] = search(
+	const notes = search(
 		item("Alarmanlage", {
 			category: "secure-note",
 			note: "Der Code lautet 4711 für den Techniker im Haus",
 		}),
-	).find("techniker");
-	expect(hit?.reason?.found).toBe("Techniker");
-	expect(`${hit?.reason?.before}${hit?.reason?.after}`).not.toContain("4711");
+	);
+	const [hit] = notes.find("techniker");
+	const reason = hit && notes.reasonOf(hit, "techniker");
+	expect(reason?.found).toBe("Techniker");
+	expect(`${reason?.before}${reason?.after}`).not.toContain("4711");
 });
 
 test("a password is never searched, whether it is a field of its own or not", () => {
