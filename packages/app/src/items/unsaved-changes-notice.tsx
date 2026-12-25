@@ -142,6 +142,13 @@ export function UnsavedChangesDialog({
 	);
 }
 
+const byTitle = (one: UnsavedChange, other: UnsavedChange) =>
+	(one.items[0]?.title ?? "").localeCompare(
+		other.items[0]?.title ?? "",
+		undefined,
+		{ numeric: true },
+	);
+
 /** More rows than this say nothing that the number does not say. */
 const SHOWN_ROWS = 30;
 
@@ -149,7 +156,7 @@ function UnsavedChanges({ wasLeft }: { wasLeft?: boolean }) {
 	const { m } = useI18n();
 	const { accountId, items, unsaved, vaults } = useRuntimeItemsView();
 	if (accountId === null) return null;
-	const newer = unsaved.filter(isNewerHere);
+	const newer = unsaved.filter(isNewerHere).sort(byTitle);
 	const others = unsaved.filter((change) => !isNewerHere(change));
 	const rows = (changes: readonly UnsavedChange[]) =>
 		changes.map((change) => (
@@ -214,7 +221,7 @@ function UnsavedChangeRow({
 	const more = known.length - SHOWN_NAMES;
 	const label = [
 		known.slice(0, SHOWN_NAMES).join(", ") + (more > 0 ? ` +${more}` : ""),
-		unsavedChangeText(change.kind),
+		!isNewerHere(change) && unsavedChangeText(change.kind),
 		count > 1 && m.unsaved_import_count({ count }),
 	];
 	return (
@@ -226,9 +233,12 @@ function UnsavedChangeRow({
 				<p className="break-words font-medium">
 					{label.filter(Boolean).join(" · ")}
 				</p>
-				<p className="text-ink-soft">
-					{unsavedReason(change.rejectionCode, change.kind)}
-				</p>
+				{/* What the Server has lost says it once, above all of its rows. */}
+				{!isNewerHere(change) && (
+					<p className="text-ink-soft">
+						{unsavedReason(change.rejectionCode, change.kind)}
+					</p>
+				)}
 			</div>
 			{asked ? (
 				<VersionChoice item={asked} />

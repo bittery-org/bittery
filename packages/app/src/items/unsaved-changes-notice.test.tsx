@@ -246,12 +246,18 @@ describe("What a Server has lost", () => {
 	});
 
 	test("does not fill the page, and shows single ones only on demand", () => {
-		unsaved = hundreds;
+		unsaved = [...hundreds].reverse();
 		render(<UnsavedChangesNotice />);
 		fireEvent.click(screen.getByText("unsaved_notice_action"));
 		expect(screen.queryAllByTestId("unsaved-change")).toHaveLength(0);
 		fireEvent.click(screen.getByText("newer_show"));
-		expect(screen.getAllByTestId("unsaved-change")).toHaveLength(30);
+		const rows = screen.getAllByTestId("unsaved-change");
+		expect(rows).toHaveLength(30);
+		// The reason is said once for all of them.
+		expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(
+			Array.from({ length: 30 }, (_, index) => `Entry ${index}`),
+		);
+		expect(screen.queryByText(/restored from a backup/)).toBeNull();
 		screen.getByText("newer_more_plural 270");
 	});
 
