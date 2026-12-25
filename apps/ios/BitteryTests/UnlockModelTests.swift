@@ -36,10 +36,13 @@ struct UnlockModelTests {
 
 	/// With a new Secret Key the right password never fits again, and trying on does not help.
 	@Test func afterTheSessionHasEndedTheFirstWrongPasswordNamesTheWayOut() async {
-		let model = UnlockModel(core: RefusingCore(RuntimeError(code: .credentialsRejected, message: "")), accountId: "lena")
-		model.isSessionOver = true
-		await attempt(model)
-		#expect(model.unlock == .refused(.unlockWrongEnded, times: 1))
+		for isKnownBefore in [true, false] {
+			let model = UnlockModel(core: RefusingCore(RuntimeError(code: .credentialsRejected, message: "")), accountId: "lena")
+			model.isSessionOver = isKnownBefore
+			await attempt(model)
+			model.isSessionOver = true
+			#expect(model.unlock == .refused(.unlockWrongEnded, times: 1))
+		}
 	}
 
 	@Test func aPauseCountsDownAndNothingIsAskedMeanwhile() async throws {

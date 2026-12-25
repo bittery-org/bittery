@@ -24,7 +24,10 @@ final class UnlockModel {
 	private(set) var isPasswordDue = false
 	private(set) var unlock = Unlock.asking
 	/// Something was changed elsewhere. Then the right password can fail, because the Secret Key here is the old one.
-	var isSessionOver = false
+	var isSessionOver = false {
+		// Core often finds out with the try that has just failed.
+		didSet { if isSessionOver, case .refused(.unlockWrong, let times) = unlock { unlock = .refused(.unlockWrongEnded, times: times) } }
+	}
 	private var wrongTries = 0
 	private var times = 0
 	private var isPrompting = false
