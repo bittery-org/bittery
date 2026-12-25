@@ -230,9 +230,6 @@ jobs:
         shell: bash
         run: bash packages/crypto/core/build-wasm.sh
 
-      - name: Generate i18n
-        run: pnpm run i18n:generate
-
       # The code of others runs in this step and the next one, so it comes before any secret.
       - name: Build desktop app
         shell: bash
@@ -408,9 +405,6 @@ jobs:
 
       - name: Build crypto WASM
         run: pnpm run build:crypto-wasm
-
-      - name: Generate i18n
-        run: pnpm run i18n:generate
 
       - name: Build extension
         run: pnpm run build:extension
