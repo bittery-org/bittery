@@ -226,6 +226,32 @@ impl Runtime {
     }
 }
 
+impl Runtime {
+    pub(super) fn count_twins(
+        &self,
+        account_id: &AccountId,
+        vault_id: &str,
+        category: crate::ItemCategory,
+        title: &str,
+    ) -> Answer {
+        self.about_the_shown(account_id, |shown, _| {
+            let title = title.trim().to_lowercase();
+            // One letter alone is a name that somebody is still writing.
+            let is_a_name = title.chars().count() > 1;
+            let is_twin = |item: &&ItemProjection| {
+                item.vault_id == vault_id
+                    && super::item_list::category(&item.data) == category
+                    && item.data.title().trim().to_lowercase() == title
+            };
+            let items = shown.items.iter().filter(|item| is_here(item));
+            let count = items.filter(|item| is_a_name && is_twin(item)).count();
+            Ok(RuntimeResponse::TwinsCounted {
+                count: u32::try_from(count).unwrap_or(u32::MAX),
+            })
+        })
+    }
+}
+
 fn known_logins<'a>(
     shown: &'a ShownItems,
     state: &'a AccountState,

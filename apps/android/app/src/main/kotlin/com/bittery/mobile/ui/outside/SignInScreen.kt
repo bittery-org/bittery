@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,12 +45,14 @@ import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.platform.AndroidLocalNetwork
 import com.bittery.mobile.platform.openAppSettings
+import com.bittery.mobile.ui.components.BottomSheet
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietLink
+import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Switch
 import com.bittery.mobile.ui.kit.CodeScanner
 import com.bittery.mobile.ui.kit.GroupedKey
@@ -148,8 +153,15 @@ private fun ServerStep(
 		when (why) {
 			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
 			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
+			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused
 			else -> R.string.server_step_title to R.string.server_step_text
 		}
+	var isReading by remember { mutableStateOf(false) }
+	var isScanning by rememberSaveable { mutableStateOf(false) }
+	val files = LocalContext.current.contentResolver
+	val pickFile = rememberLauncherForActivityResult(OpenDocument()) { file ->
+		if (file != null) model.readAddressFile { textInKitFile(files, file) }
+	}
 	Step(SignInStep.Server, now, title, stringResource(text)) {
 		Field(
 			model.address,
@@ -172,9 +184,30 @@ private fun ServerStep(
 		val context = LocalContext.current
 		QuietLinks {
 			if (now.isLocalNetworkRefused) QuietLink(stringResource(R.string.mobile_open_settings), context::openAppSettings)
+			QuietLink(stringResource(R.string.server_step_from_kit), { isReading = true }, isEnabled = !now.isWorking)
 			if (onLeave != null) QuietLink(stringResource(R.string.ui_back), onLeave)
 			if (onOtherAccount != null) QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
 		}
+	}
+	if (isReading)
+		KitSheet(onScan = { isScanning = true }, onFile = { pickFile.launch(arrayOf("application/pdf", "text/plain")) }, onLeave = { isReading = false })
+	if (isScanning)
+		CodeScanner(Scanned.Kit, onRead = { code -> model.readAddress(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
+}
+
+/** With the camera or from the file that Bittery has made. */
+@Composable
+private fun KitSheet(onScan: () -> Unit, onFile: () -> Unit, onLeave: () -> Unit) {
+	BottomSheet(onLeave) {
+		Text(stringResource(R.string.server_step_from_kit), Modifier.padding(start = 10.dp, bottom = 8.dp).semantics { heading() }, style = Type.lead)
+		SheetEntry(R.drawable.lucide_camera, R.string.kit_scan_sheet, {
+			onLeave()
+			onScan()
+		})
+		SheetEntry(R.drawable.lucide_file_up, R.string.kit_open_file, {
+			onLeave()
+			onFile()
+		})
 	}
 }
 
@@ -315,7 +348,7 @@ private fun SecretKeyStep(model: SignInViewModel, now: SignIn) {
 private fun OtherKitQuestion(kit: OtherKit, model: SignInViewModel, now: SignIn) {
 	val texts =
 		listOfNotNull(
-			kit.server?.let { stringResource(R.string.kit_other_server_text, it, serverOnKit(now.serverUrl.orEmpty())) },
+			kit.server?.let { stringResource(R.string.kit_other_server_text, it, nameOfServer(now.serverUrl.orEmpty())) },
 			kit.email?.let { stringResource(R.string.kit_other_email_text, it, model.writtenEmail()) },
 		)
 	Question(

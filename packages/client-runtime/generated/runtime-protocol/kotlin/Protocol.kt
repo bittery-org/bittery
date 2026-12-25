@@ -195,6 +195,27 @@ enum class CardScheme {
 }
 
 @Serializable
+data class CreateShareDraft(
+	val accessMode: ShareAccessMode,
+	val allowedEmail: String? = null,
+	val expiresIn: ShareExpiration,
+	val includeOneTimeSecret: Boolean,
+	val isOneTimeUse: Boolean,
+	val showSenderName: Boolean,
+) {
+	override fun toString() = "CreateShareDraft"
+}
+
+@Serializable
+data class CreatedShareLink(
+	val expiresAt: String,
+	val shareLinkId: String,
+	val shareUrl: String,
+) {
+	override fun toString() = "CreatedShareLink"
+}
+
+@Serializable
 data class CreditCardItemData(
 	val billingAddress: String? = null,
 	val cardNumber: String? = null,
@@ -796,6 +817,10 @@ enum class NewPasswordStrength {
 @Serializable
 sealed interface ObservationRequest {
 	@Serializable
+	@SerialName("writableVaultCatalog")
+	data object WritableVaultCatalog : ObservationRequest
+
+	@Serializable
 	@SerialName("itemList")
 	data class ItemList(
 		val accountId: String,
@@ -879,6 +904,15 @@ enum class OperationProjectionKind {
 	PermanentlyDeleteItem,
 	@SerialName("importItems")
 	ImportItems,
+}
+
+@Serializable
+data class OwnShareLink(
+	val item: SharedItemName? = null,
+	val itemId: String,
+	val link: ShareLinkSummary,
+) {
+	override fun toString() = "OwnShareLink"
 }
 
 @Serializable
@@ -1137,6 +1171,14 @@ sealed interface RuntimeOutcome {
 
 @Serializable
 sealed interface RuntimeProjection {
+	@Serializable
+	@SerialName("writableVaultCatalog")
+	data class WritableVaultCatalog(
+		val value: WritableVaultCatalogProjection,
+	) : RuntimeProjection {
+		override fun toString() = "WritableVaultCatalog"
+	}
+
 	@Serializable
 	@SerialName("itemList")
 	data class ItemList(
@@ -1438,6 +1480,17 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("countTwins")
+	data class CountTwins(
+		val accountId: String,
+		val category: ItemCategory,
+		val title: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "CountTwins"
+	}
+
+	@Serializable
 	@SerialName("readTotpLink")
 	data class ReadTotpLink(
 		val link: String,
@@ -1502,12 +1555,70 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("moveItemToAccount")
+	data class MoveItemToAccount(
+		val accountId: String,
+		val itemId: String,
+		val targetAccountId: String,
+		val targetVaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "MoveItemToAccount"
+	}
+
+	@Serializable
 	@SerialName("permanentlyDeleteItem")
 	data class PermanentlyDeleteItem(
 		val accountId: String,
 		val itemId: String,
 	) : RuntimeRequest {
 		override fun toString() = "PermanentlyDeleteItem"
+	}
+
+	@Serializable
+	@SerialName("createShare")
+	data class CreateShare(
+		val accountId: String,
+		val draft: CreateShareDraft,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "CreateShare"
+	}
+
+	@Serializable
+	@SerialName("listItemShareLinks")
+	data class ListItemShareLinks(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ListItemShareLinks"
+	}
+
+	@Serializable
+	@SerialName("listOwnShareLinks")
+	data class ListOwnShareLinks(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ListOwnShareLinks"
+	}
+
+	@Serializable
+	@SerialName("listShareAccessLogs")
+	data class ListShareAccessLogs(
+		val accountId: String,
+		val itemId: String,
+		val linkId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ListShareAccessLogs"
+	}
+
+	@Serializable
+	@SerialName("revokeShareLink")
+	data class RevokeShareLink(
+		val accountId: String,
+		val itemId: String,
+		val linkId: String,
+	) : RuntimeRequest {
+		override fun toString() = "RevokeShareLink"
 	}
 
 	@Serializable
@@ -1601,6 +1712,15 @@ sealed interface RuntimeResponse {
 		val key: String,
 	) : RuntimeResponse {
 		override fun toString() = "ItemTotpKey"
+	}
+
+	@Serializable
+	@SerialName("itemMovedToAccount")
+	data class ItemMovedToAccount(
+		val accountId: String,
+		val itemId: String,
+	) : RuntimeResponse {
+		override fun toString() = "ItemMovedToAccount"
 	}
 
 	@Serializable
@@ -1782,6 +1902,35 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("shareLinkCreated")
+	data class ShareLinkCreated(
+		val accountId: String,
+		val itemId: String,
+		val link: CreatedShareLink,
+	) : RuntimeResponse {
+		override fun toString() = "ShareLinkCreated"
+	}
+
+	@Serializable
+	@SerialName("shareLinkRefused")
+	data class ShareLinkRefused(
+		val reason: ShareRefusal,
+	) : RuntimeResponse {
+		override fun toString() = "ShareLinkRefused"
+	}
+
+	@Serializable
+	@SerialName("itemShareLinks")
+	data class ItemShareLinks(
+		val accountId: String,
+		val baseShareUrl: String,
+		val itemId: String,
+		val links: List<ShareLinkSummary>,
+	) : RuntimeResponse {
+		override fun toString() = "ItemShareLinks"
+	}
+
+	@Serializable
 	@SerialName("noted")
 	data object Noted : RuntimeResponse
 
@@ -1810,11 +1959,46 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("twinsCounted")
+	data class TwinsCounted(
+		val count: Long,
+	) : RuntimeResponse {
+		override fun toString() = "TwinsCounted"
+	}
+
+	@Serializable
 	@SerialName("totpLinkRead")
 	data class TotpLinkRead(
 		val setup: TotpSetup?,
 	) : RuntimeResponse {
 		override fun toString() = "TotpLinkRead"
+	}
+
+	@Serializable
+	@SerialName("ownShareLinks")
+	data class OwnShareLinks(
+		val links: List<OwnShareLink>,
+	) : RuntimeResponse {
+		override fun toString() = "OwnShareLinks"
+	}
+
+	@Serializable
+	@SerialName("shareAccessLogs")
+	data class ShareAccessLogs(
+		val accountId: String,
+		val linkId: String,
+		val logs: List<ShareAccessLog>,
+	) : RuntimeResponse {
+		override fun toString() = "ShareAccessLogs"
+	}
+
+	@Serializable
+	@SerialName("shareLinkRevoked")
+	data class ShareLinkRevoked(
+		val accountId: String,
+		val linkId: String,
+	) : RuntimeResponse {
+		override fun toString() = "ShareLinkRevoked"
 	}
 
 	@Serializable
@@ -1890,6 +2074,7 @@ sealed interface ServerSearch {
 	@Serializable
 	@SerialName("found")
 	data class Found(
+		val sendsMail: Boolean,
 		val serverUrl: String,
 	) : ServerSearch {
 		override fun toString() = "Found"
@@ -1914,6 +2099,88 @@ sealed interface ServerSearch {
 	@Serializable
 	@SerialName("silent")
 	data object Silent : ServerSearch
+}
+
+@Serializable
+data class ShareAccessLog(
+	val accessedAt: String,
+	val accessedByEmail: String?,
+	val failureReason: String?,
+	val id: String,
+	val ipAddress: String?,
+	val success: Boolean,
+	val userAgent: String?,
+) {
+	override fun toString() = "ShareAccessLog"
+}
+
+@Serializable
+enum class ShareAccessMode {
+	@SerialName("anyone")
+	Anyone,
+	@SerialName("email-restricted")
+	EmailRestricted,
+}
+
+@Serializable
+enum class ShareExpiration {
+	@SerialName("1hour")
+	_1hour,
+	@SerialName("1day")
+	_1day,
+	@SerialName("7days")
+	_7days,
+	@SerialName("14days")
+	_14days,
+	@SerialName("30days")
+	_30days,
+}
+
+@Serializable
+enum class ShareLinkStatus {
+	@SerialName("active")
+	Active,
+	@SerialName("expired")
+	Expired,
+	@SerialName("exhausted")
+	Exhausted,
+	@SerialName("revoked")
+	Revoked,
+}
+
+@Serializable
+data class ShareLinkSummary(
+	val accessCount: Int,
+	val accessMode: ShareAccessMode,
+	val allowedEmail: String?,
+	val createdAt: String,
+	val expiresAt: String,
+	val id: String,
+	val isOneTimeUse: Boolean,
+	val lastAccessedAt: String?,
+	val maxAccessCount: Int?,
+	val status: ShareLinkStatus,
+) {
+	override fun toString() = "ShareLinkSummary"
+}
+
+@Serializable
+enum class ShareRefusal {
+	@SerialName("itemMissing")
+	ItemMissing,
+	@SerialName("readOnly")
+	ReadOnly,
+	@SerialName("nothingToShare")
+	NothingToShare,
+}
+
+@Serializable
+data class SharedItemName(
+	val title: String,
+	val vaultId: String,
+	val vaultName: String,
+) {
+	override fun toString() = "SharedItemName"
 }
 
 @Serializable
@@ -2120,6 +2387,30 @@ enum class WordLanguage {
 	En,
 	@SerialName("de")
 	De,
+}
+
+@Serializable
+data class WritableVaultCatalogProjection(
+	val revision: String,
+	val vaults: List<WritableVaultProjection>,
+) {
+	override fun toString() = "WritableVaultCatalogProjection"
+}
+
+@Serializable
+data class WritableVaultProjection(
+	val accountId: String,
+	val color: VaultColor,
+	val icon: String? = null,
+	val imageUrl: String? = null,
+	val members: List<VaultMemberProjection>,
+	val name: String,
+	val role: VaultProjectionRole,
+	val shortForm: String? = null,
+	val vaultId: String,
+	val vaultType: VaultProjectionType,
+) {
+	override fun toString() = "WritableVaultProjection"
 }
 
 @OptIn(ExperimentalSerializationApi::class)

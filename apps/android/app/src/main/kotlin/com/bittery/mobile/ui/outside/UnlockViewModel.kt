@@ -15,10 +15,12 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.ui.text
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** From here on it is probably no slip of the finger. */
 private const val STUBBORN_TRIES = 3
@@ -105,11 +107,12 @@ class UnlockViewModel(
 		masterPassword.clearText()
 		state.value = Unlock.Working
 		viewModelScope.launch {
-			when (val outcome = core.request(request)) {
-				// The gate opens as soon as Core says so, and this page goes with it.
-				is RuntimeOutcome.Succeeded -> onOpen(request.masterPassword)
-				is RuntimeOutcome.Failed -> onFailure(outcome.value)
-			}
+			// The gate opens as soon as Core says so, and this page goes with it, often before the answer is here.
+			val outcome =
+				withContext(NonCancellable) {
+					core.request(request).also { if (it is RuntimeOutcome.Succeeded) onOpen(request.masterPassword) }
+				}
+			if (outcome is RuntimeOutcome.Failed) onFailure(outcome.value)
 		}
 	}
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -30,13 +31,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.ui.components.Avatar
+import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
@@ -48,7 +52,7 @@ import com.bittery.mobile.ui.theme.surface
 
 /** The search and the person stand above every place. */
 @Composable
-fun PlaceFrame(query: TextFieldState, name: String, onPerson: () -> Unit, content: @Composable () -> Unit) {
+fun PlaceFrame(query: TextFieldState, name: String, onPerson: () -> Unit, onNewAddress: (() -> Unit)?, content: @Composable () -> Unit) {
 	Column(
 		Modifier.fillMaxSize()
 			.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -77,7 +81,21 @@ fun PlaceFrame(query: TextFieldState, name: String, onPerson: () -> Unit, conten
 				)
 			}
 		}
+		if (onNewAddress != null) NewAddressNotice(onNewAddress)
 		content()
+	}
+}
+
+/** Whoever runs the Server has given it a new secret. Everything here stays and waits. */
+@Composable
+private fun NewAddressNotice(onEnter: () -> Unit) {
+	Row(
+		Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().surface(Shapes.inner, look.quiet).padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+		Arrangement.spacedBy(12.dp),
+		Alignment.CenterVertically,
+	) {
+		Text(stringResource(R.string.door_new_address), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.small)
+		Button(stringResource(R.string.door_new_address_action), onEnter)
 	}
 }
 

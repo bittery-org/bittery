@@ -41,10 +41,6 @@ class TrashViewModel(private val core: CoreClient, private val accountId: String
 
 	val isDeleting = MutableStateFlow(false)
 
-	/** Answers with what went wrong. */
-	suspend fun restore(itemId: String): RuntimeErrorCode? =
-		(core.request(RuntimeRequest.RestoreItem(accountId, itemId)) as? RuntimeOutcome.Failed)?.value?.code
-
 	/** Nobody can take this back. The first that fails ends it. */
 	fun deleteForGood(items: List<ListedItem>, onEnd: (RuntimeErrorCode?) -> Unit) {
 		isDeleting.value = true
