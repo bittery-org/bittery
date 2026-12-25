@@ -31,6 +31,8 @@ export class Writing {
 	own: readonly TextName[];
 	/** The last password that Bittery made for it. */
 	made: string | undefined;
+	/** Files that somebody had chosen before Bittery locked. Nobody but them can choose them again. */
+	hasLostFiles = false;
 	private written: Written;
 	private readonly listeners = new Set<() => void>();
 
@@ -65,10 +67,12 @@ export class Writing {
 	toText(): string {
 		const { start, draft } = this.written;
 		const files = draft.files.filter(({ file }) => !file);
+		const isWithoutSome = files.length < draft.files.length;
 		return JSON.stringify({
 			before: this.before,
 			own: this.own,
 			made: this.made,
+			hasLostFiles: this.hasLostFiles || isWithoutSome,
 			start,
 			draft: { ...draft, files },
 		});
@@ -76,9 +80,10 @@ export class Writing {
 
 	/** Throws for a text that is none of these. */
 	static fromText(text: string): Writing {
-		const { before, own, made, start, draft } = JSON.parse(text);
+		const { before, own, made, hasLostFiles, start, draft } = JSON.parse(text);
 		const writing = new Writing(start, before, own);
 		writing.made = made;
+		writing.hasLostFiles = hasLostFiles;
 		writing.set({ draft });
 		return writing;
 	}
@@ -89,6 +94,7 @@ export class Writing {
 		const writing = new Writing(newDraft(draft.category, vaultId), undefined);
 		writing.own = this.own;
 		writing.made = this.made;
+		writing.hasLostFiles = this.hasLostFiles || draft.files.length > 0;
 		// A passkey belongs to the Item that is gone.
 		writing.set({ draft: { ...draft, vaultId, files: [], passkeys: [] } });
 		return writing;
