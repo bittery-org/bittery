@@ -171,12 +171,18 @@ private fun tellPasswordsApart(passwords: List<Field>, isSignUp: Boolean) {
 	}
 }
 
-/** The field for the user name stands before the password. The better it says so, the better. */
+/**
+ * The field for the user name stands before the password. The better it says so, the better. Firefox names the
+ * fields in any order and without a place, so one that comes later counts as well when there is no doubt.
+ */
 private fun findUserName(fields: List<Field>, passwords: List<Field>): Field? {
 	val first = passwords.firstOrNull()
-	val before = (if (first == null) fields else fields.subList(0, fields.indexOf(first)).reversed()).filter { !it.isNew }
+	val open = fields.filter { !it.isNew }
+	val before = if (first == null) open else open.filter { fields.indexOf(it) < fields.indexOf(first) }.reversed()
 	return before.find { it.guess == Guess.UserName && it.isNamed }
 		?: before.find { it.guess == Guess.UserName }
 		?: before.find { it.guess == Guess.Contact }
 		?: before.find { it.guess == Guess.Unclear }.takeIf { first != null }
+		?: open.find { it.guess == Guess.UserName }
+		?: open.find { it.guess == Guess.Contact && fields.size == 2 && !NEWSLETTER.containsMatchIn(it.words) }
 }

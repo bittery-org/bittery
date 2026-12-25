@@ -792,7 +792,8 @@ impl TestRuntime {
     /// The process beside the app that only answers. It has the same databases and the same stored Session.
     #[cfg(feature = "mobile")]
     pub(super) async fn answering_beside(&self) -> Self {
-        let config = auth_config().only_for_answers();
+        let config = self.runtime.auth_client_config.clone().unwrap();
+        let config = config.only_for_answers();
         let (server, disk) = (self.server.clone(), self.disk.clone());
         let beside = Self::start_as(config, server, disk, self.tab.clone(), self.clock.clone());
         beside.runtime.open().await.unwrap();

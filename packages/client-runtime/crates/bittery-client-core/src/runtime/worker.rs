@@ -238,7 +238,10 @@ impl Runtime {
         }
         #[cfg(feature = "mobile")]
         if self.only_answers() {
-            return self.hear_late_policies().await;
+            // Somebody else does everything but this. What is open here closes after the same time as in the
+            // app, and a Travel policy that came too late for the unlock still counts.
+            tokio::join!(self.run_inactivity(), self.hear_late_policies());
+            return;
         }
         #[cfg(feature = "mobile")]
         let ratings = self.rate_passwords();

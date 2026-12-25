@@ -204,7 +204,7 @@ impl AuthClientConfig {
     }
 
     /// For the AutoFill extension of iOS. It never makes, renews or ends a Session. In the background it only
-    /// asks for a Travel policy that came too late, and whatever it stores is sent by the app.
+    /// locks after a while and asks for a Travel policy that came too late. Whatever it stores is sent by the app.
     pub fn only_for_answers(mut self) -> Self {
         self.only_answers = true;
         self

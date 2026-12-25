@@ -2,6 +2,8 @@ package com.bittery.mobile
 
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.inputmethod.EditorInfo
@@ -54,6 +56,20 @@ abstract class PrivateActivity : ComponentActivity() {
 		super.onStop()
 	}
 
+	/**
+	 * Another app can open this window whenever it likes, also just before a finger comes down somewhere. So the
+	 * first moment of it takes no touch.
+	 */
+	protected open val isOpenedByOthers = false
+	private var seenAt = Long.MAX_VALUE
+
+	override fun onWindowFocusChanged(hasFocus: Boolean) {
+		super.onWindowFocusChanged(hasFocus)
+		if (hasFocus && seenAt == Long.MAX_VALUE) seenAt = SystemClock.uptimeMillis()
+	}
+
+	override fun dispatchTouchEvent(event: MotionEvent) = isOpenedByOthers && event.downTime < seenAt.saturatingAdd(FIRST_MOMENT_MS) || super.dispatchTouchEvent(event)
+
 	override fun onUserInteraction() {
 		super.onUserInteraction()
 		graph.presence.use()
@@ -86,6 +102,11 @@ fun View.keepPrivate() {
 	importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
 	if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
 }
+
+/** As long as somebody needs to see that something else is there now. */
+const val FIRST_MOMENT_MS = 500L
+
+private fun Long.saturatingAdd(more: Long) = if (this > Long.MAX_VALUE - more) Long.MAX_VALUE else this + more
 
 /** Android has a name for it, but hides it from apps. */
 private const val AUTOFILL = "autofill"
