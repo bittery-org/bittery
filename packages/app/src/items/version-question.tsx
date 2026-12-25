@@ -5,16 +5,10 @@ import {
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import {
-	Button,
-	cn,
-	HiddenSecret,
-	IconButton,
-	Secret,
-	toast,
-} from "@bittery/ui";
+import { Button, cn, HiddenSecret, IconButton, Secret } from "@bittery/ui";
 import { IconCopy } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { firstNameOf } from "../vaults/people";
 import { placeOf, useCopy } from "./copying";
 import {
@@ -275,6 +269,7 @@ export function VersionChoice({ item }: { item: RuntimeListItem }) {
 /** One request, whichever place asks. */
 function useChooseVersion(item: RuntimeListItem) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const client = useRuntimeClient();
 	const [isBusy, setIsBusy] = useState(false);
 	const { ownVersion, projection } = item;

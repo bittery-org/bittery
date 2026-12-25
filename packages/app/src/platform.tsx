@@ -10,6 +10,8 @@ export interface Platform {
 	serverUrl: string;
 	/** The release that is running, if it is one. */
 	version?: string;
+	/** Where somebody gets a newer app, if this one does not stay new by itself. */
+	releasesUrl?: string;
 	/** Asks the Server something that needs no Account. */
 	publicApi: () => ApiClient;
 	/** Behind the address of a picture that comes from the Server, where no cookie opens it. */

@@ -6,7 +6,7 @@ import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeServerCommand } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { apiQueryKeys } from "@bittery/shared/api-query";
-import { toast } from "@bittery/ui";
+import { useToast } from "../frame/messages";
 
 type Answer = RuntimeMyTeamInvitationAccept | RuntimeMyTeamInvitationDecline;
 
@@ -22,6 +22,7 @@ export function useAnswerInvitation(
 	linkToken: string | null = null,
 ) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const command = useRuntimeServerCommand<
 		{ invitationId: string; accept: boolean },
 		Answer

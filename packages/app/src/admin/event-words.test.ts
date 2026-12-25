@@ -7,7 +7,7 @@ import { eventWord, type KnownNames } from "./event-words";
 setLocale("en", { reload: false });
 
 const known: KnownNames = {
-	person: (id) => ({ mila: "Mila Brandt" })[id],
+	person: (id) => ({ mila: "Mila" })[id],
 	vault: (id) => ({ family: "Family" })[id],
 	item: (id) => ({ netflix: { title: "Netflix", vaultId: "family" } })[id],
 };

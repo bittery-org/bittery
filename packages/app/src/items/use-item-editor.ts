@@ -6,17 +6,19 @@ import {
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
+import { type Messages, useToast } from "../frame/messages";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
 import {
 	useCheckItem,
 	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
+import type { Writing } from "./entry/writing";
 import type { Item } from "./items-provider";
 
 /** Says how an edit ended. One that was not saved is in the list, with everything the person typed. */
 export function reportItemEdit(
+	toast: Messages,
 	edit: RuntimeItemEdit,
 	saved: string,
 	notSaved: string,
@@ -42,16 +44,22 @@ export function useIsLeftBehind() {
  */
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const updateItem = useUpdateItem();
 	const checkItem = useCheckItem();
-	const [opened, setOpened] = useAccountPresentationState<Item>(accountId);
+	const [opened, setOpened, readOpened] = useAccountPresentationState<{
+		item: Item;
+		written: { current: Writing | null };
+	}>(accountId);
 	const isGone = useIsLeftBehind();
-	const item = opened && !isGone(opened) ? opened : null;
+	const item = opened && !isGone(opened.item) ? opened.item : null;
 	const files = useRuntimeItemAttachments(item);
 
 	return {
 		item,
-		open: setOpened,
+		/** What somebody has written in the form so far. */
+		written: opened?.written,
+		open: (item: Item) => setOpened({ item, written: { current: null } }),
 		close: () => setOpened(null),
 		/**
 		 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits
@@ -89,11 +97,13 @@ export function useItemEditor(accountId: string | null) {
 					data,
 					removedPasskeys,
 				}));
-			if (edit)
-				reportItemEdit(edit, m.item_changes_saved(), m.unsaved_status());
-			// Whoever moves the Item says so.
-			else if (vaultId === item.vaultId) toast(m.item_changes_saved());
-			setOpened(null);
+			// Whoever moves the Item says that it is saved, once it is there.
+			const isMoving = vaultId !== item.vaultId;
+			if (edit && !(isMoving && edit.type === "accepted"))
+				reportItemEdit(toast, edit, m.item_changes_saved(), m.unsaved_status());
+			else if (!isMoving) toast(m.item_changes_saved());
+			// Somebody may have gone on to another form meanwhile.
+			if (readOpened()?.item === item) setOpened(null);
 			return !edit || edit.type === "accepted";
 		},
 	};

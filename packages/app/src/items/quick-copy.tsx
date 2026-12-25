@@ -75,7 +75,7 @@ function QuickCopy({
 					"group/copy flex h-tap w-8 items-center justify-center gap-1.5 rounded-full font-medium text-ink-quiet text-small transition-[color,background-color,box-shadow] phone:h-11 phone:w-11 phone:[&>span]:text-[1.125rem]",
 					"[@media(hover:hover)]:text-ink-rest [@media(hover:hover)]:group-focus-within/row:text-ink-soft [@media(hover:hover)]:group-hover/row:text-ink-soft hover:bg-key-hover hover:text-ink hover:shadow-key phone:hover:bg-transparent phone:hover:shadow-none",
 					isNext &&
-						"bg-key text-brand! shadow-key phone:mx-1 phone:h-9 phone:w-9",
+						"bg-key text-brand! shadow-key finger phone:mx-1 phone:h-9 phone:w-9",
 					isCode && "w-auto px-2.5 text-ink! phone:w-auto phone:px-3",
 					hasWord &&
 						"row-words:mr-1.5 row-words:w-23.5 row-words:bg-key row-words:text-ink! row-words:shadow-key",

@@ -61,6 +61,24 @@ test("a field shows what its owner says, and nothing else on the page does", () 
 	expect(field("Password").value).toBe("");
 });
 
+test("the browser fills no saved password in unless a field asks for it", () => {
+	render(
+		<I18nProvider>
+			<SecretInput aria-label="Of an Item" value="" />
+			<SecretInput aria-label="Shown" isOpen value="" />
+			<SecretInput
+				aria-label="To unlock"
+				autoComplete="current-password"
+				value=""
+			/>
+		</I18nProvider>,
+	);
+	const asks = (label: string) => field(label).getAttribute("autocomplete");
+	expect(asks("Of an Item")).toBe("new-password");
+	expect(asks("Shown")).toBe("new-password");
+	expect(asks("To unlock")).toBe("current-password");
+});
+
 test("the eye shows what is written, and it can be changed then too", () => {
 	render(<Form />);
 	write("Password", "Boot");

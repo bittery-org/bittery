@@ -140,7 +140,11 @@ function NewItem({
 		<>
 			<DialogHeader>
 				<DialogTitle className="flex h-6 items-center phone:h-15">
-					<KindChoice kind={draft.category} onChoose={form.chooseKind} />
+					<KindChoice
+						kind={draft.category}
+						onChoose={form.chooseKind}
+						isDisabled={form.isSaving}
+					/>
 				</DialogTitle>
 			</DialogHeader>
 			<EntryForm
@@ -251,9 +255,11 @@ const kinds: Record<ItemCategory, ReactNode> = {
 function KindChoice({
 	kind,
 	onChoose,
+	isDisabled,
 }: {
 	kind: ItemCategory;
 	onChoose: (kind: ItemCategory) => void;
+	isDisabled: boolean;
 }) {
 	const { m } = useI18n();
 	const title: Record<ItemCategory, string> = {
@@ -270,6 +276,7 @@ function KindChoice({
 		<Menu>
 			<MenuTrigger
 				title={m.item_new_other()}
+				disabled={isDisabled}
 				data-testid="kind-choice"
 				className="-ml-2.5 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-hover data-popup-open:bg-hover"
 			>

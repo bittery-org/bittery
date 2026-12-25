@@ -21,6 +21,8 @@ mock.module("@bittery/ui", () => ({
 	...ui,
 	toast: Object.assign(said, { error: failed }),
 }));
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ confirmVaultKey }),
 	useRuntimeAccountIdentity: () => ({ name: "Lena", email: "lena@test" }),

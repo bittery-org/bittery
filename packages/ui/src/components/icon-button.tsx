@@ -15,7 +15,7 @@ export function IconButton({
 				type="button"
 				aria-label={label}
 				className={cn(
-					"inline-grid size-tap shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-quiet-strong hover:text-ink disabled:pointer-events-none disabled:opacity-45 aria-expanded:bg-quiet-strong aria-expanded:text-ink aria-pressed:text-ink aria-pressed:[&_svg]:fill-current",
+					"finger inline-grid size-tap shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-quiet-strong hover:text-ink disabled:pointer-events-none disabled:opacity-45 aria-expanded:bg-quiet-strong aria-expanded:text-ink aria-pressed:text-ink aria-pressed:[&_svg]:fill-current",
 					className,
 				)}
 				{...props}

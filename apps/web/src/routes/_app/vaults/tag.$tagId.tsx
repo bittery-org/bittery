@@ -2,10 +2,10 @@ import { TagPage } from "@bittery/app";
 import { m } from "@bittery/i18n/paraglide/messages";
 import { createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/_app/vaults/tag/$tagName")({
+export const Route = createFileRoute("/_app/vaults/tag/$tagId")({
 	component: () => {
-		const { tagName } = Route.useParams();
-		return <TagPage key={tagName} tag={decodeURIComponent(tagName)} />;
+		const { tagId } = Route.useParams();
+		return <TagPage tagId={tagId} />;
 	},
 	head: () => ({ meta: [{ title: m.tags_meta_title() }] }),
 });

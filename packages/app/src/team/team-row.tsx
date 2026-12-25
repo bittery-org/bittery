@@ -16,10 +16,11 @@ import {
 	PaperHeading,
 	PICTURE_ACCEPT,
 	Row,
-	toast,
+	Still,
 } from "@bittery/ui";
 import { IconChevronDown, IconImage } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
+import { useToast } from "../frame/messages";
 import { isPictureFine, type Picture, usePictureUrl } from "../vaults/picture";
 import { TEAM_KEYS } from "./use-team";
 
@@ -81,6 +82,7 @@ export function TeamRow({
 
 function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const file = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(team.name);
 	const [picture, setPicture] = useState<Picture>(team.imageUrl);
@@ -115,44 +117,48 @@ function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
 			}}
 			className="grid gap-2 [--form-label:var(--spacing-label)] phone:flex phone:flex-1 phone:flex-col phone:gap-2.5"
 		>
-			<Field label={m.team_name()}>
-				<Input
-					id="team-name"
-					data-first-focus=""
-					maxLength={LONGEST_NAME}
-					value={name}
-					onValueChange={setName}
-				/>
-			</Field>
-			<FieldGroup label={m.team_picture()}>
-				<div className="flex items-center gap-1 pl-inset phone:pl-0">
-					<Avatar
-						name={name}
-						picture={pictureUrl}
-						className="size-9 rounded-mark"
+			<Still isStill={isSaving}>
+				<Field label={m.team_name()}>
+					<Input
+						id="team-name"
+						data-first-focus=""
+						maxLength={LONGEST_NAME}
+						value={name}
+						onValueChange={setName}
 					/>
-					<Button
-						variant="quiet"
-						onClick={() => (picture ? setPicture(null) : file.current?.click())}
-						className="font-quiet"
-					>
-						<IconImage />
-						{picture ? m.picture_remove() : m.picture_own()}
-					</Button>
-					<input
-						ref={file}
-						type="file"
-						hidden
-						accept={PICTURE_ACCEPT}
-						data-testid="team-picture-input"
-						onChange={({ target }) => {
-							const [chosen] = target.files ?? [];
-							if (chosen && isPictureFine(chosen)) setPicture(chosen);
-							target.value = "";
-						}}
-					/>
-				</div>
-			</FieldGroup>
+				</Field>
+				<FieldGroup label={m.team_picture()}>
+					<div className="flex items-center gap-1 pl-inset phone:pl-0">
+						<Avatar
+							name={name}
+							picture={pictureUrl}
+							className="size-9 rounded-mark"
+						/>
+						<Button
+							variant="quiet"
+							onClick={() =>
+								picture ? setPicture(null) : file.current?.click()
+							}
+							className="font-quiet"
+						>
+							<IconImage />
+							{picture ? m.picture_remove() : m.picture_own()}
+						</Button>
+						<input
+							ref={file}
+							type="file"
+							hidden
+							accept={PICTURE_ACCEPT}
+							data-testid="team-picture-input"
+							onChange={({ target }) => {
+								const [chosen] = target.files ?? [];
+								if (chosen && isPictureFine(chosen)) setPicture(chosen);
+								target.value = "";
+							}}
+						/>
+					</div>
+				</FieldGroup>
+			</Still>
 			<DialogFooter className="mt-1">
 				<Button onClick={onDone} className="phone:hidden">
 					{m.cancel()}

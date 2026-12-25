@@ -6,6 +6,7 @@ import { whyGivenUp } from "../account/given-up";
 import { LogOutQuestion } from "../account/log-out-question";
 import { NewAddressNotice } from "../door/new-address-notice";
 import { AppFrame } from "../frame/app-frame";
+import { OldAppLine } from "../frame/old-app-notice";
 import { UnsavedChangesNotice } from "../items/unsaved-changes-notice";
 import { SessionEndedNotice } from "../outside/session-ended-notice";
 import { StorageAvailabilityBoundary } from "../outside/storage-availability-boundary";
@@ -84,6 +85,7 @@ function Pages({
 						<SessionEndedNotice />
 						<NewAddressNotice />
 						<UnsavedChangesNotice />
+						<OldAppLine />
 					</>
 				}
 			>

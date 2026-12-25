@@ -2,9 +2,10 @@ import type { PasswordRecipe } from "@bittery/client-runtime/client";
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, CopyButton, cn, Secret, toast } from "@bittery/ui";
+import { Button, CopyButton, cn, Secret } from "@bittery/ui";
 import { IconArrowUpRight, IconCheck } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 import { placeOf, useCopy } from "../items/copying";
 import { useMadePasswords } from "../items/entry/made-passwords";
 import { useItemActions } from "../items/item-actions";
@@ -128,6 +129,7 @@ function Steps({
 	onSaved: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { copyValue } = useCopy();
 	const { changePassword } = useItemActions();

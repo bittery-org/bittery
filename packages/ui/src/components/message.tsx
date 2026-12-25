@@ -10,6 +10,8 @@ interface MessageOptions {
 	/** "Undo", and only where it really goes back. */
 	action?: { label: string; onClick: () => void };
 	duration?: number;
+	/** It is not there any more, whoever has closed it. */
+	onGone?: () => void;
 }
 
 const SHOWN_MS = 3600;
@@ -25,7 +27,7 @@ const signs = {
 function show(
 	kind: keyof typeof signs,
 	text: ReactNode,
-	{ id, description, action, duration }: MessageOptions = {},
+	{ id, description, action, duration, onGone }: MessageOptions = {},
 ): string | number {
 	return sonner.custom(
 		(shown) => (
@@ -54,6 +56,8 @@ function show(
 		{
 			// An explicit `undefined` would replace the id that sonner makes.
 			...(id != null && { id }),
+			onDismiss: onGone,
+			onAutoClose: onGone,
 			duration:
 				duration ??
 				(kind === "loading"

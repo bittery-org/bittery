@@ -36,7 +36,10 @@ export function useNearRows(
 			if (!element) return;
 			const top = element.getBoundingClientRect().top;
 			const row = rowHeight();
-			const from = Math.floor((-innerHeight - top) / row / STEP) * STEP;
+			// The open row is higher, and what lies below it begins that much later.
+			const open = element.querySelector<HTMLElement>(":scope > [data-open]");
+			const above = top + Math.max(0, (open?.offsetHeight ?? 0) - row);
+			const from = Math.floor((-innerHeight - above) / row / STEP) * STEP;
 			const to = Math.ceil((2 * innerHeight - top) / row / STEP) * STEP;
 			const next = {
 				from: Math.max(0, Math.min(count, from)),
@@ -64,5 +67,7 @@ export function useNearRows(
 
 function rowHeight(): number {
 	const root = getComputedStyle(document.documentElement);
-	return Number.parseFloat(root.getPropertyValue("--spacing-row")) * 16 || 44;
+	const rems = Number.parseFloat(root.getPropertyValue("--spacing-row"));
+	// Whoever has larger text in their browser has larger rows too.
+	return rems * Number.parseFloat(root.fontSize) || 44;
 }

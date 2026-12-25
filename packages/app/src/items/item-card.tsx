@@ -282,7 +282,7 @@ function Content({ item }: { item: Item }) {
 
 function Foot({ item }: { item: Item }) {
 	const { m } = useI18n();
-	const { tagColor } = useItems();
+	const { tagColor, tagAddresses } = useItems();
 	const navigate = useNavigate();
 	return (
 		<div
@@ -297,8 +297,8 @@ function Foot({ item }: { item: Item }) {
 						color={tagColor(tag)}
 						onClick={() =>
 							navigate({
-								to: "/vaults/tag/$tagName",
-								params: { tagName: encodeURIComponent(tag) },
+								to: "/vaults/tag/$tagId",
+								params: { tagId: tagAddresses.wordFor(tag) },
 							})
 						}
 					>

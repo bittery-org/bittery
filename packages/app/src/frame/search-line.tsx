@@ -14,7 +14,7 @@ import {
 	useEffectEvent,
 } from "react";
 import { useFieldTravel } from "../outside/field-travel";
-import type { ResultKeys } from "../search/search-results";
+import { HITS, type ResultKeys } from "../search/search-results";
 
 /** What somebody looks for. `null` means that nobody is searching and the page is there. */
 export type Query = string | null;
@@ -94,7 +94,8 @@ export function SearchLine({
 				ref={input}
 				role="combobox"
 				aria-expanded={isSearching}
-				aria-controls="results"
+				aria-haspopup="grid"
+				aria-controls={HITS}
 				aria-label={m.search()}
 				placeholder={
 					vaultName

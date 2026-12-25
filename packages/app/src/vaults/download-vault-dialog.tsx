@@ -11,7 +11,6 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	toast,
 } from "@bittery/ui";
 import { IconDownload } from "@bittery/ui/icons";
 import { useEffect, useRef, useState } from "react";
@@ -20,6 +19,7 @@ import {
 	type ExportProgress,
 	NO_EXPORT,
 } from "../export/vault-archive";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { saveFile } from "../items/save-file";
 import { MasterPasswordField } from "../settings/master-password-field";
@@ -35,6 +35,7 @@ export function DownloadVaultDialog({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { items } = useItems();
 	const count = items.filter(({ vaultId }) => vaultId === vault.id).length;
@@ -45,6 +46,7 @@ export function DownloadVaultDialog({
 	useEffect(() => () => attempt.current?.abort(), []);
 
 	const download = async () => {
+		if (attempt.current) return;
 		if (masterPassword === "") return setError(m.master_password_missing());
 		const controller = new AbortController();
 		attempt.current = controller;
@@ -64,6 +66,7 @@ export function DownloadVaultDialog({
 			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
+			attempt.current = null;
 			setProgress(null);
 		}
 	};
