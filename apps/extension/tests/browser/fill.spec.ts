@@ -366,8 +366,11 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 		] as const)
 			await addLogin(helper, { title, url, username: "mira" });
 		const visit = (host: string) => page.goto(`http://${host}:${port}/login`);
-		/** With one click anywhere the page brings a field of its own, and looks how much stands below it. */
-		const heightAt = async (host: string) => {
+		/**
+		 * With one click anywhere the page brings a field of its own, and looks how much stands below it. Says
+		 * every height that it has seen, also one that was there for a moment.
+		 */
+		const heightsAt = async (host: string) => {
 			await visit(host);
 			await page.evaluate(() => {
 				document.body.innerHTML = "<h1>Welcome</h1>";
@@ -383,8 +386,9 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 			return page.evaluate(async () => {
 				const { left = 0, bottom = 0 } =
 					document.querySelector("input")?.getBoundingClientRect() ?? {};
-				let most = 0;
+				const seen = new Set<number>();
 				for (const end = performance.now() + 1_500; performance.now() < end; ) {
+					let most = 0;
 					// The sign in the field is there for everybody.
 					for (let below = 20; below < 340; below += 4)
 						if (
@@ -392,10 +396,11 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 								.elementsFromPoint(left + 20, bottom + below)
 								.some((it) => it.matches("[popover]"))
 						)
-							most = Math.max(most, below);
+							most = below;
+					if (most > 0) seen.add(most);
 					await new Promise(requestAnimationFrame);
 				}
-				return most;
+				return [...seen];
 			});
 		};
 		const badge = () =>
@@ -415,16 +420,16 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 			"printer.home",
 		];
 		await page.bringToFront();
-		const heights: Record<string, number | undefined> = {};
+		const heights: Record<string, number[]> = {};
 		const badges: Record<string, string | undefined> = {};
 		for (const host of [own, none, ...others]) {
-			heights[host] = await heightAt(host);
+			heights[host] = await heightsAt(host);
 			badges[host] = await badge();
 		}
-		expect(heights[own]).toBeGreaterThan(0);
+		expect(heights[own]).toHaveLength(1);
 		const each = (hosts: string[], value: unknown) =>
 			Object.fromEntries(hosts.map((host) => [host, value]));
-		expect(heights).toMatchObject(each([none, ...others], 0));
+		expect(heights).toMatchObject(each([none, ...others], []));
 		expect(badges).toEqual({ ...each([own, none], ""), ...each(others, "!") });
 
 		// With the keys the window opens at once, and has both addresses.
@@ -453,8 +458,8 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 		await expect.poll(() => session(helper)).toBe("locked");
 		await page.bringToFront();
 		for (const host of [own, none, ...others])
-			heights[host] = await heightAt(host);
-		expect(heights[own]).toBeGreaterThan(0);
+			heights[host] = await heightsAt(host);
+		expect(heights[own]).toHaveLength(1);
 		expect(heights).toEqual(each([own, none, ...others], heights[own]));
 		await page.goto("about:blank");
 		await unlock(helper);
