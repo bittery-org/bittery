@@ -48,8 +48,8 @@ class UnlockViewModel(
 	private val prompt: String,
 	/** Whoever has locked by hand wants it locked. Everybody else is asked at once. */
 	asksAtOnce: Boolean,
-	/** The same password may open the other Accounts of this phone too. */
-	private val onOpen: (masterPassword: String) -> Unit = {},
+	/** The same password may open the other Accounts of this phone too. A finger has none. */
+	private val onOpen: (masterPassword: String?) -> Unit = {},
 	/** The Server opens this Account no more. */
 	private val onRefused: (RuntimeErrorCode) -> Unit = {},
 	/** What is said about a wrong password, where more is known than that. */
@@ -94,7 +94,7 @@ class UnlockViewModel(
 					val answer = outcome.value as RuntimeResponse.BiometricUnlock
 					when (answer.accounts.find { it.accountId == accountId }?.failure) {
 						// The gate opens as soon as Core says so, and this page goes with it.
-						null -> Unit
+						null -> onOpen(null)
 						BiometricFailure.Cancelled -> state.value = Unlock.Asking
 						else -> refuse(R.string.unlock_biometric_failed)
 					}

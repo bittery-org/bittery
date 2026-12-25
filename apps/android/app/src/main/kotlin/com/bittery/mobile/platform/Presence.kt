@@ -31,6 +31,9 @@ class Presence(
 	private val scope: CoroutineScope,
 ) {
 	private val covered = MutableStateFlow(true)
+
+	/** Windows that are seen. The next one comes before the last one goes. */
+	private var windows = 0
 	private val jobs = context.getSystemService(JobScheduler::class.java)
 	private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 	private val idleness = Idleness(core, activeAccount, SystemClock::elapsedRealtime)
@@ -46,17 +49,19 @@ class Presence(
 		}
 
 	fun come() {
+		if (windows++ > 0) return
 		jobs.cancel(LOCK_JOB)
 		connectivity.registerDefaultNetworkCallback(network)
 		scope.launch {
 			// Somebody may have changed it, here or in the settings of Android.
-			core.request(RuntimeRequest.SetLanguage(context.resources.language))
+			core.request(RuntimeRequest.SetLanguage(context.inOwnLanguage().resources.language))
 			core.request(RuntimeRequest.RecheckDevice)
 			covered.value = false
 		}
 	}
 
 	fun leave() {
+		if (--windows > 0) return
 		covered.value = true
 		connectivity.unregisterNetworkCallback(network)
 		scope.launch { plan(idleness.leave()) }

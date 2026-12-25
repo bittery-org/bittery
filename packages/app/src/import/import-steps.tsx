@@ -32,7 +32,7 @@ import {
 	type ImportWarning,
 	importProviders,
 } from "./formats";
-import type { BegunImport } from "./import-memory";
+import { arrivedOf, type BegunImport } from "./import-memory";
 import type { ImportProgress, ImportReport } from "./import-run";
 import { warningText } from "./import-texts";
 import { providerMark } from "./provider-marks";
@@ -71,7 +71,7 @@ export function ChooseProvider({
 					<b>
 						{m.import_open({
 							done: formatNumber(
-								parts.reduce((sum, { next }) => sum + next, 0),
+								parts.reduce((sum, part) => sum + arrivedOf(part), 0),
 							),
 							total: formatNumber(total),
 						})}
@@ -396,7 +396,7 @@ function Warnings({ warnings }: { warnings: readonly ImportWarning[] }) {
 }
 
 export function Running({
-	progress: { name, done, total },
+	progress: { name, done, total, isHandedOver },
 	isHeld,
 	isFromBefore = false,
 	onHold,
@@ -440,7 +440,9 @@ export function Running({
 						? m.import_before_text()
 						: isHeld
 							? m.import_held_text()
-							: m.import_running_text()}
+							: isHandedOver
+								? m.import_handed_over_text()
+								: m.import_running_text()}
 				</small>
 			</div>
 			<SettingEnd>
@@ -465,15 +467,17 @@ export function Running({
 						{m.import_go_on()}
 					</Button>
 				) : (
-					<Button
-						busy={isHolding && m.import_holding()}
-						onClick={() => {
-							setIsHolding(true);
-							onHold();
-						}}
-					>
-						{m.import_hold()}
-					</Button>
+					!isHandedOver && (
+						<Button
+							busy={isHolding && m.import_holding()}
+							onClick={() => {
+								setIsHolding(true);
+								onHold();
+							}}
+						>
+							{m.import_hold()}
+						</Button>
+					)
 				)}
 			</SettingEnd>
 		</div>

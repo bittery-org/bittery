@@ -29,7 +29,16 @@ beforeEach(() => {
 const begun = (hash: string, next = 0): BegunImport => ({
 	hash,
 	total: 9,
-	parts: [{ vaultId: null, next, missing: 0, isTidied: false, isReady: false }],
+	parts: [
+		{
+			vaultId: null,
+			next,
+			underWay: [],
+			missing: 0,
+			isTidied: false,
+			isReady: false,
+		},
+	],
 });
 
 test("the last word about a file counts, until its import is done", () => {

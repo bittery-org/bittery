@@ -275,6 +275,11 @@ pub struct OpenedItem {
     /// The same as in its row.
     pub listed: ListedItem,
     pub content: ItemProjection,
+    /// Other apps on this phone that the person wants this Login for.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<AppOfLogin>,
 }
 
 /// The one Item that is open. Without an `item` it is gone, or somebody may not see it any more.

@@ -155,6 +155,12 @@ pub(super) fn open_item(
         item: item.map(|item| OpenedItem {
             listed: titles.listed(item),
             content: item.clone(),
+            #[cfg(feature = "mobile")]
+            apps: shown
+                .notes
+                .apps_of(item_id)
+                .map(super::device_notes::Apps::listed)
+                .unwrap_or_default(),
         }),
     }
 }

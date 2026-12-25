@@ -19,7 +19,7 @@ import { useEffect, useState } from "react";
 import { RECOVERY_KEY } from "../kit/keys";
 import { KitPicture } from "../kit/kit-sheet";
 import { useCheckKit } from "../kit/use-check-kit";
-import { useServerSendsMail } from "../runtime/use-server-sends-mail";
+import { useServerSendsMail } from "../runtime/use-server-meta";
 import { useAccountServer } from "./account-server";
 import { CodeInput } from "./code-input";
 import { isEmail } from "./email";
@@ -52,10 +52,10 @@ export function RecoverPage() {
 	const navigate = useNavigate();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { api, wholeAddress } = useAccountServer();
+	const { api, url, wholeAddress } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
-	const sendsMail = useServerSendsMail(() => api);
+	const sendsMail = useServerSendsMail(() => api, url);
 	const [email, setEmail] = useState(
 		() => deriveActiveAccountDisplayIdentity(session)?.email ?? "",
 	);

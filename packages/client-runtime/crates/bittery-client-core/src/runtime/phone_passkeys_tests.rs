@@ -16,7 +16,7 @@ const VERIFIED: u8 = 0x04;
 const PACKAGE: &str = "example.shop.app";
 const HASH: [u8; 32] = [7; 32];
 
-fn certificate() -> String {
+pub(super) fn certificate() -> String {
     "ab".repeat(32)
 }
 
@@ -34,7 +34,7 @@ fn a_browser() -> PasskeyCaller {
 }
 
 /// As a website writes it, with colons and capital letters.
-fn statement(package_name: &str, certificate: &str) -> Value {
+pub(super) fn statement(package_name: &str, certificate: &str) -> Value {
     let pairs: Vec<_> = certificate.as_bytes().chunks(2).collect();
     let pairs = pairs
         .iter()
@@ -51,7 +51,7 @@ fn statement(package_name: &str, certificate: &str) -> Value {
     ])
 }
 
-fn answer(device: &TestRuntime, status: u16, body: &str) {
+pub(super) fn answer(device: &TestRuntime, status: u16, body: &str) {
     let mut state = device.server.state();
     let links = &mut state.asset_links;
     links.insert("https://shop.example".into(), (status, body.to_owned()));
