@@ -40,6 +40,7 @@ if DATABASE:
         """CREATE TABLE IF NOT EXISTS release (number integer NOT NULL);
         INSERT INTO release SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM release);
         CREATE TABLE IF NOT EXISTS person (name text NOT NULL);
+        CREATE TABLE IF NOT EXISTS session (id text NOT NULL);
         CREATE TABLE IF NOT EXISTS sync_history (id text NOT NULL DEFAULT gen_random_uuid()::text);
         INSERT INTO sync_history SELECT gen_random_uuid()::text WHERE NOT EXISTS (SELECT 1 FROM sync_history)"""
     )

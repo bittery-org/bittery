@@ -204,6 +204,7 @@ What this cannot do:
 
 - **A device that never comes online again** keeps its encrypted copy. So does a browser that was closed: it keeps the session only as long as its tab is open, and nobody can be told anything without one.
 - **If Bittery was unlocked** when the device went missing, somebody may have read what is in it. Change those passwords.
+- **A server that was restored from a backup** does not know what ended after it. `./bittery restore` ends every session, so each device asks for the master password. But the server tells no device to delete anything, and people who were removed and share links that had ended are back until you end them once more. After any other way of restoring, so are devices that were signed out.
 
 ### What Phones Keep
 
