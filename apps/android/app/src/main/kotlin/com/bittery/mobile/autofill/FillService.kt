@@ -33,7 +33,7 @@ class FillService : AutofillService() {
 
 	override fun onFillRequest(request: FillRequest, cancellation: CancellationSignal, callback: FillCallback) {
 		val context = request.fillContexts.last()
-		val job = graph.scope.launch { callback.onSuccess(answer(context, request.inlineSuggestionsRequest)) }
+		val job = graph.scope.launch { callback.onSuccess(orElse(null) { answer(context, request.inlineSuggestionsRequest) }) }
 		cancellation.setOnCancelListener(job::cancel)
 	}
 
@@ -44,8 +44,8 @@ class FillService : AutofillService() {
 	}
 
 	override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-		val typed = typedIn(request.fillContexts) ?: return callback.onSuccess()
 		graph.scope.launch {
+			val typed = orElse(null) { typedIn(request.fillContexts) } ?: return@launch callback.onSuccess()
 			graph.core.answer(RuntimeRequest.RecheckDevice)
 			if (graph.logins.whatToSave(typed, accountId = null) == WhatToSave.Nothing) return@launch callback.onSuccess()
 			graph.typed.keep(typed)

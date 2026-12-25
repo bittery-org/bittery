@@ -24,7 +24,7 @@ jobs:
   validate-release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -41,113 +41,137 @@ jobs:
             fi
           fi
 
-  build-server:
+  # Each image for both kinds of processors, each built on one of its own. They have no name yet.
+  build-images:
     needs: validate-release
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [server, web]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bittery-${{ matrix.name }}
+      PUSH: ${{ github.event_name == 'push' || github.event.inputs.push_images == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+
+      - name: Build and push the image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.name }}/Dockerfile
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ runner.arch }}
+
+      - name: Write down which image it is
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir digests
+          touch "digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        if: env.PUSH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.name }}-${{ runner.arch }}
+          path: digests/*
+          if-no-files-found: error
+
+  # Both kinds under one name, so that Docker takes the right one by itself.
+  publish-images:
+    needs: build-images
+    if: github.event_name == 'push' || github.event.inputs.push_images == 'true'
+    strategy:
+      matrix:
+        name: [server, web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bittery-${{ matrix.name }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Download the digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-${{ matrix.name }}-*
+          path: digests
+          merge-multiple: true
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
-        if: github.event_name == 'push' || github.event.inputs.push_images == 'true'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata
+      - name: Extract tags
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/bittery-server
+          images: ${{ env.IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
             type=sha,enable=${{ github.ref_type != 'tag' }}
 
-      - name: Build and push server image
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/server/Dockerfile
-          push: ${{ github.event_name == 'push' || github.event.inputs.push_images == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=server
-          cache-to: type=gha,mode=max,scope=server
+      - name: Publish the image
+        id: publish
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          digests=(digests/*)
+          if [ "${#digests[@]}" -ne 2 ]; then
+            echo "::error::Expected an image for each kind of processor, found: ${digests[*]}"
+            exit 1
+          fi
+          mapfile -t tags <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" "${digests[@]/#digests\//${IMAGE}@sha256:}"
+          digest="$(docker buildx imagetools inspect "${tags[0]}" --format '{{.Manifest.Digest}}')"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
-      # Lets self-hosters verify an image really came from this workflow:
+      # Lets people who run Bittery themselves verify that an image really came from this workflow:
       #   gh attestation verify oci://ghcr.io/<owner>/bittery-server:<tag> \
       #     --repo bittery-org/bittery
-      - name: Attest server image provenance
-        if: steps.build.outputs.digest != ''
-        uses: actions/attest-build-provenance@v4
+      - name: Attest image provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ github.repository_owner }}/bittery-server
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-
-  build-web:
-    needs: validate-release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GHCR
-        if: github.event_name == 'push' || github.event.inputs.push_images == 'true'
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/bittery-web
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
-            type=sha,enable=${{ github.ref_type != 'tag' }}
-
-      - name: Build and push web image
-        id: build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/web/Dockerfile
-          push: ${{ github.event_name == 'push' || github.event.inputs.push_images == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-
-      - name: Attest web image provenance
-        if: steps.build.outputs.digest != ''
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: ${{ env.REGISTRY }}/${{ github.repository_owner }}/bittery-web
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
 
   build-desktop:
@@ -168,13 +192,13 @@ jobs:
             bundle_config: bundle.linux.conf.json
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -197,7 +221,7 @@ jobs:
 
       - run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             apps/desktop/src-tauri -> target
@@ -213,16 +237,119 @@ jobs:
       - name: Generate i18n
         run: pnpm run i18n:generate
 
+      # Signing. As long as a secret is missing, the app is built without it, and the release says so.
+      # RELEASING.md names the certificates and secrets.
+      - name: Prepare signing for macOS
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::There is no certificate from Apple. This build is not signed."
+            exit 0
+          fi
+          : "${CERTIFICATE_PASSWORD:?}" "${API_ISSUER:?}" "${API_KEY_ID:?}" "${API_KEY:?}"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 32)"
+          (
+            umask 077
+            printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+            printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/notary.p8"
+          )
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)".*/\1/p' | head -n 1)"
+          : "${identity:?The certificate is no Developer ID Application}"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$identity"
+            echo "APPLE_API_ISSUER=$API_ISSUER"
+            echo "APPLE_API_KEY=$API_KEY_ID"
+            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/notary.p8"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare signing for Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SIGNING_CLI_VERSION: "0.12.0"
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AZURE_CLIENT_SECRET" ]; then
+            echo "::warning::There is no access to a certificate for Windows. This build is not signed."
+            exit 0
+          fi
+          : "${AZURE_TENANT_ID:?}" "${AZURE_CLIENT_ID:?}" "${ENDPOINT:?}" "${ACCOUNT:?}" "${PROFILE:?}"
+          cargo install artifact-signing-cli --version "$SIGNING_CLI_VERSION" --locked
+          {
+            echo "AZURE_TENANT_ID=$AZURE_TENANT_ID"
+            echo "AZURE_CLIENT_ID=$AZURE_CLIENT_ID"
+            echo "AZURE_CLIENT_SECRET=$AZURE_CLIENT_SECRET"
+            echo "WINDOWS_SIGNING_ENDPOINT=$ENDPOINT"
+            echo "WINDOWS_SIGNING_ACCOUNT=$ACCOUNT"
+            echo "WINDOWS_SIGNING_PROFILE=$PROFILE"
+          } >> "$GITHUB_ENV"
+
       - name: Build desktop native host
         run: node apps/desktop/scripts/prepare-native-host.mjs ${{ matrix.target }}
 
+      - name: Tell Tauri how to sign
+        shell: bash
+        run: node apps/desktop/scripts/signing.mjs ${{ matrix.target }} > apps/desktop/src-tauri/target/signing.conf.json
+
       - name: Build desktop app
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
-          args: --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }}
+          args: --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }} --config src-tauri/target/signing.conf.json
+
+      # Looks at what was built. A certificate that is there and signs nothing ends the release.
+      - name: Check the signature on macOS
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          state=unsigned
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            app="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+            state=signed
+          fi
+          echo "$state" > "signing-${{ matrix.target }}.txt"
+
+      - name: Check the signature on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $state = "unsigned"
+          if ($env:WINDOWS_SIGNING_ACCOUNT) {
+            $files = @(Get-ChildItem "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe") +
+              @(Get-Item "apps/desktop/src-tauri/target/bundle-resources/bittery-native-host.exe")
+            foreach ($file in $files) {
+              $signature = Get-AuthenticodeSignature $file
+              if ($signature.Status -ne "Valid") { throw "$($file.Name): $($signature.Status)" }
+            }
+            $state = "signed"
+          }
+          Set-Content "signing-${{ matrix.target }}.txt" $state
 
       - name: Archive desktop artifacts
         shell: bash
@@ -243,10 +370,14 @@ jobs:
             echo "No desktop artifacts found for ${{ matrix.target }}"
             exit 1
           fi
+          # Not on Linux, where nobody asks for it.
+          if [ -f "signing-${{ matrix.target }}.txt" ]; then
+            mv "signing-${{ matrix.target }}.txt" release-upload/
+          fi
           tar -czf "desktop-${{ matrix.target }}.tar.gz" -C release-upload .
 
       - name: Upload desktop artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.target }}
           if-no-files-found: error
@@ -258,19 +389,19 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/crypto/core
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -296,7 +427,7 @@ jobs:
           (cd apps/extension/dist && zip -r "../../../bittery-extension-${VERSION}.zip" .)
 
       - name: Upload extension artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension
           path: bittery-extension-*.zip
@@ -304,8 +435,7 @@ jobs:
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs:
-      - build-server
-      - build-web
+      - publish-images
       - build-desktop
       - build-extension
     runs-on: ubuntu-latest
@@ -315,28 +445,28 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download extension artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: extension
           path: release-artifacts
 
       - name: Download macOS desktop artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-aarch64-apple-darwin
           path: release-artifacts
 
       - name: Download Windows desktop artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-x86_64-pc-windows-msvc
           path: release-artifacts
 
       - name: Download Linux desktop artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-x86_64-unknown-linux-gnu
           path: release-artifacts
@@ -352,7 +482,7 @@ jobs:
 
       - name: Log in to GHCR
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -404,6 +534,9 @@ jobs:
             cp "${extension_zip[0]}" release-upload/bittery-extension.zip
           fi
 
+          # The guide names it at this place, always from the newest release.
+          cp deploy/install.sh release-upload/install.sh
+
           web_static=(release-artifacts/bittery-web-static-*.tar.gz)
           if ((${#web_static[@]})); then
             cp "${web_static[0]}" release-upload/
@@ -430,7 +563,7 @@ jobs:
       # Binary provenance for the installers users actually download. Verify with:
       #   gh attestation verify Bittery.dmg --repo bittery-org/bittery
       - name: Attest release artifact provenance
-        uses: actions/attest-build-provenance@v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release-upload/*
 
@@ -453,20 +586,33 @@ jobs:
           gh attestation verify oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-server:${VERSION} --repo ${GITHUB_REPOSITORY}
           \`\`\`
 
-          ## Docker images
+          ## Your own server
 
-          Self-hosted deployments can pull versioned images from GHCR:
+          New: \`curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash\`
 
-          \`\`\`bash
-          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-server:${VERSION}
-          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-web:${VERSION}
-          \`\`\`
+          From another release, in the folder of your installation: \`./bittery update ${VERSION}\`
 
-          See [deploy/docker](https://github.com/${GITHUB_REPOSITORY}/tree/main/deploy/docker) for the Docker Compose stack.
+          The images \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-server:${VERSION}\` and \`bittery-web:${VERSION}\` are for computers with an Intel or AMD processor and for those with ARM.
+
+          ## The desktop app
+
           EOF
+          is_signed() {
+            [ "$(tr -d '\r\n' < "release-artifacts/signing-$1.txt")" = signed ]
+          }
+          if is_signed aarch64-apple-darwin; then
+            echo "- **macOS:** signed and notarized by Apple."
+          else
+            echo "- **macOS: not signed.** macOS refuses to open it at first. Check its provenance as above, try to open it once, then choose *Open Anyway* in *System Settings, Privacy & Security*."
+          fi >> release-notes.md
+          if is_signed x86_64-pc-windows-msvc; then
+            echo "- **Windows:** signed."
+          else
+            echo "- **Windows: not signed.** Windows warns before it starts the installer. Check its provenance as above, then choose *More info* and *Run anyway*."
+          fi >> release-notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: release-upload/**
           body_path: release-notes.md

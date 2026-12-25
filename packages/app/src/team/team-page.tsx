@@ -14,6 +14,7 @@ import {
 import { IconChevronDown, IconUserPlus } from "@bittery/ui/icons";
 import { useMemo, useState } from "react";
 import { useFrame } from "../frame/frame-context";
+import { useLeaveCard } from "../frame/leaving";
 import { useOpenCard } from "../frame/open-card";
 import { useItems } from "../items/items-provider";
 import { AsideTitle } from "../pages/aside-page";
@@ -60,7 +61,14 @@ function Team({
 }: TeamPageData) {
 	const { m } = useI18n();
 	const { focusSearch, invite } = useFrame();
-	const { openId, open, close } = useOpenCard("person");
+	const {
+		openId,
+		open: openAtOnce,
+		close: closeAtOnce,
+	} = useOpenCard("person");
+	const leaveCard = useLeaveCard();
+	const open = (id: string) => leaveCard(() => openAtOnce(id));
+	const close = () => leaveCard(closeAtOnce);
 	const canManage = canManageTeam(team);
 	const people = useMemo(() => {
 		const isMe = ({ userId }: TeamPerson) => Number(userId === user.id);
@@ -158,6 +166,7 @@ function Team({
 						isOpen={openId === "team"}
 						onOpen={() => open("team")}
 						onClose={close}
+						onSaved={closeAtOnce}
 					/>
 					<LockedAccounts teamId={team.id} accounts={lockedAccounts} />
 				</>
@@ -168,7 +177,7 @@ function Team({
 						teamId={team.id}
 						person={leaving?.userId === user.id ? null : leaving}
 						onClose={() => setLeaving(null)}
-						onRemoved={close}
+						onRemoved={closeAtOnce}
 					/>
 					<LeaveQuestion
 						team={team}

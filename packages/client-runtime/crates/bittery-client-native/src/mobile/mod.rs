@@ -7,13 +7,13 @@ mod files;
 mod keys;
 mod picture;
 
-use crate::{device_id, works_without_storage, NativeRuntime};
+use crate::{device_id, works_without_storage, NativeRuntime, SealedSecrets};
 use bittery_client_core::{
     AuthClientConfig, ClientPlatform, ObservationHandle, ObservationSink, RequestCancellation,
     RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
 };
+use keys::BoundBiometrics;
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
-use keys::{BoundBiometrics, SealedSecrets};
 use picture::Pictures;
 use std::{
     os::fd::{FromRawFd, OwnedFd},
@@ -320,7 +320,7 @@ async fn open_native(
     let (client_id, secrets) = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&prepared).map_err(|_| unavailable())?;
         let id = device_id(&prepared).map_err(|_| unavailable())?;
-        let secrets = SealedSecrets::open(&prepared.join("secrets.sqlite"), sealing)?;
+        let secrets = SealedSecrets::open(&prepared.join("secrets.sqlite"), Box::new(sealing))?;
         Ok::<_, RuntimeError>((id, secrets))
     })
     .await

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{DeviceLeaseMode, NativeDeviceLease};
+use crate::{DeviceLeaseMode, NativeDeviceLease, SealedSecrets};
 use std::sync::Mutex;
 
 /// A Device whose keys are only a number. Replacing the number loses everything sealed before.
@@ -234,7 +234,8 @@ fn a_secret_opens_only_under_its_name_and_with_its_key() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("secrets.sqlite");
     let keys = Keys::new();
-    let secrets = SealedSecrets::open(&path, keys.clone()).unwrap();
+    let sealing: Arc<dyn DeviceKeys> = keys.clone();
+    let secrets = SealedSecrets::open(&path, Box::new(sealing)).unwrap();
     use crate::DeviceSecrets;
     for name in ["a%:one", "a%:two", "ab:one"] {
         secrets.set(name, &format!("secret of {name}")).unwrap();

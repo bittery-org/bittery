@@ -42,7 +42,7 @@ function SharedLink() {
 	const [item, setItem] = useState<SharedItemPayload | null>(null);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [isOpening, setIsOpening] = useState(false);
-	const sendsMail = useServerSendsMail(shareLinkApi);
+	const sendsMail = useServerSendsMail(shareLinkApi, getServerUrl());
 	const query = useQuery({
 		...apiQueries.shares.public(api, token),
 		// What is open stays open. A link that opens once is used up by now, and the answer would take the

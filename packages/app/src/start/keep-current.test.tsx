@@ -99,6 +99,13 @@ test("changes that arrive while Core looks are looked at once more, not one by o
 	expect(runtime.recheckDevice.mock.calls.length).toBeLessThanOrEqual(2);
 });
 
+test("Core looks at the Server when somebody comes back to the window", () => {
+	const runtime = client("unlocked");
+	keepCurrent(runtime);
+	document.dispatchEvent(new window.Event("visibilitychange"));
+	expect(runtime.networkReturned).toHaveBeenCalledTimes(1);
+});
+
 test("Core hears at once that the browser is online again", () => {
 	const runtime = client("locked");
 	keepCurrent(runtime);

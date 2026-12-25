@@ -443,7 +443,11 @@ pub(super) fn shown_operation(operation: &OperationRecord) -> crate::OperationPr
             None => crate::OperationResolution::Pending,
             Some(_) => crate::OperationResolution::Rejected,
         },
-        imported_count: None,
+        // The Server has them, and the refresh that brings them is still to come.
+        imported_count: operation
+            .applied
+            .then(|| operation.imported_count())
+            .flatten(),
         rejection_code: operation.rejected.map(spelled),
     }
 }

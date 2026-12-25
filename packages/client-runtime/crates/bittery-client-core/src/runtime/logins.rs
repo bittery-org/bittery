@@ -1,4 +1,5 @@
 //! Which Logins belong to the page that somebody looks at. The rules are in `websites.rs`.
+use super::item_list::vaults_in_order;
 use super::item_totp::code_of;
 use super::*;
 use crate::{
@@ -367,7 +368,8 @@ impl Runtime {
         }
     }
 
-    /// The only Vault whose name is in the address, otherwise one that nobody else is in.
+    /// The only Vault whose name is in the address. Otherwise one that nobody else is in: the one that was
+    /// used last on this Device, or the one that came with the Account. An app has no address.
     fn vault_for(
         &self,
         page: Option<&Url>,
@@ -376,25 +378,27 @@ impl Runtime {
         let mut accounts = self.unlocked_accounts();
         accounts.sort_by_key(|id| (Some(id) != preferred, id.as_str().to_owned()));
         let mut named = Vec::new();
-        let mut own = Vec::new();
+        let mut own = None;
         for account_id in accounts {
             let Some(session) = self.opened(&account_id) else {
                 continue;
             };
             let shown = session.shown();
-            for vault in shown.vaults.list.iter().filter(|vault| may_write(vault)) {
-                let place = (account_id.clone(), vault.vault_id.clone());
-                if page.is_some_and(|page| is_named(page, &vault.name)) {
-                    named.push(place.clone());
-                }
-                if vault.members.iter().all(|member| member.is_you) {
-                    own.push(place);
-                }
-            }
+            let place = |vault: &VaultProjection| (account_id.clone(), vault.vault_id.clone());
+            let writable = || vaults_in_order(&shown.vaults.list).filter(|vault| may_write(vault));
+            named.extend(
+                writable()
+                    .filter(|vault| page.is_some_and(|page| is_named(page, &vault.name)))
+                    .map(place),
+            );
+            let mine = writable().filter(|vault| vault.members.iter().all(|member| member.is_you));
+            let last =
+                mine.min_by_key(|vault| Reverse(shown.last_used.vaults.get(&vault.vault_id)));
+            own = own.or(last.map(place));
         }
         match named.as_slice() {
             [only] => Some(only.clone()),
-            _ => own.into_iter().next(),
+            _ => own,
         }
     }
 

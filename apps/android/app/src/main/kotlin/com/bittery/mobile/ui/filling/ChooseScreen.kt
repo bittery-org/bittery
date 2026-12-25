@@ -65,6 +65,7 @@ val Asking.name
 	get() = when (this) {
 		is Asking.App -> label
 		is Asking.Website -> nameOfServer(address)
+		is Asking.Page -> address?.let(::nameOfServer) ?: label
 	}
 
 /** All Logins, for a field of another app. */
@@ -134,8 +135,24 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 	val asking = model.asking
 	val isForeign = login.isForeign
 	Question(
-		title = stringResource(if (!isForeign) R.string.window_http_title else if (asking is Asking.App) R.string.mobile_fill_foreign_app_title else R.string.window_foreign_title),
-		text = stringResource(if (model.isReadable) R.string.window_http_text else if (asking is Asking.App) R.string.mobile_fill_foreign_app_text else R.string.window_foreign_text),
+		title =
+			stringResource(
+				when {
+					asking is Asking.Page -> R.string.mobile_fill_page_title
+					!isForeign -> R.string.window_http_title
+					asking is Asking.App -> R.string.mobile_fill_foreign_app_title
+					else -> R.string.window_foreign_title
+				},
+			),
+		text =
+			stringResource(
+				when {
+					asking is Asking.Page -> R.string.mobile_fill_page_text
+					model.isReadable -> R.string.window_http_text
+					asking is Asking.App -> R.string.mobile_fill_foreign_app_text
+					else -> R.string.window_foreign_text
+				},
+			),
 		confirm = stringResource(R.string.window_foreign_fill),
 		cancel = stringResource(R.string.cancel),
 		onConfirm = { model.fill(login) },
@@ -144,7 +161,8 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 	) {
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(12.dp)) {
 			Fact(stringResource(R.string.window_saved_for), login.website?.substringAfter("://")?.substringBefore('/') ?: login.title.ifEmpty { stringResource(R.string.untitled) })
-			Fact(stringResource(R.string.window_shown_is), asking.name, (asking as? Asking.App)?.app?.packageName?.takeIf { it != asking.name })
+			WhoAsks(asking)
+
 		}
 		// Without a certificate nobody could tell this app from another one next time.
 		if (isForeign && asking is Asking.App && asking.app.certificates.isNotEmpty())
@@ -152,6 +170,18 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 		if (model.hasFailed) Problem(stringResource(R.string.save_failed))
 	}
 }
+
+/** Whom somebody gives a password to. For a page that nobody vouches for, also who shows it. */
+@Composable
+fun WhoAsks(asking: Asking) =
+	when (asking) {
+		is Asking.Page -> {
+			Fact(stringResource(R.string.mobile_fill_page_says), asking.address?.let(::nameOfServer) ?: stringResource(R.string.mobile_fill_page_silent))
+			Fact(stringResource(R.string.mobile_fill_page_shown_by), asking.label, asking.packageName.takeIf { it != asking.label })
+		}
+		is Asking.App -> Fact(stringResource(R.string.window_shown_is), asking.label, asking.app.packageName.takeIf { it != asking.label })
+		is Asking.Website -> Fact(stringResource(R.string.window_shown_is), asking.name)
+	}
 
 @Composable
 fun Fact(name: String, value: String, note: String? = null) =

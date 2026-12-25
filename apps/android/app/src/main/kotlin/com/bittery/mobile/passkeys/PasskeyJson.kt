@@ -2,6 +2,7 @@ package com.bittery.mobile.passkeys
 
 import com.bittery.mobile.core.protocol.CreatedPasskey
 import com.bittery.mobile.core.protocol.PasskeyAssertion
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -10,7 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -18,9 +18,20 @@ import kotlinx.serialization.json.putJsonObject
 /** The only algorithm that Core signs with. */
 private const val ES256 = -7
 
+/** `null` for something that is no request, whoever has written it. */
+fun passkeyWish(json: String): PasskeyWish? = objectIn(json)?.let(::PasskeyWish)
+
+fun newPasskeyWish(json: String): NewPasskeyWish? = objectIn(json)?.let(::NewPasskeyWish)
+
+private fun objectIn(json: String) =
+	try {
+		Json.parseToJsonElement(json) as? JsonObject
+	} catch (_: SerializationException) {
+		null
+	}
+
 /** What a website or an app writes when somebody signs in, as WebAuthn spells it. */
-class PasskeyWish(json: String) {
-	private val all = Json.parseToJsonElement(json).jsonObject
+class PasskeyWish(private val all: JsonObject) {
 	val rpId = all.text("rpId")
 	val challenge = all.text("challenge").orEmpty()
 	val allowed = all.ids("allowCredentials")
@@ -28,8 +39,7 @@ class PasskeyWish(json: String) {
 }
 
 /** What it writes for a new one. */
-class NewPasskeyWish(json: String) {
-	private val all = Json.parseToJsonElement(json).jsonObject
+class NewPasskeyWish(private val all: JsonObject) {
 	private val user = all.part("user")
 	val rpId = all.part("rp").text("id")
 	val rpName = all.part("rp").text("name") ?: rpId.orEmpty()

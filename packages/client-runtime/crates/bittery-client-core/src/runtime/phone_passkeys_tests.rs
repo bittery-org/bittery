@@ -196,6 +196,37 @@ async fn an_app_that_nobody_names_gets_nothing() {
 }
 
 #[tokio::test]
+async fn a_website_is_asked_about_an_app_only_when_there_is_a_passkey_for_it() {
+    let device = device().await;
+    let links = statement(PACKAGE, &certificate()).to_string();
+    answer(&device, 200, &links);
+    let find = || RuntimeRequest::FindPhonePasskeys {
+        caller: the_app(),
+        rp_id: Some("shop.example".into()),
+        allowed: Vec::new(),
+    };
+    let count = async || match device.request(find()).await.unwrap() {
+        RuntimeResponse::PasskeyChoices { choices } => choices.len(),
+        other => panic!("expected choices, got {other:?}"),
+    };
+    assert_eq!(count().await, 0);
+    let created = create(&device, new_passkey(a_browser(), Some(&HASH))).await;
+    let unknown = PhonePasskeyUse {
+        credential_id: "AAAA".into(),
+        ..use_of(the_app(), None, &created)
+    };
+    let request = RuntimeRequest::UsePhonePasskey {
+        account_id: account(),
+        passkey: unknown,
+    };
+    let refused = device.request(request).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
+    assert!(device.server.state().asked_for_links.is_empty());
+    assert_eq!(count().await, 1);
+    assert_eq!(device.server.state().asked_for_links.len(), 1);
+}
+
+#[tokio::test]
 async fn only_who_has_checked_the_website_hands_over_a_hash() {
     let device = device().await;
     answer(
@@ -261,6 +292,12 @@ async fn each_unlock_proves_once_and_not_for_long_that_the_person_is_there() {
 
     again().await.unwrap();
     device.set_clock_back(1_000);
+    assert_eq!(flags(true).await, None);
+
+    // Two minutes ago, and the clock says that it was half a minute.
+    again().await.unwrap();
+    device.sleep(120_000);
+    device.set_clock_back(90_000);
     assert_eq!(flags(true).await, None);
 }
 

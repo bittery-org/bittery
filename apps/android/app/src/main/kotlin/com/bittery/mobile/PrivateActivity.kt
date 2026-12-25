@@ -73,12 +73,18 @@ abstract class PrivateActivity : ComponentActivity() {
 		// Tests and developers need their pictures.
 		if (!BuildConfig.DEBUG) window.setFlags(FLAG_SECURE, FLAG_SECURE)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
-		// Nobody else has any business in these fields.
-		window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-		window.decorView.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-			window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+		window.decorView.keepPrivate()
 	}
+}
+
+/** For the root of each window, because a sheet has one of its own. */
+fun View.keepPrivate() {
+	// Android 11 cannot hide what other apps lay above it. A touch through that counts for nothing.
+	filterTouchesWhenObscured = true
+	// Nobody else has any business in these fields.
+	importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+	importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+	if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
 }
 
 /** Android has a name for it, but hides it from apps. */

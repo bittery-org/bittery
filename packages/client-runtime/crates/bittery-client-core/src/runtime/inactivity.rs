@@ -1,7 +1,7 @@
 //! Locking after a time without activity. Hosts report what the person does, and Core owns the time.
 use super::*;
 
-/// No timer counts the time a computer slept. So nothing stays open for longer than this after it.
+/// Whoever waits for a timer sleeps with the computer. So nothing stays open for longer than this after it.
 const LOOK_MS: u64 = 1_000;
 /// Another tab may have shared its activity or changed the timeout.
 const READ_MS: u64 = 5_000;
@@ -13,8 +13,8 @@ struct Activity {
     at: Moment,
 }
 
-/// The clock goes on while the computer sleeps, and somebody may set it back. The timer does neither.
-/// So of the time that has passed since, whichever of them says more is right.
+/// Both go on while the computer sleeps. Somebody may set the clock back, and only the clock says the same
+/// in every tab. So of the time that has passed since, whichever of them says more is right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Moment {
     pub(super) clock_ms: u64,

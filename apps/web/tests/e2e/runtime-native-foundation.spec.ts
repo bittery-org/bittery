@@ -17,8 +17,8 @@ const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, "../../../..");
 
 // Web supplies only the existing real signup fixture and isolated Server stack. The assertions
-// execute Desktop's linked native Core and OS keychain. This is not Tauri UI acceptance and is
-// opt-in because ordinary Web CI must not require Desktop's native SDK and OS credential store.
+// execute Desktop's linked native Core with a key of the test. This is not Tauri UI acceptance and is
+// opt-in because ordinary Web CI must not require Desktop's native SDK.
 test("native Runtime signs in and restores its SQLite Replica after process restart", async ({
 	page,
 }) => {
@@ -34,7 +34,7 @@ test("native Runtime consumes incoming Travel policy while retaining an accepted
 async function nativeFoundationAcceptance(page: Page, incomingTravel: boolean) {
 	test.skip(
 		process.env.BITTERY_NATIVE_FOUNDATION !== "1",
-		"Requires the native Desktop toolchain and a usable real OS keychain",
+		"Requires the native Desktop toolchain",
 	);
 	test.setTimeout(480_000);
 	const user = await signUp(page, generateTestUser());
@@ -116,7 +116,7 @@ async function nativeFoundationAcceptance(page: Page, incomingTravel: boolean) {
 			"runtime_host::native::tests::real_server_sign_in_and_authenticated_reopen ... ok",
 		);
 		const deletionEvidence =
-			"Actual native lost DeleteVault reply reconciled after process restart; five exact accepted Item categories rejected by deleted Vault authority";
+			"Actual native lost DeleteVault reply reconciled after process restart; an Item of each category went before it and is gone with the Vault";
 		expect(stderr).toContain(deletionEvidence);
 		expect(stderr).toContain("Real native process restart acceptance passed");
 		console.info(deletionEvidence);

@@ -107,8 +107,15 @@ test("the administration lists events in words, filters them, and says exactly w
 	}
 	await signIn(page, owner);
 
+	// What happens in a personal Vault is nobody else's business.
+	const personalName = `Diary ${nanoid(6)}`;
+	const personalLogin = generateTestLoginItem();
+	await createVault(page, personalName);
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(personalLogin.title);
+	});
 	const vaultName = `Admin vault ${nanoid(6)}`;
-	await createVault(page, vaultName);
+	await createVault(page, vaultName, { type: "team" });
 	const login = generateTestLoginItem();
 	await createItem(page, "login", async (sheet) => {
 		await sheet.locator("#title").fill(login.title);
@@ -130,7 +137,7 @@ test("the administration lists events in words, filters them, and says exactly w
 	});
 	await openAdmin(page);
 	const vault = uiText("event_quoted", { name: vaultName });
-	const vaultCreated = eventRow(page, uiText("event_vault_created", { vault }));
+	const vaultShared = eventRow(page, uiText("event_vault_updated", { vault }));
 	const itemCreated = eventRow(
 		page,
 		uiText("event_item_created", {
@@ -139,13 +146,16 @@ test("the administration lists events in words, filters them, and says exactly w
 	);
 	await expect(itemCreated).toHaveCount(1, { timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(itemCreated).toContainText(owner.name);
-	await expect(vaultCreated).toHaveCount(1);
+	await expect(vaultShared).toHaveCount(1);
+	for (const words of [personalName, personalLogin.title])
+		await expect(eventRow(page, words)).toHaveCount(0);
 	expect(answers.length).toBeGreaterThan(0);
 	expect(answers.join()).not.toContain(login.title);
 
 	await showOnly(page, "admin_all_events", "admin_only_vaults");
 	await expect(itemCreated).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(vaultCreated).toHaveCount(1);
+	await expect(vaultShared).toHaveCount(1);
+	await expect(eventRow(page, personalName)).toHaveCount(0);
 
 	const failed = eventRow(
 		page,
@@ -158,7 +168,7 @@ test("the administration lists events in words, filters them, and says exactly w
 	await expect(eventRow(page, uiText("event_signed_in"))).not.toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect(vaultCreated).toHaveCount(0);
+	await expect(vaultShared).toHaveCount(0);
 
 	await failed.getByRole("button").first().click();
 	const card = page.getByTestId("event-card");

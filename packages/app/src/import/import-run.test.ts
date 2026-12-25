@@ -19,10 +19,16 @@ const here = () => new AbortController().signal;
 /** A Core that keeps what it accepts. The Server answers each batch with `decide`. */
 function core({
 	decide = () => "applied" as OperationProjection["resolution"],
+	isSlow = false,
 }: {
+	/** The Server answers only when the test says so. */
+	isSlow?: boolean;
 	decide?: (batch: number) => OperationProjection["resolution"];
 } = {}) {
-	const operations: OperationProjection[] = [];
+	let operations: OperationProjection[] = [];
+	const listeners = new Set<() => void>();
+	const slow = new Map<string, () => OperationProjection["resolution"]>();
+	let revision = 0;
 	const batches: { vaultId: string; titles: string[] }[] = [];
 	const vaults: string[] = [];
 	const shortForms: Record<string, unknown> = {};
@@ -31,7 +37,8 @@ function core({
 		resolution: OperationProjection["resolution"],
 		count: number | null,
 	) => {
-		const operationId = `operation-${operations.length}`;
+		revision += 1;
+		const operationId = `operation-${revision}`;
 		operations.push({
 			operationId,
 			kind,
@@ -44,9 +51,12 @@ function core({
 		operations: () => ({
 			getSnapshot: () => ({
 				state: "ready",
-				value: { operations, replicaRevision: String(operations.length) },
+				value: { operations, replicaRevision: String(revision) },
 			}),
-			subscribe: () => () => {},
+			subscribe: (listener: () => void) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
 		}),
 		createVault: async (input: { name: string; shortForm: string | null }) => {
 			const vaultId = `vault of ${input.name}`;
@@ -56,7 +66,7 @@ function core({
 			return {
 				vaultId,
 				operationId,
-				replicaRevision: String(operations.length),
+				replicaRevision: String(revision),
 			};
 		},
 		updateVault: async (input: {
@@ -76,18 +86,47 @@ function core({
 			if (titles.includes("too large"))
 				throw new RuntimeRequestError("SIZE_REJECTED", "too large");
 			batches.push({ vaultId: input.vaultId, titles });
+			const batch = batches.length;
 			const operationId = settle(
 				"importItems",
-				decide(batches.length),
+				isSlow ? "pending" : decide(batch),
 				titles.length,
 			);
-			return { itemIds: titles, operationId };
+			slow.set(operationId, () => decide(batch));
+			return {
+				itemIds: titles,
+				operationId,
+				replicaRevision: String(revision),
+			};
 		},
 	};
 	return {
 		batches,
 		vaults,
 		shortForms,
+		/** The Server has these batches, and Core has not read the Account again yet. */
+		reach: async (count: number) => {
+			revision += 1;
+			operations = operations.map((each, index) => ({
+				...each,
+				importedCount:
+					index < count ? (batches[index]?.titles.length ?? null) : null,
+			}));
+			for (const listener of listeners) listener();
+			await new Promise((done) => setTimeout(done, 5));
+		},
+		/** The Server answers everything. Core says so at once, and keeps only so many answers. */
+		answer: async (kept = 100) => {
+			revision += 1;
+			const settled = operations.map((each, index) => ({
+				...each,
+				resolution: slow.get(each.operationId)?.() ?? each.resolution,
+				importedCount: batches[index]?.titles.length ?? null,
+			}));
+			operations = settled.slice(-kept);
+			for (const listener of listeners) listener();
+			await new Promise((done) => setTimeout(done, 5));
+		},
 		run: (
 			parts: ConstructorParameters<typeof ImportRun>[2],
 			onMarks?: (marks: ImportMarks) => void,
@@ -139,7 +178,12 @@ test("held and gone on, it brings everything once", async () => {
 	});
 	const importing = run([{ name: "Work", vaultId: null, items: drafts(601) }]);
 	expect(await importing.go(here(), () => {})).toBeNull();
-	expect(importing.progress).toEqual({ name: "Work", done: 400, total: 601 });
+	expect(importing.progress).toEqual({
+		name: "Work",
+		done: 400,
+		total: 601,
+		isHandedOver: false,
+	});
 	const report = await importing.go(here(), () => {});
 	expect(report?.importedCount).toBe(601);
 	const titles = batches.flatMap((batch) => batch.titles);
@@ -234,7 +278,12 @@ test("after the page was closed it goes on behind the last batch", async () => {
 	expect(batches).toHaveLength(2);
 
 	const second = run(parts, () => {}, stored(marks));
-	expect(second.progress).toEqual({ name: "Club", done: 201, total: 204 });
+	// Nobody has heard yet whether the last one has arrived.
+	expect(second.progress).toMatchObject({
+		name: "Work",
+		done: 200,
+		total: 204,
+	});
 	expect(await second.go(here(), () => {})).toEqual({
 		importedCount: 204,
 		vaultCount: 2,
@@ -280,4 +329,108 @@ test("an Account that locks stops the import, and nothing counts as missing", as
 	runtime.importItems = importItems;
 	expect((await importing.go(here(), () => {}))?.importedCount).toBe(3);
 	expect(batches).toHaveLength(1);
+});
+
+const soon = () => new Promise((done) => setTimeout(done, 5));
+
+test("Core gets all batches of a Vault before it has to read the Account again", async () => {
+	const { run, batches, answer } = core({ isSlow: true });
+	const importing = run([
+		{ name: "Work", vaultId: "work", items: drafts(1001) },
+		{ name: "Club", vaultId: "club", items: drafts(1) },
+	]);
+	const importedAll = importing.go(here(), () => {});
+	await soon();
+	expect(batches).toHaveLength(6);
+	// What is only on its way is not there yet.
+	expect(importing.progress).toMatchObject({ name: "Work", done: 0 });
+	expect(importing.progress.isHandedOver).toBe(false);
+	await answer();
+	expect(importing.progress).toEqual({
+		name: "Club",
+		done: 1001,
+		total: 1002,
+		isHandedOver: true,
+	});
+	await answer();
+	expect((await importedAll)?.importedCount).toBe(1002);
+});
+
+test("the number goes up with each batch that the Server has, and the end waits for the Items", async () => {
+	const { run, reach, answer } = core({ isSlow: true });
+	let marks: ImportMarks | undefined;
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(401) }];
+	const importing = run(parts, (next) => {
+		marks = stored(next);
+	});
+	const seen: number[] = [];
+	let isOver = false;
+	const importedAll = importing
+		.go(here(), () => seen.push(importing.progress.done))
+		.finally(() => {
+			isOver = true;
+		});
+	await soon();
+	for (const count of [1, 2, 3]) await reach(count);
+	expect([...new Set(seen)]).toEqual([0, 200, 400, 401]);
+	expect(isOver).toBe(false);
+	// Whoever comes back now sees the same.
+	expect(run(parts, () => {}, marks).progress.done).toBe(401);
+	await answer();
+	expect((await importedAll)?.importedCount).toBe(401);
+});
+
+test("a Vault with more batches than Core keeps answers comes to its end", async () => {
+	const { run, answer } = core({ isSlow: true });
+	const importing = run([
+		{ name: "Work", vaultId: "work", items: drafts(1001) },
+	]);
+	const importedAll = importing.go(here(), () => {});
+	await soon();
+	await answer(2);
+	expect((await importedAll)?.importedCount).toBe(1001);
+});
+
+test("whoever comes back while Core still sends waits for that, and hears what was refused", async () => {
+	const closed = new AbortController();
+	const { run, batches, answer } = core({
+		isSlow: true,
+		decide: (batch) => (batch === 2 ? "rejected" : "applied"),
+	});
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(401) }];
+	let marks: ImportMarks | undefined;
+	const first = run(parts, (next) => {
+		marks = stored(next);
+	}).go(closed.signal, () => {});
+	await soon();
+	closed.abort();
+	await expect(first).rejects.toThrow();
+
+	const second = run(parts, () => {}, marks);
+	expect(second.progress).toMatchObject({ done: 0, isHandedOver: true });
+	const importedAll = second.go(here(), () => {});
+	await soon();
+	await answer();
+	expect(await importedAll).toMatchObject({
+		importedCount: 201,
+		failures: [{ name: "Work", count: 200 }],
+	});
+	expect(batches).toHaveLength(3);
+});
+
+test("on hold Core gets no more, and what it has still arrives", async () => {
+	const { run, batches, answer } = core({
+		isSlow: true,
+	});
+	const importing = run([
+		{ name: "Work", vaultId: "work", items: drafts(601) },
+	]);
+	const held = importing.go(here(), () => {
+		if (batches.length === 2) importing.hold();
+	});
+	await soon();
+	expect(batches).toHaveLength(2);
+	await answer();
+	expect(await held).toBeNull();
+	expect(importing.progress).toMatchObject({ done: 400, isHandedOver: false });
 });

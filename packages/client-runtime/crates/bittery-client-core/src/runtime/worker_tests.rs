@@ -333,6 +333,29 @@ async fn trouble_with_one_change_stops_neither_the_others_nor_what_others_change
     }
 }
 
+/// Two changes at the Server got in the way of each other, and it asks for the same one again.
+#[tokio::test]
+async fn a_conflict_that_the_server_wants_to_try_again_refuses_nothing() {
+    for retryable in [true, false] {
+        let device = device().await;
+        let conflict = serde_json::json!({
+            "type": "about:blank", "title": "Conflict", "status": 409, "detail": "Conflict",
+            "instance": "/", "requestId": "request-1", "code": "CONFLICT", "retryable": retryable
+        });
+        let in_home = format!("/vaults/{HOME}/items/");
+        device.server.state().strange = Some((in_home, completed(409, &conflict)));
+        let work = device.accept(create(HOME, "Mine")).await;
+        device.settle().await;
+        assert_eq!(refusal(&device, &work).is_none(), retryable);
+        if retryable {
+            device.server.state().strange = None;
+            device.deliver().await;
+            assert!(applied(&device, &work));
+            assert_eq!(device.server.state().effects.len(), 1);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_cursor_that_the_server_forgot_leads_to_a_new_start() {
     let device = device().await;
@@ -978,6 +1001,37 @@ async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
     device.deliver().await;
     assert!(applied(&device, &import));
     assert_eq!(device.items().len(), 4);
+}
+
+/// Whoever shows how far an Import is does not have to wait for the refresh behind it.
+#[tokio::test]
+async fn an_import_says_what_the_server_has_before_the_refresh_brings_it() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let first = device.accept(import(HOME, &["One", "Two"])).await;
+    let second = device.accept(import(HOME, &["Three"])).await;
+    let known = |work: &Accepted| {
+        let operations = device.operations().into_iter();
+        let mut known = operations.filter(|it| it.operation_id == work.operation_id);
+        let known = known.next().unwrap();
+        (known.resolution, known.imported_count)
+    };
+    assert_eq!(known(&first), (OperationResolution::Pending, None));
+
+    stall(&device, "/sync/bootstrap");
+    device.server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.settle().await;
+    assert_eq!(known(&first), (OperationResolution::Pending, Some(2)));
+    assert_eq!(known(&second), (OperationResolution::Pending, Some(1)));
+
+    go_on(&device).await;
+    device.settle().await;
+    assert_eq!(known(&first), (OperationResolution::Applied, Some(2)));
+    assert_eq!(known(&second), (OperationResolution::Applied, Some(1)));
 }
 
 /// Two names for the same Vault while the Device was offline. The last one counts.

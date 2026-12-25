@@ -241,6 +241,7 @@ dependencies = [
  "hmac",
  "idna",
  "js-sys",
+ "libc",
  "p256",
  "percent-encoding",
  "publicsuffix",

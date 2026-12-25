@@ -1,20 +1,21 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Field, MarksInput } from "@bittery/ui";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useRef } from "react";
 import {
 	joinAddresses,
 	MOST_ADDRESSES,
 	type TakenAddresses,
 	takeAddresses,
 } from "./addresses";
+import type { ShareDraft } from "./created-link";
 
 /** The people who may open a link. Each of them gets one of their own. */
-export function useAddresses() {
+export function useAddresses(
+	{ addresses, text, textProblem: problem }: ShareDraft,
+	change: (update: (now: ShareDraft) => Partial<ShareDraft>) => void,
+) {
 	const { m } = useI18n();
 	const input = useRef<HTMLInputElement>(null);
-	const [addresses, setAddresses] = useState<readonly string[]>([]);
-	const [text, setText] = useState("");
-	const [problem, setProblem] = useState<string>();
 	/** What is no address stays in the field, together with the reason. */
 	const add = ({
 		addresses: more,
@@ -22,40 +23,43 @@ export function useAddresses() {
 	}: TakenAddresses): readonly string[] => {
 		const all = joinAddresses(addresses, more);
 		const tooMany = all.splice(MOST_ADDRESSES);
-		setAddresses(all);
-		setText([...rest, ...tooMany].join(", "));
-		setProblem(
-			rest.length > 0
-				? m.form_problem_email()
-				: tooMany.length > 0
-					? m.share_too_many({ count: MOST_ADDRESSES })
-					: undefined,
-		);
+		change(() => ({
+			addresses: all,
+			text: [...rest, ...tooMany].join(", "),
+			textProblem:
+				rest.length > 0
+					? m.form_problem_email()
+					: tooMany.length > 0
+						? m.share_too_many({ count: MOST_ADDRESSES })
+						: undefined,
+		}));
 		return rest.length + tooMany.length > 0 ? [] : all;
 	};
 	return {
 		addresses,
 		field: { input, text, problem },
-		write: (next: string) => {
-			setText(next);
-			setProblem(undefined);
-		},
+		write: (text: string) => change(() => ({ text, textProblem: undefined })),
 		take: (written: string, how: "end" | "space") => {
 			const taken = takeAddresses(written);
 			// A space can also stand in a name: "Lisa Ohm <lisa@example.org>".
-			if (how === "space" && taken.rest.length > 0) setText(written);
+			if (how === "space" && taken.rest.length > 0)
+				change(() => ({ text: written }));
 			else add(taken);
 		},
 		remove: (address: string) => {
-			setAddresses(addresses.filter((each) => each !== address));
-			setProblem(undefined);
+			change((now) => ({
+				addresses: now.addresses.filter((each) => each !== address),
+				textProblem: undefined,
+			}));
 			input.current?.focus();
 		},
 		/** Everybody, together with what is still being written. Nobody if something is wrong. */
 		finish: (): readonly string[] => {
 			const all = add(takeAddresses(text));
 			if (all.length === 0) {
-				setProblem((now) => now ?? m.form_problem_email());
+				change((now) => ({
+					textProblem: now.textProblem ?? m.form_problem_email(),
+				}));
 				input.current?.focus();
 			}
 			return all;

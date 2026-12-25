@@ -442,11 +442,10 @@ impl AccountState {
         let Some(operation) = self.operations.remove(operation_id) else {
             return;
         };
-        let imported = operation.imported().map(|body| body.items.len());
         self.applied.push(AppliedOperation {
             given_id: operation.given_id().to_owned(),
             kind: operation.kind,
-            imported_count: imported.and_then(|count| u16::try_from(count).ok()),
+            imported_count: operation.imported_count(),
         });
         let surplus = self.applied.len().saturating_sub(KEPT_ANSWERS);
         self.applied.drain(..surplus);

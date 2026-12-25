@@ -62,13 +62,13 @@ function main() {
 		}
 	}
 
-	function replace(path, pattern, replacement, group = 1) {
+	function replace(path, pattern, replacement, group = 1, wanted = version) {
 		const absolutePath = resolve(path);
 		const content = readFileSync(absolutePath, "utf8");
 		const match = content.match(pattern);
 		if (!match) throw new Error(`Could not read version from ${path}.`);
 
-		if (match[group] === version) return;
+		if (match[group] === wanted) return;
 		if (checkOnly)
 			throw new Error(`Version drift in ${path}: found ${match[group]}.`);
 
@@ -107,14 +107,22 @@ function main() {
 	}
 
 	replace(
-		"apps/ios/Config/Project.xcconfig",
-		/^MARKETING_VERSION = (.+)$/m,
-		`MARKETING_VERSION = ${version}`,
-	);
-	replace(
 		"apps/android/app/build.gradle.kts",
 		/^val bitteryVersion = "([^"]+)"/m,
 		`val bitteryVersion = "${version}"`,
+	);
+	// The stores want a number that grows with every upload, so it follows from the version: 1.2.3 is 1002003.
+	// Android works it out itself.
+	const [major, minor, patch] = version.split(".").map(Number);
+	const build = `${major * 1_000_000 + minor * 1_000 + patch}`;
+	const ios = "apps/ios/Config/Project.xcconfig";
+	replace(ios, /MARKETING_VERSION = (\S+)/, `MARKETING_VERSION = ${version}`);
+	replace(
+		ios,
+		/CURRENT_PROJECT_VERSION = (\d+)/,
+		`CURRENT_PROJECT_VERSION = ${build}`,
+		1,
+		build,
 	);
 
 	const status = checkOnly

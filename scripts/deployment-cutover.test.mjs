@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -77,13 +78,24 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 `;
 const DOCKER = `#!/bin/sh
 echo "$@" >> "$DOCKER_LOG"
-[ "$2" = ps ] && echo "(healthy)"
+case "$*" in
+  *"$DOCKER_FAILS_AT"*) exit 1 ;;
+  *registration-status*) echo '{"allowPublicSignup":true}' ;;
+  *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
+  *config) echo "name: bittery" ;;
+  *printenv*) echo "postgresql://bittery@postgres/bittery" ;;
+  *pg_dump*) echo "-- PostgreSQL database dump complete" ;;
+esac
 exit 0
 `;
 const FINDS_NOTHING = "#!/bin/sh\nexit 1\n";
 /** Downloads come from this checkout. A knock hears what the test says. */
 const CURL = `#!/bin/sh
-for each in "$@"; do case "$each" in *registration-status) echo "$KNOCKED"; exit 0;; esac; done
+for each in "$@"; do case "$each" in
+  *registration-status) echo "$KNOCKED"; exit 0;;
+  */releases/latest) echo "https://github.com/bittery-org/bittery/releases/tag/v0.6.0"; exit 0;;
+  *"/v$NEVER_RELEASED/"*) exit 22;;
+esac; done
 while [ "$1" != -o ]; do from="$1"; shift; done
 cat "${repositoryRoot}/deploy/docker/$(basename "$from")" > "$2"
 case "$from" in *"/v$CHANGED_IN/"*/Caddyfile) echo "# new" >> "$2";; esac
@@ -91,7 +103,11 @@ case "$from" in *"/v$CHANGED_IN/"*/Caddyfile) echo "# new" >> "$2";; esac
 const CLOSED = '{"code":"SERVER_CLOSED"}';
 
 /** Runs the installer in a directory of its own and hands it to `look` while everything is still there. */
-function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
+function install(
+	run,
+	look,
+	{ knocked = CLOSED, failsAt = "nothing fails", expectedStatus = 0 } = {},
+) {
 	const directory = mkdtempSync(join(tmpdir(), "bittery-install-"));
 	try {
 		for (const [name, text] of [
@@ -99,6 +115,8 @@ function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 			["curl", CURL],
 			["ss", FINDS_NOTHING],
 			["lsof", FINDS_NOTHING],
+			// Nobody waits in a test.
+			["sleep", "#!/bin/sh\n"],
 		]) {
 			writeFileSync(join(directory, name), text);
 			chmodSync(join(directory, name), 0o755);
@@ -112,8 +130,12 @@ function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 				DOCKER_LOG: join(directory, "docker.log"),
 				// The release whose Caddyfile is another one.
 				CHANGED_IN: "0.8.0",
+				NEVER_RELEASED: "0.9.0",
+				DOCKER_FAILS_AT: failsAt,
 			},
-			timeout: 20_000,
+			cwd: directory,
+			// It starts hundreds of small programs, and that takes long on a busy computer.
+			timeout: 60_000,
 			encoding: "utf8",
 		};
 		const { status, stdout, stderr } = run(target, options);
@@ -122,7 +144,12 @@ function install(run, look, { knocked = CLOSED, expectedStatus = 0 } = {}) {
 			target,
 			stdout,
 			read: (name) => readFileSync(join(target, name), "utf8"),
+			stderr,
 			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
+			/** Docker fails at every call with these words from now on. */
+			failAt: (words) => {
+				options.env.DOCKER_FAILS_AT = words;
+			},
 			again: () => run(target, options),
 			docker: () => readFileSync(options.env.DOCKER_LOG, "utf8"),
 		});
@@ -146,7 +173,7 @@ test("the documented one-line command asks its questions in the terminal", () =>
 	const script = resolve(repositoryRoot, "deploy/install.sh");
 	install(
 		(target, options) => {
-			const answers = `bittery.example.com\n0.6.0\n\n${target}\n`;
+			const answers = `bittery.example.com\n\n${target}\n`;
 			const program = ["-c", IN_A_TERMINAL, script, answers];
 			return spawnSync("python3", program, options);
 		},
@@ -168,7 +195,7 @@ test("the installer makes the secret part of the address and shows the whole one
 			assert.ok(stdout.includes(address));
 			assert.equal(bittery("address").stdout.trim(), address);
 			assert.match(stdout, /Without the secret part: closed/);
-			for (const name of [".env", "Caddyfile", "docker-compose.yml", "bittery"])
+			for (const name of FILES)
 				assert.equal(statSync(join(target, name)).mode & 0o077, 0, name);
 		});
 	assert.equal(seen.size, 2);
@@ -176,12 +203,11 @@ test("the installer makes the secret part of the address and shows the whole one
 
 test("a second run of the installer changes nothing", () => {
 	install(withoutQuestions, ({ read, again, docker }) => {
-		const files = [".env", "Caddyfile", "docker-compose.yml", "bittery"];
-		const before = files.map(read);
+		const before = FILES.map(read);
 		const calls = docker();
 		const { status, stderr } = again();
 		assert.equal(status, 1);
-		assert.deepEqual(files.map(read), before);
+		assert.deepEqual(FILES.map(read), before);
 		// Only the look whether Docker is there.
 		assert.equal(docker(), `${calls}compose version\n`);
 		assert.match(stderr, /nothing was changed/);
@@ -201,21 +227,80 @@ test("a Server that answers a stranger is stopped", () => {
 	);
 });
 
-test("an update changes both images and keeps the address and what somebody changed", () => {
+const FILES = [".env", "Caddyfile", "docker-compose.yml", "bittery"];
+
+/** The calls that change something, without the files they name. */
+const changes = (log) =>
+	log
+		.split("\n")
+		.filter((line) => line.startsWith("compose "))
+		.map((line) =>
+			line.replace(/--(project-directory|file|env-file) \S+ /g, ""),
+		)
+		.filter((line) => /^compose (pull|stop|up|restart)/.test(line));
+
+test("an update loads everything, makes a backup and only then changes something", () => {
 	install(withoutQuestions, ({ target, read, bittery, docker }) => {
 		const before = read(".env");
 		const own = `${read("Caddyfile")}\n# mine\n`;
 		writeFileSync(join(target, "Caddyfile"), own);
-		const { status, stdout } = bittery("update", "0.7.0");
-		assert.equal(status, 0, stdout);
+		const installed = docker().length;
+		const { status, stdout, stderr } = bittery("update", "0.7.0");
+		assert.equal(status, 0, stderr);
 		assert.equal(
 			read(".env"),
 			before.replace("BITTERY_RELEASE=0.6.0", "BITTERY_RELEASE=0.7.0"),
 		);
+		assert.equal(statSync(join(target, ".env")).mode & 0o077, 0);
 		assert.equal(read("Caddyfile"), own);
 		assert.match(stdout, /You have changed Caddyfile/);
-		assert.match(docker(), /compose pull\ncompose up -d\n$/);
+		assert.deepEqual(changes(docker().slice(installed)), [
+			"compose pull",
+			"compose stop",
+			"compose up -d --wait postgres",
+			"compose up -d",
+		]);
+		const [backup] = readdirSync(join(target, "backups"));
+		assert.match(backup, /^bittery-0\.6\.0-.*\.tar$/);
+		assert.equal(statSync(join(target, "backups", backup)).mode & 0o077, 0);
+		const held = spawnSync("tar", ["-xOf", backup, "bittery/.env"], {
+			cwd: join(target, "backups"),
+			encoding: "utf8",
+		});
+		assert.equal(held.stdout, before);
 		assert.notEqual(bittery("update", "latest").status, 0);
+		const older = bittery("update", "0.6.0");
+		assert.equal(older.status, 1);
+		assert.match(older.stderr, /\.\/bittery restore/);
+	});
+});
+
+test("an update that fails before its end leaves everything as it was", () => {
+	for (const [version, failsAt] of [
+		["0.9.0", "nothing fails"],
+		["0.8.0", "pull"],
+		["0.8.0", "config --quiet"],
+		["0.8.0", "pg_dump"],
+	])
+		install(withoutQuestions, ({ target, read, bittery, failAt }) => {
+			const before = FILES.map(read);
+			failAt(failsAt);
+			const { status, stderr } = bittery("update", version);
+			assert.equal(status, 1, failsAt);
+			assert.match(stderr, /nothing has changed/i);
+			assert.deepEqual(FILES.map(read), before);
+			assert.deepEqual(readdirSync(target).sort(), [...FILES].sort());
+		});
+});
+
+test("an update that does not work afterwards says how to go back", () => {
+	install(withoutQuestions, ({ bittery, failAt }) => {
+		failAt("8080");
+		const { status, stdout, stderr } = bittery("update", "0.7.0");
+		assert.equal(status, 1);
+		assert.doesNotMatch(stdout, /is running/);
+		assert.match(stderr, /The web app does not answer/);
+		assert.match(stderr, /\.\/bittery restore backups\/bittery-0\.6\.0-/);
 	});
 });
 
@@ -225,14 +310,68 @@ test("an update starts Caddy again only when its file is another one", () => {
 		assert.doesNotMatch(docker(), /compose restart/);
 		assert.equal(bittery("update", "0.8.0").status, 0);
 		assert.match(read("Caddyfile"), /# new\n$/);
-		assert.match(docker(), /compose up -d\ncompose restart caddy\n$/);
+		assert.equal(changes(docker()).at(-1), "compose restart caddy");
 		const left = readdirSync(target).sort();
-		assert.deepEqual(left, [
-			".env",
-			"Caddyfile",
+		assert.deepEqual(left, [...FILES, "backups"].sort());
+	});
+});
+
+test("the installer calls it a success only when everything answers", () => {
+	for (const [failsAt, problem] of [
+		["healthz", /The server does not answer/],
+		["registration-status", /The database does not answer/],
+		["8080", /The web app does not answer/],
+	])
+		install(
+			withoutQuestions,
+			({ stdout, stderr }) => {
+				assert.doesNotMatch(stdout, /Bittery is running/);
+				assert.match(stderr, problem);
+			},
+			{ failsAt, expectedStatus: 1 },
+		);
+	install(
+		withoutQuestions,
+		({ stdout, stderr }) => {
+			assert.doesNotMatch(stdout, /Bittery is running/);
+			assert.match(stderr, /Caddy does not answer/);
+		},
+		{ knocked: "", expectedStatus: 1 },
+	);
+});
+
+test("the installer knows its address also for a folder that is named from here", () => {
+	const intoAFolder = (_, options) => {
+		const script = resolve(repositoryRoot, "deploy/install.sh");
+		const flags = [
+			"--domain",
+			"bittery.example.com",
+			"--install-dir",
 			"bittery",
-			"docker-compose.yml",
-		]);
+		];
+		const rest = { input: "", detached: true };
+		return spawnSync("bash", [script, ...flags], { ...options, ...rest });
+	};
+	install(intoAFolder, ({ stdout, read, target }) => {
+		const key = /^BITTERY_DOOR_KEY=(.*)$/m.exec(read(".env"))?.[1];
+		assert.ok(stdout.includes(`https://bittery.example.com/open#${key}`));
+		assert.ok(stdout.includes(`Install dir: ${realpathSync(target)}`));
+		// Nobody named a release, so it is the newest one.
+		assert.match(read(".env"), /^BITTERY_RELEASE=0\.6\.0$/m);
+	});
+});
+
+test("a restore refuses what is no complete backup and changes nothing", () => {
+	install(withoutQuestions, ({ target, read, bittery, docker }) => {
+		const before = FILES.map(read);
+		const calls = docker();
+		writeFileSync(join(target, "no.tar"), "nothing");
+		for (const file of ["no.tar", "missing.tar"]) {
+			const { status } = bittery("restore", file, "--yes");
+			assert.equal(status, 1);
+		}
+		assert.deepEqual(FILES.map(read), before);
+		assert.equal(docker(), calls);
 	});
 });
 

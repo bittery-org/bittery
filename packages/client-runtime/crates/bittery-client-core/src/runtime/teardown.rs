@@ -62,25 +62,9 @@ impl Runtime {
     /// Keys go first and the list of Accounts goes last, once everything else is gone. Until then a
     /// start still shows what is left, and the same removal can be repeated.
     async fn delete_account_here(&self, account_id: &AccountId) -> Vec<TeardownPhase> {
-        let Ok(catalog) = self.platform_storage.load_device_catalog().await else {
+        let Ok(active) = self.note_removal(account_id).await else {
             return vec![TeardownPhase::PlatformStorage];
         };
-        let mut active = None;
-        if let Some(catalog) = catalog {
-            let mut accounts = catalog.accounts.clone();
-            let mut listed = accounts.iter_mut();
-            if let Some(account) = listed.find(|account| account.account_id == *account_id) {
-                active = account.active_incarnation.clone();
-                account.removal_pending = active.is_some();
-            }
-            let marked = async {
-                let marked = catalog.with_accounts(accounts)?;
-                self.platform_storage.store_device_catalog(&marked).await
-            };
-            if active.is_some() && marked.await.is_err() {
-                return vec![TeardownPhase::PlatformStorage];
-            }
-        }
         if let Some(active) = &active {
             if self.forget_sign_in(account_id, active).await.is_err() {
                 return vec![TeardownPhase::PlatformStorage];
@@ -88,6 +72,29 @@ impl Runtime {
         }
         let forgotten = self.forget_account(account_id).await;
         forgotten.err().into_iter().collect()
+    }
+
+    /// From here on the next start removes the Account, whatever happens to this one. Answers the sign-in
+    /// that is still here. The caller holds the list of Accounts.
+    pub(super) async fn note_removal(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<Option<crate::Incarnation>, RuntimeError> {
+        let Some(catalog) = self.platform_storage.load_device_catalog().await? else {
+            return Ok(None);
+        };
+        let mut accounts = catalog.accounts.clone();
+        let mut listed = accounts.iter_mut();
+        let Some(account) = listed.find(|account| account.account_id == *account_id) else {
+            return Ok(None);
+        };
+        let Some(active) = account.active_incarnation.clone() else {
+            return Ok(None);
+        };
+        account.removal_pending = true;
+        let marked = catalog.with_accounts(accounts)?;
+        self.platform_storage.store_device_catalog(&marked).await?;
+        Ok(Some(active))
     }
 
     async fn delete_everything(&self) -> Vec<TeardownPhase> {
