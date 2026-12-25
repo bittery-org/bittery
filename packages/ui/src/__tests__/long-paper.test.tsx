@@ -24,9 +24,9 @@ const paper = (openIndex: number) => (
 );
 
 /** The page is scrolled so far that this row is at the top of the window. */
-async function scrollTo(row: number) {
+async function scrollTo(row: number, height = 44) {
 	const list = screen.getByRole("list");
-	list.getBoundingClientRect = () => ({ top: -44 * row }) as DOMRect;
+	list.getBoundingClientRect = () => ({ top: -height * row }) as DOMRect;
 	await act(async () => {
 		window.dispatchEvent(new window.Event("scroll"));
 		await new Promise((done) => requestAnimationFrame(done));
@@ -61,4 +61,37 @@ test("a row that is open below the window has its place too", async () => {
 	const row = screen.getByLabelText("Open").closest("li") as Element;
 	expect(rowsAbove(row)).toBe(400);
 	expect(screen.getAllByTestId("row").length).toBeLessThan(100);
+});
+
+test("with larger text the rows that are in sight are drawn", async () => {
+	const { style } = document.documentElement;
+	style.setProperty("--spacing-row", "2.75rem");
+	style.fontSize = "32px";
+	render(paper(-1));
+	await scrollTo(250, 88);
+	screen.getByText("250");
+	screen.getByText("258");
+	style.cssText = "";
+});
+
+test("rows below a very high open one are drawn", async () => {
+	render(
+		<LongPaper entries={entries} openIndex={2}>
+			{(entry) => (
+				<li
+					key={entry}
+					data-open={entry === 2 ? "" : undefined}
+					ref={(row) => {
+						if (row && entry === 2)
+							Object.defineProperty(row, "offsetHeight", { value: 4444 });
+					}}
+				>
+					{entry}
+				</li>
+			)}
+		</LongPaper>,
+	);
+	// 100 rows more are taken by the open one.
+	await scrollTo(200);
+	screen.getByText("100");
 });
