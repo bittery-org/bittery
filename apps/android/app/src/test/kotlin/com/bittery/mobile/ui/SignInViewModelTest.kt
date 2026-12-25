@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.ViewModelStore
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.EmergencyKit
@@ -19,6 +20,7 @@ import com.bittery.mobile.ui.outside.SignInViewModel
 import com.bittery.mobile.ui.outside.nameOfServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -40,8 +42,10 @@ class SignInViewModelTest {
 	/** The Server of the Brandts. It takes the password `richtig`, and `nas` has no encryption. */
 	private class Brandts : CoreClient {
 		val searched = mutableListOf<String>()
+		var beforeAnswer: suspend () -> Unit = {}
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
+			beforeAnswer()
 			val answer =
 				when (request) {
 					is RuntimeRequest.FindServer -> {
@@ -102,6 +106,20 @@ class SignInViewModelTest {
 		assertEquals(SignInStep.Password, model.steps.last())
 		model.masterPassword.setTextAndPlaceCursorAtEnd("richtig")
 		model.next()
+		assertEquals("lena", signedIn)
+	}
+
+	@Test
+	fun `whoever has signed in is known, also when the page is gone before Core has answered`() = runTest {
+		toTheKey()
+		model.secretKey.setTextAndPlaceCursorAtEnd(KEY)
+		model.next()
+		val page = ViewModelStore().apply { put("page", model) }
+		core.beforeAnswer = { delay(100) }
+		model.masterPassword.setTextAndPlaceCursorAtEnd("richtig")
+		model.next()
+		page.clear()
+		delay(200)
 		assertEquals("lena", signedIn)
 	}
 

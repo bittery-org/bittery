@@ -21,12 +21,14 @@ import com.bittery.mobile.platform.LocalNetwork
 import com.bittery.mobile.ui.kit.PrintedKey
 import com.bittery.mobile.ui.text
 import java.net.URI
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A new phone: where the Server is, and then three short questions. */
 enum class SignInStep { Server, Email, SecretKey, Password }
@@ -235,13 +237,16 @@ class SignInViewModel(
 			)
 		masterPassword.clearText()
 		work {
-			when (val answer = core.request(request)) {
-				is RuntimeOutcome.Succeeded -> onSignedIn((answer.value as RuntimeResponse.SignedIn).accountId)
-				is RuntimeOutcome.Failed ->
-					refuse(
-						if (answer.value.code == RuntimeErrorCode.CredentialsRejected) R.string.sign_in_wrong
-						else answer.value.code.text,
-					)
+			// The app opens as soon as Core says so, and this page goes with it, often before the answer is here.
+			withContext(NonCancellable) {
+				when (val answer = core.request(request)) {
+					is RuntimeOutcome.Succeeded -> onSignedIn((answer.value as RuntimeResponse.SignedIn).accountId)
+					is RuntimeOutcome.Failed ->
+						refuse(
+							if (answer.value.code == RuntimeErrorCode.CredentialsRejected) R.string.sign_in_wrong
+							else answer.value.code.text,
+						)
+				}
 			}
 		}
 	}
