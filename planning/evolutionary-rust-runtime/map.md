@@ -55,13 +55,19 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Done: review fixes and a simpler Core. The rest of [124](issues/124-simplify-core.md) can wait.
 3. Web: done, also in the new look. [136](issues/136-new-design.md) is what the maintainer still has to look at.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Done: the Extension runs on the Runtime and is connected to Desktop.
+5. Done: the Extension runs on the Runtime and is connected to Desktop. What is left is in 153 below.
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
 7. The native apps read, write, fill in and use passkeys. [128](issues/128-android-app.md) and
    [129](issues/129-ios-app.md) say what is missing before somebody can install them.
 8. Last: [126](issues/126-windows-acceptance.md)
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
+
+## What the prototypes show and Bittery cannot do yet
+
+| Ticket | What it does |
+| --- | --- |
+| [153](issues/153-extension-addresses.md) | The Extension: taking back an address that was just added |
 
 Later and separate: [140](issues/140-for-developers.md) for developers, and after the first release
 [159](issues/159-railway-template.md), the template for Railway.

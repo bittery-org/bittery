@@ -85,6 +85,7 @@ export function useChangeLoss(
 	);
 }
 
+/** The same for a new Item. `onLeave` gives up what is kept of it besides the form. */
 export function useNewItemLoss(isChanged: boolean, onLeave: () => void) {
 	const { m } = useI18n();
 	useLoss(
