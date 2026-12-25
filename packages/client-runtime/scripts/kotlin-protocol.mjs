@@ -116,6 +116,7 @@ export const androidSurface = {
 		"restoreItem",
 		"revokeDeviceSession",
 		"revokeShareLink",
+		"saveNewerItems",
 		"saveUnsavedChange",
 		"searchItems",
 		"sendRecoveryCode",

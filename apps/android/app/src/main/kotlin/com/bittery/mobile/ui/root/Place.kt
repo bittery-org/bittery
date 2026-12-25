@@ -23,8 +23,8 @@ sealed interface Place : NavKey {
 
 	@Serializable data class ItemLinks(val itemId: String) : Place
 
-	/** Every change that the Server refused. */
-	@Serializable data object Unsaved : Place
+	/** Every change that the Server refused. [wasLeft] says that somebody has tried to save everything again, and some of it needs an answer first. */
+	@Serializable data class Unsaved(val wasLeft: Boolean = false) : Place
 
 	@Serializable data object NewVault : Place
 
@@ -69,7 +69,7 @@ enum class AccountSetting { Person, Password, Kit, Words, Devices, Travel, Delet
 val NavKey.isForm
 	get() =
 		when (this) {
-			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
+			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, is Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
 			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook, is Place.Setting, is Place.NewPassword -> true
 			else -> false
 		}

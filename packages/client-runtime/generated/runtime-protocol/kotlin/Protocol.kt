@@ -2114,6 +2114,15 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("saveNewerItems")
+	data class SaveNewerItems(
+		val accountId: String,
+		val vaultId: String? = null,
+	) : RuntimeRequest {
+		override fun toString() = "SaveNewerItems"
+	}
+
+	@Serializable
 	@SerialName("chooseVersion")
 	data class ChooseVersion(
 		val accountId: String,
@@ -3316,6 +3325,15 @@ sealed interface RuntimeResponse {
 		val operationId: String,
 	) : RuntimeResponse {
 		override fun toString() = "UnsavedChangeDismissed"
+	}
+
+	@Serializable
+	@SerialName("newerItemsSaved")
+	data class NewerItemsSaved(
+		val left: Long,
+		val saved: Long,
+	) : RuntimeResponse {
+		override fun toString() = "NewerItemsSaved"
 	}
 
 	@Serializable
