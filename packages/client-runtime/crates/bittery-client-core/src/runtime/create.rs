@@ -460,7 +460,7 @@ impl Runtime {
                 let conflict = edit_conflict(state, material, current.as_ref(), &guard)?;
                 let theirs = conflict.and_then(|_| {
                     let theirs = versions::current_content(state, material, item_id).ok()?;
-                    draft.settle_totp_key(&theirs);
+                    draft.keep_what_no_form_decides(&theirs);
                     Some(theirs)
                 });
                 match (conflict, theirs) {
@@ -631,58 +631,34 @@ impl Runtime {
                     ));
                 }
                 let vault_key = sealing_key(state, source_vault, master_unlock_key)?;
-                if !private_update && rejected.is_none() {
-                    let stored =
-                        open_current(state, master_unlock_key, source_vault, item, content_key)?;
-                    let mut stored =
-                        super::item_content::decode_item_plaintext(&stored, &item.category)?;
-                    draft.settle_totp_key(&stored);
-                    stored.zeroize();
-                }
-                if let ItemDraft::Login(login) = draft.as_mut() {
-                    if !private_update && !login.passkeys.is_empty() {
+                if !private_update {
+                    if matches!(draft.as_ref(), ItemDraft::Login(login) if !login.passkeys.is_empty())
+                    {
                         return Err(RuntimeError::new(
                             RuntimeErrorCode::InvariantViolation,
                             "ordinary Item edits cannot submit private credentials",
                         ));
                     }
                     // A refused edit takes over nothing from the Item that it does not fit.
-                    if !private_update && rejected.is_none() {
-                        let previous_plaintext = open_current(
+                    if rejected.is_none() {
+                        let stored = open_current(
                             state,
                             master_unlock_key,
                             source_vault,
                             item,
                             content_key,
                         )?;
-                        let previous = ZeroizingJsonValue::new(
-                            serde_json::from_str(&previous_plaintext).map_err(|_| {
-                                RuntimeError::new(
-                                    RuntimeErrorCode::InvariantViolation,
-                                    "the selected Login plaintext is invalid",
-                                )
-                            })?,
-                        );
-                        let password = match previous.0.get("password") {
-                            None | Some(serde_json::Value::Null) => None,
-                            Some(serde_json::Value::String(value)) => Some(value.as_str()),
-                            _ => {
-                                return Err(RuntimeError::new(
-                                    RuntimeErrorCode::InvariantViolation,
-                                    "the selected Login password is invalid",
-                                ));
-                            }
-                        };
-                        apply_login_password_history(login, password, accepted_at);
-                        login.passkeys = match previous.0.get("passkeys") {
-                            None => Vec::new(),
-                            Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
-                                RuntimeError::new(
-                                    RuntimeErrorCode::InvariantViolation,
-                                    "the selected Login credentials are invalid",
-                                )
-                            })?,
-                        };
+                        let mut stored =
+                            super::item_content::decode_item_plaintext(&stored, &item.category)?;
+                        draft.keep_what_no_form_decides(&stored);
+                        if let (ItemDraft::Login(login), ItemDraft::Login(stored)) =
+                            (draft.as_mut(), &mut stored)
+                        {
+                            login.passkeys = std::mem::take(&mut stored.passkeys);
+                            let previous = stored.password.as_deref();
+                            apply_login_password_history(login, previous, accepted_at);
+                        }
+                        stored.zeroize();
                     }
                 }
                 let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {

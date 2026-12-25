@@ -34,7 +34,6 @@ describe("Web Runtime Item mutation adapters", () => {
 					title: "Login",
 					username: "alice",
 					urls: ["https://example.test"],
-					passwordHistory: [{ password: "old", changedAt: "2026-01-01" }],
 				},
 			},
 			{
@@ -92,13 +91,14 @@ describe("Web Runtime Item mutation adapters", () => {
 			},
 		});
 	});
-	test("ordinary Login edits omit public credential metadata and refuse credential edits", () => {
+	test("ordinary Login edits omit passkeys and earlier passwords, and refuse credential edits", () => {
 		const item = {
 			...ITEM,
 			data: {
 				category: "login",
 				data: {
 					title: "Bank",
+					passwordHistory: [{ password: "old", changedAt: "2026-01-01" }],
 					passkeys: [
 						{
 							credentialId: "credential-1",

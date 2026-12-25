@@ -75,7 +75,7 @@ async fn edit(device: &TestRuntime, change: impl FnOnce(&mut crate::EditableLogi
         account_id: account(),
         item_id: item.item_id,
         guard: item.edit_guard.unwrap(),
-        draft: crate::EditableItemDraft::Login(login.editable).into_private(Vec::new()),
+        draft: crate::EditableItemDraft::Login(login.editable).into_private(),
     };
     device.request(request).await.unwrap();
 }

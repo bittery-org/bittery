@@ -1,5 +1,6 @@
 //! Uploads against a real S3 service. Run it with an empty bucket:
 //! `BITTERY_STORAGE_ENDPOINT=… cargo test real_storage_service -- --ignored`
+//! With `BITTERY_STORAGE_URL_STYLE=virtual` the bucket is a subdomain. MinIO needs `MINIO_DOMAIN` for it.
 use super::{object_storage_from_config, ObjectStorage, PresignedUploadResult};
 use crate::config::{S3Config, StorageConfig};
 
@@ -12,6 +13,8 @@ fn service() -> std::sync::Arc<dyn ObjectStorage> {
             bucket: variable("BITTERY_STORAGE_BUCKET"),
             access_key_id: variable("BITTERY_STORAGE_ACCESS_KEY_ID"),
             secret_access_key: variable("BITTERY_STORAGE_SECRET_ACCESS_KEY"),
+            is_bucket_in_host: std::env::var("BITTERY_STORAGE_URL_STYLE")
+                .is_ok_and(|style| style == "virtual"),
         }),
         cdn_url: None,
         attachment_upload_secret: String::new(),
