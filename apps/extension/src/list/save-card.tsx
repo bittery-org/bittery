@@ -234,6 +234,10 @@ export function Logins({
 	chosen: number | null;
 	onChoose: (login: number) => void;
 }) {
+	/** Another one has the same name, so only the title tells them apart. */
+	const hasTwin = ({ userName }: LoginToChange) =>
+		userName !== "" &&
+		logins.filter((login) => login.userName === userName).length > 1;
 	return (
 		<fieldset className="rounded-in bg-well shadow-well">
 			<legend className="mb-1.5 text-ink-soft">{legend}</legend>
@@ -253,7 +257,9 @@ export function Logins({
 							{login.userName || login.title}
 						</span>
 						<span className="block truncate text-ink-soft">
-							{[login.vaultName, login.account].filter(Boolean).join(" · ")}
+							{[hasTwin(login) && login.title, login.vaultName, login.account]
+								.filter(Boolean)
+								.join(" · ")}
 						</span>
 					</span>
 				</label>
