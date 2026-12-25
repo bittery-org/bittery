@@ -15,7 +15,7 @@ struct KitSheet: View {
 	@Environment(\.look) private var look
 
 	var body: some View {
-		AccountSheet(title: .kit, isBusy: isHeld) {
+		AccountSheet(title: .kit, isHeld: isHeld) {
 			switch part {
 			case .overview: overview
 			case .check: CheckKit(model: model, lead: .kitCheckLook, text: .kitCheckType, other: .kitNotFound, onOther: { part = .newKit }, onDone: { dismiss() })

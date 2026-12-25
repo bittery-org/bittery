@@ -3,8 +3,10 @@ import SwiftUI
 /// The frame of everything that somebody changes about their Account.
 struct AccountSheet<Content: View>: View {
 	let title: LocalizedStringResource
-	/// Nothing may be left half done, and a key that stands here only once is gone with the page.
+	/// Nothing may be left half done.
 	var isBusy = false
+	/// A key stands here only once, so no slip of the finger takes it away.
+	var isHeld = false
 	@ViewBuilder let content: () -> Content
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.look) private var look
@@ -29,7 +31,7 @@ struct AccountSheet<Content: View>: View {
 		}
 		.presentationDetents([.large])
 		.presentationBackground { look.sheet }
-		.interactiveDismissDisabled(isBusy)
+		.interactiveDismissDisabled(isBusy || isHeld)
 		.showingMessages()
 		.bitteryLook()
 	}
@@ -69,7 +71,7 @@ struct PasswordSheet: View {
 
 	var body: some View {
 		if let sheet {
-			AccountSheet(title: .kitTitleNew, isBusy: true) { NewKit(model: model, owner: owner, sheet: sheet) { dismiss() } }
+			AccountSheet(title: .kitTitleNew, isHeld: true) { NewKit(model: model, owner: owner, sheet: sheet) { dismiss() } }
 		} else {
 			AccountSheet(title: .masterPassword, isBusy: isBusy) {
 				if isTravelling { JourneyFirst() } else {
@@ -136,7 +138,7 @@ struct PersonSheet: View {
 
 	var body: some View {
 		if let sheet {
-			AccountSheet(title: .kitTitleNew, isBusy: true) { NewKit(model: model, owner: owner, sheet: sheet) { dismiss() } }
+			AccountSheet(title: .kitTitleNew, isHeld: true) { NewKit(model: model, owner: owner, sheet: sheet) { dismiss() } }
 		} else {
 			AccountSheet(title: isCodeSent ? .recoverCodeTitle : .settingEdit, isBusy: isBusy) { if isCodeSent { codeForm } else { form } }
 				.question(isPresented: $isAsking) {

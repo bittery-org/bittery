@@ -31,12 +31,6 @@ struct KitPaper: FileDocument {
 
 	func fileWrapper(configuration _: WriteConfiguration) -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 
-	@MainActor func print() {
-		let printer = UIPrintInteractionController.shared
-		printer.printingItem = data
-		printer.present(animated: true)
-	}
-
 	/// Whoever types it leaves out the `https://`.
 	static func address(_ serverUrl: String) -> String {
 		var address = serverUrl.hasPrefix("https://") ? String(serverUrl.dropFirst(8)) : serverUrl
@@ -60,7 +54,10 @@ struct KitPaper: FileDocument {
 			words.draw(with: CGRect(x: x, y: y, width: size.width, height: height), options: .usesLineFragmentOrigin, context: nil)
 			y += height
 		}
-		UIImage(resource: .logoSign).withTintColor(.black).draw(in: CGRect(x: side, y: y, width: 26.4, height: 34))
+		// As a picture of its own: a PDF draws a tinted sign as a black square.
+		let sign = CGRect(x: 0, y: 0, width: 264, height: 340)
+		UIGraphicsImageRenderer(bounds: sign).image { _ in UIImage(resource: .logoSign).withTintColor(.black).draw(in: sign) }
+			.draw(in: CGRect(x: side, y: y, width: 26.4, height: 34))
 		y += 3
 		write(String(localized: .kit), .boldSystemFont(ofSize: 22), x: side + 38, line: 1)
 		y += 18
@@ -93,10 +90,17 @@ struct KitPaper: FileDocument {
 		gray.setFill()
 		UIRectFill(CGRect(x: side, y: y, width: width, height: 0.8))
 		y += 24
-		let picture = code.flatMap(codePicture)
+		let picture = code.flatMap(cells)
 		if let picture {
-			UIGraphicsGetCurrentContext()?.interpolationQuality = .none
-			picture.draw(in: CGRect(x: paper.width - side - codeSize, y: y, width: codeSize, height: codeSize))
+			UIColor.black.setFill()
+			let size = codeSize / CGFloat(picture.count)
+			for (row, cells) in picture.enumerated() {
+				for (column, isDark) in cells.enumerated() where isDark {
+					// A hair larger, so that no line stays white between two of them.
+					let cell = CGRect(x: paper.width - side - codeSize + CGFloat(column) * size, y: y + CGFloat(row) * size, width: size, height: size)
+					UIRectFill(cell.insetBy(dx: -0.05, dy: -0.05))
+				}
+			}
 		}
 		var advice: [LocalizedStringResource] = [.kitFileKeep, .kitFileDanger, .kitFileLost]
 		if picture != nil { advice.append(.kitFileCode) }
@@ -106,10 +110,21 @@ struct KitPaper: FileDocument {
 		}
 	}
 
-	static func codePicture(_ text: String) -> UIImage? {
+	/// The code as rows of dark and light squares. It is printed sharp in every size.
+	private static func cells(_ text: String) -> [[Bool]]? {
 		let code = CIFilter.qrCodeGenerator()
 		(code.message, code.correctionLevel) = (Data(text.utf8), "M")
 		guard let image = code.outputImage, let pixels = CIContext().createCGImage(image, from: image.extent) else { return nil }
-		return UIImage(cgImage: pixels)
+		let side = pixels.width
+		var bytes = [UInt8](repeating: 255, count: side * side)
+		let isDrawn = bytes.withUnsafeMutableBytes { memory in
+			guard let context = CGContext(
+				data: memory.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+				bitmapInfo: CGImageAlphaInfo.none.rawValue)
+			else { return false }
+			context.draw(pixels, in: CGRect(x: 0, y: 0, width: side, height: side))
+			return true
+		}
+		return isDrawn ? (0..<side).map { row in (0..<side).map { bytes[row * side + $0] < 128 } } : nil
 	}
 }

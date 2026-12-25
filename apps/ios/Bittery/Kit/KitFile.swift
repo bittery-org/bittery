@@ -1,4 +1,3 @@
-import CoreImage
 import Foundation
 import PDFKit
 
@@ -14,7 +13,7 @@ enum KitFile {
 		defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
 		guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
 		defer { try? handle.close() }
-		if file.pathExtension.lowercased() == "pdf" { return PDFDocument(url: file).flatMap(codeOnFirstPage) }
+		if file.pathExtension.lowercased() == "pdf" { return PDFDocument(url: file).flatMap(keywords) }
 		guard let bytes = try? handle.read(upToCount: maxTextBytes) else { return nil }
 		return code(inText: String(decoding: bytes, as: UTF8.self))
 	}
@@ -24,14 +23,11 @@ enum KitFile {
 		text.firstMatch(of: /bittery:emergency-kit\?\S+/).map { String($0.output) }
 	}
 
-	private static func codeOnFirstPage(_ document: PDFDocument) -> String? {
-		guard let page = document.page(at: 0) else { return nil }
-		let size = page.bounds(for: .mediaBox).size
-		// So that every square of the code is several pixels wide.
-		let picture = page.thumbnail(of: CGSize(width: size.width * 3, height: size.height * 3), for: .mediaBox)
-		guard let image = picture.cgImage else { return nil }
-		// Vision finds nothing in a simulator, and this reads the same codes.
-		let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-		return reader?.features(in: CIImage(cgImage: image)).lazy.compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
+	/// Every sheet that Bittery makes has it in its keywords. Nobody reads the picture of the code: iOS writes what
+	/// is in one into the log of the system.
+	private static func keywords(of document: PDFDocument) -> String? {
+		let keywords = document.documentAttributes?[PDFDocumentAttribute.keywordsAttribute]
+		let text = (keywords as? [String])?.joined(separator: " ") ?? keywords as? String
+		return text.flatMap(code(inText:))
 	}
 }
