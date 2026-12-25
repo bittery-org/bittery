@@ -54,6 +54,9 @@ pub mod server_contract {
 
 #[doc(hidden)]
 pub use auth_http::{normalize_server_url, AuthClientConfig, ClientPlatform};
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use device_timer::elapsed_ms;
 #[cfg(feature = "generators")]
 #[doc(hidden)]
 pub use http_transport::http_transport_contract_schema;

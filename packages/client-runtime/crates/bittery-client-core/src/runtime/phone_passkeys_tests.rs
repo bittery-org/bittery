@@ -262,6 +262,12 @@ async fn each_unlock_proves_once_and_not_for_long_that_the_person_is_there() {
     again().await.unwrap();
     device.set_clock_back(1_000);
     assert_eq!(flags(true).await, None);
+
+    // Two minutes ago, and the clock says that it was half a minute.
+    again().await.unwrap();
+    device.sleep(120_000);
+    device.set_clock_back(90_000);
+    assert_eq!(flags(true).await, None);
 }
 
 #[tokio::test]
