@@ -1,16 +1,10 @@
-import {
-	knockAt,
-	OpenApp,
-	type Platform,
-	requireUnlocked,
-	saveFile,
-} from "@bittery/app";
+import { knockAt, OpenApp, type Platform, requireUnlocked } from "@bittery/app";
 import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { askServer } from "@/lib/ask-server";
-import { restart } from "@/lib/native";
+import { restart, saveFile } from "@/lib/native";
 
 export const Route = createFileRoute("/_app")({
 	// The open Item, on every page: a search shows Items everywhere.
@@ -48,7 +42,8 @@ function AppLayout() {
 				),
 			onNewAddress: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),
-			openFile: async (bytes, name) => void (await saveFile(bytes, name)),
+			openFile: async (bytes, name) =>
+				void (await saveFile(new Blob([bytes]), name, { isOwn: false })),
 			onAddAccount: () =>
 				void navigate({ to: "/login", search: { isAdding: true } }),
 		}),
