@@ -18,10 +18,18 @@ globalThis.NodeFilter = window.NodeFilter;
 
 const saveUnsavedChange = mock(async (_input: object) => {});
 const dismissUnsavedChange = mock(async (_input: object) => {});
+const saveNewerItems = mock(async (_input: object) => ({ saved: 0, left: 0 }));
+const askAboutKey = mock(async (_vault: object) => true);
 const success = mock((_message: string) => {});
 const failed = mock((_message: string) => {});
 let unsaved: UnsavedChange[] = [];
-const vault = (id: string, writable: boolean) => ({ id, name: id, writable });
+const vault = (id: string, writable: boolean) => ({
+	id,
+	name: id,
+	writable,
+	unconfirmedKeyId: null as string | null,
+});
+const vaults = [vault("Private", true), vault("Read only", false)];
 const ui = await import("@bittery/ui");
 mock.module("@bittery/ui", () => ({
 	...ui,
@@ -30,7 +38,11 @@ mock.module("@bittery/ui", () => ({
 const { toast } = await import("@bittery/ui");
 mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
-	useRuntimeClient: () => ({ saveUnsavedChange, dismissUnsavedChange }),
+	useRuntimeClient: () => ({
+		saveUnsavedChange,
+		dismissUnsavedChange,
+		saveNewerItems,
+	}),
 	useRuntimeSession: () => ({
 		state: "unlocked",
 		accountId: "account-1",
@@ -43,8 +55,15 @@ mock.module("@bittery/client-runtime/react", () => ({
 		accountId: "account-1",
 		items: [],
 		unsaved,
-		vaults: [vault("Private", true), vault("Read only", false)],
+		vaults,
 	}),
+}));
+mock.module("../vaults/vault-key-talk", () => ({
+	useVaultKeyTalk: () => askAboutKey,
+}));
+mock.module("../vaults/vault-look", () => ({
+	useVaultChoices: (all: { id: string; name: string }[]) =>
+		all.map(({ id, name }) => ({ value: id, label: name })),
 }));
 mock.module("@bittery/i18n/react", () => ({
 	useI18n: () => ({
@@ -63,8 +82,16 @@ const { UnsavedItemBar } = await import("./unsaved-item-bar");
 
 afterEach(() => {
 	cleanup();
-	for (const spy of [saveUnsavedChange, dismissUnsavedChange, success, failed])
+	for (const spy of [
+		saveUnsavedChange,
+		dismissUnsavedChange,
+		saveNewerItems,
+		askAboutKey,
+		success,
+		failed,
+	])
 		spy.mockClear();
+	for (const each of vaults) each.unconfirmedKeyId = null;
 });
 
 const edit: UnsavedChange = {
@@ -183,5 +210,85 @@ describe("The notice about changes that were not saved", () => {
 		await waitFor(() =>
 			expect(failed).toHaveBeenCalledWith(errorText(problem)),
 		);
+	});
+});
+
+describe("What a Server has lost", () => {
+	const lost = (index: number, vaultId = "Private"): UnsavedChange => ({
+		...edit,
+		operationId: `lost-${index}`,
+		vaultId,
+		rejectionCode: "server_is_older",
+		items: [{ itemId: `item-${index}`, title: `Entry ${index}` }],
+	});
+	const hundreds = Array.from({ length: 300 }, (_, index) => lost(index));
+
+	test("goes back with one press of a button, however much it is", async () => {
+		unsaved = [...hundreds, deletion];
+		saveNewerItems.mockImplementationOnce(async () => ({
+			saved: 300,
+			left: 0,
+		}));
+		render(<UnsavedChangesNotice />);
+		const status = within(screen.getByRole("status"));
+		status.getByText("newer_title_plural 300");
+		status.getByText("newer_text");
+		status.getByText("unsaved_notice");
+
+		fireEvent.click(screen.getByText("newer_save_all"));
+		await waitFor(() =>
+			expect(success).toHaveBeenCalledWith("newer_toast_saved_plural 300"),
+		);
+		expect(saveNewerItems.mock.calls).toEqual([
+			[{ accountId: "account-1", vaultId: undefined }],
+		]);
+		expect(screen.queryByTestId("unsaved-changes-dialog")).toBeNull();
+	});
+
+	test("does not fill the page, and shows single ones only on demand", () => {
+		unsaved = [...hundreds].reverse();
+		render(<UnsavedChangesNotice />);
+		fireEvent.click(screen.getByText("unsaved_notice_action"));
+		expect(screen.queryAllByTestId("unsaved-change")).toHaveLength(0);
+		fireEvent.click(screen.getByText("newer_show"));
+		const rows = screen.getAllByTestId("unsaved-change");
+		expect(rows).toHaveLength(30);
+		// The reason is said once for all of them.
+		expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(
+			Array.from({ length: 30 }, (_, index) => `Entry ${index}`),
+		);
+		expect(screen.queryByText(/restored from a backup/)).toBeNull();
+		screen.getByText("newer_more_plural 270");
+	});
+
+	test("asks for a vault when its own is gone", async () => {
+		unsaved = [lost(1, "gone"), lost(2, "gone")];
+		saveNewerItems.mockImplementationOnce(async () => ({ saved: 0, left: 2 }));
+		render(<UnsavedChangesNotice />);
+		fireEvent.click(screen.getByText("newer_save_all"));
+		const left = within(await screen.findByTestId("newer-items-left"));
+		left.getByText("newer_left_vault_plural 2");
+		expect(success).not.toHaveBeenCalled();
+		fireEvent.click(left.getByText("vault_choose"));
+		fireEvent.click(await screen.findByRole("option", { name: /Private/ }));
+		await waitFor(() =>
+			expect(saveNewerItems).toHaveBeenLastCalledWith({
+				accountId: "account-1",
+				vaultId: "Private",
+			}),
+		);
+	});
+
+	test("leads to the key that the vault waits for", async () => {
+		(vaults[0] as (typeof vaults)[0]).unconfirmedKeyId = "key-2";
+		unsaved = [lost(1), lost(2, "gone")];
+		saveNewerItems.mockImplementationOnce(async () => ({ saved: 0, left: 2 }));
+		render(<UnsavedChangesNotice />);
+		fireEvent.click(screen.getByText("newer_save_all"));
+		const left = within(await screen.findByTestId("newer-items-left"));
+		left.getByText(/^newer_left_key/);
+		fireEvent.click(left.getByText("key_notice_ask"));
+		await waitFor(() => expect(saveNewerItems).toHaveBeenCalledTimes(2));
+		expect(askAboutKey).toHaveBeenCalledWith(vaults[0]);
 	});
 });

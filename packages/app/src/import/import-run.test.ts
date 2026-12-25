@@ -104,6 +104,17 @@ function core({
 		batches,
 		vaults,
 		shortForms,
+		/** The Server has these batches, and Core has not read the Account again yet. */
+		reach: async (count: number) => {
+			revision += 1;
+			operations = operations.map((each, index) => ({
+				...each,
+				importedCount:
+					index < count ? (batches[index]?.titles.length ?? null) : null,
+			}));
+			for (const listener of listeners) listener();
+			await new Promise((done) => setTimeout(done, 5));
+		},
 		/** The Server answers everything. Core says so at once, and keeps only so many answers. */
 		answer: async (kept = 100) => {
 			revision += 1;
@@ -343,6 +354,30 @@ test("Core gets all batches of a Vault before it has to read the Account again",
 	});
 	await answer();
 	expect((await importedAll)?.importedCount).toBe(1002);
+});
+
+test("the number goes up with each batch that the Server has, and the end waits for the Items", async () => {
+	const { run, reach, answer } = core({ isSlow: true });
+	let marks: ImportMarks | undefined;
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(401) }];
+	const importing = run(parts, (next) => {
+		marks = stored(next);
+	});
+	const seen: number[] = [];
+	let isOver = false;
+	const importedAll = importing
+		.go(here(), () => seen.push(importing.progress.done))
+		.finally(() => {
+			isOver = true;
+		});
+	await soon();
+	for (const count of [1, 2, 3]) await reach(count);
+	expect([...new Set(seen)]).toEqual([0, 200, 400, 401]);
+	expect(isOver).toBe(false);
+	// Whoever comes back now sees the same.
+	expect(run(parts, () => {}, marks).progress.done).toBe(401);
+	await answer();
+	expect((await importedAll)?.importedCount).toBe(401);
 });
 
 test("a Vault with more batches than Core keeps answers comes to its end", async () => {

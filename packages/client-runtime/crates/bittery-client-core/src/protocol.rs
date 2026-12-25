@@ -3030,7 +3030,8 @@ pub enum RuntimeResponse {
         account_id: AccountId,
         operation_id: String,
     },
-    /// They wait to be sent like any other change. The rest stays among the changes that were not saved.
+    /// How many Items. They wait to be sent like any other change. The rest stays among the changes that
+    /// were not saved.
     NewerItemsSaved {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         saved: u32,

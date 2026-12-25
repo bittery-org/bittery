@@ -134,7 +134,8 @@ function install(
 				DOCKER_FAILS_AT: failsAt,
 			},
 			cwd: directory,
-			timeout: 20_000,
+			// It starts hundreds of small programs, and that takes long on a busy computer.
+			timeout: 60_000,
 			encoding: "utf8",
 		};
 		const { status, stdout, stderr } = run(target, options);

@@ -271,4 +271,17 @@ impl OperationRecord {
             .then(|| serde_json::from_slice(&self.request.body).ok())
             .flatten()
     }
+
+    /// How many Items an Import has. It is asked for with every change of a large one, so it only counts.
+    pub(crate) fn imported_count(&self) -> Option<u16> {
+        #[derive(Deserialize)]
+        struct Counted {
+            items: Vec<serde::de::IgnoredAny>,
+        }
+        if self.kind != OperationKind::ImportItems {
+            return None;
+        }
+        let body: Counted = serde_json::from_slice(&self.request.body).ok()?;
+        u16::try_from(body.items.len()).ok()
+    }
 }

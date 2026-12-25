@@ -2,6 +2,7 @@
 //!
 //! Whoever may choose what is signed can sign in anywhere. So Core learns the website only from something
 //! that the caller cannot choose, and takes a ready hash only from a caller that has checked it.
+use super::inactivity::Moment;
 use super::passkeys::{bytes_of, party_of, user_of, ClientDataOf, Making};
 use super::*;
 use crate::{
@@ -15,7 +16,7 @@ const COUNTS_MS: u64 = 60_000;
 
 /// Somebody has just unlocked with the master password or a finger.
 pub(super) struct Person {
-    at: u64,
+    at: Moment,
     account_ids: Vec<AccountId>,
 }
 
@@ -25,7 +26,7 @@ fn denied(message: &str) -> RuntimeError {
 
 impl Runtime {
     pub(super) fn note_person(&self, account_ids: &[AccountId]) {
-        let person = self.clock.now_ms().ok().map(|at| Person {
+        let person = self.moment().ok().map(|at| Person {
             at,
             account_ids: account_ids.to_vec(),
         });
@@ -36,14 +37,14 @@ impl Runtime {
 
     /// Whether the person was here within the last minute. Each unlock counts once.
     fn take_person(&self, account_id: &AccountId) -> bool {
-        let Ok(now) = self.clock.now_ms() else {
+        let Ok(now) = self.moment() else {
             return false;
         };
         let person = self.access().person.take();
         person.is_some_and(|person| {
             // A clock that was set back proves nothing.
-            now.checked_sub(person.at)
-                .is_some_and(|ago| ago < COUNTS_MS)
+            now.clock_ms >= person.at.clock_ms
+                && person.at.until(now) < COUNTS_MS
                 && person.account_ids.contains(account_id)
         })
     }

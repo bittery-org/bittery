@@ -155,6 +155,31 @@ async fn the_items_of_a_vault_that_is_not_in_the_backup_go_where_the_person_says
     assert!(device.unsaved().is_empty());
 }
 
+/// The person chooses a place for what has none. An Item that waits for a key has one, so it stays.
+#[tokio::test]
+async fn an_item_whose_vault_waits_for_a_key_is_not_put_somewhere_else() {
+    let device = device().await;
+    device.server.add_vault("shared", Holds::AsMember);
+    device.settle().await;
+    let backup = device.server.state().backup();
+    device
+        .server
+        .add_item("shared", "door", &login("Door of today"));
+    device.server.add_vault("new", Holds::AsOwner);
+    device.server.add_item("new", "plan", &login("Plan"));
+    device.settle().await;
+    device.server.change(|state| state.restore(&backup));
+    device.server.replace_key("shared", [41; 32]);
+    device.wait_a_while().await;
+    assert!(device.unconfirmed_key("shared").is_some());
+    assert_eq!(newer(&device), ["Door of today", "Plan"]);
+
+    assert_eq!(save_all(&device, Some(WORK)).await, (1, 1));
+    assert_eq!(newer(&device), ["Door of today"]);
+    device.deliver().await;
+    assert_eq!(device.item("plan").unwrap().vault_id, WORK);
+}
+
 /// It is not lost, because the Server still says the same, or because the person did not want it.
 #[tokio::test]
 async fn nobody_is_asked_about_what_is_not_lost() {
@@ -180,7 +205,9 @@ async fn a_change_that_arrived_before_the_restore_is_not_lost_either() {
     device.server.state().offline = true;
     device.accept(device.edit("mail", "Mail of today")).await;
     device.accept(create(HOME, "Made today")).await;
-    device.accept(import(WORK, &["Imported today"])).await;
+    device
+        .accept(import(WORK, &["Imported today", "Imported too"]))
+        .await;
     device.lock().await;
     device.server.state().offline = false;
     device.advance(60_000).await;
@@ -192,11 +219,17 @@ async fn a_change_that_arrived_before_the_restore_is_not_lost_either() {
 
     let all = ["Imported today", "Made today", "Mail of today"];
     assert_eq!(newer(&device), all);
-    assert_eq!(save_all(&device, None).await, (3, 0));
+    assert_eq!(save_all(&device, None).await, (4, 0));
     device.deliver().await;
     assert_eq!(
         titles(&device),
-        ["Imported today", "Made today", "Mail of today", "Wiki"]
+        [
+            "Imported today",
+            "Imported too",
+            "Made today",
+            "Mail of today",
+            "Wiki"
+        ]
     );
 }
 
