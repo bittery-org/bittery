@@ -13,6 +13,7 @@ use crate::{
     protocol::{AccountId, Incarnation},
     replica::TravelPolicy,
     server_address::DoorSecret,
+    server_contract::EncryptedVaultKeyRequest,
     RuntimeError, RuntimeErrorCode,
 };
 
@@ -25,6 +26,9 @@ const DEFAULT_SESSION_EXPIRY_MS: u64 = 14 * 24 * 60 * 60 * 1_000;
 pub(crate) struct AuthenticationInstallationEvidence {
     pub(crate) secret_key: Zeroizing<String>,
     pub(crate) insecure_transport_confirmed: bool,
+    /// The Vault keys that this Device made or opened with the credentials, before it asked the Server
+    /// for any.
+    pub(crate) own_keys: Vec<EncryptedVaultKeyRequest>,
 }
 
 impl AuthenticationInstallationEvidence {
@@ -32,7 +36,12 @@ impl AuthenticationInstallationEvidence {
         Self {
             secret_key: Zeroizing::new(secret_key),
             insecure_transport_confirmed,
+            own_keys: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_own_keys(self, own_keys: Vec<EncryptedVaultKeyRequest>) -> Self {
+        Self { own_keys, ..self }
     }
 }
 

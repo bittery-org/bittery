@@ -454,14 +454,12 @@ async fn a_vault_created_during_a_recovery_stays_readable() {
     server.create_vaults_meanwhile(&person, 1);
     let device = Device::new(&server).await;
     device.verify(CODE).await;
-    let recovered = device.recover(&kit.recovery_key).await.unwrap();
-    let RuntimeResponse::AccountRecovered { secret_key, .. } = recovered else {
-        panic!("the recovery must succeed")
-    };
+    let new = device.prepare_recovery(&kit).await;
+    device.recover().await.unwrap();
     assert_eq!(server.user().vault_keys.len(), 4);
     let recovered = Person {
         password: NEW_PASSWORD.into(),
-        secret_key: secret_key.to_string(),
+        secret_key: new.secret_key,
         ..person
     };
     recovered.master_unlock_key(&server);

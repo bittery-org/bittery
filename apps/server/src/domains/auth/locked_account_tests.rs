@@ -38,6 +38,7 @@ async fn invited(app: &ApiTestApp) -> Invited {
         "encryptedPrivateKey": crypto.encrypted_private_key,
         "encryptedMasterKey": crypto.encrypted_master_key,
         "recoveryKeyHint": crypto.recovery_key_hint,
+        "recoveryKeyProof": crypto.recovery_key_proof,
         "encryptedVaultKey": crypto.encrypted_vault_key,
         "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600_000 },
     });

@@ -103,6 +103,8 @@ pub(super) fn search(
     query: &str,
     vault_id: Option<&str>,
 ) -> ItemSearchResult {
+    let query = query_words(query).join(" ");
+    let query = query.as_str();
     let names: HashMap<_, _> = vaults
         .iter()
         .map(|vault| (vault.vault_id.as_str(), vault.name.as_str()))
@@ -127,7 +129,7 @@ pub(super) fn search(
         find(&entries, query, None)
     };
     let marked = if is_in_named { rest.as_str() } else { query };
-    let small = plain(query.trim());
+    let small = plain(query);
     let is_long = small.chars().count() > 1;
 
     let used_vaults = &shown.last_used.vaults;

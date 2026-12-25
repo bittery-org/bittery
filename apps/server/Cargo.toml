@@ -27,7 +27,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 utoipa = "6"
 utoipa-axum = "0.3"
-fred = { version = "10", features = ["subscriber-client", "i-hashes", "i-keys", "i-scripts", "i-pubsub", "sha-1"] }
 dotenvy = "0.15"
 base64 = "0.23"
 uuid = { version = "1", features = ["v4"] }

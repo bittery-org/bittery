@@ -76,7 +76,7 @@ export class ItemSearch {
 
 	/** "Did you mean": names that are a slip of the finger away. */
 	near(query: string): Item[] {
-		const typed = plain(query.trim());
+		const typed = queryWords(query).join(" ");
 		if (typed.length < 3) return [];
 		const most = typed.length < 5 ? 1 : 2;
 		const seen = new Set<string>();

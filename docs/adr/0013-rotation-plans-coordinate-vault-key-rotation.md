@@ -1,6 +1,6 @@
 # Rotation plans coordinate Vault key rotation
 
-Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed.
+Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed. Amended 2026-12-25: a person's own Vault does not trust the first key.
 
 **Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, one audit entry for each handover, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it, and neither can a missing paid plan: only giving access needs one.
 
@@ -20,7 +20,9 @@ A replacement is confirmed in one of three ways:
 - A Member's wrapped key comes from the Server as it is. So the new key has to open Items that this Device had, to the same content. At least two have to agree, and at least half of the most Items the Vault had here since the last confirmed key. One that differs is a refusal. Items that were deleted or edited say nothing, and leaving them out first does not lower the number.
 - The person confirms it after asking whoever manages the Vault. The request names the key they were shown.
 
-A Vault that was created here starts with the key that was made here, not with what the Server lists. Which key is trusted stays on the Device when a Vault disappears, as its version, a SHA-256 of the wrapped key and the number of Items. So a Vault that comes back is compared with what it was. A Vault that was hidden by Travel mode comes back without a question unless its key changed. Somebody who was removed and added again gets a newly wrapped key and confirms it once.
+**The person's own Vault does not trust the first key.** Whoever makes a Vault wraps its key under their own master unlock key. A key that is wrapped for their public key could come from anybody, also from the Server. So in a Vault that no other person owns, such a key counts only if the person says yes to it, or if it opens the same Items as a key that they made or said yes to. It does not help that the Vault belonged to somebody else a moment ago, because only the Server says so. This is right for somebody who took a Vault over after its owner left, and for an owner whose admin replaced the key: a new device asks them once, until they replace the key themselves. Whose Vault it is and who is in it comes from the Server. So a Vault that it shows as owned by somebody else still starts with the first key, and the person sees that owner.
+
+A Vault that was created here starts with the key that was made here, not with what the Server lists. That includes the first Vault of a signup, and a recovery starts with every key that it opened. Which key is trusted stays on the Device when a Vault disappears, as its version, a SHA-256 of the wrapped key and the number of Items. So a Vault that comes back is compared with what it was. A Vault that was hidden by Travel mode comes back without a question unless its key changed. Somebody who was removed and added again gets a newly wrapped key and confirms it once.
 
 While a replacement is not confirmed, the Vault can be read. New work is refused with `VAULT_KEY_UNCONFIRMED`, and accepted work waits and goes on after the confirmation. An honest replacement has to be confirmed by hand where there is too little to compare: a Vault with fewer than two Items, or one of which more than half was edited or deleted while the Device was away.
 

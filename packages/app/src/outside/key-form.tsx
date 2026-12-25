@@ -24,6 +24,7 @@ export function KeyForm({
 	onChange,
 	hint,
 	error,
+	busy,
 	onDone,
 	onBack,
 }: {
@@ -35,6 +36,7 @@ export function KeyForm({
 	/** What helps to find the right sheet. */
 	hint?: string;
 	error?: string;
+	busy?: string | false;
 	onDone: () => void;
 	onBack: () => void;
 }) {
@@ -132,6 +134,7 @@ export function KeyForm({
 					type="submit"
 					variant="main"
 					size="wide"
+					busy={busy}
 					disabled={!isComplete(value, kind)}
 				>
 					{m.outside_continue()}

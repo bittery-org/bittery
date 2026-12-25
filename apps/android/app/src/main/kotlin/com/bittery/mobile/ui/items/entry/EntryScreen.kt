@@ -61,7 +61,9 @@ import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.quiet
+import com.bittery.mobile.ui.vaults.isWritable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** As long as somebody writes an address, each letter would ask for another picture. */
@@ -91,11 +93,13 @@ fun EntryScreen(
 	BackHandler(model.isChanged) { isLeaving = true }
 	fun save() {
 		focus.clearFocus()
-		scope.launch { model.save()?.let(onSaved) }
+		scope.launch { model.save(places?.vaults.orEmpty().filter { it.isWritable }.map { it.vaultId })?.let(onSaved) }
 	}
 	val left = model.left
 	if (left != null) return FilesLeftPage(left, onSend = { scope.launch { model.sendAgain()?.let(onSaved) } }, onGoWithout = { onSaved(left.item) })
 	FormFrame(
+		// What somebody writes now would be gone with the form.
+		isStill = model.isSaving,
 		button = {
 			if (model.isOpen)
 				Button(

@@ -24,20 +24,20 @@ fn member(name: &str) -> ItemAuthor {
 async fn the_names_in_a_vault_follow_who_comes_and_goes() {
     let server = server();
     let device = TestRuntime::start(&server).await;
-    assert_eq!(device.members(TEAM), ["User One", "Jonas"]);
+    assert_eq!(device.members(TEAM), ["User One", "Vera", "Jonas"]);
     assert_eq!(device.members(HOME), ["User One"]);
     let vault = device.vaults().into_iter().find(|it| it.vault_id == TEAM);
     let you: Vec<_> = vault.unwrap().members.iter().map(|it| it.is_you).collect();
-    assert_eq!(you, [true, false]);
+    assert_eq!(you, [true, false, false]);
 
     server.add_member(TEAM, "karla", "Karla");
     device.settle().await;
-    assert_eq!(device.members(TEAM), ["User One", "Jonas", "Karla"]);
+    assert_eq!(device.members(TEAM), ["User One", "Vera", "Jonas", "Karla"]);
 
     server.add_member(TEAM, "karla", "Karla Nord");
     server.remove_member(TEAM, "jonas");
     device.settle().await;
-    assert_eq!(device.members(TEAM), ["User One", "Karla Nord"]);
+    assert_eq!(device.members(TEAM), ["User One", "Vera", "Karla Nord"]);
 }
 
 #[tokio::test]
@@ -47,7 +47,7 @@ async fn a_device_without_a_connection_still_knows_who_is_in_a_vault() {
     server.state().offline = true;
     let device = device.crash_and_restart().await;
     device.unlock().await;
-    assert_eq!(device.members(TEAM), ["User One", "Jonas"]);
+    assert_eq!(device.members(TEAM), ["User One", "Vera", "Jonas"]);
 }
 
 #[tokio::test]
@@ -84,7 +84,7 @@ async fn the_names_go_with_the_vault_and_with_a_lock() {
     device.lock().await;
     assert!(device.vaults().is_empty());
     device.unlock().await;
-    assert_eq!(device.members(TEAM), ["User One", "Jonas"]);
+    assert_eq!(device.members(TEAM), ["User One", "Vera", "Jonas"]);
 
     server.hide_vaults(&[TEAM]);
     device.settle().await;

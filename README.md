@@ -114,7 +114,7 @@ TRUST_PROXY_MODE=none
 BITTERY_ALLOW_INSECURE_HTTP=false
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [self-hosting docs](https://bittery.com/docs/self-hosting/overview) for the full list including optional storage, production Redis, and rate limiting settings.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [self-hosting docs](https://bittery.com/docs/self-hosting/overview) for the full list including optional storage and rate limiting settings.
 
 </details>
 
