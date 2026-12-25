@@ -1,5 +1,5 @@
 use super::*;
-use crate::protocol::{DuplicateSourceGuard, PublicItemDraft};
+use crate::protocol::DuplicateSourceGuard;
 
 fn real_credential(credential_byte: u8) -> crate::Passkey {
     let pair = bittery_crypto_core::generate_passkey_keypair().unwrap();
@@ -36,25 +36,6 @@ fn seeded_login(passkeys: Vec<crate::Passkey>) -> Arc<RecordingExecutor> {
     )
 }
 
-fn remove_request(
-    account_id: AccountId,
-    item: &ItemProjection,
-    passkey_index: usize,
-) -> RuntimeRequest {
-    let PublicItemDraft::Login(login) = &item.data else {
-        unreachable!()
-    };
-    let selected = &login.passkeys[passkey_index];
-    RuntimeRequest::RemovePasskey {
-        account_id,
-        item_id: item.item_id.clone(),
-        guard: item.edit_guard.clone().unwrap(),
-        rp_id: selected.rp_id.clone(),
-        credential_id: selected.credential_id.clone(),
-        public_key_fingerprint: selected.public_key_fingerprint.clone(),
-    }
-}
-
 fn duplicate_request(account_id: AccountId, item: &ItemProjection, title: &str) -> RuntimeRequest {
     RuntimeRequest::DuplicateItem {
         account_id,
@@ -87,147 +68,6 @@ fn decrypted_overlay(runtime: &Runtime, account_id: &AccountId, item_id: &str) -
     )
     .unwrap();
     item_content::decode_item_plaintext(&plaintext, &overlay.category).unwrap()
-}
-
-#[tokio::test]
-async fn removal_uses_exact_public_selection_and_keeps_sibling_private_metadata() {
-    let removed = real_credential(42);
-    let sibling = real_credential(43);
-    let executor = seeded_login(vec![removed.clone(), sibling.clone()]);
-    let (runtime, account_id) = unlocked_runtime(executor).await;
-    let before = visible(&runtime, &account_id);
-    let selection = &before.items[0];
-    let PublicItemDraft::Login(public) = &selection.data else {
-        unreachable!()
-    };
-    assert_eq!(public.passkeys.len(), 2);
-    assert!(!serde_json::to_string(selection)
-        .unwrap()
-        .contains(&removed.private_key));
-    assert_eq!(public.passkeys[0].public_key_fingerprint.len(), 64);
-
-    let (operation_id, item_id, _) = accepted(
-        runtime
-            .request(
-                remove_request(account_id.clone(), selection, 0),
-                RequestCancellation::new(),
-            )
-            .await
-            .unwrap(),
-    );
-    assert_eq!(item_id, "item-existing");
-    let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-    let operation = snapshot
-        .operations
-        .values()
-        .find(|op| op.operation_id == operation_id)
-        .unwrap();
-    assert_eq!(operation.kind, OperationKind::UpdateItem);
-    assert!(operation
-        .request
-        .headers
-        .iter()
-        .any(|header| header.name == "If-Match" && header.value == "\"1\""));
-    let ItemDraft::Login(updated) = decrypted_overlay(&runtime, &account_id, &item_id) else {
-        unreachable!()
-    };
-    assert!(updated.passkeys == vec![sibling.clone()]);
-    assert_eq!(
-        updated.notes.as_deref(),
-        Some("concurrent private metadata")
-    );
-    assert_eq!(updated.title, TITLE);
-    let key = BASE64.decode(&updated.passkeys[0].private_key).unwrap();
-    let signature =
-        bittery_crypto_core::sign_passkey_assertion(&key, &sibling.rp_id, &[23u8; 32], 8).unwrap();
-    assert!(!signature.signature_der.is_empty());
-    let remaining = visible(&runtime, &account_id);
-    let PublicItemDraft::Login(login) = &remaining.items[0].data else {
-        unreachable!()
-    };
-    assert_eq!(login.passkeys.len(), 1);
-    assert_eq!(login.passkeys[0].credential_id, sibling.credential_id);
-}
-
-#[tokio::test]
-async fn removal_refuses_replacement_stale_scope_ambiguity_and_pending_conflict() {
-    let stored = real_credential(42);
-    let executor = seeded_login(vec![stored.clone()]);
-    let (runtime, account_id) = unlocked_runtime(executor).await;
-    let selection = visible(&runtime, &account_id).items.remove(0);
-    let base = remove_request(account_id.clone(), &selection, 0);
-    let mut wrong_scope = base.clone();
-    if let RuntimeRequest::RemovePasskey { rp_id, .. } = &mut wrong_scope {
-        *rp_id = "other.test".into();
-    }
-    let mut replaced = base.clone();
-    if let RuntimeRequest::RemovePasskey {
-        public_key_fingerprint,
-        ..
-    } = &mut replaced
-    {
-        *public_key_fingerprint = "0".repeat(64);
-    }
-    let mut stale = base.clone();
-    if let RuntimeRequest::RemovePasskey { guard, .. } = &mut stale {
-        guard.content_id = "older".into();
-    }
-    let mut foreign = base.clone();
-    if let RuntimeRequest::RemovePasskey { guard, .. } = &mut foreign {
-        guard.vault_id = "vault-2".into();
-    }
-    let mut wrong_account = base.clone();
-    if let RuntimeRequest::RemovePasskey { account_id, .. } = &mut wrong_account {
-        *account_id = AccountId::from("other-account");
-    }
-    for request in [wrong_scope, replaced, stale, foreign, wrong_account] {
-        assert!(runtime
-            .request(request, RequestCancellation::new())
-            .await
-            .is_err());
-        let snapshot = runtime.replica().snapshot(&account_id).unwrap();
-        assert!(snapshot.operations.is_empty());
-    }
-
-    // The person chose it in a list that shows an older content.
-    runtime
-        .request(
-            RuntimeRequest::UpdateItem {
-                account_id: account_id.clone(),
-                item_id: "item-existing".into(),
-                guard: runtime.edit_guard_of(&account_id, "item-existing"),
-                draft: draft(),
-            },
-            RequestCancellation::new(),
-        )
-        .await
-        .unwrap();
-    let before = runtime.replica().snapshot(&account_id).unwrap();
-    assert!(runtime
-        .request(base, RequestCancellation::new())
-        .await
-        .is_err());
-    assert_eq!(runtime.replica().snapshot(&account_id).unwrap(), before);
-
-    // Duplicate persisted identities are ambiguous even when all public selection fields match.
-    let duplicate_executor = seeded_login(vec![stored.clone(), stored]);
-    let (duplicate_runtime, duplicate_account) = unlocked_runtime(duplicate_executor).await;
-    let duplicate_selection = visible(&duplicate_runtime, &duplicate_account)
-        .items
-        .remove(0);
-    assert!(duplicate_runtime
-        .request(
-            remove_request(duplicate_account.clone(), &duplicate_selection, 0),
-            RequestCancellation::new(),
-        )
-        .await
-        .is_err());
-    assert!(duplicate_runtime
-        .replica()
-        .snapshot(&duplicate_account)
-        .unwrap()
-        .operations
-        .is_empty());
 }
 
 #[tokio::test]
@@ -334,6 +174,7 @@ async fn duplicate_uses_exact_readable_overlay_owner_and_refuses_stale_source() 
                 item_id: "item-existing".into(),
                 guard: original.edit_guard.clone().unwrap(),
                 draft: edited,
+                removed_passkeys: Vec::new(),
             },
             RequestCancellation::new(),
         )
@@ -399,6 +240,7 @@ async fn duplicate_reads_a_failed_overlay_without_inventing_confirmed_authority(
                     item_id: "item-existing".into(),
                     guard: original.edit_guard.clone().unwrap(),
                     draft: edited,
+                    removed_passkeys: Vec::new(),
                 },
                 RequestCancellation::new(),
             )

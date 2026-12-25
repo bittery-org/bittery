@@ -12,6 +12,8 @@ export interface UpdateItemInput {
 	/** The Item as the person saw it when they began. Core refuses to build on anything else. */
 	item: ItemProjection;
 	data: Partial<PublicDecryptedItemData>;
+	/** The credential IDs of passkeys that go with this edit. */
+	removedPasskeys?: string[];
 }
 
 interface ToggleFavoriteInput {
@@ -39,7 +41,7 @@ export function mergeRuntimeItemDraft(
 ): EditableItemDraft {
 	if (item.data.category === "login") {
 		if (Object.hasOwn(data, "passkeys"))
-			throw new Error("Use the credential command to change a passkey");
+			throw new Error("An edit only names the passkeys that go");
 		// Core keeps both with the Item.
 		const { passkeys: _, passwordHistory: __, ...editable } = item.data.data;
 		return {
@@ -57,7 +59,10 @@ export function useUpdateItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
 		accountId: ({ item }: UpdateItemInput) => item.accountId,
-		mutationFn: async ({ item, data }: UpdateItemInput, signal) => {
+		mutationFn: async (
+			{ item, data, removedPasskeys = [] }: UpdateItemInput,
+			signal,
+		) => {
 			if (!item.editGuard)
 				throw new Error("Runtime Item edit authority is unavailable");
 			return runtime.updateItem(
@@ -66,6 +71,7 @@ export function useUpdateItem() {
 					itemId: item.itemId,
 					guard: item.editGuard,
 					draft: mergeRuntimeItemDraft(item, data),
+					removedPasskeys,
 				},
 				{ signal },
 			);

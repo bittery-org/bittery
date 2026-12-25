@@ -382,6 +382,7 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: edited,
+                removed_passkeys: Vec::new(),
             },
             RequestCancellation::new(),
         )
@@ -531,6 +532,7 @@ async fn an_edit_guard_of_another_item_is_refused() {
         item_id: "item-existing".into(),
         guard,
         draft: draft(),
+        removed_passkeys: Vec::new(),
     };
 
     let answer = runtime.request(edit, RequestCancellation::new()).await;
@@ -982,6 +984,7 @@ async fn category_independent_item_acceptance_has_no_login_admission_guard() {
                     account_id,
                     item_id: "item-existing".into(),
                     draft: draft.clone(),
+                    removed_passkeys: Vec::new(),
                 },
                 _ => action.request(&runtime, account_id),
             };
@@ -1244,6 +1247,7 @@ async fn an_item_the_server_cannot_store_is_refused_before_acceptance() {
             item_id: "item-existing".into(),
             guard,
             draft: large,
+            removed_passkeys: Vec::new(),
         },
     ] {
         let error = runtime
@@ -1484,6 +1488,7 @@ impl RemainingKindCase {
                 account_id,
                 item_id: "item-existing".into(),
                 draft: draft(),
+                removed_passkeys: Vec::new(),
             },
             Self::Favorite => RuntimeRequest::SetItemFavorite {
                 account_id,
@@ -1556,6 +1561,7 @@ async fn login_password_update_retains_previous_password_in_encrypted_history_af
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: next,
+                removed_passkeys: Vec::new(),
             },
             RequestCancellation::new(),
         )
@@ -1619,6 +1625,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
                     account_id: account_id.clone(),
                     item_id: "item-existing".into(),
                     draft,
+                    removed_passkeys: Vec::new(),
                 },
                 RequestCancellation::new(),
             )
@@ -1663,6 +1670,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
                     serde_json::json!({ "category": "login", "data": update }),
                 )
                 .unwrap(),
+                removed_passkeys: Vec::new(),
             },
             RequestCancellation::new(),
         )
@@ -1703,6 +1711,7 @@ async fn failed_password_history_acceptance_preserves_prior_authority() {
                 account_id: account_id.clone(),
                 item_id: "item-existing".into(),
                 draft: update,
+                removed_passkeys: Vec::new(),
             },
             RequestCancellation::new()
         )

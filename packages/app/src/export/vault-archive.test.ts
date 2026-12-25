@@ -146,7 +146,6 @@ async function fixture(withAttachment = false) {
 								passkeys: privateDraft.data.passkeys?.map(
 									({ privateKey: _privateKey, ...publicMetadata }) => ({
 										...publicMetadata,
-										publicKeyFingerprint: credentialFingerprint,
 									}),
 								),
 							},

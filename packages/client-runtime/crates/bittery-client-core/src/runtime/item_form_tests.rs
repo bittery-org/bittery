@@ -328,6 +328,7 @@ async fn a_form_that_comes_too_late_is_kept_even_if_a_line_is_wrong() {
         item_id: "mail".into(),
         guard: shown.edit_guard.unwrap(),
         draft: draft("login", json!({ "title": "Mine", "totpSecret": "0189" })),
+        removed_passkeys: Vec::new(),
     };
     let answer = device.request(late).await.unwrap();
     assert!(matches!(answer, RuntimeResponse::ItemEditNotSaved { .. }));
@@ -670,4 +671,53 @@ async fn a_refused_form_without_its_vault_goes_with_a_journey() {
     device.server.hide_vaults(&[]);
     device.settle().await;
     assert!(device.unsaved().is_empty());
+}
+
+fn passkey(id: &str) -> Value {
+    json!({
+        "credentialId": id, "rpId": "mail.example", "rpName": "Mail",
+        "userHandle": "handle", "userName": "lena", "userDisplayName": "Lena",
+        "privateKey": format!("private {id}"), "publicKey": "public", "algorithm": -7,
+        "signCount": 0, "transports": ["internal"], "createdAt": "2026-01-01T00:00:00Z"
+    })
+}
+
+/// Its website knows a passkey no longer. It goes with the edit that says so, and with no other one.
+#[tokio::test]
+async fn a_passkey_goes_with_the_edit_that_takes_it_away() {
+    let mail = json!({ "title": "Mail", "passkeys": [passkey("old"), passkey("new")] });
+    let device = device(&[("mail", draft("login", mail))]).await;
+    let without_old = |device: &TestRuntime, title: &str| {
+        let mut edit = device.edit_to("mail", draft("login", json!({ "title": title })));
+        if let RuntimeRequest::UpdateItem {
+            removed_passkeys, ..
+        } = &mut edit
+        {
+            removed_passkeys.push("old".into());
+        }
+        edit
+    };
+    let stored = |device: &TestRuntime| -> Value {
+        serde_json::from_str(&device.server.contents()["mail"]).unwrap()
+    };
+    let late = without_old(&device, "Mine");
+    let equal = without_old(&device, "Theirs");
+    let theirs = json!({ "title": "Theirs", "passkeys": [passkey("old"), passkey("new")] });
+    device.server.edit_item("mail", &draft("login", theirs));
+    device.settle().await;
+
+    // The person is asked, and until then nothing of it counts.
+    device.request(late).await.unwrap();
+    device.deliver().await;
+    assert_eq!(stored(&device)["passkeys"].as_array().unwrap().len(), 2);
+    assert_eq!(device.unsaved().len(), 1);
+
+    // Nobody disagrees about anything else, so it goes.
+    device.accept(equal).await;
+    device.deliver().await;
+    let expected = json!([passkey("new")]);
+    assert_eq!(stored(&device)["passkeys"], expected);
+    device.accept(without_old(&device, "Mail")).await;
+    device.deliver().await;
+    assert_eq!(stored(&device)["passkeys"], expected);
 }
