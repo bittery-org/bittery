@@ -232,7 +232,7 @@ test("what was refused is never called saved, and can be tried again", async () 
 		return { ...(await it.open("question")), frame: it.frame };
 	})();
 	const card = await frame(id);
-	const answer = { type: "save", place: 0, title: "" };
+	const answer = { type: "save", place: 0 };
 	await card.say({ type: "answer", answer });
 	expect(card.received.slice(1)).toEqual([{ type: "failed" }] as never);
 	expect(card.end.isClosed).toBe(false);

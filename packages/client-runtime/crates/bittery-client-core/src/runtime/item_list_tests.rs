@@ -411,3 +411,168 @@ async fn the_places_name_what_was_not_saved_until_somebody_decides() {
     device.request(request).await.unwrap();
     assert!(unsaved().is_empty());
 }
+
+#[derive(Default)]
+struct Places(Mutex<Option<crate::protocol::ItemPlacesProjection>>);
+
+impl ObservationSink for Places {
+    fn publish(&self, projection: RuntimeProjection) {
+        if let RuntimeProjection::ItemPlaces(places) = projection {
+            *self.0.lock().unwrap() = Some(places);
+        }
+    }
+    fn retract(&self) {}
+}
+
+/// The Web arranges and searches by itself, because it holds every Item anyway. It reads the same list, so
+/// that a phone and the Web show the same.
+#[tokio::test]
+async fn a_list_and_a_search_are_the_same_as_on_the_web() {
+    let cases = include_str!("../../../../item-list-cases.json");
+    let cases: serde_json::Value = serde_json::from_str(cases).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+    let at = |value: &serde_json::Value| {
+        let format = &time::format_description::well_known::Rfc3339;
+        let moment = time::OffsetDateTime::parse(&text(value), format).unwrap();
+        u64::try_from(moment.unix_timestamp()).unwrap() * 1_000
+    };
+    let server = TestServer::new();
+    for vault in cases["vaults"].as_array().unwrap() {
+        let is_shared = vault["vaultType"] == "team";
+        let holds = if is_shared {
+            Holds::AsMember
+        } else {
+            Holds::AsOwner
+        };
+        server.add_vault(&text(&vault["vaultId"]), holds);
+        server.change(|state| {
+            let added = state.vaults.last_mut().unwrap();
+            added.name = text(&vault["name"]);
+            added.icon = vault["icon"].as_str().map(str::to_owned);
+            added.short_form = vault["shortForm"].clone();
+        });
+    }
+    let items = cases["items"].as_array().unwrap();
+    for item in items {
+        let draft = serde_json::json!({ "category": item["category"], "data": item["data"] });
+        let draft = serde_json::from_value(draft).unwrap();
+        server.add_item(&text(&item["vaultId"]), &text(&item["itemId"]), &draft);
+        server.change(|state| {
+            let added = state.items.last_mut().unwrap();
+            added.updated_at = text(&item["updatedAt"]);
+            added.deleted_at = item["deletedAt"].as_str().map(str::to_owned);
+        });
+    }
+    let device = TestRuntime::start(&server).await;
+    let wait_until = |moment: u64| device.sleep(moment - device.runtime.clock.now_ms().unwrap());
+    let is_used = items.iter().filter(|item| item["usedAt"].is_string());
+    let mut uses: Vec<_> = is_used
+        .map(|item| (at(&item["usedAt"]), text(&item["itemId"])))
+        .collect();
+    uses.sort();
+    for (moment, item_id) in uses {
+        wait_until(moment);
+        device.request(used(&item_id)).await.unwrap();
+    }
+    wait_until(at(&cases["now"]));
+
+    let id = |item: &ListedItem| item.item_id.clone();
+    let heading = |heading: &Option<ItemHeading>| match heading {
+        None => String::new(),
+        Some(ItemHeading::InVault { vault_id }) => vault_id.clone(),
+        Some(ItemHeading::Letter { letter }) => letter.clone(),
+        Some(ItemHeading::Today) => "Today".into(),
+        Some(ItemHeading::Yesterday) => "Yesterday".into(),
+        Some(ItemHeading::LastWeek) => "In the last 7 days".into(),
+        Some(ItemHeading::NeverUsed) => "Never used here".into(),
+        Some(ItemHeading::Month {
+            year,
+            month,
+            is_now,
+        }) => {
+            let name = time::Month::try_from(*month).unwrap();
+            match (is_now, year) {
+                (true, _) => format!("Earlier in {name}"),
+                (false, 2026) => name.to_string(),
+                (false, _) => format!("{name} {year}"),
+            }
+        }
+    };
+    let expected = &cases["expected"];
+    let (everything, _observation) = open(&device, ItemPlace::Everything, None);
+    let everything = everything.last();
+    let rows = everything.sections.iter().flat_map(|it| &it.items);
+    let details: serde_json::Map<String, serde_json::Value> = rows
+        .map(|row| {
+            let detail = match &row.detail {
+                None => String::new(),
+                Some(ItemDetail::Text { value }) => value.clone(),
+                Some(ItemDetail::CardEnd { value }) => format!("ends in {value}"),
+            };
+            (id(row), detail.into())
+        })
+        .collect();
+    assert_eq!(serde_json::Value::from(details), expected["details"]);
+    let places = Arc::new(Places::default());
+    let request = ObservationRequest::ItemPlaces {
+        account_id: account(),
+    };
+    let _places = device.runtime.observe(request, places.clone()).unwrap();
+    let places = places.0.lock().unwrap().clone().unwrap();
+    let vaults: Vec<_> = places.vaults.iter().map(|it| &it.vault_id).collect();
+    assert_eq!(serde_json::json!(vaults), expected["vaults"]);
+    let tags: Vec<_> = places.tags.iter().map(|it| &it.name).collect();
+    assert_eq!(serde_json::json!(tags), expected["tags"]);
+    let lists = expected["lists"].as_array().unwrap().iter().map(|wanted| {
+        let place = match wanted["vaultId"].as_str() {
+            None => ItemPlace::Everything,
+            Some(vault_id) => ItemPlace::Vault {
+                vault_id: vault_id.into(),
+            },
+        };
+        let sorting = match wanted["sorting"].as_str().unwrap() {
+            "name" => ItemSorting::ByName,
+            "used" => ItemSorting::ByUse,
+            "changed" => ItemSorting::ByChange,
+            _ => ItemSorting::ByVault,
+        };
+        let request = ObservationRequest::ItemList {
+            account_id: account(),
+            place,
+            sorting: Some(sorting),
+            utc_offset_minutes: 0,
+        };
+        let frames = Arc::new(Frames::default());
+        let _observation = device.runtime.observe(request, frames.clone()).unwrap();
+        let list = frames.last();
+        let sections = list.sections.iter();
+        let sections = sections.map(|it| {
+            let items = it.items.iter().map(id).collect::<Vec<_>>();
+            serde_json::json!([heading(&it.heading), items])
+        });
+        let mut found = wanted.clone();
+        found["sections"] = sections.collect();
+        if wanted["usedVaults"].is_number() || list.used_sections > 0 {
+            found["usedVaults"] = list.used_sections.into();
+        }
+        found
+    });
+    let lists: serde_json::Value = lists.collect();
+    let mut searches = Vec::new();
+    for wanted in expected["searches"].as_array().unwrap() {
+        let query = wanted["query"].as_str().unwrap();
+        let found = search(&device, query, None).await;
+        let hits = found.elsewhere.iter().map(|hit| id(&hit.item));
+        let mut answer = serde_json::json!({ "query": query, "hits": hits.collect::<Vec<_>>() });
+        let first = found.elsewhere.first();
+        if let Some(reason) = first.and_then(|hit| hit.reason.as_ref()) {
+            answer["reason"] = serde_json::to_value(reason).unwrap();
+        }
+        if first.is_none() {
+            answer["near"] = found.near.iter().map(id).collect();
+        }
+        searches.push(answer);
+    }
+    assert_eq!(lists, expected["lists"]);
+    assert_eq!(serde_json::Value::from(searches), expected["searches"]);
+}

@@ -5,7 +5,7 @@ import type { DecryptedItemData } from "@bittery/shared/types";
 import JSZip from "jszip";
 import type { ExportedItem, VaultExportPayload } from "./archive-format";
 
-export type ExportStage =
+type ExportStage =
 	| "idle"
 	| "fetching"
 	| "downloading-files"

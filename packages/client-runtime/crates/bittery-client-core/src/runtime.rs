@@ -736,6 +736,18 @@ impl Runtime {
                 query,
                 vault_id,
             } => return self.search_items(&account_id, &query, vault_id.as_deref()),
+            Request::CheckItemDraft {
+                account_id,
+                guard,
+                mut draft,
+            } => {
+                let wrong = self.read_changed_form(&account_id, &mut draft, &guard);
+                wrong.map(|wrong| {
+                    wrong.map_or(RuntimeResponse::ItemDraftFits, |field| {
+                        RuntimeResponse::ItemDraftRefused { field }
+                    })
+                })
+            }
             Request::CountTwins {
                 account_id,
                 vault_id,

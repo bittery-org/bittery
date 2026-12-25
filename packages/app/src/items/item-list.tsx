@@ -128,6 +128,7 @@ export function ItemList({
 					)
 				: groups.map((group, index) => {
 						const vault = sorting === "vault" && vaultById.get(group.key);
+						const word = sorting === "vault" ? m.vault() : group.key;
 						return (
 							<Fragment key={group.key}>
 								{usedVaults > 0 && index === usedVaults && <OtherVaults />}
@@ -136,13 +137,13 @@ export function ItemList({
 										vault ? (
 											<VaultHeading vault={vault} />
 										) : (
-											<GroupWord>{group.key}</GroupWord>
+											<GroupWord>{word}</GroupWord>
 										)
 									}
 								>
 									{paper(
 										group.items,
-										vault ? vault.name : group.key,
+										vault ? vault.name : word,
 										Boolean(vault) || where === "vault",
 									)}
 								</RowGroup>

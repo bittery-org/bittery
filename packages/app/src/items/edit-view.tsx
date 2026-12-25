@@ -1,6 +1,4 @@
-import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
 import { useState } from "react";
 import { useLoss } from "../frame/leaving";
 import { draftOf } from "./entry/draft";
@@ -22,7 +20,11 @@ function EditForm({ item }: { item: Item }) {
 	const [start] = useState(() =>
 		draftOf(item.category, item.vaultId, item, item.attachments),
 	);
-	const form = useEntryForm({ start, before: item });
+	const form = useEntryForm({
+		accountId: item.accountId,
+		start,
+		before: item,
+	});
 	useLoss(
 		form.isChanged
 			? {
@@ -38,13 +40,7 @@ function EditForm({ item }: { item: Item }) {
 			form={form}
 			testId="edit-item-form"
 			onCancel={closeView}
-			onSave={async (finished) => {
-				try {
-					await saveEdit(form.changeOf(finished), form.files);
-				} catch (error) {
-					if (!isCancelled(error)) toast.error(errorText(error));
-				}
-			}}
+			onSave={(finished) => saveEdit(form.changeOf(finished), form.files)}
 			className="[--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem] [&_[data-slot=field-aside]]:-mr-1.5 phone:[&_[data-slot=field-aside]]:mr-0"
 		/>
 	);

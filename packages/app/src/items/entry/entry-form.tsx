@@ -1,7 +1,17 @@
+import { ItemDraftRefused } from "@bittery/client-runtime/client";
+import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, cn, DialogFooter, Field, Input, NameField } from "@bittery/ui";
-import { type ReactNode, useRef, useState } from "react";
-import { useItems } from "../items-provider";
+import {
+	Button,
+	cn,
+	DialogFooter,
+	Field,
+	Input,
+	NameField,
+	toast,
+} from "@bittery/ui";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CardLines, LongLine, NoteLine } from "./card-lines";
 import { AuthenticatorLines } from "./code-lines";
 import { type Draft, newEntry } from "./draft";
@@ -40,7 +50,7 @@ export function EntryForm({
 	className,
 }: {
 	form: Form;
-	/** What it throws is said by whoever saves. The form stays, with everything in it. */
+	/** What it throws is said here. The form stays, with everything in it. */
 	onSave: (draft: Draft) => Promise<void>;
 	onCancel: () => void;
 	testId: string;
@@ -64,11 +74,13 @@ export function EntryForm({
 
 	const save = async () => {
 		if (isSaving || isNothingYet) return;
-		const finished = form.finish();
-		if (!finished) return;
 		setIsSaving(true);
 		try {
-			await onSave(finished);
+			const finished = await form.finish();
+			if (finished) await onSave(finished);
+		} catch (error) {
+			if (error instanceof ItemDraftRefused) form.refuse(error.field);
+			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			setIsSaving(false);
 		}
@@ -171,7 +183,7 @@ function Name() {
 /** The first line of a new Item, and of a short form. Its picture appears while somebody writes. */
 function NewName() {
 	const { m } = useI18n();
-	const { draft, finishName, isNew } = useEntry();
+	const { draft, finishName } = useEntry();
 	const text = useText("title");
 	const examples: Record<Draft["category"], string> = {
 		login: m.form_name_ask_login(),
@@ -185,32 +197,44 @@ function NewName() {
 			{...text}
 			key={draft.category}
 			autoFocus
-			onBlur={finishName}
+			onBlur={() => void finishName()}
 			label={useNameLabel()}
 			placeholder={examples[draft.category]}
 			picture={<EntryPicture draft={draft} />}
 			error={useProblem("title")}
-			hint={useTwinHint(draft, isNew)}
+			hint={useTwinHint()}
 		/>
 	);
 }
 
 /** Two Items with the same name in one Vault are hard to tell apart later. */
-function useTwinHint(
-	{ category, vaultId, text }: Draft,
-	isNew: boolean,
-): string | undefined {
+function useTwinHint(): string | undefined {
 	const { m } = useI18n();
-	const { items } = useItems();
-	const title = text.title.trim();
-	if (!isNew || title.length < 2) return undefined;
-	const twins = items.filter(
-		(item) =>
-			item.vaultId === vaultId &&
-			item.category === category &&
-			item.title.trim().toLowerCase() === title.toLowerCase(),
-	).length;
-	if (twins === 0) return undefined;
+	const runtime = useRuntimeClient();
+	const { accountId, draft, isNew } = useEntry();
+	const { category, vaultId } = draft;
+	const title = draft.text.title.trim();
+	const [found, setFound] = useState({ title: "", twins: 0 });
+	useEffect(() => {
+		if (!isNew || title === "") return;
+		let isAsked = true;
+		runtime
+			.countTwins({
+				accountId,
+				vaultId,
+				category: category === "totp" ? "authenticator" : category,
+				title,
+			})
+			.then(
+				(twins) => isAsked && setFound({ title, twins }),
+				() => {},
+			);
+		return () => {
+			isAsked = false;
+		};
+	}, [runtime, accountId, vaultId, category, title, isNew]);
+	const { twins } = found;
+	if (twins === 0 || found.title !== title) return undefined;
 	const better: Record<Draft["category"], string> = {
 		login: m.form_twin_login({ title }),
 		totp: m.form_twin_login({ title }),

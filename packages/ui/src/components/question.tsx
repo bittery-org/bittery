@@ -4,7 +4,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { layerMovement, veil } from "./dialog";
 
-export interface QuestionProps {
+interface QuestionProps {
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
 	/** Opens it. Without one, `open` does. */

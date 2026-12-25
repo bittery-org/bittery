@@ -10,7 +10,6 @@ export { CopyClock } from "./items/copy-clock";
 export { placeOf, useCopy } from "./items/copying";
 export { draftOf, newDraft } from "./items/entry/draft";
 export { EntryForm } from "./items/entry/entry-form";
-export { Naming } from "./items/entry/naming";
 export {
 	Quality,
 	RecipeFields,

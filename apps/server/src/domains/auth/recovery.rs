@@ -27,7 +27,7 @@ use crate::{
             LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
         },
         sessions::{
-            control::{end_sessions, record_session_revocations},
+            control::end_sessions,
             service::{format_rfc3339, now_utc, RequestMetadata},
         },
     },
@@ -224,7 +224,7 @@ pub(crate) async fn reset_password(
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
             .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
-    let (user_id, revoked_session_ids) = reset_user_password_with_recovery(
+    let user_id = reset_user_password_with_recovery(
         pool,
         &recovery_claims.verification_id,
         &recovery_claims.user_id,
@@ -233,14 +233,6 @@ pub(crate) async fn reset_password(
         &app_state.config,
     )
     .await?;
-    record_session_revocations(
-        pool,
-        &user_id,
-        &revoked_session_ids,
-        "password_reset_via_recovery",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
     app_state.notify_sessions_ended(&user_id);
     let session = app_state
         .sessions
@@ -309,7 +301,7 @@ async fn reset_user_password_with_recovery(
     input: &ResetPasswordInput,
     kdf_profile: ValidatedKdfProfile,
     config: &Config,
-) -> Result<(String, Vec<String>), AppError> {
+) -> Result<String, AppError> {
     let now = OffsetDateTime::now_utc();
     let mut transaction = begin_sync_event_transaction(pool)
         .await
@@ -358,7 +350,7 @@ async fn reset_user_password_with_recovery(
     )
     .await?;
 
-    let revoked_session_ids = end_sessions(&mut transaction, &user_id, None).await?;
+    end_sessions(&mut transaction, &user_id, None).await?;
     if !VerificationCodeService::new(pool, config)
         .consume_recovery_session(&mut transaction, &verification.id)
         .await?
@@ -371,7 +363,7 @@ async fn reset_user_password_with_recovery(
         .await
         .map_err(|error| database_error(error, "Failed to commit recovery reset"))?;
 
-    Ok((user_id, revoked_session_ids))
+    Ok(user_id)
 }
 fn create_recovery_token(
     auth_config: &AuthConfig,

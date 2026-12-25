@@ -13,33 +13,6 @@ use crate::test_support::{
     seed_vault_key, with_api_test_app,
 };
 
-fn sample_event(id: &str, timestamp: &str, source: EventSource) -> TeamEvent {
-    TeamEvent {
-        id: id.to_string(),
-        timestamp: timestamp.to_string(),
-        source,
-        action: "team_member_added".to_string(),
-        action_group: AuditActionGroup::Team,
-        actor: TeamEventActor {
-            user_id: Some("user_1".to_string()),
-            name: Some("Alice".to_string()),
-            email: Some("alice@example.com".to_string()),
-        },
-        entity: TeamEventEntity {
-            r#type: Some("team".to_string()),
-            id: Some("team_1".to_string()),
-        },
-        result: TeamEventResult::Success,
-        network: TeamEventNetwork {
-            masked_ip: Some("10.0.x.x".to_string()),
-            masked_user_agent: Some("Chrome".to_string()),
-            full_ip: Some("10.0.0.1".to_string()),
-            full_user_agent: Some("Chrome/123.0".to_string()),
-        },
-        metadata: None,
-    }
-}
-
 fn sample_member_map() -> HashMap<String, TeamMemberRow> {
     HashMap::from([(
         "user_1".to_string(),
@@ -116,14 +89,13 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
 
 #[test]
 fn cursor_round_trip_preserves_timestamp_source_and_id() {
-    let event = sample_event("evt_2", "2025-05-02T12:30:00Z", EventSource::ShareAccessLog);
-
-    let encoded = encode_cursor(&event);
-    let decoded = decode_cursor(&encoded).expect("cursor should decode");
-
-    assert_eq!(decoded.timestamp, event.timestamp);
-    assert_eq!(decoded.source, event.source);
-    assert_eq!(decoded.id, event.id);
+    let place = Place {
+        at: datetime!(2025-05-02 12:30:00.123456 UTC),
+        source: EventSource::ShareAccessLog,
+        id: "evt_2".to_string(),
+    };
+    let decoded = decode_cursor(&encode_cursor(&place)).expect("cursor should decode");
+    assert_eq!(decoded, place);
 }
 
 #[test]
@@ -163,46 +135,6 @@ fn action_group_for_action_classifies_known_prefixes_and_auth_actions() {
         action_group_for_action("custom_event"),
         AuditActionGroup::Other
     );
-}
-
-#[test]
-fn compare_event_order_and_cursor_logic_follow_descending_sort() {
-    let newest = sample_event("evt_3", "2025-05-03T00:00:00Z", EventSource::AuditLog);
-    let same_time_audit = sample_event("evt_2", "2025-05-02T00:00:00Z", EventSource::AuditLog);
-    let same_time_share =
-        sample_event("evt_4", "2025-05-02T00:00:00Z", EventSource::ShareAccessLog);
-    let same_time_lower_id =
-        sample_event("evt_1", "2025-05-02T00:00:00Z", EventSource::ShareAccessLog);
-    let oldest = sample_event("evt_0", "2025-05-01T00:00:00Z", EventSource::AuditLog);
-
-    let mut events = [
-        same_time_share.clone(),
-        oldest.clone(),
-        newest.clone(),
-        same_time_lower_id.clone(),
-        same_time_audit.clone(),
-    ];
-    events.sort_by(compare_event_order);
-
-    assert_eq!(
-        events
-            .iter()
-            .map(|event| event.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["evt_3", "evt_2", "evt_4", "evt_1", "evt_0"]
-    );
-
-    let cursor = CursorPayload {
-        timestamp: "2025-05-02T00:00:00Z".to_string(),
-        source: EventSource::ShareAccessLog,
-        id: "evt_4".to_string(),
-    };
-
-    assert!(!event_after_cursor(&newest, &cursor));
-    assert!(!event_after_cursor(&same_time_audit, &cursor));
-    assert!(!event_after_cursor(&same_time_share, &cursor));
-    assert!(event_after_cursor(&same_time_lower_id, &cursor));
-    assert!(event_after_cursor(&oldest, &cursor));
 }
 
 #[test]
@@ -354,7 +286,7 @@ fn normalize_input_ignores_blank_search_terms() {
     assert_eq!(normalized.action_group, AuditActionGroupFilter::Auth);
     assert_eq!(normalized.result, AuditResultFilter::Success);
     assert_eq!(normalized.search_pattern, None);
-    assert_eq!(normalized.cursor, None);
+    assert_eq!(normalized.after, None);
 }
 
 #[test]
@@ -588,6 +520,59 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
             json!("share_access_log")
         );
         assert_eq!(second_page.body["nextCursor"], serde_json::Value::Null);
+    })
+    .await;
+}
+
+/// More events than one page has, several of them at the same moment and with parts of a second.
+#[tokio::test]
+async fn a_filter_finds_what_is_older_than_everything_else_and_pages_miss_nothing() {
+    with_api_test_app("audit_team_events_all", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        query("INSERT INTO audit_log (id, user_id, action, created_at) SELECT 'event-' || n, $1, CASE WHEN n = 700 THEN 'custom_event' ELSE 'item_updated' END, timestamptz '2025-05-03 09:00+00' - (n / 3) * interval '0.5 seconds' FROM generate_series(1, 700) AS n")
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        query("INSERT INTO share_access_log (id, share_link_id, success, accessed_at) SELECT 'opened-' || n, $1, true, timestamptz '2025-05-03 09:00+00' - n * interval '1 second' FROM generate_series(1, 50) AS n")
+            .bind(&fixture.share_link_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let headers =
+            authenticated_json_headers(&app.issue_session(&fixture.owner_user_id).await.token);
+        let page = async |filter: &str| {
+            let path = format!("/api/v1/audit-events?{filter}");
+            let answer = app.api_json(Method::GET, &path, None, headers.clone()).await;
+            answer.assert_contract_status();
+            answer.body
+        };
+
+        for filter in ["actionGroup=other", "search=custom"] {
+            let found = page(filter).await;
+            assert_eq!(found["events"][0]["id"], json!("event-700"), "{filter}");
+        }
+
+        let mut seen: Vec<(String, String)> = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let found = page(&format!("limit=100{cursor}")).await;
+            for event in found["events"].as_array().unwrap() {
+                let text = |name: &str| event[name].as_str().unwrap().to_owned();
+                seen.push((text("timestamp"), text("id")));
+            }
+            let Some(next) = found["nextCursor"].as_str() else {
+                break;
+            };
+            cursor = format!("&cursor={next}");
+        }
+        let ids: std::collections::HashSet<_> = seen.iter().map(|(_, id)| id).collect();
+        assert_eq!((seen.len(), ids.len()), (750, 750));
+        let times: Vec<_> = seen
+            .iter()
+            .map(|(time, _)| OffsetDateTime::parse(time, &Rfc3339).unwrap())
+            .collect();
+        assert!(times.is_sorted_by(|one, next| one >= next));
     })
     .await;
 }

@@ -381,6 +381,8 @@ type: "itemEditNotSaved"
 field: ItemDraftField
 type: "itemDraftRefused"
 } | {
+type: "itemDraftFits"
+} | {
 itemIds: string[]
 operationId: string
 replicaRevision: string
@@ -1136,6 +1138,11 @@ draft: EditableItemDraft
 guard: ItemEditGuard
 itemId: string
 type: "updateItem"
+} | {
+accountId: string
+draft: EditableItemDraft
+guard: ItemEditGuard
+type: "checkItemDraft"
 } | {
 accountId: string
 credentialId: string

@@ -27,6 +27,7 @@ mock.module("@bittery/ui", () => ({
 }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => client,
+	useRuntimeSession: () => ({ accountId: "lena" }),
 }));
 mock.module("@bittery/i18n/react", () => ({
 	useI18n: () => ({

@@ -5,7 +5,7 @@ import { birthdayWord } from "./birthday";
 import type { Item } from "./items-provider";
 import { phoneLabel } from "./phone-label";
 
-export type OwnVersion = NonNullable<Item["ownVersion"]>;
+type OwnVersion = NonNullable<Item["ownVersion"]>;
 type Version = Partial<Item> | OwnVersion;
 
 /** One thing that the two versions say differently. */

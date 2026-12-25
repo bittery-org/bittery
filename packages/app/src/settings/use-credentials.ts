@@ -23,7 +23,7 @@ import { useItems } from "../items/items-provider";
  * app goes to the lock screen. `unknown`: no answer came, and the same change can be sent again to find
  * out.
  */
-export type CredentialOutcome =
+type CredentialOutcome =
 	| { type: "changed" | "locked" | "unknown" | "wrongPassword" }
 	| { type: "refused"; text: string };
 

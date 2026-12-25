@@ -131,7 +131,7 @@ pub async fn cleanup_pending_attachment_uploads(pool: &PgPool) -> Result<u64, sq
 }
 
 /// Deletes the content of expired links, and 30 days after the end of any link its token, so that
-/// nobody can ask about it any more. The row stays, because the access log belongs to it.
+/// nobody can ask about it any more. The row stays as long as the access log, which belongs to it.
 pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let now = OffsetDateTime::now_utc();
     let expired = query("UPDATE share_link SET status = 'expired', ended_at = expires_at, encrypted_item_data = NULL, encryption_iv = NULL WHERE status = 'active' AND expires_at <= $1")
@@ -167,7 +167,8 @@ pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Err
     Ok(deleted)
 }
 
-/// Deletes old events of the Team log. Only that an Account was deleted stays, without a name: its User
+/// Deletes old events of the Team log, and with them each link that ended before, because it names the
+/// address of its receiver. Only that an Account was deleted stays, without a name: its User
 /// ID may never be used again.
 pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(EVENT_RETENTION_DAYS);
@@ -175,6 +176,7 @@ pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     for statement in [
         "DELETE FROM audit_log WHERE created_at < $1 AND action <> 'account_deleted'",
         "DELETE FROM share_access_log WHERE accessed_at < $1",
+        "DELETE FROM share_link WHERE ended_at < $1",
     ] {
         let done = query(statement).bind(cutoff).execute(pool).await?;
         deleted += done.rows_affected();

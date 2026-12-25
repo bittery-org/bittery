@@ -18,7 +18,7 @@ use crate::{
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     domains::{
         sessions::{
-            control::{end_sessions, record_session_revocations, require_session},
+            control::{end_sessions, require_session},
             service::VerifiedSession,
         },
         vaults::{
@@ -121,7 +121,7 @@ pub(crate) async fn update_email(
         None
     };
 
-    let (old_email, revoked_session_ids) = update_user_email_data(
+    let old_email = update_user_email_data(
         app_state,
         session,
         &new_email,
@@ -131,14 +131,6 @@ pub(crate) async fn update_email(
     )
     .await?;
     deliver_email_changed_notice(&app_state.config, &old_email, language);
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "email_changed",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
     app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
@@ -224,15 +216,7 @@ pub(crate) async fn change_password(
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     let pool = &app_state.db_pool;
 
-    let revoked_session_ids = update_user_password_data(pool, session, &input, kdf_profile).await?;
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "password_changed",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    update_user_password_data(pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
@@ -265,16 +249,7 @@ pub(crate) async fn regenerate_secret_key(
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     let pool = &app_state.db_pool;
 
-    let revoked_session_ids =
-        update_user_secret_key_data(pool, session, &input, kdf_profile).await?;
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "secret_key_regenerated",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
+    update_user_secret_key_data(pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
     insert_audit_event(
         pool,
@@ -421,7 +396,7 @@ async fn update_user_email_data(
     verification_id: Option<&str>,
     input: &UpdateEmailInput,
     kdf_profile: ValidatedKdfProfile,
-) -> Result<(String, Vec<String>), AppError> {
+) -> Result<String, AppError> {
     let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
     if let Some(verification_id) = verification_id {
         let is_used_now = verification_codes(app_state)
@@ -461,7 +436,7 @@ async fn update_user_email_data(
     .await
     .map_err(|error| database_error(error, "Failed to update email"))?;
     announce_changed_member(&mut transaction, &session.user_id, None).await?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
+    end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -472,7 +447,7 @@ async fn update_user_email_data(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit email update"))?;
-    Ok((old_email, ended_sessions))
+    Ok(old_email)
 }
 
 async fn update_user_password_data(
@@ -480,7 +455,7 @@ async fn update_user_password_data(
     session: &VerifiedSession,
     input: &ChangePasswordInput,
     kdf_profile: ValidatedKdfProfile,
-) -> Result<Vec<String>, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
         "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, password_changed_at = now(), recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
@@ -495,7 +470,7 @@ async fn update_user_password_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update password"))?;
-    let ended_sessions = end_sessions(&mut transaction, &session.user_id, None).await?;
+    end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,
         &session.user_id,
@@ -506,7 +481,7 @@ async fn update_user_password_data(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit password update"))?;
-    Ok(ended_sessions)
+    Ok(())
 }
 
 async fn update_user_secret_key_data(
@@ -514,7 +489,7 @@ async fn update_user_secret_key_data(
     session: &VerifiedSession,
     input: &RegenerateSecretKeyInput,
     kdf_profile: ValidatedKdfProfile,
-) -> Result<Vec<String>, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
         "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
@@ -530,7 +505,7 @@ async fn update_user_secret_key_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to regenerate secret key"))?;
-    let ended_sessions = end_sessions(
+    end_sessions(
         &mut transaction,
         &session.user_id,
         Some(&session.session_id),
@@ -546,7 +521,7 @@ async fn update_user_secret_key_data(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit secret key update"))?;
-    Ok(ended_sessions)
+    Ok(())
 }
 
 async fn store_recovery_key_data(

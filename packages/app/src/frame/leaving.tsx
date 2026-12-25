@@ -11,7 +11,7 @@ import {
 } from "react";
 
 /** What somebody would lose, and how Bittery asks about it. */
-export interface Loss {
+interface Loss {
 	title: string;
 	text: string;
 	leave: string;

@@ -3,7 +3,7 @@ import {
 	type InsecureTransportPolicy,
 } from "@bittery/api-contract";
 
-export const INSECURE_HTTP_CAPABILITY = "insecure-http";
+const INSECURE_HTTP_CAPABILITY = "insecure-http";
 
 export class InsecureTransportError extends Error {
 	constructor(
@@ -18,7 +18,7 @@ export class InsecureTransportError extends Error {
 	}
 }
 
-export function parseServerUrlForDiscovery(value: string): URL {
+function parseServerUrlForDiscovery(value: string): URL {
 	let classification: ReturnType<typeof classifyHttpServerUrl>;
 	try {
 		classification = classifyHttpServerUrl(value);

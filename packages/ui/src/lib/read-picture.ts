@@ -65,7 +65,7 @@ function lookOf(image: HTMLImageElement): PictureLook | null {
 }
 
 /** `pixels` is a square of 48, RGBA. Exported for its test. */
-export function lookOfPixels(
+function lookOfPixels(
 	pixels: Uint8ClampedArray,
 	originalWidth: number,
 ): PictureLook | null {

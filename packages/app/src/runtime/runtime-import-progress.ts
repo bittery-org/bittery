@@ -9,7 +9,7 @@ import type {
 } from "@bittery/client-runtime/protocol";
 
 /** The Server refused the accepted work; it had no effect. */
-export class RuntimeOperationRejected extends Error {}
+class RuntimeOperationRejected extends Error {}
 
 /** Observe the durable Operation; detaching this waiter never cancels accepted work. */
 export function waitForRuntimeOperation(

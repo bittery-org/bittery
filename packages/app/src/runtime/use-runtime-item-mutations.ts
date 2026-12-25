@@ -14,14 +14,14 @@ export interface UpdateItemInput {
 	data: Partial<PublicDecryptedItemData>;
 }
 
-export interface ToggleFavoriteInput {
+interface ToggleFavoriteInput {
 	itemId: string;
 	vaultId: string;
 	accountId: string;
 	favorite: boolean;
 }
 
-export interface ItemAddressInput {
+interface ItemAddressInput {
 	itemId: string;
 	vaultId: string;
 	accountId: string;
@@ -64,6 +64,26 @@ export function useUpdateItem() {
 				{
 					accountId: item.accountId,
 					itemId: item.itemId,
+					guard: item.editGuard,
+					draft: mergeRuntimeItemDraft(item, data),
+				},
+				{ signal },
+			);
+		},
+	});
+}
+
+/** Fails as `useUpdateItem` would if Core refuses a line, and saves nothing. */
+export function useCheckItem() {
+	const runtime = useRuntimeClient();
+	return useRuntimeMutation({
+		accountId: ({ item }: UpdateItemInput) => item.accountId,
+		mutationFn: async ({ item, data }: UpdateItemInput, signal) => {
+			if (!item.editGuard)
+				throw new Error("Runtime Item edit authority is unavailable");
+			return runtime.checkItemDraft(
+				{
+					accountId: item.accountId,
 					guard: item.editGuard,
 					draft: mergeRuntimeItemDraft(item, data),
 				},

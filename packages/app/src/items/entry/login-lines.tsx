@@ -1,10 +1,8 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Field, Input } from "@bittery/ui";
-import { type KeyboardEvent, useMemo, useRef } from "react";
-import { useItems } from "../items-provider";
+import { type KeyboardEvent, useRef } from "react";
 import { CodeKeyLine, CodeSettingsLine } from "./code-lines";
 import { EntryLine, useText } from "./lines";
-import { frequentAddresses } from "./naming";
 import { Links, PasswordLine, QuietLink } from "./password-line";
 import { useEntry } from "./use-entry-form";
 
@@ -60,13 +58,8 @@ function Websites() {
 /** Below a new one stand the addresses that somebody uses most, one click away. */
 function UsernameLine() {
 	const { m } = useI18n();
-	const { isNew, draft } = useEntry();
-	const { items } = useItems();
+	const { isNew, usernames } = useEntry();
 	const text = useText("username");
-	const often = useMemo(
-		() => (isNew ? frequentAddresses(items, draft.vaultId) : []),
-		[isNew, items, draft.vaultId],
-	);
 	const links = useRef<HTMLDivElement>(null);
 	const onKeyDown = (event: KeyboardEvent) => {
 		const first = links.current?.querySelector("button");
@@ -78,10 +71,10 @@ function UsernameLine() {
 		<Field
 			label={m.item_step_username()}
 			hint={
-				often.length > 0 && (
+				usernames.length > 0 && (
 					<div ref={links}>
 						<Links>
-							{often.map((address) => (
+							{usernames.map((address) => (
 								<QuietLink
 									key={address}
 									// Tab leads from field to field. Arrow down leads here.

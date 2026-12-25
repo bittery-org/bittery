@@ -7,7 +7,7 @@ import type { DecryptedItemData, ItemCategory } from "@bittery/shared/types";
 /**
  * Vault metadata in the export (items stored flat at the top level)
  */
-export interface ExportedVault {
+interface ExportedVault {
 	id: string;
 	name: string;
 	type: "personal" | "team";
@@ -15,7 +15,7 @@ export interface ExportedVault {
 }
 
 /** An Attachment. Its decrypted bytes are a file of their own in the archive. */
-export interface ExportedAttachment {
+interface ExportedAttachment {
 	filename: string;
 	contentType: string;
 	/** Where they are in the archive. */

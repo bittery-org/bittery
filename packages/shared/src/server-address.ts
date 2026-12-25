@@ -17,7 +17,7 @@ export interface ServerAddress {
 const PAGE = /\/open$/;
 const SECRET = /^[2-9a-hjkmnp-z]{20}$/;
 
-export function readServerSecret(text: string): string | null {
+function readServerSecret(text: string): string | null {
 	const signs = text.trim().replaceAll("-", "").toLowerCase();
 	return SECRET.test(signs) ? (signs.match(/.{4}/g)?.join("-") ?? null) : null;
 }

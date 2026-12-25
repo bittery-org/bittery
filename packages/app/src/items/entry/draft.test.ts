@@ -8,7 +8,6 @@ import {
 	itemDataOf,
 	newDraft,
 	newEntry,
-	problemIn,
 	removeEntry,
 	removeLine,
 	withCategory,
@@ -17,38 +16,35 @@ import {
 
 const plain = (data: object) => JSON.parse(JSON.stringify(data));
 
-test("an imported card with gaps can get another name, and nothing is made up", () => {
+test("an opened form is no change, and it sends what somebody reads", () => {
 	const card = {
 		title: "Imported card",
-		cardNumber: "4111 1111 1111 1112",
+		cardNumber: "4111111111111112",
+		expiryDate: "08/29",
 		billingAddress: "",
 	};
 	const start = draftOf("credit-card", "vault", card);
-	const draft = { ...start, text: { ...start.text, title: "Edited" } };
-	expect(problemIn(draft, start)).toBeNull();
-	expect(plain(itemDataOf(draft, card))).toEqual({ ...card, title: "Edited" });
+	expect(isChanged(start, start, card)).toBe(false);
+	// Core has the tests for what it makes of these.
+	expect(itemDataOf(start, card)).toMatchObject({
+		cardNumber: "4111 1111 1111 1112",
+		expiryDate: "08 / 29",
+	});
 });
 
-test("a new card needs a number and a date that can be right", () => {
-	const card = newDraft("credit-card", "vault", "Visa");
-	const write = (cardNumber: string, expiryDate: string) => ({
-		...card,
-		text: { ...card.text, cardNumber, expiryDate },
-	});
-	expect(problemIn(card, null)).toBe("cardNumber");
-	expect(problemIn(write("4242 4242 4242 4243", "08 / 29"), null)).toBe(
-		"cardNumber",
-	);
-	expect(problemIn(write("4242 4242 4242 4242", "13 / 29"), null)).toBe(
-		"expiryDate",
-	);
-	const good = write("4242 4242 4242 4242", "08 / 29");
-	expect(problemIn(good, null)).toBeNull();
-	expect(plain(itemDataOf(good))).toEqual({
-		title: "Visa",
-		cardNumber: "4242424242424242",
-		expiryDate: "08/29",
-	});
+test("a day of birth is written in the language of the app, and an imported one stays", () => {
+	const birthdayOf = (before: string, written?: string) => {
+		const person = { title: "Lena", dateOfBirth: before };
+		const start = draftOf("identity", "vault", person);
+		const dateOfBirth = written ?? start.text.dateOfBirth;
+		const draft = { ...start, text: { ...start.text, dateOfBirth } };
+		return itemDataOf(draft, person).dateOfBirth;
+	};
+	expect(birthdayOf("1984-05-14")).toBe("1984-05-14");
+	expect(birthdayOf("1984-05-14", "05/15/1984")).toBe("1984-05-15");
+	expect(birthdayOf("05/14/1984")).toBe("05/14/1984");
+	// Core refuses what is no day.
+	expect(birthdayOf("", "02/30/1984")).toBe("02/30/1984");
 });
 
 test("a line goes when the form is saved, and can be brought back until then", () => {
@@ -56,7 +52,8 @@ test("a line goes when the form is saved, and can be brought back until then", (
 	const start = draftOf("login", "vault", login);
 	const without = removeLine(start, "notes");
 	expect(without.lines).toContain("notes");
-	expect(itemDataOf(without, login).notes).toBeUndefined();
+	const change = itemDataOf(without, login);
+	expect({ ...login, ...change }.notes).toBeUndefined();
 	expect(isChanged(without, start, login)).toBe(true);
 	expect(isChanged(bringBack(without, "notes"), start, login)).toBe(false);
 });
@@ -67,30 +64,32 @@ test("an own field that nobody filled in is nothing, and one with only a value i
 	const value = { ...newEntry.secret(), value: "1234" };
 	const draft = { ...start, fields: [empty, value] };
 	expect(isChanged({ ...start, fields: [empty] }, start)).toBe(false);
-	expect(itemDataOf(draft).customFields).toEqual([value]);
 	expect(removeEntry(draft, "fields", empty.id).fields).toEqual([value]);
 	const marked = removeEntry(draft, "fields", value.id);
 	expect(marked.fields).toHaveLength(2);
-	expect(itemDataOf(marked).customFields).toBeUndefined();
+	expect(itemDataOf(marked).customFields).toEqual([empty]);
 });
 
 test("a link for one-time codes fills in everything it knows", () => {
-	const setup =
-		"otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=8";
-	const draft = withCodeSetup(newDraft("totp", "vault"), setup);
-	expect(draft && plain(itemDataOf(draft))).toEqual({
+	const draft = withCodeSetup(newDraft("totp", "vault"), {
+		secret: "JBSWY3DPEHPK3PXP",
+		issuer: "Example",
+		accountName: "alice",
+		algorithm: "SHA1",
+		digits: 8,
+		period: 30,
+	});
+	expect(draft.lines).toEqual(["codeSettings"]);
+	expect(plain(itemDataOf(draft))).toMatchObject({
 		title: "Example",
-		totpSecret: "JBSWY3DPEHPK3PXP",
+		totpSecret: "JBSW Y3DP EHPK 3PXP",
 		totpIssuer: "Example",
 		totpAccountName: "alice",
-		totpAlgorithm: "SHA1",
 		totpDigits: 8,
-		totpPeriod: 30,
 	});
-	expect(withCodeSetup(newDraft("totp", "vault"), "hello")).toBeNull();
 });
 
-test("taking the codes away from a login leaves nothing of them behind", () => {
+test("the key of the codes is named only if somebody could see it", () => {
 	const login = {
 		title: "Shop",
 		totpSecret: "JBSWY3DPEHPK3PXP",
@@ -98,13 +97,12 @@ test("taking the codes away from a login leaves nothing of them behind", () => {
 		totpDigits: 6 as const,
 	};
 	const start = draftOf("login", "vault", login);
-	const data = itemDataOf(removeLine(start, "totpSecret"), login);
-	expect({ ...login, ...data }).toMatchObject({
-		totpSecret: "",
-		totpIssuer: undefined,
-		totpDigits: undefined,
-	});
-	expect(problemIn(removeLine(start, "totpSecret"), start)).toBeNull();
+	const without = itemDataOf(removeLine(start, "totpSecret"), login);
+	expect(without.totpSecret).toBe("");
+	const { totpSecret: _, ...unknown } = login;
+	const hidden = itemDataOf(draftOf("login", "vault", unknown), unknown);
+	expect(hidden.totpSecret).toBeUndefined();
+	expect(plain(hidden)).toMatchObject({ totpIssuer: "Shop", totpDigits: 6 });
 });
 
 test("another kind keeps the name, the note and the tags", () => {
@@ -118,13 +116,10 @@ test("another kind keeps the name, the note and the tags", () => {
 	expect(draft.lines).toEqual(["tags"]);
 });
 
-test("the address of a website is stored whole and shown short", () => {
+test("the address of a website is shown short", () => {
 	const login = { title: "Shop", url: "https://shop.example/" };
 	const start = draftOf("login", "vault", login);
 	expect(start.text.url).toBe("shop.example");
-	expect(itemDataOf(start, login).url).toBe("https://shop.example/");
-	const moved = { ...start, text: { ...start.text, url: "new.example" } };
-	expect(itemDataOf(moved, login).url).toBe("https://new.example");
 });
 
 test("files are added, renamed and removed when the form is saved", () => {
