@@ -2337,6 +2337,11 @@ struct TravelModeProjection: Decodable, Hashable, Sendable, Unprinted {
 	var revision: String
 }
 
+enum UnconfirmedKeyReason: String, Decodable, Hashable, Sendable {
+	case replaced
+	case notMadeByYou
+}
+
 struct UnsavedChange: Decodable, Hashable, Sendable, Unprinted {
 	var acceptedAt: String
 	var hasContent: Bool
@@ -2399,6 +2404,7 @@ struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {
 	var role: VaultProjectionRole
 	var shortForm: String? = nil
 	var unconfirmedKeyId: String? = nil
+	var unconfirmedKeyReason: UnconfirmedKeyReason? = nil
 	var vaultId: String
 	var vaultType: VaultProjectionType
 }

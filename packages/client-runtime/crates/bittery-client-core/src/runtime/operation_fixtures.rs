@@ -1179,7 +1179,7 @@ pub(super) async fn seeded_with(
     let incarnation = Incarnation::from(INCARNATION);
     runtime
         .replica()
-        .install(account_id.clone(), USER.to_owned(), incarnation, None)
+        .install(account_id.clone(), USER.to_owned(), incarnation, None, &[])
         .await
         .unwrap();
     crate::test_fixtures::seed_cache(&runtime.replica, &account_id, vaults, items).await;

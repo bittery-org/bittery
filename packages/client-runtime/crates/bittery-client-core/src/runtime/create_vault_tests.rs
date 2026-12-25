@@ -29,6 +29,7 @@ async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
             "user-1".into(),
             incarnation.clone(),
             None,
+            &[],
         )
         .await
         .unwrap();
@@ -94,6 +95,7 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
             "user-2".into(),
             second_incarnation.clone(),
             None,
+            &[],
         )
         .await
         .unwrap();

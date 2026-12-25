@@ -3731,13 +3731,28 @@ pub struct VaultProjection {
     pub role: VaultProjectionRole,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
-    /// Set while the Vault has a new key that Core could not check. The Vault can be read, and
+    /// Set while the Vault has a key that Core could not check. The Vault can be read, and
     /// nothing is saved or shared in it until `ConfirmVaultKey` names this key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unconfirmed_key_id: Option<String>,
+    /// Why the person is asked about that key. The request is the same for both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed_key_reason: Option<UnconfirmedKeyReason>,
     /// Everybody who can open the Vault, in the order they joined. It is empty for a moment after
     /// this person made the Vault.
     pub members: Vec<VaultMemberProjection>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum UnconfirmedKeyReason {
+    /// Somebody who manages the Vault may have replaced its key. The person can ask them.
+    Replaced,
+    /// The Vault belongs to the person, and still somebody else made its key. That is right only if they
+    /// took it over from somebody who left, or if somebody who manages it with them replaced the key. There
+    /// may be nobody to ask but themselves.
+    NotMadeByYou,
 }
 
 /// Somebody who can open a Vault.

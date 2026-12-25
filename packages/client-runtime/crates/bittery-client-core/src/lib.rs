@@ -99,9 +99,9 @@ pub use protocol::{
     RuntimeStatusProjection, SealedUnlockKey, SecureNoteItemData, SeenPassword, ServerSearch,
     ShareAccessLog, ShareAccessMode, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
     ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus, ToDesktopApp,
-    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeProjection, UnlockKeyRequest,
-    UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
-    VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
+    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
+    UnlockKeyRequest, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess,
+    VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
     VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 

@@ -424,7 +424,7 @@ impl Runtime {
         self.ensure_open()?;
         let installed = self
             .replica
-            .install(account_id.clone(), user_id, incarnation, None);
+            .install(account_id.clone(), user_id, incarnation, None, &[]);
         self.replica.cache(crate::test_fixtures::now(installed)?);
         self.unlock_now(&account_id)
     }
@@ -546,7 +546,13 @@ async fn installed_disk(
     let mut catalog = Vec::new();
     for (account_id, server_url) in accounts {
         replica
-            .install(account_id.clone(), USER.into(), incarnation.clone(), None)
+            .install(
+                account_id.clone(),
+                USER.into(),
+                incarnation.clone(),
+                None,
+                &[],
+            )
             .await
             .unwrap();
         let mut metadata = AccountMetadataDocument::new(
@@ -1054,12 +1060,13 @@ impl TestRuntime {
 
     /// The new key of a Vault that this person is asked to confirm.
     pub(super) fn unconfirmed_key(&self, vault_id: &str) -> Option<String> {
+        self.shown_vault(vault_id).unconfirmed_key_id
+    }
+
+    pub(super) fn shown_vault(&self, vault_id: &str) -> VaultProjection {
         let vaults = self.seen.vaults.lock().unwrap();
         let vault = vaults.iter().find(|vault| vault.vault_id == vault_id);
-        vault
-            .expect("the Vault is visible")
-            .unconfirmed_key_id
-            .clone()
+        vault.expect("the Vault is visible").clone()
     }
 
     pub(super) fn operations(&self) -> Vec<OperationProjection> {
