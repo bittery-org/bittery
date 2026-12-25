@@ -1,5 +1,9 @@
 import SwiftUI
 
+@MainActor func hideKeyboard() {
+	UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
 /// The gate. Unlocking is no place somebody can go back to, so the places that were open wait behind it and
 /// are there again afterwards.
 struct RootView: View {
@@ -28,10 +32,11 @@ struct RootView: View {
 					.transition(.opacity)
 			case .signIn(let account):
 				SignInView(
-					core: core, known: account?.displayIdentity, ended: account?.waitingReason, onSignedIn: model.show,
+					core: core, known: account?.displayIdentity, needsAddress: model.needsAddress, onSignedIn: model.show,
 					onForgotten: model.startRecovery, onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
 				)
 				.environment(\.refusal, model.refusal)
+				.environment(\.ended, account?.waitingReason)
 				.transition(.opacity)
 			case .addAccount:
 				SignInView(core: core, known: nil, onSignedIn: model.show, onForgotten: model.startRecovery, onLeave: { model.addAccount(false) })
@@ -53,8 +58,11 @@ struct RootView: View {
 		.modifier(Signals(core: core, onTouch: model.noteActivity))
 		.preferredColorScheme(colors.scheme)
 		.onChange(of: scenePhase) { _, phase in model.note(phase) }
+		// A field that goes with its page can leave the keyboard behind.
+		.onChange(of: model.root.openAccount) { hideKeyboard() }
 		.onAppear { life.onStale = model.retry }
 		.task(id: model.tries) { await model.watch() }
+		.task(id: model.lockedIds) { await watchJourneys() }
 		.onChange(of: model.root, initial: true) { _, root in
 			life.hasContent = root.hasSecrets
 			// Whoever signs in anew begins at the beginning.
@@ -63,6 +71,21 @@ struct RootView: View {
 			if !model.accounts.isEmpty || root == .signIn(nil) {
 				VaultMemory.forget(allBut: here)
 				Task { await Suggestions.shared.forget(allBut: Set(here)) }
+			}
+		}
+	}
+
+	/// Travel mode may begin on another Device while an Account is locked here, and what iOS shows above the keyboard
+	/// must not outlive the Vaults.
+	private func watchJourneys() async {
+		await withTaskGroup(of: Void.self) { group in
+			for accountId in model.lockedIds {
+				group.addTask { [core] in
+					await core.watch(.travelMode(accountId: accountId)) {
+						guard case .travelMode(let mode)? = $0, mode.isOn else { return }
+						Task { await Suggestions.shared.noteTravelWhileLocked(accountId) }
+					}
+				}
 			}
 		}
 	}

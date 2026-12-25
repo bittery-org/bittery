@@ -15,7 +15,7 @@ struct ItemValues: View {
 		VStack(alignment: .leading, spacing: 0) {
 			if let notes = item.content.data.notes, !notes.isEmpty {
 				line(.itemValueNote) {
-					if isCaptured { HiddenSecret() } else { Text(verbatim: notes).writing(.value).textSelection(.enabled) }
+					if isCaptured { HiddenSecret() } else { SelectableSecret(text: notes, writing: .value) }
 				}
 			}
 			ForEach(values) { value in

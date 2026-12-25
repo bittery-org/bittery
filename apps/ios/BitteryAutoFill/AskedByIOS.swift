@@ -1,14 +1,14 @@
 import AuthenticationServices
 
 extension Asked {
-	init(passwordsFor services: [ASCredentialServiceIdentifier]) { self = .password(websites: services.compactMap(\.website)) }
-	init(codesFor services: [ASCredentialServiceIdentifier]) { self = .code(websites: services.compactMap(\.website)) }
+	init(passwordsFor services: [ASCredentialServiceIdentifier]) { self = .password(websites: services.websites) }
+	init(codesFor services: [ASCredentialServiceIdentifier]) { self = .code(websites: services.websites) }
 
 	init(_ parameters: ASPasskeyCredentialRequestParameters, services: [ASCredentialServiceIdentifier]) {
 		let passkey = PasskeyAsked(
 			rpId: parameters.relyingPartyIdentifier, clientDataHash: parameters.clientDataHash, allowed: parameters.allowedCredentials,
 			needsPerson: parameters.userVerificationPreference.needsPerson)
-		self = .passkey(passkey, websites: services.compactMap(\.website))
+		self = .passkey(passkey, websites: services.websites)
 	}
 
 	/// The answer to one suggestion above the keyboard.
@@ -38,14 +38,29 @@ extension Asked {
 	}
 }
 
+extension [ASCredentialServiceIdentifier] {
+	/// A page that an app shows is not the app. If iOS names the page, what belongs to the app does not fit there.
+	fileprivate var websites: [String] {
+		let pages = filter { $0.type == .URL }
+		return (pages.isEmpty ? self : pages).compactMap(\.website)
+	}
+}
+
 extension ASCredentialServiceIdentifier {
 	/// An address, as Core compares it. A domain has none of its own, and iOS names one only for an encrypted page or app.
 	fileprivate var website: String? {
 		switch type {
 		case .domain: "https://\(identifier)"
-		case .URL: identifier
+		case .URL: withPort
 		default: nil
 		}
+	}
+
+	/// iOS leaves out only the usual port of an address. To Core one without a port says that nobody knows it.
+	private var withPort: String {
+		guard var url = URLComponents(string: identifier), let scheme = url.scheme, url.port == nil else { return identifier }
+		url.port = ["http": 80, "https": 443][scheme]
+		return url.string ?? identifier
 	}
 }
 

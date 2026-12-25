@@ -95,6 +95,22 @@ struct Picture: Sendable {
 	let look: PictureLook
 }
 
+/// A few bytes can describe a picture that fills the memory, and iOS ends the extension for that. So this looks at the
+/// measures first and draws none larger than a tile needs.
+func smallImage(_ data: Data) -> UIImage? {
+	let (largest, shown) = (2048, 256)
+	guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+		let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+		let width = about[kCGImagePropertyPixelWidth] as? Int, let height = about[kCGImagePropertyPixelHeight] as? Int,
+		(1...largest).contains(width), (1...largest).contains(height),
+		let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+			kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceThumbnailMaxPixelSize: min(shown, max(width, height)),
+		] as CFDictionary)
+	else { return nil }
+	return UIImage(cgImage: image)
+}
+
 /// The marks of websites, from the own Server and from nobody else. They stay in memory: on the disk they would
 /// tell without a password where somebody has Accounts.
 @MainActor
@@ -124,14 +140,14 @@ final class Pictures {
 	/// The own picture of a Vault or a Team. Its address changes with it.
 	func own(_ url: String) async -> UIImage? {
 		if let picture = chosen[url] { return picture }
-		let picture = await core.picture(url).flatMap(UIImage.init(data:))
+		let picture = await core.picture(url).flatMap(smallImage)
 		if let picture { chosen[url] = picture }
 		return picture
 	}
 
 	private nonisolated static func fetch(_ website: String, _ serverUrl: String, _ core: any CoreClient) async -> Picture? {
 		guard let url = URL(string: serverUrl)?.appending(components: "favicon", website).appending(queryItems: [.init(name: "size", value: "64")]),
-			let data = await core.picture(url.absoluteString), let image = UIImage(data: data), let pixels = image.cgImage,
+			let data = await core.picture(url.absoluteString), let image = smallImage(data), let pixels = image.cgImage,
 			let look = PictureLook(pixels)
 		else { return nil }
 		return Picture(image: image, look: look)

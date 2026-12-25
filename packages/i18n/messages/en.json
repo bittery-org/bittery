@@ -389,6 +389,7 @@
 	"item_card_ends_in": "ends in {end}",
 	"item_no_password": "None yet",
 	"item_add_password": "Add",
+	"item_select_all": "Select all",
 	"item_copy": "Copy",
 	"item_copy_step": "Copy {label}",
 	"item_copy_step_of": "{step}: {title}",

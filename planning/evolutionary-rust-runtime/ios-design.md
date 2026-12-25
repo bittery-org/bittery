@@ -125,14 +125,37 @@ home.
   the keyboard" and "Only open Bittery's list". Beside the first one stands what it means: "iOS then knows on which websites you
   have a login and with which user name, and shows it without Face ID." Later the settings have it.
 - Never a password, a code, a title, a note or the name of a Vault. The ID means nothing outside of Bittery.
-- It is emptied with Sign out, Remove and when it is turned off. Travel mode empties it before the first Vault goes, and then
-  only what travels comes back. A Lock leaves it: otherwise it would be empty
-  whenever somebody needs it. After a sign-out from elsewhere it stays until the app or the extension runs again.
+- Both processes write it, each one change after the other and always the whole list. The app does so while an Account is open,
+  and the extension after each unlock.
+- It is emptied with Sign out, Remove and when it is turned off, also on the page of the extension. If Travel mode begins while
+  the Account is locked, all of its entries go, because nobody can say then which of them belong to a Vault that has gone. The
+  next unlock brings back what travels. A Lock leaves them: otherwise there would be none whenever somebody needs them.
+- iOS does not say what it has: asked for its list, it answers that there is none. So Bittery keeps the same list itself, sealed
+  with the key of the Device in the folder of the databases, and needs it when there are several Accounts.
+- What happened on another Device reaches the list when the app or the extension runs again, and not before.
 
 **What Core decides.** `FindLogins` and `FillIn` with the address that iOS names, never with something from the app that asks.
 iOS answers for an app only with the websites that this app has proved to be its own. For an app without one the person looks for
 the login and sees both names, as with a foreign page in the browser. If iOS did name a website, a second question follows: whether
 the login gets this address, and for how many other people that counts. For an app without a website nothing is remembered.
+
+**A page inside of something else.** For a field in a frame Safari names the address of the frame and not that of the page around it.
+If iOS names a page, only that counts, and not the websites of the app that shows it.
+
+**What speaks against a login comes first**, also for one that was chosen above the keyboard: that the page has no encryption and
+the login was saved with it, or that nothing fits and the address looks like a saved one. Addresses are shown as they are written
+(`xn--…`), because letters of another alphabet can look like the usual ones. A question that takes the place of another hears no
+yes for half a second.
+
+**How long it stays open.** The master password that somebody types here counts for the period of Face ID as in the app. A list
+that stays open closes after the same time as the app and offers to unlock again.
+
+**At home** nobody owns a name, and each port can be another service. Core compares the whole name and the port there. For a
+suggestion iOS leaves out the port. So Core names no suggestion for such an address, every choice needs a question that shows
+both addresses, and no login keeps an address without its port.
+
+**Pictures.** A few bytes can describe a picture that fills the memory. The app and the extension read its measures first, take
+none above 2048 pixels and draw it with 256 at most.
 
 **Passkeys.** iOS hands over a finished hash of the client data, so Core signs what it did not write. It needs a shape only for
 `mobile`:
@@ -143,8 +166,9 @@ the login gets this address, and for how many other people that counts. For an a
 | Use | RP ID, hash, allowed credential IDs or the one that was chosen, whether the person must be verified. No algorithms | Credential ID, user handle, authenticator data, signature |
 
 - **Algorithm:** ES256 alone, as today. If the list for a new passkey is without it, Core refuses.
+- **What the page shows** is the RP ID, which iOS has checked, and never a name that the website gives itself.
 - **RP ID:** only from iOS, which has checked it for the app or lets a browser vouch for it. There is no origin, and nothing says
-  who asks. A public suffix is refused all the same.
+  who asks. Core takes the RP ID as iOS has checked it, and does not look for public suffixes once more.
 - **The person is verified** each time, because each answer needs a prompt. Core notes the moment of the unlock in this process. For
   one minute it is good for one passkey answer, and then no more. A host cannot say it.
 - **Excluded:** a passkey that is here already needs an answer of its own, because iOS has a code for it.

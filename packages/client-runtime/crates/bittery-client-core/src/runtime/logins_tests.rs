@@ -315,6 +315,29 @@ async fn cards_and_people_go_only_into_pages_with_encryption() {
     }
 }
 
+#[tokio::test]
+async fn an_authenticator_gives_its_code_only_to_a_page_that_the_person_has_seen() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let codes = serde_json::json!({ "category": "authenticator", "data": {
+        "title": "Wolkenkiste", "totpSecret": "JBSWY3DPEHPK3PXP",
+    }});
+    server.add_item(HOME, "codes", &serde_json::from_value(codes).unwrap());
+    let device = TestRuntime::start(&server).await;
+    let page = "https://wolkenkiste.example";
+    assert!(find(&device, page).await.logins.is_empty());
+    let all = [
+        PageValue::UserName,
+        PageValue::Password,
+        PageValue::OneTimeCode,
+    ];
+    let silent = fill_with(&device, "codes", page, &all, false).await;
+    assert_eq!(silent.unwrap_err().code, RuntimeErrorCode::AccessDenied);
+    let values = fill_with(&device, "codes", page, &all, true).await.unwrap();
+    assert_eq!(values.len(), 1);
+    assert!(values[0].0 == PageValue::OneTimeCode && values[0].1.len() == 6);
+}
+
 async fn what_to_save(
     device: &TestRuntime,
     (address, user_name, password): (&str, &str, &str),
