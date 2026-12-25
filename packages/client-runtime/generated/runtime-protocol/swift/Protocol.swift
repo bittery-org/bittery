@@ -15,6 +15,26 @@ enum AccountAccessState: String, Decodable, Hashable, Sendable {
 	case unlocked
 }
 
+enum AccountDeletionOutcome: Decodable, Hashable, Sendable, Unprinted {
+	case deleted(failures: [TeardownPhase] = [])
+	case confirmationEmailMismatch
+	case blocked
+
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		switch try fields.decode(String.self, forKey: .type) {
+		case "deleted": self = try .deleted(failures: fields.decodeIfPresent([TeardownPhase].self, forKey: .failures) ?? [])
+		case "confirmationEmailMismatch": self = .confirmationEmailMismatch
+		case "blocked": self = .blocked
+		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "AccountDeletionOutcome"))
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case failures, type
+	}
+}
+
 struct AccountDisplayIdentity: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var name: String
@@ -23,6 +43,11 @@ struct AccountDisplayIdentity: Decodable, Hashable, Sendable, Unprinted {
 	var serverUrl: String
 	var teamAvatarUrl: String?
 	var teamName: String?
+}
+
+enum AccountKeyKind: String, Encodable, Hashable, Sendable {
+	case secretKey
+	case recoveryKey
 }
 
 struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
@@ -195,6 +220,34 @@ struct CreatedShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var shareUrl: String
 }
 
+enum CredentialChange: Encodable, Hashable, Sendable, Unprinted {
+	case masterPassword(newMasterPassword: String)
+	case email(code: String?, newEmail: String)
+	case secretKey
+	case recoveryKey
+
+	func encode(to encoder: any Encoder) throws {
+		var fields = encoder.container(keyedBy: CodingKeys.self)
+		switch self {
+		case let .masterPassword(newMasterPassword):
+			try fields.encode("masterPassword", forKey: .type)
+			try fields.encode(newMasterPassword, forKey: .newMasterPassword)
+		case let .email(code, newEmail):
+			try fields.encode("email", forKey: .type)
+			try fields.encode(code, forKey: .code)
+			try fields.encode(newEmail, forKey: .newEmail)
+		case .secretKey:
+			try fields.encode("secretKey", forKey: .type)
+		case .recoveryKey:
+			try fields.encode("recoveryKey", forKey: .type)
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case code, newEmail, newMasterPassword, type
+	}
+}
+
 struct CreditCardItemData: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var billingAddress: String? = nil
 	var cardNumber: String? = nil
@@ -240,6 +293,14 @@ extension CreditCardItemData {
 	}
 }
 
+struct CurrentUserData: Decodable, Hashable, Sendable, Unprinted {
+	var hasRecoveryKey: Bool
+	var kitCheckedAt: String? = nil
+	var passwordChangedAt: String
+	var recoveryKeyCreatedAt: String? = nil
+	var role: TeamPageRole
+}
+
 struct CustomField: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var label: String
@@ -252,6 +313,20 @@ enum CustomFieldKind: String, Encodable, Decodable, Hashable, Sendable {
 	case password
 	case email
 	case url
+}
+
+struct DeviceSession: Decodable, Hashable, Sendable, Unprinted {
+	var browserName: String?
+	var browserVersion: String?
+	var createdAt: String
+	var deviceName: String?
+	var id: String
+	var ipAddress: String?
+	var isCurrentSession: Bool
+	var lastActiveAt: String
+	var osName: String?
+	var osVersion: String?
+	var platform: String
 }
 
 enum DuplicateSourceGuard: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -335,7 +410,7 @@ struct EditableLoginItemData: Encodable, Hashable, Sendable, Unprinted {
 	var username: String? = nil
 }
 
-struct EmergencyKit: Decodable, Hashable, Sendable, Unprinted {
+struct EmergencyKit: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var recoveryKey: String? = nil
 	var secretKey: String? = nil
@@ -1192,9 +1267,16 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case cancelTeamInvitation(accountId: String, invitationId: String, teamId: String)
 	case resendTeamInvitation(accountId: String, invitationId: String, teamId: String)
 	case readTeamPage(accountId: String)
+	case readCurrentUser(accountId: String)
+	case changeName(accountId: String, name: String)
+	case checkEmergencyKit(accountId: String, lastCharacters: String)
 	case makePassword(recipe: PasswordRecipe)
 	case ratePassword(password: String)
+	case writeEmergencyKit(kit: EmergencyKit)
 	case readEmergencyKit(text: String)
+	case readDeviceSessions(accountId: String)
+	case renameDeviceSession(accountId: String, deviceName: String, sessionId: String)
+	case revokeDeviceSession(accountId: String, sessionId: String)
 	case readTeamMemberAccess(accountId: String, userId: String)
 	case updateTeam(accountId: String, name: String, teamId: String)
 	case updateVaultMemberRole(accountId: String, role: VaultRole, userId: String, vaultId: String)
@@ -1203,6 +1285,8 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case setVaultImage(accountId: String, image: String, vaultId: String)
 	case removeVaultImage(accountId: String, vaultId: String)
 	case convertVaultType(accountId: String, vaultId: String, vaultType: CreateVaultType)
+	case disableTravelMode(accountId: String, masterPassword: String)
+	case enableTravelMode(accountId: String, stayingVaultIds: [String])
 	case inspectLocalData
 	case resetLocalData
 	case saveUnsavedChange(accountId: String, operationId: String, vaultId: String)
@@ -1212,6 +1296,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case findServer(address: String, insecureTransportConfirmed: Bool)
 	case readSecretKeyHint(email: String, insecureTransportConfirmed: Bool, serverUrl: String)
 	case signIn(email: String, insecureTransportConfirmed: Bool, masterPassword: String, secretKey: String, serverUrl: String)
+	case prepareAccountKey(accountId: String, currentMasterPassword: String, kind: AccountKeyKind)
+	case prepareEmailChange(accountId: String, currentMasterPassword: String, newEmail: String)
+	case changeCredentials(accountId: String, change: CredentialChange, currentMasterPassword: String)
 	case biometricAvailability(accountIds: [String])
 	case setBiometricEnabled(accountId: String, enabled: Bool)
 	case biometricUnlockAccounts(accountIds: [String], promptMessage: String)
@@ -1225,6 +1312,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case quickUnlock(accountId: String, masterPassword: String)
 	case lock(accountId: String)
 	case removeAccount(accountId: String)
+	case deleteAccount(accountId: String, confirmEmail: String, masterPassword: String)
 	case deleteVault(accountId: String, vaultId: String)
 	case updateVault(accountId: String, color: VaultColor? = nil, icon: VaultTextPatch, name: String?, shortForm: VaultTextPatch? = nil, vaultId: String)
 	case createVault(accountId: String, color: VaultColor? = nil, icon: String, name: String, shortForm: String? = nil, vaultType: CreateVaultType)
@@ -1355,15 +1443,41 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .readTeamPage(accountId):
 			try fields.encode("readTeamPage", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+		case let .readCurrentUser(accountId):
+			try fields.encode("readCurrentUser", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+		case let .changeName(accountId, name):
+			try fields.encode("changeName", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(name, forKey: .name)
+		case let .checkEmergencyKit(accountId, lastCharacters):
+			try fields.encode("checkEmergencyKit", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(lastCharacters, forKey: .lastCharacters)
 		case let .makePassword(recipe):
 			try fields.encode("makePassword", forKey: .type)
 			try fields.encode(recipe, forKey: .recipe)
 		case let .ratePassword(password):
 			try fields.encode("ratePassword", forKey: .type)
 			try fields.encode(password, forKey: .password)
+		case let .writeEmergencyKit(kit):
+			try fields.encode("writeEmergencyKit", forKey: .type)
+			try fields.encode(kit, forKey: .kit)
 		case let .readEmergencyKit(text):
 			try fields.encode("readEmergencyKit", forKey: .type)
 			try fields.encode(text, forKey: .text)
+		case let .readDeviceSessions(accountId):
+			try fields.encode("readDeviceSessions", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+		case let .renameDeviceSession(accountId, deviceName, sessionId):
+			try fields.encode("renameDeviceSession", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(deviceName, forKey: .deviceName)
+			try fields.encode(sessionId, forKey: .sessionId)
+		case let .revokeDeviceSession(accountId, sessionId):
+			try fields.encode("revokeDeviceSession", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(sessionId, forKey: .sessionId)
 		case let .readTeamMemberAccess(accountId, userId):
 			try fields.encode("readTeamMemberAccess", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1402,6 +1516,14 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
 			try fields.encode(vaultType, forKey: .vaultType)
+		case let .disableTravelMode(accountId, masterPassword):
+			try fields.encode("disableTravelMode", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(masterPassword, forKey: .masterPassword)
+		case let .enableTravelMode(accountId, stayingVaultIds):
+			try fields.encode("enableTravelMode", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(stayingVaultIds, forKey: .stayingVaultIds)
 		case .inspectLocalData:
 			try fields.encode("inspectLocalData", forKey: .type)
 		case .resetLocalData:
@@ -1440,6 +1562,21 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(masterPassword, forKey: .masterPassword)
 			try fields.encode(secretKey, forKey: .secretKey)
 			try fields.encode(serverUrl, forKey: .serverUrl)
+		case let .prepareAccountKey(accountId, currentMasterPassword, kind):
+			try fields.encode("prepareAccountKey", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(currentMasterPassword, forKey: .currentMasterPassword)
+			try fields.encode(kind, forKey: .kind)
+		case let .prepareEmailChange(accountId, currentMasterPassword, newEmail):
+			try fields.encode("prepareEmailChange", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(currentMasterPassword, forKey: .currentMasterPassword)
+			try fields.encode(newEmail, forKey: .newEmail)
+		case let .changeCredentials(accountId, change, currentMasterPassword):
+			try fields.encode("changeCredentials", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(change, forKey: .change)
+			try fields.encode(currentMasterPassword, forKey: .currentMasterPassword)
 		case let .biometricAvailability(accountIds):
 			try fields.encode("biometricAvailability", forKey: .type)
 			try fields.encode(accountIds, forKey: .accountIds)
@@ -1483,6 +1620,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .removeAccount(accountId):
 			try fields.encode("removeAccount", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+		case let .deleteAccount(accountId, confirmEmail, masterPassword):
+			try fields.encode("deleteAccount", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(confirmEmail, forKey: .confirmEmail)
+			try fields.encode(masterPassword, forKey: .masterPassword)
 		case let .deleteVault(accountId, vaultId):
 			try fields.encode("deleteVault", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1647,7 +1789,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, attachmentId, category, color, contentType, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isHandled, isOn, itemId, keep, keyId, kind, link, linkId, linkToken, lockAccount, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, role, secretKey, serverUrl, shortForm, sourceGuard, sourceItemId, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, vaultId, vaultIds, vaultType, vaults, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, attachmentId, category, change, color, confirmEmail, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isHandled, isOn, itemId, keep, keyId, kind, kit, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, operationId, password, periodMs, promptMessage, query, recipe, role, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, vaultId, vaultIds, vaultType, vaults, written
 	}
 }
 
@@ -1675,14 +1817,23 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case teamInvitationResent(invitationId: String, link: String)
 	case teamInvitationAdminUncertain(action: InvitationAdminAction, invitationId: String, pending: Bool?)
 	case teamPage(page: TeamPageData)
+	case currentUser(user: CurrentUserData)
+	case nameChanged
+	case emergencyKitChecked(isRight: Bool)
 	case passwordMade(made: NewPassword)
 	case passwordRated(strength: NewPasswordStrength)
 	case itemTotp(code: String)
+	case emergencyKitWritten(text: String)
 	case emergencyKitRead(kit: EmergencyKit?)
+	case deviceSessions(sessions: [DeviceSession])
+	case deviceSessionRenamed(deviceName: String, sessionId: String)
+	case deviceSessionRevoked(sessionId: String)
+	case currentDeviceSessionRevokeRefused(sessionId: String)
 	case teamMemberAccess(access: TeamMemberAccess)
 	case teamUpdated(teamId: String)
 	case vaultChanged(vaultId: String)
 	case vaultMemberRoleUpdated(role: VaultRole, userId: String, vaultId: String)
+	case travelMode(accountId: String, result: TravelModeCommandResult)
 	case activityRecorded
 	case networkReturnNoted
 	case deviceRechecked(restartRequired: Bool)
@@ -1699,7 +1850,11 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case serverSearched(answer: ServerSearch)
 	case secretKeyHintRead(hint: String?)
 	case signedIn(accountId: String, userId: String)
+	case accountKeyPrepared(key: String, kit: EmergencyKit)
+	case emailChangePrepared(codeRequired: Bool)
+	case credentialsChanged(unlocked: Bool)
 	case accessChanged(access: AccountAccessState, accountId: String)
+	case accountDeletion(outcome: AccountDeletionOutcome)
 	case vaultDeletionAccepted(operationId: String, replicaRevision: String, vaultId: String)
 	case vaultUpdateAccepted(operationId: String, replicaRevision: String, vaultId: String)
 	case vaultCreationAccepted(operationId: String, replicaRevision: String, vaultId: String)
@@ -1754,14 +1909,23 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "teamInvitationResent": self = try .teamInvitationResent(invitationId: fields.decode(String.self, forKey: .invitationId), link: fields.decode(String.self, forKey: .link))
 		case "teamInvitationAdminUncertain": self = try .teamInvitationAdminUncertain(action: fields.decode(InvitationAdminAction.self, forKey: .action), invitationId: fields.decode(String.self, forKey: .invitationId), pending: fields.decodeIfPresent(Bool.self, forKey: .pending))
 		case "teamPage": self = try .teamPage(page: fields.decode(TeamPageData.self, forKey: .page))
+		case "currentUser": self = try .currentUser(user: fields.decode(CurrentUserData.self, forKey: .user))
+		case "nameChanged": self = .nameChanged
+		case "emergencyKitChecked": self = try .emergencyKitChecked(isRight: fields.decode(Bool.self, forKey: .isRight))
 		case "passwordMade": self = try .passwordMade(made: fields.decode(NewPassword.self, forKey: .made))
 		case "passwordRated": self = try .passwordRated(strength: fields.decode(NewPasswordStrength.self, forKey: .strength))
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
+		case "emergencyKitWritten": self = try .emergencyKitWritten(text: fields.decode(String.self, forKey: .text))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
+		case "deviceSessions": self = try .deviceSessions(sessions: fields.decode([DeviceSession].self, forKey: .sessions))
+		case "deviceSessionRenamed": self = try .deviceSessionRenamed(deviceName: fields.decode(String.self, forKey: .deviceName), sessionId: fields.decode(String.self, forKey: .sessionId))
+		case "deviceSessionRevoked": self = try .deviceSessionRevoked(sessionId: fields.decode(String.self, forKey: .sessionId))
+		case "currentDeviceSessionRevokeRefused": self = try .currentDeviceSessionRevokeRefused(sessionId: fields.decode(String.self, forKey: .sessionId))
 		case "teamMemberAccess": self = try .teamMemberAccess(access: fields.decode(TeamMemberAccess.self, forKey: .access))
 		case "teamUpdated": self = try .teamUpdated(teamId: fields.decode(String.self, forKey: .teamId))
 		case "vaultChanged": self = try .vaultChanged(vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultMemberRoleUpdated": self = try .vaultMemberRoleUpdated(role: fields.decode(VaultRole.self, forKey: .role), userId: fields.decode(String.self, forKey: .userId), vaultId: fields.decode(String.self, forKey: .vaultId))
+		case "travelMode": self = try .travelMode(accountId: fields.decode(String.self, forKey: .accountId), result: fields.decode(TravelModeCommandResult.self, forKey: .result))
 		case "activityRecorded": self = .activityRecorded
 		case "networkReturnNoted": self = .networkReturnNoted
 		case "deviceRechecked": self = try .deviceRechecked(restartRequired: fields.decode(Bool.self, forKey: .restartRequired))
@@ -1778,7 +1942,11 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "serverSearched": self = try .serverSearched(answer: fields.decode(ServerSearch.self, forKey: .answer))
 		case "secretKeyHintRead": self = try .secretKeyHintRead(hint: fields.decodeIfPresent(String.self, forKey: .hint))
 		case "signedIn": self = try .signedIn(accountId: fields.decode(String.self, forKey: .accountId), userId: fields.decode(String.self, forKey: .userId))
+		case "accountKeyPrepared": self = try .accountKeyPrepared(key: fields.decode(String.self, forKey: .key), kit: fields.decode(EmergencyKit.self, forKey: .kit))
+		case "emailChangePrepared": self = try .emailChangePrepared(codeRequired: fields.decode(Bool.self, forKey: .codeRequired))
+		case "credentialsChanged": self = try .credentialsChanged(unlocked: fields.decode(Bool.self, forKey: .unlocked))
 		case "accessChanged": self = try .accessChanged(access: fields.decode(AccountAccessState.self, forKey: .access), accountId: fields.decode(String.self, forKey: .accountId))
+		case "accountDeletion": self = try .accountDeletion(outcome: fields.decode(AccountDeletionOutcome.self, forKey: .outcome))
 		case "vaultDeletionAccepted": self = try .vaultDeletionAccepted(operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultUpdateAccepted": self = try .vaultUpdateAccepted(operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultCreationAccepted": self = try .vaultCreationAccepted(operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision), vaultId: fields.decode(String.self, forKey: .vaultId))
@@ -1811,7 +1979,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, action, answer, attachmentId, baseShareUrl, code, count, currentTeamId, enabled, failures, field, found, hardware, hint, icon, inactivityTimeoutMs, invitationId, invitations, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, page, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, results, role, scope, setup, status, strength, suggestions, teamId, teamName, type, userId, value, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case access, accountId, accounts, action, answer, attachmentId, baseShareUrl, code, codeRequired, count, currentTeamId, deviceName, enabled, failures, field, found, hardware, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 
@@ -2101,6 +2269,25 @@ struct TotpSetup: Decodable, Hashable, Sendable, Unprinted {
 	var issuer: String? = nil
 	var period: Int
 	var secret: String
+}
+
+enum TravelModeCommandResult: Decodable, Hashable, Sendable, Unprinted {
+	case confirmed
+	case retryRequired
+	case uncertain
+
+	init(from decoder: any Decoder) throws {
+		switch try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .type) {
+		case "confirmed": self = .confirmed
+		case "retryRequired": self = .retryRequired
+		case "uncertain": self = .uncertain
+		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "TravelModeCommandResult"))
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case type
+	}
 }
 
 struct TravelModeProjection: Decodable, Hashable, Sendable, Unprinted {
