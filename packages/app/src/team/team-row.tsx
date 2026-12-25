@@ -20,6 +20,7 @@ import {
 } from "@bittery/ui";
 import { IconChevronDown, IconImage } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
+import { useChangeLoss } from "../frame/leaving";
 import { useToast } from "../frame/messages";
 import { isPictureFine, type Picture, usePictureUrl } from "../vaults/picture";
 import { TEAM_KEYS } from "./use-team";
@@ -35,11 +36,14 @@ export function TeamRow({
 	isOpen,
 	onOpen,
 	onClose,
+	onSaved,
 }: {
 	team: TeamDetails;
 	isOpen: boolean;
 	onOpen: () => void;
 	onClose: () => void;
+	/** Nothing is left that could be lost. */
+	onSaved: () => void;
 }) {
 	const { m } = useI18n();
 	return (
@@ -67,7 +71,13 @@ export function TeamRow({
 						isOpen
 							? {
 									under: m.team_itself_text(),
-									content: <TeamForm team={team} onDone={onClose} />,
+									content: (
+										<TeamForm
+											team={team}
+											onSaved={onSaved}
+											onCancel={onClose}
+										/>
+									),
 									onClose,
 									backWord: m.cancel(),
 									testId: "team-card",
@@ -80,7 +90,15 @@ export function TeamRow({
 	);
 }
 
-function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
+function TeamForm({
+	team,
+	onSaved,
+	onCancel,
+}: {
+	team: TeamDetails;
+	onSaved: () => void;
+	onCancel: () => void;
+}) {
 	const { m } = useI18n();
 	const toast = useToast();
 	const file = useRef<HTMLInputElement>(null);
@@ -90,6 +108,10 @@ function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
 	const rename = useRuntimeUpdateTeam(TEAM_KEYS);
 	const setImage = useRuntimeSetTeamImage(TEAM_KEYS);
 	const isSaving = rename.isPending || setImage.isPending;
+	useChangeLoss(
+		(name !== team.name && m.team_name()) ||
+			(picture !== team.imageUrl && m.team_picture()),
+	);
 	const save = async () => {
 		const written = name.trim();
 		if (written === "" || isSaving) return;
@@ -101,7 +123,7 @@ function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
 					teamId: team.id,
 					file: picture instanceof File ? picture : null,
 				});
-			onDone();
+			onSaved();
 			toast(m.team_saved());
 		} catch (error) {
 			if (!isCancelled(error))
@@ -160,7 +182,7 @@ function TeamForm({ team, onDone }: { team: TeamDetails; onDone: () => void }) {
 				</FieldGroup>
 			</Still>
 			<DialogFooter className="mt-1">
-				<Button onClick={onDone} className="phone:hidden">
+				<Button onClick={onCancel} className="phone:hidden">
 					{m.cancel()}
 				</Button>
 				<Button

@@ -17,7 +17,7 @@ export { ServerProblemRoute } from "./pages/server-problem";
 export { TrashPage } from "./pages/trash-page";
 export { type Knocked, type Platform, PlatformProvider } from "./platform";
 export { useAnswerInvitation } from "./runtime/use-answer-invitation";
-export { useServerSendsMail } from "./runtime/use-server-sends-mail";
+export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
 export { SettingLine } from "./settings/setting-line";
 export { SettingsPage } from "./settings/settings-page";

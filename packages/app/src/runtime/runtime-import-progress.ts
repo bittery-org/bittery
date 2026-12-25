@@ -3,31 +3,7 @@ import {
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 
-import type {
-	OperationProjection,
-	OperationsProjection,
-} from "@bittery/client-runtime/protocol";
-
-/** The Server refused the accepted work; it had no effect. */
-class RuntimeOperationRejected extends Error {}
-
-/** Observe the durable Operation; detaching this waiter never cancels accepted work. */
-export function waitForRuntimeOperation(
-	client: Pick<RuntimeClient, "operations">,
-	accountId: string,
-	operationId: string,
-	signal: AbortSignal,
-): Promise<OperationProjection> {
-	return waitForOperations(client, accountId, signal, ({ operations }) => {
-		const operation = operations.find(
-			(entry) => entry.operationId === operationId,
-		);
-		if (!operation || operation.resolution === "pending") return undefined;
-		if (operation.resolution === "rejected")
-			throw new RuntimeOperationRejected("Operation rejected");
-		return operation;
-	});
-}
+import type { OperationsProjection } from "@bittery/client-runtime/protocol";
 
 /** Looks at the Operations until `find` finds in them what it wants to know. */
 export function waitForOperations<Answer>(

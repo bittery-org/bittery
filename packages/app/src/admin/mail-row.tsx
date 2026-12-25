@@ -10,7 +10,7 @@ import { IconMail } from "@bittery/ui/icons";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { usePlatform } from "../platform";
-import { useServerSendsMail } from "../runtime/use-server-sends-mail";
+import { useServerSendsMail } from "../runtime/use-server-meta";
 
 const GUIDE = "https://bittery.com/docs/self-hosting/configuration#email";
 
@@ -20,7 +20,8 @@ export function MailRow() {
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
-	const sendsMail = useServerSendsMail(usePlatform().publicApi);
+	const { publicApi, serverUrl } = usePlatform();
+	const sendsMail = useServerSendsMail(publicApi, serverUrl);
 	const test = useRuntimeMutation({
 		accountId: () => accountId,
 		mutationFn: (account: string, signal) =>

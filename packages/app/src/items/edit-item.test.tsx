@@ -46,13 +46,22 @@ const items = [
 	login("Flowers", "Office"),
 ];
 
-/** "Cinema" is open, as its form. */
-async function openForm() {
+/** "Cinema" is open, and this button of it was pressed. */
+async function openForm(button = "item-edit-button") {
 	const account = await openAccounts("mine");
 	await account.show([vault("Home"), vault("Office")], items);
 	page.search = { itemId: "Cinema" };
 	account.render(
-		<PlatformProvider platform={{} as never}>
+		<PlatformProvider
+			platform={
+				{
+					serverUrl: "https://mine.example.test",
+					publicApi: () => ({
+						meta: { get: async () => ({ capabilities: ["mail"] }) },
+					}),
+				} as never
+			}
+		>
 			<ItemsProvider>
 				<LeavingProvider>
 					<VaultKeyTalkProvider>
@@ -73,7 +82,7 @@ async function openForm() {
 		</PlatformProvider>,
 	);
 	await account.settled();
-	fireEvent.click(screen.getByTestId("item-edit-button"));
+	fireEvent.click(screen.getByTestId(button));
 	await account.settled();
 	return account;
 }
@@ -162,5 +171,27 @@ test("nothing can be changed while it is saved", async () => {
 	writeTitle("Another try");
 	expect(title()?.value).toBe("Another try");
 	expect(title()?.closest("[inert]") === null).toBe(true);
+	await account.runtime.close();
+});
+
+test("what somebody writes for a link stays when the list gets another order", async () => {
+	const account = await openForm("item-share-button");
+	fireEvent.click(screen.getByRole("radio", { name: "Only certain people" }));
+	fireEvent.click(screen.getByRole("radio", { name: "30 days" }));
+	const field = () => screen.getByTestId<HTMLInputElement>("share-email");
+	fireEvent.change(field(), { target: { value: "ada@example.test" } });
+	fireEvent.keyDown(field(), { key: "Enter" });
+	fireEvent.change(field(), { target: { value: "berta@exam" } });
+	for (const _ of ["vault", "name"]) {
+		fireEvent.click(screen.getByText("Another order"));
+		await account.settled();
+		screen.getByText("ada@example.test");
+		expect(field().value).toBe("berta@exam");
+		expect(
+			screen
+				.getByRole("radio", { name: "30 days" })
+				.getAttribute("aria-checked"),
+		).toBe("true");
+	}
 	await account.runtime.close();
 });
