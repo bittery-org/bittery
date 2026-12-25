@@ -150,13 +150,13 @@ const nobodyHasTheTurn = (tab: Page) =>
 		)
 		.toBe(0);
 
-/** The Items that the tabs of this browser send from now on, each as often as it is sent. */
-function sentItems(context: BrowserContext): string[] {
-	const sent: string[] = [];
+/** The Items that the tabs of this browser send from now on. */
+function sentItems(context: BrowserContext): Set<string> {
+	const sent = new Set<string>();
 	context.on("request", (request) => {
 		const [, itemId] =
 			new URL(request.url()).pathname.match(/\/items\/([^/]+)$/) ?? [];
-		if (request.method() === "PUT" && itemId !== undefined) sent.push(itemId);
+		if (request.method() === "PUT" && itemId !== undefined) sent.add(itemId);
 	});
 	return sent;
 }
@@ -193,6 +193,11 @@ test("two tabs edit side by side, count as one device and lock together", async 
 	await expect
 		.poll(() => [...sent].sort())
 		.toEqual([fromFirst, fromSecond].sort());
+	// A tab that waits for an answer for more than five seconds loses its turn, and then the other one
+	// sends the same once more. The Server decides about it once.
+	await Promise.all([expectAllSent(first), expectAllSent(second)]);
+	const versions = `SELECT version FROM item WHERE id IN ('${fromFirst}', '${fromSecond}')`;
+	expect(runE2eSql(`COPY (${versions}) TO STDOUT`)).toBe("1\n1");
 
 	// A new Vault makes every tab load everything again.
 	const created = await createVault(first, "Created in the first tab");

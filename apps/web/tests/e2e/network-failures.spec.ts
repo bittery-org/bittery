@@ -27,6 +27,7 @@ import {
 	expectAllSent,
 	gotoRoute,
 	itemRow,
+	openVault,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -148,7 +149,10 @@ test.afterAll(async () => {
 /** What only the first page asks the Server for. */
 const INVITATIONS_ENDPOINT = "/api/v1/users/me/team-invitations";
 
-/** Goes on to the first page inside the app, so nothing is loaded again. */
+/**
+ * Goes on to the first page inside the app, so nothing is loaded again. The page of the Vault has to be
+ * there before: whoever turns back earlier never left the first page, and then nobody asks the Server.
+ */
 async function openFirstPage(): Promise<void> {
 	await page.locator('a[href="/vaults"]').first().click();
 	await page.waitForURL("**/vaults");
@@ -166,7 +170,7 @@ async function expectVaultRouteHealthy(): Promise<void> {
 	// A toast stays as long as the pointer is over it.
 	await page.mouse.move(0, 0);
 	await closeVaultMembers(page);
-	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await openVault(page, vaultId);
 	await expect(itemRow(page, seedTitle)).toBeVisible();
 	await expect(errorToast(page)).toHaveCount(0);
 }
@@ -175,7 +179,7 @@ test("an unreachable API surfaces as an error toast with a retry action, and ret
 	test.setTimeout(SETUP_BUDGET_MS);
 	await simulator.simulateDnsFailure(API_URL_PATTERN);
 
-	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await openVault(page, vaultId);
 	await openFirstPage();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
@@ -221,7 +225,7 @@ test("a slow API keeps nobody waiting for a Vault, and is not an error", async (
 	page.on("request", remember);
 	page.on("response", count);
 	try {
-		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+		await openVault(page, vaultId);
 		// The Items were there before the Server had said anything.
 		expect(answers).toBe(0);
 		const answer = invitationsAnswer(ERROR_SURFACE_TIMEOUT_MS);
@@ -252,7 +256,7 @@ test("an intermittent drop is reported but does not cost the route its data, and
 		await route.continue();
 	});
 
-	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await openVault(page, vaultId);
 	// Items are read from the encrypted local cache, so the route keeps its
 	// contents even though the requests behind it were dropped.
 	await expect(itemRow(page, seedTitle)).toBeVisible();
@@ -286,7 +290,7 @@ for (const failure of [
 				candidate.status() === expectedStatus,
 			{ timeout: ERROR_SURFACE_TIMEOUT_MS },
 		);
-		await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+		await openVault(page, vaultId);
 		await openFirstPage();
 		const toast = await pinnedErrorToast();
 		expect((await response).status()).toBe(expectedStatus);
@@ -311,7 +315,7 @@ test("a request that never answers is not left hanging: it ends in the same erro
 			await route.continue();
 	});
 
-	await gotoRoute(page, `/vaults/${vaultId}`, itemRow(page, seedTitle));
+	await openVault(page, vaultId);
 	await openFirstPage();
 	const toast = await pinnedErrorToast();
 	await expect(toast).toContainText(SERVER_PROBLEM);
