@@ -35,6 +35,7 @@ import { useUploadFile } from "../runtime/use-runtime-item-attachments";
 import { type Draft, type FileChanges, newDraft } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
 import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
+import type { Writing } from "./entry/writing";
 import { kindName } from "./item-kind";
 import { useItems } from "./items-provider";
 
@@ -50,6 +51,8 @@ interface NewItemProps {
 	/** What somebody was looking for and did not find. */
 	title: string;
 	vaultId: string;
+	/** What somebody had written before Bittery locked. */
+	written: Writing | null;
 	/** Answers with nothing if the form has to stay. */
 	onCreate: (
 		category: ItemCategory,
@@ -82,6 +85,7 @@ export function NewItemDialog({
 function NewItem({
 	title,
 	vaultId,
+	written,
 	onCreate,
 	onDone,
 	onCancel,
@@ -94,13 +98,20 @@ function NewItem({
 		const cardholderName = me?.name ?? "";
 		return { ...draft, text: { ...draft.text, cardholderName } };
 	});
-	const form = useEntryForm({ accountId: accountId ?? "", start });
 	const uploadFile = useUploadFile();
 	const [left, setLeft] = useState<{
 		created: CreatedItem;
 		files: readonly NewFile[];
 		problem: string;
 	} | null>(null);
+	const [kept] = useState({ current: written });
+	const form = useEntryForm({
+		accountId: accountId ?? "",
+		start,
+		kept,
+		// Once it is saved, only its files are missing.
+		outlivesLock: left ? undefined : null,
+	});
 	useLoss(
 		form.isChanged && !left
 			? {

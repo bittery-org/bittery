@@ -4,6 +4,7 @@ use super::vault_key::{
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
+    protocol::DraftPlace,
     replica::{
         AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
         ImmutableHttpRequest, ItemOverlay, OperationKind, RejectionCode, ResourceRef, SealedUnder,
@@ -316,10 +317,14 @@ impl Runtime {
         if let Some(field) = item_form::wrong_line(&draft, None) {
             return Ok(RuntimeResponse::ItemDraftRefused { field });
         }
-        self.accept_new_item(account_id, cancellation, |_, _| {
-            Ok((vault_id.clone(), draft.clone()))
-        })
-        .await
+        let accepted = self
+            .accept_new_item(account_id.clone(), cancellation, |_, _| {
+                Ok((vault_id.clone(), draft.clone()))
+            })
+            .await?;
+        let category = draft.category();
+        self.end_draft(&account_id, &DraftPlace::New { category });
+        Ok(accepted)
     }
 
     /// Creates an Item from a draft that is chosen from what is stored at that moment.
@@ -380,6 +385,7 @@ impl Runtime {
                 return Ok(RuntimeResponse::ItemDraftRefused { field });
             }
         }
+        let is_form = matches!(intent, ExistingItemIntent::Update { .. });
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
@@ -392,6 +398,10 @@ impl Runtime {
                 Ok((operation, rejected))
             })
             .await?;
+        if is_form {
+            let item_id = item_id.clone();
+            self.end_draft(&account_id, &DraftPlace::Item { item_id });
+        }
         if let Some(code) = work.value {
             return Ok(RuntimeResponse::ItemEditNotSaved {
                 operation_id: work.operation_id,
