@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import cases from "../../../client-runtime/item-list-cases.json";
-import { ItemSearch, readShortForm } from "../search/find-items";
+import { ItemSearch, lookFor } from "../search/find-items";
 import { sortedVaults } from "../vaults/vault-look";
 import { arrange, type Sorting } from "./arrange";
 import { ItemNames } from "./item-names";
@@ -21,22 +21,23 @@ const vaults = sortedVaults(
 				name,
 				icon,
 				shortForm,
+				lastUsedAt: null,
 			}) as RuntimeVaultOption,
 	),
 );
-const items = cases.items
-	.filter((item) => !("deletedAt" in item))
-	.map(
-		({ itemId, category, data, usedAt = null, ...item }) =>
-			({
-				tags: [],
-				...data,
-				...item,
-				id: itemId,
-				category: category === "authenticator" ? "totp" : category,
-				lastUsedAt: usedAt,
-			}) as unknown as Item,
-	);
+const all = cases.items.map(
+	({ itemId, category, data, usedAt = null, ...item }) =>
+		({
+			tags: [],
+			...data,
+			...item,
+			id: itemId,
+			category: category === "authenticator" ? "totp" : category,
+			lastUsedAt: usedAt,
+		}) as unknown as Item,
+);
+const items = all.filter(({ deletedAt }) => !deletedAt);
+const trashedItems = all.filter(({ deletedAt }) => deletedAt);
 const ids = (list: readonly Item[]) => list.map(({ id }) => id);
 
 test("the Vaults, the tags and what stands beside a name", () => {
@@ -73,18 +74,29 @@ const search = new ItemSearch(items, {
 	usedAt: ({ lastUsedAt }) => lastUsedAt,
 	vaultName: ({ vaultId }) =>
 		vaults.find(({ id }) => id === vaultId)?.name ?? "",
-	kindName: () => "",
 });
-for (const { query, hits, reason, near = [] } of expected.searches)
-	test(`a search for "${query}"`, () => {
-		const { vaultIds, rest } = readShortForm(query, vaults);
-		const inNamed = vaultIds.size > 0 ? search.find(rest, vaultIds) : [];
-		const isInNamed = inNamed.length > 0;
-		const found = isInNamed ? inNamed : search.find(query);
-		expect(ids(found.map(({ item }) => item))).toEqual(hits);
-		const [first] = found;
-		expect(first && search.reasonOf(first, isInNamed ? rest : query)).toEqual(
-			reason,
-		);
-		expect(found.length > 0 ? [] : ids(search.near(query))).toEqual(near);
+const places = { sortedVaults: vaults, tags: rankTags(items), trashedItems };
+for (const wanted of expected.searches)
+	test(`a search for "${wanted.query}"`, () => {
+		const found = lookFor(wanted.query, search, places);
+		const [first] = found.hits;
+		const { query, hits, ...more } = wanted;
+		expect<object>({
+			hits: ids(found.hits.map(({ item }) => item)),
+			reason: first && search.reasonOf(first, found.marked),
+			vaults: found.vaults.map(({ vault }) => vault.id),
+			tags: found.tags,
+			deleted: ids(found.deleted),
+			isPlaceMeant: found.isPlaceMeant,
+			near: ids(found.near),
+		}).toEqual({
+			hits,
+			reason: undefined,
+			vaults: [],
+			tags: [],
+			deleted: [],
+			isPlaceMeant: false,
+			near: [],
+			...more,
+		});
 	});

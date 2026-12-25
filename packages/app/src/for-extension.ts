@@ -34,7 +34,6 @@ export {
 } from "./items/entry/password-maker";
 export { type ItemChange, useEntryForm } from "./items/entry/use-entry-form";
 export type { Writing } from "./items/entry/writing";
-export { kindName } from "./items/item-kind";
 export { ItemTile } from "./items/item-tile";
 export { ItemValues } from "./items/item-values";
 export { type Item, ItemsProvider, useItems } from "./items/items-provider";

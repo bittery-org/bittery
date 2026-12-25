@@ -7,7 +7,13 @@ import {
 	screen,
 } from "@testing-library/react";
 import { useRef } from "react";
-import { login, openAccounts, page, vault } from "../testing/open-account";
+import {
+	login,
+	navigate,
+	openAccounts,
+	page,
+	vault,
+} from "../testing/open-account";
 
 const { ItemsProvider } = await import("../items/items-provider");
 const { ItemActionsProvider } = await import("../items/item-actions");
@@ -102,7 +108,7 @@ test("a screen reader hears how many there are, and which one is marked", async 
 	await account.runtime.close();
 });
 
-test("nothing out of the Trash of a Vault that somebody only reads is offered to them", async () => {
+test("whoever only reads a Vault is led to its Trash and takes nothing out of it", async () => {
 	const account = await openAccounts("mine");
 	const trashed = (id: string, vaultId: string) => ({
 		...login(id, vaultId),
@@ -115,8 +121,10 @@ test("nothing out of the Trash of a Vault that somebody only reads is offered to
 	show(account);
 	await account.settled();
 	expect(screen.getAllByText("Restore")).toHaveLength(1);
-	expect(document.body.textContent).toContain("Old bakery");
-	expect(document.body.textContent).not.toContain("Other bakery");
+	navigate.mockClear();
+	fireEvent.click(screen.getByText(/Other/));
+	expect(navigate.mock.calls).toEqual([[{ to: "/vaults/trash" }]]);
+	expect(account.sent("restoreItem")).toEqual([]);
 	await account.runtime.close();
 });
 

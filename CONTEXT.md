@@ -336,7 +336,7 @@ An adapter for one other password manager's export format. Supporting a new comp
 _Avoid_: importer, converter, migration source
 
 **Import preview**:
-The parsed but not-yet-saved result of reading an export file — its source vaults, items, warnings and errors — shown to the user before anything is written.
+The parsed but not-yet-saved result of reading an export file — its source vaults, items and what does not come along — shown to the user before anything is written.
 _Avoid_: dry run, staging, draft import
 
 **Source vault**:

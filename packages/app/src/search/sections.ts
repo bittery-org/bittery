@@ -5,24 +5,15 @@ import { useLocation } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { latestFirst } from "../items/arrange";
 import { useItemActions } from "../items/item-actions";
-import { kindName } from "../items/item-kind";
 import { type Item, useItems } from "../items/items-provider";
 import { useArrival } from "../items/sorting";
 import { type TeamPerson, useTeam } from "../team/use-team";
 import { type Command, findCommands, useCommands } from "./commands";
-import {
-	type ItemHit,
-	ItemSearch,
-	type Reason,
-	readShortForm,
-} from "./find-items";
+import { type ItemHit, ItemSearch, lookFor, type Reason } from "./find-items";
 
 /** More than this nobody reads. Another letter helps more. */
 const MOST_HITS = 60;
-const MOST_VAULTS = 6;
 const MOST_RECENT_ITEMS = 3;
-const MOST_TAGS = 3;
-const MOST_DELETED = 3;
 const MOST_PEOPLE = 5;
 
 /** One row among the hits. */
@@ -45,7 +36,8 @@ export type Entry =
 	| { kind: "tag"; id: string; tag: string }
 	| { kind: "command"; id: string; command: Command }
 	| { kind: "person"; id: string; person: TeamPerson }
-	| { kind: "deleted"; id: string; item: Item }
+	/** Whoever only reads its Vault takes nothing out of the Trash, and is led there. */
+	| { kind: "deleted"; id: string; item: Item; canRestore: boolean }
 	| { kind: "elsewhere"; id: string; count: number };
 
 interface Section {
@@ -58,8 +50,8 @@ interface Section {
 /** Puts the hits in sections. What somebody probably means stands on top. */
 export function useSections(query: string, vaultId: string | undefined) {
 	const { m } = useI18n();
-	const { countIn, listedItems, trashedItems, sortedVaults, tags, vaultById } =
-		useItems();
+	const all = useItems();
+	const { countIn, listedItems, vaultById } = all;
 	const { canWrite } = useItemActions();
 	const commands = useCommands();
 	const people = useTeam().data?.members ?? [];
@@ -72,30 +64,14 @@ export function useSections(query: string, vaultId: string | undefined) {
 			new ItemSearch(listedItems, {
 				usedAt,
 				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
-				kindName: (item) => kindName[item.category](m),
 			}),
-		[listedItems, usedAt, vaultById, m],
+		[listedItems, usedAt, vaultById],
 	);
-	const { vaultIds: named, rest } = useMemo(
-		() => readShortForm(query, sortedVaults),
-		[query, sortedVaults],
-	);
-	const inNamed = useMemo(
-		() => (named.size > 0 ? search.find(rest, named) : []),
-		[search, rest, named],
-	);
-	const isInNamed = inNamed.length > 0;
-	const everywhere = useMemo(
-		() => (isInNamed ? [] : search.find(query)),
-		[search, query, isInNamed],
-	);
-	const hits = isInNamed ? inNamed : everywhere;
-	const near = useMemo(
-		() => (query && hits.length === 0 ? search.near(query) : []),
-		[search, query, hits],
+	const { hits, marked, vaults, tags, deleted, isPlaceMeant, near } = useMemo(
+		() => lookFor(query, search, all, vaultId),
+		[query, search, all, vaultId],
 	);
 	const small = plain(query);
-	const marked = isInNamed ? rest : query;
 	const itemEntry = (item: Item): Entry => ({
 		kind: "item",
 		id: item.id,
@@ -113,25 +89,6 @@ export function useSections(query: string, vaultId: string | undefined) {
 			}),
 		);
 
-	const vaults = query
-		? sortedVaults
-				.filter(
-					({ id, name }) =>
-						id !== vaultId && (named.has(id) || fits(name, query)),
-				)
-				.sort(
-					(a, b) =>
-						Number(named.has(b.id)) - Number(named.has(a.id)) ||
-						Number(plain(b.name).startsWith(small)) -
-							Number(plain(a.name).startsWith(small)) ||
-						latestFirst(a.lastUsedAt, b.lastUsedAt),
-				)
-				.slice(0, MOST_VAULTS)
-		: [];
-	const foundTags =
-		small.length > 1
-			? tags.filter((tag) => plain(tag).startsWith(small)).slice(0, MOST_TAGS)
-			: [];
 	const places: Section = {
 		title:
 			vaults.length > 1
@@ -141,17 +98,15 @@ export function useSections(query: string, vaultId: string | undefined) {
 					: m.tags(),
 		entries: [
 			...vaults.map(
-				(vault): Entry => ({
+				({ vault, isNamed }): Entry => ({
 					kind: "vault",
 					id: `vault:${vault.id}`,
 					vault,
-					isNamed: named.has(vault.id),
+					isNamed,
 					count: countIn.get(vault.id) ?? 0,
 				}),
 			),
-			...foundTags.map(
-				(tag): Entry => ({ kind: "tag", id: `tag:${tag}`, tag }),
-			),
+			...tags.map((tag): Entry => ({ kind: "tag", id: `tag:${tag}`, tag })),
 		],
 	};
 	const folk: Section = {
@@ -171,14 +126,6 @@ export function useSections(query: string, vaultId: string | undefined) {
 						}))
 				: [],
 	};
-	// The short form alone means the Vault. With another word it means something in it.
-	const isPlaceMeant =
-		named.size > 0 && (rest === "" || isInNamed)
-			? rest === "" && vaults.length > 0
-			: vaults.some((vault) => plain(vault.name).startsWith(small)) ||
-				(places.entries.length > 0 &&
-					!hits.some((hit) => fits(hit.item.title, query)));
-
 	const here = vaultId
 		? hits.filter((hit) => hit.item.vaultId === vaultId)
 		: [];
@@ -196,7 +143,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 	// The Vault above says how many Items it has, so what lies elsewhere has to be said.
 	const [meant] = isPlaceMeant && vaults.length === 1 ? vaults : [];
 	const outside = meant
-		? away.filter((hit) => hit.item.vaultId !== meant.id).length
+		? away.filter((hit) => hit.item.vaultId !== meant.vault.id).length
 		: 0;
 	const countWord =
 		hits.length === 1
@@ -222,13 +169,6 @@ export function useSections(query: string, vaultId: string | undefined) {
 					entries: shownHits(away, areInOneVault ? "foundInVault" : "found"),
 					more: away.length - MOST_HITS,
 				};
-	const deleted =
-		small.length > 1
-			? trashedItems
-					// Whoever only reads a Vault takes nothing out of its Trash.
-					.filter((each) => canWrite(each) && fits(each.title, query))
-					.slice(0, MOST_DELETED)
-			: [];
 	const recent = query
 		? []
 		: listedItems
@@ -267,6 +207,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 					kind: "deleted",
 					id: `deleted:${each.id}`,
 					item: each,
+					canRestore: canWrite(each),
 				}),
 			),
 		},
