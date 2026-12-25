@@ -114,7 +114,8 @@ async function showQuestion(): Promise<void> {
 	const { host, root } = standOnTop();
 	host.style.top = `${EDGE_PX}px`;
 	host.style.right = `${EDGE_PX}px`;
-	host.style.width = `${WIDTH_PX}px`;
+	const width = Math.min(WIDTH_PX, innerWidth - 2 * EDGE_PX);
+	host.style.width = `${width}px`;
 	const closed = () => {
 		isAsking = false;
 		host.remove();
@@ -125,8 +126,8 @@ async function showQuestion(): Promise<void> {
 			root,
 			{
 				height: (px) => {
-					frame.element.style.width = `${WIDTH_PX}px`;
-					frame.element.style.height = `${px}px`;
+					frame.element.style.width = `${width}px`;
+					frame.element.style.height = `${Math.min(px, innerHeight - 2 * EDGE_PX)}px`;
 				},
 				closed,
 			},

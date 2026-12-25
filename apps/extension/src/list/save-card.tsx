@@ -53,7 +53,14 @@ export function SaveCard({
 	const isNew = content.type === "save" && !content.isSaved;
 	const { host } = content;
 	return (
-		<div data-testid="save-card" className="p-2">
+		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
+		<div
+			data-testid="save-card"
+			className="p-2"
+			onKeyDown={({ key }) => {
+				if (key === "Escape") onAnswer({ type: "notNow" });
+			}}
+		>
 			<h1 className="font-semibold text-value">
 				{content.type === "change"
 					? m.save_change_title()
@@ -79,7 +86,7 @@ export function SaveCard({
 				</dl>
 			)}
 			{hasFailed && <Failed />}
-			<div className="mt-3 flex items-center justify-end gap-1.5">
+			<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
 				{isNew && (
 					<Button
 						variant="quiet"

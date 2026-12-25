@@ -40,7 +40,7 @@ export function CodeCard({
 					type="button"
 					role="menuitem"
 					onClick={really(onRead)}
-					className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover"
+					className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring"
 				>
 					<span className="grid size-8 shrink-0 place-items-center rounded-in bg-quiet text-brand">
 						<IconSmartphone />
@@ -68,7 +68,14 @@ export function CodeCard({
 			</div>
 		);
 	return (
-		<div data-testid="code-card" className="p-2">
+		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
+		<div
+			data-testid="code-card"
+			className="p-2"
+			onKeyDown={({ key }) => {
+				if (key === "Escape") onClose();
+			}}
+		>
 			<h1 className="font-semibold text-value">{m.code_title()}</h1>
 			<p className="truncate text-ink-soft text-small">{host}</p>
 			<div className="mt-2 text-small">
@@ -82,7 +89,7 @@ export function CodeCard({
 				<OtherPeople count={logins[login ?? -1]?.otherPeople} />
 			</div>
 			{hasFailed && <Failed />}
-			<div className="mt-3 flex justify-end gap-1.5">
+			<div className="mt-3 flex flex-wrap justify-end gap-1.5">
 				<Button variant="quiet" size="big" onClick={really(onClose)}>
 					{m.save_not_now()}
 				</Button>

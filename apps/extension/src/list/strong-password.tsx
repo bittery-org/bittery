@@ -43,7 +43,7 @@ export function StrongPassword({
 				type="button"
 				role="menuitem"
 				onClick={really(() => onUse(length, symbols))}
-				className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover"
+				className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring"
 			>
 				<span className="grid size-8 shrink-0 place-items-center rounded-in bg-quiet text-accent-ink">
 					<IconKey />
@@ -62,6 +62,7 @@ export function StrongPassword({
 					<div className="flex min-h-8 items-center">
 						<span className="flex-1">{m.form_password_length()}</span>
 						<IconButton
+							autoFocus
 							label={m.list_shorter()}
 							disabled={length <= SHORTEST}
 							onClick={() => setLength(Math.max(SHORTEST, length - STEP))}

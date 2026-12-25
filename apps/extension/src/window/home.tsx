@@ -185,14 +185,19 @@ export function Home({
 			setChosen(Math.max(0, Math.min(rows.length - 1, next)));
 		} else if (event.key === "Enter") {
 			event.preventDefault();
+			// Held down it would go on by itself.
+			if (event.repeat) return;
 			const row = rows[Math.max(0, chosen)];
 			const item = listedItems.find(({ id }) => id === row);
 			const login = item && start.loginOf(item);
-			// Whoever searched, or whose page has no encryption, sees first what it is. Of a card or a person
-			// they read what goes over.
-			const isClear = !isSearching && login && !login.losesEncryption;
+			// Whoever searched sees first what it is. Of a card or a person they read what goes over.
+			const isClear = !isSearching && login;
 			const isMeant = login !== undefined || item?.category !== "login";
-			if (
+			if (login?.losesEncryption) {
+				// The button stands below the warning, and only there somebody says yes.
+				if (row !== shownId) press(row);
+				else document.querySelector<HTMLElement>("[data-fill]")?.focus();
+			} else if (
 				item &&
 				isMeant &&
 				hasFieldsFor(page, item) &&
@@ -222,6 +227,7 @@ export function Home({
 					ref={input}
 					role="combobox"
 					aria-expanded={rows.length > 0}
+					aria-haspopup="grid"
 					aria-controls="results"
 					aria-activedescendant={rows[chosen]}
 					value={query}
@@ -246,9 +252,10 @@ export function Home({
 					</MenuItem>
 				</AccountMenu>
 			</header>
+			{/* biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that */}
 			<div
 				id="results"
-				role="listbox"
+				role="grid"
 				aria-label={m.search_hits()}
 				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
 			>
@@ -271,7 +278,7 @@ export function Home({
 					parts.map((part) => (
 						<PartOf key={part.key} part={part}>
 							{part.kind === "items" && (
-								<Sheet>
+								<Sheet role="rowgroup">
 									{part.items.map((item) => (
 										<Entry
 											key={item.id}
@@ -292,7 +299,7 @@ export function Home({
 								</Sheet>
 							)}
 							{part.kind === "vaults" && (
-								<Sheet className="mb-2.5">
+								<Sheet role="rowgroup" className="mb-2.5">
 									{part.vaults.map((vault) => (
 										<VaultDoor
 											key={vault.id}
@@ -349,12 +356,17 @@ function VaultDoor({
 		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isChosen]);
 	return (
-		<li className="not-first:border-t">
+		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
+		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
+		<li
+			id={`vault:${vault.id}`}
+			// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the same
+			role="row"
+			aria-selected={isChosen}
+			className="not-first:border-t"
+		>
 			<button
 				ref={row}
-				id={`vault:${vault.id}`}
-				role="option"
-				aria-selected={isChosen}
 				type="button"
 				onClick={onEnter}
 				data-chosen={isChosen || undefined}

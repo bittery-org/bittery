@@ -29,6 +29,8 @@ const SIGN_PX = 26;
 const NARROWEST_PX = 304;
 const WIDEST_PX = 384;
 const HIGHEST_PX = 344;
+/** One row. Less than that helps nobody, even if it stands over the edge. */
+const LOWEST_PX = 72;
 const GAP_PX = 6;
 /** From pressing to letting go. */
 const SAME_CLICK_MS = 1_000;
@@ -311,14 +313,16 @@ function arrange({ field, host, root, list, height }: Place) {
 	}
 	if (!list) return;
 	const width = Math.min(Math.max(box.width, NARROWEST_PX), WIDEST_PX);
-	const isBelow =
-		box.bottom + GAP_PX + height <= innerHeight ||
-		box.top < innerHeight - box.bottom;
+	const below = innerHeight - box.bottom;
+	const isBelow = GAP_PX + height <= below || box.top < below;
+	// What does not fit there scrolls in the frame.
+	const room = Math.max(isBelow ? below : box.top, LOWEST_PX) - 2 * GAP_PX;
+	const high = Math.min(height, room);
 	const left = Math.min(0, innerWidth - box.left - width - GAP_PX);
 	list.element.style.width = `${width}px`;
-	list.element.style.height = `${height}px`;
+	list.element.style.height = `${high}px`;
 	list.element.style.left = `${Math.max(left, -box.left)}px`;
-	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
+	list.element.style.top = `${isBelow ? box.height + GAP_PX : -high - GAP_PX}px`;
 }
 
 function fillFrom({ kind, only, field }: Place): Promise<boolean> {

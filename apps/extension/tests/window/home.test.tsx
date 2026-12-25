@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { ItemsProvider, PlatformProvider } from "@bittery/app/for-extension";
+import {
+	goOnAfter,
+	ItemsProvider,
+	PlatformProvider,
+} from "@bittery/app/for-extension";
 import {
 	cleanup,
 	fireEvent,
@@ -44,6 +48,8 @@ const over = (logins: Partial<Page["found"]>): Page => ({
 
 /** With an open Account, whose Items somebody has used before. */
 async function open(page: Page | null) {
+	// Nobody has just copied something.
+	goOnAfter(null);
 	const account = await openAccounts("home");
 	const nothing = () => {};
 	const { container } = account.render(
@@ -128,19 +134,21 @@ test("the copy keys mean the entry that is marked, not another one that is open"
 	const copyPassword = () =>
 		press({ key: "c", code: "KeyC", metaKey: true, shiftKey: true });
 	const marked = () =>
-		document.getElementById(field.getAttribute("aria-activedescendant") ?? "")
-			?.textContent;
+		document
+			.getElementById(field.getAttribute("aria-activedescendant") ?? "")
+			?.getAttribute("aria-label")
+			?.split(",")[0];
 
 	field.focus();
 	await press({ key: "ArrowDown" });
 	await press({ key: "Enter" });
 	await copyPassword();
-	expect(copied).toEqual([`of ${marked()?.replace(/private.*/, "")}`]);
+	expect(copied).toEqual([`of ${marked()}`]);
 
 	await press({ key: "ArrowDown" });
 	await copyPassword();
 	expect(copied).toHaveLength(2);
-	expect(copied[1]).toBe(`of ${marked()?.replace(/private.*/, "")}`);
+	expect(copied[1]).toBe(`of ${marked()}`);
 	expect(copied[1]).not.toBe(copied[0]);
 
 	// With the pointer somebody opens the first one again.
@@ -150,6 +158,33 @@ test("the copy keys mean the entry that is marked, not another one that is open"
 	await account.settled();
 	await copyPassword();
 	expect(copied[2]).toBe(copied[0]);
+	cleanup();
+	await account.runtime.close();
+});
+
+test("on a page without encryption Enter leads to the warning and never fills in by itself", async () => {
+	const { account } = await open({
+		...over({ logins: [found("Bank", { losesEncryption: true })] }),
+		kinds: ["login"],
+		values: { login: ["userName", "password"] } as never,
+	});
+	const field = screen.getByRole("combobox");
+	field.focus();
+	// The only login of the page is open already, although nobody has chosen it.
+	const [row] = screen.getAllByRole("row", { expanded: true });
+	expect(row?.getAttribute("aria-label")).toContain("Bank");
+	const warning = document.getElementById(
+		row?.getAttribute("aria-describedby") ?? "",
+	);
+	expect(warning?.getAttribute("aria-label")).toBe(
+		"This page is not encrypted",
+	);
+	const sent = account.transport.calls.length;
+	fireEvent.keyDown(field, { key: "Enter", repeat: true });
+	expect(document.activeElement).toBe(field);
+	fireEvent.keyDown(field, { key: "Enter" });
+	expect(document.activeElement?.textContent).toBe("Fill in");
+	expect(account.transport.calls).toHaveLength(sent);
 	cleanup();
 	await account.runtime.close();
 });

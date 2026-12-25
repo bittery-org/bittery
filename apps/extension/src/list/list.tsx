@@ -85,10 +85,13 @@ const keyOf = (content: Content): string =>
 const taken = new EventTarget();
 
 /** With the keys somebody comes from the field into the list. */
-window.addEventListener("focus", () => {
-	if (document.activeElement === document.body)
-		document.querySelector("button")?.focus();
-});
+function focusFirst() {
+	if (document.hasFocus() && document.activeElement === document.body)
+		document
+			.querySelector<HTMLElement>("input:checked, input, button:enabled")
+			?.focus();
+}
+window.addEventListener("focus", focusFirst);
 
 function Frame({
 	content,
@@ -101,6 +104,8 @@ function Frame({
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	const isSeen = useSeen(box);
+	// Whoever was in here with the keys goes on in what stands here now.
+	useEffect(focusFirst, []);
 	useEffect(() => {
 		if (!box.current) return;
 		const observer = new ResizeObserver(([entry]) => {
@@ -120,7 +125,7 @@ function Frame({
 	const unlock = () => say({ type: "unlock" });
 	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
-		<div ref={box} className="bg-paper p-1">
+		<div ref={box} className="bg-paper p-1 dark:bg-page">
 			{content.type === "rows" ||
 			content.type === "locked" ||
 			content.type === "similar" ? (
@@ -291,7 +296,7 @@ function Row({
 			role="menuitem"
 			data-marked={isMarked || undefined}
 			onClick={really(act)}
-			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover data-marked:bg-hover"
+			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring in-[[role=menu]:not(:focus-within)]:data-marked:bg-hover"
 		>
 			<VaultSign
 				vault={{ ...vault, color: vault.color as SignColor }}
