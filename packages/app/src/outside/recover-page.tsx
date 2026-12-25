@@ -52,7 +52,7 @@ export function RecoverPage() {
 	const navigate = useNavigate();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { api, url, wholeAddress } = useAccountServer();
+	const { api, url } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
 	const sendsMail = useServerSendsMail(() => api, url);
@@ -133,8 +133,8 @@ export function RecoverPage() {
 					email={email}
 					value={recoveryKey}
 					onChange={setRecoveryKey}
-					onPrepared={async (keys) => {
-						setKit({ serverUrl: await wholeAddress(), email, ...keys });
+					onPrepared={(kit) => {
+						setKit(kit);
 						goTo("password");
 					}}
 					onEnded={startAgain}
@@ -193,10 +193,7 @@ function RecoveryKeyStep({
 	email: string;
 	value: string;
 	onChange: (value: string) => void;
-	onPrepared: (keys: {
-		secretKey: string;
-		recoveryKey: string;
-	}) => Promise<void>;
+	onPrepared: (kit: EmergencyKit) => void;
 	onEnded: (how: Ended) => void;
 	onBack: () => void;
 }) {
@@ -207,8 +204,8 @@ function RecoveryKeyStep({
 	const check = () =>
 		checking.run(async () => {
 			try {
-				const keys = await runtime.prepareRecovery(value);
-				if (keys) await onPrepared(keys);
+				const kit = await runtime.prepareRecovery(value);
+				if (kit) onPrepared(kit);
 				else setError(m.recover_key_rejected());
 			} catch (cause) {
 				if (canTryAgain(cause)) setError(errorText(cause));

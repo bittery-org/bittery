@@ -1301,38 +1301,6 @@
         "isCurrentSession"
       ]
     },
-    "DeviceSetupDisclosure": {
-      "description": "Transient setup disclosure: never part of an observation or persisted projection.",
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "email": {
-          "type": "string"
-        },
-        "secretKey": {
-          "type": "string"
-        },
-        "serverUrl": {
-          "type": "string"
-        },
-        "teamName": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "email",
-        "serverUrl",
-        "teamName",
-        "secretKey"
-      ]
-    },
     "DraftPlace": {
       "description": "The form that a draft belongs to.",
       "oneOf": [
@@ -6894,23 +6862,6 @@
         {
           "type": "object",
           "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "deviceSetup"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "accountIds": {
               "type": "array",
               "items": {
@@ -9671,23 +9622,6 @@
         {
           "type": "object",
           "properties": {
-            "disclosure": {
-              "$ref": "#/$defs/DeviceSetupDisclosure"
-            },
-            "type": {
-              "type": "string",
-              "const": "deviceSetup"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "disclosure"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "export": {
               "$ref": "#/$defs/VaultExport"
             },
@@ -10130,13 +10064,11 @@
           ]
         },
         {
+          "description": "The new sheet, with both keys. It counts from `RecoverAccount` on.",
           "type": "object",
           "properties": {
-            "recoveryKey": {
-              "type": "string"
-            },
-            "secretKey": {
-              "type": "string"
+            "kit": {
+              "$ref": "#/$defs/EmergencyKit"
             },
             "type": {
               "type": "string",
@@ -10146,8 +10078,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "secretKey",
-            "recoveryKey"
+            "kit"
           ]
         },
         {

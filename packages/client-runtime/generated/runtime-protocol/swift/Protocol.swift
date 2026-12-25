@@ -2218,7 +2218,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case recoveryCodeSent
 	case recoveryCodeChecked(accepted: Bool)
 	case recoveryKeyRejected
-	case recoveryPrepared(recoveryKey: String, secretKey: String)
+	case recoveryPrepared(kit: EmergencyKit)
 	case accountRecovered(accountId: String?)
 	case accountSetupDiscarded
 	case accountKeyPrepared(key: String, kit: EmergencyKit)
@@ -2330,7 +2330,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "recoveryCodeSent": self = .recoveryCodeSent
 		case "recoveryCodeChecked": self = try .recoveryCodeChecked(accepted: fields.decode(Bool.self, forKey: .accepted))
 		case "recoveryKeyRejected": self = .recoveryKeyRejected
-		case "recoveryPrepared": self = try .recoveryPrepared(recoveryKey: fields.decode(String.self, forKey: .recoveryKey), secretKey: fields.decode(String.self, forKey: .secretKey))
+		case "recoveryPrepared": self = try .recoveryPrepared(kit: fields.decode(EmergencyKit.self, forKey: .kit))
 		case "accountRecovered": self = try .accountRecovered(accountId: fields.decodeIfPresent(String.self, forKey: .accountId))
 		case "accountSetupDiscarded": self = .accountSetupDiscarded
 		case "accountKeyPrepared": self = try .accountKeyPrepared(key: fields.decode(String.self, forKey: .key), kit: fields.decode(EmergencyKit.self, forKey: .kit))
@@ -2381,7 +2381,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

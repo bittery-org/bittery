@@ -458,9 +458,6 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
             master_password: PASSWORD.into(),
             vault_ids: vec![HOME.into()],
         },
-        RuntimeRequest::DeviceSetup {
-            account_id: account(),
-        },
         RuntimeRequest::PrepareAccountKey {
             account_id: account(),
             current_master_password: PASSWORD.into(),

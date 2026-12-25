@@ -23,6 +23,7 @@ use bittery_crypto_core::{
 use serde_json::{json, Value};
 
 const EMAIL: &str = "alice@example.com";
+const WHOLE_ADDRESS: &str = "https://vault.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb";
 const PASSWORD: &str = "first master password";
 const NEW_PASSWORD: &str = "second master password";
 const SRP_SALT: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -96,6 +97,8 @@ struct SetupState {
     /// What each request says about the language of its app.
     languages: Vec<Option<String>>,
     offline: bool,
+    /// Says where it is and not what opens it.
+    hides_its_secret: bool,
     /// The next request with this end comes too soon.
     too_often: Option<&'static str>,
     /// Sign-ins are answered, and what follows them is not.
@@ -393,13 +396,14 @@ impl SetupServer {
                 (201, json!({}))
             }
             // This Device has no secret of its own, like a browser with its cookie.
-            "door" => (
-                200,
-                json!({
-                    "address": "https://vault.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb",
-                    "shareLinksOpen": true,
-                }),
-            ),
+            "door" => {
+                let address = match state.hides_its_secret {
+                    true => "https://vault.example.com",
+                    false => WHOLE_ADDRESS,
+                };
+                let answer = json!({ "address": address, "shareLinksOpen": true });
+                (200, answer)
+            }
             "auth/login-attempts" => {
                 let email = text("email");
                 let (salt, verifier) = state
@@ -691,13 +695,13 @@ impl Device {
     /// Answers the new sheet, which does not count yet.
     async fn prepare_recovery(&self, kit: &Kit) -> Kit {
         match self.try_recovery_key(&kit.recovery_key).await.unwrap() {
-            RuntimeResponse::RecoveryPrepared {
-                secret_key,
-                recovery_key,
-            } => Kit {
-                secret_key: secret_key.to_string(),
-                recovery_key: recovery_key.to_string(),
-            },
+            RuntimeResponse::RecoveryPrepared { kit } => {
+                assert_eq!((&*kit.server_url, &*kit.email), (WHOLE_ADDRESS, EMAIL));
+                Kit {
+                    secret_key: kit.secret_key.unwrap().to_string(),
+                    recovery_key: kit.recovery_key.unwrap().to_string(),
+                }
+            }
             _ => panic!("the Recovery Key must open the Account"),
         }
     }
@@ -833,6 +837,25 @@ async fn every_way_to_sign_up_ends_in_an_unlocked_account() {
     }
 }
 
+/// A kit without the secret part of the address opens nothing, and the person would find out too late.
+#[tokio::test]
+async fn there_is_no_kit_before_the_server_has_said_what_opens_it() {
+    let server = SetupServer::new();
+    let (device, kit, _) = Device::signed_up(&server).await;
+    device.verify(CODE).await;
+    server.state.lock().unwrap().hides_its_secret = true;
+    let refused = device.try_recovery_key(&kit.recovery_key).await;
+    let refused = refused.unwrap_err().code;
+    assert_eq!(refused, RuntimeErrorCode::AuthenticationUnavailable);
+    let nothing_to_save = device.recover().await.unwrap_err().code;
+    assert_eq!(nothing_to_save, RuntimeErrorCode::AuthorityMissing);
+
+    device.verify(CODE).await;
+    server.state.lock().unwrap().hides_its_secret = false;
+    device.prepare_recovery(&kit).await;
+    device.recover().await.unwrap();
+}
+
 #[tokio::test]
 async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
     let server = SetupServer::new();
@@ -857,8 +880,12 @@ async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
             recovery_key: kit.recovery_key.as_str().into(),
         },
         RuntimeResponse::RecoveryPrepared {
-            secret_key: new.secret_key.as_str().into(),
-            recovery_key: new.recovery_key.as_str().into(),
+            kit: crate::EmergencyKit {
+                server_url: WHOLE_ADDRESS.into(),
+                email: EMAIL.into(),
+                secret_key: Some(new.secret_key.as_str().into()),
+                recovery_key: Some(new.recovery_key.as_str().into()),
+            },
         }
     );
     for secret in [

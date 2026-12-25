@@ -17,7 +17,7 @@ use crate::{
         EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
         SignupRequest,
     },
-    AccountKeyKind, SecretString,
+    AccountKeyKind, EmergencyKit, SecretString,
 };
 use bittery_crypto_core::{
     derive_recovery_key_proof, generate_recovery_key, generate_secret_key, generate_uuid,
@@ -282,18 +282,30 @@ impl Runtime {
             self.keep_recovery(&alive, recovery);
             return Ok(RuntimeResponse::RecoveryKeyRejected);
         }
+        let confirmed = recovery.insecure_transport_confirmed;
+        let address = self.address_to_pass_on(&recovery.server_url, confirmed);
+        let server_url = match alive.run(&cancellation, address).await {
+            Ok(address) => address,
+            Err(error) => {
+                // Nothing has changed, so the person can try it again.
+                self.keep_recovery(&alive, recovery);
+                return Err(error);
+            }
+        };
         let keys = RecoveryKeys {
             current: recovery_key,
             new_secret_key: SecretString::from(generate_secret_key()),
             new_recovery_key: SecretString::from(generate_recovery_key()),
         };
-        let response = RuntimeResponse::RecoveryPrepared {
-            secret_key: keys.new_secret_key.clone(),
-            recovery_key: keys.new_recovery_key.clone(),
+        let kit = EmergencyKit {
+            server_url,
+            email: recovery.email.clone(),
+            secret_key: Some(keys.new_secret_key.clone()),
+            recovery_key: Some(keys.new_recovery_key.clone()),
         };
         recovery.keys = Some(keys);
         self.keep_recovery(&alive, recovery);
-        Ok(response)
+        Ok(RuntimeResponse::RecoveryPrepared { kit })
     }
 
     async fn recover_account(

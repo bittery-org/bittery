@@ -3448,8 +3448,7 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("recoveryPrepared")
 	data class RecoveryPrepared(
-		val recoveryKey: String,
-		val secretKey: String,
+		val kit: EmergencyKit,
 	) : RuntimeResponse {
 		override fun toString() = "RecoveryPrepared"
 	}

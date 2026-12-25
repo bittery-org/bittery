@@ -1009,7 +1009,6 @@ impl Runtime {
         use RuntimeRequest as Request;
         let cancelled = || cancellation.clone();
         match request {
-            Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
             Request::NoteMadePassword {
                 password,
                 address,

@@ -44,15 +44,13 @@ final class RecoverModel {
 	private(set) var isSaved = false
 	/// The end of the new Secret Key, from whoever has looked at the sheet.
 	var lastCharacters = "" { didSet { if lastCharacters != oldValue { problem = nil } } }
-	/// With the whole address, also for an Account that is here and closed.
-	private var serverUrl: String
 	private let onDone: (_ accountId: String?) -> Void
 	let who: Forgotten
 	private let core: any CoreClient
 
 	/// `onDone` comes without an Account if this Device could not open it.
 	init(core: any CoreClient, who: Forgotten, onDone: @escaping (_ accountId: String?) -> Void) {
-		(self.core, self.who, self.onDone, email, serverUrl) = (core, who, onDone, who.email, who.serverUrl)
+		(self.core, self.who, self.onDone, email) = (core, who, onDone, who.email)
 	}
 
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -60,9 +58,7 @@ final class RecoverModel {
 	/// Without mail there is no code, and nobody should learn that at the end.
 	func open() async {
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
-		if case .succeeded(.serverSearched(.found(let sendsMail, let serverUrl))) = await core.request(request) {
-			(self.sendsMail, self.serverUrl) = (sendsMail, serverUrl)
-		}
+		if case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request) { self.sendsMail = sendsMail }
 	}
 
 	func sendCode() async {
@@ -120,9 +116,8 @@ final class RecoverModel {
 		if !PrintedKey.recovery.hasOnlyItsSigns(recoveryKey) { return problem = .keyMistyped }
 		await work {
 			switch await core.request(.prepareRecovery(recoveryKey: recoveryKey)) {
-			case .succeeded(.recoveryPrepared(let newRecoveryKey, let secretKey)):
-				kit = EmergencyKit(email: address, recoveryKey: newRecoveryKey, secretKey: secretKey, serverUrl: serverUrl)
-				isSaved = false
+			case .succeeded(.recoveryPrepared(let kit)):
+				(self.kit, isSaved) = (kit, false)
 				steps.append(.password)
 			case .succeeded: problem = .recoverKeyRejected
 			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.code.text } else { begin(.notChanged) }

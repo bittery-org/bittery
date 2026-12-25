@@ -272,9 +272,6 @@ inactivityTimeoutMs: string
 masterPasswordReentryPeriodMs: string
 type: "localSecuritySettings"
 } | {
-disclosure: DeviceSetupDisclosure
-type: "deviceSetup"
-} | {
 export: VaultExport
 type: "vaultsExported"
 } | {
@@ -351,8 +348,7 @@ type: "recoveryCodeChecked"
 } | {
 type: "recoveryKeyRejected"
 } | {
-recoveryKey: string
-secretKey: string
+kit: EmergencyKit
 type: "recoveryPrepared"
 } | {
 accountId: (string | null)
@@ -1141,9 +1137,6 @@ type: "networkReturned"
 language: WordLanguage
 type: "setLanguage"
 } | {
-accountId: string
-type: "deviceSetup"
-} | {
 accountIds: string[]
 masterPassword: string
 type: "quickUnlockAccounts"
@@ -1921,16 +1914,6 @@ fullIp: (string | null)
 fullUserAgent: (string | null)
 maskedIp: (string | null)
 maskedUserAgent: (string | null)
-}
-/**
- * Transient setup disclosure: never part of an observation or persisted projection.
- */
-export interface DeviceSetupDisclosure {
-accountId: string
-email: string
-secretKey: string
-serverUrl: string
-teamName: (string | null)
 }
 /**
  * Everything in some Vaults in the clear.

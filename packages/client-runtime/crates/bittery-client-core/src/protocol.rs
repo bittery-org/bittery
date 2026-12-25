@@ -616,10 +616,6 @@ pub enum RuntimeRequest {
     /// The language of the app, which can be another one than that of the Device or browser. Every
     /// request to a Server names it from now on. A host says it at its start and after each change.
     SetLanguage { language: crate::WordLanguage },
-    DeviceSetup {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-    },
     QuickUnlockAccounts {
         #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
@@ -1498,7 +1494,6 @@ impl fmt::Debug for RuntimeRequest {
                 .debug_struct("SetLanguage")
                 .field("language", language)
                 .finish(),
-            Self::DeviceSetup { .. } => formatter.write_str("DeviceSetup([redacted])"),
             Self::QuickUnlockAccounts { .. } => {
                 formatter.write_str("QuickUnlockAccounts([redacted])")
             }
@@ -1900,9 +1895,7 @@ impl RuntimeRequest {
             Self::SetBiometricEnabled { account_id, .. }
             | Self::BiometricUnlock { account_id, .. }
             | Self::RequestUnlockKey { account_id, .. } => Some(account_id),
-            Self::QuickUnlock { account_id, .. } | Self::DeviceSetup { account_id } => {
-                Some(account_id)
-            }
+            Self::QuickUnlock { account_id, .. } => Some(account_id),
             Self::Lock { account_id } | Self::SignOut { account_id } => Some(account_id),
             Self::RemoveAccount { account_id } => Some(account_id),
             Self::DeleteAccount { account_id, .. } => Some(account_id),
@@ -3107,9 +3100,6 @@ pub enum RuntimeResponse {
         )]
         master_password_reentry_period_ms: i64,
     },
-    DeviceSetup {
-        disclosure: DeviceSetupDisclosure,
-    },
     VaultsExported {
         export: VaultExport,
     },
@@ -3209,11 +3199,9 @@ pub enum RuntimeResponse {
     },
     /// This Recovery Key does not open the Account. The recovery goes on with another one.
     RecoveryKeyRejected,
+    /// The new sheet, with both keys. It counts from `RecoverAccount` on.
     RecoveryPrepared {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        secret_key: crate::SecretString,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        recovery_key: crate::SecretString,
+        kit: EmergencyKit,
     },
     /// The Account has the new credentials. `account_id` as in `SignupCompleted`.
     AccountRecovered {
@@ -4724,26 +4712,6 @@ fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Sch
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
 }
 
-/// Transient setup disclosure: never part of an observation or persisted projection.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeviceSetupDisclosure {
-    #[zeroize(skip)]
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    pub email: String,
-    pub server_url: String,
-    pub team_name: Option<String>,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub secret_key: crate::SecretString,
-}
-impl fmt::Debug for DeviceSetupDisclosure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DeviceSetupDisclosure([redacted])")
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -4801,18 +4769,7 @@ mod tests {
                 updated_at: String::new(),
             }],
         };
-        let disclosure = DeviceSetupDisclosure {
-            account_id: "account".into(),
-            email: secret.into(),
-            server_url: secret.into(),
-            team_name: None,
-            secret_key: secret.into(),
-        };
-        for response in [
-            RuntimeResponse::VaultsExported { export },
-            RuntimeResponse::DeviceSetup { disclosure },
-        ] {
-            assert!(!format!("{response:?}").contains(secret));
-        }
+        let response = RuntimeResponse::VaultsExported { export };
+        assert!(!format!("{response:?}").contains(secret));
     }
 }

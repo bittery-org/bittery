@@ -173,8 +173,11 @@ impl Runtime {
             AccountKeyKind::RecoveryKey => generate_recovery_key(),
         });
         let new_key = SecretString::from(key.as_str());
+        let metadata = &installed.metadata;
+        let address = metadata.whole_address();
+        let address = self.address_to_pass_on(&address, metadata.insecure_transport_confirmed);
         let kit = EmergencyKit {
-            server_url: self.address_to_pass_on(&installed.metadata).await?,
+            server_url: address.await?,
             email: normalize_email(&installed.metadata.email),
             // A new Secret Key ends the Recovery Key.
             secret_key: Some(match kind {
