@@ -1,12 +1,11 @@
 import type { DecryptedItemData } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
 import { filled, normalizeUrl } from "../normalize";
+import { readText } from "../open-file";
 import type {
-	ImportDecryptedItem,
 	ImportPreview,
 	ImportProvider,
 	ImportSourceItem,
-	ImportSourceVault,
 	ImportWarning,
 } from "../types";
 import { ImportProviderError } from "../types";
@@ -41,42 +40,8 @@ export const chromeImportProvider: ImportProvider = {
 	id: "chrome",
 	title: "Chrome",
 	fileAccept: ".csv",
-	fileTypeLabel: ".csv",
 
-	canParse(file: File): boolean {
-		return file.name.toLowerCase().endsWith(".csv");
-	},
-
-	async parse(file: File): Promise<ImportPreview> {
-		if (!chromeImportProvider.canParse(file)) {
-			throw new ImportProviderError("unsupported-file-type", {
-				format: chromeImportProvider.fileTypeLabel,
-			});
-		}
-
-		let text: string;
-		try {
-			text = await file.text();
-		} catch {
-			throw new ImportProviderError("read-export-data-failed");
-		}
-
-		return parseCsvExport(text);
-	},
-
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem {
-		if (sourceItem.providerId !== chromeImportProvider.id) {
-			throw new ImportProviderError("unsupported-item-provider", {
-				providerId: sourceItem.providerId,
-			});
-		}
-
-		return {
-			category: sourceItem.category,
-			data: sourceItem.data,
-			favorite: sourceItem.favorite ?? false,
-		};
-	},
+	parse: async (file) => parseCsvExport(await readText(file, ".csv")),
 };
 
 function parseCsvExport(text: string): ImportPreview {
@@ -96,10 +61,6 @@ function parseCsvExport(text: string): ImportPreview {
 	const sourceItems: ImportSourceItem[] = [];
 
 	table.rows.forEach((row, index) => {
-		// Row 1 is the header, so the first data row is row 2.
-		const rowNumber = index + 2;
-		const itemId = `chrome-row-${rowNumber}`;
-
 		const rawUrl = readCsvColumn(row, columns, "url").trim();
 		// `android://…` already carries a scheme, so it survives normalization
 		// verbatim. Bittery cannot open it, but rewriting it would invent a URL
@@ -120,8 +81,6 @@ function parseCsvExport(text: string): ImportPreview {
 					vaultName: SOURCE_VAULT_NAME,
 					title,
 				},
-				sourceVaultId: SOURCE_VAULT_ID,
-				sourceItemId: itemId,
 			});
 		}
 
@@ -139,39 +98,23 @@ function parseCsvExport(text: string): ImportPreview {
 		};
 
 		sourceItems.push({
-			providerId: chromeImportProvider.id,
-			id: itemId,
 			sourceVaultId: SOURCE_VAULT_ID,
-			title,
-			// Chrome exports login data only; there is no type column to read.
-			sourceCategory: "login",
 			category: "login",
 			favorite: false,
 			data,
 		});
 	});
 
-	const sourceVault: ImportSourceVault = {
-		id: SOURCE_VAULT_ID,
-		name: SOURCE_VAULT_NAME,
-		nameCode: "chrome-passwords",
-		itemCount: sourceItems.length,
-		skippedCount: 0,
-	};
-
 	return {
-		providerId: chromeImportProvider.id,
-		sourceVaults: [sourceVault],
+		sourceVaults: [
+			{
+				id: SOURCE_VAULT_ID,
+				name: SOURCE_VAULT_NAME,
+				nameCode: "chrome-passwords",
+			},
+		],
 		sourceItems,
 		warnings,
-		errors: [],
-		summary: {
-			vaultCount: 1,
-			itemCount: sourceItems.length,
-			skippedCount: 0,
-			warningCount: warnings.length,
-			errorCount: 0,
-		},
 	};
 }
 

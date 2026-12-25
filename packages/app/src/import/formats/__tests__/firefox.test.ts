@@ -32,7 +32,7 @@ function csvFile(content: string, name = "logins.csv"): File {
 
 function itemByTitle(preview: ImportPreview, title: string): ImportSourceItem {
 	const item = preview.sourceItems.find(
-		(candidate) => candidate.title === title,
+		(candidate) => candidate.data.title === title,
 	);
 	if (!item) {
 		throw new Error(`No imported item titled "${title}"`);
@@ -58,26 +58,11 @@ async function expectParseError(file: File, code: string): Promise<void> {
 }
 
 describe("Firefox import provider", () => {
-	describe("canParse", () => {
-		test("accepts .csv", () => {
-			expect(firefoxImportProvider.canParse(csvFile(CSV_EXPORT))).toBe(true);
-		});
-
-		test("rejects unrelated extensions", () => {
-			expect(
-				firefoxImportProvider.canParse(new File([""], "logins.json")),
-			).toBe(false);
-			expect(
-				firefoxImportProvider.canParse(new File([""], "export.1pux")),
-			).toBe(false);
-		});
-
-		test("parse rejects a file it cannot parse rather than guessing", async () => {
-			await expectParseError(
-				new File([CSV_EXPORT], "logins.json"),
-				"unsupported-file-type",
-			);
-		});
+	test("parse rejects a file it cannot parse rather than guessing", async () => {
+		await expectParseError(
+			new File([CSV_EXPORT], "logins.json"),
+			"unsupported-file-type",
+		);
 	});
 
 	describe("mapping", () => {
@@ -85,7 +70,6 @@ describe("Firefox import provider", () => {
 			const preview = await firefoxImportProvider.parse(csvFile(CSV_EXPORT));
 			const item = itemByTitle(preview, "github.com");
 
-			expect(preview.providerId).toBe("firefox");
 			expect(item.category).toBe("login");
 			expect(item.favorite).toBe(false);
 			expect(item.data.url).toBe("https://github.com");
@@ -101,12 +85,9 @@ describe("Firefox import provider", () => {
 				{
 					id: "firefox-logins",
 					name: "Firefox",
-					itemCount: 3,
-					skippedCount: 0,
 				},
 			]);
-			expect(preview.summary.vaultCount).toBe(1);
-			expect(preview.summary.itemCount).toBe(3);
+			expect(preview.sourceItems).toHaveLength(3);
 			expect(
 				preview.sourceItems.every(
 					(item) => item.sourceVaultId === "firefox-logins",
@@ -191,13 +172,11 @@ describe("Firefox import provider", () => {
 				),
 			);
 
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"github.com",
 				"example.net",
 			]);
 			expect(warningCodes(preview)).toEqual(["sync-account-skipped"]);
-			expect(preview.summary.skippedCount).toBe(1);
-			expect(preview.sourceVaults[0]?.skippedCount).toBe(1);
 			expect(JSON.stringify(preview.sourceItems)).not.toContain("kSync");
 		});
 
@@ -214,7 +193,6 @@ describe("Firefox import provider", () => {
 
 			expect(preview.sourceItems).toHaveLength(1);
 			expect(warningCodes(preview)).toEqual(["invalid-item"]);
-			expect(preview.summary.skippedCount).toBe(1);
 		});
 	});
 
@@ -232,7 +210,7 @@ describe("Firefox import provider", () => {
 
 			// The port is part of the host and is kept: it distinguishes two logins
 			// that would otherwise be named identically.
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"example.org",
 				"www7.example.com:8080",
 			]);
@@ -248,7 +226,7 @@ describe("Firefox import provider", () => {
 				),
 			);
 
-			expect(preview.sourceItems[0]?.title).toBe("file://");
+			expect(preview.sourceItems[0]?.data.title).toBe("file://");
 			expect(warningCodes(preview)).toEqual([]);
 		});
 
@@ -257,7 +235,7 @@ describe("Firefox import provider", () => {
 				csvFile([CSV_HEADER, ',"orphan","pass",,,,,,'].join("\r\n")),
 			);
 
-			expect(preview.sourceItems[0]?.title).toBe("Imported item 1");
+			expect(preview.sourceItems[0]?.data.title).toBe("Imported item 1");
 			expect(preview.sourceItems[0]?.data.url).toBeUndefined();
 			expect(warningCodes(preview)).toEqual(["missing-title"]);
 		});
@@ -434,42 +412,12 @@ describe("Firefox import provider", () => {
 		});
 	});
 
-	describe("toDecryptedItemData", () => {
-		test("passes the parsed item through", async () => {
-			const preview = await firefoxImportProvider.parse(csvFile(CSV_EXPORT));
-			const item = itemByTitle(preview, "github.com");
-
-			expect(firefoxImportProvider.toDecryptedItemData(item)).toEqual({
-				category: "login",
-				data: item.data,
-				favorite: false,
-			});
-		});
-
-		test("refuses an item from another provider", async () => {
-			const preview = await firefoxImportProvider.parse(csvFile(CSV_EXPORT));
-			const foreign = {
-				...itemByTitle(preview, "github.com"),
-				providerId: "bitwarden" as const,
-			};
-
-			expect(() => firefoxImportProvider.toDecryptedItemData(foreign)).toThrow(
-				ImportProviderError,
-			);
-		});
-	});
-
 	describe("determinism", () => {
 		test("two parses of the same file produce identical previews", async () => {
 			const first = await firefoxImportProvider.parse(csvFile(CSV_EXPORT));
 			const second = await firefoxImportProvider.parse(csvFile(CSV_EXPORT));
 
 			expect(JSON.stringify(first)).toBe(JSON.stringify(second));
-			expect(first.sourceItems.map((item) => item.id)).toEqual([
-				"firefox-row-2",
-				"firefox-row-3",
-				"firefox-row-4",
-			]);
 		});
 	});
 
@@ -504,7 +452,7 @@ describe("Firefox import provider", () => {
 		test("imports every login except the Sync account entry", async () => {
 			const preview = await firefoxImportProvider.parse(fixtureFile());
 
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"github.com",
 				"konto.example.de",
 				"example.org",
@@ -516,13 +464,6 @@ describe("Firefox import provider", () => {
 				"file://",
 			]);
 			expect(warningCodes(preview)).toEqual(["sync-account-skipped"]);
-			expect(preview.summary).toEqual({
-				vaultCount: 1,
-				itemCount: 9,
-				skippedCount: 1,
-				warningCount: 1,
-				errorCount: 0,
-			});
 		});
 
 		test("round-trips non-ASCII credentials", async () => {
@@ -547,7 +488,7 @@ describe("Firefox import provider", () => {
 				(item) => item.data.customFields !== undefined,
 			);
 
-			expect(withFields.map((item) => item.title)).toEqual([
+			expect(withFields.map((item) => item.data.title)).toEqual([
 				"intranet.example.com",
 			]);
 			expect(withFields[0]?.data.customFields?.[0]?.value).toBe(

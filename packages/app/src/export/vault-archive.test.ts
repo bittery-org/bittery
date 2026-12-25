@@ -249,11 +249,9 @@ test("archives all categories, favorites and fields from Runtime without a beare
 			new File([bytes], "round-trip.bttrx"),
 		);
 		// What went out comes back, also what only one kind of Item has.
-		expect(
-			imported.sourceItems.map(
-				(item) => bitteryBttrxImportProvider.toDecryptedItemData(item).data,
-			),
-		).toEqual(JSON.parse(JSON.stringify(drafts.map(({ data }) => data))));
+		expect(imported.sourceItems.map(({ data }) => data)).toEqual(
+			JSON.parse(JSON.stringify(drafts.map(({ data }) => data))),
+		);
 		expect(payload.items.map((item) => item.favorite)).toEqual([
 			true,
 			false,

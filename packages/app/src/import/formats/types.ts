@@ -38,8 +38,6 @@ type ImportWarningCode =
 export interface ImportWarning {
 	code: ImportWarningCode;
 	params?: ImportMessageParams;
-	sourceVaultId?: string;
-	sourceItemId?: string;
 }
 
 export type ImportErrorCode =
@@ -50,7 +48,6 @@ export type ImportErrorCode =
 	| "invalid-export-data-json"
 	| "no-vaults-found"
 	| "no-items-found"
-	| "unsupported-item-provider"
 	| "csv-empty-file"
 	| "csv-malformed-quoting"
 	| "csv-duplicate-header"
@@ -73,13 +70,6 @@ export class ImportProviderError extends Error {
 	}
 }
 
-interface ImportError {
-	code: ImportErrorCode;
-	params?: ImportMessageParams;
-	sourceVaultId?: string;
-	sourceItemId?: string;
-}
-
 /**
  * Localizable names a provider can request for a synthetic source vault.
  * Providers live in `@bittery/shared` and have no i18n access, so they emit a
@@ -92,52 +82,28 @@ export interface ImportSourceVault {
 	id: string;
 	name: string;
 	nameCode?: ImportSourceVaultNameCode;
-	itemCount: number;
-	skippedCount: number;
 }
 
 export interface ImportSourceItem {
-	providerId: ImportProviderId;
-	id: string;
 	sourceVaultId: string;
-	title: string;
-	sourceCategory?: string;
 	category: ItemCategory;
 	favorite: boolean;
 	data: DecryptedItemData;
 }
 
-interface ImportPreviewSummary {
-	vaultCount: number;
-	itemCount: number;
-	skippedCount: number;
-	warningCount: number;
-	errorCount: number;
-}
-
+/** What stands in the file. Nothing of it is saved. */
 export interface ImportPreview {
-	providerId: ImportProviderId;
 	sourceVaults: ImportSourceVault[];
 	sourceItems: ImportSourceItem[];
 	warnings: ImportWarning[];
-	errors: ImportError[];
 	/** Other people had these Vaults too. No format says who. */
 	isShared?: boolean;
-	summary: ImportPreviewSummary;
-}
-
-export interface ImportDecryptedItem {
-	category: ItemCategory;
-	data: DecryptedItemData;
-	favorite: boolean;
 }
 
 export interface ImportProvider {
 	id: ImportProviderId;
 	title: string;
+	/** The endings of its files: ".json,.csv". */
 	fileAccept: string;
-	fileTypeLabel: string;
-	canParse(file: File): boolean;
 	parse(file: File): Promise<ImportPreview>;
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem;
 }

@@ -113,7 +113,6 @@
 	"vaults_import_error_bitwarden_encrypted_export_unsupported": "This is an encrypted Bitwarden export. Export your vault again with encryption turned off, then upload the .json file.",
 	"vaults_import_error_bitwarden_attachment_export_unsupported": "This is a Bitwarden export with attachments (.zip). Export your vault as .json or .csv without attachments and upload that file.",
 	"vaults_import_error_keepassxc_keepass1_export_unsupported": "This is a KeePass 1.x CSV export, which Bittery cannot import yet. Open the database in KeePassXC and export it from there instead.",
-	"vaults_import_error_unsupported_item_provider": "Unsupported import item provider: {providerId}.",
 	"vaults_import_error_parse_failed": "Could not parse that export file. Try a different file.",
 	"admin_mail_title": "Emails",
 	"admin_mail_set_up": "This server sends emails, for example recovery codes.",

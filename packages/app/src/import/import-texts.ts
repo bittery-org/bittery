@@ -182,10 +182,6 @@ export function importErrorText(error: unknown, m: Messages): string {
 			return m.vaults_import_error_bitwarden_attachment_export_unsupported();
 		case "keepassxc-keepass1-export-unsupported":
 			return m.vaults_import_error_keepassxc_keepass1_export_unsupported();
-		case "unsupported-item-provider":
-			return m.vaults_import_error_unsupported_item_provider({
-				providerId: text(error.params, "providerId"),
-			});
 		default:
 			return m.vaults_import_error_parse_failed();
 	}

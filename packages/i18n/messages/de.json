@@ -113,7 +113,6 @@
 	"vaults_import_error_bitwarden_encrypted_export_unsupported": "Dies ist ein verschlüsselter Bitwarden-Export. Exportiere deinen Tresor erneut ohne Verschlüsselung und lade die .json-Datei hoch.",
 	"vaults_import_error_bitwarden_attachment_export_unsupported": "Dies ist ein Bitwarden-Export mit Anhängen (.zip). Exportiere deinen Tresor als .json oder .csv ohne Anhänge und lade diese Datei hoch.",
 	"vaults_import_error_keepassxc_keepass1_export_unsupported": "Dies ist ein CSV-Export von KeePass 1.x, den Bittery noch nicht importieren kann. Öffne die Datenbank in KeePassXC und exportiere sie von dort.",
-	"vaults_import_error_unsupported_item_provider": "Nicht unterstützter Importanbieter für Einträge: {providerId}.",
 	"vaults_import_error_parse_failed": "Diese Exportdatei konnte nicht verarbeitet werden. Versuche eine andere Datei.",
 	"admin_mail_title": "E‑Mails",
 	"admin_mail_set_up": "Dieser Server verschickt E‑Mails, zum Beispiel Codes zum Wiederherstellen.",
