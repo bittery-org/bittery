@@ -933,15 +933,11 @@
         "expiresAt": {
           "type": "string"
         },
-        "shareLinkId": {
-          "type": "string"
-        },
         "shareUrl": {
           "type": "string"
         }
       },
       "required": [
-        "shareLinkId",
         "shareUrl",
         "expiresAt"
       ]
@@ -1268,12 +1264,6 @@
             "null"
           ]
         },
-        "osVersion": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "platform": {
           "type": "string"
         }
@@ -1286,7 +1276,6 @@
         "browserName",
         "browserVersion",
         "osName",
-        "osVersion",
         "ipAddress",
         "lastActiveAt",
         "createdAt",
@@ -11354,12 +11343,6 @@
             "null"
           ]
         },
-        "failureReason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "id": {
           "type": "string"
         },
@@ -11392,7 +11375,6 @@
         "ipAddress",
         "userAgent",
         "success",
-        "failureReason",
         "tries",
         "accessedAt"
       ]
@@ -11453,20 +11435,6 @@
         "isOneTimeUse": {
           "type": "boolean"
         },
-        "lastAccessedAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "maxAccessCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "maximum": 2147483647,
-          "minimum": -2147483648
-        },
         "status": {
           "$ref": "#/$defs/ShareLinkStatus"
         }
@@ -11478,11 +11446,9 @@
         "accessMode",
         "isOneTimeUse",
         "accessCount",
-        "maxAccessCount",
         "allowedEmail",
         "expiresAt",
-        "createdAt",
-        "lastAccessedAt"
+        "createdAt"
       ]
     },
     "ShareRefusal": {
@@ -11620,19 +11586,11 @@
     "TeamMemberAccess": {
       "type": "object",
       "properties": {
-        "activeShareLinkCount": {
-          "type": "integer",
-          "minimum": 0
-        },
         "devices": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/TeamMemberDevice"
           }
-        },
-        "shareLinkTotal": {
-          "type": "integer",
-          "minimum": 0
         },
         "shareLinks": {
           "type": "array",
@@ -11655,9 +11613,7 @@
         "userId",
         "vaults",
         "devices",
-        "shareLinks",
-        "shareLinkTotal",
-        "activeShareLinkCount"
+        "shareLinks"
       ]
     },
     "TeamMemberDevice": {
@@ -11681,12 +11637,6 @@
         "lastActiveAt": {
           "type": "string"
         },
-        "maskedIp": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "osName": {
           "type": [
             "string",
@@ -11700,7 +11650,6 @@
         "deviceName",
         "browserName",
         "osName",
-        "maskedIp",
         "lastActiveAt"
       ]
     },
@@ -11753,9 +11702,6 @@
     "TeamMemberVaultAccess": {
       "type": "object",
       "properties": {
-        "grantedAt": {
-          "type": "string"
-        },
         "id": {
           "type": "string"
         },
@@ -11775,7 +11721,6 @@
         "id",
         "name",
         "role",
-        "grantedAt",
         "itemCount"
       ]
     },
@@ -11846,16 +11791,7 @@
             "null"
           ]
         },
-        "memberCount": {
-          "type": "string"
-        },
         "name": {
-          "type": "string"
-        },
-        "ownerId": {
-          "type": "string"
-        },
-        "ownerName": {
           "type": "string"
         },
         "updatedAt": {
@@ -11875,30 +11811,11 @@
         "id",
         "name",
         "imageUrl",
-        "ownerId",
-        "ownerName",
         "userRole",
-        "memberCount",
         "createdAt",
         "updatedAt",
         "waitingVaultCount",
         "invitedBy"
-      ]
-    },
-    "TeamPageFieldError": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string"
-        },
-        "pointer": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "pointer",
-        "code"
       ]
     },
     "TeamPageInvitation": {
@@ -12021,12 +11938,6 @@
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
-        "fieldErrors": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TeamPageFieldError"
-          }
-        },
         "message": {
           "type": "string"
         },
@@ -12055,8 +11966,7 @@
         "message",
         "requestId",
         "retryable",
-        "retryAfterSeconds",
-        "fieldErrors"
+        "retryAfterSeconds"
       ]
     },
     "TeamPageRole": {

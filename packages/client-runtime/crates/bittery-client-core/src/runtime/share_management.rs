@@ -170,7 +170,6 @@ impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {
             ip_address: value.ip_address,
             user_agent: value.user_agent,
             success: value.success,
-            failure_reason: value.failure_reason,
             tries: value.tries,
             accessed_at: value.accessed_at,
         }
@@ -194,11 +193,9 @@ impl From<server_contract::ShareLinkListEntryResponse> for ShareLinkSummary {
             },
             is_one_time_use: value.is_one_time_use,
             access_count: value.access_count,
-            max_access_count: value.max_access_count,
             allowed_email: value.allowed_email,
             expires_at: value.expires_at,
             created_at: value.created_at,
-            last_accessed_at: value.last_accessed_at,
         }
     }
 }

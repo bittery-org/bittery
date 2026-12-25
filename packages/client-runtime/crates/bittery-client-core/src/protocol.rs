@@ -80,8 +80,8 @@ pub use team_admin::{
     TeamMemberShareLinkStatus, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
 };
 pub use team_page::{
-    TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageLockedAccount,
-    TeamPageMember, TeamPageProblem, TeamPageRole, TeamPageUser,
+    TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
+    TeamPageProblem, TeamPageRole, TeamPageUser,
 };
 pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
@@ -1364,16 +1364,10 @@ pub struct ShareLinkSummary {
     pub is_one_time_use: bool,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub access_count: i32,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_i32_schema")
-    )]
-    pub max_access_count: Option<i32>,
     /// Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
     pub allowed_email: Option<String>,
     pub expires_at: String,
     pub created_at: String,
-    pub last_accessed_at: Option<String>,
 }
 /// An open link that this person made, with what only this Device can say about its Item.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1420,7 +1414,6 @@ pub struct ShareAccessLog {
     pub ip_address: Option<String>,
     pub user_agent: Option<String>,
     pub success: bool,
-    pub failure_reason: Option<String>,
     /// Refusals for the same reason within an hour are one entry. This says how many they were.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub tries: i32,
@@ -3035,7 +3028,6 @@ pub struct WritableVaultProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedShareLink {
-    pub share_link_id: String,
     pub share_url: String,
     pub expires_at: String,
 }
@@ -3044,7 +3036,6 @@ impl fmt::Debug for CreatedShareLink {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CreatedShareLink")
-            .field("share_link_id", &self.share_link_id)
             .field("share_url", &"[redacted]")
             .field("expires_at", &self.expires_at)
             .finish()
@@ -4015,11 +4006,6 @@ impl From<crate::replica::OperationKind> for OperationProjectionKind {
 #[cfg(feature = "generators")]
 fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": 0, "maximum": 200 })
-}
-
-#[cfg(feature = "generators")]
-fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
 }
 
 #[cfg(test)]

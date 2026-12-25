@@ -326,7 +326,6 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 		requestId: "request-403",
 		retryable: false,
 		retryAfterSeconds: null,
-		fieldErrors: [],
 	};
 	const failure = {
 		type: "failed",
@@ -524,7 +523,6 @@ test("a created share link carries its URL and a refusal only its reason", () =>
 	const outcome = (value) =>
 		validateRuntimeOutcome({ type: "succeeded", value });
 	const link = {
-		shareLinkId: "share-link-1",
 		shareUrl: "https://app.example.test/share/token#key",
 		expiresAt: "2099-01-02T03:04:05Z",
 	};

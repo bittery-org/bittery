@@ -98,12 +98,11 @@ impl Runtime {
             CreateShareOperationResult::Applied {
                 base_share_url,
                 expires_at,
-                share_link_id,
+                ..
             } => RuntimeResponse::ShareLinkCreated {
                 account_id,
                 item_id: item_id.clone(),
                 link: CreatedShareLink {
-                    share_link_id,
                     share_url: format!("{base_share_url}{}", *link_key),
                     expires_at,
                 },

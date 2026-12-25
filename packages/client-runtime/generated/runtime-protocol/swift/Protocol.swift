@@ -227,7 +227,6 @@ struct CreatedPasskey: Decodable, Hashable, Sendable, Unprinted {
 
 struct CreatedShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
-	var shareLinkId: String
 	var shareUrl: String
 }
 
@@ -336,7 +335,6 @@ struct DeviceSession: Decodable, Hashable, Sendable, Unprinted {
 	var isCurrentSession: Bool
 	var lastActiveAt: String
 	var osName: String?
-	var osVersion: String?
 	var platform: String
 }
 
@@ -2432,7 +2430,6 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var accessedAt: String
 	var accessedByEmail: String?
-	var failureReason: String?
 	var id: String
 	var ipAddress: String?
 	var success: Bool
@@ -2468,8 +2465,6 @@ struct ShareLinkSummary: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var id: String
 	var isOneTimeUse: Bool
-	var lastAccessedAt: String?
-	var maxAccessCount: Int?
 	var status: ShareLinkStatus
 }
 
@@ -2496,9 +2491,7 @@ struct TagLook: Decodable, Hashable, Sendable, Unprinted {
 }
 
 struct TeamMemberAccess: Decodable, Hashable, Sendable, Unprinted {
-	var activeShareLinkCount: Int
 	var devices: [TeamMemberDevice]
-	var shareLinkTotal: Int
 	var shareLinks: [TeamMemberShareLink]
 	var userId: String
 	var vaults: [TeamMemberVaultAccess]
@@ -2509,7 +2502,6 @@ struct TeamMemberDevice: Decodable, Hashable, Sendable, Unprinted {
 	var deviceName: String?
 	var id: String
 	var lastActiveAt: String
-	var maskedIp: String?
 	var osName: String?
 }
 
@@ -2530,7 +2522,6 @@ enum TeamMemberShareLinkStatus: String, Decodable, Hashable, Sendable {
 }
 
 struct TeamMemberVaultAccess: Decodable, Hashable, Sendable, Unprinted {
-	var grantedAt: String
 	var id: String
 	var itemCount: Int
 	var name: String
@@ -2550,18 +2541,10 @@ struct TeamPageDetails: Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var imageUrl: String?
 	var invitedBy: String?
-	var memberCount: String
 	var name: String
-	var ownerId: String
-	var ownerName: String
 	var updatedAt: String
 	var userRole: TeamPageRole
 	var waitingVaultCount: Int
-}
-
-struct TeamPageFieldError: Decodable, Hashable, Sendable, Unprinted {
-	var code: String
-	var pointer: String
 }
 
 struct TeamPageInvitation: Decodable, Hashable, Sendable, Unprinted {
@@ -2595,7 +2578,6 @@ struct TeamPageMember: Decodable, Hashable, Sendable, Unprinted {
 
 struct TeamPageProblem: Decodable, Hashable, Sendable, Unprinted {
 	var code: ErrorCode
-	var fieldErrors: [TeamPageFieldError]
 	var message: String
 	var requestId: String
 	var retryAfterSeconds: Int?

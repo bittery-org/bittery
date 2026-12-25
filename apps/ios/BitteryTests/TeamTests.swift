@@ -39,7 +39,7 @@ struct TeamTests {
 			invitations: [], lockedAccounts: [],
 			members: [person("mila", "Mila Brandt", joined: "3", waits: true), person("jonas", "Jonas Brandt", joined: "2"), person("lena", "Lena Brandt", joined: "4", role: role)],
 			team: TeamPageDetails(
-				createdAt: "", id: "team", memberCount: "3", name: "Familie Brandt", ownerId: "lena", ownerName: "Lena Brandt", updatedAt: "", userRole: role,
+				createdAt: "", id: "team", name: "Familie Brandt", updatedAt: "", userRole: role,
 				waitingVaultCount: 0),
 			user: TeamPageUser(email: "lena@brandt.example", id: "lena", name: "Lena Brandt"))
 	}

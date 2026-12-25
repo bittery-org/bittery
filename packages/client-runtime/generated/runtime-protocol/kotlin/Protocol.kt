@@ -257,7 +257,6 @@ data class CreatedPasskey(
 @Serializable
 data class CreatedShareLink(
 	val expiresAt: String,
-	val shareLinkId: String,
 	val shareUrl: String,
 ) {
 	override fun toString() = "CreatedShareLink"
@@ -357,7 +356,6 @@ data class DeviceSession(
 	val isCurrentSession: Boolean,
 	val lastActiveAt: String,
 	val osName: String?,
-	val osVersion: String?,
 	val platform: String,
 ) {
 	override fun toString() = "DeviceSession"
@@ -3838,7 +3836,6 @@ sealed interface ServerSearch {
 data class ShareAccessLog(
 	val accessedAt: String,
 	val accessedByEmail: String?,
-	val failureReason: String?,
 	val id: String,
 	val ipAddress: String?,
 	val success: Boolean,
@@ -3891,8 +3888,6 @@ data class ShareLinkSummary(
 	val expiresAt: String,
 	val id: String,
 	val isOneTimeUse: Boolean,
-	val lastAccessedAt: String?,
-	val maxAccessCount: Int?,
 	val status: ShareLinkStatus,
 ) {
 	override fun toString() = "ShareLinkSummary"
@@ -3935,9 +3930,7 @@ data class TagLook(
 
 @Serializable
 data class TeamMemberAccess(
-	val activeShareLinkCount: Long,
 	val devices: List<TeamMemberDevice>,
-	val shareLinkTotal: Long,
 	val shareLinks: List<TeamMemberShareLink>,
 	val userId: String,
 	val vaults: List<TeamMemberVaultAccess>,
@@ -3951,7 +3944,6 @@ data class TeamMemberDevice(
 	val deviceName: String?,
 	val id: String,
 	val lastActiveAt: String,
-	val maskedIp: String?,
 	val osName: String?,
 ) {
 	override fun toString() = "TeamMemberDevice"
@@ -3983,7 +3975,6 @@ enum class TeamMemberShareLinkStatus {
 
 @Serializable
 data class TeamMemberVaultAccess(
-	val grantedAt: String,
 	val id: String,
 	val itemCount: Long,
 	val name: String,
@@ -4009,23 +4000,12 @@ data class TeamPageDetails(
 	val id: String,
 	val imageUrl: String?,
 	val invitedBy: String?,
-	val memberCount: String,
 	val name: String,
-	val ownerId: String,
-	val ownerName: String,
 	val updatedAt: String,
 	val userRole: TeamPageRole,
 	val waitingVaultCount: Long,
 ) {
 	override fun toString() = "TeamPageDetails"
-}
-
-@Serializable
-data class TeamPageFieldError(
-	val code: String,
-	val pointer: String,
-) {
-	override fun toString() = "TeamPageFieldError"
 }
 
 @Serializable
@@ -4069,7 +4049,6 @@ data class TeamPageMember(
 @Serializable
 data class TeamPageProblem(
 	val code: ErrorCode,
-	val fieldErrors: List<TeamPageFieldError>,
 	val message: String,
 	val requestId: String,
 	val retryAfterSeconds: Long?,

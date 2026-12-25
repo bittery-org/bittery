@@ -470,8 +470,6 @@ async fn member_access_reads_the_current_team_then_one_members_access() {
     assert_eq!(access.share_links[0].access_count, 2);
     let for_whom = access.share_links[0].allowed_email.as_deref();
     assert_eq!(for_whom, Some("lisa@example.org"));
-    assert_eq!(access.share_link_total, 4);
-    assert_eq!(access.active_share_link_count, 1);
     assert_eq!(
         server.calls(),
         vec![format!("GET {CURRENT}"), format!("GET {ACCESS}")]

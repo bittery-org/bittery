@@ -1754,10 +1754,7 @@ imageUrl: (string | null)
  * Who invited the reader, as long as that person is in the Team.
  */
 invitedBy: (string | null)
-memberCount: string
 name: string
-ownerId: string
-ownerName: string
 updatedAt: string
 userRole: TeamPageRole
 /**
@@ -1829,7 +1826,6 @@ ipAddress: (string | null)
 isCurrentSession: boolean
 lastActiveAt: string
 osName: (string | null)
-osVersion: (string | null)
 platform: string
 }
 export interface TeamAdminData {
@@ -1840,9 +1836,7 @@ members: TeamPageMember[]
 team: (TeamPageDetails | null)
 }
 export interface TeamMemberAccess {
-activeShareLinkCount: number
 devices: TeamMemberDevice[]
-shareLinkTotal: number
 shareLinks: TeamMemberShareLink[]
 userId: string
 vaults: TeamMemberVaultAccess[]
@@ -1852,7 +1846,6 @@ browserName: (string | null)
 deviceName: (string | null)
 id: string
 lastActiveAt: string
-maskedIp: (string | null)
 osName: (string | null)
 }
 export interface TeamMemberShareLink {
@@ -1867,7 +1860,6 @@ isExpired: boolean
 status: TeamMemberShareLinkStatus
 }
 export interface TeamMemberVaultAccess {
-grantedAt: string
 id: string
 itemCount: number
 name: string
@@ -2200,7 +2192,6 @@ serverUrl: string
  */
 export interface CreatedShareLink {
 expiresAt: string
-shareLinkId: string
 shareUrl: string
 }
 export interface ShareLinkSummary {
@@ -2214,8 +2205,6 @@ createdAt: string
 expiresAt: string
 id: string
 isOneTimeUse: boolean
-lastAccessedAt: (string | null)
-maxAccessCount: (number | null)
 status: ShareLinkStatus
 }
 /**
@@ -2512,7 +2501,6 @@ vaultName: string
 export interface ShareAccessLog {
 accessedAt: string
 accessedByEmail: (string | null)
-failureReason: (string | null)
 id: string
 ipAddress: (string | null)
 success: boolean
@@ -2529,16 +2517,11 @@ teamPageProblem?: (TeamPageProblem | null)
 }
 export interface TeamPageProblem {
 code: ErrorCode
-fieldErrors: TeamPageFieldError[]
 message: string
 requestId: string
 retryAfterSeconds: (number | null)
 retryable: boolean
 status: number
-}
-export interface TeamPageFieldError {
-code: string
-pointer: string
 }
 export interface TravelModeProjection {
 accountId: string

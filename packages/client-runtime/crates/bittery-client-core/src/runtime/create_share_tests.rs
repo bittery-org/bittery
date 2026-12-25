@@ -220,7 +220,7 @@ async fn a_lost_answer_is_asked_for_again_and_there_is_one_link() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0], sent[1], "the same Operation with the same bytes");
     let on_server = harness.server.created_share_links.lock().unwrap().clone();
-    assert_eq!(on_server, std::slice::from_ref(&link.share_link_id));
+    assert_eq!(on_server.len(), 1);
     open(&link.share_url, &sent[0].1);
 }
 

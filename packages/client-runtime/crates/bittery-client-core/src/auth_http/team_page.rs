@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    protocol::{TeamPageFieldError, TeamPageProblem},
-    server_contract,
-};
+use crate::{protocol::TeamPageProblem, server_contract};
 
 const TEAM_PAGE_RESPONSE_BYTES: u32 = 512 * 1024;
 
@@ -171,15 +168,6 @@ pub(crate) fn server_problem(headers: &[HttpHeader], body: &[u8]) -> Option<Team
         request_id: problem.request_id,
         retryable: problem.retryable,
         retry_after_seconds,
-        field_errors: problem
-            .errors
-            .unwrap_or_default()
-            .into_iter()
-            .map(|field| TeamPageFieldError {
-                pointer: field.pointer,
-                code: field.code,
-            })
-            .collect(),
     })
 }
 

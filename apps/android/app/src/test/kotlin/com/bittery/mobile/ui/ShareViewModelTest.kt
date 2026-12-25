@@ -72,7 +72,7 @@ class ShareViewModelTest {
 					val email = request.draft.allowedEmail
 					refused[email]?.let { RuntimeOutcome.Failed(RuntimeError(it, "")) }
 						?: RuntimeOutcome.Succeeded(
-							RuntimeResponse.ShareLinkCreated("lena", "item", CreatedShareLink("2026-12-31T10:00:00Z", "id", "https://share/#$email")),
+							RuntimeResponse.ShareLinkCreated("lena", "item", CreatedShareLink("2026-12-31T10:00:00Z", "https://share/#$email")),
 						)
 				}
 				else -> error("not asked here: $request")

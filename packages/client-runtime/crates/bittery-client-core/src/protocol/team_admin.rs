@@ -26,16 +26,6 @@ pub struct TeamMemberAccess {
     pub vaults: Vec<TeamMemberVaultAccess>,
     pub devices: Vec<TeamMemberDevice>,
     pub share_links: Vec<TeamMemberShareLink>,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "super::team_page::integer_schema")
-    )]
-    pub share_link_total: u32,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "super::team_page::integer_schema")
-    )]
-    pub active_share_link_count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +35,6 @@ pub struct TeamMemberVaultAccess {
     pub id: String,
     pub name: String,
     pub role: VaultRole,
-    pub granted_at: String,
     #[cfg_attr(
         feature = "generators",
         schemars(schema_with = "super::team_page::integer_schema")
@@ -61,7 +50,6 @@ pub struct TeamMemberDevice {
     pub device_name: Option<String>,
     pub browser_name: Option<String>,
     pub os_name: Option<String>,
-    pub masked_ip: Option<String>,
     pub last_active_at: String,
 }
 

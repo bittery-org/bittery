@@ -335,7 +335,6 @@ fn member_access(
                     id: vault.id,
                     name: vault.name,
                     role: vault.role,
-                    granted_at: vault.granted_at,
                     item_count: count(vault.item_count)?,
                 })
             })
@@ -348,7 +347,6 @@ fn member_access(
                 device_name: device.device_name,
                 browser_name: device.browser_name,
                 os_name: device.os_name,
-                masked_ip: device.masked_ip,
                 last_active_at: device.last_active_at,
             })
             .collect(),
@@ -379,8 +377,6 @@ fn member_access(
                 })
             })
             .collect::<Result<_, RuntimeError>>()?,
-        share_link_total: count(access.share_link_total)?,
-        active_share_link_count: count(access.active_share_link_count)?,
     })
 }
 

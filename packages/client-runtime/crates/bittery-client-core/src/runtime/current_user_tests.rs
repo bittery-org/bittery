@@ -228,7 +228,6 @@ async fn maps_typed_problems_and_an_unreachable_server_to_connection_required() 
     assert_eq!(problem.request_id, "request-403");
     assert!(!problem.retryable);
     assert_eq!(problem.retry_after_seconds, Some(7));
-    assert_eq!(problem.field_errors[0].pointer, "/user");
     runtime.close().await;
 
     let (runtime, account, _) = setup(UserScenario::ServerError).await;

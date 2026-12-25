@@ -69,7 +69,7 @@ class TeamViewModelTest {
 			members = members.map { VaultMemberProjection(userId = it, name = it, email = "", role = VaultProjectionRole.Member, isYou = it == "Lena") },
 		)
 
-	private val team = TeamPageDetails("", "team", null, null, "2", "Familie Brandt", "Lena", "Lena Brandt", "", TeamPageRole.Owner, 0)
+	private val team = TeamPageDetails("", "team", null, null, "Familie Brandt", "", TeamPageRole.Owner, 0)
 	private var members = listOf(person("Lena", TeamPageRole.Owner), person("Mila", waiting = arrayOf("Familie", "Urlaub")))
 	private val asked = mutableListOf<RuntimeRequest>()
 	private var answer: Any = RuntimeErrorCode.ConnectionRequired
