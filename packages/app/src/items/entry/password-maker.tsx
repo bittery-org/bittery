@@ -14,7 +14,7 @@ import { useId, useRef, useState } from "react";
 type Kind = PasswordRecipe["type"];
 type Recipes = { [Each in Kind]: Extract<PasswordRecipe, { type: Each }> };
 
-export type PasswordMaker = ReturnType<typeof usePasswordMaker>;
+type PasswordMaker = ReturnType<typeof usePasswordMaker>;
 
 /** Asks Core for a password, and keeps how the last one of each kind was made. */
 export function usePasswordMaker(onMade?: (password: string) => void) {

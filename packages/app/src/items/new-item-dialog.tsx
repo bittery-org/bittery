@@ -43,7 +43,7 @@ import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
 import { kindName } from "./item-kind";
 import { useItems } from "./items-provider";
 
-export interface CreatedItem {
+interface CreatedItem {
 	accountId: string;
 	vaultId: string;
 	itemId: string;

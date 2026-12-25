@@ -10,7 +10,7 @@ import type { TotpAlgorithm, TotpDigits } from "./types";
 /**
  * TOTP configuration options
  */
-export interface TotpOptions {
+interface TotpOptions {
 	/** The shared secret key (base32 encoded) */
 	secret: string;
 	/** Hash algorithm (default: SHA1) */
@@ -24,7 +24,7 @@ export interface TotpOptions {
 /**
  * Parsed otpauth URI
  */
-export interface ParsedOtpAuthUri {
+interface ParsedOtpAuthUri {
 	type: "totp" | "hotp";
 	secret: string;
 	issuer?: string;

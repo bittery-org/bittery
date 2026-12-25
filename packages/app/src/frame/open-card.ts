@@ -2,7 +2,7 @@ import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback } from "react";
 
 /** What the address says about the page: which of its rows is open. It tells nothing about the content. */
-export interface OpenCardSearch {
+interface OpenCardSearch {
 	itemId?: string;
 	setting?: string;
 	person?: string;

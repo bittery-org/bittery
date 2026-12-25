@@ -43,7 +43,7 @@ export function fits(text: string, query: string): boolean {
 	);
 }
 
-export interface Piece {
+interface Piece {
 	text: string;
 	isFound: boolean;
 }

@@ -1,6 +1,6 @@
 /** How a card is read: its brand, its number in groups and its date. Core checks what somebody writes. */
 
-export type CardBrand =
+type CardBrand =
 	| "visa"
 	| "mastercard"
 	| "amex"

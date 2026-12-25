@@ -490,7 +490,7 @@ async fn a_list_and_a_search_are_the_same_as_on_the_web() {
             month,
             is_now,
         }) => {
-            let name = time::Month::try_from(u8::try_from(*month).unwrap()).unwrap();
+            let name = time::Month::try_from(*month).unwrap();
             match (is_now, year) {
                 (true, _) => format!("Earlier in {name}"),
                 (false, 2026) => name.to_string(),

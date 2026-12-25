@@ -13,9 +13,12 @@ const DOM = fileURLToPath(
 );
 const AT_ONCE = 4;
 
-const files = globSync(
-	"{src,scripts}/**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
-).sort();
+const folders = process.argv.length > 2 ? process.argv.slice(2) : ["src"];
+const files = folders
+	.flatMap((folder) =>
+		globSync(`${folder}/**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}`),
+	)
+	.sort();
 if (files.length === 0) {
 	console.error(`No test files found under ${folders.join(" or ")}.`);
 	process.exit(1);

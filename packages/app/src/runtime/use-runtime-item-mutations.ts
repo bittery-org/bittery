@@ -14,14 +14,14 @@ export interface UpdateItemInput {
 	data: Partial<PublicDecryptedItemData>;
 }
 
-export interface ToggleFavoriteInput {
+interface ToggleFavoriteInput {
 	itemId: string;
 	vaultId: string;
 	accountId: string;
 	favorite: boolean;
 }
 
-export interface ItemAddressInput {
+interface ItemAddressInput {
 	itemId: string;
 	vaultId: string;
 	accountId: string;

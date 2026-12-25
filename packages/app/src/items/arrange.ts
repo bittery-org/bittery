@@ -3,13 +3,13 @@ import type { Item } from "./items-provider";
 
 export type Sorting = "vault" | "used" | "name" | "changed";
 
-export interface ItemGroup {
+interface ItemGroup {
 	/** The Vault, the letter or the time that all of them have in common. */
 	key: string;
 	items: Item[];
 }
 
-export interface Arrangement {
+interface Arrangement {
 	/** Without headings there is one group. */
 	groups: ItemGroup[];
 	hasHeadings: boolean;

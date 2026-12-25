@@ -105,7 +105,7 @@ export const fullName = (
 	[item.firstName, item.middleName, item.lastName].filter(Boolean).join(" ");
 
 /** An address as it stands on a letter. */
-export function postalAddressOf(item: Item): string | undefined {
+function postalAddressOf(item: Item): string | undefined {
 	const address = item.addresses?.[0];
 	if (!address) return undefined;
 	return [
