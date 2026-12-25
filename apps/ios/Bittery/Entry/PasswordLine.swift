@@ -122,7 +122,7 @@ private struct MadeLately: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			Text(.passwordMadeLately).writing(.small.medium).foregroundStyle(look.inkSoft).accessibilityAddTraits(.isHeader)
+			Text(.formPasswordEarlier).writing(.small.medium).foregroundStyle(look.inkSoft).accessibilityAddTraits(.isHeader)
 				.padding(.bottom, 4)
 			ForEach(Array(passwords.enumerated()), id: \.offset) { _, made in
 				Button { onUse(made.password) } label: {

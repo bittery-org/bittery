@@ -46,7 +46,9 @@ pub(super) fn leaves_nothing_here(reason: AccountWaitingReason) -> bool {
         AccountWaitingReason::ReauthenticationRequired | AccountWaitingReason::ServerClosed => {
             false
         }
-        AccountWaitingReason::DeviceSignedOut | AccountWaitingReason::RemovedFromTeam => true,
+        AccountWaitingReason::DeviceSignedOut
+        | AccountWaitingReason::RemovedFromTeam
+        | AccountWaitingReason::AccountDeleted => true,
     }
 }
 
@@ -67,6 +69,7 @@ pub(super) fn react(failure: &Failure, about: About) -> Reaction {
         (401, _) => match code {
             ErrorCode::DeviceSignedOut => Reaction::GiveUp(AccountWaitingReason::DeviceSignedOut),
             ErrorCode::RemovedFromTeam => Reaction::GiveUp(AccountWaitingReason::RemovedFromTeam),
+            ErrorCode::AccountDeleted => Reaction::GiveUp(AccountWaitingReason::AccountDeleted),
             _ => Reaction::SignIn,
         },
         (408 | 425 | 429 | 500..=599, _) | (_, About::Everything) => Reaction::Retry,
@@ -151,6 +154,7 @@ mod tests {
             (AccountWaitingReason::ServerClosed, false),
             (AccountWaitingReason::DeviceSignedOut, true),
             (AccountWaitingReason::RemovedFromTeam, true),
+            (AccountWaitingReason::AccountDeleted, true),
         ] {
             assert_eq!(leaves_nothing_here(reason), gives_up, "{reason:?}");
         }

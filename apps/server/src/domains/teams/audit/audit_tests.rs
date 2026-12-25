@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
@@ -212,6 +212,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
         user_agent: Some("Mozilla/5.0 Firefox/124.0".to_string()),
         success: false,
         failure_reason: Some("expired".to_string()),
+        tries: 3,
         accessed_at: datetime!(2025-05-02 12:45 UTC),
     };
 
@@ -236,6 +237,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
         event.metadata,
         Some(json!({
             "failureReason": "expired",
+            "tries": 3,
             "createdByUserId": "user_1",
             "createdByName": "Alice",
             "createdByEmail": "alice@example.com"
@@ -770,6 +772,81 @@ struct AuditRouterFixture {
     share_link_id: String,
 }
 
+#[tokio::test]
+async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
+    with_api_test_app("audit_personal_vault", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        let member = &fixture.member_user_id;
+        let theirs = authenticated_json_headers(&app.issue_session(member).await.token);
+        let admin = app.issue_session(&fixture.owner_user_id).await;
+        let send = async |method: Method, path: &str, body: serde_json::Value| {
+            let mut headers = theirs.clone();
+            let operation = format!("{method}-{}", path.replace('/', "-"));
+            headers.insert("idempotency-key", operation.parse().unwrap());
+            let path = format!("/api/v1/{path}");
+            let answer = app.api_json(method, &path, Some(body), headers).await;
+            assert!(answer.status.is_success(), "{path}: {}", answer.body);
+            assert_ne!(answer.body["result"]["status"], "rejected", "{path}: {}", answer.body);
+        };
+        let read = async |path: &str| {
+            let headers = authenticated_json_headers(&admin.token);
+            let answer = app.api_json(Method::GET, path, None, headers).await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            answer.body
+        };
+        let log = format!("/api/v1/audit-events?actorUserId={member}");
+        let access = format!("/api/v1/teams/{}/members/{member}/access", fixture.team_id);
+
+        send(
+            Method::PUT,
+            "vaults/diary_vault",
+            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }),
+        )
+        .await;
+        send(
+            Method::PUT,
+            "vaults/diary_vault/items/diary_page",
+            json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1", "vaultKeyVersion": 1 }),
+        )
+        .await;
+        seed_share_link(&app.pool, "diary_link", "diary_page", member).await;
+        seed_share_access_event(
+            &app.pool,
+            "diary_opened",
+            "diary_link",
+            Some("friend@example.com"),
+            None,
+            None,
+            true,
+            None,
+            OffsetDateTime::now_utc(),
+        )
+        .await;
+        assert_eq!(read(&log).await["events"], json!([]));
+        let links = read(&access).await;
+        assert_eq!(links["shareLinks"], json!([]));
+        assert_eq!(links["shareLinkTotal"], json!(0));
+        send(Method::DELETE, "share-links/diary_link", json!({})).await;
+
+        // The Team reads when it comes and when it goes.
+        for (kind, entries) in [("team", 1), ("personal", 2)] {
+            let path = "vaults/diary_vault/type-conversions";
+            send(Method::POST, path, json!({ "targetType": kind })).await;
+            let log = read(&log).await;
+            let vault_changes = log["events"].as_array().unwrap().iter();
+            let vault_changes = vault_changes.filter(|event| event["action"] == "vault_updated");
+            assert_eq!(vault_changes.count(), entries, "{log}");
+        }
+        send(Method::POST, "vaults/diary_vault/deletions", json!({})).await;
+        let logged: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(logged, ["vault_updated", "vault_updated"]);
+    })
+    .await;
+}
+
 fn unauthenticated_json_headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -869,7 +946,7 @@ async fn seed_share_link(pool: &PgPool, share_link_id: &str, item_id: &str, user
 		.bind(share_link_id)
 		.bind(item_id)
 		.bind(user_id)
-		.bind(hash_token("audit-share-token"))
+		.bind(hash_token(share_link_id))
 		.bind("encrypted-item-data")
 		.bind("item-iv")
 		.bind(datetime!(2030-01-01 0:00 UTC))

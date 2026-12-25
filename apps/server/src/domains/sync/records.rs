@@ -1,10 +1,13 @@
-use sqlx::{query_as, query_scalar, types::Json, AssertSqlSafe, FromRow, PgPool};
+use sqlx::{
+    query_as, types::Json, AssertSqlSafe, FromRow, PgConnection, PgPool, Postgres, Transaction,
+};
 
 use crate::{
     db::{
         enums::{VaultColor, VaultRole, VaultType},
         models::*,
     },
+    domains::sync::SyncCursorResponse,
     domains::vaults::{FormerVaultMember, VaultMemberResponse},
     error::AppError,
     shared::transaction::database_error,
@@ -63,12 +66,15 @@ struct SyncEventPageWeight {
     cumulative_bytes: i64,
 }
 
-pub async fn fetch_user_vault_ids(pool: &PgPool, user_id: &str) -> Result<Vec<String>, AppError> {
+pub async fn fetch_user_vault_ids(
+    connection: &mut PgConnection,
+    user_id: &str,
+) -> Result<Vec<String>, AppError> {
     let user_vaults = query_as::<_, DbVaultAccessRow>(
         "SELECT vault_id FROM vault_key WHERE user_id = $1 AND stays_with(user_id, vault_id)",
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to load vault access"))?;
 
@@ -89,40 +95,58 @@ const VISIBLE: &str = r"(
             'travel_mode_updated', 'operation_resolved', 'item_favorite_updated'))
 )";
 
-pub async fn fetch_visible_cursor_event(
-    pool: &PgPool,
-    user_id: &str,
-    target_vault_ids: &[String],
-    since_id: &str,
-) -> Result<Option<DbSyncEventCursorRow>, AppError> {
-    query_as::<_, DbSyncEventCursorRow>(AssertSqlSafe(format!(
-        "SELECT id, seq FROM sync_event WHERE id = $3 AND {VISIBLE}"
-    )))
-    .bind(user_id)
-    .bind(target_vault_ids)
-    .bind(since_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load sync cursor event"))
+/// Everything that one answer reads belongs to the same moment. Otherwise a page could miss an event
+/// that was deleted after its place in the log was checked.
+pub async fn begin_consistent_read(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+    pool.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .await
+        .map_err(|error| database_error(error, "Failed to begin a consistent read"))
 }
 
-pub async fn fetch_latest_visible_event_id(
-    pool: &PgPool,
-    user_id: &str,
-    target_vault_ids: &[String],
-) -> Result<Option<String>, AppError> {
-    query_scalar(AssertSqlSafe(format!(
-        "SELECT id FROM sync_event WHERE {VISIBLE} ORDER BY seq DESC LIMIT 1"
-    )))
-    .bind(user_id)
-    .bind(target_vault_ids)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load latest visible event"))
+/// The event log as it is now. A place in it counts for everybody, also for somebody who sees none of
+/// its events.
+#[derive(FromRow)]
+pub struct SyncHistory {
+    pub id: String,
+    pruned_through: i64,
+    latest: i64,
+}
+
+impl SyncHistory {
+    pub fn latest(&self) -> SyncCursorResponse {
+        self.cursor(self.latest)
+    }
+
+    pub fn cursor(&self, seq: i64) -> SyncCursorResponse {
+        SyncCursorResponse {
+            id: format!("{}_{seq}", self.id),
+        }
+    }
+
+    /// `None` when events after this place are gone, or when it is not from this history.
+    pub fn place_of(&self, cursor: Option<&str>) -> Option<i64> {
+        let seq = match cursor {
+            Some(cursor) => {
+                let (id, seq) = cursor.rsplit_once('_')?;
+                seq.parse().ok().filter(|_| id == self.id)?
+            }
+            None => 0,
+        };
+        (self.pruned_through..=self.latest)
+            .contains(&seq)
+            .then_some(seq)
+    }
+}
+
+pub async fn load_sync_history(connection: &mut PgConnection) -> Result<SyncHistory, AppError> {
+    query_as("SELECT id, pruned_through, greatest(pruned_through, (SELECT max(seq) FROM sync_event)) AS latest FROM sync_history")
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| database_error(error, "Failed to load the sync history"))
 }
 
 pub async fn fetch_visible_events_since(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user_id: &str,
     target_vault_ids: &[String],
     cursor_seq: i64,
@@ -150,7 +174,7 @@ pub async fn fetch_visible_events_since(
     .bind(cursor_seq)
     .bind(limit + 1)
     .bind(BOOTSTRAP_QUERY_BYTES)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size sync event page"))?;
 
@@ -173,27 +197,27 @@ pub async fn fetch_visible_events_since(
         "SELECT id, seq, event_type::text AS event_type, entity_id, entity_type::text AS entity_type, vault_id, version, client_id, user_id, metadata, created_at FROM sync_event WHERE id = ANY($1) ORDER BY array_position($1::text[], id)",
     )
     .bind(&event_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded sync event page"))?;
     Ok(BoundedSyncEventRows { rows, has_more })
 }
 
 pub async fn fetch_bootstrap_items(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user_id: &str,
     cursor: Option<&str>,
     limit: i32,
 ) -> Result<BoundedBootstrapRows, AppError> {
-    fetch_scoped_bootstrap_items(pool, user_id, cursor, limit, None).await
+    fetch_scoped_bootstrap_items(connection, user_id, cursor, limit, None).await
 }
 
 pub(super) async fn fetch_bootstrap_item(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user_id: &str,
     item_id: &str,
 ) -> Result<DbBootstrapItemRow, AppError> {
-    fetch_scoped_bootstrap_items(pool, user_id, None, 1, Some(item_id))
+    fetch_scoped_bootstrap_items(connection, user_id, None, 1, Some(item_id))
         .await?
         .rows
         .pop()
@@ -201,20 +225,21 @@ pub(super) async fn fetch_bootstrap_item(
 }
 
 async fn fetch_scoped_bootstrap_items(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user_id: &str,
     cursor: Option<&str>,
     limit: i32,
     item_id: Option<&str>,
 ) -> Result<BoundedBootstrapRows, AppError> {
+    // No Item can become larger than a page. If one is all the same, the others still arrive.
     // Keep the exact-identity query indexable even when PostgreSQL chooses a generic plan.
     let item_filter = if item_id.is_some() {
         "i.id = $5"
     } else {
         "$5::text IS NULL"
     };
-    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH candidates AS (
-            SELECT i.id, ROW_NUMBER() OVER (ORDER BY i.id ASC)::bigint AS position,
+    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH sized AS (
+            SELECT i.id,
                    (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
                     + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
@@ -234,7 +259,10 @@ async fn fetch_scoped_bootstrap_items(
                 AND stays_with(access.user_id, access.vault_id))
               AND ($2::text IS NULL OR i.id > $2)
               AND {item_filter}
-            ORDER BY i.id ASC LIMIT $3
+        ), candidates AS (
+            SELECT id, ROW_NUMBER() OVER (ORDER BY id ASC)::bigint AS position, estimated_bytes
+            FROM sized WHERE $5::text IS NOT NULL OR estimated_bytes <= $4
+            ORDER BY id ASC LIMIT $3
         ), weighted AS (
             SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
                    sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
@@ -248,7 +276,7 @@ async fn fetch_scoped_bootstrap_items(
     .bind(limit + 1)
     .bind(BOOTSTRAP_QUERY_BYTES)
     .bind(item_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size bootstrap item page"))?;
     let Some(first) = weights.first() else {
@@ -271,14 +299,14 @@ async fn fetch_scoped_bootstrap_items(
     )))
     .bind(&item_ids)
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded bootstrap item page"))?;
     Ok(BoundedBootstrapRows { rows, has_more })
 }
 
 pub async fn fetch_bootstrap_vaults(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user_id: &str,
     cursor: Option<&str>,
     limit: i32,
@@ -311,7 +339,7 @@ pub async fn fetch_bootstrap_vaults(
     .bind(cursor)
     .bind(limit + 1)
     .bind(BOOTSTRAP_QUERY_BYTES)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size bootstrap vault page"))?;
     let Some(first) = weights.first() else {
@@ -334,21 +362,21 @@ pub async fn fetch_bootstrap_vaults(
     )
     .bind(user_id)
     .bind(&vault_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded bootstrap vault page"))?;
     Ok(BoundedBootstrapVaultRows { rows, has_more })
 }
 
 pub async fn load_bootstrap_attachment_rows(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     item_ids: &[String],
 ) -> Result<Vec<DbBootstrapAttachmentRow>, AppError> {
     query_as::<_, DbBootstrapAttachmentRow>(
 		"SELECT id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at FROM item_attachment WHERE item_id = ANY($1) ORDER BY created_at ASC",
 	)
 	.bind(item_ids)
-	.fetch_all(pool)
+	.fetch_all(&mut *connection)
 	.await
 	.map_err(|error| database_error(error, "Failed to load bootstrap attachments"))
 }

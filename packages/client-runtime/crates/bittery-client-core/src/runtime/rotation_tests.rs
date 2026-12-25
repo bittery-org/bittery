@@ -51,6 +51,7 @@ struct Behaviour {
     lose_finalize_replies: usize,
     plans_unreachable: bool,
     member_is_gone: bool,
+    names_no_vault: bool,
     leave_unreachable: bool,
     omit_caller: bool,
     hold_stage: bool,
@@ -172,7 +173,11 @@ impl SerializedHttpExecutor for VaultServer {
                 completed(404, b"{}".to_vec())
             } else {
                 self.state.lock().unwrap().changed = true;
-                answer(&json!({ "sharedVaultIds": [TEST_VAULT_ID, "vault-of-others"] }))
+                let shared = match behaviour.names_no_vault {
+                    true => json!([]),
+                    false => json!([TEST_VAULT_ID, "vault-of-others"]),
+                };
+                answer(&json!({ "sharedVaultIds": shared }))
             }
         } else if call.starts_with("DELETE /api/v1/vaults/") {
             answer(&json!({ "success": true }))
@@ -246,11 +251,13 @@ impl SerializedHttpExecutor for VaultServer {
                 })
                 .into_iter()
                 .collect();
-            answer(&json!({ "events": events, "cursor": null, "hasMore": false,
-                "requiresFullRefresh": false }))
+            answer(
+                &json!({ "events": events, "cursor": { "id": "history_0" }, "hasMore": false,
+                "requiresFullRefresh": false, "historyId": "history" }),
+            )
         } else if path.ends_with("/sync/bootstrap") {
             let state = self.state.lock().unwrap();
-            let mut page = json!({ "nextCursor": null, "syncCursor": null, "hasMore": false });
+            let mut page = json!({ "nextCursor": null, "syncCursor": { "id": "history_0" }, "historyId": "history", "hasMore": false });
             if url.query().unwrap().contains("phase=vaults") {
                 page["phase"] = json!("vaults");
                 page["vaults"] = crate::test_fixtures::as_sent([&state.vault]);
@@ -864,4 +871,44 @@ async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
     assert!(matches!(answer, RuntimeResponse::VaultKeyReplaced { .. }));
     assert_eq!(setup.server_version(), 3);
     setup.runtime.close().await;
+}
+
+/// This Device knows that the person was in the Vault, whatever the Server says. If somebody else manages
+/// it, nobody here could do anything, so nothing is said about it.
+#[tokio::test]
+async fn a_vault_that_the_server_does_not_name_gets_a_new_key_from_whoever_manages_it() {
+    for (role, replaced) in [
+        (AuthorityVaultRole::Owner, 1),
+        (AuthorityVaultRole::Admin, 1),
+        (AuthorityVaultRole::Member, 0),
+        (AuthorityVaultRole::ReadOnly, 0),
+    ] {
+        let setup = setup(Behaviour {
+            names_no_vault: true,
+            ..Behaviour::default()
+        })
+        .await;
+        setup.runtime.edit_account(&setup.account_id, |state| {
+            let vault = Arc::make_mut(state.vaults.get_mut(TEST_VAULT_ID).unwrap());
+            vault.role = role.clone();
+            vault.members.push(crate::replica::VaultMember {
+                user_id: "member-2".into(),
+                name: "Jonas".into(),
+                email: "jonas@example.com".into(),
+                role: AuthorityVaultRole::Member,
+            });
+        });
+        let before = setup.server_version();
+
+        let answer = setup.remove_from_team().await.unwrap();
+
+        assert!(
+            matches!(&answer, RuntimeResponse::MemberRemoved {
+                vault_ids_due, vaults_due_for_others: 0, members_changed: false
+            } if vault_ids_due.is_empty()),
+            "{role:?}: {answer:?}"
+        );
+        assert_eq!(setup.server_version(), before + replaced, "{role:?}");
+        setup.runtime.close().await;
+    }
 }

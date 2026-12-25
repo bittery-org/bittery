@@ -290,11 +290,11 @@ async fn create_session_reuses_existing_desktop_client_id() {
     };
 
     let first = sessions
-        .create_session("user-desktop", "verifier", &request)
+        .create_session("user-desktop", "verifier", &request, None)
         .await
         .expect("first session should be created");
     let second = sessions
-        .create_session("user-desktop", "verifier", &request)
+        .create_session("user-desktop", "verifier", &request, None)
         .await
         .expect("second session should be created");
 
@@ -396,7 +396,7 @@ async fn every_tab_has_its_own_session(sessions: SessionService, user_id: &str) 
         let request = tab(number);
         async move {
             sessions
-                .create_session(user_id, "verifier", &request)
+                .create_session(user_id, "verifier", &request, None)
                 .await
                 .unwrap()
         }

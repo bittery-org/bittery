@@ -130,7 +130,9 @@ impl InMemoryReplica {
         items: Vec<super::AuthorityItemRecord>,
     ) {
         self.edit(account_id, |state| {
-            state.replace_cache(vaults, items, super::SyncCursor::CapturedEmpty);
+            let id = "history_0".into();
+            state.replace_cache(vaults, items, super::SyncCursor::CapturedValue { id });
+            state.history = Some("history".into());
         });
     }
 }

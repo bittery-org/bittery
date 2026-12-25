@@ -1,6 +1,8 @@
 //! One reservation holds the scope and the size of one Attachment upload until it is registered.
 use super::*;
-use crate::domains::vaults::key::{is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES};
+use crate::domains::vaults::key::{
+    is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES, FILE_NAME_CIPHERTEXT_MAX_BYTES,
+};
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -59,6 +61,14 @@ async fn authority<'a>(
         return Err(AppError::conflict("Item authority changed"));
     }
     require_current_vault_key(&mut transaction, vault_id, vault_key_version).await?;
+    let files: i64 = query_scalar("SELECT COUNT(*) FROM item_attachment WHERE item_id = $1")
+        .bind(item_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|e| database_error(e, "Failed to count the files of an Item"))?;
+    if files >= FILES_PER_ITEM {
+        return Err(AppError::bad_request("This item has as many files as fit"));
+    }
     let item = load_item_row(&mut *transaction, item_id, user_id).await?;
     Ok(UploadAuthority { transaction, item })
 }
@@ -113,10 +123,22 @@ pub(super) async fn grant(
         input.vault_key_version,
     )
     .await?;
-    let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
-        .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
+    let lifetime = attachment_upload_lifetime(size);
+    let key = create_attachment_key(
+        signing_secret,
+        user_id,
+        &input.item_id,
+        &input.file_name,
+        lifetime,
+    )
+    .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let upload = object_storage
-        .presign_upload(&key, &input.content_type, Some(i64::from(size)), Some(300))
+        .presign_upload(
+            &key,
+            &input.content_type,
+            Some(i64::from(size)),
+            Some(lifetime.whole_seconds().unsigned_abs()),
+        )
         .await
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let attachment_id = generate_resource_id("attachment");
@@ -125,7 +147,7 @@ pub(super) async fn grant(
     query("INSERT INTO pending_attachment_upload (id,attachment_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
         .bind(generate_resource_id("attachment_pending")).bind(&attachment_id)
         .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
-        .bind(&input.content_type).bind(user_id).bind(pending_attachment_upload_expiry(now)).bind(now)
+        .bind(&input.content_type).bind(user_id).bind(now + lifetime).bind(now)
         .execute(&mut *scope.transaction).await
         .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
     scope
@@ -203,6 +225,24 @@ pub(super) async fn register(
         [&input.attachment_key_iv, &input.attachment_key_algorithm],
     ) {
         return Err(AppError::bad_request("Invalid encrypted attachment key"));
+    }
+    let is_described = [
+        (&input.encrypted_name, &input.encryption_iv),
+        (
+            &input.encrypted_content_type,
+            &input.encrypted_content_type_iv,
+        ),
+    ]
+    .iter()
+    .all(|(data, iv)| {
+        is_storable_ciphertext(
+            data,
+            FILE_NAME_CIPHERTEXT_MAX_BYTES,
+            [iv, &input.encryption_algorithm],
+        )
+    });
+    if !is_described {
+        return Err(AppError::bad_request("Invalid encrypted attachment name"));
     }
     if !is_valid_attachment_upload_key(
         signing_secret,

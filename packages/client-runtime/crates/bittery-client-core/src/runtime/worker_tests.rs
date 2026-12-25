@@ -828,6 +828,49 @@ async fn an_answer_about_a_file_does_not_bring_its_item_back() {
     assert!(device.item("mail").is_none());
 }
 
+/// Somebody else changes the files of the Item while an answer about one of them is on its way.
+#[tokio::test]
+async fn a_late_answer_about_a_file_does_not_undo_what_happened_since() {
+    type Change = fn(&mut ServerState);
+    let adds: Change = |state| {
+        let mut other = state.items[0].attachments[0].clone();
+        other.id = "of-somebody-else".into();
+        state.items[0].attachments.push(other);
+    };
+    let removes: Change = |state| state.items[0].attachments.clear();
+    // Also what does not open here.
+    let stored = |device: &TestRuntime| {
+        let state = device.runtime.replica.snapshot(&account()).unwrap();
+        state.item("mail").unwrap().attachments.len()
+    };
+    for (change, files) in [(adds, 2), (removes, 0)] {
+        let server = server();
+        server.add_file("mail");
+        let device = TestRuntime::start(&server).await;
+        server.state().on_the_way = Some("/items/mail/attachments".into());
+        let rename = RuntimeRequest::RenameAttachment {
+            account_id: account(),
+            attachment_id: "file".into(),
+            name: "renamed.txt".into(),
+        };
+        let rename = in_background(&device, rename);
+        device.settle().await;
+        server.change(|state| {
+            state.on_the_way = None;
+            change(state);
+            state.event("item_updated", "item", "mail", Some(HOME));
+        });
+        device.settle().await;
+        assert_eq!(stored(&device), files);
+
+        server.let_arrive();
+        rename.await.unwrap().unwrap();
+        device.wait_a_while().await;
+
+        assert_eq!(stored(&device), files);
+    }
+}
+
 /// Both tabs wait for a refresh, and the other one is through first. It does not know what this one
 /// has just sent.
 #[tokio::test]
@@ -1373,4 +1416,234 @@ async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
     device.server.hide_vaults(&[]);
     device.settle().await;
     assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
+}
+
+/// Nothing tells the Device that the Server is there again. Only its own next look does.
+#[tokio::test]
+async fn after_an_outage_everything_is_here_within_a_minute_and_a_half() {
+    for minutes in [2, 10, 30] {
+        let device = device().await;
+        device.server.state().offline = true;
+        for _ in 0..minutes * 2 {
+            device.use_the_page().await;
+            device.advance(30_000).await;
+        }
+        device.server.edit_item("mail", &login("Mail, changed"));
+        device.server.change(|state| state.offline = false);
+        let mut seconds = 0;
+        while device.titles()[0].0 != "Mail, changed" {
+            device.use_the_page().await;
+            device.advance(1_000).await;
+            seconds += 1;
+            assert!(seconds <= 90, "after {minutes} minutes");
+        }
+    }
+}
+
+// ------------------------------------------------------------------ how much is fetched
+
+/// How often this Device asked for a page of the Items, and for the Vaults.
+fn pages(device: &TestRuntime, phase: &str) -> usize {
+    let phase = format!("phase={phase}");
+    let state = device.server.state();
+    let received = state.received.iter();
+    received.filter(|it| it.query.contains(&phase)).count()
+}
+
+#[tokio::test]
+async fn a_change_of_a_vault_that_leaves_its_items_alone_fetches_only_the_vaults() {
+    let device = device().await;
+    let before = pages(&device, "items");
+    device
+        .server
+        .change(|state| state.rename_vault(WORK, "Renamed elsewhere"));
+    device.settle().await;
+    device.server.add_member(HOME, "user-kim", "Kim");
+    device.settle().await;
+    let rename = RuntimeRequest::UpdateVault {
+        account_id: account(),
+        vault_id: HOME.into(),
+        name: Some("Renamed here".into()),
+        icon: Default::default(),
+        short_form: Default::default(),
+        color: None,
+    };
+    let work = in_background(&device, rename).await.unwrap().unwrap();
+    device.deliver().await;
+
+    let names: Vec<_> = device.vaults().into_iter().map(|it| it.name).collect();
+    assert_eq!(names, ["Renamed here", "Renamed elsewhere"], "{work:?}");
+    assert_eq!(device.members(HOME), ["User One", "Kim"]);
+    assert_eq!(pages(&device, "items"), before);
+    assert!(!device.has_pending_work());
+
+    // Another key or another Vault comes with other Items.
+    device.server.replace_key(WORK, NEW_KEY);
+    device.settle().await;
+    assert_eq!(pages(&device, "items"), before + 1);
+    device.server.add_vault("new", Holds::AsOwner);
+    device.settle().await;
+    assert_eq!(pages(&device, "items"), before + 2);
+}
+
+#[tokio::test]
+async fn a_refresh_that_broke_off_goes_on_where_it_was() {
+    let server = server();
+    for number in 0..8 {
+        server.add_item(HOME, &format!("item-{number}"), &login("One of many"));
+    }
+    server.state().page_size = 1;
+    let device = TestRuntime::start(&server).await;
+    let before = pages(&device, "items");
+    assert_eq!(before, 10);
+    server.state().on_the_way = Some("/sync/bootstrap".into());
+    server.add_vault("new", Holds::AsOwner);
+    device.settle().await;
+    // Three pages of Vaults and four of Items arrive, and then the line breaks.
+    for _ in 0..3 + 7 {
+        server.let_arrive();
+        device.settle().await;
+    }
+    server.state().offline = true;
+    server.state().on_the_way = None;
+    server.let_arrive();
+    device.settle().await;
+    let read = pages(&device, "items") - before;
+    assert!((5..10).contains(&read), "{read}");
+
+    server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(device.vault_ids().len(), 3);
+    assert_eq!(device.items().len(), 10);
+    let again = pages(&device, "items") - before - read;
+    assert!(again <= 10 - read + 2, "{again} more after {read}");
+}
+
+/// What the Server was asked for since then: pages of Items, single Items, and changes that were sent.
+fn asked(device: &TestRuntime, since: usize) -> (usize, usize, usize) {
+    let state = device.server.state();
+    let received = &state.received[since..];
+    let count = |is_it: &dyn Fn(&Received) -> bool| received.iter().filter(|it| is_it(it)).count();
+    (
+        count(&|it| it.query.contains("phase=items")),
+        count(&|it| it.path.ends_with("/authority")),
+        count(&|it| it.header("idempotency-key").is_some()),
+    )
+}
+
+/// It counts requests and rows and never the time, so it says the same on every computer.
+#[tokio::test]
+async fn a_large_account_costs_no_more_than_it_has_to() {
+    const ITEMS: usize = 1_000;
+    let server = server();
+    for number in 2..ITEMS {
+        server.add_item(HOME, &format!("item-{number}"), &login("One of many"));
+    }
+    let device = TestRuntime::start(&server).await;
+    let begin = || device.server.state().received.len();
+    assert_eq!(asked(&device, 0), (2, 0, 0), "500 Items are one page");
+
+    // One edit here, and one somewhere else.
+    let since = begin();
+    device.accept(device.edit("mail", "Mail, second")).await;
+    device.settle().await;
+    let (pages, items, sent) = asked(&device, since);
+    assert_eq!((pages, sent), (0, 1));
+    assert!(items <= 2, "{items}");
+    let since = begin();
+    device.server.edit_item("mail", &login("Mail, third"));
+    device.settle().await;
+    assert_eq!(asked(&device, since), (0, 1, 0));
+
+    // A Vault with another name.
+    let since = begin();
+    device
+        .server
+        .change(|state| state.rename_vault(HOME, "Another name"));
+    device.settle().await;
+    assert_eq!(asked(&device, since), (0, 0, 0));
+
+    // An Import of five batches that are handed over together.
+    let titles: Vec<_> = (0..200).map(|number| format!("New {number}")).collect();
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    device.server.state().offline = true;
+    for _ in 0..5 {
+        device.accept(import(HOME, &titles)).await;
+    }
+    device.settle().await;
+    device.server.state().offline = false;
+    let since = begin();
+    let refreshes = device.server.state().refreshes;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.settle().await;
+    let (_, items, sent) = asked(&device, since);
+    assert_eq!((items, sent), (0, 5));
+    let refreshes = device.server.state().refreshes - refreshes;
+    assert!(refreshes <= 2, "{refreshes}");
+    assert_eq!(device.items().len(), ITEMS + 1_000);
+    assert!(!device.has_pending_work());
+}
+
+// ------------------------------------------------------------------ changes that arrive while locked
+
+/// A locked Device cannot store the new content, because nothing here can prove that it opens. Until it
+/// can, the person sees what they saved, also without a network.
+#[tokio::test]
+async fn what_arrives_while_the_account_is_locked_stays_in_view() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let made = device.accept(create(HOME, "Made")).await;
+    let edited = device.accept(device.edit("mail", "Mail, second")).await;
+    device.settle().await;
+    let again = device.accept(device.edit("mail", "Mail, third")).await;
+    device.accept(favorite("wiki")).await;
+    device.accept(trash("wiki")).await;
+    device.settle().await;
+    device.lock().await;
+
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    device.advance(60_000).await;
+
+    assert_eq!(device.server.state().effects.len(), 5);
+    for work in [&made, &edited, &again] {
+        assert!(applied(&device, work));
+    }
+    assert_eq!(device.status().unsent_changes, 0);
+
+    device.server.state().offline = true;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    let titles = |device: &TestRuntime| -> Vec<_> {
+        let titles = device.titles().into_iter();
+        titles.map(|(title, _)| title).collect()
+    };
+    assert_eq!(titles(&device), ["Made", "Mail, third", "Wiki"]);
+    let wiki = device.item("wiki").unwrap();
+    assert!(wiki.favorite && wiki.deleted_at.is_some());
+
+    // The next change builds on what is shown.
+    device.accept(device.edit("mail", "Mail, fourth")).await;
+    device.server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(titles(&device), ["Made", "Mail, fourth", "Wiki"]);
+    let is_known = |(_, status): &(String, ItemProjectionStatus)| {
+        *status == ItemProjectionStatus::Authoritative
+    };
+    assert!(device.titles().iter().all(is_known));
+    assert_eq!(device.server.state().effects.len(), 6);
+    assert!(device.unsaved().is_empty());
 }

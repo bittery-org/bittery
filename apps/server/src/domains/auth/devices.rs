@@ -1,14 +1,13 @@
-use super::{enforce_window_limit, sign_in_log, LogoutResponse, MeResponse};
+use super::{enforce_window_limit, LogoutResponse, MeResponse};
 use sqlx::query_as;
 use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType},
-    db::events::{hash_token, insert_audit_event},
+    db::events::hash_token,
     domains::sessions::service::{
-        format_rfc3339, generate_opaque_session_token, is_grouped_client_session,
-        DeviceSessionResponse, RefreshSessionResponse, RenameDeviceInput, RequestMetadata,
-        SessionIdInput, VerifiedSession,
+        format_rfc3339, is_grouped_client_session, DeviceSessionResponse, RefreshSessionResponse,
+        RenameDeviceInput, RequestMetadata, SessionIdInput, VerifiedSession,
     },
     error::AppError,
     shared::{
@@ -113,23 +112,6 @@ pub(crate) async fn revoke_device(
 
     if !revoked_session_ids.is_empty() {
         app_state.notify_sessions_ended(&session.user_id);
-        insert_audit_event(
-            &app_state.db_pool,
-            &format!(
-                "audit_{}",
-                &hash_token(&generate_opaque_session_token())[..16]
-            ),
-            &session.user_id,
-            "device_revoked",
-            "session",
-            &input.session_id,
-            None,
-        )
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Failed to record device revoke audit event");
-            AppError::internal("Failed to record device revoke audit event")
-        })?;
     }
 
     Ok(LogoutResponse { success: true })
@@ -218,10 +200,6 @@ pub(crate) async fn create_extension_session(
         .sessions
         .create_extension_session(session, &extension)
         .await?;
-    if !created.is_unlock {
-        let pool = &app_state.db_pool;
-        sign_in_log::record(pool, &extension, &session.user_id, "sign_in", None).await?;
-    }
     // It replaced the one that the extension had before.
     app_state.notify_sessions_ended(&session.user_id);
     Ok(RefreshSessionResponse {

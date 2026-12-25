@@ -11,6 +11,7 @@ pub(crate) enum SignedOutBecause {
     /// The User signed this device out on another one.
     SignedOut,
     RemovedFromTeam,
+    AccountDeleted,
 }
 
 /// Refuses a request whose Session ended while it waited for its turn to write.

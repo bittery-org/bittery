@@ -5,23 +5,33 @@ use crate::{error::AppError, shared::transaction::database_error};
 pub(crate) const ENCRYPTED_VAULT_KEY_MAX_BYTES: usize = 64 * 1024;
 
 pub(crate) fn validate_encrypted_vault_key(value: &str) -> Result<(), AppError> {
-    if value.trim().is_empty() || value.len() > ENCRYPTED_VAULT_KEY_MAX_BYTES {
+    // Our own encryption writes JSON or Base64. Other signs would grow when a page is written as JSON.
+    let is_written_by_us = value.bytes().all(|byte| (b' '..=b'~').contains(&byte));
+    if value.trim().is_empty() || value.len() > ENCRYPTED_VAULT_KEY_MAX_BYTES || !is_written_by_us {
         return Err(AppError::bad_request("Invalid encrypted vault key"));
     }
     Ok(())
 }
 
+/// The name of a file, or its kind. A file system allows 255 signs, which fit in here several times.
+pub(super) const FILE_NAME_CIPHERTEXT_MAX_BYTES: usize = 4096;
+
 /// An IV and an algorithm name are a few characters long.
 const CIPHERTEXT_LABEL_MAX_BYTES: usize = 64;
 
-/// Whether a ciphertext can be stored. A rotation sends content that nobody can open back as it is,
-/// so whatever the Server stores has to fit into a rotation again.
+/// Whether a ciphertext can be stored: Base64 of a bounded size, with an IV and the name of the
+/// algorithm. So it takes the same space in every answer and fits into a rotation again.
 pub(crate) fn is_storable_ciphertext(data: &str, limit: usize, labels: [&str; 2]) -> bool {
-    !data.is_empty()
-        && data.len() <= limit
+    let is_ours = |value: &str, limit: usize| {
+        (1..=limit).contains(&value.len())
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+/=-".contains(&byte))
+    };
+    is_ours(data, limit)
         && labels
             .iter()
-            .all(|label| !label.is_empty() && label.len() <= CIPHERTEXT_LABEL_MAX_BYTES)
+            .all(|label| is_ours(label, CIPHERTEXT_LABEL_MAX_BYTES))
 }
 
 /// Whether something sealed or wrapped under this version of the Vault's key may still be stored.
@@ -65,5 +75,20 @@ mod tests {
             validate_encrypted_vault_key(&"k".repeat(ENCRYPTED_VAULT_KEY_MAX_BYTES + 1)).is_err()
         );
         assert!(validate_encrypted_vault_key("   ").is_err());
+        assert!(validate_encrypted_vault_key("{\"ciphertext\":\"ab+/=\"}").is_ok());
+        assert!(validate_encrypted_vault_key("key\u{1}").is_err());
+        assert!(validate_encrypted_vault_key("schlüssel").is_err());
+    }
+
+    #[test]
+    fn a_ciphertext_has_only_the_signs_that_our_encryption_writes() {
+        let labels = ["aXY=", "AES-GCM-AAD-V1"];
+        assert!(is_storable_ciphertext("ab+/09==", 8, labels));
+        assert!(!is_storable_ciphertext("ab+/09==", 7, labels));
+        for foreign in ["", "a b", "a\u{1}", "a\"", "ä"] {
+            assert!(!is_storable_ciphertext(foreign, 8, labels), "{foreign:?}");
+            assert!(!is_storable_ciphertext("ab", 8, [foreign, "AES"]));
+            assert!(!is_storable_ciphertext("ab", 8, ["aXY=", foreign]));
+        }
     }
 }

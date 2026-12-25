@@ -42,8 +42,8 @@ pub(crate) struct OperationRecord {
     /// The Server will never store these bytes. They wait to be sealed under the current key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub superseded: bool,
-    /// The Server applied this. Whoever waits for it looks at the new Items or the new name next, so
-    /// the row ends together with the refresh that brings them, whichever tab does it.
+    /// The Server applied this, and what it changed is not here yet. The row ends together with the
+    /// refresh that brings it, whichever tab does that. Until then it shows what the person saved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub applied: bool,
     /// The final answer. The row stays until the person decides what happens to it.
@@ -154,6 +154,11 @@ pub(crate) enum RejectionCode {
     VaultKeySuperseded,
     VaultIdConflict,
     TeamMembershipRequired,
+    /// Not from the Server: it only has an older version than this Device, or none any more.
+    ServerIsOlder,
+    /// Not from the Server and not final: the Vault has a new key, and the change waits until the person
+    /// confirms it.
+    VaultKeyUnconfirmed,
     /// The Server took none of it and gave no reason of its own.
     Refused,
 }

@@ -15,7 +15,9 @@ use tower_http::timeout::Timeout;
 
 use crate::{
     api_response_headers, catch_panic_layer, create_api_router, create_public_http_router,
-    domains::{door::door_middleware, sync::SSE_EVENTS_PATH},
+    domains::{
+        door::door_middleware, sync::SSE_EVENTS_PATH, vaults::travel_mode::travel_mode_middleware,
+    },
     edge_http_middleware, http_trace_layer, request_context_middleware, AppState, EdgeHttpConfig,
 };
 
@@ -23,6 +25,11 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
     let public_http_routes = create_public_http_router().with_state(state.clone());
     let api_routes = create_api_router()
         .route_layer(middleware::from_fn(api_response_headers))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            travel_mode_middleware,
+        ))
+        // Around the layer above, which needs the Session.
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             request_context_middleware,
@@ -313,6 +320,10 @@ mod tests {
             _window: Duration,
         ) -> Result<RateLimitOutcome, AppError> {
             panic!("rate limiter panic")
+        }
+
+        async fn take_back(&self, _scope: &str, _key: &str) -> Result<(), AppError> {
+            unreachable!("the test request only checks a windowed limit")
         }
 
         async fn record_failure(

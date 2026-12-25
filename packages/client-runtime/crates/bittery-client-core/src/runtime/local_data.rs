@@ -139,9 +139,12 @@ impl Runtime {
         catalog: &DeviceCatalogDocument,
     ) -> Result<(), RuntimeError> {
         databases.recreate().await?;
-        // Without its Replica an interrupted removal is finished by the start that follows.
-        for account in catalog.accounts.iter().filter(|it| !it.removal_pending) {
-            let Some(active) = &account.active_incarnation else {
+        let mut kept = Vec::new();
+        for account in &catalog.accounts {
+            // Without its Replica an interrupted removal or sign-in is finished by the start that follows.
+            let active = account.active_incarnation.as_ref();
+            let Some(active) = active.filter(|_| !account.removal_pending) else {
+                kept.push(account.clone());
                 continue;
             };
             if let Some(metadata) = self
@@ -158,9 +161,11 @@ impl Runtime {
                         &[],
                     )
                     .await?;
+                kept.push(account.clone());
             }
+            // Nobody knows any more how the others sign in. Listed all the same, no start would work.
         }
-        let mut finished = catalog.clone();
+        let mut finished = catalog.with_accounts(kept)?;
         finished.local_data_reset_pending = false;
         self.platform_storage.store_device_catalog(&finished).await
     }

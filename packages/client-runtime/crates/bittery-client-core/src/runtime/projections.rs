@@ -292,9 +292,12 @@ impl Runtime {
                 display_identity: account.and_then(|account| account.identity.clone()),
                 waiting_reason: account.and_then(|account| account.waiting_reason),
                 lost_changes: state.lost_changes,
-                unsaved_changes: u32::try_from(state.unsaved().count()).unwrap_or(u32::MAX),
-                unsent_changes: u32::try_from(state.waiting().filter(|work| !work.applied).count())
-                    .unwrap_or(u32::MAX),
+                unsaved_changes: u32::try_from(state.undecided().count()).unwrap_or(u32::MAX),
+                unsent_changes: {
+                    let unsent = state.waiting().filter(|work| !work.applied);
+                    let unsent = unsent.filter(|work| !state.waits_for_a_key(work));
+                    u32::try_from(unsent.count()).unwrap_or(u32::MAX)
+                },
                 offline: account.and_then(|account| account.contact.offline(&state)),
                 in_desktop_app: account.and_then(|account| account.desktop_app.access),
             }
@@ -433,6 +436,10 @@ pub(super) fn shown_operation(operation: &OperationRecord) -> crate::OperationPr
         operation_id: operation.given_id().to_owned(),
         kind: operation.kind.into(),
         resolution: match operation.rejected {
+            // Whoever waits for anything else looks at the new Items or the new name next.
+            None if operation.applied && operation.target.item_id().is_some() => {
+                crate::OperationResolution::Applied
+            }
             None => crate::OperationResolution::Pending,
             Some(_) => crate::OperationResolution::Rejected,
         },

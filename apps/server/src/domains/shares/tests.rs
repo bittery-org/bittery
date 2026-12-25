@@ -13,9 +13,9 @@ use crate::error::AppErrorCode;
 use crate::jobs::sql::cleanup_share_links;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config, ApiTestApp,
-    ApiTestResponse,
+    accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
+    seed_user, seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state,
+    with_test_config, ApiTestApp, ApiTestResponse,
 };
 
 struct ShareActorFixture {
@@ -768,6 +768,34 @@ async fn open(app: &ApiTestApp, token: &str) -> ApiTestResponse {
     let path = format!("/api/v1/public/share-links/{token}/accesses");
     app.api_json(Method::POST, &path, None, unauthenticated_json_headers())
         .await
+}
+
+#[tokio::test]
+async fn an_opening_that_cannot_be_logged_takes_nothing_from_the_link() {
+    with_api_test_app("share_opening_log", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let code = json!({ "email": fixture.allowed_email, "code": fixture.verification_code });
+        let with_code = |token: &str| {
+            let path = format!("/api/v1/public/share-links/{token}/email-accesses");
+            let headers = unauthenticated_json_headers();
+            let body = Some(code.clone());
+            let app = &app;
+            async move { app.api_json(Method::POST, &path, body, headers).await }
+        };
+
+        accept_log_entries(&app, "share_access_log", false).await;
+        let refused = open(&app, &fixture.one_time_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+        let refused = with_code(&fixture.email_link_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        accept_log_entries(&app, "share_access_log", true).await;
+        let opened = open(&app, &fixture.one_time_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+        let opened = with_code(&fixture.email_link_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -2268,6 +2296,8 @@ async fn create_share_via_api_is_daily_rate_limited() {
             });
 
             for index in 0..2 {
+                let mut params = params.clone();
+                params["tokenHash"] = json!(hash_token(&format!("link {index}")));
                 let mut headers = authenticated_json_headers(&session.token);
                 headers.insert(
                     "idempotency-key",
@@ -2278,12 +2308,12 @@ async fn create_share_via_api_is_daily_rate_limited() {
                     .api_json(
                         Method::POST,
                         &format!("/api/v1/items/{}/share-links", fixture.item_id),
-                        Some(params.clone()),
+                        Some(params),
                         headers,
                     )
                     .await;
                 response.assert_contract_status();
-                assert!(response.body.is_object());
+                assert_eq!(response.body["result"]["status"], "applied");
             }
 
             let blocked = app
@@ -2333,6 +2363,84 @@ async fn at_most_a_hundred_links_of_an_item_are_listed_and_the_open_ones_first()
             let first = links.iter().take_while(|link| link["status"] == "active");
             assert_eq!(first.count(), open);
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_that_is_asked_for_several_times_counts_once() {
+    with_api_test_app("share_quota_once", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let ask = || {
+            let body = json!({
+                "tokenHash": hash_token("asked-for-several-times"),
+                "accessMode": "anyone", "isOneTimeUse": false, "expiresIn": "1day",
+                "allowedEmail": null, "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
+                "encryptionIv": FIXTURE_ENCRYPTION_IV
+            });
+            let path = format!("/api/v1/items/{}/share-links", fixture.item_id);
+            let headers = share_operation_headers(&session.token, "share-quota-once");
+            let app = &app;
+            async move { app.api_json(Method::POST, &path, Some(body), headers).await }
+        };
+        let mut answers = futures_util::future::join_all((0..6).map(|_| ask())).await;
+        answers.push(ask().await);
+        for answer in &answers {
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            assert_eq!(answer.body, answers[0].body);
+        }
+        let counted: i32 =
+            query_scalar("SELECT count FROM rate_limit_state WHERE scope = 'share_create_daily'")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(counted, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn refusals_of_a_link_are_one_entry_with_their_number() {
+    with_api_test_app("share_refusals", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let link: String = query_scalar("SELECT id FROM share_link LIMIT 1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        query("DELETE FROM share_access_log")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let refuse = |reason| log_share_refusal(&app.pool, &link, None, reason);
+        for logged in futures_util::future::join_all((0..20).map(|_| refuse("Link expired"))).await
+        {
+            logged.unwrap();
+        }
+        refuse("Verification lockout").await.unwrap();
+        for _ in 0..2 {
+            log_share_access(&app.pool, &link, None, None)
+                .await
+                .unwrap();
+        }
+        let entries: Vec<(bool, i32)> =
+            sqlx::query_as("SELECT success, tries FROM share_access_log ORDER BY success, tries")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(entries, [(false, 1), (false, 20), (true, 1), (true, 1)]);
+        // After an hour it is a new one.
+        query("UPDATE share_access_log SET accessed_at = accessed_at - interval '2 hours'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        refuse("Link expired").await.unwrap();
+        let count: i64 = query_scalar("SELECT COUNT(*) FROM share_access_log WHERE NOT success")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 3);
+        drop(fixture);
     })
     .await;
 }

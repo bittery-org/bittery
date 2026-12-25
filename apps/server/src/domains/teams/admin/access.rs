@@ -105,10 +105,11 @@ async fn load_member_sessions(
     .map_err(|error| database_error(error, "Failed to load member sessions"))
 }
 
-/// Share links the member created since they joined, newest first, capped at [`MAX_SHARE_LINKS`]. While
-/// the admin travels, only those to Items that stay with them.
+/// Share links to Items of the Team that the member created since they joined, newest first, capped at
+/// [`MAX_SHARE_LINKS`]. While the admin travels, only those to Items that stay with them.
 async fn load_member_share_links(
     pool: &PgPool,
+    team_id: &str,
     user_id: &str,
     admin_id: &str,
 ) -> Result<Vec<MemberShareLinkRow>, AppError> {
@@ -117,6 +118,7 @@ async fn load_member_share_links(
                 sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email
          FROM share_link sl
          INNER JOIN item i ON i.id = sl.item_id
+         INNER JOIN vault v ON v.id = i.vault_id AND v.team_id = $4
          WHERE sl.created_by_id = $1
            AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1)
            AND stays_with($3, i.vault_id)
@@ -126,6 +128,7 @@ async fn load_member_share_links(
     .bind(user_id)
     .bind(MAX_SHARE_LINKS)
     .bind(admin_id)
+    .bind(team_id)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load member share links"))
@@ -134,12 +137,14 @@ async fn load_member_share_links(
 /// Total share links created by the member since they joined, so the UI can say when its list is capped.
 async fn count_member_share_links(
     pool: &PgPool,
+    team_id: &str,
     user_id: &str,
     admin_id: &str,
 ) -> Result<i64, AppError> {
-    query_scalar::<_, i64>("SELECT COUNT(*) FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.created_by_id = $1 AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1) AND stays_with($2, i.vault_id)")
+    query_scalar::<_, i64>("SELECT COUNT(*) FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault v ON v.id = i.vault_id AND v.team_id = $3 WHERE sl.created_by_id = $1 AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = $1) AND stays_with($2, i.vault_id)")
         .bind(user_id)
         .bind(admin_id)
+        .bind(team_id)
         .fetch_one(pool)
         .await
         .map_err(|error| database_error(error, "Failed to count member share links"))
@@ -234,8 +239,10 @@ pub(crate) async fn get_member_access(
     let now = OffsetDateTime::now_utc();
     let vaults = load_member_vaults(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
     let sessions = load_member_sessions(pool, &input.user_id).await?;
-    let share_rows = load_member_share_links(pool, &input.user_id, caller_user_id).await?;
-    let share_link_total = count_member_share_links(pool, &input.user_id, caller_user_id).await?;
+    let share_rows =
+        load_member_share_links(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
+    let share_link_total =
+        count_member_share_links(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
 
     let share_links: Vec<MemberShareLink> = share_rows
         .into_iter()

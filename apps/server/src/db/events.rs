@@ -51,6 +51,32 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// An entry about a Vault or something in it. Only the administrators of a Team read the log, so there is
+/// none about a personal Vault.
+pub async fn insert_vault_audit_event<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    vault_id: &str,
+    user_id: &str,
+    action: &str,
+    entity_type: &str,
+    entity_id: &str,
+    metadata: Option<Value>,
+) -> Result<(), AppError> {
+    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT $1, $2, $3, $4, $5, $6, $7 FROM vault WHERE id = $8 AND team_id IS NOT NULL")
+        .bind(generate_resource_id("audit"))
+        .bind(user_id)
+        .bind(action)
+        .bind(entity_type)
+        .bind(entity_id)
+        .bind(metadata.map(|metadata| metadata.to_string()))
+        .bind(OffsetDateTime::now_utc())
+        .bind(vault_id)
+        .execute(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to insert audit log entry"))?;
+    Ok(())
+}
+
 /// Insert an audit log entry.
 ///
 /// The `metadata` field is optional — when `None`, the column is omitted from the insert.

@@ -121,6 +121,11 @@ Vaults and Items at once, together with the Travel policy and the proof of a new
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
 
+Every answer of the Sync names the history that its events belong to. A Server that was restored from a
+backup has another one. If it misses an Item that this Device has, or has an older version of it, the
+content stays here as a change that was not saved, with the reason `server_is_older`. The same happens if
+one Item comes with a lower version in the same history, because no honest change lowers one.
+
 `runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
 order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is
 held while a request runs. What came back is checked again in the store change that uses it. When the
