@@ -26,12 +26,18 @@ type Client = Pick<
 	| "suggestItemValues"
 	| "createItem"
 	| "setLoginPassword"
+	| "trashItem"
+	| "moveItem"
+	| "madePasswords"
+	| "setQuietWebsite"
 >;
 
 const FORGET_AFTER_MS = 5 * 60_000;
 /** After this long with a field for the password the website has probably refused it. */
 const REFUSED_AFTER_MS = 20_000;
 const LOOK_EVERY_MS = 700;
+/** How long somebody can take back what was saved. */
+export const UNDO_FOR_MS = 8_000;
 /** Far more than anybody types, and little enough for a hostile page. */
 const MOST_CHARACTERS = 1_000;
 
@@ -42,10 +48,18 @@ export type LookAtTab = (
 
 export interface Question {
 	content: SaveContent;
-	/** Throws when it could not be saved. Then the person can try again. */
-	answer(answer: SaveAnswer): Promise<void>;
+	/** What there is to say then, if anything. Throws when it failed, and the person can try again. */
+	answer(answer: SaveAnswer): Promise<SaveContent | null>;
 	/** It is about something else now, or about nothing. */
 	isOver: AbortSignal;
+}
+
+/** What the frame shows, and what an answer to it does. */
+interface Card {
+	content: SaveContent;
+	act(answer: SaveAnswer): Promise<Card | null>;
+	/** Saves it without a question, if nobody has to say anything about it. */
+	byItself?(): Promise<Card | null>;
 }
 
 export interface SaveDesk {
@@ -70,6 +84,7 @@ export function createSaveDesk(
 		lookEveryMs = LOOK_EVERY_MS,
 		refusedAfterMs = REFUSED_AFTER_MS,
 		forgetAfterMs = FORGET_AFTER_MS,
+		undoForMs = UNDO_FOR_MS,
 	} = {},
 ): SaveDesk {
 	interface Typed extends SentLogin {
@@ -78,6 +93,8 @@ export function createSaveDesk(
 		timer?: ReturnType<typeof setTimeout>;
 		question?: Question;
 		over?: AbortController;
+		/** It was saved without a question. */
+		savedAt?: number;
 	}
 	const typedIn = new Map<number, Typed>();
 
@@ -106,34 +123,47 @@ export function createSaveDesk(
 	const step = async (tabId: number, typed: Typed): Promise<boolean> => {
 		const age = Date.now() - typed.since;
 		if (age > forgetAfterMs) return true;
+		if (typed.savedAt !== undefined) {
+			// The website may still go on from page to page.
+			await show(tabId);
+			return Date.now() - typed.savedAt > undoForMs;
+		}
 		// Only the name so far. The password comes on the next page.
 		if (typed.password === "") return false;
 		const tab = await look(tabId);
 		if (tab === null) return true;
 		if (tab.hasPasswordField && typed.question === undefined)
 			return age > refusedAfterMs;
-		const content = await ask(client, typed, tab.address, activeAccount());
+		const card = await ask(client, typed, tab.address, activeAccount());
 		if (typedIn.get(tabId) !== typed) return false;
-		if (content === null) return true;
-		if (content === "later") return false;
+		if (card === null) return true;
+		if (card === "later") return false;
 		const isSame =
-			JSON.stringify(content.content) ===
-			JSON.stringify(typed.question?.content);
+			JSON.stringify(card.content) === JSON.stringify(typed.question?.content);
 		if (!isSame) {
-			typed.over?.abort();
-			const over = new AbortController();
-			typed.over = over;
-			typed.question = {
-				content: content.content,
-				isOver: over.signal,
-				answer: async (answer) => {
-					if (answer.type !== "notNow") await content.act(answer);
-					if (typedIn.get(tabId) === typed) forget(tabId);
-				},
-			};
+			const saved = (await card.byItself?.().catch(() => null)) ?? null;
+			if (saved) typed.savedAt = Date.now();
+			if (typedIn.get(tabId) !== typed) return false;
+			putQuestion(tabId, typed, saved ?? card);
 		}
 		await show(tabId);
 		return false;
+	};
+	const putQuestion = (tabId: number, typed: Typed, first: Card) => {
+		typed.over?.abort();
+		const over = new AbortController();
+		let card = first;
+		typed.over = over;
+		typed.question = {
+			content: first.content,
+			isOver: over.signal,
+			answer: async (answer) => {
+				const next = answer.type === "notNow" ? null : await card.act(answer);
+				if (next) card = next;
+				if (typedIn.get(tabId) === typed) forget(tabId);
+				return next?.content ?? null;
+			},
+		};
 	};
 
 	return {
@@ -167,16 +197,15 @@ export function createSaveDesk(
 	};
 }
 
+const nothingChosen = () => new Error("Nothing was chosen.");
+
 async function ask(
 	client: Client,
 	{ origin, userName, password }: { origin: string } & SentLogin,
 	page: string,
 	accountId: string | null,
 ): Promise<
-	| {
-			content: SaveContent;
-			act(answer: SaveAnswer): Promise<unknown>;
-	  }
+	| Card
 	/** Another website is open, perhaps only on the way. */
 	| "later"
 	| null
@@ -192,7 +221,7 @@ async function ask(
 		case "locked":
 			return {
 				content: { type: "saveLocked", host, userName },
-				act: async () => {},
+				act: async () => null,
 			};
 		case "changed": {
 			const logins = answer.logins.map(
@@ -208,9 +237,16 @@ async function ask(
 				act: async (chosen) => {
 					const login =
 						chosen.type === "change" ? answer.logins[chosen.login] : undefined;
-					if (login === undefined) throw new Error("Nothing was chosen.");
-					const { accountId, itemId } = login;
+					if (login === undefined) throw nothingChosen();
+					const { accountId, itemId, vaultName } = login;
+					const before = await passwordOf(client, accountId, itemId);
 					await client.setLoginPassword({ accountId, itemId, password });
+					if (!before) return saved(vaultName, null);
+					return saved(vaultName, "undo", async () => {
+						const old = { accountId, itemId, password: before };
+						await client.setLoginPassword(old);
+						return null;
+					});
 				},
 			};
 		}
@@ -219,48 +255,138 @@ async function ask(
 			const suggested = places.findIndex(
 				({ vaultId }) => vaultId === answer.vaultId,
 			);
-			if (suggested === -1) return null;
+			const [place] = places.slice(suggested);
+			if (suggested === -1 || place === undefined) return null;
+			const about = { host, userName, places };
+			const login = { origin, userName, password };
 			return {
-				content: { type: "save", host, userName, places, suggested },
+				content: { type: "save", ...about, suggested },
 				act: async (chosen) => {
+					if (chosen.type === "never") {
+						const { accountId } = answer;
+						const quiet = { accountId, address: origin, isQuiet: true };
+						await client.setQuietWebsite(quiet);
+						return null;
+					}
 					const place =
 						chosen.type === "save" ? places[chosen.place] : undefined;
-					if (chosen.type !== "save" || place === undefined)
-						throw new Error("Nothing was chosen.");
-					const { accountId, vaultId } = place;
-					const { title } = await client.suggestItemValues({
-						accountId,
-						vaultId,
-						written: { line: "website", text: host },
-					});
-					await client.createItem({
-						accountId,
-						vaultId,
-						draft: {
-							category: "login",
-							data: {
-								title: title || host,
-								url: origin,
-								username: userName,
-								password,
-								customFields: [],
-								tags: [],
-							},
-						},
-					});
+					if (place === undefined) throw nothingChosen();
+					const { name } = place;
+					const itemId = await create(client, login, place);
+					return saved(name, "undo", undoNew(client, place, itemId));
+				},
+				byItself: async () => {
+					// Where other people would see it, somebody has to say so.
+					if (place.people !== 1) return null;
+					const made = await client.madePasswords(place.accountId);
+					const isMade = made.some(
+						(it) => it.password === password && it.website === origin,
+					);
+					if (!isMade) return null;
+					const itemId = await create(client, login, place);
+					return saved(place.name, "move", async () =>
+						askWhere(client, about, place, itemId),
+					);
 				},
 			};
 		}
 	}
 }
 
+const saved = (
+	vaultName: string,
+	next: "undo" | "move" | null,
+	go?: () => Promise<Card | null>,
+): Card => ({
+	content: { type: "saved", vaultName, next },
+	act: async ({ type }) => {
+		if (type !== next || !go) throw nothingChosen();
+		return go();
+	},
+});
+
+async function create(
+	client: Client,
+	{ origin, userName, password }: { origin: string } & SentLogin,
+	{ accountId, vaultId }: PlaceToSave,
+): Promise<string> {
+	const { hostname: host } = new URL(origin);
+	const { title } = await client.suggestItemValues({
+		accountId,
+		vaultId,
+		written: { line: "website", text: host },
+	});
+	const { itemId } = await client.createItem({
+		accountId,
+		vaultId,
+		draft: {
+			category: "login",
+			data: {
+				title: title || host,
+				url: origin,
+				username: userName,
+				password,
+				customFields: [],
+				tags: [],
+			},
+		},
+	});
+	return itemId;
+}
+
+const undoNew =
+	(client: Client, { accountId }: PlaceToSave, itemId: string) =>
+	async () => {
+		await client.trashItem({ accountId, itemId });
+		return null;
+	};
+
+/** It is saved already. Nobody was asked where, so they can still say it. */
+const askWhere = (
+	client: Client,
+	about: { host: string; userName: string; places: PlaceToSave[] },
+	now: PlaceToSave,
+	itemId: string,
+): Card => ({
+	content: {
+		type: "save",
+		...about,
+		suggested: about.places.indexOf(now),
+		isSaved: true,
+	},
+	act: async (chosen) => {
+		const place =
+			chosen.type === "save" ? about.places[chosen.place] : undefined;
+		if (place === undefined) throw nothingChosen();
+		const { accountId, vaultId: targetVaultId, name } = place;
+		if (place !== now)
+			await client.moveItem({ accountId, itemId, targetVaultId });
+		return saved(name, "undo", undoNew(client, place, itemId));
+	},
+});
+
+async function passwordOf(
+	client: Client,
+	accountId: string,
+	itemId: string,
+): Promise<string | undefined> {
+	const items = await itemsOf(client, accountId);
+	const data = items?.items.find((it) => it.itemId === itemId)?.data;
+	return data?.category === "login"
+		? (data.data.password ?? undefined)
+		: undefined;
+}
+
+const itemsOf = (client: Client, accountId: string) =>
+	ready(client.items(accountId), (it) =>
+		it.state === "ready" ? it.value : it.state === "failed" ? null : undefined,
+	);
+
 async function placesIn(
 	client: Client,
 	accountId: string,
 ): Promise<PlaceToSave[]> {
-	const items = await ready(client.items(accountId), (it) =>
-		it.state === "ready" ? it.value : it.state === "failed" ? null : undefined,
-	);
+	const items = await itemsOf(client, accountId);
 	return (items?.vaults ?? [])
 		.filter((it) => it.role !== "read-only" && !it.unconfirmedKeyId)
 		.map(({ vaultId, name, members }) => ({

@@ -3,7 +3,7 @@
  * the values only for the page that it runs in.
  */
 
-import type { FilledValue, PageValue } from "@bittery/client-runtime/client";
+import type { PageValue } from "@bittery/client-runtime/client";
 import { parseExpiryDate } from "@bittery/shared/credit-card";
 import type { FieldValue } from "../lib/field-detection/purpose";
 import {
@@ -13,12 +13,14 @@ import {
 import { hasUnclearField } from "../lib/field-detection/shown";
 import {
 	FILL_IN,
+	FILL_NEW,
 	type FillKind,
 	type FromFillPage,
 	LOOK_FOR_FIELDS,
 	NEXT_STEP,
 	type PageFields,
 	type ToFillPage,
+	type WantedValue,
 } from "./fill-messages";
 import { learnShown, shownFields, wasShown } from "./shown-content";
 import { connectToRuntime, FILL_PORT } from "./wake";
@@ -54,7 +56,7 @@ export interface Field {
 	part: Element;
 	meaning: FieldValue;
 	kind: FillKind;
-	value: PageValue;
+	value: WantedValue;
 }
 
 /** The field that somebody was in last. */
@@ -135,7 +137,7 @@ function choiceFor(list: HTMLSelectElement, text: string): string | undefined {
 
 export function fillFields(
 	fields: readonly Field[],
-	values: readonly FilledValue[],
+	values: Readonly<ToFillPage>,
 ): void {
 	let last: Control | undefined;
 	for (const { value, text } of values) {
@@ -164,7 +166,7 @@ export function fillFields(
 
 async function askFor(
 	fields: readonly Field[],
-	question: (values: PageValue[]) => FromFillPage,
+	question: (values: WantedValue[]) => FromFillPage,
 ): Promise<void> {
 	const port = await connectToRuntime(FILL_PORT);
 	port.onMessage.addListener((values: ToFillPage) => {
@@ -180,12 +182,36 @@ async function learnFields(): Promise<void> {
 	if (!isClear && hasUnclearField()) await learnShown();
 }
 
+/** For a new password, with the one to repeat it, where somebody was last or in the first form. */
+export function newPasswordFields(root: Document): Field[] {
+	const fields = recognizeFields(root).flatMap(
+		({ input, part, meaning }): Field[] =>
+			meaning.value === "newPassword"
+				? [
+						{
+							input,
+							part,
+							meaning: meaning.value,
+							kind: "login",
+							value: "newPassword",
+						},
+					]
+				: [],
+	);
+	const was = fields.find(({ input }) => input === visited) ?? fields[0];
+	return fields.filter(({ part }) => part === was?.part);
+}
+
+export const fillNewPassword = () =>
+	askFor(newPasswordFields(document), (values) => ({ type: "wanted", values }));
+
 async function lookForFields(): Promise<PageFields> {
 	await learnFields().catch(() => {});
 	const kinds = [...new Set(pageFields(document).map(({ kind }) => kind))];
 	const isUnclear = !kinds.includes("login") && hasUnclearField();
 	return {
 		kinds,
+		takesNew: newPasswordFields(document).length > 0,
 		unclear: isUnclear ? (wasShown() ? "changed" : "new") : null,
 	};
 }
@@ -225,7 +251,11 @@ async function fillNext(): Promise<void> {
 	if (isAsking || fields.length === 0) return;
 	isAsking = true;
 	try {
-		await askFor(fields, (values) => ({ type: "next", values, userName }));
+		await askFor(fields, (values) => ({
+			type: "next",
+			values: values.filter((it) => it !== "newPassword"),
+			userName,
+		}));
 	} finally {
 		isAsking = false;
 	}
@@ -238,6 +268,7 @@ export function answerTheWindow(): void {
 			return true;
 		}
 		if (message === FILL_IN) void fillPage().catch(() => {});
+		if (message === FILL_NEW) void fillNewPassword().catch(() => {});
 		if (message === NEXT_STEP) {
 			answer(true);
 			void fillNext().catch(() => {});

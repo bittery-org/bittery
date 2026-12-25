@@ -237,3 +237,24 @@ test("whoever stops showing the fields has chosen nothing", async () => {
 	await window.say(wish);
 	expect(desk.pointing(bank)).toBeUndefined();
 });
+
+test("a made password goes once into the page that it is for, and nothing of an Item with it", async () => {
+	const { asked, page, desk } = setUp();
+	const made = { ...bank, made: "made just now" };
+	desk.allow(made);
+	const other = page({ ...bank, origin: "https://other.example" });
+	expect(other.end.isClosed).toBe(true);
+	desk.allow(made);
+	const tab = page();
+	await tab.say({ type: "wanted", values: ["newPassword", "password"] });
+	expect(tab.received as unknown[]).toEqual([
+		[{ value: "newPassword", text: "made just now" }],
+	]);
+	expect(asked).toEqual([]);
+	expect(page().end.isClosed).toBe(true);
+	desk.allow(made);
+	const wrong = page();
+	await wrong.say(wanted);
+	expect(wrong.received).toEqual([]);
+	expect(wrong.end.isClosed).toBe(true);
+});

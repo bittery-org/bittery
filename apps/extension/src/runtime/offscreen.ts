@@ -156,6 +156,7 @@ serveCallers(chrome.runtime.onConnect, {
 		pointing: fill.pointing,
 		openWindow,
 		questionFor: save.questionFor,
+		activeAccount: () => activeAccount.read(),
 		app,
 	}),
 	clipboard: createClipboardDesk(),

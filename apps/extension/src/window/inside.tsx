@@ -97,7 +97,9 @@ export function Inside({
 				/>
 			)}
 			{setsUp && <Settings onBack={() => setSetsUp(false)} />}
-			{makesPassword && <Generator onBack={() => setMakesPassword(false)} />}
+			{makesPassword && (
+				<Generator page={page} onBack={() => setMakesPassword(false)} />
+			)}
 		</>
 	);
 }

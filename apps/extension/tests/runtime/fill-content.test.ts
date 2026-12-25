@@ -4,7 +4,7 @@ import type { FilledValue } from "@bittery/client-runtime/client";
 import { alphaOf } from "../../src/lib/field-detection/recognize";
 import { openPage } from "../page";
 
-const { fillFields, nextStep, pageFields } = await import(
+const { fillFields, newPasswordFields, nextStep, pageFields } = await import(
 	"../../src/runtime/fill-content"
 );
 
@@ -117,4 +117,19 @@ test("the next page wants only what is empty, and says whose sign-in it is", () 
 	const [field] = nextStep(document).fields;
 	if (field) field.input.value = "typed by hand";
 	expect(nextStep(document).fields).toEqual([]);
+});
+
+test("a new password goes into its field and the one to repeat it, and never into another", () => {
+	openPage(form("change-password"));
+	const text = "made just now";
+	fillFields(newPasswordFields(document), [{ value: "newPassword", text }]);
+	const typed = (id: string) =>
+		(document.getElementById(id) as HTMLInputElement).value;
+	expect([typed("old"), typed("new"), typed("again")]).toEqual([
+		"",
+		text,
+		text,
+	]);
+	openPage(form("steps-2-password"));
+	expect(newPasswordFields(document)).toEqual([]);
 });

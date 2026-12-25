@@ -549,7 +549,9 @@ test("somebody shows the fields once, and then it works by itself in this page",
 				);
 		const said = async () => {
 			const frame = page.frames().find((it) => it.url().includes("list.html"));
-			return (await frame?.locator("body").textContent()) ?? "";
+			// It can close while somebody reads it.
+			const text = frame?.locator("body").textContent();
+			return (await text?.catch(() => "")) ?? "";
 		};
 
 		// Whoever changes their mind has given nothing away.
@@ -842,9 +844,13 @@ function signingIn(page: Page, helper: Page) {
 		page.frames().find((it) => it.url().endsWith("/list.html"));
 	return {
 		card,
-		words: async () => (await card()?.locator("body").innerText()) ?? "",
-		signIn: async (password: string) => {
-			await page.goto(`http://kornblume.localhost:${port}/login`);
+		words: async () =>
+			(await card()
+				?.locator("body")
+				.innerText()
+				.catch(() => "")) ?? "",
+		signIn: async (password: string, host = "kornblume") => {
+			await page.goto(`http://${host}.localhost:${port}/login`);
 			await page.fill("[name=user]", "mira@example.com");
 			await page.fill("[name=password]", password);
 			await page.keyboard.press("Escape");
@@ -864,8 +870,8 @@ function signingIn(page: Page, helper: Page) {
 				async ({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
 					if (items.state !== "ready") return [];
-					return items.value.items.flatMap(({ data }) =>
-						data.category === "login" && data.data.title === title
+					return items.value.items.flatMap(({ data, deletedAt }) =>
+						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]
 							: [],
 					);
@@ -893,17 +899,101 @@ test("after signing in it asks once whether to save what is new", async () => {
 	await signIn("first secret");
 	await answer("Save");
 	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
+	await expect.poll(words).toContain("Saved in Personal");
+	await answer("Undo");
+	await expect.poll(saved).toEqual([]);
 	await expect.poll(card).toBeUndefined();
+	await signIn("first secret");
+	await answer("Save");
+	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
 
 	await signIn("second secret");
 	await answer("Change");
 	await expect.poll(saved).toEqual([["mira@example.com", "second secret"]]);
-	await expect.poll(card).toBeUndefined();
+	await answer("Undo");
+	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
+	await signIn("second secret");
+	await answer("Change");
+	await expect.poll(saved).toEqual([["mira@example.com", "second secret"]]);
+	// Nobody takes it back, so the note goes by itself.
+	await expect.poll(card, { timeout: 15_000 }).toBeUndefined();
 
 	// It is known now.
 	await signIn("second secret");
 	await page.waitForTimeout(2_500);
 	expect(card()).toBeUndefined();
+	await page.close();
+	await helper.close();
+});
+
+test("a strong password is saved by itself, but only once the website has taken it", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const { card, words, answer, saved } = signingIn(page, helper);
+		const { port } = new URL(website.url);
+		const join = async (path: string) => {
+			await page.goto(`http://radrunde.localhost:${port}/${path}`);
+			await page.fill("[name=email]", "mira@example.com");
+			await page.click("[name=password]");
+			await expect.poll(() => card() !== undefined).toBe(true);
+			const row = card()?.getByRole("menuitem");
+			// The field takes no more.
+			await expect.poll(words).toContain("12 characters");
+			await row?.hover();
+			await page.waitForTimeout(800);
+			await row?.click();
+			const password = page.locator("[name=password]");
+			await expect(password).toHaveValue(/^.{12}$/);
+			const made = await password.inputValue();
+			await expect(page.locator("[name=again]")).toHaveValue(made);
+			await page.click("button");
+			await page.waitForLoadState();
+			return made;
+		};
+
+		const refused = await join("join?refused");
+		await page.waitForTimeout(2_500);
+		expect(card()).toBeUndefined();
+		expect(await saved("Radrunde")).toEqual([]);
+		// Nobody is left without it.
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Make a password");
+		await expect.poll(text).toContain("Made earlier");
+		expect(await text()).toContain(refused);
+		expect(await text()).toContain("Use on the page");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+
+		const made = await join("join");
+		await expect.poll(words).toContain("Saved in Personal");
+		expect(await saved("Radrunde")).toEqual([["mira@example.com", made]]);
+		await answer("Change");
+		await expect.poll(words).toContain("Which vault?");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		await answer("Undo");
+		await expect.poll(() => saved("Radrunde")).toEqual([]);
+	});
+});
+
+test("where somebody never wants it, nobody asks", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { card, signIn, answer } = signingIn(page, helper);
+	await signIn("a secret", "wanderweg");
+	await answer("Never for this page");
+	await expect.poll(card).toBeUndefined();
+	await signIn("another secret", "wanderweg");
+	await page.waitForTimeout(2_500);
+	expect(card()).toBeUndefined();
+	const quiet = await helper.evaluate(
+		(id) => window.client.quietWebsites(id),
+		await accountId(helper),
+	);
+	expect(quiet).toEqual([
+		`http://wanderweg.localhost:${new URL(website.url).port}`,
+	]);
 	await page.close();
 	await helper.close();
 });
@@ -931,7 +1021,7 @@ test("what somebody typed while it was locked waits until it is open", async () 
 		expect(await saved()).toEqual([["mira@example.com", "second secret"]]);
 		await answer("Change");
 		await expect.poll(saved).toEqual([["mira@example.com", "third secret"]]);
-		await expect.poll(card).toBeUndefined();
+		await expect.poll(card, { timeout: 15_000 }).toBeUndefined();
 	});
 });
 

@@ -1,9 +1,11 @@
-import type { FilledValue, PageValue } from "@bittery/client-runtime/client";
+import type { PageValue } from "@bittery/client-runtime/client";
 import type { ShownValue } from "../lib/field-detection/shown";
 
 /** From the small window to the page. Neither says which Item, so a page learns nothing from it. */
 export const LOOK_FOR_FIELDS = "bittery:look-for-fields";
 export const FILL_IN = "bittery:fill-in";
+/** The same for a new password. */
+export const FILL_NEW = "bittery:fill-new";
 /** Somebody has chosen a Login in this tab. If the page has an empty field for more of it, it asks. */
 export const NEXT_STEP = "bittery:next-step";
 
@@ -20,6 +22,8 @@ export type FillKind = "login" | "card" | "person";
 export interface PageFields {
 	/** All that it has fields for. */
 	kinds: FillKind[];
+	/** It has a field for a new password. */
+	takesNew: boolean;
 	/**
 	 * There is no field for a login, but one that Bittery cannot read. `changed` when somebody showed it
 	 * before and the page looks different now.
@@ -40,13 +44,23 @@ export interface FillWish {
 	points?: boolean;
 }
 
+/** A new password that Bittery made for this page. */
+export interface MadeWish {
+	tabId: number;
+	origin: string;
+	made: string;
+}
+
+/** A new password comes from no Item. */
+export type WantedValue = PageValue | "newPassword";
+
 /** `ready` once the document waits for the page, then how it went. */
 export type ToFillWindow = "ready" | "filled" | "nothing";
 
 export type FromFillPage =
-	| { type: "wanted"; values: PageValue[] }
+	| { type: "wanted"; values: WantedValue[] }
 	/** After `NEXT_STEP`. `userName` is the one that the page shows. */
 	| { type: "next"; values: PageValue[]; userName: string | null }
 	| { type: "done" };
 
-export type ToFillPage = FilledValue[];
+export type ToFillPage = { value: WantedValue; text: string }[];

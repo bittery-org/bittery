@@ -4,9 +4,11 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useEffect, useState } from "react";
 import {
 	FILL_IN,
+	FILL_NEW,
 	type FillKind,
 	type FillWish,
 	LOOK_FOR_FIELDS,
+	type MadeWish,
 	type PageFields,
 	POINT_AT_FIELDS,
 	type PointAtFields,
@@ -22,6 +24,7 @@ export interface PageBelow {
 	kinds: readonly FillKind[];
 	/** It has none for a login, but one that somebody can show. */
 	unclear: PageFields["unclear"];
+	takesNew: boolean;
 	/** Without it Bittery suggests nothing. What stays on this computer needs none. */
 	hasEncryption: boolean;
 	/** With its port, as the address bar shows it. */
@@ -66,17 +69,16 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			const { host } = new URL(address);
 			const hasEncryption = ENCRYPTED.test(address);
 			// The page may still load, or show its form later.
-			let before: PageFields["unclear"] | undefined;
+			let before: string | undefined;
 			while (isCurrent) {
 				const answer = await askPage<PageFields>(tabId, LOOK_FOR_FIELDS);
-				const { kinds, unclear } = answer ?? { kinds: [], unclear: null };
-				const isThere = kinds.length > 0;
-				if (isCurrent && (unclear !== before || isThere)) {
-					const fields = { kinds, unclear };
+				const fields = answer ?? { kinds: [], takesNew: false, unclear: null };
+				const isThere = fields.kinds.length > 0 || fields.takesNew;
+				const now = JSON.stringify(fields);
+				if (isCurrent && now !== before)
 					setPage({ tabId, address, host, found, ...fields, hasEncryption });
-				}
 				if (isThere) return;
-				before = unclear;
+				before = now;
 				await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
 			}
 		})().catch(() => {});
@@ -102,11 +104,12 @@ const askPage = <Answer>(
 		.catch(() => undefined);
 
 /** Whether something was filled in. The values never come through here. */
-export async function fillIn(wish: FillWish): Promise<boolean> {
+export async function fillIn(wish: FillWish | MadeWish): Promise<boolean> {
 	const port = await connectToRuntime(FILL_WINDOW_PORT);
 	return new Promise((resolve) => {
 		port.onMessage.addListener((outcome: ToFillWindow) => {
-			if (outcome === "ready") return void askPage(wish.tabId, FILL_IN);
+			if (outcome === "ready")
+				return void askPage(wish.tabId, "made" in wish ? FILL_NEW : FILL_IN);
 			port.disconnect();
 			resolve(outcome === "filled");
 		});

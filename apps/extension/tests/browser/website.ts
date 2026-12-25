@@ -67,6 +67,11 @@ const STEPS: Record<string, string> = {
 <script>document.querySelector("[name=user]").value = new URLSearchParams(location.search).get("user") ?? "";</script>`,
 	"/steps/code": `<!doctype html><title>Sign in</title><form action="/session"><h1>Your code</h1>
 <label>Code <input name="code" autocomplete="one-time-code"></label><button>Sign in</button></form>`,
+	"/join": `<!doctype html><title>Join</title><form><h1>Create an account</h1>
+<label>Email <input name="email" type="email"></label><br><label>Password <input name="password" type="password" maxlength="12"></label><br>
+<label>Repeat the password <input name="again" type="password"></label><button>Create account</button></form>
+<script>document.querySelector("form").action = location.search.startsWith("?refused") ? "/join" : "/session";
+if (location.search.startsWith("?refused")) document.querySelector("form").append(Object.assign(document.createElement("input"), { type: "hidden", name: "refused" }));</script>`,
 	"/unclear": `<!doctype html><title>Members</title><form action="/session"><h1>Members</h1>
 <label>Participant <input name="one"></label><label>Magic phrase <input name="two"></label><button>Go</button></form>
 <script>if (location.search === "?changed") document.querySelector("form").prepend(document.createElement("input"));</script>`,

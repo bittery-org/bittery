@@ -4,9 +4,15 @@
  */
 
 import { isUnclear } from "../lib/field-detection/shown";
-import { fillPage, pageFields } from "./fill-content";
+import {
+	fillNewPassword,
+	fillPage,
+	newPasswordFields,
+	pageFields,
+} from "./fill-content";
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
+import type { OpenList } from "./list-messages";
 import { knowsShown, learnShown } from "./shown-content";
 
 const SIGN_PX = 26;
@@ -23,7 +29,7 @@ type Control = HTMLInputElement | HTMLSelectElement;
 
 interface Place {
 	field: Control;
-	kind: FillKind;
+	kind: FillKind | "newPassword";
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
 	root: ShadowRoot;
@@ -52,10 +58,12 @@ export function offerTheList(): void {
 	};
 	/** Whether the sign is in this field now. */
 	const stands = (target: EventTarget | null): boolean => {
-		const field = pageFields(document).find(({ input }) => input === target);
+		const fields = [...pageFields(document), ...newPasswordFields(document)];
+		const field = fields.find(({ input }) => input === target);
 		if (field === undefined || field.input instanceof HTMLSelectElement)
 			return false;
-		place = stand(field.input, field.kind);
+		const isNew = field.value === "newPassword";
+		place = stand(field.input, isNew ? "newPassword" : field.kind);
 		offer();
 		return true;
 	};
@@ -69,7 +77,7 @@ export function offerTheList(): void {
 }
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
-function stand(field: Control, kind: FillKind): Place {
+function stand(field: Control, kind: Place["kind"]): Place {
 	const { host, root } = standOnTop();
 	const sign = document.createElement("button");
 	sign.type = "button";
@@ -166,18 +174,27 @@ function arrange({ field, host, root, list, height }: Place) {
 	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
 }
 
+function whatFor({ kind, field }: Place): OpenList {
+	if (kind !== "newPassword") return { type: "open", kind };
+	const { maxLength = -1 } = field as HTMLInputElement;
+	return { type: "open", kind, longest: maxLength > 0 ? maxLength : null };
+}
+
 async function open(): Promise<void> {
 	const mine = place;
 	if (mine === undefined || mine.list || mine.isOpening) return;
 	mine.isOpening = true;
 	mine.isUnwanted = false;
 	try {
-		const list = await openFrame({ type: "open", kind: mine.kind }, mine.root, {
+		const list = await openFrame(whatFor(mine), mine.root, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);
 			},
-			fill: () => void fillPage().catch(() => {}),
+			fill: () =>
+				void (
+					mine.kind === "newPassword" ? fillNewPassword() : fillPage()
+				).catch(() => {}),
 			closed: (isFieldNext) => {
 				mine.list = undefined;
 				mine.height = 0;

@@ -7,6 +7,7 @@ import type { PageValue, RuntimeClient } from "@bittery/client-runtime/client";
 import type {
 	FillWish,
 	FromFillPage,
+	MadeWish,
 	ToFillPage,
 	ToFillWindow,
 } from "./fill-messages";
@@ -50,7 +51,7 @@ export interface FillDesk {
 	serveWindow(port: Port): void;
 	serveWebsite(port: Port, website: Website): void;
 	/** For a choice that was not made in the window. */
-	allow(wish: FillWish): void;
+	allow(wish: FillWish | MadeWish): void;
 	/** Whether somebody shows the fields of this page now. */
 	pointing(website: Website): { cancel(): void } | undefined;
 }
@@ -65,9 +66,9 @@ export function createFillDesk(
 		stepsForMs = STEPS_FOR_MS,
 	} = {},
 ): FillDesk {
-	interface Open extends FillWish {
+	type Open = (FillWish | MadeWish) & {
 		tell(outcome: ToFillWindow): void;
-	}
+	};
 	let open: Open | undefined;
 	/** The tabs where more of a Login may come, each with its latest choice. */
 	const steps = new Map<number, symbol>();
@@ -109,12 +110,15 @@ export function createFillDesk(
 		);
 	};
 
-	const allow = (wish: FillWish) => {
+	const allow = (wish: FillWish | MadeWish) => {
 		const mine: Open = { ...wish, tell: () => forget() };
 		const forget = () => {
 			if (open === mine) open = undefined;
 		};
-		setTimeout(forget, wish.points ? POINTS_FOR_MS : pageAnswersMs);
+		setTimeout(
+			forget,
+			"points" in wish && wish.points ? POINTS_FOR_MS : pageAnswersMs,
+		);
 		open = mine;
 	};
 
@@ -122,8 +126,8 @@ export function createFillDesk(
 		allow,
 		pointing({ origin, tabId }) {
 			const mine = open;
-			if (!mine?.points || mine.tabId !== tabId || mine.origin !== origin)
-				return;
+			if (!mine || !("points" in mine) || !mine.points) return;
+			if (mine.tabId !== tabId || mine.origin !== origin) return;
 			return { cancel: () => mine.tell("nothing") };
 		},
 		serveWindow(port) {
@@ -131,8 +135,8 @@ export function createFillDesk(
 			const forget = () => {
 				if (open === mine) open = undefined;
 			};
-			port.onMessage.addListener((wish: FillWish) => {
-				if (wish.points) {
+			port.onMessage.addListener((wish: FillWish | MadeWish) => {
+				if ("points" in wish && wish.points) {
 					// The window closes with the first click into the page. A choice from before is over.
 					steps.delete(wish.tabId);
 					allow(wish);
@@ -178,6 +182,15 @@ export function createFillDesk(
 			port.onDisconnect.addListener(() => wish.tell("nothing"));
 			port.onMessage.addListener(async (message: FromFillPage) => {
 				if (Object(message).type === "done") return wish.tell("filled");
+				if ("made" in wish) {
+					const { values }: { values?: unknown } = Object(message);
+					if (Array.isArray(values) && values.includes("newPassword"))
+						return port.postMessage([
+							{ value: "newPassword", text: wish.made },
+						] satisfies ToFillPage);
+					port.disconnect();
+					return wish.tell("nothing");
+				}
 				const wanted = wantedOf(message);
 				try {
 					if (wanted.length === 0) throw new Error("There is no field.");
