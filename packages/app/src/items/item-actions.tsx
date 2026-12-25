@@ -38,6 +38,7 @@ import {
 import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
+import type { Writing } from "./entry/writing";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
 import { NewItemDialog } from "./new-item-dialog";
 import { useOpenItem } from "./open-item";
@@ -64,6 +65,8 @@ interface ItemActions {
 	show: (view: CardView, item: Item) => void;
 	/** Back to the Item, after asking if something would be lost. */
 	closeView: () => void;
+	/** Holds what somebody has written in the form of the open card. */
+	written: { current: Writing | null } | undefined;
 	/** Answers when everything is saved, and throws if the form has to stay. */
 	saveEdit: (change: ItemChange, files: FileProgress) => Promise<void>;
 	/** Core keeps the old one with the Item. Says whether it worked. */
@@ -94,10 +97,10 @@ export function useItemActions(): ItemActions {
  */
 export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
 	const { accountId, vaults, vaultById, sortedVaults } = useItems();
-	const toast = useToast();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
 	const [newTitle, setNewTitle] = useState<string | null>(null);
 	const askAboutKey = useVaultKeyTalk();
@@ -153,18 +156,15 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			? openInVault(targetVaultId, itemId)
 			: navigate({ to: "/vaults", search: { itemId }, ignoreBlocker: true });
 
-	const move = async (item: Item, target: RuntimeVaultOption) => {
+	/** Nobody has to confirm a key any more. */
+	const carry = async (item: Item, target: RuntimeVaultOption) => {
 		const send = (to: string) =>
 			moveItem.mutateAsync({
 				accountId: item.accountId,
 				itemId: item.id,
 				targetVaultId: to,
 			});
-		const isMoved = await attempt(async () => {
-			await askAboutKeys(item.vaultId, target.id);
-			await send(target.id);
-		});
-		if (!isMoved) return;
+		if (!(await attempt(() => send(target.id)))) return;
 		// It has left this page, so the page goes along. A list of everything still has it.
 		if (vaultId) await openInVault(target.id, item.id);
 		toast(m.item_moved({ title: item.title, vault: target.name }), {
@@ -175,17 +175,22 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		});
 	};
 
+	const move = async (item: Item, target: RuntimeVaultOption) => {
+		if (await attempt(() => askAboutKeys(item.vaultId, target.id)))
+			await carry(item, target);
+	};
+
 	/** It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it. */
 	const moveToAccount = async (item: Item, target: TargetElsewhere) => {
 		const { title } = item;
 		const { account } = target;
 		const id = `move-${item.id}`;
+		const about = messagesAbout(runtime, [item.accountId, target.accountId]);
 		if (!(await attempt(() => askAboutKeys(item.vaultId)))) return;
 		about.loading(m.item_moving_to_account({ title, account }), { id });
 		try {
 			await runtime.moveItemToAccount({
 				accountId: item.accountId,
-		const about = messagesAbout(runtime, [item.accountId, target.accountId]);
 				itemId: item.id,
 				targetAccountId: target.accountId,
 				targetVaultId: target.vaultId,
@@ -211,13 +216,14 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		view,
 		show,
 		closeView,
+		written: editor.written,
 		saveEdit: async (change, files) => {
 			const { item } = editor;
-			if (item) await askAboutKeys(item.vaultId);
+			if (item) await askAboutKeys(item.vaultId, change.vaultId);
 			const isSaved = await editor.submit(change, files);
 			const target = vaultById.get(change.vaultId);
 			if (isSaved && item && target && target.id !== item.vaultId)
-				await move(
+				await carry(
 					{ ...item, title: change.data?.title.trim() ?? item.title },
 					target,
 				);
@@ -323,8 +329,19 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 /** Which side of the card is up. It belongs to the open Item and ends with it. */
 function useCardView(accountId: string | null) {
 	const { openId } = useOpenItem();
+	const { m } = useI18n();
 	const leave = useLeave();
 	const editor = useItemEditor(accountId);
+	useLoss(() =>
+		editor.item && editor.written?.current?.isChanged
+			? {
+					title: m.form_leave_title(),
+					text: m.form_leave_text({ title: editor.item.title }),
+					leave: m.form_leave(),
+					stay: m.form_stay(),
+				}
+			: null,
+	);
 	const [turned, setTurned] = useAccountPresentationState<{
 		item: Item;
 		view: Exclude<CardView, "edit">;
