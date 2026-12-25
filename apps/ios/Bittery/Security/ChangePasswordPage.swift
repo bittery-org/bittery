@@ -186,7 +186,7 @@ private struct Change: View {
 			line(1, item.listed.website.map { .changeSignInAt(website: $0) } ?? .changeSignInThere, isOpen: model.step == 1) {
 				Button {
 					Task { await model.begin() }
-					if let website = item.listed.website, let url = URL(string: "https://\(website)") { openURL(url) }
+					if let page = item.page { openURL(page) }
 				} label: { Text(item.listed.website == nil ? .changeGoOn : .changeOpenWebsite) }
 				.bitteryButton(.main, .wide)
 			}
