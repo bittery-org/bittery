@@ -4214,6 +4214,87 @@
         ]
       }
     },
+    "/api/v1/sessions/current/extension": {
+      "post": {
+        "description": "The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in.",
+        "operationId": "createExtensionSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExtensionSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/sessions/current/refresh": {
       "post": {
         "operationId": "refreshSession",
@@ -13554,6 +13635,27 @@
             "type": "string"
           }
         }
+      },
+      "CreateExtensionSessionRequest": {
+        "type": "object",
+        "required": [
+          "clientId",
+          "userAgent"
+        ],
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "description": "The `bittery-client-id` that the extension sends itself.",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "The browser that the extension is in.",
+            "maxLength": 512
+          }
+        },
+        "additionalProperties": false
       },
       "CreateItemBody": {
         "type": "object",
