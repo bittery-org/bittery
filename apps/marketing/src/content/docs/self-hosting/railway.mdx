@@ -77,8 +77,12 @@ Never use `latest`, and never let the two have different releases.
 ## Backup
 
 Open the service **Postgres** and its **Backups** tab. Make a backup there and turn on a schedule. On the Pro plan the schedules
-are on from the start. Restoring one works in the same place.
+are on from the start. Restoring one works in the same place. What is newer on a device than in the backup stays there as "not
+saved", and one click saves it again.
 
+- **People that you have removed** since the backup are back after restoring, and so are devices that were signed out and
+  share links that had ended. Remove those people, sign out those devices and end those links once more.
+- **An old master password** counts again if somebody has changed theirs since the backup.
 - Backups stay with Railway, and they end when you delete the volume or the project.
 - The files in the **bucket** are not in them. Railway makes no backups of buckets.
 

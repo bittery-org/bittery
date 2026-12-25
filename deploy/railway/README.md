@@ -46,7 +46,8 @@ Only a real project can prove these. Make one from the unpublished template:
       ```
 - [ ] Change both images to another release. Accounts, files and the address stay.
 - [ ] A domain of one's own at Caddy changes `BITTERY_ADDRESS`, and both services get it with the next deployment.
-- [ ] A backup of the volume of Postgres can be made and restored.
+- [ ] A backup of the volume of Postgres can be made and restored. An Item that a device has saved after the backup is
+      still there, and Bittery offers to save it again.
 
 Then publish it. In `apps/marketing/src/content/docs/self-hosting/railway.mdx`, take out the warning at the top and let
 "Open the template" lead to it. In `overview.mdx` beside it, take out "as soon as its template is public". And answer the questions in the queue of the template. Without answers Bittery gets a smaller share.
