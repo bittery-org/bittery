@@ -3,6 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconRefresh, IconTriangleAlert } from "@bittery/ui/icons";
 import type { ReactNode } from "react";
+import { TellLanguage } from "../start/tell-language";
 import { LostChangesNotice } from "./lost-changes-notice";
 import { MessagePage } from "./message-page";
 import { QuietLinks } from "./outside-page";
@@ -13,6 +14,7 @@ function retryStorage(): void {
 	window.location.reload();
 }
 
+/** Around every page that works with an Account, before the app and in it. */
 export function StorageAvailabilityBoundary({
 	children,
 	retry = retryStorage,
@@ -28,6 +30,7 @@ export function StorageAvailabilityBoundary({
 	) {
 		return (
 			<>
+				<TellLanguage />
 				{children}
 				<LostChangesNotice />
 			</>

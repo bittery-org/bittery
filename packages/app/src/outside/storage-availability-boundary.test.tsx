@@ -45,7 +45,10 @@ test("storage startup failure is visible and only an explicit click retries", as
 	expect(retries).toBe(0);
 	fireEvent.click(view.getByRole("button", { name: "Retry" }));
 	expect(retries).toBe(1);
-	expect(fake.calls.filter((call) => call.type === "request")).toHaveLength(0);
+	const asked = fake.calls.flatMap((call) =>
+		call.type === "request" ? [JSON.parse(call.requestJson).type] : [],
+	);
+	expect(asked).toEqual(["setLanguage"]);
 	view.unmount();
 	await client.close();
 });
