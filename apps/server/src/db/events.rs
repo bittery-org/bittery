@@ -160,6 +160,44 @@ pub async fn insert_sync_event(
     Ok(())
 }
 
+/// The same event for each of these Vaults, in one statement. It is about `entity_id`, or else about the
+/// Vault itself.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_sync_event_for_vaults(
+    transaction: &mut Transaction<'_, Postgres>,
+    event_type: SyncEventType,
+    entity_id: Option<&str>,
+    entity_type: SyncEntityType,
+    vault_ids: &[String],
+    user_id: &str,
+    client_id: Option<&str>,
+    metadata: Option<&str>,
+) -> Result<(), AppError> {
+    lock_sync_event_order(transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to serialize sync event order"))?;
+    let ids: Vec<String> = vault_ids
+        .iter()
+        .map(|_| generate_resource_id("sync"))
+        .collect();
+    query(
+        "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) SELECT event.id, $3::sync_event_type, coalesce($4, event.vault_id), $5::sync_entity_type, event.vault_id, $6, 1, $7, $8, $9 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS event(id, vault_id, position) ORDER BY event.position",
+    )
+    .bind(&ids)
+    .bind(vault_ids)
+    .bind(event_type)
+    .bind(entity_id)
+    .bind(entity_type)
+    .bind(user_id)
+    .bind(client_id)
+    .bind(metadata)
+    .bind(OffsetDateTime::now_utc())
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to create sync events"))?;
+    Ok(())
+}
+
 /// Insert a user-scoped sync event without a vault association.
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_user_sync_event(

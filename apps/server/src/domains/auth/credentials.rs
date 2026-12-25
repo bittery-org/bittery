@@ -22,8 +22,7 @@ use crate::{
             service::VerifiedSession,
         },
         vaults::{
-            announce_changed_member,
-            key::{require_current_vault_key, validate_encrypted_vault_key},
+            announce_changed_member, key::validate_encrypted_vault_key,
             rotation::abandon_open_plans,
         },
     },
@@ -555,32 +554,35 @@ pub(super) async fn apply_encrypted_vault_key_updates(
     abandon_open_plans(transaction, user_id).await?;
     for vault_key in encrypted_vault_keys {
         validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
-        let stored = query(
-            "UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3",
-        )
-        .bind(&vault_key.encrypted_vault_key)
-        .bind(&vault_key.vault_id)
-        .bind(user_id)
-        .execute(&mut **transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to update vault keys"))?;
-        // Somebody who has lost access to a Vault since then can still change their password.
-        if stored.rows_affected() == 0 {
-            continue;
-        }
-        // A replaced key opens nothing any more. Keeping it would lock the User out of the Vault, so
-        // the whole change is undone.
-        require_current_vault_key(
-            transaction,
-            &vault_key.vault_id,
-            vault_key.vault_key_version,
-        )
-        .await?;
     }
     let covered: Vec<&str> = encrypted_vault_keys
         .iter()
         .map(|vault_key| vault_key.vault_id.as_str())
         .collect();
+    let wrapped: Vec<&str> = encrypted_vault_keys
+        .iter()
+        .map(|vault_key| vault_key.encrypted_vault_key.as_str())
+        .collect();
+    let versions: Vec<i32> = encrypted_vault_keys
+        .iter()
+        .map(|vault_key| vault_key.vault_key_version)
+        .collect();
+    // Somebody who has lost access to a Vault since then can still change their password.
+    let are_current: Vec<bool> = query_scalar(
+        "UPDATE vault_key SET encrypted_vault_key = given.wrapped FROM unnest($1::text[], $2::text[], $3::int[]) AS given(vault_id, wrapped, version) JOIN vault ON vault.id = given.vault_id WHERE vault_key.vault_id = given.vault_id AND vault_key.user_id = $4 RETURNING vault.key_version = given.version",
+    )
+    .bind(&covered)
+    .bind(&wrapped)
+    .bind(&versions)
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to update vault keys"))?;
+    // A replaced key opens nothing any more. Keeping it would lock the User out of the Vault, so the
+    // whole change is undone.
+    if are_current.contains(&false) {
+        return Err(AppError::vault_key_superseded());
+    }
     // The master unlock key wraps a key as a JSON envelope. A key that somebody shared is wrapped for
     // the User's public key, which no change replaces.
     let left_behind: bool = query_scalar(

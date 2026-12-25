@@ -597,3 +597,38 @@ async fn plans_are_limited_for_each_user() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_page_of_outputs_is_stored_as_a_whole_or_not_at_all() {
+    with_api_test_app("rotation_page_as_a_whole", |app| async move {
+        seed(&app.pool).await;
+        let created = create(&app, "alice").await;
+        let plan = created.body["id"].as_str().unwrap().to_owned();
+        let page = |member: &str, admin: &str| {
+            let key = |key: &str| json!({ "encryptedVaultKey": key }).to_string();
+            json!([
+                { "id": "member", "payload": key(member) },
+                { "id": "admin", "payload": key(admin) },
+            ])
+        };
+        let mut with_a_stranger = page("one", "one");
+        with_a_stranger[1]["id"] = "nobody".into();
+        for (outputs, status) in [
+            (with_a_stranger, StatusCode::BAD_REQUEST),
+            (page("one", "one"), StatusCode::NO_CONTENT),
+            // Sent again after a lost answer.
+            (page("one", "one"), StatusCode::NO_CONTENT),
+            (page("one", "two"), StatusCode::CONFLICT),
+        ] {
+            let stored = stage(&app, "alice", &plan, "member", outputs).await;
+            assert_eq!(stored.status, status, "{}", stored.body);
+        }
+        let stored: Vec<(String, String)> = query_as("SELECT entity_id, output::jsonb->>'encryptedVaultKey' FROM vault_key_rotation_plan_record WHERE output IS NOT NULL ORDER BY entity_id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        let one = |id: &str| (id.to_owned(), "one".to_owned());
+        assert_eq!(stored, [one("admin"), one("member")]);
+    })
+    .await;
+}
