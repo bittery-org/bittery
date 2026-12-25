@@ -104,9 +104,8 @@ struct MainView: View {
 		do {
 			for try await projection in core.observe(everything) {
 				// A Lock leaves them, or they would be missing whenever somebody needs them.
-				guard case .itemList(let list)? = projection else { continue }
-				let logins = Suggestion.of(list.sections.flatMap(\.items), accountId: account.accountId)
-				await Suggestions.shared.show(logins, of: account.accountId)
+				guard case .itemList? = projection else { continue }
+				await Suggestions.shared.follow(account.accountId, core)
 			}
 		} catch {}
 	}

@@ -48,7 +48,15 @@ struct AutoFillTests {
 		func request(_ request: RuntimeRequest, file _: Int32) async -> RuntimeOutcome { self.request(request) }
 		func shutdown() { shutdowns += 1 }
 
-		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+		nonisolated func observe(_ asked: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			if case .itemPlaces = asked {
+				let members = ["lena", "nora"].map { name in
+					VaultMemberProjection(email: "\(name)@brandt.example", isYou: name == "lena", name: name, role: .member, userId: name)
+				}
+				let vault = VaultProjection(color: .blue, keyRotationDue: false, members: members, name: "Private", role: .owner, vaultId: "v", vaultType: .team)
+				let places = ItemPlacesProjection(accountId: "a", itemCount: 2, nextVaultColor: .blue, recentVaultIds: [], tags: [], vaults: [vault])
+				return AsyncThrowingStream { $0.yield(.itemPlaces(places)) }
+			}
 			let accounts = isKnown ? [AutoFillTests.lena] : []
 			return AsyncThrowingStream { $0.yield(.runtimeStatus(RuntimeStatusProjection(accountId: nil, accounts: accounts, closed: false, revision: "1"))) }
 		}
@@ -104,9 +112,9 @@ struct AutoFillTests {
 		let gone = Given()
 		let model = await opened(.code(websites: ["https://shop.example"]), suggested: Suggested(record: "a/gone"), gone)
 		#expect(gone.answers.isEmpty && model.offers.count == 1 && model.query.isEmpty)
-		// A machine at home, whose port iOS does not name.
-		let home = await opened(.password(websites: ["https://nas.home"]), suggested: Suggested(record: "a/nas"), gone)
-		#expect(gone.answers.isEmpty && home.query == "nas.home")
+		// A service at home, whose port iOS does not name. It asks about the one that was chosen.
+		let home = await opened(.password(websites: ["https://bank.example"]), suggested: Suggested(record: "a/bank"), gone)
+		#expect(gone.answers.isEmpty && home.foreign?.itemId == "bank" && home.foreign?.savedFor == home.website)
 	}
 
 	@Test func aLoginThatDoesNotBelongThereNeedsASecondYes() async {
@@ -118,10 +126,48 @@ struct AutoFillTests {
 		model.foreign = model.found.first
 		#expect(given.answers.isEmpty)
 		await model.chooseForeign()
-		#expect(given.answers.count == 1)
 		#expect(
 			await core.requests.last
 				== .fillIn(accountId: "a", address: "https://other.example", isForeign: true, itemId: "bank", place: nil, wanted: [.userName, .password]))
+		// Whether the address comes to the Login is a question of its own, and it names the others who get it, too.
+		#expect(given.answers.isEmpty && model.joining?.otherPeople == 1 && model.joining?.vaultName == "Private")
+		await model.join(true)
+		#expect(await core.requests.last == .setLoginAddress(accountId: "a", address: "https://other.example", belongs: true, itemId: "bank"))
+		#expect(given.answers == [.password(userName: "lena", password: "secret")])
+	}
+
+	@Test func aNoKeepsNothingAndStillFillsIn() async {
+		let (core, given) = (FillCore(), Given())
+		let model = await opened(.password(websites: ["https://other.example"]), core, given)
+		model.query = "bank"
+		await model.search()
+		model.foreign = model.found.first
+		await model.chooseForeign()
+		let asked = await core.requests.count
+		await model.join(false)
+		#expect(await core.requests.count == asked)
+		#expect(given.answers.count == 1)
+	}
+
+	@Test func anAppWithoutAWebsiteIsNeverAskedAbout() async {
+		let given = Given()
+		let model = await opened(.password(websites: []), FillCore(), given)
+		model.query = "bank"
+		await model.search()
+		model.foreign = model.found.first
+		await model.chooseForeign()
+		#expect(model.joining == nil && given.answers.count == 1)
+	}
+
+	@Test func aFaceForTheNextTimeIsTurnedOnOnlyAfterTheUnlock() async {
+		let core = FillCore()
+		let model = AutoFillModel(core: core, asked: .password(websites: ["https://shop.example"]), activeId: nil) { _ in }
+		await model.open()
+		model.wantsBiometrics = true
+		#expect(await core.requests.isEmpty)
+		await model.opened(Self.lena)
+		#expect(await core.requests.first == .setBiometricEnabled(accountId: "a", enabled: true))
+		#expect(model.offers.count == 1)
 	}
 
 	@Test func aPasskeySignsWhatIosHasHanded() async throws {
@@ -170,19 +216,29 @@ struct AutoFillTests {
 		func empty() { shown = [] }
 	}
 
-	private func item(_ id: String, _ website: String?, _ steps: [ItemStep], category: ItemCategory = .login) -> ListedItem {
-		ListedItem(category: category, detail: .text("lena"), favorite: false, itemId: id, status: .authoritative, steps: steps, title: "Secret title", vaultId: "v", website: website)
+	private actor SuggestingCore: CoreClient {
+		static let locked = RuntimeOutcome.failed(RuntimeError(code: .accountLocked, message: ""))
+		private let answer: RuntimeOutcome
+		init(_ answer: RuntimeOutcome) { self.answer = answer }
+		func request(_ request: RuntimeRequest) -> RuntimeOutcome { request == .readLoginSuggestions(accountId: "a") ? answer : Self.locked }
+		func request(_ request: RuntimeRequest, file _: Int32) -> RuntimeOutcome { self.request(request) }
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
 	}
 
-	@Test func iosLearnsWebsitesAndUserNamesAndNothingElse() {
-		let items = [
-			item("shop", "shop.example", [.username, .password, .code]), item("home", nil, [.password]), item("card", "bank.example", [.number], category: .creditCard),
+	@Test func iosGetsWhatCoreNamesAndKeepsItWhenCoreIsLocked() async {
+		let shelf = Shelf()
+		let suggestions = Suggestions(store: shelf) { true }
+		let named: [LoginSuggestion] = [
+			.password(itemId: "shop", userName: "lena", website: "shop.example"), .oneTimeCode(itemId: "shop", userName: "lena", website: "shop.example"),
+			.passkey(credentialId: "AQ", itemId: "shop", rpId: "shop.example", userHandle: "BA", userName: "lena"),
+			.passkey(credentialId: "?", itemId: "odd", rpId: "shop.example", userHandle: "BA", userName: "lena"),
 		]
-		#expect(
-			Suggestion.of(items, accountId: "a") == [
-				Suggestion(kind: .password, website: "shop.example", userName: "lena", record: "a/shop"),
-				Suggestion(kind: .code, website: "shop.example", userName: "lena", record: "a/shop"),
-			])
+		await suggestions.follow("a", SuggestingCore(.succeeded(.loginSuggestions(suggestions: named))))
+		let kinds: [Suggestion.Kind] = [.password, .code, .passkey(credentialId: Data([1]), userHandle: Data([4]))]
+		let expected = Set(kinds.map { Suggestion(kind: $0, website: "shop.example", userName: "lena", record: "a/shop") })
+		#expect(await shelf.shown == expected)
+		await suggestions.follow("a", SuggestingCore(SuggestingCore.locked))
+		#expect(await shelf.shown == expected)
 	}
 
 	@Test func eachAccountKeepsItsOwnSuggestionsAndTakesThemAlong() async {

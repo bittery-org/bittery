@@ -29,9 +29,10 @@ struct AutoFillView: View {
 
 /// Says who it is, and nothing about what they have.
 private struct Locked: View {
-	let model: AutoFillModel
+	@Bindable var model: AutoFillModel
 	let account: AccountStatus
 	@State private var unlock: UnlockModel
+	@Environment(\.look) private var look
 
 	init(model: AutoFillModel, account: AccountStatus) {
 		(self.model, self.account) = (model, account)
@@ -41,11 +42,23 @@ private struct Locked: View {
 	var body: some View {
 		OutsidePage(serverHost: model.website) {
 			UnlockForm(model: unlock, name: account.displayName, title: "\(account.displayName)", rest: rest)
+			if unlock.couldUseBiometrics { quicker }
 		}
 		.task {
 			await unlock.readBiometrics(of: model.accounts.map(\.accountId))
 			if unlock.isWithBiometrics { await unlock.openWithBiometrics() }
 		}
+	}
+
+	private var quicker: some View {
+		Toggle(isOn: $model.wantsBiometrics) {
+			VStack(alignment: .leading, spacing: 0) {
+				Text(.autofillQuicker(way: Biometrics.name)).writing(.row.medium)
+				Text(.autofillQuickerText).writing(.small).foregroundStyle(look.inkSoft)
+			}
+		}
+		.tint(look.main)
+		.padding(.top, 28)
 	}
 
 	private var rest: LocalizedStringResource {
@@ -81,9 +94,20 @@ private struct Offers: View {
 		.navigationTitle(Text(title))
 		.navigationBarTitleDisplayMode(.inline)
 		.disabled(model.isWorking)
-		.question(isPresented: Binding { model.foreign != nil } set: { if !$0 { model.foreign = nil } }) {
-			if let offer = model.foreign { ForeignQuestion(offer: offer, shown: model.website) { Task { await model.chooseForeign() } } }
+		// One sheet for both questions, because iOS shows none while another one goes.
+		.question(isPresented: Binding { model.foreign != nil || model.joining != nil } set: { if !$0 { leave() } }) {
+			if let joining = model.joining {
+				JoinQuestion(joining: joining) { Task { await model.join(true) } }
+			} else if let offer = model.foreign {
+				ForeignQuestion(offer: offer, shown: model.website) { Task { await model.chooseForeign() } }
+			}
 		}
+	}
+
+	/// To leave the second question is a no, and the page still gets its answer.
+	private func leave() {
+		model.foreign = nil
+		Task { await model.join(false) }
 	}
 
 	private func rows(_ offers: [Offer], onChoose: @escaping (Offer) -> Void) -> some View {
@@ -130,7 +154,7 @@ private struct Offers: View {
 					category: .login, favorite: false, itemId: offer.itemId ?? "", status: .authoritative, steps: [], title: offer.title, vaultId: "",
 					website: nil))
 			VStack(alignment: .leading, spacing: 0) {
-				Text(verbatim: offer.title).writing(.row.medium)
+				Text(offer.isNewLogin ? .extPasskeyAskNewLogin : "\(offer.title)").writing(.row.medium)
 				Text(verbatim: [offer.userName, offer.vaultName].filter { !$0.isEmpty }.joined(separator: ", ")).writing(.small).foregroundStyle(look.inkSoft)
 				if let savedFor = offer.savedFor { Text(verbatim: savedFor).writing(.small).foregroundStyle(look.inkQuiet) }
 			}
@@ -152,6 +176,24 @@ private struct Search: ViewModifier {
 	func body(content: Content) -> some View { if isOn { content.searchable(text: $query, prompt: Text(.autofillOther)) } else { content } }
 }
 
+/// It counts for everybody who sees the Login, so it says how many that are.
+private struct JoinQuestion: View {
+	let joining: Joining
+	let onConfirm: () -> Void
+
+	var body: some View {
+		Question(
+			title: .windowAddTitle, text: .windowAddText(title: joining.offer.title, host: hostOf(joining.address)), confirm: .windowAdd, cancel: .windowNo,
+			onConfirm: onConfirm
+		) {
+			if joining.otherPeople > 0 {
+				Text(joining.otherPeople == 1 ? .windowAddPerson(vault: joining.vaultName) : .windowAddPeople(count: "\(joining.otherPeople)", vault: joining.vaultName))
+					.writing(.row)
+			}
+		}
+	}
+}
+
 /// Both addresses, one below the other. Who looks at them finds a fake.
 private struct ForeignQuestion: View {
 	let offer: Offer
@@ -160,6 +202,18 @@ private struct ForeignQuestion: View {
 	@Environment(\.look) private var look
 
 	var body: some View {
+		if let shown, offer.savedFor == shown {
+			// Both addresses would be the same, because iOS leaves out the port.
+			Question(
+				title: .autofillSameHostTitle(title: offer.title), text: .autofillSameHostText(host: shown), confirm: .windowFill, cancel: .cancel,
+				onConfirm: onConfirm
+			) {}
+		} else {
+			foreign
+		}
+	}
+
+	private var foreign: some View {
 		Question(title: .windowForeignTitle, text: .windowForeignText, confirm: .windowForeignFill, cancel: .cancel, onConfirm: onConfirm) {
 			VStack(alignment: .leading, spacing: 8) {
 				line(.windowSavedFor, offer.savedFor.flatMap { $0.isEmpty ? nil : $0 } ?? offer.title)
