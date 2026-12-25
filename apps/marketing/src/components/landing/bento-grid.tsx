@@ -142,7 +142,7 @@ function SentinelDemo() {
 						1 weak password
 					</span>
 					<span className="block text-[11px] text-muted-foreground">
-						Crack-time estimate: under a day
+						8 characters, for 4 years
 					</span>
 				</span>
 				<motion.span
@@ -452,7 +452,7 @@ export function BentoGrid() {
 						index={2}
 						className="lg:col-span-2"
 						icon={MousePointerClick}
-						title="Autofill that can't be phished"
+						title="Autofill that knows the real page"
 						description="Isolated in its own Shadow DOM and iframe, matched by the domain of the page. Warns you when an address only looks like a saved one."
 					>
 						<AutofillDemo />
