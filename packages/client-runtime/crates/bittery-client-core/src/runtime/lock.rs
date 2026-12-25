@@ -111,6 +111,8 @@ impl Runtime {
             account.closed_as = signed_out;
             account.waiting_reason = given_up;
             account.contact = Default::default();
+            // One that was being sealed when this began has come since.
+            account.draft = None;
         }
         self.publish_change();
         Ok(())
