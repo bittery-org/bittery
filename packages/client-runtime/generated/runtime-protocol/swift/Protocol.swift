@@ -175,6 +175,21 @@ enum CardScheme: String, Decodable, Hashable, Sendable {
 	case mastercard
 }
 
+struct CreateShareDraft: Encodable, Hashable, Sendable, Unprinted {
+	var accessMode: ShareAccessMode
+	var allowedEmail: String? = nil
+	var expiresIn: ShareExpiration
+	var includeOneTimeSecret: Bool
+	var isOneTimeUse: Bool
+	var showSenderName: Bool
+}
+
+struct CreatedShareLink: Decodable, Hashable, Sendable, Unprinted {
+	var expiresAt: String
+	var shareLinkId: String
+	var shareUrl: String
+}
+
 struct CreditCardItemData: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var billingAddress: String? = nil
 	var cardNumber: String? = nil
@@ -322,6 +337,11 @@ struct EmergencyKit: Decodable, Hashable, Sendable, Unprinted {
 	var serverUrl: String
 }
 
+struct EndedAccess: Decodable, Hashable, Sendable, Unprinted {
+	var endedAt: String
+	var vaultId: String
+}
+
 enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case internalError = "INTERNAL_ERROR"
 	case badRequest = "BAD_REQUEST"
@@ -362,6 +382,14 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
 	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
 	case accountLocked = "ACCOUNT_LOCKED"
+}
+
+struct FormerMember: Decodable, Hashable, Sendable, Unprinted {
+	var handled: Int
+	var name: String
+	var passwords: [SeenPassword]
+	var userId: String
+	var vaults: [EndedAccess]
 }
 
 struct HitReason: Decodable, Hashable, Sendable, Unprinted {
@@ -445,7 +473,7 @@ enum ItemAuthor: Decodable, Hashable, Sendable, Unprinted {
 	}
 }
 
-enum ItemCategory: String, Decodable, Hashable, Sendable {
+enum ItemCategory: String, Encodable, Decodable, Hashable, Sendable {
 	case login
 	case secureNote = "secure-note"
 	case creditCard = "credit-card"
@@ -688,6 +716,12 @@ struct ItemSuggestions: Decodable, Hashable, Sendable, Unprinted {
 	var website: String? = nil
 }
 
+struct LeakProgress: Decodable, Hashable, Sendable, Unprinted {
+	var checkedAt: String? = nil
+	var isOn: Bool
+	var unchecked: Int
+}
+
 struct ListedItem: Decodable, Hashable, Sendable, Unprinted {
 	var card: CardScheme? = nil
 	var category: ItemCategory
@@ -723,6 +757,7 @@ enum NewPasswordStrength: String, Decodable, Hashable, Sendable {
 enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 	case itemList(accountId: String, place: ItemPlace, sorting: ItemSorting?, utcOffsetMinutes: Int)
 	case itemPlaces(accountId: String)
+	case passwordReport(accountId: String)
 	case openItem(accountId: String, itemId: String)
 	case runtimeStatus(accountId: String?)
 
@@ -737,6 +772,9 @@ enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(utcOffsetMinutes, forKey: .utcOffsetMinutes)
 		case let .itemPlaces(accountId):
 			try fields.encode("itemPlaces", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+		case let .passwordReport(accountId):
+			try fields.encode("passwordReport", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 		case let .openItem(accountId, itemId):
 			try fields.encode("openItem", forKey: .type)
@@ -781,6 +819,12 @@ enum OperationProjectionKind: String, Decodable, Hashable, Sendable {
 	case importItems
 }
 
+struct OwnShareLink: Decodable, Hashable, Sendable, Unprinted {
+	var item: SharedItemName? = nil
+	var itemId: String
+	var link: ShareLinkSummary
+}
+
 struct OwnVersion: Decodable, Hashable, Sendable, Unprinted {
 	var changedAt: String
 	var data: PublicItemDraft
@@ -816,9 +860,21 @@ enum PasskeyStatusReason: String, Decodable, Hashable, Sendable {
 	case other
 }
 
+struct PasswordGroup: Decodable, Hashable, Sendable, Unprinted {
+	var isAlsoWeak: Bool
+	var passwords: [ReportedPassword]
+	var problem: PasswordProblem
+}
+
 struct PasswordHistoryEntry: Decodable, Hashable, Sendable, Unprinted {
 	var changedAt: String
 	var password: String
+}
+
+enum PasswordProblem: String, Decodable, Hashable, Sendable {
+	case leaked
+	case reused
+	case weak
 }
 
 enum PasswordRecipe: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -854,10 +910,32 @@ enum PasswordRecipe: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	}
 }
 
+struct PasswordReportProjection: Decodable, Hashable, Sendable, Unprinted {
+	var accountId: String
+	var formerMembers: [FormerMember]
+	var groups: [PasswordGroup]
+	var isRated: Bool
+	var leaks: LeakProgress
+	var seen: [ReportedPassword]
+	var toChange: Int
+	var total: Int
+}
+
 struct PhoneNumber: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var label: String
 	var number: String
+}
+
+enum Protects: String, Decodable, Hashable, Sendable {
+	case money
+	case home
+	case server
+	case domain
+	case accounts
+	case code
+	case person
+	case files
 }
 
 enum PublicItemDraft: Decodable, Hashable, Sendable, Unprinted {
@@ -950,6 +1028,14 @@ struct PublicPasskey: Decodable, Hashable, Sendable, Unprinted {
 	var userName: String
 }
 
+struct ReportedPassword: Decodable, Hashable, Sendable, Unprinted {
+	var item: ListedItem
+	var length: Int
+	var protects: Protects? = nil
+	var sameAs: String? = nil
+	var since: String
+}
+
 struct RuntimeError: Decodable, Hashable, Sendable, Unprinted {
 	var code: RuntimeErrorCode
 	var message: String
@@ -1011,6 +1097,7 @@ enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {
 enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 	case itemList(ItemListProjection)
 	case itemPlaces(ItemPlacesProjection)
+	case passwordReport(PasswordReportProjection)
 	case openItem(OpenItemProjection)
 	case runtimeStatus(RuntimeStatusProjection)
 
@@ -1019,6 +1106,7 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 		switch try fields.decode(String.self, forKey: .type) {
 		case "itemList": self = try .itemList(fields.decode(ItemListProjection.self, forKey: .value))
 		case "itemPlaces": self = try .itemPlaces(fields.decode(ItemPlacesProjection.self, forKey: .value))
+		case "passwordReport": self = try .passwordReport(fields.decode(PasswordReportProjection.self, forKey: .value))
 		case "openItem": self = try .openItem(fields.decode(OpenItemProjection.self, forKey: .value))
 		case "runtimeStatus": self = try .runtimeStatus(fields.decode(RuntimeStatusProjection.self, forKey: .value))
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "RuntimeProjection"))
@@ -1057,18 +1145,26 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case removeAccount(accountId: String)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
 	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String)
+	case setLoginPassword(accountId: String, itemId: String, password: String)
 	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
 	case searchItems(accountId: String, query: String, vaultId: String?)
 	case suggestItemValues(accountId: String, vaultId: String, written: WrittenLine?)
+	case countTwins(accountId: String, category: ItemCategory, title: String, vaultId: String)
 	case readTotpLink(link: String)
 	case readItemValue(accountId: String, itemId: String, step: ItemStep)
 	case noteItemUsed(accountId: String, itemId: String)
 	case noteVaultOpened(accountId: String, vaultId: String)
+	case setLeakCheck(accountId: String, isOn: Bool)
 	case trashItem(accountId: String, itemId: String)
 	case restoreItem(accountId: String, itemId: String)
 	case moveItem(accountId: String, itemId: String, targetVaultId: String)
 	case permanentlyDeleteItem(accountId: String, itemId: String)
+	case createShare(accountId: String, draft: CreateShareDraft, itemId: String)
+	case listItemShareLinks(accountId: String, itemId: String)
+	case listOwnShareLinks(accountId: String)
+	case listShareAccessLogs(accountId: String, itemId: String, linkId: String)
+	case revokeShareLink(accountId: String, itemId: String, linkId: String)
 	case renameAttachment(accountId: String, attachmentId: String, name: String)
 	case deleteAttachment(accountId: String, attachmentId: String)
 	case itemTotp(accountId: String, itemId: String)
@@ -1176,6 +1272,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .setLoginPassword(accountId, itemId, password):
+			try fields.encode("setLoginPassword", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(password, forKey: .password)
 		case let .duplicateItem(accountId, sourceGuard, sourceItemId, title):
 			try fields.encode("duplicateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1197,6 +1298,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
 			try fields.encode(written, forKey: .written)
+		case let .countTwins(accountId, category, title, vaultId):
+			try fields.encode("countTwins", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(category, forKey: .category)
+			try fields.encode(title, forKey: .title)
+			try fields.encode(vaultId, forKey: .vaultId)
 		case let .readTotpLink(link):
 			try fields.encode("readTotpLink", forKey: .type)
 			try fields.encode(link, forKey: .link)
@@ -1213,6 +1320,10 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("noteVaultOpened", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
+		case let .setLeakCheck(accountId, isOn):
+			try fields.encode("setLeakCheck", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(isOn, forKey: .isOn)
 		case let .trashItem(accountId, itemId):
 			try fields.encode("trashItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1230,6 +1341,28 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("permanentlyDeleteItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .createShare(accountId, draft, itemId):
+			try fields.encode("createShare", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(draft, forKey: .draft)
+			try fields.encode(itemId, forKey: .itemId)
+		case let .listItemShareLinks(accountId, itemId):
+			try fields.encode("listItemShareLinks", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
+		case let .listOwnShareLinks(accountId):
+			try fields.encode("listOwnShareLinks", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+		case let .listShareAccessLogs(accountId, itemId, linkId):
+			try fields.encode("listShareAccessLogs", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(linkId, forKey: .linkId)
+		case let .revokeShareLink(accountId, itemId, linkId):
+			try fields.encode("revokeShareLink", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(linkId, forKey: .linkId)
 		case let .renameAttachment(accountId, attachmentId, name):
 			try fields.encode("renameAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1258,7 +1391,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, attachmentId, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, itemId, keep, kind, link, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
+		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, isOn, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
 	}
 }
 
@@ -1288,11 +1421,18 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemEditNotSaved(operationId: String, rejectionCode: String)
 	case itemDraftRefused(field: ItemDraftField)
 	case importBatchAccepted(itemIds: [String], operationId: String, replicaRevision: String, vaultId: String)
+	case shareLinkCreated(accountId: String, itemId: String, link: CreatedShareLink)
+	case shareLinkRefused(reason: ShareRefusal)
+	case itemShareLinks(accountId: String, baseShareUrl: String, itemId: String, links: [ShareLinkSummary])
 	case noted
 	case itemsFound(found: ItemSearchResult)
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
+	case twinsCounted(count: Int)
 	case totpLinkRead(setup: TotpSetup?)
+	case ownShareLinks(links: [OwnShareLink])
+	case shareAccessLogs(accountId: String, linkId: String, logs: [ShareAccessLog])
+	case shareLinkRevoked(accountId: String, linkId: String)
 	case attachmentRenamed(accountId: String, attachmentId: String)
 	case attachmentDeleted(accountId: String, attachmentId: String)
 	case attachmentDownloaded(accountId: String, attachmentId: String)
@@ -1327,11 +1467,18 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemEditNotSaved": self = try .itemEditNotSaved(operationId: fields.decode(String.self, forKey: .operationId), rejectionCode: fields.decode(String.self, forKey: .rejectionCode))
 		case "itemDraftRefused": self = try .itemDraftRefused(field: fields.decode(ItemDraftField.self, forKey: .field))
 		case "importBatchAccepted": self = try .importBatchAccepted(itemIds: fields.decode([String].self, forKey: .itemIds), operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision), vaultId: fields.decode(String.self, forKey: .vaultId))
+		case "shareLinkCreated": self = try .shareLinkCreated(accountId: fields.decode(String.self, forKey: .accountId), itemId: fields.decode(String.self, forKey: .itemId), link: fields.decode(CreatedShareLink.self, forKey: .link))
+		case "shareLinkRefused": self = try .shareLinkRefused(reason: fields.decode(ShareRefusal.self, forKey: .reason))
+		case "itemShareLinks": self = try .itemShareLinks(accountId: fields.decode(String.self, forKey: .accountId), baseShareUrl: fields.decode(String.self, forKey: .baseShareUrl), itemId: fields.decode(String.self, forKey: .itemId), links: fields.decode([ShareLinkSummary].self, forKey: .links))
 		case "noted": self = .noted
 		case "itemsFound": self = try .itemsFound(found: fields.decode(ItemSearchResult.self, forKey: .found))
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
+		case "twinsCounted": self = try .twinsCounted(count: fields.decode(Int.self, forKey: .count))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
+		case "ownShareLinks": self = try .ownShareLinks(links: fields.decode([OwnShareLink].self, forKey: .links))
+		case "shareAccessLogs": self = try .shareAccessLogs(accountId: fields.decode(String.self, forKey: .accountId), linkId: fields.decode(String.self, forKey: .linkId), logs: fields.decode([ShareAccessLog].self, forKey: .logs))
+		case "shareLinkRevoked": self = try .shareLinkRevoked(accountId: fields.decode(String.self, forKey: .accountId), linkId: fields.decode(String.self, forKey: .linkId))
 		case "attachmentRenamed": self = try .attachmentRenamed(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
 		case "attachmentDeleted": self = try .attachmentDeleted(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
 		case "attachmentDownloaded": self = try .attachmentDownloaded(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
@@ -1342,7 +1489,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, attachmentId, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
+		case access, accountId, accounts, answer, attachmentId, baseShareUrl, code, count, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, operationId, periodMs, reason, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
 	}
 }
 
@@ -1376,6 +1523,11 @@ extension SecureNoteItemData {
 	}
 }
 
+struct SeenPassword: Decodable, Hashable, Sendable, Unprinted {
+	var itemId: String
+	var sameAs: String? = nil
+}
+
 enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	case found(sendsMail: Bool, serverUrl: String)
 	case closed(hasSecret: Bool)
@@ -1398,6 +1550,61 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	private enum CodingKeys: String, CodingKey {
 		case hasSecret, sendsMail, serverUrl, type
 	}
+}
+
+struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
+	var accessedAt: String
+	var accessedByEmail: String?
+	var failureReason: String?
+	var id: String
+	var ipAddress: String?
+	var success: Bool
+	var userAgent: String?
+}
+
+enum ShareAccessMode: String, Encodable, Decodable, Hashable, Sendable {
+	case anyone
+	case emailRestricted = "email-restricted"
+}
+
+enum ShareExpiration: String, Encodable, Hashable, Sendable {
+	case _1hour = "1hour"
+	case _1day = "1day"
+	case _7days = "7days"
+	case _14days = "14days"
+	case _30days = "30days"
+}
+
+enum ShareLinkStatus: String, Decodable, Hashable, Sendable {
+	case active
+	case expired
+	case exhausted
+	case revoked
+}
+
+struct ShareLinkSummary: Decodable, Hashable, Sendable, Unprinted {
+	var accessCount: Int
+	var accessMode: ShareAccessMode
+	var allowedEmail: String?
+	var createdAt: String
+	var expiresAt: String
+	var id: String
+	var isOneTimeUse: Bool
+	var lastAccessedAt: String?
+	var maxAccessCount: Int?
+	var status: ShareLinkStatus
+}
+
+enum ShareRefusal: String, Decodable, Hashable, Sendable {
+	case itemMissing
+	case readOnly
+	case nothingToShare
+}
+
+struct SharedItemName: Decodable, Hashable, Sendable, Unprinted {
+	var title: String
+	var vaultId: String
+	var vaultName: String
 }
 
 struct TagLook: Decodable, Hashable, Sendable, Unprinted {

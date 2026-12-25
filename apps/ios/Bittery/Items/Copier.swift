@@ -67,10 +67,17 @@ final class Copier {
 	}
 
 	func copy(_ text: String, of itemId: String, named name: String, isSecret: Bool) async {
+		put(text, of: itemId, named: name, isSecret: isSecret)
+		_ = await core.request(.noteItemUsed(accountId: accountId, itemId: itemId))
+	}
+
+	/// A secret that is no value of the Item itself, like a link to it.
+	func copySecret(_ text: String, of itemId: String, named name: String) { put(text, of: itemId, named: name, isSecret: true) }
+
+	private func put(_ text: String, of itemId: String, named name: String, isSecret: Bool) {
 		put(text, isSecret)
 		last = Copy(place: Self.place(itemId, name), isSecret: isSecret, at: .now)
 		AccessibilityNotification.Announcement(String(localized: .uiCopied)).post()
-		_ = await core.request(.noteItemUsed(accountId: accountId, itemId: itemId))
 	}
 
 	private func follow(_ step: ItemStep, of item: ListedItem) {

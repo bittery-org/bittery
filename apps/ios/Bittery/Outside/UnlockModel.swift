@@ -30,9 +30,16 @@ final class UnlockModel {
 	private let accountId: String
 	/// The Account is open. With the master password, others may open with the same one.
 	private let onOpen: (String?) -> Void
+	/// The Server opens this Account no more. The page goes, so somebody else says why.
+	private let onRefused: (RuntimeErrorCode) -> Void
+	private let wrong: LocalizedStringResource?
 
-	init(core: any CoreClient, accountId: String, onOpen: @escaping (String?) -> Void = { _ in }) {
-		(self.core, self.accountId, self.onOpen) = (core, accountId, onOpen)
+	/// `wrong` is what the page says about a wrong password, if it knows more than that.
+	init(
+		core: any CoreClient, accountId: String, wrong: LocalizedStringResource? = nil,
+		onRefused: @escaping (RuntimeErrorCode) -> Void = { _ in }, onOpen: @escaping (String?) -> Void = { _ in }
+	) {
+		(self.core, self.accountId, self.wrong, self.onRefused, self.onOpen) = (core, accountId, wrong, onRefused, onOpen)
 	}
 
 	/// Whoever has begun to write wants to send what they wrote.
@@ -96,7 +103,10 @@ final class UnlockModel {
 		case .cancelled: unlock = .asking
 		case .credentialsRejected:
 			wrongTries += 1
-			refuse(wrongTries < Self.stubbornTries ? .unlockWrong : .unlockWrongAgain)
+			refuse(wrong ?? (wrongTries < Self.stubbornTries ? .unlockWrong : .unlockWrongAgain))
+		case .accountLocked, .accountDeleted:
+			onRefused(error.code)
+			refuse(error.code.text)
 		default: refuse(error.code.text)
 		}
 	}

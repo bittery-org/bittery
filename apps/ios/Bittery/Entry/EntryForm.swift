@@ -129,7 +129,7 @@ private struct NameLine: View {
 		HStack(alignment: .top, spacing: 12) {
 			ItemTile(item: listed, size: 56)
 			EntryLine(
-				label: model.draft.category == .identity ? .itemValueEntryName : .itemValueName,
+				label: model.draft.category == .identity ? .itemValueEntryName : .itemValueName, hint: twins,
 				error: model.wrong == .title ? .formProblemTitle : nil
 			) {
 				TextField(
@@ -149,6 +149,7 @@ private struct NameLine: View {
 			if !Task.isCancelled { website = address.wholeMatch(of: /(?:https?:\/\/)?((?:[^\s.:\/]+\.)+[a-z]{2,})(?:\/.*)?/).map { String($0.output.1) } ?? "" }
 		}
 		.id(TextName.title)
+		.task(id: [model.draft[.title], model.draft.vaultId, "\(model.draft.category)"]) { await model.countTwins() }
 		.onChange(of: isWriting) { _, isWriting in if !isWriting { Task { await model.finishName() } } }
 		.onAppear { if model.isNew { isWriting = true } }
 	}
@@ -158,6 +159,21 @@ private struct NameLine: View {
 		ListedItem(
 			category: model.draft.category, favorite: false, itemId: "", status: .pending, steps: [], title: model.draft[.title],
 			vaultId: "", website: website.flatMap { $0.isEmpty ? nil : $0 })
+	}
+
+	/// Two with the same name are hard to tell apart later.
+	private var twins: LocalizedStringResource? {
+		if model.twins == 0 { return nil }
+		let title = model.draft[.title].trimmingCharacters(in: .whitespaces)
+		let better: LocalizedStringResource =
+			switch model.draft.category {
+			case .login, .authenticator: .formTwinLogin(title: title)
+			case .creditCard: .formTwinCard(title: title)
+			case .secureNote: .formTwinNote(title: title)
+			case .identity: .formTwinIdentity(title: title)
+			}
+		return model.twins == 1
+			? .formTwin(better: String(localized: better)) : .formTwins(count: "\(model.twins)", better: String(localized: better))
 	}
 
 	private var ask: LocalizedStringResource {

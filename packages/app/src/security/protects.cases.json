@@ -1,0 +1,23 @@
+[
+	["PayPal", [], "money"],
+	["Sparkasse", ["Bank"], "money"],
+	["Onlinebanking", [], "money"],
+	["Datenbank", [], "server"],
+	["N26", [], "money"],
+	["Plan26", [], null],
+	["FRITZ!Box", [], "home"],
+	["NAS", [], "server"],
+	["Synology-NAS im Keller", [], "server"],
+	["Nasa", [], null],
+	["Domains bei Müller", [], "domain"],
+	["Gmail", [], "accounts"],
+	["Mailchimp", [], null],
+	["Mailchimp und Mail", [], "accounts"],
+	["GitHub", [], "code"],
+	["git", [], "code"],
+	["Digital", [], null],
+	["Private Krankenversicherung", [], "person"],
+	["iCloud", ["Dateien"], "files"],
+	["Strava", ["Sport"], null],
+	["Server der Bank", [], "money"]
+]
