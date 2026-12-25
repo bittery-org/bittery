@@ -1,0 +1,68 @@
+name: iOS
+
+# A macOS runner is slow and scarce, so it only works when something of the app or of Core changed. A text or
+# a colour that is gone breaks the app, too, and the weekly run finds that.
+on:
+  pull_request:
+    paths: &paths
+      - "apps/ios/**"
+      - "packages/client-runtime/**"
+      - "packages/crypto/core/**"
+      - "rust-toolchain.toml"
+      - "scripts/generate-ios-resources.mjs"
+      - "scripts/generate-mobile-resources.mjs"
+      - ".github/workflows/ios.yml"
+  push:
+    branches:
+      - main
+    paths: *paths
+  workflow_dispatch:
+  schedule:
+    - cron: "47 6 * * 1"
+
+concurrency:
+  group: ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The same as in ci.yml.
+  PNPM_VERSION: "12.29.0"
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: rustup toolchain install
+
+      - run: rustup target add aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/client-runtime
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Core, texts, colours and signs
+        run: apps/ios/prepare.sh
+
+      # Nothing is signed: a simulator needs no team.
+      - name: Build and test
+        working-directory: apps/ios
+        run: >-
+          xcodebuild test -project Bittery.xcodeproj -scheme Bittery
+          -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath Derived -quiet
