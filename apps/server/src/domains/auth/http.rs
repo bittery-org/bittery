@@ -14,6 +14,7 @@ use crate::{
         auth::{self, KdfParamsInput},
         sessions::service::{RenameDeviceInput, SessionIdInput},
     },
+    error::AppError,
     shapes::{me_shape, refresh_session_shape, reset_password_shape, session_shape},
     AppState,
 };
@@ -22,6 +23,7 @@ use crate::http::{
     dto::{request_dto, response_dto, CursorPage, PageRequest, SuccessResponse},
     error::ApiError,
     extractors::{ApiJson, ApiMergePatch, AuthenticatedRequest, PublicRequest},
+    limits::{CLIENT_ID_MAX_BYTES, USER_AGENT_MAX_BYTES},
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{
         decode_page_key, page_prefetched_with_more, page_values, query_limit, timestamp_cursor_key,
@@ -138,6 +140,14 @@ request_dto!(DeleteAccountRequest {
 });
 request_dto!(RenameSessionRequest {
     device_name: String,
+});
+request_dto!(CreateExtensionSessionRequest {
+    /// The `bittery-client-id` that the extension sends itself.
+    #[schema(min_length = 1, max_length = 128)]
+    client_id: String,
+    /// The browser that the extension is in.
+    #[schema(max_length = 512)]
+    user_agent: String,
 });
 
 response_dto!(RegistrationStatusResponse {
@@ -817,6 +827,29 @@ async fn refresh_session(
     ))
 }
 
+#[utoipa::path(post, path = "/sessions/current/extension", operation_id = "createExtensionSession", description = "The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in.", request_body = CreateExtensionSessionRequest, responses((status = 201, body = RefreshSessionResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+async fn create_extension_session(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiJson(input): ApiJson<CreateExtensionSessionRequest>,
+) -> Result<(axum::http::StatusCode, Json<RefreshSessionResponse>), ApiError> {
+    if input.client_id.trim().is_empty()
+        || input.client_id.len() > CLIENT_ID_MAX_BYTES
+        || input.user_agent.len() > USER_AGENT_MAX_BYTES
+    {
+        return Err(AppError::bad_request("This is not a browser extension").into());
+    }
+    let created = auth::create_extension_session(
+        &state,
+        &request.session,
+        &request.metadata,
+        input.client_id,
+        input.user_agent,
+    )
+    .await?;
+    Ok((axum::http::StatusCode::CREATED, Json(created.into())))
+}
+
 pub(crate) fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(registration_status))
@@ -842,6 +875,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(revoke_session))
         .routes(routes!(rename_session))
         .routes(routes!(refresh_session))
+        .routes(routes!(create_extension_session))
         .layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
 }
 
@@ -1026,6 +1060,7 @@ mod tests {
             ("/sessions/{sessionId}", "delete"),
             ("/sessions/{sessionId}", "patch"),
             ("/sessions/current/refresh", "post"),
+            ("/sessions/current/extension", "post"),
         ];
 
         for (path, method) in expected {

@@ -11,29 +11,42 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
-import type { FillKind, FillWish } from "./fill-messages";
+import type { FillDesk } from "./fill-desk";
+import type { FillKind, FillWish, MadeWish } from "./fill-messages";
 import type {
 	FromListFrame,
 	FromListPage,
 	ListContent,
 	ListRow,
+	PointContent,
+	PointStep,
 	ToListPage,
 } from "./list-messages";
 import type { Website } from "./passkey-desk";
 import type { Question } from "./save-desk";
-import type { SaveContent, SaveOutcome } from "./save-messages";
+import { UNDO_FOR_MS } from "./save-desk";
+import type { SaveContent, SaveFailed } from "./save-messages";
 import { ready } from "./store";
 
 type Port = Pick<
 	chrome.runtime.Port,
 	"postMessage" | "disconnect" | "onMessage" | "onDisconnect"
 >;
-type Client = Pick<RuntimeClient, "session" | "items" | "findLogins">;
+type Client = Pick<
+	RuntimeClient,
+	"session" | "items" | "findLogins" | "makePassword" | "noteMadePassword"
+>;
 
 const MOST_ROWS = 20;
 /** How long "Saved" stands there. */
 const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
+/** As long as anywhere in Bittery, and what Core can make. */
+const USUAL_LENGTH = 16;
+const SHORTEST = 8;
+const LONGEST = 40;
+
+type ListKind = FillKind | "newPassword";
 
 interface Choice {
 	accountId: string;
@@ -41,8 +54,10 @@ interface Choice {
 }
 
 interface Found {
-	content: ListContent | SaveContent;
+	content: ListContent | SaveContent | PointContent;
 	choices: Choice[];
+	/** Set while somebody shows the fields. */
+	pointing?: ReturnType<FillDesk["pointing"]>;
 	/** Set for the question whether to save something. */
 	question?: Question;
 }
@@ -56,14 +71,19 @@ export function createListDesk(
 	client: Client,
 	{
 		allow,
+		pointing,
 		openWindow,
 		questionFor,
+		activeAccount,
 		app,
 	}: {
 		/** Lets the page ask for the values of this one Item. */
-		allow: (wish: FillWish) => void;
+		allow: (wish: FillWish | MadeWish) => void;
+		pointing: FillDesk["pointing"];
 		openWindow: (tabId: number) => Promise<boolean>;
 		questionFor: (tabId: number) => Question | undefined;
+		/** The one that the small window shows. */
+		activeAccount: () => string | null;
 		app: Pick<
 			AppLink,
 			"unlock" | "noteUse" | "look" | "biometrics" | "settled"
@@ -72,11 +92,14 @@ export function createListDesk(
 ): ListDesk {
 	interface Open extends Found {
 		id: string;
-		kind?: FillKind;
+		kind?: ListKind;
+		longest: number;
 		website: Website;
 		page: Port;
 		frame?: Port;
 		isAnswered?: boolean;
+		isBusy?: boolean;
+		timer?: ReturnType<typeof setTimeout>;
 	}
 	/** By their ids. */
 	const lists = new Map<string, Open>();
@@ -90,6 +113,7 @@ export function createListDesk(
 
 	const close = (list: Open, isFieldNext = false) => {
 		if (!lists.delete(list.id)) return;
+		list.pointing?.cancel();
 		list.page.postMessage({ type: "close", isFieldNext } satisfies ToListPage);
 		list.frame?.disconnect();
 	};
@@ -112,6 +136,19 @@ export function createListDesk(
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
+			case "makePassword": {
+				if (list.content.type !== "newPassword" || list.isBusy) return;
+				list.isBusy = true;
+				try {
+					const password = await makePassword(list.website, message);
+					if (!lists.has(list.id)) return;
+					allow({ tabId, origin, made: password });
+					list.page.postMessage({ type: "fill" } satisfies ToListPage);
+				} catch {
+					// Without a note nobody would have it once the page is gone.
+				}
+				return close(list);
+			}
 			case "openWindow":
 				// The question comes back by itself once Bittery is open.
 				close(list);
@@ -125,23 +162,57 @@ export function createListDesk(
 			}
 			case "answer": {
 				const { question } = list;
-				if (question === undefined || list.isAnswered) return;
+				if (question === undefined || list.isBusy) return;
+				list.isBusy = true;
+				// What it was about is over now, and the way back is still there.
+				const before = list.isAnswered;
 				list.isAnswered = true;
-				const say = (outcome: SaveOutcome) => list.frame?.postMessage(outcome);
 				try {
-					await question.answer(message.answer);
+					const next = await question.answer(message.answer);
+					if (next === null) return close(list);
+					list.frame?.postMessage(next);
+					clearTimeout(list.timer);
+					if (next.type === "saved")
+						list.timer = setTimeout(() => close(list), UNDO_FOR_MS);
 				} catch {
-					list.isAnswered = false;
-					return say({ type: "failed" });
+					list.isAnswered = before;
+					list.frame?.postMessage({ type: "failed" } satisfies SaveFailed);
+				} finally {
+					list.isBusy = false;
 				}
-				if (message.answer.type === "notNow") return close(list);
-				say({ type: "saved" });
-				setTimeout(() => close(list), SAID_FOR_MS);
 				return;
 			}
 			case "close":
 				return close(list, true);
 		}
+	};
+
+	/** Core notes it before the page gets it, so that nobody can be left without it. */
+	const makePassword = async (
+		{ origin }: Website,
+		wish: { length: number; symbols: boolean },
+	): Promise<string> => {
+		const { accounts } = client.session().getSnapshot();
+		const open = accounts.filter(({ access }) => access === "unlocked");
+		const active = activeAccount();
+		const account =
+			open.find(({ accountId }) => accountId === active) ?? open[0];
+		if (!account) throw new Error("Bittery is locked.");
+		app.noteUse();
+		const { password } = await client.makePassword({
+			type: "characters",
+			length: Math.min(Math.max(Math.trunc(wish.length), SHORTEST), LONGEST),
+			digits: true,
+			symbols: wish.symbols === true,
+		});
+		const { accountId } = account;
+		await client.noteMadePassword({
+			accountId,
+			password,
+			address: origin,
+			waitsFor: null,
+		});
+		return password;
 	};
 
 	const isLocked = () => {
@@ -159,7 +230,7 @@ export function createListDesk(
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
 			const { kind, website } = list;
 			list.kind = undefined;
-			void find(client, kind, website.origin, null).then(
+			void find(client, kind, website.origin, null, list.longest).then(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
@@ -177,28 +248,61 @@ export function createListDesk(
 			let isGone = false;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
-				if (mine && lists.delete(mine.id)) mine.frame?.disconnect();
+				if (!mine || !lists.delete(mine.id)) return;
+				mine.pointing?.cancel();
+				mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
-				if (mine !== undefined) return;
+				if (mine !== undefined) {
+					if (mine.content.type !== "point") return;
+					const step = stepFrom(message);
+					mine.content = { ...mine.content, step };
+					mine.frame?.postMessage(mine.content);
+					const { id } = mine;
+					if (step === "done")
+						setTimeout(() => {
+							const list = lists.get(id);
+							if (list) close(list);
+						}, SAID_FOR_MS);
+					return;
+				}
 				app.look();
 				if (isLocked()) await app.settled();
 				const asked = Object(message).kind;
-				const kind = KINDS.find((it) => it === asked);
+				const kind =
+					asked === "newPassword"
+						? "newPassword"
+						: KINDS.find((it) => it === asked);
+				const longest = longestFrom(message);
 				const question = questionFor(tabId);
-				const found =
-					asked === "question" && question
+				const shows = asked === "point" ? pointing(website) : undefined;
+				const found: Found | null = shows
+					? {
+							content: {
+								type: "point",
+								step: stepFrom(message),
+								host: new URL(origin).host,
+							},
+							choices: [],
+							pointing: shows,
+						}
+					: asked === "question" && question
 						? { content: question.content, choices: [], question }
 						: kind
-							? await find(client, kind, origin, app.biometrics()).catch(
-									() => null,
-								)
+							? await find(
+									client,
+									kind,
+									origin,
+									app.biometrics(),
+									longest,
+								).catch(() => null)
 							: null;
 				if (isGone) return;
 				if (found === null) return port.disconnect();
 				const list: Open = {
 					...found,
 					kind,
+					longest,
 					id: crypto.randomUUID(),
 					website,
 					page: port,
@@ -236,13 +340,29 @@ export function createListDesk(
 	};
 }
 
+/** A page can say that a field takes less. One that it cuts off would lock somebody out. */
+const longestFrom = (message: unknown): number => {
+	const { longest } = Object(message);
+	return Number.isInteger(longest) && longest > 0
+		? Math.min(longest, LONGEST)
+		: LONGEST;
+};
+
+const stepFrom = (message: unknown): PointStep => {
+	const { step } = Object(message);
+	return step === "password" || step === "done" ? step : "userName";
+};
+
 /** `null` when there is nothing to say at this field. */
 async function find(
 	client: Client,
-	kind: FillKind,
+	kind: ListKind,
 	origin: string,
 	biometrics: BiometricHardware | null,
+	longest: number,
 ): Promise<Found | null> {
+	// Whoever makes one there would send it for everybody to read.
+	if (kind === "newPassword" && !hasEncryption(origin)) return null;
 	const accounts = await ready(client.session(), (it) =>
 		it.state === "loading" ? undefined : it.accounts,
 	);
@@ -251,6 +371,11 @@ async function find(
 		return accounts.some(({ access }) => access === "locked")
 			? { content: { type: "locked", biometrics }, choices: [] }
 			: null;
+	if (kind === "newPassword") {
+		if (longest < SHORTEST) return null;
+		const length = Math.min(USUAL_LENGTH, longest);
+		return { content: { type: "newPassword", length, longest }, choices: [] };
+	}
 	const shown = new Map(
 		await Promise.all(
 			open.map(

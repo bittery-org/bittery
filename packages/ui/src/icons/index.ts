@@ -89,6 +89,7 @@ export {
 	Share2 as IconShare,
 	Shield as IconShield,
 	ShieldCheck as IconShieldCheck,
+	SlidersHorizontal as IconSlidersHorizontal,
 	Smartphone as IconSmartphone,
 	Sparkles as IconSparkles,
 	SquareArrowOutUpRight as IconOpenExternal,

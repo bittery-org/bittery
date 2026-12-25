@@ -4,6 +4,7 @@ const { window } = new JSDOM("", { url: "https://example.com/" });
 
 for (const name of [
 	"document",
+	"location",
 	"HTMLElement",
 	"HTMLInputElement",
 	"HTMLSelectElement",

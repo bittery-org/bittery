@@ -173,9 +173,11 @@ async fn fill_with(
         address: address.into(),
         wanted: wanted.to_vec(),
         is_foreign,
+        place: None,
     };
     match device.request(request).await? {
-        RuntimeResponse::FilledIn { values } => {
+        RuntimeResponse::FilledIn { values, has_more } => {
+            assert!(!has_more, "nobody asked for the pages after this one");
             assert!(values
                 .iter()
                 .all(|it| !format!("{it:?}").contains(&it.text)));
@@ -401,4 +403,48 @@ async fn a_new_login_goes_where_its_neighbours_are() {
         };
         assert_eq!(vault_id, expected, "{address}");
     }
+}
+
+#[tokio::test]
+async fn nobody_is_asked_where_they_never_want_it() {
+    let device = device().await;
+    let shop = "https://kornblume.example/join?token=never-kept";
+    let quiet = |address: &str, is_quiet| RuntimeRequest::SetQuietWebsite {
+        account_id: account(),
+        address: address.into(),
+        is_quiet,
+    };
+    let known = async |device: &TestRuntime| {
+        let account_id = account();
+        let request = RuntimeRequest::ReadQuietWebsites { account_id };
+        match device.request(request).await {
+            Ok(RuntimeResponse::QuietWebsites { websites }) => websites,
+            other => panic!("expected websites, got {other:?}"),
+        }
+    };
+    device.request(quiet(shop, true)).await.unwrap();
+    device
+        .request(quiet("https://wiki.example", true))
+        .await
+        .unwrap();
+    device.request(quiet(shop, true)).await.unwrap();
+    let both = ["https://kornblume.example", "https://wiki.example"];
+    assert_eq!(known(&device).await, both);
+    let stored = device.everything_stored().await;
+    assert!(!stored.contains("kornblume.example"));
+
+    device.lock().await;
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    let typed = (shop, "mira", "new one");
+    let answer = what_to_save(&device, typed, shop).await;
+    assert_eq!(answer, WhatToSave::Nothing);
+    let other = "https://other.example";
+    let answer = what_to_save(&device, (other, "mira", "new one"), other).await;
+    assert!(matches!(answer, WhatToSave::New { .. }));
+
+    device.request(quiet(shop, false)).await.unwrap();
+    assert_eq!(known(&device).await, ["https://wiki.example"]);
+    let answer = what_to_save(&device, typed, shop).await;
+    assert!(matches!(answer, WhatToSave::New { .. }));
 }

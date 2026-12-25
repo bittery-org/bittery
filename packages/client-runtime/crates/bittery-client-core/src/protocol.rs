@@ -719,6 +719,21 @@ pub enum RuntimeRequest {
         address: String,
         wanted: Vec<PageValue>,
         is_foreign: bool,
+        /// Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages
+        /// after this one, through `FillInNext`.
+        #[serde(default)]
+        place: Option<String>,
+    },
+    /// The page that is there now after a `FillIn` with this `place`. Core hands out the password and the
+    /// one-time code once each, for three minutes, until the next Lock and only to a page that fits the
+    /// Login like the first one. `address` comes from the browser, and `user_name` is the one that the page
+    /// shows. Without `has_more` in the answer it is over.
+    FillInNext {
+        place: String,
+        address: String,
+        #[serde(default)]
+        user_name: Option<String>,
+        wanted: Vec<PageValue>,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
@@ -890,6 +905,18 @@ pub enum RuntimeRequest {
     },
     /// Answers `MadePasswords`, the last one first.
     ReadMadePasswords {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
+    SetQuietWebsite {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        is_quiet: bool,
+    },
+    /// Answers `QuietWebsites`, the last one first.
+    ReadQuietWebsites {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
@@ -1390,6 +1417,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::FindLogins { .. }
             | Self::FillIn { .. }
+            | Self::FillInNext { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
@@ -1406,6 +1434,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
+            Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
                 .debug_struct("SetLeakCheck")
                 .field("is_on", is_on)
@@ -1637,6 +1667,7 @@ impl RuntimeRequest {
             | Self::FindLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
+            | Self::FillInNext { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
@@ -1673,6 +1704,8 @@ impl RuntimeRequest {
             | Self::NoteVaultOpened { account_id, .. }
             | Self::NoteMadePassword { account_id, .. }
             | Self::ReadMadePasswords { account_id }
+            | Self::SetQuietWebsite { account_id, .. }
+            | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
@@ -3051,9 +3084,14 @@ pub enum RuntimeResponse {
     MadePasswords {
         passwords: Vec<MadePassword>,
     },
+    QuietWebsites {
+        websites: Vec<String>,
+    },
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,
+        /// Something of the Login is still to come, see `FillInNext`.
+        has_more: bool,
     },
     ItemsFound {
         found: ItemSearchResult,

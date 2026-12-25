@@ -47,6 +47,20 @@ pub(crate) async fn require_current_verifier(
         .ok_or_else(|| AppError::unauthorized("Invalid credentials"))
 }
 
+/// Lets nobody change the credentials, lock the Account or remove the User from a Team until the caller
+/// has committed.
+pub(crate) async fn hold_user(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), AppError> {
+    query("SELECT 1 FROM \"user\" WHERE id = $1 FOR SHARE")
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load the Account"))?;
+    Ok(())
+}
+
 /// The caller holds the row of the User.
 pub(crate) async fn require_unlocked_account(
     transaction: &mut Transaction<'_, Postgres>,
