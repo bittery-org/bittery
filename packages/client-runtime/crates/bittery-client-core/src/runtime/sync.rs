@@ -23,7 +23,8 @@ use crate::{
         SyncEntityType, SyncEventType, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
 
@@ -45,22 +46,30 @@ pub(super) struct Refresh {
 /// What the Server says about the time since this Device heard of the last change.
 enum Meanwhile {
     /// It knows that change, and this names every Item that was deleted since and every Vault that is gone.
-    Ended(HashSet<String>),
-    /// It was restored from a backup and has never had that change.
-    Restored,
+    Ended(HashMap<String, i128>),
+    /// It was restored from a backup and has never had that change. Its whole log says when each of them ended.
+    Restored(HashMap<String, i128>),
     /// It does not keep changes for so long. What it does not have was deleted.
     Unknown,
 }
 
 impl Meanwhile {
     /// Every deletion is a change of its own. So whatever is missing without one is lost.
-    fn has_lost(&self, vault_id: &str, item_id: &str) -> bool {
-        match self {
-            Self::Ended(ended) => !ended.contains(item_id) && !ended.contains(vault_id),
-            Self::Restored => true,
-            Self::Unknown => false,
-        }
+    fn has_lost(&self, vault_id: &str, item_id: &str, written_at: &str) -> bool {
+        let (ended, written_ms) = match self {
+            Self::Ended(ended) => (ended, None),
+            // Whoever wrote something after the end had the Vault again.
+            Self::Restored(ended) => (ended, milliseconds(written_at)),
+            Self::Unknown => return false,
+        };
+        let has_ended = |id: &str| ended.get(id).is_some_and(|at| Some(*at) >= written_ms);
+        !has_ended(item_id) && !has_ended(vault_id)
     }
+}
+
+fn milliseconds(time: &str) -> Option<i128> {
+    let time = OffsetDateTime::parse(time, &Rfc3339).ok()?;
+    Some(time.unix_timestamp_nanos() / 1_000_000)
 }
 
 /// How far one step brought the Account.
@@ -206,8 +215,9 @@ impl Runtime {
         if has_everything || before.cursor == SyncCursor::Cold {
             return Ok(Meanwhile::Unknown);
         }
-        let mut ended = HashSet::new();
+        let mut ended = HashMap::new();
         let mut cursor = before.cursor.clone();
+        let mut was_restored = false;
         for _ in 0..MAX_BOOTSTRAP_PAGES {
             let changes = match self.fetch_changes(link, &cursor).await {
                 Err(failure) if react(&failure, About::Changes) == Reaction::Refetch => {
@@ -216,10 +226,17 @@ impl Runtime {
                 changes => changes?,
             };
             if changes.requires_full_refresh {
-                return Ok(match changes.was_restored {
-                    true => Meanwhile::Restored,
-                    false => Meanwhile::Unknown,
-                });
+                if was_restored {
+                    // Its log was shortened a moment ago. The next attempt starts where it begins now.
+                    return Err(Failure::NoAnswer);
+                }
+                if !changes.was_restored {
+                    return Ok(Meanwhile::Unknown);
+                }
+                // Somebody may have ended something since the restore, and this place is before all of it.
+                was_restored = true;
+                cursor = place(&changes.cursor);
+                continue;
             }
             let named = changes.events.into_iter().filter(|event| {
                 event.entity_type == SyncEntityType::Item
@@ -228,13 +245,19 @@ impl Runtime {
                         SyncEventType::VaultDeleted | SyncEventType::VaultAccessRevoked
                     )
             });
-            ended.extend(named.map(|event| event.entity_id));
+            ended.extend(named.map(|event| {
+                let at = event.timestamp.parse().unwrap_or(i128::MAX);
+                (event.entity_id, at)
+            }));
             if !changes.has_more {
                 // Somebody may have got a Vault back.
                 for vault in &refresh.vaults {
                     ended.remove(&vault.id);
                 }
-                return Ok(Meanwhile::Ended(ended));
+                return Ok(match was_restored {
+                    true => Meanwhile::Restored(ended),
+                    false => Meanwhile::Ended(ended),
+                });
             }
             cursor = place(&changes.cursor);
         }
@@ -570,35 +593,44 @@ fn keep_what_is_newer_here(
     material: Option<&VaultKeyMaterial>,
 ) -> bool {
     let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
-    let lost = |vault_id: &str, item_id: &str, version: i32| match items.get(item_id) {
+    let lost = |vault_id: &str, item_id: &str, version: i32, at: &str| match items.get(item_id) {
         Some(now) => now.version < version,
-        None => meanwhile.has_lost(vault_id, item_id),
+        None => meanwhile.has_lost(vault_id, item_id, at),
+    };
+    let is_another = |item_id: &str, version: i32, content: &str| {
+        let now = items.get(item_id);
+        now.is_some_and(|now| now.version == version && now.encrypted_data != content)
     };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
-        let is_another = || {
-            let now = items.get(item.id.as_str());
-            now.is_some_and(|now| {
-                now.version == item.version && now.encrypted_data != item.encrypted_data
-            })
-        };
         // Whoever put it into the Trash does not miss it.
         item.deleted_at.is_none()
             && state.stays(&item.vault_id)
-            && (lost(&item.vault_id, &item.id, item.version)
-                || matches!(meanwhile, Meanwhile::Restored) && is_another())
+            && (lost(&item.vault_id, &item.id, item.version, &item.updated_at)
+                || matches!(meanwhile, Meanwhile::Restored(_))
+                    && is_another(&item.id, item.version, &item.encrypted_data))
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
     let applied = before.waiting().filter(|work| work.applied).filter(|work| {
-        let lost = |item_id: &str, version| lost(work.vault_id(), item_id, version);
+        let lost = |id: &str, version| lost(work.vault_id(), id, version, &work.accepted_at);
         match (work.target.item_id(), &work.overlay, work.imported()) {
-            (Some(item_id), Some(overlay), _) => {
-                work.has_content() && lost(item_id, overlay.version)
+            // The Server has taken it. Another content under its number is of another history, unless the
+            // Vault has a new key.
+            (Some(item_id), Some(own), _) => {
+                let key_version = work.sealed_under.as_ref().map(|it| it.key_version);
+                let vault = vaults.iter().find(|vault| vault.id == work.vault_id());
+                let has_the_same_key = vault.map(|vault| vault.key_version) == key_version;
+                work.has_content()
+                    && (lost(item_id, own.version)
+                        || has_the_same_key
+                            && is_another(item_id, own.version, &own.encrypted_data))
             }
             (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, 1)),
             _ => false,
         }
     });
-    let applied: Vec<_> = applied.map(|work| work.operation_id.clone()).collect();
+    let mut applied: Vec<_> = applied.collect();
+    // The first change of an Item takes the later ones along.
+    applied.sort_by_key(|work| work.position);
     if newer.is_empty() && applied.is_empty() {
         return true;
     }
@@ -635,8 +667,8 @@ fn keep_what_is_newer_here(
             .clone();
         kept.push(newer_here(item, sealed_under));
     }
-    for operation_id in applied {
-        state.refuse(&operation_id, RejectionCode::ServerIsOlder);
+    for work in applied {
+        state.refuse(&work.operation_id, RejectionCode::ServerIsOlder);
     }
     for work in kept {
         // Only a Vault that the person is deleting takes nothing more.
