@@ -3,6 +3,7 @@ import { Field, Input } from "@bittery/ui";
 import { type KeyboardEvent, useRef } from "react";
 import { CodeKeyLine, CodeSettingsLine } from "./code-lines";
 import { EntryLine, useText } from "./lines";
+import { PasskeyLines } from "./passkey-lines";
 import { Links, PasswordLine, QuietLink } from "./password-line";
 import { useEntry } from "./use-entry-form";
 
@@ -13,6 +14,7 @@ export function LoginLines() {
 			<Websites />
 			<UsernameLine />
 			<PasswordLine />
+			<PasskeyLines />
 			<CodeKeyLine isOptional />
 			<CodeSettingsLine />
 		</>

@@ -1097,7 +1097,6 @@ data class PublicPasskey(
 	val credentialId: String,
 	val lastUsedAt: String? = null,
 	val publicKey: String,
-	val publicKeyFingerprint: String,
 	val rpId: String,
 	val rpName: String,
 	val signCount: Long,
@@ -1602,6 +1601,7 @@ sealed interface RuntimeRequest {
 		val draft: EditableItemDraft,
 		val guard: ItemEditGuard,
 		val itemId: String,
+		val removedPasskeys: List<String> = emptyList(),
 	) : RuntimeRequest {
 		override fun toString() = "UpdateItem"
 	}

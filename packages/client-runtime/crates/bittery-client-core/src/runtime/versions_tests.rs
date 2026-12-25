@@ -295,6 +295,7 @@ async fn the_key_of_the_codes_survives_a_question_that_does_not_show_it() {
         item_id: "mail".into(),
         guard,
         draft: with_key("mine", None),
+        removed_passkeys: Vec::new(),
     };
     device.request(late).await.unwrap();
     let own = question(&device).unwrap();

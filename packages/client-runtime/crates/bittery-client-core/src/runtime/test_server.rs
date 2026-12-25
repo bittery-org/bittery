@@ -1597,6 +1597,18 @@ impl TestServer {
             .collect()
     }
 
+    async fn until_it_answers(&self, path: &str) {
+        loop {
+            let mut changed = std::pin::pin!(self.changed.notified());
+            changed.as_mut().enable();
+            let stalled = self.state().stalled.clone();
+            if !stalled.is_some_and(|part| path.contains(&part)) {
+                return;
+            }
+            changed.await;
+        }
+    }
+
     async fn next_hint(&self, dispatch_id: &str) -> Value {
         loop {
             let mut changed = std::pin::pin!(self.changed.notified());
@@ -1719,11 +1731,12 @@ impl SerializedHttpExecutor for TestServer {
         }
         match request["type"].as_str() {
             Some("openStream") => {
+                let opening = received(&request["request"]);
+                self.until_it_answers(&opening.path).await;
                 let mut state = self.state();
                 if state.offline {
                     return Ok(network_failure().to_string());
                 }
-                let opening = received(&request["request"]);
                 let knows_door = opening.header("bittery-door") == Some(&state.door);
                 if !knows_door || state.session(&opening).is_none() {
                     return Ok(json!({
@@ -1756,15 +1769,7 @@ impl SerializedHttpExecutor for TestServer {
         let request = received(&request);
         self.state().received.push(request.clone());
         self.steps.pass(Step::Network).await;
-        loop {
-            let mut changed = std::pin::pin!(self.changed.notified());
-            changed.as_mut().enable();
-            let stalled = self.state().stalled.clone();
-            if !stalled.is_some_and(|part| request.path.contains(&part)) {
-                break;
-            }
-            changed.await;
-        }
+        self.until_it_answers(&request.path).await;
         let (answer, is_on_the_way) = {
             let mut state = self.state();
             let path = state.on_the_way.as_ref();

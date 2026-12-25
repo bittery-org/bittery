@@ -233,10 +233,6 @@ export type UpdateItemInput = Omit<
 	Extract<RuntimeRequest, { type: "updateItem" }>,
 	"type"
 >;
-export type RemovePasskeyInput = Omit<
-	Extract<RuntimeRequest, { type: "removePasskey" }>,
-	"type"
->;
 export type DuplicateItemInput = Omit<
 	Extract<RuntimeRequest, { type: "duplicateItem" }>,
 	"type"
@@ -961,7 +957,7 @@ export interface RuntimeClient {
 	): Promise<RuntimeItemEdit>;
 	/** Throws what `updateItem` would, and saves nothing. Ask before the files of an Item change. */
 	checkItemDraft(
-		input: Omit<UpdateItemInput, "itemId">,
+		input: Omit<UpdateItemInput, "itemId" | "removedPasskeys">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */
@@ -983,10 +979,6 @@ export interface RuntimeClient {
 	readTotpLink(link: string): Promise<TotpSetup | null>;
 	/** The sign that suits a new Vault with this name. */
 	suggestVaultIcon(name: string): Promise<string>;
-	removePasskey(
-		input: RemovePasskeyInput,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
 	duplicateItem(
 		input: DuplicateItemInput,
 		options?: RuntimeCallOptions,
@@ -1880,15 +1872,6 @@ export function createRuntimeClient(
 				undefined,
 			);
 			return icon;
-		},
-		async removePasskey(input, callOptions) {
-			return accepted(
-				await call(
-					{ type: "removePasskey", ...input },
-					"accepted",
-					callOptions,
-				),
-			);
 		},
 		async duplicateItem(input, callOptions) {
 			return accepted(

@@ -582,7 +582,8 @@ impl AccountState {
     }
 
     /// Stores the Travel policy and removes in the same step whatever does not stay, with every key that
-    /// opens it. Encrypted work of another Vault remains and is still sent.
+    /// opens it. Encrypted work of another Vault remains and is still sent. A refused change that only its
+    /// own key opens goes as well, because nobody could ever read it again.
     pub(crate) fn apply_travel_policy(&mut self, policy: TravelPolicy) {
         self.needs_refresh |= match (&self.travel_policy, &policy) {
             (Some(TravelPolicy::Only(_)), TravelPolicy::Off) => true,
@@ -596,6 +597,18 @@ impl AccountState {
         let vaults = self.vaults.keys().chain(self.device_notes.keys());
         let vaults = vaults.chain(self.items.values().map(|item| &item.vault_id));
         let goes: BTreeSet<_> = vaults.filter(|id| !self.stays(id)).cloned().collect();
+        let only_here = |work: &OperationRecord| {
+            let sealed_under = work.sealed_under.as_ref();
+            sealed_under.is_some_and(|key| {
+                key.key_version == SealedUnder::A_KEY_OF_ITS_OWN
+                    || !self.vaults.contains_key(work.vault_id())
+            })
+        };
+        let lost = self.operations.values().filter(|work| {
+            work.rejected.is_some() && !self.stays(work.vault_id()) && only_here(work)
+        });
+        let lost: Vec<_> = lost.map(|work| work.operation_id.clone()).collect();
+        self.operations.retain(|id, _| !lost.contains(id));
         self.vaults.retain(|id, _| !goes.contains(id));
         self.device_notes.retain(|id, _| !goes.contains(id));
         self.items.retain(|_, item| !goes.contains(&item.vault_id));

@@ -1142,7 +1142,6 @@ struct PublicPasskey: Decodable, Hashable, Sendable, Unprinted {
 	var credentialId: String
 	var lastUsedAt: String? = nil
 	var publicKey: String
-	var publicKeyFingerprint: String
 	var rpId: String
 	var rpName: String
 	var signCount: Int
@@ -1317,7 +1316,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case updateVault(accountId: String, color: VaultColor? = nil, icon: VaultTextPatch, name: String?, shortForm: VaultTextPatch? = nil, vaultId: String)
 	case createVault(accountId: String, color: VaultColor? = nil, icon: String, name: String, shortForm: String? = nil, vaultType: CreateVaultType)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
-	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String)
+	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [])
 	case checkItemDraft(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard)
 	case setLoginPassword(accountId: String, itemId: String, password: String)
 	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
@@ -1650,12 +1649,13 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .updateItem(accountId, draft, `guard`, itemId):
+		case let .updateItem(accountId, draft, `guard`, itemId, removedPasskeys):
 			try fields.encode("updateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(removedPasskeys, forKey: .removedPasskeys)
 		case let .checkItemDraft(accountId, draft, `guard`):
 			try fields.encode("checkItemDraft", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1789,7 +1789,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, attachmentId, category, change, color, confirmEmail, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isHandled, isOn, itemId, keep, keyId, kind, kit, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, operationId, password, periodMs, promptMessage, query, recipe, role, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, vaultId, vaultIds, vaultType, vaults, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, attachmentId, category, change, color, confirmEmail, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isHandled, isOn, itemId, keep, keyId, kind, kit, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, operationId, password, periodMs, promptMessage, query, recipe, removedPasskeys, role, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, vaultId, vaultIds, vaultType, vaults, written
 	}
 }
 

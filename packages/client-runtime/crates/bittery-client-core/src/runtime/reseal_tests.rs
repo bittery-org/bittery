@@ -579,6 +579,7 @@ impl Setup {
                     item_id: "item-existing".into(),
                     guard: self.shown("item-existing").edit_guard.unwrap(),
                     draft: login("Offline"),
+                    removed_passkeys: Vec::new(),
                 },
                 Work::Import => RuntimeRequest::ImportItems {
                     account_id,

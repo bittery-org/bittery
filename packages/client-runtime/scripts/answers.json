@@ -92,7 +92,6 @@
 	"recordActivity": ["activityRecorded"],
 	"recoverAccount": ["accountRecovered", "recoveryKeyRejected"],
 	"removeAccount": ["teardown"],
-	"removePasskey": ["accepted", "itemEditNotSaved"],
 	"removeTeamImage": ["teamUpdated"],
 	"removeTeamMember": ["memberRemoved"],
 	"removeVaultImage": ["vaultChanged"],

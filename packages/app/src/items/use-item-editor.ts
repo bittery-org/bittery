@@ -59,7 +59,7 @@ export function useItemEditor(accountId: string | null) {
 		 * Answers whether the Item has the change now.
 		 */
 		async submit(
-			{ data, files: changes, vaultId }: ItemChange,
+			{ data, removedPasskeys, files: changes, vaultId }: ItemChange,
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
@@ -83,7 +83,12 @@ export function useItemEditor(accountId: string | null) {
 				progress.removed(id);
 			}
 			const edit =
-				data && (await updateItem.mutateAsync({ item: item.projection, data }));
+				data &&
+				(await updateItem.mutateAsync({
+					item: item.projection,
+					data,
+					removedPasskeys,
+				}));
 			if (edit)
 				reportItemEdit(edit, m.item_changes_saved(), m.unsaved_status());
 			// Whoever moves the Item says so.
