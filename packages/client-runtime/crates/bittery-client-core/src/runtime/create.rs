@@ -4,6 +4,7 @@ use super::vault_key::{
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
+    protocol::DraftPlace,
     replica::{
         AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
         ImmutableHttpRequest, ItemOverlay, OperationKind, RejectionCode, ResourceRef, SealedUnder,
@@ -388,6 +389,7 @@ impl Runtime {
                 return Ok(RuntimeResponse::ItemDraftRefused { field });
             }
         }
+        let is_form = matches!(intent, ExistingItemIntent::Update { .. });
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
@@ -400,6 +402,10 @@ impl Runtime {
                 Ok((operation, rejected))
             })
             .await?;
+        if is_form {
+            let item_id = item_id.clone();
+            self.end_draft(&account_id, &DraftPlace::Item { item_id });
+        }
         if let Some(code) = work.value {
             return Ok(RuntimeResponse::ItemEditNotSaved {
                 operation_id: work.operation_id,
@@ -437,7 +443,7 @@ impl Runtime {
                 stands_for: Vec::new(),
                 accepted_at: now.to_owned(),
                 kind: OperationKind::SetItemFavorite,
-                edited: false,
+                came_from: Vec::new(),
                 target: ResourceRef::Item {
                     item_id: item_id.clone(),
                     vault_id: item.vault_id,
@@ -661,13 +667,12 @@ impl Runtime {
             name: "If-Match".into(),
             value: format!("\"{expected_version}\""),
         };
-        let edited = matches!(
-            &intent,
+        let came_from = match &intent {
             ExistingItemIntent::Move {
-                content: Some(_),
-                ..
-            }
-        );
+                content: Some(_), ..
+            } => vec![item.vault_id.clone()],
+            _ => Vec::new(),
+        };
         let intent = match intent {
             ExistingItemIntent::Update {
                 mut draft,
@@ -874,7 +879,7 @@ impl Runtime {
             stands_for: Vec::new(),
             accepted_at: accepted_at.to_owned(),
             kind,
-            edited,
+            came_from,
             target: ResourceRef::Item {
                 item_id: item_id.to_owned(),
                 vault_id: operation_vault_id,
@@ -971,17 +976,18 @@ fn keep_refused_form(
     let sealed = encrypt_with_aad(&plaintext, &key, &context)
         .map_err(|_| invalid("the changed Item could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
+    // A Move is no question about two versions: it can only be saved as a new Item over there.
+    let (kind, came_from) = match vault_id == guard.vault_id {
+        true => (OperationKind::UpdateItem, Vec::new()),
+        false => (OperationKind::MoveItem, vec![guard.vault_id.clone()]),
+    };
     Ok(OperationRecord {
         operation_id: bittery_crypto_core::generate_uuid(),
         accepted_as: None,
         stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
-        // A Move is no question about two versions: it can only be saved as a new Item over there.
-        kind: match vault_id == guard.vault_id {
-            true => OperationKind::UpdateItem,
-            false => OperationKind::MoveItem,
-        },
-        edited: vault_id != guard.vault_id,
+        kind,
+        came_from,
         request: ImmutableHttpRequest {
             method: HttpMethod::Patch,
             path: format!("/api/v1/items/{}", guard.item_id),
@@ -1101,7 +1107,7 @@ pub(super) fn prepare_create_as(
         stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::CreateItem,
-        edited: false,
+        came_from: Vec::new(),
         request: ImmutableHttpRequest {
             method: HttpMethod::Put,
             path: create_item_path(vault_id, &item_id),

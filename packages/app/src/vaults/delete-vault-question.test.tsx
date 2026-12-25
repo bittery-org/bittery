@@ -9,6 +9,7 @@ afterEach(cleanup);
 test("the question names everything that goes, also what lies in the Trash", async () => {
 	for (const [items, trashed, people, said] of [
 		[0, 0, 1, "It is empty."],
+		[0, 0, 3, "It is empty."],
 		[1, 0, 1, "1 item is deleted with it."],
 		[3, 0, 1, "3 items are deleted with it."],
 		[2, 3, 1, "5 items are deleted with it, 3 of them in the trash."],

@@ -96,6 +96,7 @@ struct PasswordField: View {
 
 	var body: some View {
 		SecureField(text: $password, prompt: Text(.masterPassword).foregroundStyle(look.inkQuiet)) { Text(.masterPassword) }
+			.accessibilityLabel(Text(.masterPassword))
 			.masterPassword()
 			.writing(.row)
 			.multilineTextAlignment(.leading)

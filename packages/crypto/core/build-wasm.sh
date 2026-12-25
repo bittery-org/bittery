@@ -26,6 +26,9 @@ if [[ -n "${CI:-}" ]]; then
 	cargo metadata --locked --format-version 1 --manifest-path ../core/Cargo.toml >/dev/null
 fi
 
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$("$SCRIPT_DIR/plain-paths.sh")"
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS
+
 pnpm exec ubrn build web --config ../core/ubrn.config.yaml --release --no-wasm-pack
 
 GENERATED_ENTRYPOINT="$SCRIPT_DIR/../wasm/crate/src/lib.rs"
@@ -73,6 +76,11 @@ WASM_FILE="$WASM_BINDINGS_OUTPUT/index_bg.wasm"
 if grep -qa "time not implemented on this platform" "$WASM_FILE"; then
 	echo "error: the wasm build calls std::time::SystemTime::now(), which traps in browsers." >&2
 	echo "       Read the clock through js_sys::Date::now() instead (see totp.rs)." >&2
+	exit 1
+fi
+
+if grep -qaF "$HOME/" "$WASM_FILE"; then
+	echo "error: the wasm build names the folders of whoever built it, see plain-paths.sh." >&2
 	exit 1
 fi
 

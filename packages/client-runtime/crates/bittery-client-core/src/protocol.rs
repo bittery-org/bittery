@@ -16,6 +16,7 @@ mod app_logins;
 mod current_user;
 mod desktop_app;
 mod device_sessions;
+mod form_draft;
 mod give_access;
 mod invitations;
 mod item_form;
@@ -43,6 +44,7 @@ pub use desktop_app::{
     AccountsRequest, AppColors, DesktopAppAccount, FromDesktopApp, SealedAccounts, ToDesktopApp,
 };
 pub use device_sessions::DeviceSession;
+pub use form_draft::{DraftPlace, FormDraft};
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
 pub use item_form::{ItemDraftField, ItemSuggestions, TotpSetup, WrittenLine};
@@ -729,6 +731,28 @@ pub enum RuntimeRequest {
         /// afterwards, each with `vault_id`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target_vault_id: Option<String>,
+    },
+    /// Keeps what somebody is writing in a form until the next unlock, so that a Lock takes nothing away.
+    /// It is in memory only, sealed, and the last one replaces the one before. One that is longer than
+    /// 256 KiB is not kept. It goes when its Item is changed with `UpdateItem` or its Vault stays at home.
+    KeepDraft {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        place: DraftPlace,
+        vault_id: String,
+        /// The form in the words of the host. Only the same host reads it again, without its files.
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        content: crate::SecretString,
+    },
+    /// Answers `DraftRead`. A host asks right after an unlock and opens the form again.
+    ReadDraft {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// Somebody has closed the form, or has saved a new Item with it.
+    DropDraft {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
     },
     /// How many Items go when this Vault is deleted, with those that nobody can read.
     CountVaultItems {
@@ -1625,6 +1649,9 @@ impl fmt::Debug for RuntimeRequest {
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
             Self::CheckItemDraft { .. } => formatter.write_str("CheckItemDraft([redacted])"),
+            Self::KeepDraft { .. } => formatter.write_str("KeepDraft([redacted])"),
+            Self::ReadDraft { .. } => formatter.write_str("ReadDraft"),
+            Self::DropDraft { .. } => formatter.write_str("DropDraft"),
             Self::CountVaultItems { vault_id, .. } => formatter
                 .debug_struct("CountVaultItems")
                 .field("vault_id", vault_id)
@@ -1888,6 +1915,9 @@ impl RuntimeRequest {
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
             | Self::CountVaultItems { account_id, .. }
+            | Self::KeepDraft { account_id, .. }
+            | Self::ReadDraft { account_id }
+            | Self::DropDraft { account_id }
             | Self::FillIn { account_id, .. }
             | Self::UseServerLogin { account_id, .. }
             | Self::SetServerSignIn { account_id, .. }
@@ -3341,6 +3371,10 @@ pub enum RuntimeResponse {
     PasswordsSeenCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         count: u32,
+    },
+    DraftRead {
+        /// Nothing if nobody was writing.
+        draft: Option<FormDraft>,
     },
     VaultItemsCounted {
         /// Without those in the Trash.

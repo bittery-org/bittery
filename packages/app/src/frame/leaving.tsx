@@ -23,6 +23,8 @@ interface Loss {
 	stay: string;
 	/** It goes on while another card is open, and only ends with the page. */
 	isOfPage?: boolean;
+	/** Somebody has said that they give it up. A Lock takes the page away without that. */
+	onLeave?: () => void;
 }
 
 interface Leaving {
@@ -79,7 +81,8 @@ export function useChangeLoss(changed: string | false | undefined) {
 	);
 }
 
-export function useNewItemLoss(isChanged: boolean) {
+/** The same for a new Item. `onLeave` gives up what is kept of it besides the form. */
+export function useNewItemLoss(isChanged: boolean, onLeave?: () => void) {
 	const { m } = useI18n();
 	useLoss(
 		isChanged
@@ -88,6 +91,7 @@ export function useNewItemLoss(isChanged: boolean) {
 					text: m.form_new_leave_text(),
 					leave: m.form_leave(),
 					stay: m.form_stay(),
+					onLeave,
 				}
 			: null,
 	);
@@ -133,22 +137,30 @@ export function LeaveQuestions({
 	} | null>(null);
 	const leaving = useMemo((): Leaving => {
 		const losses: Leaving["losses"] = new Set();
-		const askFor = (loss: Loss | null, go: () => void) => {
+		const askFor = (go: () => void, counts?: Counts) => {
+			const loss = findLosses(losses, counts)[0];
 			if (!loss) return go();
-			setQuestion({ loss, answer: (isLeaving) => isLeaving && go() });
+			setQuestion({
+				loss,
+				answer: (isLeaving) => {
+					if (!isLeaving) return;
+					giveUp(losses, counts);
+					go();
+				},
+			});
 		};
 		return {
 			losses,
 			steps: [],
-			leave: (go) => askFor(findLoss(losses), go),
-			leaveCard: (go) => askFor(findLoss(losses, isOfCard), go),
+			leave: (go) => askFor(go),
+			leaveCard: (go) => askFor(go, isOfCard),
 		};
 	}, []);
 
 	useEffect(() => {
 		const { losses, steps } = leaving;
 		return history?.block({
-			enableBeforeUnload: () => findLoss(losses) !== null,
+			enableBeforeUnload: () => findLosses(losses).length > 0,
 			blockerFn: ({
 				action,
 				currentLocation,
@@ -169,10 +181,17 @@ export function LeaveQuestions({
 				const isBackHere =
 					action === "BACK" &&
 					currentLocation.pathname === nextLocation.pathname;
-				const loss = findLoss(losses, isBackHere ? isOfCard : undefined);
+				const counts = isBackHere ? isOfCard : undefined;
+				const loss = findLosses(losses, counts)[0];
 				if (!loss) return false;
 				return new Promise((resolve) =>
-					setQuestion({ loss, answer: (isLeaving) => resolve(!isLeaving) }),
+					setQuestion({
+						loss,
+						answer: (isLeaving) => {
+							if (isLeaving) giveUp(losses, counts);
+							resolve(!isLeaving);
+						},
+					}),
 				);
 			},
 		});
@@ -192,17 +211,17 @@ export function LeaveQuestions({
 	);
 }
 
-const isOfCard = ({ isOfPage = false }: Loss) => !isOfPage;
+type Counts = (loss: Loss) => boolean;
+const isOfCard: Counts = ({ isOfPage = false }) => !isOfPage;
 
-function findLoss(
-	losses: Leaving["losses"],
-	counts: (loss: Loss) => boolean = () => true,
-): Loss | null {
-	for (const loss of losses) {
-		const found = loss();
-		if (found && counts(found)) return found;
-	}
-	return null;
+const findLosses = (losses: Leaving["losses"], counts: Counts = () => true) =>
+	[...losses]
+		.map((loss) => loss())
+		.filter((loss): loss is Loss => loss !== null && counts(loss));
+
+/** One question is about all of it. */
+function giveUp(losses: Leaving["losses"], counts?: Counts) {
+	for (const { onLeave } of findLosses(losses, counts)) onLeave?.();
 }
 
 function LossQuestion({

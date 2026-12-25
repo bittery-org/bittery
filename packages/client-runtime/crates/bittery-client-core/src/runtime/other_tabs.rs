@@ -40,6 +40,7 @@ impl Runtime {
                 let ended = {
                     let mut access = self.access();
                     let ended = access.close(account_id, None);
+                    access.account(account_id).draft = None;
                     self.publish_in(&mut access);
                     ended
                 };

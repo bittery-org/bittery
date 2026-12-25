@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.vaults
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,10 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,11 +76,12 @@ fun VaultHead(
 	ways: VaultWays,
 ) {
 	var asking by remember { mutableStateOf<Asking?>(null) }
-	val showMembers = { ways.showMembers(vault) }
+	val showMembers by rememberUpdatedState { ways.showMembers(vault) }
 	Column(Modifier.padding(top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp)) {
 		Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
 			VaultTile(vault.icon, vault.color, vaultPicture(vault.imageUrl))
-			Column(Modifier.weight(1f)) {
+			// The list begins right below, so the name belongs to what a finger can hit. TalkBack reads both on their own.
+			Column(Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { showMembers() } }) {
 				val quiet = SpanStyle(look.inkQuiet, Type.small.fontSize, FontWeight.Medium, letterSpacing = Sizes.trackingCaps)
 				Text(
 					buildAnnotatedString {

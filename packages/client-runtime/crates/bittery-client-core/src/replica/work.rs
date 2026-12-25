@@ -30,9 +30,10 @@ pub(crate) struct OperationRecord {
     #[serde(with = "decimal_u64")]
     pub position: u64,
     pub kind: OperationKind,
-    /// A Move that also brings what the person wrote. Everything else about a Move follows the Item.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub edited: bool,
+    /// The Vaults that the Item leaves with what the person wrote, in this Move or in a refused one before
+    /// this. A Move without any brings nothing new, and everything about it follows the Item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub came_from: Vec<String>,
     pub target: ResourceRef,
     pub request: ImmutableHttpRequest,
     /// The Item as the person sees it until the Server has answered.
@@ -225,16 +226,17 @@ impl OperationRecord {
 
     /// Whether the person wrote something that exists nowhere else when this is refused.
     pub(crate) fn has_content(&self) -> bool {
-        self.edited
+        !self.came_from.is_empty()
             || matches!(
                 self.kind,
                 OperationKind::CreateItem | OperationKind::UpdateItem | OperationKind::ImportItems
             )
     }
 
-    /// Every Vault this is about: both sides of a Move, otherwise one.
+    /// Every Vault this is about: its own, and each one that its content comes from.
     pub(crate) fn vault_ids(&self) -> Vec<String> {
         let mut vault_ids = vec![self.vault_id().to_owned()];
+        vault_ids.extend(self.came_from.iter().cloned());
         if self.kind == OperationKind::MoveItem {
             let body = serde_json::from_slice::<crate::server_contract::MoveItemBody>;
             vault_ids.extend(body(&self.request.body).map(|body| body.source_vault_id));

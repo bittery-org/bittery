@@ -175,6 +175,14 @@ export async function openAccounts(...accountIds: string[]) {
 			}),
 		answer: (outcome: Parameters<typeof transport.answer>[0]) =>
 			answersIn(() => transport.answer(outcome)),
+		/** Nobody was writing when Bittery locked. */
+		answerNoDraft: () =>
+			answersIn(() =>
+				transport.answer({
+					type: "succeeded",
+					value: { type: "draftRead", draft: null },
+				}),
+			),
 		/** The requests of this kind that Core has got. */
 		sent: (type: string) =>
 			transport.calls

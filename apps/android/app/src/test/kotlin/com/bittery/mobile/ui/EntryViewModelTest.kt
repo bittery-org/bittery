@@ -8,12 +8,15 @@ import com.bittery.mobile.core.protocol.Address
 import com.bittery.mobile.core.protocol.CreditCardItemData
 import com.bittery.mobile.core.protocol.CustomField
 import com.bittery.mobile.core.protocol.CustomFieldKind
+import com.bittery.mobile.core.protocol.DraftPlace
 import com.bittery.mobile.core.protocol.EditableItemDraft
+import com.bittery.mobile.core.protocol.FormDraft
 import com.bittery.mobile.core.protocol.IdentityItemData
 import com.bittery.mobile.core.protocol.ItemAuthor
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemDraftField
 import com.bittery.mobile.core.protocol.ItemEditGuard
+import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ItemProjection
 import com.bittery.mobile.core.protocol.ItemProjectionStatus
 import com.bittery.mobile.core.protocol.ItemSuggestions
@@ -35,18 +38,27 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TotpAlgorithm
 import com.bittery.mobile.core.protocol.TotpSetup
+import com.bittery.mobile.core.protocol.VaultColor
+import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.core.protocol.VaultProjectionRole
+import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.ui.items.entry.AnotherWebsite
 import com.bittery.mobile.ui.items.entry.AttachedFile
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Line
 import com.bittery.mobile.ui.items.entry.NewFile
+import com.bittery.mobile.ui.items.entry.OwnField
 import com.bittery.mobile.ui.items.entry.Saved
 import com.bittery.mobile.ui.items.entry.editable
+import com.bittery.mobile.ui.items.entry.keptForm
+import com.bittery.mobile.ui.items.entry.written
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -73,9 +85,25 @@ class EntryViewModelTest {
 	private class Notebook(private val stored: PublicItemDraft? = null, private val hasTotp: Boolean = false) : CoreClient {
 		val saved = mutableListOf<RuntimeRequest>()
 
-		private val vault = MutableStateFlow("private")
+		val vault = MutableStateFlow("private")
+		var refusesMoves = false
 
-		override fun observe(observation: ObservationRequest) = vault.map(::item)
+		/** What a file hears whose Item the Server did not let go to its new Vault. */
+		var refusal: RuntimeErrorCode? = null
+
+		/** What Core keeps over a Lock. */
+		var draft: FormDraft? = null
+
+		var isGone = false
+
+		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> =
+			if (observation is ObservationRequest.ItemPlaces)
+				flowOf(RuntimeProjection.ItemPlaces(ItemPlacesProjection("lena", 1, VaultColor.Teal, emptyList(), emptyList(), vaults = listOf("private", "team").map(::home))))
+			else if (isGone) flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", null)))
+			else vault.map(::item)
+
+		private fun home(vaultId: String) =
+			VaultProjection(vaultId = vaultId, name = vaultId, color = VaultColor.Teal, vaultType = VaultProjectionType.Personal, role = VaultProjectionRole.Owner, keyRotationDue = false, members = emptyList())
 
 		private fun item(vaultId: String): RuntimeProjection {
 			val data = checkNotNull(stored)
@@ -102,6 +130,7 @@ class EntryViewModelTest {
 		val placesOfFiles = mutableListOf<String?>()
 
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
+			refusal?.let { return RuntimeOutcome.Failed(RuntimeError(it, "")) }
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
 			saved += request
 			placesOfFiles += (request as RuntimeRequest.UploadAttachment).vaultId
@@ -120,13 +149,22 @@ class EntryViewModelTest {
 					is RuntimeRequest.MakePassword -> RuntimeResponse.PasswordMade(NewPassword("made-by-core", request.recipe, NewPasswordStrength.Strong))
 					is RuntimeRequest.CreateItem, is RuntimeRequest.UpdateItem, is RuntimeRequest.MoveItem -> {
 						saved += request
-						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { vault.value = it }
+						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { if (!refusesMoves) vault.value = it }
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
 					}
 					is RuntimeRequest.CheckItemDraft ->
 						if ((request.draft as EditableItemDraft.Login).data.title.isBlank()) RuntimeResponse.ItemDraftRefused(ItemDraftField.Title) else RuntimeResponse.ItemDraftFits
+					is RuntimeRequest.ReadDraft -> RuntimeResponse.DraftRead(draft)
+					is RuntimeRequest.KeepDraft -> {
+						draft = FormDraft(content = request.content, place = request.place, vaultId = request.vaultId)
+						RuntimeResponse.Noted
+					}
+					is RuntimeRequest.DropDraft -> {
+						draft = null
+						RuntimeResponse.Noted
+					}
 					is RuntimeRequest.NoteMadePassword -> {
 						saved += request
 						RuntimeResponse.Noted
@@ -151,7 +189,9 @@ class EntryViewModelTest {
 		}
 	}
 
-	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+	private val main = UnconfinedTestDispatcher()
+
+	@Before fun setUp() = Dispatchers.setMain(main)
 
 	@After fun tearDown() = Dispatchers.resetMain()
 
@@ -199,6 +239,21 @@ class EntryViewModelTest {
 		model.leaveTitle()
 		assertEquals("Netflix", model.read(Line.Title))
 		assertEquals("netflix.com", model.read(Line.Website))
+	}
+
+	@Test
+	fun `a form that opens before the Vaults are here takes the first one that comes`() = runTest {
+		val core = Notebook()
+		val model = EntryViewModel(core, "lena", null, "", null, "Lena Brandt", Locale.GERMAN)
+		model.write(Line.Title, "Bank")
+		assertNull(model.save(emptyList()))
+		assertTrue(model.form.isVaultMissing)
+		model.offerVault("private")
+		assertFalse(model.form.isVaultMissing)
+		model.offerVault("team")
+		assertEquals("private", model.form.vaultId)
+		assertTrue(model.save(listOf("private", "team")) is Saved.Done)
+		assertEquals("private", (core.saved.single() as RuntimeRequest.CreateItem).vaultId)
 	}
 
 	@Test
@@ -338,8 +393,6 @@ class EntryViewModelTest {
 
 	@Test
 	fun `a passkey goes when the form is saved, and the others stay`() = runTest {
-		fun passkey(id: String) =
-			PublicPasskey(-7, "2026-12-01T10:00:00Z", id, publicKey = "", rpId = "shop.example", rpName = "Shop", signCount = 0, transports = emptyList(), userDisplayName = "", userHandle = "", userName = "lena")
 		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop", passkeys = listOf(passkey("old"), passkey("new")))))
 		val model = open(core, "item")
 		assertFalse(model.isChanged)
@@ -392,6 +445,106 @@ class EntryViewModelTest {
 		assertFalse(model.isChanged)
 	}
 
+	/** Lets the pause after the last letter pass. */
+	private fun pause() {
+		Snapshot.sendApplyNotifications()
+		main.scheduler.advanceTimeBy(1_100)
+	}
+
+	@Test
+	fun `what somebody was writing stands there again after a lock`() {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core, "item")
+		model.write(Line.Password, "half a passw")
+		model.form.add(OwnField(CustomFieldKind.Text).apply { label.setTextAndPlaceCursorAtEnd("Filiale") })
+		model.form.remove(model.form.fields.first())
+		model.form.vaultId = "team"
+		pause()
+		assertEquals(DraftPlace.Item("item"), core.draft?.place)
+		assertEquals("team", core.draft?.vaultId)
+
+		val again = open(core, "item")
+		assertEquals(model.form.written(), again.form.written())
+		assertTrue("what the Item had already is still known", again.form.fields.first() in again.form.stored)
+		assertTrue(again.isChanged)
+		again.write(Line.Password, "old")
+		again.form.fields.removeAt(1)
+		again.form.bringBack(again.form.fields.first())
+		again.form.vaultId = "private"
+		assertFalse("the Item is the one from before", again.isChanged)
+		pause()
+		assertNull("nothing is left to keep", core.draft)
+	}
+
+	@Test
+	fun `what somebody wrote about an Item that is gone becomes a new one, without its files and passkeys`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login.copy(passkeys = listOf(passkey("one")))))
+		val model = open(core, "item")
+		model.write(Line.Password, "half a passw")
+		model.form.add(picked("one.pdf"))
+		pause()
+		core.isGone = true
+		assertNull(core.keptForm("lena")?.itemId)
+		val again = open(core)
+		assertEquals("half a passw", again.read(Line.Password))
+		assertTrue(again.form.passkeys.isEmpty() && again.form.files.isEmpty())
+		assertTrue("somebody has to choose them again", again.areFilesGone)
+		assertTrue(again.save(listOf("private")) is Saved.Done)
+		assertEquals("half a passw", ((core.saved.last() as RuntimeRequest.CreateItem).draft as EditableItemDraft.Login).data.password)
+	}
+
+	@Test
+	fun `a new Item is kept as well, and the form of another one does not get it`() {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core)
+		model.choose(ItemCategory.Identity)
+		model.write(Line.FirstName, "Lena")
+		pause()
+		assertEquals(DraftPlace.New(ItemCategory.Identity), core.draft?.place)
+		assertEquals("GitHub", open(core, "item").read(Line.Title))
+		val again = open(core)
+		assertEquals(ItemCategory.Identity, again.form.category)
+		assertEquals("Lena", again.read(Line.FirstName))
+		core.draft = core.draft?.copy(content = "from an older app")
+		assertEquals("", open(core).read(Line.FirstName))
+	}
+
+	@Test
+	fun `a form does not wait for an Item that never gets there`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+		core.refusesMoves = true
+		val model = open(core, "item")
+		model.form.vaultId = "team"
+		model.form.add(picked("one.pdf"))
+		assertTrue(model.save(listOf("private", "team")) is Saved.NotSaved)
+		assertFalse(model.isSaving)
+		assertTrue("no file goes to a Vault where the Item is not", core.placesOfFiles.isEmpty())
+	}
+
+	@Test
+	fun `a move that is refused while a file waits was not saved, now and with another try`() = runTest {
+		suspend fun saveWith(first: Notebook.() -> Unit, then: Notebook.() -> Unit): List<Saved?> {
+			val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+			val model = open(core, "item")
+			model.form.vaultId = "team"
+			model.form.add(picked("one.pdf"))
+			core.first()
+			return listOf(model.save(listOf("private", "team")), model.run { core.then(); save(listOf("private", "team")) })
+		}
+		assertTrue(saveWith({ refusal = RuntimeErrorCode.NotApplied }, {}).first() is Saved.NotSaved)
+		val (missing, refused) = saveWith({ isOnline = false }, { refusal = RuntimeErrorCode.NotApplied })
+		assertTrue(missing is Saved.FilesMissing)
+		assertTrue("trying again can never help", refused is Saved.NotSaved)
+		// After a time without a connection Core only says that something is not there.
+		fun Notebook.missing() { refusal = RuntimeErrorCode.AuthorityMissing }
+		val (_, back) = saveWith({ isOnline = false }) {
+			vault.value = "private"
+			missing()
+		}
+		assertTrue("the Item is where it was", back is Saved.NotSaved)
+		assertTrue("only a file is gone", saveWith({ missing() }, {}).first() is Saved.FilesMissing)
+	}
+
 	@Test
 	fun `whoever goes on writing after a move does it where the Item is`() = runTest {
 		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
@@ -440,6 +593,9 @@ class EntryViewModelTest {
 		assertEquals(NewPasswordStrength.Weak, model.maker.strength)
 	}
 
+	private fun passkey(id: String) =
+		PublicPasskey(-7, "2026-12-01T10:00:00Z", id, publicKey = "", rpId = "shop.example", rpName = "Shop", signCount = 0, transports = emptyList(), userDisplayName = "", userHandle = "", userName = "lena")
+
 	private fun picked(name: String) = NewFile(name, 8, "application/pdf") { 7 }.let { AttachedFile(name = it.name, size = it.size, new = it) }
 
 	@Test
@@ -456,6 +612,24 @@ class EntryViewModelTest {
 		assertEquals("new", (model.sendAgain() as Saved.Done).itemId)
 		assertEquals(1, core.saved.count { it is RuntimeRequest.CreateItem })
 		assertEquals(listOf("one.pdf", "two.pdf"), core.saved.filterIsInstance<RuntimeRequest.UploadAttachment>().map { it.name })
+	}
+
+	@Test
+	fun `a new Item that is refused while its file waits was not saved, now and with another try`() = runTest {
+		val core = Notebook().apply { refusal = RuntimeErrorCode.NotApplied }
+		fun new() = open(core).apply {
+			write(Line.Title, "Passport")
+			form.add(picked("one.pdf"))
+		}
+		assertTrue((new().save(listOf("private")) as Saved.NotSaved).hadFiles)
+		core.refusal = null
+		core.isOnline = false
+		val later = new()
+		assertNull(later.save(listOf("private")))
+		core.refusal = RuntimeErrorCode.NotApplied
+		assertTrue("sending it again can never help", later.sendAgain() is Saved.NotSaved)
+		core.refusal = RuntimeErrorCode.AuthorityMissing
+		assertTrue(new().save(listOf("private")) is Saved.NotSaved)
 	}
 
 	@Test

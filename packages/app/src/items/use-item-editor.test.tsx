@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import type { RuntimeListItem } from "@bittery/client-runtime/presentation";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ItemChange } from "./entry/use-entry-form";
@@ -10,6 +11,7 @@ const updateItem = mock(
 );
 const moveItem = mock(async (_input: object) => {});
 const checkItem = mock(async (_input: object) => {});
+const dropDraft = mock(async (_accountId: string) => {});
 const success = mock((_message: string) => {});
 const failed = mock((_message: string, _options: object) => {});
 let vaults = [{ id: "vault" }];
@@ -33,6 +35,7 @@ mock.module("@bittery/client-runtime/react", () => ({
 		};
 		return [value, set, () => current.current];
 	},
+	useRuntimeClient: () => ({ dropDraft }),
 	useRuntimeItemsView: () => ({ accountId: "account", vaults, items }),
 	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
 }));
@@ -69,6 +72,7 @@ afterEach(() => {
 		updateItem,
 		checkItem,
 		moveItem,
+		dropDraft,
 		moved,
 		success,
 		failed,
@@ -83,6 +87,7 @@ afterEach(() => {
 
 const shown = {
 	id: "item",
+	accountId: "account",
 	vaultId: "vault",
 	projection: { itemId: "item", editGuard: { contentId: "as it was" } },
 } as unknown as RuntimeListItem;
@@ -92,6 +97,7 @@ const typed: ItemChange = {
 	removedPasskeys: [],
 	files,
 	vaultId: "vault",
+	savedIn: "vault",
 };
 const stored = mock((_id: string, _storedId: string) => {});
 const removed = mock((_id: string) => {});
@@ -114,7 +120,7 @@ test("a form sends what the Item was when it opened", async () => {
 				item: shown.projection,
 				data: typed.data,
 				removedPasskeys: [],
-				targetVaultId: undefined,
+				targetVaultId: "vault",
 			},
 		],
 	]);
@@ -203,20 +209,108 @@ test("a file that does not follow keeps the form open for the next try", async (
 		expect(await form.result.current.submit(change, done)).toBe(false);
 	});
 	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
-	expect(form.result.current.item?.vaultId).toBe("other");
+	// It stays where it stands on the page, and still belongs to the Item as it was.
+	expect(form.result.current.item).toBe(shown);
 
 	const projection = { itemId: "item", editGuard: { contentId: "newer" } };
 	items = [{ ...shown, vaultId: "other", projection }];
 	form.rerender();
 	await act(async () => {
-		expect(await form.result.current.submit(change, done)).toBe(true);
+		const again = { ...change, savedIn: "other" };
+		expect(await form.result.current.submit(again, done)).toBe(true);
 	});
 	// Somebody may have written more meanwhile, and that belongs to the Item as it is now.
 	expect(updateItem.mock.calls[1]?.[0]).toMatchObject({
 		item: projection,
-		targetVaultId: undefined,
+		targetVaultId: "other",
 	});
+	expect(upload.mock.calls.map(([{ vaultId }]) => vaultId)).toEqual([
+		"other",
+		"other",
+	]);
 	expect(form.result.current.item).toBeNull();
+});
+
+test("a move that the Server refuses ends the form, and its file goes nowhere", async () => {
+	upload.mockImplementationOnce(async () => {
+		throw new RuntimeRequestError("NOT_APPLIED", "refused");
+	});
+	const form = openedForm();
+	const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
+	const change = { ...typed, files: { ...files, added }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls).toEqual([
+		["unsaved_status", { description: "form_kept_files" }],
+	]);
+	expect(upload).toHaveBeenCalledTimes(1);
+	expect(form.result.current.item).toBeNull();
+	expect(dropDraft.mock.calls).toEqual([["account"]]);
+});
+
+test("a file that somebody else has deleted meanwhile says nothing about the rest", async () => {
+	rename.mockImplementationOnce(async () => {
+		throw new RuntimeRequestError("AUTHORITY_MISSING", "gone");
+	});
+	const form = openedForm();
+	const renamed = [{ id: "b", name: "b.txt" }];
+	const change = { ...typed, files: { ...files, renamed }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
+	expect(form.result.current.item).toBe(shown);
+});
+
+test("after a move that was refused later, nothing goes to the Vault that the Item is in", async () => {
+	const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
+	const theirs = { itemId: "item", editGuard: { contentId: "theirs" } };
+	const back = { ...shown, projection: theirs };
+	// Without its Item, the change that was not saved stands in its place.
+	const unsaved = { ...shown, vaultId: "other", unsaved: { reason: "gone" } };
+	for (const row of [back, unsaved])
+		for (const data of [typed.data, null]) {
+			updateItem.mockClear();
+			if (data)
+				updateItem.mockImplementationOnce(async () => ({
+					type: "itemEditNotSaved",
+					operationId: "edit",
+					rejectionCode: "item_version_conflict",
+				}));
+			items = [row];
+			const form = openedForm();
+			const change = {
+				...typed,
+				data,
+				files: { ...files, added, removed: ["old"] },
+				vaultId: "other",
+				savedIn: "other",
+			};
+			await act(async () => {
+				expect(await form.result.current.submit(change, done)).toBe(false);
+			});
+			// What somebody has written since is kept for the Vault that they have chosen.
+			expect(updateItem.mock.calls.map(([input]) => input)).toEqual(
+				data
+					? [
+							{
+								item: shown.projection,
+								data,
+								removedPasskeys: [],
+								targetVaultId: "other",
+							},
+						]
+					: [],
+			);
+			expect(form.result.current.item).toBeNull();
+			form.unmount();
+		}
+	expect(failed.mock.calls.map(([message]) => message)).toEqual(
+		Array(4).fill("unsaved_status"),
+	);
+	for (const work of [upload, remove, moveItem])
+		expect(work).not.toHaveBeenCalled();
 });
 
 test("no file goes anywhere when the change was not saved", async () => {
@@ -321,6 +415,8 @@ test("files change before the Item, because Core changes none while an edit wait
 		).toBe(true);
 	});
 	expect(order).toEqual(["upload", "rename", "remove", "edit"]);
+	for (const work of [upload, rename, remove])
+		expect(work.mock.calls[0]?.[0]).toMatchObject({ vaultId: "vault" });
 	// A next try would not find this file any more.
 	expect(removed.mock.calls).toEqual([["old"]]);
 });

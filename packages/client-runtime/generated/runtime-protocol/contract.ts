@@ -469,6 +469,12 @@ count: number
 type: "passwordsSeenCounted"
 } | {
 /**
+ * Nothing if nobody was writing.
+ */
+draft: (FormDraft | null)
+type: "draftRead"
+} | {
+/**
  * Without those in the Trash.
  */
 items: number
@@ -661,6 +667,16 @@ export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
  * What a website or a form asks for, in this order.
  */
 export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
+/**
+ * The form that a draft belongs to.
+ */
+export type DraftPlace = ({
+category: ItemCategory
+type: "new"
+} | {
+itemId: string
+type: "item"
+})
 /**
  * Whether to ask about a login that somebody typed.
  */
@@ -1216,6 +1232,21 @@ removedPasskeys?: string[]
  */
 targetVaultId?: (string | null)
 type: "updateItem"
+} | {
+accountId: string
+/**
+ * The form in the words of the host. Only the same host reads it again, without its files.
+ */
+content: string
+place: DraftPlace
+type: "keepDraft"
+vaultId: string
+} | {
+accountId: string
+type: "readDraft"
+} | {
+accountId: string
+type: "dropDraft"
 } | {
 accountId: string
 type: "countVaultItems"
@@ -2390,6 +2421,17 @@ title?: (string | null)
  */
 usernames: string[]
 website?: (string | null)
+}
+export interface FormDraft {
+/**
+ * As the host has kept it.
+ */
+content: string
+place: DraftPlace
+/**
+ * The Vault that somebody has chosen in the form.
+ */
+vaultId: string
 }
 /**
  * What a link or a QR code for one-time codes says.

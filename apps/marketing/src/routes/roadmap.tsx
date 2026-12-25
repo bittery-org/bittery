@@ -64,7 +64,7 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Account Recovery",
 				description:
-					"Recovery Kit PDF generation and forgotten master password flow.",
+					"Emergency Kit PDF generation and forgotten master password flow.",
 				status: "done",
 			},
 			{
@@ -100,7 +100,7 @@ const roadmapCategories: RoadmapCategory[] = [
 				title: "Native Mobile Apps",
 				description:
 					"Native apps for iOS and Android, with autofill on your phone and tablet.",
-				status: "planned",
+				status: "in-progress",
 			},
 			{
 				title: "Emergency Access",
@@ -156,8 +156,8 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Offboarding Flow",
 				description:
-					"Mark shared passwords as compromised when somebody leaves the team.",
-				status: "planned",
+					"See which shared passwords to change when somebody leaves the team.",
+				status: "done",
 			},
 		],
 	},

@@ -22,7 +22,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Web | Runtime and crypto share one Worker with IndexedDB. Each tab has its own Session; locking one tab locks all. |
 | Desktop | One Runtime in the Tauri process with SQLite and the OS keychain. The renderer never holds keys. |
 | Extension | Chrome 127+, because before that it cannot open its own window. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
-| Mobile | Native apps: Kotlin with Compose, then Swift with SwiftUI. No Tauri app. |
+| Mobile | Native apps: Kotlin with Compose, and Swift with SwiftUI. No Tauri app. |
 | Desktop and Extension | Desktop decides the lock state and hands keys to the connected Extension. The Extension keeps its own data and pending work. |
 | Writes to Items and Vaults | Stored locally first, then sent until the Server gives a final answer; exactly one Server effect. The Server keeps that answer until the Account is deleted. |
 | Rejected changes | Stay visible as "Not saved" until the person saves them as a new Item or discards them. |
@@ -55,12 +55,19 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Done: review fixes and a simpler Core. The rest of [124](issues/124-simplify-core.md) can wait.
 3. Web: done, also in the new look. [136](issues/136-new-design.md) is what the maintainer still has to look at.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Done: the Extension runs on the Runtime and is connected to Desktop.
+5. Done: the Extension runs on the Runtime and is connected to Desktop. What is left is in 153 below.
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
-7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
+7. The native apps read, write, fill in and use passkeys. [128](issues/128-android-app.md) and
+   [129](issues/129-ios-app.md) say what is missing before somebody can install them.
 8. Last: [126](issues/126-windows-acceptance.md)
 
 Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
-Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
-Server that strangers cannot reach, and then [159](issues/159-railway-template.md) the template for Railway.
+## What the prototypes show and Bittery cannot do yet
+
+| Ticket | What it does |
+| --- | --- |
+| [153](issues/153-extension-addresses.md) | The Extension: taking back an address that was just added |
+
+Later and separate: [140](issues/140-for-developers.md) for developers, and after the first release
+[159](issues/159-railway-template.md), the template for Railway.

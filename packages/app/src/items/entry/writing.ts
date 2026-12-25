@@ -3,6 +3,7 @@ import {
 	type Draft,
 	hasLeftover,
 	isChanged,
+	newDraft,
 	type Problem,
 	type TextName,
 } from "./draft";
@@ -30,6 +31,8 @@ export class Writing {
 	own: readonly TextName[];
 	/** The last password that Bittery made for it. */
 	made: string | undefined;
+	/** Files that somebody had chosen before Bittery locked. Nobody but them can choose them again. */
+	hasLostFiles = false;
 	private written: Written;
 	private readonly listeners = new Set<() => void>();
 
@@ -58,6 +61,42 @@ export class Writing {
 	get isChanged() {
 		const { draft, start } = this.written;
 		return this.isMissingSome || isChanged(draft, start, this.before);
+	}
+
+	/** Everything but the files, which nobody can write down. */
+	toText(): string {
+		const { start, draft } = this.written;
+		const files = draft.files.filter(({ file }) => !file);
+		const isWithoutSome = files.length < draft.files.length;
+		return JSON.stringify({
+			before: this.before,
+			own: this.own,
+			made: this.made,
+			hasLostFiles: this.hasLostFiles || isWithoutSome,
+			start,
+			draft: { ...draft, files },
+		});
+	}
+
+	static fromText(text: string): Writing {
+		const { before, own, made, hasLostFiles, start, draft } = JSON.parse(text);
+		const writing = new Writing(start, before, own);
+		writing.made = made;
+		writing.hasLostFiles = hasLostFiles;
+		writing.set({ draft });
+		return writing;
+	}
+
+	/** For an Item that is not there any more: the same words as a new one. */
+	asNew(vaultId: string): Writing {
+		const { draft } = this.written;
+		const writing = new Writing(newDraft(draft.category, vaultId), undefined);
+		writing.own = this.own;
+		writing.made = this.made;
+		writing.hasLostFiles = this.hasLostFiles || draft.files.length > 0;
+		// A passkey belongs to the Item that is gone.
+		writing.set({ draft: { ...draft, vaultId, files: [], passkeys: [] } });
+		return writing;
 	}
 
 	readonly now = () => this.written;
