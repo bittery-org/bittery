@@ -44,7 +44,7 @@ struct OpenItemView: View {
 		ScrollView {
 			if let item = model.item {
 				VStack(alignment: .leading, spacing: 0) {
-					ItemHead(item: item.listed, vault: vaults.first { $0.vaultId == item.listed.vaultId })
+					ItemHead(item: item.listed, page: item.page, vault: vaults.first { $0.vaultId == item.listed.vaultId })
 					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
 					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
 					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
@@ -213,6 +213,7 @@ struct OpenItemView: View {
 
 private struct ItemHead: View {
 	let item: ListedItem
+	let page: URL?
 	let vault: VaultProjection?
 	@Environment(\.look) private var look
 	@Environment(\.openURL) private var openURL
@@ -226,8 +227,8 @@ private struct ItemHead: View {
 				let lines = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 14))
 				lines {
 					// Only what a browser opens. The address of a server has no link.
-					if let website = item.website, !item.steps.contains(.address), let url = URL(string: "https://\(website)") {
-						Button { openURL(url) } label: {
+					if let website = item.website, !item.steps.contains(.address), let page {
+						Button { openURL(page) } label: {
 							HStack(spacing: 4) {
 								Text(verbatim: website).writing(.small.quiet).lineLimit(1)
 								Sign(.lucideArrowUpRight, size: 14).foregroundStyle(look.inkQuiet)

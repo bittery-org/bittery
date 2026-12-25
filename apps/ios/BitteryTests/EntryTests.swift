@@ -365,6 +365,16 @@ struct EntryTests {
 		return data
 	}
 
+	@Test(arguments: [
+		("shop.example", "https://shop.example"), ("https://shop.example/a", "https://shop.example/a"),
+		("http://nas.home:8080/", "http://nas.home:8080/"), ("HTTPS://nas.home:5001", "HTTPS://nas.home:5001"),
+	])
+	func aWebsiteOpensWhereItIs(url: String, page: String) {
+		var data = PublicLoginItemData(title: "Shop")
+		data.url = url
+		#expect(OpenedItem(content: shop(data: .login(data: data), hasTotp: false), listed: .github).page?.absoluteString == page)
+	}
+
 	/// Keeps one form over a Lock, as Core does.
 	private actor KeepingCore: CoreClient {
 		private(set) var draft: FormDraft?

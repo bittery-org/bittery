@@ -152,4 +152,4 @@ val OpenedItem.address: String?
 	}
 
 /** Nobody types the beginning, and without one it is encrypted. */
-fun pageOf(website: String) = if (website.startsWith("http://") || website.startsWith("https://")) website else "https://$website"
+fun pageOf(website: String) = if (Regex("https?://.*", RegexOption.IGNORE_CASE).matches(website)) website else "https://$website"
