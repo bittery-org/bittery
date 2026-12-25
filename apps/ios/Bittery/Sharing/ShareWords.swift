@@ -21,22 +21,29 @@ extension ShareLinkSummary {
 		case .revoked: return .shareLinkRevoked
 		case .active: break
 		}
-		guard let end = moment(expiresAt), end > now else { return .shareLinkExpired }
-		let calendar = Calendar.current
-		let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: end)).day ?? 0
-		if days > 1 { return .shareLeftDays(count: "\(days)") }
-		if days == 1 { return .shareLeftTomorrow }
-		let hours = Int((end.timeIntervalSince(now) / 3_600).rounded())
-		return hours < 1 ? .shareLeftMinutes : hours == 1 ? .shareLeftHour : .shareLeftHours(count: "\(hours)")
+		return timeLeft(until: expiresAt, now: now)
 	}
 
-	var opened: LocalizedStringResource {
-		switch accessCount {
-		case 0: .shareOpenedNever
-		case 1: .shareOpenedOnce
-		case 2: .shareOpenedTwice
-		default: .shareOpenedTimes(count: "\(accessCount)")
-		}
+	var opened: LocalizedStringResource { openedWord(accessCount) }
+}
+
+/// "noch 3 Tage"
+func timeLeft(until text: String, now: Date = .now) -> LocalizedStringResource {
+	guard let end = moment(text), end > now else { return .shareLinkExpired }
+	let calendar = Calendar.current
+	let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: end)).day ?? 0
+	if days > 1 { return .shareLeftDays(count: "\(days)") }
+	if days == 1 { return .shareLeftTomorrow }
+	let hours = Int((end.timeIntervalSince(now) / 3_600).rounded())
+	return hours < 1 ? .shareLeftMinutes : hours == 1 ? .shareLeftHour : .shareLeftHours(count: "\(hours)")
+}
+
+func openedWord(_ times: Int) -> LocalizedStringResource {
+	switch times {
+	case 0: .shareOpenedNever
+	case 1: .shareOpenedOnce
+	case 2: .shareOpenedTwice
+	default: .shareOpenedTimes(count: "\(times)")
 	}
 }
 

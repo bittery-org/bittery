@@ -10,7 +10,7 @@ import {
 } from "../generated/runtime-protocol/validator.js";
 
 import { kotlinProtocol } from "./kotlin-protocol.mjs";
-import { withoutMobile } from "./mobile-protocol.mjs";
+import { withAnswers, withoutMobile } from "./mobile-protocol.mjs";
 import { swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
@@ -736,6 +736,21 @@ test("the Web cannot ask for what only the native apps have", () => {
 	});
 	assert.deepEqual(Object.keys($defs), ["Answer", "Item"]);
 	assert.equal($defs.Answer.oneOf.length, 1);
+});
+
+test("an app understands every answer to what it asks", () => {
+	const table = {
+		lock: ["accessChanged"],
+		signOut: ["accessChanged", "teardown"],
+	};
+	assert.deepEqual(
+		withAnswers({ RuntimeRequest: ["lock", "signOut"] }, table).RuntimeResponse,
+		["accessChanged", "teardown"],
+	);
+	assert.throws(
+		() => withAnswers({ RuntimeRequest: ["wipe"] }, table),
+		/has no "wipe"/,
+	);
 });
 
 test("Kotlin and Swift get only the shapes they name, and no value in a printed one", () => {
