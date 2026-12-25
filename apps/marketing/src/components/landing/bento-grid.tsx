@@ -434,8 +434,8 @@ export function BentoGrid() {
 						index={0}
 						className="lg:col-span-4"
 						icon={ShieldCheck}
-						title="Sentinel — your whole security posture, live"
-						description="A prioritized briefing, not a wall of warnings. Sentinel scores every vault, flags weak, reused and aging passwords, and tells you exactly what to fix first."
+						title="Security — which passwords to change, at a glance"
+						description="A prioritized briefing, not a wall of warnings. Security finds weak and reused passwords, and leaked ones if you turn that check on, and shows you what to change first."
 					>
 						<SentinelDemo />
 					</Tile>
@@ -453,7 +453,7 @@ export function BentoGrid() {
 						className="lg:col-span-2"
 						icon={MousePointerClick}
 						title="Autofill that can't be phished"
-						description="Isolated in its own Shadow DOM and iframe, matched by exact hostname. Fills, never leaks."
+						description="Isolated in its own Shadow DOM and iframe, matched by the domain of the page. Warns you when an address only looks like a saved one."
 					>
 						<AutofillDemo />
 					</Tile>
