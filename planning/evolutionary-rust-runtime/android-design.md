@@ -150,7 +150,7 @@ apps/android/                    Gradle root: settings, gradle/libs.versions.tom
 | --- | --- | --- |
 | Contract check, resource script | Node | Generated files fit the repository |
 | Core tests for the additions | Rust | Behaviour, including: no plaintext after Lock |
-| `RealCoreTest` with the crate built for the host and a real Server | JVM | The real binding, JSON, threads and freeing |
+| `RealCoreTest` with the crate built for the host, and with a real Server in `scripts/test-with-server.sh` | JVM | The real binding, JSON, threads and freeing, and a whole Account from its sign-up to its last trace |
 | ViewModel tests with `FakeCore` | JVM | The decisions Kotlin makes |
 | Manifest list, page sizes, folders of the computer that built it, Lint, release build | CI | What is in the published app, and what other apps can start |
 | `DeviceKeysTest` | Emulator | The real Keystore |
