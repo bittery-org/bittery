@@ -27,6 +27,15 @@ for (const path of ["deploy/docker/Caddyfile", "deploy/railway/Caddyfile"]) {
 		assert.doesNotMatch(caddyfile, /handle \/rpc/);
 		assert.doesNotMatch(caddyfile, /handle \/sync\/\*/);
 		assert.match(caddyfile, /\/healthz/);
+		// Answers with tokens in them are never compressed.
+		const compressed = caddyfile.match(/^\s*(encode|@sync) .*$/gm);
+		assert.deepEqual(
+			compressed?.map((line) => line.trim()),
+			[
+				"@sync path /api/v1/sync/bootstrap /api/v1/sync/changes",
+				"encode @sync zstd gzip",
+			],
+		);
 	});
 }
 

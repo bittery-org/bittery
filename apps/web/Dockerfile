@@ -54,6 +54,7 @@ RUN pnpm run i18n:generate
 # Build the web app (Vite inlines VITE_* env vars at build time)
 RUN cd apps/web && pnpm run build
 RUN node scripts/licenses.mjs web > apps/web/dist/client/licenses.txt
+RUN find apps/web/dist/client -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' \) -exec gzip -9 -k {} +
 
 # Render nginx config with CSP hashes for inline bootstrap scripts.
 RUN node apps/web/scripts/render-nginx-config.mjs

@@ -28,6 +28,10 @@
 
 	@server path /api/* /cdn/* /favicon/* /healthz
 	handle @server {
+		# Only what the browser reads for Sync, which is large. The other answers can hold tokens, and the length of
+		# a compressed answer says something about what is in it.
+		@sync path /api/v1/sync/bootstrap /api/v1/sync/changes
+		encode @sync zstd gzip
 		reverse_proxy {$SERVER} {
 			# Railway writes the address of the visitor into this header and replaces what they sent.
 			# Without this line the Server would see one address for everybody.

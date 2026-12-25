@@ -27,6 +27,10 @@
 
 	# Versioned application API and protocol discovery → server
 	handle /api/* {
+		# Only what the browser reads for Sync, which is large. The other answers can hold tokens, and the length of
+		# a compressed answer says something about what is in it.
+		@sync path /api/v1/sync/bootstrap /api/v1/sync/changes
+		encode @sync zstd gzip
 		reverse_proxy server:3000
 	}
 
