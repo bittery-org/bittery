@@ -227,6 +227,12 @@ impl<'a, K: PartialEq> SideBySide<'a, K> {
 }
 
 impl Runtime {
+    /// Whether another process does everything but answer.
+    pub(super) fn only_answers(&self) -> bool {
+        let config = self.auth_client_config.as_ref();
+        config.is_some_and(|config| config.only_answers)
+    }
+
     /// Everything that happens without a request of the host. The host only polls this, so it owns
     /// how long it runs. It ends with the Runtime.
     #[doc(hidden)]

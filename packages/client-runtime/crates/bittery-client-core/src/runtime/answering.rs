@@ -37,11 +37,6 @@ fn may_ask(request: &RuntimeRequest) -> bool {
 }
 
 impl Runtime {
-    pub(super) fn only_answers(&self) -> bool {
-        let config = self.auth_client_config.as_ref();
-        config.is_some_and(|config| config.only_answers)
-    }
-
     /// The app may have signed out, removed the Account or hidden a Vault since the last question. From then on
     /// nothing of it goes out.
     pub(super) async fn before_an_answer(
