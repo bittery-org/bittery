@@ -152,29 +152,7 @@ export function draftOf(
 		period: data.totpPeriod ?? PLAIN_CODE.period,
 	};
 	const isIdentity = category === "identity";
-	const has = (name: OptionalLine) =>
-		name === "tags"
-			? Boolean(data.tags?.length)
-			: name === "codeSettings"
-				? !isPlainCode(code)
-				: name === "totpIssuer"
-					? hasOwnIssuer(category, text)
-					: text[name] !== "";
-	const optional: OptionalLine[] = [
-		"notes",
-		"totpSecret",
-		"totpIssuer",
-		"codeSettings",
-		"tags",
-		"billingAddress",
-		"middleName",
-		"email",
-		"dateOfBirth",
-		"ssn",
-		"passportNumber",
-		"driversLicense",
-		"identityCardNumber",
-	];
+	const tags = data.tags ?? [];
 	return {
 		category,
 		vaultId,
@@ -200,37 +178,72 @@ export function draftOf(
 			name,
 			size: fileSize,
 		})),
-		tags: data.tags ?? [],
-		lines: optional.filter(has),
+		tags,
+		lines: filledLines({ category, text, code, tags }),
 		removed: [],
 	};
 }
 
-export function newDraft(
+const OPTIONAL: OptionalLine[] = [
+	"notes",
+	"totpSecret",
+	"totpIssuer",
+	"codeSettings",
+	"tags",
+	"billingAddress",
+	"middleName",
+	"email",
+	"dateOfBirth",
+	"ssn",
+	"passportNumber",
+	"driversLicense",
+	"identityCardNumber",
+];
+
+const filledLines = ({
+	category,
+	text,
+	code,
+	tags,
+}: Pick<Draft, "category" | "text" | "code" | "tags">): OptionalLine[] =>
+	OPTIONAL.filter((name) =>
+		name === "tags"
+			? tags.length > 0
+			: name === "codeSettings"
+				? !isPlainCode(code)
+				: name === "totpIssuer"
+					? hasOwnIssuer(category, text)
+					: text[name] !== "",
+	);
+
+/** It has the lines of every kind, because somebody may still choose another one. */
+export const newDraft = (
 	category: ItemCategory,
 	vaultId: string,
 	title = "",
-): Draft {
-	const draft = draftOf(category, vaultId, { title });
-	return category === "identity"
-		? { ...draft, lines: NEW_IDENTITY, phones: [newPhone()] }
-		: draft;
-}
+): Draft => ({
+	...draftOf(category, vaultId, { title }),
+	lines: NEW_IDENTITY,
+	phones: [newPhone()],
+	addresses: [newAddress()],
+});
 
-/** Another kind keeps what every kind has. */
+/**
+ * Another kind of the same new Item. Everything stays in the draft, so whoever comes back finds it
+ * again. A note is one long line, and it is the remark of every other kind.
+ */
 export function withCategory(draft: Draft, category: ItemCategory): Draft {
-	const next = newDraft(category, draft.vaultId);
-	const { title, notes } = draft.text;
+	const { note, notes } = draft.text;
+	const remark = draft.category === "secure-note" ? note : notes;
+	const next = {
+		...draft,
+		category,
+		text: { ...draft.text, note: remark, notes: remark },
+		removed: draft.removed.filter((key) => key !== "notes"),
+	};
 	return {
 		...next,
-		text: { ...next.text, title, notes },
-		tags: draft.tags,
-		fields: draft.fields,
-		files: draft.files,
-		lines: [
-			...next.lines,
-			...draft.lines.filter((line) => line === "notes" || line === "tags"),
-		],
+		lines: [...new Set([...draft.lines, ...filledLines(next)])],
 	};
 }
 
@@ -373,6 +386,34 @@ const LINES_OF: Record<ItemCategory, Exclude<TextName, "title">[]> = {
 	totp: ["totpAccountName", "totpIssuer", "notes"],
 };
 
+const hasCode = (category: ItemCategory) =>
+	category === "login" || category === "totp";
+
+/** Whether somebody has written something that has no place in this kind and would not be saved. */
+export function hasLeftover(draft: Draft, start: Draft): boolean {
+	const { category, text, removed } = draft;
+	const lines: TextName[] = [...LINES_OF[category], "title", "note", "notes"];
+	if (hasCode(category)) lines.push("totpSecret");
+	const isLeft = TEXTS.some(
+		(name) =>
+			!lines.includes(name) &&
+			text[name].trim() !== "" &&
+			text[name] !== start.text[name] &&
+			!removed.includes(name),
+	);
+	const isFilled = (name: "websites" | "phones" | "addresses") =>
+		(draft[name] as { id: string }[]).some(
+			(entry) =>
+				!removed.includes(entry.id) &&
+				!(isEmpty[name] as (entry: unknown) => boolean)(entry),
+		);
+	return (
+		isLeft ||
+		(category !== "login" && isFilled("websites")) ||
+		(category !== "identity" && (isFilled("phones") || isFilled("addresses")))
+	);
+}
+
 /** What goes to Core, which brings it into the form in which it is stored. `before` is the Item as it was. */
 export function itemDataOf(
 	draft: Draft,
@@ -397,7 +438,7 @@ export function itemDataOf(
 	}
 	if (category === "login")
 		data.urls = left(draft.websites).map((it) => it.url);
-	if (category === "login" || category === "totp") {
+	if (hasCode(category)) {
 		const key = isLeft("totpSecret") ? text.totpSecret : "";
 		// Without a word about it Core keeps the key, and an empty one takes it away.
 		data.totpSecret =

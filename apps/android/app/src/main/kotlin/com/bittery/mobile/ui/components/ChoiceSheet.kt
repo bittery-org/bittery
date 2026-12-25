@@ -101,6 +101,7 @@ fun ManyChoiceSheet(
 	onApply: (List<String>) -> Unit,
 	onLeave: () -> Unit,
 	ask: String,
+	apply: String = stringResource(R.string.ui_apply),
 	/** Without it only what is there can be chosen. */
 	create: (@Composable (typed: String) -> String)? = null,
 ) {
@@ -121,7 +122,7 @@ fun ManyChoiceSheet(
 		for (choice in all.filter { typed.isEmpty() || foundIn(it.label, typed).isNotEmpty() })
 			ChoiceRow(choice, typed, isChosen = choice.value in picked, Role.Checkbox) { toggle(choice.value) }
 		Button(
-			stringResource(R.string.ui_apply),
+			apply,
 			{
 				onApply(picked)
 				onLeave()

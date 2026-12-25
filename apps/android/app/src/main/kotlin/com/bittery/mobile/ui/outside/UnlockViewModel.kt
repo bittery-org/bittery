@@ -50,6 +50,10 @@ class UnlockViewModel(
 	asksAtOnce: Boolean,
 	/** The same password may open the other Accounts of this phone too. */
 	private val onOpen: (masterPassword: String) -> Unit = {},
+	/** The Server opens this Account no more. */
+	private val onRefused: (RuntimeErrorCode) -> Unit = {},
+	/** What is said about a wrong password, where more is known than that. */
+	@StringRes private val wrong: Int? = null,
 	/** Goes on while the phone sleeps. */
 	private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : ViewModel() {
@@ -110,7 +114,11 @@ class UnlockViewModel(
 			// The gate opens as soon as Core says so, and this page goes with it, often before the answer is here.
 			val outcome =
 				withContext(NonCancellable) {
-					core.request(request).also { if (it is RuntimeOutcome.Succeeded) onOpen(request.masterPassword) }
+					core.request(request).also {
+						if (it is RuntimeOutcome.Succeeded) onOpen(request.masterPassword)
+						val code = (it as? RuntimeOutcome.Failed)?.value?.code
+						if (code == RuntimeErrorCode.AccountLocked || code == RuntimeErrorCode.AccountDeleted) onRefused(code)
+					}
 				}
 			if (outcome is RuntimeOutcome.Failed) onFailure(outcome.value)
 		}
@@ -123,7 +131,7 @@ class UnlockViewModel(
 			// A Lock was faster. The page stays what it is.
 			error.code == RuntimeErrorCode.Cancelled -> state.value = Unlock.Asking
 			error.code == RuntimeErrorCode.CredentialsRejected ->
-				refuse(if (tries + 1 < STUBBORN_TRIES) R.string.unlock_wrong else R.string.unlock_wrong_again)
+				refuse(wrong ?: if (tries + 1 < STUBBORN_TRIES) R.string.unlock_wrong else R.string.unlock_wrong_again)
 			else -> refuse(error.code.text)
 		}
 	}

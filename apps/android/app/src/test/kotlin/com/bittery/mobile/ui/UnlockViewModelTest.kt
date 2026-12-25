@@ -76,7 +76,7 @@ class UnlockViewModelTest {
 	fun `the other Accounts get their turn, also when the page is gone before Core has answered`() = runTest(dispatcher) {
 		val core = FakeCore()
 		var others: String? = null
-		val model = UnlockViewModel(core, "lena", "", asksAtOnce = false, onOpen = { others = it }) { 0 }
+		val model = UnlockViewModel(core, "lena", "", asksAtOnce = false, onOpen = { others = it }, clock = { 0 })
 		val page = ViewModelStore().apply { put("page", model) }
 		advanceUntilIdle()
 		model.masterPassword.setTextAndPlaceCursorAtEnd("correct horse")
@@ -91,7 +91,7 @@ class UnlockViewModelTest {
 		val problem = TeamPageProblem(ErrorCode.RateLimited, emptyList(), "", "", 2, true, 429)
 		val core = RefusingCore(RuntimeError(RuntimeErrorCode.RateLimited, "", problem))
 		var slept = 0L
-		val model = UnlockViewModel(core, "a", "", asksAtOnce = false) { testScheduler.currentTime + slept }
+		val model = UnlockViewModel(core, "a", "", asksAtOnce = false, clock = { testScheduler.currentTime + slept })
 		model.attempt()
 		assertEquals(Unlock.Paused(2), model.unlock.value)
 		model.attempt()
@@ -141,5 +141,15 @@ class UnlockViewModelTest {
 		assertEquals(Unlock.Refused(R.string.unlock_biometric_failed, 1), model.unlock.value)
 		UnlockViewModel(core, "a", "", asksAtOnce = false)
 		assertEquals(2, core.prompts)
+	}
+
+	@Test
+	fun `an Account that the Server has locked is told to whoever stays, because this page goes`() = runTest(dispatcher) {
+		var why: RuntimeErrorCode? = null
+		val model = UnlockViewModel(RefusingCore(RuntimeError(RuntimeErrorCode.AccountLocked, "")), "a", "", asksAtOnce = false, onRefused = { why = it })
+		model.masterPassword.setTextAndPlaceCursorAtEnd("richtig")
+		model.unlock()
+		assertEquals(RuntimeErrorCode.AccountLocked, why)
+		assertEquals(R.string.error_account_locked, (model.unlock.value as Unlock.Refused).problem)
 	}
 }

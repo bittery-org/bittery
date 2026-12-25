@@ -34,6 +34,7 @@ import type {
 	VaultAccess,
 	VaultExport,
 	WhatToSave,
+	WordLanguage,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
@@ -109,6 +110,7 @@ export type {
 	VaultExportItem,
 	VaultMemberProjection,
 	WhatToSave,
+	WordLanguage,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -193,6 +195,10 @@ export type CompleteSignupInput = Omit<
 /** `accountId: null`: the Account exists, but this Device could not open it. */
 export type RuntimeSignupCompleted = Omit<
 	Extract<RuntimeResponse, { type: "signupCompleted" }>,
+	"type"
+>;
+export type SendRecoveryCodeInput = Omit<
+	Extract<RuntimeRequest, { type: "sendRecoveryCode" }>,
 	"type"
 >;
 export type VerifyRecoveryInput = Omit<
@@ -791,6 +797,11 @@ export interface RuntimeClient {
 		input: CompleteSignupInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeSignupCompleted>;
+	/** Sends the code of a recovery. Nobody learns from it whether there is an Account. */
+	sendRecoveryCode(
+		input: SendRecoveryCodeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Whether the emailed code was right. */
 	verifyRecovery(
 		input: VerifyRecoveryInput,
@@ -960,6 +971,11 @@ export interface RuntimeClient {
 	recheckDevice(options?: RuntimeCallOptions): Promise<RuntimeDeviceRecheck>;
 	/** The browser is online again, so whatever waits for its next attempt goes at once. */
 	networkReturned(options?: RuntimeCallOptions): Promise<void>;
+	/** What this page speaks. The Server writes its emails in the language that a request names. */
+	setLanguage(
+		language: WordLanguage,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
 	/** What each Account would lose in a reset. Works while local data cannot be read. */
@@ -1589,6 +1605,13 @@ export function createRuntimeClient(
 			if (accountId !== null) session.select(accountId);
 			return { accountId };
 		},
+		async sendRecoveryCode(input, callOptions) {
+			await call(
+				{ type: "sendRecoveryCode", ...input },
+				"recoveryCodeSent",
+				callOptions,
+			);
+		},
 		async verifyRecovery(input, callOptions) {
 			const { accepted } = await call(
 				{ type: "verifyRecovery", ...input },
@@ -1850,6 +1873,9 @@ export function createRuntimeClient(
 				"networkReturnNoted",
 				callOptions,
 			);
+		},
+		async setLanguage(language, callOptions) {
+			await call({ type: "setLanguage", language }, "languageSet", callOptions);
 		},
 		async wipe(callOptions) {
 			return teardownOutcome(

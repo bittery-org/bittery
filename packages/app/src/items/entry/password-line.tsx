@@ -3,17 +3,18 @@ import { Button, cn, Field, IconButton, SecretInput } from "@bittery/ui";
 import { IconRefresh } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { useText } from "./lines";
+import { MadeEarlier } from "./made-passwords";
 import { Quality, RecipeFields, usePasswordMaker } from "./password-maker";
 import { useEntry } from "./use-entry-form";
 
 /** A password: written, pasted or made. What is new is judged, and the generator opens below its field. */
 export function PasswordLine() {
 	const { m } = useI18n();
-	const { isNew, start } = useEntry();
+	const { isNew, start, writeMade } = useEntry();
 	const text = useText("password");
 	const { value, onValueChange: write } = text;
 	const input = useRef<HTMLInputElement>(null);
-	const maker = usePasswordMaker(write);
+	const maker = usePasswordMaker(writeMade);
 	const { made, make } = maker;
 	const recipe = made?.recipe;
 	const [isAdjusting, setIsAdjusting] = useState(false);
@@ -102,11 +103,10 @@ export function PasswordLine() {
 			</Field>
 			{recipe && isAdjusting && (
 				<div className="grid grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] phone:grid-cols-1">
-					<RecipeFields
-						autoFocus
-						maker={maker}
-						className="col-start-2 mr-(--form-aside,0px) -ml-inset rounded-in bg-quiet px-inset pt-2.5 pb-3 phone:col-start-1 phone:mx-0 phone:p-3.5"
-					/>
+					<div className="col-start-2 mr-(--form-aside,0px) -ml-inset grid gap-3 rounded-in bg-quiet px-inset pt-2.5 pb-3 text-small phone:col-start-1 phone:mx-0 phone:p-3.5">
+						<RecipeFields autoFocus maker={maker} />
+						<MadeEarlier now={value} />
+					</div>
 				</div>
 			)}
 		</>

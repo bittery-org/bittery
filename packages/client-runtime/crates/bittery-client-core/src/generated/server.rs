@@ -1154,6 +1154,12 @@ pub struct RecoveryVaultKeyResponse {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct RecoveryVerificationRequest {
+    pub email: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RefreshSessionResponse {
     #[serde(rename = "expiresAt")]
     pub expires_at: String,

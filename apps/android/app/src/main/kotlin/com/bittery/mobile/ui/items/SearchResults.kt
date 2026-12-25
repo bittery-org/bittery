@@ -26,7 +26,9 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.ItemHit
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
+import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.QuietPlace
@@ -47,6 +49,9 @@ fun SearchResults(
 	copies: RowCopies,
 	onOpen: (itemId: String) -> Unit,
 	onGo: (ItemPlace) -> Unit,
+	/** Whoever has this name or address in the Team. */
+	people: List<TeamPageMember>,
+	onPerson: (TeamPageMember) -> Unit,
 	/** Makes what nobody has yet. */
 	onNew: () -> Unit,
 ) {
@@ -54,7 +59,7 @@ fun SearchResults(
 	val vaults = places?.vaults.orEmpty().associateBy(VaultProjection::vaultId)
 	val isNothing =
 		result.here.isEmpty() && result.elsewhere.isEmpty() && result.vaults.isEmpty() && result.tags.isEmpty() &&
-			result.deleted.isEmpty() && result.near.isEmpty()
+			result.deleted.isEmpty() && result.near.isEmpty() && people.isEmpty()
 	if (isNothing)
 		return QuietPlace(
 			R.drawable.lucide_search,
@@ -82,6 +87,10 @@ fun SearchResults(
 			hits("elsewhere", result.elsewhere, result.elsewhereCount.toInt(), hit, hasCount = result.here.isEmpty())
 		}
 		if (!result.isPlaceMeant) leading()
+		if (people.isNotEmpty()) {
+			item { GroupWord(stringResource(R.string.search_people)) }
+			items(people, key = { "person ${it.userId}" }) { person -> PlaceRow(person.name, person.email, found.query, { Avatar(person.name) }) { onPerson(person) } }
+		}
 		if (result.deleted.isNotEmpty()) {
 			item { GroupWord(stringResource(R.string.search_deleted)) }
 			items(result.deleted, key = { "deleted ${it.itemId}" }) { ItemRow(it, copies, { onOpen(it.itemId) }, query = found.query) }

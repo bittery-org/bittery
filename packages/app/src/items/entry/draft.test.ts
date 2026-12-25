@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import {
 	bringBack,
+	type Draft,
 	draftOf,
 	fileChangesOf,
+	hasLeftover,
 	isChanged,
 	isContentChanged,
 	itemDataOf,
@@ -80,7 +82,8 @@ test("a link for one-time codes fills in everything it knows", () => {
 		digits: 8,
 		period: 30,
 	});
-	expect(draft.lines).toEqual(["codeSettings"]);
+	expect(draft.lines).toContain("codeSettings");
+	expect(draft.lines).not.toContain("totpIssuer");
 	expect(plain(itemDataOf(draft))).toMatchObject({
 		title: "Example",
 		totpSecret: "JBSW Y3DP EHPK 3PXP",
@@ -106,15 +109,68 @@ test("the key of the codes is named only if somebody could see it", () => {
 	expect(plain(hidden)).toMatchObject({ totpIssuer: "Shop", totpDigits: 6 });
 });
 
-test("another kind keeps the name, the note and the tags", () => {
+const written = (draft: Draft, text: Partial<Draft["text"]>): Draft => ({
+	...draft,
+	text: { ...draft.text, ...text },
+});
+
+test("a remark is the text of a note, and the text of a note is the remark", () => {
 	const login = newDraft("login", "vault", "Door");
-	const draft = withCategory(
-		{ ...login, tags: ["House"], lines: ["tags"] },
-		"secure-note",
+	const remarked = written(
+		{ ...login, tags: ["House"] },
+		{ notes: "Ring twice" },
 	);
-	expect(draft.text.title).toBe("Door");
-	expect(draft.tags).toEqual(["House"]);
-	expect(draft.lines).toEqual(["tags"]);
+	const note = withCategory(remarked, "secure-note");
+	expect(plain(itemDataOf(note))).toMatchObject({
+		title: "Door",
+		note: "Ring twice",
+		tags: ["House"],
+	});
+	const card = withCategory(written(note, { note: "Knock" }), "credit-card");
+	expect(itemDataOf(card).notes).toBe("Knock");
+	expect(card.lines).toContain("notes");
+});
+
+test("whoever comes back to a kind finds everything again, and until then the form says so", () => {
+	const kinds = {
+		login: { username: "lena", password: "secret", totpSecret: "JBSW Y3DP" },
+		"credit-card": { cardNumber: "4111", pin: "1234", billingAddress: "Home" },
+		identity: { firstName: "Lena", ssn: "123", passportNumber: "C01" },
+		totp: { totpSecret: "JBSW Y3DP", totpAccountName: "lena" },
+	} as const;
+	for (const [name, text] of Object.entries(kinds)) {
+		const kind = name as keyof typeof kinds;
+		const start = newDraft(kind, "vault", "Shop");
+		const draft = written(start, text);
+		expect(hasLeftover(draft, start)).toBe(false);
+		const elsewhere = withCategory(draft, "secure-note");
+		expect(hasLeftover(elsewhere, withCategory(start, "secure-note"))).toBe(
+			true,
+		);
+		const back = withCategory(elsewhere, kind);
+		expect(itemDataOf(back)).toEqual(itemDataOf(draft));
+	}
+	const person = newDraft("identity", "vault", "Lena");
+	const phones = [{ ...newEntry.phones(), number: "040 1234" }];
+	const called = withCategory({ ...person, phones }, "login");
+	expect(hasLeftover(called, person)).toBe(true);
+	expect(withCategory(called, "identity").phones).toEqual(phones);
+});
+
+test("a key that fits into both kinds goes along and can be seen", () => {
+	const totp = written(newDraft("totp", "vault"), { totpSecret: "JBSW Y3DP" });
+	const login = withCategory(totp, "login");
+	expect(login.lines).toContain("totpSecret");
+	expect(hasLeftover(login, newDraft("login", "vault"))).toBe(false);
+});
+
+test("choosing a kind alone is nothing that somebody could lose", () => {
+	const start = newDraft("login", "vault");
+	for (const kind of ["identity", "credit-card", "totp"] as const) {
+		const chosen = withCategory(start, kind);
+		expect(isChanged(chosen, withCategory(start, kind))).toBe(false);
+		expect(hasLeftover(chosen, start)).toBe(false);
+	}
 });
 
 test("the address of a website is shown short", () => {

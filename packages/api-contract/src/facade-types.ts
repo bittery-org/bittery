@@ -84,7 +84,6 @@ type WireFinishLoginResponse = Schema<"FinishLoginResponse">;
 export type FinishLoginResponse = Omit<WireFinishLoginResponse, "vaultKeys"> & {
 	vaultKeys: ApiPage<AuthVaultKey>;
 };
-export type RecoveryVerificationInput = Schema<"RecoveryVerificationRequest">;
 export type RenameSessionInput = Schema<"RenameSessionRequest">;
 export type AuthUser = Schema<"MeResponse">;
 export type Session = Omit<

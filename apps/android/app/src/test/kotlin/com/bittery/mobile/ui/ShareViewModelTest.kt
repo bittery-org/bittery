@@ -4,13 +4,22 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.CreatedShareLink
+import com.bittery.mobile.core.protocol.ItemAuthor
+import com.bittery.mobile.core.protocol.ItemCategory
+import com.bittery.mobile.core.protocol.ItemProjection
+import com.bittery.mobile.core.protocol.ItemProjectionStatus
+import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.ObservationRequest
+import com.bittery.mobile.core.protocol.OpenItemProjection
+import com.bittery.mobile.core.protocol.OpenedItem
+import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.SecureNoteItemData
 import com.bittery.mobile.core.protocol.ServerSearch
 import com.bittery.mobile.core.protocol.ShareAccessMode
 import com.bittery.mobile.ui.sharing.Left
@@ -22,7 +31,8 @@ import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -41,7 +51,11 @@ class ShareViewModelTest {
 		val refused = mutableMapOf<String?, RuntimeErrorCode>()
 		val asked = mutableListOf<RuntimeRequest.CreateShare>()
 
-		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
+		/** The Item, or nothing when somebody has deleted it. */
+		val item = MutableStateFlow<OpenedItem?>(null)
+
+		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> =
+			item.map { RuntimeProjection.OpenItem(OpenItemProjection("lena", it)) }
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome =
 			when (request) {
@@ -118,5 +132,30 @@ class ShareViewModelTest {
 		assertEquals(Left.Hours(1), left("2026-12-24T23:29:00+01:00"))
 		assertEquals(Left.Tomorrow, left("2026-12-24T23:30:00Z"))
 		assertEquals(Left.Days(7), left("2026-12-31T22:30:00+01:00"))
+	}
+
+	@Test
+	fun `a new link stays on the page when somebody deletes the Item`() {
+		val core = Links()
+		val listed = ListedItem(category = ItemCategory.SecureNote, favorite = false, itemId = "item", status = ItemProjectionStatus.Authoritative, steps = emptyList(), title = "Safe", vaultId = "home")
+		core.item.value = OpenedItem(
+				ItemProjection(
+					accountId = "lena",
+					changedBy = ItemAuthor.You,
+					createdAt = "",
+					data = PublicItemDraft.SecureNote(SecureNoteItemData(title = "Safe", note = "")),
+					favorite = false,
+					itemId = "item",
+					status = listed.status,
+					updatedAt = "",
+					vaultId = "home",
+				),
+				listed,
+			)
+		val model = open(core)
+		model.create()
+		core.item.value = null
+		assertEquals("Safe", model.item.value?.listed?.title)
+		assertEquals(1, model.links.size)
 	}
 }

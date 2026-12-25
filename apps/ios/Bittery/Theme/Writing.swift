@@ -50,6 +50,8 @@ func writeBars() {
 		(item.normal.badgeBackgroundColor, item.selected.badgeBackgroundColor) = (.systemGray, .systemGray)
 	}
 	UITabBar.appearance().standardAppearance = tabs
+	// The bar at the top of an iPad does not read the appearance.
+	UITabBarItem.appearance().badgeColor = .systemGray
 	UITabBarItem.appearance().setTitleTextAttributes([.font: Fonts.font(.tiny.medium.with { $0.size = 10.5 }, typeSize)], for: .normal)
 }
 

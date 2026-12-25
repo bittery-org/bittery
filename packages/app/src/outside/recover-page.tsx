@@ -198,10 +198,15 @@ export function RecoverPage() {
 /** Has a code sent. The Server never says whether there is an Account for this address. */
 function useSendCode() {
 	const { m } = useI18n();
-	const { api } = useAccountServer();
+	const runtime = useRuntimeClient();
+	const { url: serverUrl, insecureTransportConfirmed } = useAccountServer();
 	return async (email: string): Promise<string | null> => {
 		try {
-			await api.auth.requestRecoveryVerification({ email });
+			await runtime.sendRecoveryCode({
+				serverUrl,
+				insecureTransportConfirmed,
+				email,
+			});
 			return null;
 		} catch (error) {
 			return errorText(error, m.recover_email_refused());

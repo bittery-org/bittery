@@ -45,8 +45,28 @@ private struct LoginLines: View {
 			}
 		}
 		PasswordLine(model: model)
+		// A website may know one no longer. Then it can go without the rest of the login.
+		ForEach(model.draft.passkeys, id: \.credentialId) { passkey in
+			if model.draft.removed.contains(passkey.credentialId) {
+				GoneLine(label: .itemValuePasskey) { model.bringBack(passkey.credentialId) }
+			} else {
+				EntryLine(label: .itemValuePasskey, onRemove: { model.remove(passkey) }) {
+					ViewThatFits(in: .horizontal) {
+						HStack(alignment: .firstTextBaseline, spacing: 8) { words(of: passkey) }
+						VStack(alignment: .leading, spacing: 0) { words(of: passkey) }
+					}
+					.frame(minHeight: 28)
+					.accessibilityElement(children: .combine)
+				}
+			}
+		}
 		CodeKeyLine(model: model, isOptional: true)
 		if model.draft.hasStoredKey || !model.draft[.codeKey].isEmpty { CodeKindLine(model: model) }
+	}
+
+	@ViewBuilder private func words(of passkey: PublicPasskey) -> some View {
+		Text(verbatim: passkey.rpName.isEmpty ? passkey.rpId : passkey.rpName).writing(.row)
+		Text(verbatim: passkey.userName).writing(.small).foregroundStyle(look.inkQuiet)
 	}
 
 	private func url(of website: Website) -> Binding<String> {

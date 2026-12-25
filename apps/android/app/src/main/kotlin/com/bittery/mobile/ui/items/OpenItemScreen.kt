@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.VaultSign
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -70,6 +73,8 @@ import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
 import com.bittery.mobile.ui.vaults.isWritable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 
 /** What somebody can do with the open Item. Copies are said where they were made. */
 class ItemActions(
@@ -83,6 +88,8 @@ class ItemActions(
 	val busyFile: String?,
 	val onOpenFile: (AttachmentProjection) -> Unit,
 	val onSaveFile: (AttachmentProjection) -> Unit,
+	/** Says that the open change was not saved, or asks which of two versions counts. */
+	val decision: @Composable (OpenedItem) -> Unit,
 )
 
 @Composable
@@ -91,6 +98,8 @@ fun OpenItemScreen(
 	vaults: List<VaultProjection>,
 	tagColor: (String) -> Int,
 	actions: ItemActions,
+	/** What is wrong with the password. */
+	passwordHint: @Composable () -> Unit,
 	onEdit: () -> Unit,
 	onShare: () -> Unit,
 	more: MoreActions,
@@ -121,12 +130,14 @@ fun OpenItemScreen(
 		if (open is OpenItem.Gone) QuietPlace(R.drawable.lucide_key_round, text = stringResource(R.string.mobile_error_gone))
 		if (item != null) {
 			Head(item, vaults.find { it.vaultId == item.listed.vaultId }, actions)
+			actions.decision(item)
 			if (item.listed.status == ItemProjectionStatus.Pending)
 				Text(stringResource(R.string.vaults_detail_items_status_pending), Modifier.padding(bottom = 8.dp), look.inkSoft, style = Type.small)
 			val code by model.code.collectAsStateWithLifecycle()
 			val hasSteps = item.listed.category == ItemCategory.Login || item.listed.category == ItemCategory.CreditCard
 			if (hasSteps) SignInSteps(item, code, isShown, actions) { model.isShown.value = !isShown }
 			else MainValue(item, code, actions)
+			if (item.content.unsaved == null && item.content.ownVersion == null && item.listed.deletedAt == null) passwordHint()
 			Rest(item, isShown, !hasSteps, tagColor, actions) { model.isShown.value = !isShown }
 		}
 	}
@@ -208,13 +219,15 @@ private fun Well(content: @Composable ColumnScope.() -> Unit) {
 /** What a website asks for, below each other and in its order. The whole line copies, not only the button. */
 @Composable
 private fun SignInSteps(item: OpenedItem, code: OneTimeCode?, isShown: Boolean, actions: ItemActions, onToggle: () -> Unit) {
-	val steps = item.listed.steps
+	// The question above shows both passwords, and which one counts is the first thing to say.
+	val isAsked = item.content.ownVersion?.differs?.contains("password") == true
+	val steps = if (isAsked) item.listed.steps - ItemStep.Password else item.listed.steps
 	if (steps.isEmpty()) return
 	val next = actions.next?.takeIf { it.itemId == item.listed.itemId && it.step in steps }?.step ?: steps.first()
 	Well {
 		steps.forEachIndexed { index, step ->
 			if (index > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(look.line))
-			StepLine(item, step, code, isShown, isNext = step == next, actions, onToggle)
+			StepLine(item, step, code, isShown, isNext = !isAsked && step == next, actions, onToggle)
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { arrange, type Sorting } from "./arrange";
+import { arrange, letterOf, type Sorting } from "./arrange";
 import type { Item } from "./items-provider";
 import { tagColor } from "./tags";
 
@@ -55,6 +55,27 @@ test("many of each letter get headings, and what is no letter stands under #", (
 		["#", ["1&1", "2FA", "3sat"]],
 		["A", ["Airbnb", "Äpfel", "Audible"]],
 	]);
+});
+
+test("every script has its own letters and its own place", () => {
+	const names = [
+		"Яндекс",
+		"Ёлка",
+		"Ægir",
+		"淘宝",
+		"Ελλάδα",
+		"Еда",
+		"أحمد",
+		"Elm",
+	];
+	const { groups } = arranged(
+		names.map((name) => item(name)),
+		"name",
+	);
+	expect(groups).toEqual([
+		["", ["Ægir", "Elm", "Ελλάδα", "Еда", "Ёлка", "Яндекс", "أحمد", "淘宝"]],
+	]);
+	expect(names.map((name) => letterOf(item(name)))).toEqual([..."ЯЕA淘ΕЕاE"]);
 });
 
 test("what was changed last stands on top, under its time", () => {

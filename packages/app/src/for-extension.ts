@@ -10,6 +10,7 @@ export { CopyClock } from "./items/copy-clock";
 export { placeOf, useCopy } from "./items/copying";
 export { draftOf, newDraft } from "./items/entry/draft";
 export { EntryForm } from "./items/entry/entry-form";
+export { MadeEarlier, useMadePasswords } from "./items/entry/made-passwords";
 export {
 	Quality,
 	RecipeFields,
@@ -43,4 +44,5 @@ export {
 	LanguageLine,
 	LockLine,
 } from "./settings/this-device";
+export { TellLanguage } from "./start/tell-language";
 export { VaultSign } from "./vaults/vault-look";

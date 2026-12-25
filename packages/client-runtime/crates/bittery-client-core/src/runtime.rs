@@ -229,7 +229,7 @@ use crate::{
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
     ItemProjectionStatus, ObservationRequest, ObservationSink, OfflineStatus, RequestCancellation,
     RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    TeardownPhase, TeardownScope, TeardownStatus,
+    TeardownPhase, TeardownScope, TeardownStatus, WordLanguage,
 };
 use std::{
     collections::HashMap,
@@ -245,6 +245,8 @@ pub struct Runtime {
     platform_storage: Arc<PlatformStorage>,
     http_transport: Arc<HttpTransport>,
     auth_client_config: Option<AuthClientConfig>,
+    /// What the host has said last.
+    language: Mutex<Option<WordLanguage>>,
     access: Mutex<Access>,
     /// Held while the list of Accounts changes, and before any of `storage`.
     catalog: tokio::sync::Mutex<()>,
@@ -399,6 +401,7 @@ impl Runtime {
             platform_storage,
             http_transport,
             auth_client_config,
+            language: Mutex::default(),
             access: Mutex::default(),
             catalog: tokio::sync::Mutex::default(),
             storage: Locks::default(),
@@ -519,6 +522,7 @@ impl Runtime {
             request @ Request::SignIn { .. } => self.sign_in(request, cancelled()).await,
             request @ (Request::PrepareSignup
             | Request::CompleteSignup { .. }
+            | Request::SendRecoveryCode { .. }
             | Request::VerifyRecovery { .. }
             | Request::RecoverAccount { .. }
             | Request::DiscardAccountSetup) => {
@@ -604,6 +608,10 @@ impl Runtime {
             Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
                 RuntimeResponse::NetworkReturnNoted
+            }),
+            Request::SetLanguage { language } => self.ensure_not_closed().map(|()| {
+                *self.language.lock().expect("language lock poisoned") = Some(language);
+                RuntimeResponse::LanguageSet
             }),
             Request::InspectLocalData => self.inspect_local_data().await,
             Request::ResetLocalData => self.reset_local_data().await,

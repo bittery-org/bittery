@@ -14,6 +14,9 @@ export function nameOfDevice({
 }: Pick<Device, "deviceName" | "browserName" | "osName">): string {
 	if (browser && system && deviceName === `${browser} on ${system}`)
 		return m.device_software({ browser, system });
+	const [, app, on] =
+		deviceName?.match(/^(Bittery(?: Desktop)?) on (.+)$/) ?? [];
+	if (app && on) return m.device_software({ browser: app, system: on });
 	return deviceName || m.device_unnamed();
 }
 
@@ -33,10 +36,9 @@ function appName(platform: string): string {
 			return m.device_app_desktop();
 		case "extension":
 			return m.device_app_extension();
-		case "ios":
-			return "iOS";
-		case "android":
-			return "Android";
+		// The Server calls every phone so.
+		case "mobile":
+			return m.device_app_mobile();
 		default:
 			return m.device_app_browser();
 	}

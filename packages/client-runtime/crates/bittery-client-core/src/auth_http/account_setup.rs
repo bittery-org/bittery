@@ -5,8 +5,8 @@ use crate::server_contract::{
     ApiMetadata, DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest,
     EmailChangeCodeResponse, EmailChangeRequest, EmailCheckRequest, EmailCheckResponse, ErrorCode,
     PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
-    ResetPasswordRequest, SecretKeyRotationRequest, ServerAddressResponse, SignupRequest,
-    VerifyRecoveryRequest, VerifyRecoveryResponse,
+    RecoveryVerificationRequest, ResetPasswordRequest, SecretKeyRotationRequest,
+    ServerAddressResponse, SignupRequest, VerifyRecoveryRequest, VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -182,6 +182,24 @@ impl AuthHttpClient<'_> {
         Ok(answer.secret_key_hint)
     }
 
+    /// The Server answers the same whether or not somebody has an Account with this address.
+    pub(crate) async fn send_recovery_code(
+        &self,
+        email: &str,
+        cancellation: RequestCancellation,
+    ) -> Result<(), RuntimeError> {
+        self.account_read(
+            &["api", "v1", "auth", "recovery-verifications"],
+            None,
+            &RecoveryVerificationRequest {
+                email: email.to_owned(),
+            },
+            cancellation,
+        )
+        .await
+        .map(|serde::de::IgnoredAny| ())
+    }
+
     /// `None` means that the code is wrong or has expired.
     pub(crate) async fn verify_recovery(
         &self,
@@ -289,7 +307,7 @@ impl AuthHttpClient<'_> {
         let dispatch = self.account_dispatch(HttpMethod::Post, path, token, request)?;
         match self.execute(dispatch, cancellation).await? {
             HttpResponse::Completed {
-                status: 200,
+                status: 200 | 202,
                 headers,
                 body,
             } => {

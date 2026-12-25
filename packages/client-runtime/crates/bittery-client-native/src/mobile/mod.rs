@@ -31,6 +31,9 @@ pub struct CoreConfig {
     /// Belongs to the Runtime alone, and no backup may contain it.
     pub data_dir: String,
     pub app_version: String,
+    /// Like "Android 16". Without it the devices of an Account show a phone without a name.
+    #[uniffi(default = None)]
+    pub system: Option<String>,
 }
 
 /// Why something could not even begin. The code is one of the protocol's `RuntimeErrorCode`.
@@ -320,6 +323,10 @@ async fn open_native(
     .await
     .map_err(|_| unavailable())??;
     let client = AuthClientConfig::new(client_id, ClientPlatform::Mobile, config.app_version)?;
+    let client = match config.system {
+        Some(system) => client.with_system(system)?,
+        None => client,
+    };
     let native = NativeRuntime::open(directory, Arc::new(secrets), client).await?;
     let biometrics = Arc::new(BoundBiometrics::new(keys));
     native.core().install_biometric_port(biometrics);

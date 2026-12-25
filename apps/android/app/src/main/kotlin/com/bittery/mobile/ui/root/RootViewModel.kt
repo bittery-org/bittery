@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -40,9 +41,17 @@ sealed interface Root {
 		val all: List<AccountStatus> = emptyList(),
 		/** One more Account was asked for, and there is a way back to the others. */
 		val isOneMore: Boolean = false,
-	) : Root
+		/** Why the Server opens the Account that was here no more. */
+		val refusal: RuntimeErrorCode? = null,
+		override val isRecovering: Boolean = false,
+	) : Outside
 
-	data class Unlock(val account: AccountStatus, val all: List<AccountStatus>) : Root
+	data class Unlock(val account: AccountStatus, val all: List<AccountStatus>, override val isRecovering: Boolean = false) : Outside
+
+	/** Where somebody can say that they have forgotten their master password. */
+	sealed interface Outside : Root {
+		val isRecovering: Boolean
+	}
 
 	data class Main(val account: AccountStatus, val all: List<AccountStatus>) : Root
 }
@@ -57,6 +66,10 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 	var isLockedByHand = false
 		private set
 	private val tries = MutableStateFlow(0)
+	private val refusal = MutableStateFlow<RuntimeErrorCode?>(null)
+
+	/** The Account opens before somebody has seen their new kit, so this page stays until they are done. */
+	private val recovering = MutableStateFlow<Root?>(null)
 
 	@OptIn(ExperimentalCoroutinesApi::class)
 	val root: StateFlow<Root> =
@@ -65,10 +78,13 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 				core
 					.observe(ObservationRequest.RuntimeStatus(accountId = null))
 					.filterNotNull()
+					.onEach { status -> activeAccount.keepOnly((status as RuntimeProjection.RuntimeStatus).value.accounts.map { it.accountId }.toSet()) }
 					.combine(combine(activeAccount.id, isAdding, moving, ::Triple)) { status, (activeId, isAdding, moving) ->
 						val moved = moving?.let { id -> (status as RuntimeProjection.RuntimeStatus).value.accounts.find { it.accountId == id } }
 						if (isAdding || moved != null) Root.SignIn(moved, isOneMore = true) else rootOf(status, activeId)
 					}
+					.combine(refusal) { root, refusal -> if (root is Root.SignIn && !root.isOneMore) root.copy(refusal = refusal) else root }
+					.combine(recovering) { root, recovering -> recovering ?: root }
 					.onStart { emit(Root.Loading) }
 					.catch { failure -> emit(rootOf(failure as? CoreFailure ?: throw failure)) }
 			}
@@ -77,7 +93,26 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 	/** Opens the storage again, also after it was reset. */
 	fun retry() = tries.update { it + 1 }
 
+	/** The page that asked goes at once, so the next one says why. */
+	fun noteRefusal(code: RuntimeErrorCode) {
+		refusal.value = code
+	}
+
+	fun startRecovery() {
+		recovering.value =
+			when (val now = root.value) {
+				is Root.SignIn -> now.copy(isRecovering = true)
+				is Root.Unlock -> now.copy(isRecovering = true)
+				else -> null
+			}
+	}
+
+	fun endRecovery() {
+		recovering.value = null
+	}
+
 	fun choose(accountId: String) {
+		refusal.value = null
 		isAdding.value = false
 		moving.value = null
 		activeAccount.choose(accountId)

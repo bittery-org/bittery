@@ -49,6 +49,8 @@ class Presence(
 		jobs.cancel(LOCK_JOB)
 		connectivity.registerDefaultNetworkCallback(network)
 		scope.launch {
+			// Somebody may have changed it, here or in the settings of Android.
+			core.request(RuntimeRequest.SetLanguage(context.resources.language))
 			core.request(RuntimeRequest.RecheckDevice)
 			covered.value = false
 		}

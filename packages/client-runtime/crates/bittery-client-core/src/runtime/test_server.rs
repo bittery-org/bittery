@@ -136,7 +136,7 @@ impl Received {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(super) fn header(&self, name: &str) -> Option<&str> {
         let mut headers = self.headers.iter();
         headers
             .find(|(header, _)| header.eq_ignore_ascii_case(name))
@@ -1128,7 +1128,7 @@ impl ServerState {
         )
     }
 
-    fn answer(&mut self, request: &Received) -> Value {
+    pub(super) fn answer(&mut self, request: &Received) -> Value {
         if self.offline {
             return network_failure();
         }

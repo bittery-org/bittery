@@ -4,7 +4,7 @@ use super::logins::is_here;
 use super::shown_items::{ShownItems, ShownVaults};
 use super::*;
 use crate::{
-    found_text::{by_name, plain},
+    found_text::{by_name, in_alphabet, plain, words_in},
     protocol::{
         CardScheme, IdentityItemData, ItemDetail, ItemHeading, ItemListProjection, ItemPlace,
         ItemPlacesProjection, ItemSection, ItemSorting, ItemStep, ListedItem, OpenItemProjection,
@@ -362,10 +362,10 @@ fn arrange(
 }
 
 fn letter(title: &str) -> ItemHeading {
-    let first = plain(title.trim()).chars().next();
-    let first = first.filter(char::is_ascii_lowercase).unwrap_or('#');
+    let first = in_alphabet(title.trim()).chars().next();
+    let first = first.filter(|sign| sign.is_alphabetic()).unwrap_or('#');
     ItemHeading::Letter {
-        letter: first.to_ascii_uppercase().to_string(),
+        letter: first.to_uppercase().to_string(),
     }
 }
 
@@ -460,7 +460,11 @@ impl Titles {
             website: website.filter(|host| !is_server(host)),
             card: card_scheme(&item.data),
             favorite: item.favorite,
-            status: item.status,
+            // What this person wrote waits for an answer, so it is not saved either.
+            status: match item.own_version {
+                Some(_) => ItemProjectionStatus::Failed,
+                None => item.status,
+            },
             steps: steps(item),
             deleted_at: item.deleted_at.clone(),
         }
@@ -475,10 +479,8 @@ impl Titles {
     ) -> Option<ItemDetail> {
         let says_more = website.filter(|website| {
             let name = plain(title);
-            let first = name
-                .split(|sign: char| !sign.is_ascii_alphanumeric())
-                .next();
-            !is_service(website) && !plain(website).contains(first.unwrap_or_default())
+            let first = words_in(&name).next().unwrap_or_default();
+            !is_service(website) && !plain(website).contains(first)
         });
         if let Some(website) = says_more.filter(|_| self.has_twin(title)) {
             return Some(ItemDetail::Text {

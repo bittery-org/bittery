@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,19 +34,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
-import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.NamedVaultAccess
-import com.bittery.mobile.core.protocol.RuntimeOutcome
-import com.bittery.mobile.core.protocol.RuntimeRequest
-import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultRole
+import com.bittery.mobile.ui.account.PersonLine
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonSize
@@ -59,29 +57,24 @@ import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.VaultTile
 import com.bittery.mobile.ui.components.vaultPicture
 import com.bittery.mobile.ui.peopleWord
+import com.bittery.mobile.ui.team.TeamViewModel
+import com.bittery.mobile.ui.team.label
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
+import com.bittery.mobile.ui.theme.quiet
+import kotlinx.coroutines.flow.map
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
 private const val MANY = 8
 
-class MembersViewModel(private val core: CoreClient, private val accountId: String, private val vaultId: String) : ViewModel() {
-	val team = TeamPeople(core, accountId, viewModelScope)
-
-	/** How many passwords somebody in this Vault could see. */
-	suspend fun countPasswordsSeen(): Int {
-		val answer = core.request(RuntimeRequest.CountPasswordsSeen(accountId, listOf(vaultId))) as? RuntimeOutcome.Succeeded
-		return (answer?.value as? RuntimeResponse.PasswordsSeenCounted)?.count?.toInt() ?: 0
-	}
-}
-
 /** Who sees a Vault, and what each of them may do. */
 @Composable
-fun MembersScreen(model: MembersViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds, onBack: () -> Unit) {
+fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds, formerMembers: @Composable () -> Unit, onBack: () -> Unit) {
+	LaunchedEffect(Unit) { team.load() }
 	val canManage = vault.isShared && vault.isManaged
-	val strangers = deeds.memory.strangersIn(vault)
+	val strangers = deeds.memoryOf(accountId).strangersIn(vault)
 	var leaving by remember { mutableStateOf<VaultMemberProjection?>(null) }
 	FormFrame(button = { Button(stringResource(R.string.done), onBack, size = ButtonSize.Wide) }) {
 		Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -101,20 +94,21 @@ fun MembersScreen(model: MembersViewModel, vault: VaultProjection, accountId: St
 				stringResource(R.string.members_strangers, LocalResources.current.peopleWord(strangers.map { it.name })),
 				stringResource(R.string.members_strangers_text),
 			) {
-				Button(stringResource(R.string.members_strangers_right), { deeds.memory.acceptStrangers(vault.vaultId) }, size = ButtonSize.Wide)
+				Button(stringResource(R.string.members_strangers_right), { deeds.memoryOf(accountId).acceptStrangers(vault.vaultId) }, size = ButtonSize.Wide)
 			}
+		if (canManage) formerMembers()
 		Column {
 			vault.members.forEachIndexed { index, member ->
 				PersonLine(member.name, member.email, isFirst = index == 0, isYou = member.isYou, isNew = member in strangers) {
 					MemberRole(vault, member, accountId, deeds) { leaving = member }
 				}
 			}
-			if (canManage) Waiting(model.team.all, vault, accountId, deeds)
+			if (canManage) Waiting(team.others, vault, accountId, deeds)
 		}
-		if (canManage) Missing(model.team, vault, accountId, deeds)
+		if (canManage) Missing(team, vault, accountId, deeds)
 		if (vault.isOwned && !vault.isShared) OnlyYou(vault, accountId, deeds)
 	}
-	leaving?.let { member -> RemoveQuestion(model, vault, member, accountId, deeds) { leaving = null } }
+	leaving?.let { member -> RemoveFromVault(team, vault, member, accountId, deeds) { leaving = null } }
 }
 
 @Composable
@@ -158,10 +152,10 @@ private fun Waiting(team: List<TeamPageMember>, vault: VaultProjection, accountI
 
 /** Who is in the Team and not in this Vault. */
 @Composable
-private fun Missing(team: TeamPeople, vault: VaultProjection, accountId: String, deeds: VaultDeeds) {
+private fun Missing(team: TeamViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds) {
 	var isChoosing by remember { mutableStateOf(false) }
-	if (team.isUnknown) return Text(stringResource(R.string.members_missing_unknown), color = look.inkQuiet, style = Type.small)
-	val missing = team.all.filter { person -> vault.members.none { it.userId == person.userId } && person.waitingVaults.none { it.vaultId == vault.vaultId } }
+	if (team.page == null && team.problem != null) return Text(stringResource(R.string.members_missing_unknown), color = look.inkQuiet, style = Type.small)
+	val missing = team.others.filter { person -> vault.members.none { it.userId == person.userId } && person.waitingVaults.none { it.vaultId == vault.vaultId } }
 	fun add(people: List<TeamPageMember>) = deeds.give(accountId, people, listOf(NamedVaultAccess(name = vault.name, role = VaultRole.Member, vaultId = vault.vaultId)))
 	when {
 		missing.isEmpty() -> Unit
@@ -206,37 +200,51 @@ private val VaultProjectionRole.label
 
 /** What somebody may do in the Vault. Nobody changes the owner, and admins do not change each other. */
 @Composable
-private fun MemberRole(vault: VaultProjection, member: VaultMemberProjection, accountId: String, deeds: VaultDeeds, onRemove: () -> Unit) {
-	var isChoosing by remember { mutableStateOf(false) }
+fun MemberRole(vault: VaultProjection, member: VaultMemberProjection, accountId: String, deeds: VaultDeeds, onRemove: () -> Unit) {
 	val role = stringResource(member.role.label)
 	val canChange = !member.isYou && member.role != VaultProjectionRole.Owner && (vault.isOwned || (vault.isManaged && member.role != VaultProjectionRole.Admin))
 	if (!canChange) return Text(role, color = look.inkQuiet, style = Type.small)
-	val name = firstNameOf(member.name)
-	Opener(
-		role,
-		stringResource(R.string.members_role_of, name, role),
-		{ isChoosing = true },
-		Modifier.offset(x = 8.dp),
+	RoleMenu(
+		member.name,
+		when (member.role) {
+			VaultProjectionRole.Owner -> VaultRole.Owner
+			VaultProjectionRole.Admin -> VaultRole.Admin
+			VaultProjectionRole.Member -> VaultRole.Member
+			VaultProjectionRole.ReadOnly -> VaultRole.ReadOnly
+		},
+		stringResource(R.string.members_role_of, firstNameOf(member.name), role),
+		stringResource(R.string.members_remove_from, vault.name),
+		onChange = { deeds.changeRole(accountId, vault.vaultId, member.userId, it) },
+		onRemove,
 		busy = if (deeds.isBusy(member.userId)) stringResource(R.string.members_role_changing) else null,
-		ink = look.inkSoft,
-		writing = Type.small.medium,
 	)
+}
+
+/** What somebody may do in a Vault, and the way to take it from them. */
+@Composable
+fun RoleMenu(
+	title: String,
+	role: VaultRole,
+	/** For TalkBack: whose role this is. */
+	label: String,
+	removeLabel: String,
+	onChange: (VaultRole) -> Unit,
+	onRemove: () -> Unit,
+	busy: String? = null,
+) {
+	var isChoosing by remember { mutableStateOf(false) }
+	Opener(stringResource(role.label), label, { isChoosing = true }, Modifier.offset(x = 8.dp), busy, look.inkSoft, Type.small.medium)
 	if (isChoosing)
 		ChoiceSheet(
-			member.name,
-			listOf(VaultRole.Admin to VaultProjectionRole.Admin, VaultRole.Member to VaultProjectionRole.Member, VaultRole.ReadOnly to VaultProjectionRole.ReadOnly)
-				.map { (role, shown) -> Choice(role, stringResource(shown.label)) },
-			when (member.role) {
-				VaultProjectionRole.Admin -> VaultRole.Admin
-				VaultProjectionRole.Member -> VaultRole.Member
-				else -> VaultRole.ReadOnly
-			},
-			onChoose = { deeds.changeRole(accountId, vault.vaultId, member.userId, it) },
+			title,
+			listOf(VaultRole.Admin, VaultRole.Member, VaultRole.ReadOnly).map { Choice(it, stringResource(it.label)) },
+			role,
+			onChange,
 			onLeave = { isChoosing = false },
 		) {
 			SheetEntry(
 				R.drawable.lucide_log_out,
-				stringResource(R.string.members_remove_from, vault.name),
+				removeLabel,
 				{
 					isChoosing = false
 					onRemove()
@@ -247,9 +255,8 @@ private fun MemberRole(vault: VaultProjection, member: VaultMemberProjection, ac
 }
 
 @Composable
-private fun RemoveQuestion(model: MembersViewModel, vault: VaultProjection, member: VaultMemberProjection, accountId: String, deeds: VaultDeeds, onLeave: () -> Unit) {
+fun RemoveFromVault(team: TeamViewModel, vault: VaultProjection, member: VaultMemberProjection, accountId: String, deeds: VaultDeeds, onLeave: () -> Unit) {
 	val name = firstNameOf(member.name)
-	val seen by produceState(0) { value = model.countPasswordsSeen() }
 	Question(
 		stringResource(R.string.members_remove_title, name, vault.name),
 		stringResource(R.string.members_remove, name),
@@ -259,12 +266,19 @@ private fun RemoveQuestion(model: MembersViewModel, vault: VaultProjection, memb
 		isDangerous = true,
 		busy = if (deeds.isBusy(member.userId)) stringResource(R.string.members_removing) else null,
 	) {
-		Point(R.drawable.lucide_log_out, stringResource(R.string.members_remove_at_once), stringResource(R.string.members_remove_at_once_text, name))
-		if (seen > 0)
-			Point(
-				R.drawable.lucide_eye,
-				if (seen == 1) stringResource(R.string.members_could_see_one, name) else stringResource(R.string.members_could_see, name, seen),
-				stringResource(R.string.members_could_see_text),
-			)
+		WhatLeavingMeans(team, name, stringResource(R.string.members_remove_at_once_text, name), listOf(vault.vaultId))
 	}
+}
+
+/** What somebody has to know before they take these Vaults from a person. */
+@Composable
+fun WhatLeavingMeans(team: TeamViewModel, name: String, access: String, vaultIds: List<String>) {
+	val seen by produceState(0) { value = team.countPasswordsSeen(vaultIds) }
+	Point(R.drawable.lucide_log_out, stringResource(R.string.members_remove_at_once), access)
+	if (seen > 0)
+		Point(
+			R.drawable.lucide_eye,
+			if (seen == 1) stringResource(R.string.members_could_see_one, name) else stringResource(R.string.members_could_see, name, seen),
+			stringResource(R.string.members_could_see_text),
+		)
 }

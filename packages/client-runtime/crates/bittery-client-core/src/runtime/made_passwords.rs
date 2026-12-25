@@ -67,8 +67,12 @@ impl Runtime {
         }
         let now = self.clock.now_ms()?;
         // The website is enough, and what stands behind it can say more than anybody wants to keep.
-        let website = address.and_then(websites::page);
-        let website = website.map(|page| websites::website(&page));
+        let website = address.and_then(|address| {
+            let page = websites::page(address);
+            // In a form it stands as somebody wrote it.
+            let page = page.or_else(|| websites::page(&format!("https://{}", address.trim())));
+            page.map(|page| websites::website(&page))
+        });
         let waits = waits_for.and_then(|item_id| {
             let instead = password_of(session, &item_id)?;
             Some(Waits { item_id, instead })

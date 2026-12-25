@@ -1,7 +1,11 @@
 /** The small window at the sign of Bittery. All of it runs on the Runtime in the offscreen document. */
 
 import "./window.css";
-import { ItemsProvider, PlatformProvider } from "@bittery/app/for-extension";
+import {
+	ItemsProvider,
+	PlatformProvider,
+	TellLanguage,
+} from "@bittery/app/for-extension";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
 import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import {
@@ -40,6 +44,7 @@ export function showWindow(
 		<QueryClientProvider client={new QueryClient()}>
 			<RuntimeProvider client={client}>
 				<I18nProvider>
+					<TellLanguage />
 					<WithApp>
 						{question ? (
 							<PasskeyQuestionPage

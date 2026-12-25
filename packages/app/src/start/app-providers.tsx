@@ -3,6 +3,7 @@ import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { TellLanguage } from "./tell-language";
 
 /** What every page needs around it. */
 export function AppProviders({
@@ -17,7 +18,10 @@ export function AppProviders({
 	return (
 		<I18nProvider>
 			<QueryClientProvider client={queryClient}>
-				<RuntimeProvider client={runtimeClient}>{children}</RuntimeProvider>
+				<RuntimeProvider client={runtimeClient}>
+					<TellLanguage />
+					{children}
+				</RuntimeProvider>
 			</QueryClientProvider>
 		</I18nProvider>
 	);

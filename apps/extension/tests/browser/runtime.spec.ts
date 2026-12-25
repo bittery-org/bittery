@@ -958,8 +958,7 @@ test("a strong password is saved by itself, but only once the website has taken 
 		await page.bringToFront();
 		await helper.evaluate(() => chrome.action.openPopup());
 		await click("Make a password");
-		await expect.poll(text).toContain("Made earlier");
-		expect(await text()).toContain(refused);
+		await expect.poll(text).toContain(refused);
 		expect(await text()).toContain("Use on the page");
 		await helper.evaluate(() =>
 			chrome.extension.getViews({ type: "popup" })[0]?.close(),

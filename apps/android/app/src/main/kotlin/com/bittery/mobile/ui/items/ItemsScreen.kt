@@ -105,15 +105,15 @@ fun ItemsScreen(
 	onNewVault: () -> Unit,
 	/** Which Vault this is, above what lies in it. */
 	vaultHead: @Composable (vault: VaultProjection, itemCount: Int, isClosed: Boolean) -> Unit,
+	/** What waits for somebody, above all Items. */
+	today: @Composable () -> Unit,
 ) {
 	val place by model.place.collectAsStateWithLifecycle()
 	val list by model.list.collectAsStateWithLifecycle()
 	val places by model.places.collectAsStateWithLifecycle()
-	val found by model.found.collectAsStateWithLifecycle()
 	val rows = rememberLazyListState()
 	LaunchedEffect(place) { rows.scrollToItem(0) }
 	BackHandler(place != ItemPlace.Everything) { model.goTo(ItemPlace.Everything) }
-	if (found != null) return SearchResults(checkNotNull(found), places, copies, onOpen, model::goTo) { onNew(checkNotNull(found).query) }
 	val shown = list
 	val ways = places
 	if (offline != null && offline.completeAt == null && ways?.itemCount == 0L) return NothingHereYet()
@@ -127,7 +127,7 @@ fun ItemsScreen(
 			val count = shown.sections.sumOf { it.items.size }
 			// Not one Item of it opens, so it is the key that is missing here.
 			val isClosed = vault != null && count == 0 && shown.unreadable > 0
-			val head: (@Composable () -> Unit)? = vault?.let { { vaultHead(it, count, isClosed) } }
+			val head: (@Composable () -> Unit)? = if (place == ItemPlace.Everything) today else vault?.let { { vaultHead(it, count, isClosed) } }
 			if (count == 0 && (isClosed || shown.unreadable == 0L))
 				Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(aboveDock)) {
 					head?.invoke()

@@ -71,8 +71,8 @@ class BrokenStorageViewModel(private val core: CoreClient, private val onReset: 
 }
 
 @Composable
-fun BrokenStorageScreen(core: CoreClient, onRetry: () -> Unit) {
-	val model = viewModel { BrokenStorageViewModel(core, onRetry) }
+fun BrokenStorageScreen(core: CoreClient, onRetry: () -> Unit, onReset: () -> Unit) {
+	val model = viewModel { BrokenStorageViewModel(core, onReset) }
 	val reset by model.reset.collectAsStateWithLifecycle()
 	MessagePage(R.drawable.lucide_triangle_alert, R.string.mobile_storage_title, R.string.mobile_storage_text) {
 		Button(

@@ -74,6 +74,13 @@ class ItemsViewModel(
 			.map { (it as RuntimeProjection.ItemPlaces?)?.value }
 			.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
+	/** Some Vaults are not here, and nothing says which. */
+	val isTravelling: StateFlow<Boolean> =
+		core
+			.observeOpen(ObservationRequest.TravelMode(accountId))
+			.map { (it as RuntimeProjection.TravelMode?)?.value?.isOn == true }
+			.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
 	/** `null` while nobody searches. */
 	val found: StateFlow<Found?> =
 		combine(snapshotFlow { query.text.trim().toString() }.distinctUntilChanged(), chosenPlace, list) { query, place, _ ->
