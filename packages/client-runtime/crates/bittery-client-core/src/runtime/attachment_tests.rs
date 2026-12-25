@@ -149,6 +149,19 @@ async fn an_uncertain_upload_counts_when_the_server_has_it_and_a_refused_one_nev
     assert_eq!(sent(&device, "POST", "/items/bank/attachments"), 1);
 }
 
+/// The Server has confirmed the file, and only the look at its Item gets no answer.
+#[tokio::test]
+async fn a_file_that_the_server_has_counts_without_a_last_look() {
+    let (device, _) = device().await;
+    let look = "GET /api/v1/items/bank".into();
+    device.server.state().strange = Some((look, json_network_failure()));
+    let uploaded = device.upload("bank", CONTENT).await;
+    device.server.state().strange = None;
+    uploaded.unwrap();
+    device.wait_a_while().await;
+    assert_eq!(names(&device), ["notes.txt", "report.txt"]);
+}
+
 #[tokio::test]
 async fn a_damaged_download_is_never_handed_over() {
     let (device, storage) = device().await;

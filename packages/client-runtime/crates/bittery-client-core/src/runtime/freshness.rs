@@ -33,7 +33,7 @@ impl Contact {
     pub(super) fn offline(&self, state: &AccountState) -> Option<OfflineStatus> {
         let is_missing = self.is_offline() || has_nothing(state) && self.has_given_up();
         is_missing.then(|| {
-            let at = self.complete_at_ms.max(state.complete_at_ms);
+            let at = self.complete_at_ms.or(state.complete_at_ms);
             OfflineStatus {
                 complete_at: at.and_then(|at| super::create::rfc3339(at).ok()),
             }
@@ -110,7 +110,8 @@ impl Runtime {
         contact(&mut self.access());
         let state = self.replica.snapshot(&scope.account_id);
         let known = state.and_then(|state| state.complete_at_ms).unwrap_or(0);
-        if now_ms.saturating_sub(known) >= STORE_AFTER_MS {
+        // Somebody may have set the clock back since.
+        if now_ms.abs_diff(known) >= STORE_AFTER_MS {
             let stored = self.change_account(scope, |state| {
                 state.complete_at_ms = Some(now_ms);
                 Ok(())

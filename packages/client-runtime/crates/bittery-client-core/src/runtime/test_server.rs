@@ -103,10 +103,10 @@ impl ServerMember {
 }
 
 impl ServerVault {
-    fn json(&self) -> Value {
+    fn json(&self, name: &str) -> Value {
         let person = ServerMember {
             id: USER.into(),
-            name: "User One".into(),
+            name: name.into(),
             role: self.role,
         };
         let members = [&person].into_iter().chain(&self.others);
@@ -187,9 +187,11 @@ pub(super) struct ServerState {
     ended: BTreeMap<String, &'static str>,
     sessions: Vec<Session>,
     issued_tokens: usize,
+    /// How long a Session lasts.
+    pub(super) session_ms: u64,
     pub(super) now_ms: u64,
     pub(super) renewals: usize,
-    /// Requests whose path contains this get this answer, whatever they ask for.
+    /// Requests whose method and path contain this get this answer, whatever they ask for.
     pub(super) strange: Option<(String, Value)>,
     /// Requests that were refused because of their Session.
     pub(super) refused_sessions: usize,
@@ -443,7 +445,7 @@ impl ServerState {
     /// Answers the token and when it ends.
     pub(super) fn sign_in(&mut self) -> (String, u64) {
         let token = self.issue_token();
-        let ends_at_ms = self.now_ms + SESSION_MS;
+        let ends_at_ms = self.now_ms + self.session_ms;
         self.sessions.push(Session {
             token: token.clone(),
             ends_at_ms,
@@ -625,14 +627,15 @@ impl ServerState {
 
     fn renew(&mut self, request: &Received) -> Value {
         let (token, now_ms) = (self.issue_token(), self.now_ms);
+        let ends_at_ms = now_ms + self.session_ms;
         let used = request.header("authorization").unwrap_or_default();
         let used = used.trim_start_matches("Bearer ").to_owned();
         let session = self.session(request).expect("the Session was checked");
         session.replaced = Some((used, now_ms + 60_000));
         session.token = token.clone();
-        session.ends_at_ms = now_ms + SESSION_MS;
+        session.ends_at_ms = ends_at_ms;
         self.renewals += 1;
-        let expires_at = super::create::rfc3339(now_ms + SESSION_MS).unwrap();
+        let expires_at = super::create::rfc3339(ends_at_ms).unwrap();
         completed(
             200,
             &json!({ "token": token, "sessionId": "session", "expiresAt": expires_at }),
@@ -669,6 +672,65 @@ impl ServerState {
             "vaultId": vault_id, "clientId": null, "metadata": null,
             "timestamp": self.now_ms.to_string(), "version": 1
         }));
+    }
+
+    /// Whether the User has this Vault with them.
+    fn stays(&self, vault_id: &str) -> bool {
+        let staying = self.staying.as_ref();
+        staying.is_none_or(|staying| staying.iter().any(|id| id == vault_id))
+    }
+
+    /// Whether the User is in this Vault and is sent anything about it.
+    fn shows(&self, vault_id: &str) -> bool {
+        self.vault(vault_id).is_some() && self.stays(vault_id)
+    }
+
+    /// `VISIBLE` of the Server. Some events are only for the User that they are about.
+    fn shows_event(&self, event: &Value) -> bool {
+        let is_personal = matches!(
+            event["type"].as_str().unwrap(),
+            "vault_deleted"
+                | "vault_access_revoked"
+                | "travel_mode_updated"
+                | "operation_resolved"
+                | "item_favorite_updated"
+        );
+        match event["vaultId"].as_str() {
+            Some(vault_id) if is_personal => self.stays(vault_id),
+            Some(vault_id) => self.shows(vault_id),
+            None => is_personal,
+        }
+    }
+
+    /// Work that a Device has accepted may still name a Vault that stays at home, and nothing else may.
+    fn refusal_on_a_journey(&self, request: &Received) -> Option<Value> {
+        let vault_of = |item_id: &str| {
+            let item = self.items.iter().find(|item| item.id == item_id);
+            item.map(|item| item.vault_id.as_str())
+        };
+        let steps: Vec<&str> = request.path.split('/').skip(3).collect();
+        let vault_id = match &steps[..] {
+            _ if request.header("idempotency-key").is_some() => None,
+            ["vaults", vault_id, ..] => Some(*vault_id),
+            ["items", item_id, ..] => vault_of(item_id),
+            ["attachments", id, ..] => {
+                let mut files = self.items.iter().flat_map(|item| &item.attachments);
+                files
+                    .find(|file| file.id == *id)
+                    .map(|file| file.vault_id.as_str())
+            }
+            ["operations", id] => self.decisions.get(*id).and_then(|decision| {
+                let result = &decision.outcome["result"];
+                let vault_id = result["vaultId"].as_str();
+                vault_id.or_else(|| vault_of(result["itemId"].as_str()?))
+            }),
+            _ => None,
+        };
+        vault_id.filter(|id| !self.stays(id))?;
+        Some(match steps[0] {
+            "vaults" => problem(403, "FORBIDDEN"),
+            _ => problem(404, "NOT_FOUND"),
+        })
     }
 
     fn cursor(&self) -> Value {
@@ -714,6 +776,11 @@ impl ServerState {
         take_sealed(&mut item, body);
         let answer = applied(&item);
         self.items.push(item);
+        answer
+    }
+
+    fn create_item(&mut self, vault_id: &str, item_id: &str, body: &Value) -> Value {
+        let answer = self.new_item(vault_id, item_id, body);
         self.event("item_created", "item", item_id, Some(vault_id));
         answer
     }
@@ -728,7 +795,7 @@ impl ServerState {
                 let result = match self.refusal(vault_id, &body["vaultKeyVersion"]) {
                     Some(code) => rejected(code),
                     None if self.item_mut(item_id).is_some() => rejected("item_id_conflict"),
-                    None => self.new_item(vault_id, item_id, &body),
+                    None => self.create_item(vault_id, item_id, &body),
                 };
                 ("create_item", result)
             }
@@ -764,6 +831,7 @@ impl ServerState {
             ("PATCH", ["items", item_id, "favorite"]) => {
                 ("set_item_favorite", self.star(item_id, &body))
             }
+            ("POST", ["items", item_id, "share-links"]) => ("create_share", self.share(item_id)),
             (method, ["items", item_id, action @ ..]) => {
                 let if_match = request
                     .header("if-match")
@@ -803,11 +871,11 @@ impl ServerState {
             others: Vec::new(),
             former: Vec::new(),
         });
-        self.event("vault_created", "vault", vault_id, Some(vault_id));
         if let Some(staying) = &mut self.staying {
             staying.push(vault_id.into());
             self.event("travel_mode_updated", "user", USER, None);
         }
+        self.event("vault_created", "vault", vault_id, Some(vault_id));
         json!({ "status": "applied", "vaultId": vault_id })
     }
 
@@ -840,6 +908,12 @@ impl ServerState {
         }
         for item in items {
             self.new_item(vault_id, &text(item, "itemId"), item);
+        }
+        // No event names the Items.
+        if !items.is_empty() {
+            self.event("vault_updated", "vault", vault_id, Some(vault_id));
+            let event = self.events.last_mut().unwrap();
+            event["metadata"] = json!({ "reason": "bulk_import", "importedCount": items.len() });
         }
         json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
     }
@@ -918,7 +992,12 @@ impl ServerState {
             _ => take_sealed(item, body),
         }
         let answer = applied(item);
+        let now_in = item.vault_id.clone();
         self.event(event, "item", item_id, Some(&vault_id));
+        // Whoever is in only one of the two Vaults hears of it as well.
+        if kind == "move_item" {
+            self.event(event, "item", item_id, Some(&now_in));
+        }
         (kind, answer)
     }
 
@@ -950,20 +1029,16 @@ impl ServerState {
         completed(200, &outcome)
     }
 
-    fn share_link(&self, operation_id: &str, item: &str) -> Value {
-        let is_here = |it: &AuthorityItemRecord| item.ends_with(&format!("/{}", it.id));
-        let result = if self.items.iter().any(is_here) {
-            json!({
-                "status": "applied", "shareLinkId": "link",
-                "baseShareUrl": "https://share.example.test/", "expiresAt": "2099-01-01T00:00:00Z"
-            })
-        } else {
-            rejected("item_not_found")
+    fn share(&mut self, item_id: &str) -> Value {
+        let Some(item) = self.items.iter().find(|item| item.id == item_id) else {
+            return rejected("item_not_found");
         };
-        completed(
-            200,
-            &json!({ "operationId": operation_id, "kind": "create_share", "result": result }),
-        )
+        let vault_id = item.vault_id.clone();
+        self.event("item_updated", "item", item_id, Some(&vault_id));
+        json!({
+            "status": "applied", "shareLinkId": "link",
+            "baseShareUrl": "https://share.example.test/", "expiresAt": "2099-01-01T00:00:00Z"
+        })
     }
 
     /// The online requests about files.
@@ -998,9 +1073,15 @@ impl ServerState {
                 ));
             }
             ("DELETE", ["attachments", id]) => {
-                for item in &mut self.items {
-                    item.attachments.retain(|file| file.id != *id);
-                }
+                let has_it = |item: &&mut AuthorityItemRecord| {
+                    item.attachments.iter().any(|file| file.id == *id)
+                };
+                let Some(item) = self.items.iter_mut().find(has_it) else {
+                    return Some(problem(404, "NOT_FOUND"));
+                };
+                item.attachments.retain(|file| file.id != *id);
+                let (item_id, vault_id) = (item.id.clone(), item.vault_id.clone());
+                self.event("item_updated", "item", &item_id, Some(&vault_id));
                 return Some(completed(200, &json!({ "success": true })));
             }
             ("POST", ["items", _, "attachment-uploads"]) => "grant",
@@ -1034,13 +1115,24 @@ impl ServerState {
                     file_size: i32::try_from(body["fileSize"].as_i64().unwrap()).unwrap(),
                     ..sealed_file(steps[1], &item.vault_id, &TEST_VAULT_KEY)
                 });
+                let vault_id = item.vault_id.clone();
+                self.event("item_updated", "item", steps[1], Some(&vault_id));
                 json!({ "attachmentId": body["attachmentId"] })
             }
             _ => {
-                let mut files = self.items.iter_mut().flat_map(|item| &mut item.attachments);
-                let file = files.find(|file| file.id == steps[1]).unwrap();
-                file.encrypted_name = text(&body, "encryptedName");
-                file.encryption_iv = text(&body, "encryptionIv");
+                let now = super::create::rfc3339(self.now_ms).unwrap();
+                let named = self.items.iter_mut().find_map(|item| {
+                    let mut files = item.attachments.iter_mut();
+                    let file = files.find(|file| file.id == steps[1])?;
+                    file.encrypted_name = text(&body, "encryptedName");
+                    file.encryption_iv = text(&body, "encryptionIv");
+                    // A Move that was prepared before does not fit any more.
+                    item.version += 1;
+                    item.updated_at = now.clone();
+                    Some((item.id.clone(), item.vault_id.clone()))
+                });
+                let (item_id, vault_id) = named.unwrap();
+                self.event("item_updated", "item", &item_id, Some(&vault_id));
                 json!({ "success": true })
             }
         };
@@ -1052,15 +1144,13 @@ impl ServerState {
             .into_owned()
             .collect();
         let rows: Vec<Value> = if query["phase"] == "vaults" {
-            self.vaults.iter().map(ServerVault::json).collect()
+            let vaults = self.vaults.iter().filter(|vault| self.stays(&vault.id));
+            vaults.map(|vault| vault.json(&self.name)).collect()
         } else {
             if !query.contains_key("cursor") {
                 self.refreshes += 1;
             }
-            let readable = self
-                .items
-                .iter()
-                .filter(|item| self.vault(&item.vault_id).is_some());
+            let readable = self.items.iter().filter(|item| self.shows(&item.vault_id));
             readable.map(as_sent).collect()
         };
         let start: usize = query.get("cursor").map_or(0, |cursor| {
@@ -1087,7 +1177,11 @@ impl ServerState {
             .collect();
         let since = query.get("sinceId").map_or("", String::as_str);
         if self.forgotten_cursors.iter().any(|cursor| cursor == since) {
-            return problem(400, "INVALID_CURSOR");
+            return completed(
+                200,
+                &json!({ "events": [], "cursor": self.cursor(), "hasMore": false,
+                "requiresFullRefresh": true, "wasRestored": false }),
+            );
         }
         if self.never_ends {
             let number = self.received.len();
@@ -1113,7 +1207,8 @@ impl ServerState {
         let mut newer = self
             .events
             .iter()
-            .filter(|event| event["id"].as_str().unwrap() > since);
+            .filter(|event| event["id"].as_str().unwrap() > since)
+            .filter(|event| self.shows_event(event));
         let events: Vec<_> = newer.by_ref().take(100).collect();
         let last = events
             .last()
@@ -1138,7 +1233,10 @@ impl ServerState {
             return problem(404, "NOT_FOUND");
         };
         if self.vault(&item.vault_id).is_none() {
-            return problem(403, "FORBIDDEN");
+            return match with_files {
+                true => problem(404, "NOT_FOUND"),
+                false => problem(403, "FORBIDDEN"),
+            };
         }
         let mut value = as_sent(item);
         if !with_files {
@@ -1192,7 +1290,7 @@ impl ServerState {
             return completed(200, &json!({ "address": address, "shareLinksOpen": true }));
         }
         if let Some((path, answer)) = &self.strange {
-            if request.path.contains(path) {
+            if format!("{} {}", request.method, request.path).contains(path) {
                 return answer.clone();
             }
         }
@@ -1204,6 +1302,9 @@ impl ServerState {
             let token = request.header("authorization").unwrap_or_default();
             let code = self.ended.get(token.trim_start_matches("Bearer "));
             return problem(401, code.copied().unwrap_or("UNAUTHORIZED"));
+        }
+        if let Some(refusal) = self.refusal_on_a_journey(request) {
+            return refusal;
         }
         if request.path == "/api/v1/sessions/current" && request.method == "DELETE" {
             let token = self.session(request).unwrap().token.clone();
@@ -1242,9 +1343,6 @@ impl ServerState {
             if self.writes_fail {
                 return network_failure();
             }
-            if let Some(item) = request.path.strip_suffix("/share-links") {
-                return self.share_link(&operation_id, item);
-            }
             let answer = self.operation(&operation_id, request);
             if self.lose_replies > 0 {
                 self.lose_replies -= 1;
@@ -1264,6 +1362,15 @@ impl ServerState {
         if path == "/api/v1/users/me" {
             if request.method == "PATCH" {
                 self.name = text(&request.json(), "name");
+                // Everybody who shares a Vault with this User reads it there.
+                for vault_id in self
+                    .vaults
+                    .iter()
+                    .map(|it| it.id.clone())
+                    .collect::<Vec<_>>()
+                {
+                    self.event("vault_updated", "vault", &vault_id, Some(&vault_id));
+                }
                 return completed(200, &json!({ "success": true }));
             }
             completed(200, &self.me())
@@ -1385,6 +1492,7 @@ impl TestServer {
                 signed_out: Vec::new(),
                 sessions: Vec::new(),
                 issued_tokens: 0,
+                session_ms: SESSION_MS,
                 leaks: Vec::new(),
                 asked_about_leaks: Vec::new(),
                 asset_links: HashMap::new(),
@@ -1500,7 +1608,7 @@ impl TestServer {
                 "category": category,
                 "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "",
             });
-            state.new_item(vault_id, item_id, &body);
+            state.create_item(vault_id, item_id, &body);
             seal_item(state.item_mut(item_id).unwrap(), content, &key);
         });
     }
@@ -1538,21 +1646,7 @@ impl TestServer {
     }
 
     pub(super) fn remove_member(&self, vault_id: &str, user_id: &str) {
-        self.change(|state| {
-            let ended = super::create::rfc3339(state.now_ms).unwrap();
-            let vault = state.vault_mut(vault_id);
-            let former = vault.others.iter().find(|other| other.id == user_id);
-            vault.former.extend(former.map(|person| {
-                json!({ "userId": person.id, "name": person.name, "accessEndedAt": ended })
-            }));
-            vault.others.retain(|other| other.id != user_id);
-            state.event(
-                "vault_member_removed",
-                "vault_member",
-                user_id,
-                Some(vault_id),
-            );
-        });
+        self.change(|state| state.end_access(vault_id, user_id));
     }
 
     /// Somebody else edits an Item.
@@ -1716,6 +1810,23 @@ impl TestServer {
 }
 
 impl ServerState {
+    /// Somebody else loses a Vault. They hear of it in an event of their own.
+    pub(super) fn end_access(&mut self, vault_id: &str, user_id: &str) {
+        let ended = super::create::rfc3339(self.now_ms).unwrap();
+        let vault = self.vault_mut(vault_id);
+        let former = vault.others.iter().find(|other| other.id == user_id);
+        vault.former.extend(former.map(
+            |person| json!({ "userId": person.id, "name": person.name, "accessEndedAt": ended }),
+        ));
+        vault.others.retain(|other| other.id != user_id);
+        self.event(
+            "vault_member_removed",
+            "vault_member",
+            user_id,
+            Some(vault_id),
+        );
+    }
+
     fn known_leaks(&mut self, request: Received) -> Value {
         let beginning = request.path.rsplit('/').next().unwrap().to_owned();
         self.asked_about_leaks.push(request);
