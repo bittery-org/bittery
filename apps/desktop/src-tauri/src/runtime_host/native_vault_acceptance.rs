@@ -1,4 +1,5 @@
-//! Actual Core/Server deletion racing all Item categories in the existing process-restart fixture.
+//! A Vault is deleted right after an Item of each category was made in it, all without a connection, and
+//! the answer to the deletion is lost.
 //! Network faults discard real replies; this module never supplies a semantic outcome.
 use super::{tests, NativeRuntime};
 use bittery_client_core::{
@@ -251,15 +252,25 @@ pub(super) fn verify_pending(account: &AccountId, directory: &Path) -> Result<()
     if witness.accepted.len() != 6 {
         return Err("Vault deletion witness omitted an Item category".into());
     }
+    // The Items are at the Server. Only the deletion still waits for an answer.
     for accepted in &witness.accepted {
+        let stored = accepted_row(&connection, account, &accepted.id);
+        if accepted.id != witness.delete_id {
+            if let Ok(stored) = stored {
+                if decode(&stored)?["applied"] != Value::Bool(true) {
+                    return Err("The deletion went before an Item of its Vault".into());
+                }
+            }
+            continue;
+        }
         let original = decode(&accepted.payload)?;
-        let current = decode(&accepted_row(&connection, account, &accepted.id)?)?;
+        let current = decode(&stored?)?;
         for field in ["operationId", "kind", "target", "request"] {
             if original.get(field) != current.get(field) {
-                return Err("Accepted Vault race request changed before replay".into());
+                return Err("The accepted deletion changed before it was sent again".into());
             }
         }
-        if current["rejected"] != Value::Null {
+        if current["rejected"] != Value::Null || current["applied"] == Value::Bool(true) {
             return Err("Deletion outcome became known before actual process loss".into());
         }
     }
@@ -283,18 +294,16 @@ pub(super) async fn converge(
             else {
                 return Err("Cannot observe Vault race completion".into());
             };
-            let complete = witness.accepted.iter().all(|accepted| {
-                operations.operations.iter().any(|operation| {
-                    operation.operation_id == accepted.id
-                        && if accepted.id == witness.delete_id {
-                            operation.resolution == OperationResolution::Applied
-                        } else {
-                            operation.resolution == OperationResolution::Rejected
-                                && operation.rejection_code.as_deref()
-                                    == Some("vault_access_denied")
-                        }
-                })
-            });
+            let resolution = |id: &str| {
+                let mut operations = operations.operations.iter();
+                let operation = operations.find(|operation| operation.operation_id == id);
+                operation.map(|operation| operation.resolution)
+            };
+            let complete = resolution(&witness.delete_id) == Some(OperationResolution::Applied);
+            let mut accepted = witness.accepted.iter();
+            if accepted.any(|it| resolution(&it.id) == Some(OperationResolution::Rejected)) {
+                return Err("The Server refused a change of the deleted Vault".into());
+            }
             // The answers and the refresh that removes the Vault are two commits.
             if complete && verify_final(native, account, directory).is_ok() {
                 return Ok::<_, String>(());
@@ -310,9 +319,9 @@ pub(super) async fn converge(
         ) {
             for (index, accepted) in witness.accepted.iter().enumerate() {
                 let current = operations.operations.iter().find(|operation| operation.operation_id == accepted.id);
-                eprintln!("Vault race terminal diagnostic: index={index}, resolution={:?}, expected_rejection={}",
+                eprintln!("Vault race terminal diagnostic: index={index}, resolution={:?}, rejection={:?}",
                     current.map(|operation| operation.resolution),
-                    current.is_some_and(|operation| operation.rejection_code.as_deref() == Some("vault_access_denied")));
+                    current.and_then(|operation| operation.rejection_code.as_deref()));
             }
         }
         let physical = verify_final(native, account, directory).err()
@@ -320,7 +329,7 @@ pub(super) async fn converge(
         format!("Real Server Vault deletion race did not reconcile all five categories: {physical}")
     })??;
     verify_final(native, account, directory)?;
-    eprintln!("Actual native lost DeleteVault reply reconciled after process restart; five exact accepted Item categories rejected by deleted Vault authority");
+    eprintln!("Actual native lost DeleteVault reply reconciled after process restart; an Item of each category went before it and is gone with the Vault");
     Ok(())
 }
 
@@ -331,15 +340,9 @@ pub(super) fn verify_final(
 ) -> Result<(), String> {
     let witness = load(directory)?;
     let connection = database(directory)?;
-    // The refused changes stay until the person lets them go. The deletion itself is done.
     for accepted in &witness.accepted {
-        let current = accepted_row(&connection, account, &accepted.id);
-        if accepted.id == witness.delete_id {
-            if current.is_ok() {
-                return Err("The applied deletion is still stored".into());
-            }
-        } else if decode(&current?)?["rejected"] != "vault_access_denied" {
-            return Err("A change of the deleted Vault has another outcome".into());
+        if accepted_row(&connection, account, &accepted.id).is_ok() {
+            return Err("A change that the Server applied is still stored".into());
         }
     }
     let mut statement = connection

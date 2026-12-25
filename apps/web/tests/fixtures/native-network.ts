@@ -27,7 +27,6 @@ export async function nativeNetwork(directory: string) {
 	let mode = "online";
 	let refused = 0;
 	let blockedMoves = 0;
-	let blockedDeletionItems = 0;
 	let lostDeletions = 0;
 	const deletionTarget = join(directory, "network-deletion-target");
 	const deletionReply = join(directory, "network-deletion-reply");
@@ -63,15 +62,17 @@ export async function nativeNetwork(directory: string) {
 		const exactDeletion =
 			targetDeletion &&
 			incoming.headers["idempotency-key"] === target?.operationId;
-		const deletionFirst = mode === "deletion-first";
-		const itemMutation =
-			path.startsWith("/api/v1/items") && incoming.method !== "GET";
+		const deletionOnly = mode === "deletion-only";
+		// Core sends what somebody did in a Vault before its deletion, so that goes through.
+		const beforeTheDeletion =
+			target !== undefined &&
+			path.startsWith(`/api/v1/vaults/${target.vaultId}/items`);
 		const blockedForDeletion =
-			deletionFirst &&
+			deletionOnly &&
 			(path.startsWith("/api/v1/sync/") ||
-				itemMutation ||
 				(incoming.method !== "GET" &&
 					!path.startsWith("/api/v1/auth/") &&
+					!beforeTheDeletion &&
 					!exactDeletion));
 		if (targetDeletion && deletionRequests.length < 32) {
 			const selected = target;
@@ -105,7 +106,6 @@ export async function nativeNetwork(directory: string) {
 			blockedForDeletion ||
 			bootstrapOnly
 		) {
-			if (deletionFirst && itemMutation) blockedDeletionItems++;
 			refused++;
 			if (blockMove) {
 				blockedMoves++;
@@ -216,7 +216,7 @@ export async function nativeNetwork(directory: string) {
 						});
 				}
 				if (
-					deletionFirst &&
+					deletionOnly &&
 					exactDeletion &&
 					lostDeletions === 0 &&
 					response.statusCode === 200
@@ -289,10 +289,10 @@ export async function nativeNetwork(directory: string) {
 			next !== "offline" &&
 			next !== "moves-blocked" &&
 			next !== "bootstrap-only" &&
-			next !== "deletion-first"
+			next !== "deletion-only"
 		)
 			return;
-		if (next === "deletion-first") {
+		if (next === "deletion-only") {
 			try {
 				const value: unknown = JSON.parse(readFileSync(deletionTarget, "utf8"));
 				if (
@@ -319,7 +319,7 @@ export async function nativeNetwork(directory: string) {
 			}
 		}
 		mode = next;
-		if (mode === "offline" || mode === "deletion-first")
+		if (mode === "offline" || mode === "deletion-only")
 			for (const socket of sockets) socket.destroy();
 		writeFileSync(acknowledgement, mode);
 	};
@@ -336,9 +336,6 @@ export async function nativeNetwork(directory: string) {
 		},
 		get lostDeletions() {
 			return lostDeletions;
-		},
-		get blockedDeletionItems() {
-			return blockedDeletionItems;
 		},
 		get syncDiagnostics() {
 			return syncResponses;

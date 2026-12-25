@@ -413,7 +413,7 @@ mod tests {
                 let acknowledged =
                     std::fs::read_to_string(&credentials.network_acknowledgement).ok();
                 if acknowledged.as_deref() == Some(mode)
-                    || (mode == "deletion-first"
+                    || (mode == "deletion-only"
                         && acknowledged.as_deref() == Some("offline")
                         && std::fs::metadata(&credentials.network_deletion_reply)
                             .is_ok_and(|metadata| metadata.len() > 0))
@@ -774,7 +774,7 @@ mod tests {
         )
         .await
         .map_err(|error| format!("Sign-in Vault mutation acceptance: {error}"))?;
-        acceptance_network(credentials, "deletion-first").await?;
+        acceptance_network(credentials, "deletion-only").await?;
         super::vault_acceptance::await_lost_reply(
             &account_id,
             directory,

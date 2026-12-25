@@ -116,7 +116,7 @@ async function nativeFoundationAcceptance(page: Page, incomingTravel: boolean) {
 			"runtime_host::native::tests::real_server_sign_in_and_authenticated_reopen ... ok",
 		);
 		const deletionEvidence =
-			"Actual native lost DeleteVault reply reconciled after process restart; five exact accepted Item categories rejected by deleted Vault authority";
+			"Actual native lost DeleteVault reply reconciled after process restart; an Item of each category went before it and is gone with the Vault";
 		expect(stderr).toContain(deletionEvidence);
 		expect(stderr).toContain("Real native process restart acceptance passed");
 		console.info(deletionEvidence);
