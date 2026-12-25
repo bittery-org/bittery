@@ -461,7 +461,7 @@ enum ItemAuthor: Decodable, Hashable, Sendable, Unprinted {
 	}
 }
 
-enum ItemCategory: String, Decodable, Hashable, Sendable {
+enum ItemCategory: String, Encodable, Decodable, Hashable, Sendable {
 	case login
 	case secureNote = "secure-note"
 	case creditCard = "credit-card"
@@ -1083,6 +1083,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
 	case searchItems(accountId: String, query: String, vaultId: String?)
 	case suggestItemValues(accountId: String, vaultId: String, written: WrittenLine?)
+	case countTwins(accountId: String, category: ItemCategory, title: String, vaultId: String)
 	case readTotpLink(link: String)
 	case readItemValue(accountId: String, itemId: String, step: ItemStep)
 	case noteItemUsed(accountId: String, itemId: String)
@@ -1224,6 +1225,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
 			try fields.encode(written, forKey: .written)
+		case let .countTwins(accountId, category, title, vaultId):
+			try fields.encode("countTwins", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(category, forKey: .category)
+			try fields.encode(title, forKey: .title)
+			try fields.encode(vaultId, forKey: .vaultId)
 		case let .readTotpLink(link):
 			try fields.encode("readTotpLink", forKey: .type)
 			try fields.encode(link, forKey: .link)
@@ -1307,7 +1314,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, attachmentId, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
+		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
 	}
 }
 
@@ -1344,6 +1351,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemsFound(found: ItemSearchResult)
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
+	case twinsCounted(count: Int)
 	case totpLinkRead(setup: TotpSetup?)
 	case ownShareLinks(links: [OwnShareLink])
 	case shareAccessLogs(accountId: String, linkId: String, logs: [ShareAccessLog])
@@ -1389,6 +1397,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemsFound": self = try .itemsFound(found: fields.decode(ItemSearchResult.self, forKey: .found))
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
+		case "twinsCounted": self = try .twinsCounted(count: fields.decode(Int.self, forKey: .count))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
 		case "ownShareLinks": self = try .ownShareLinks(links: fields.decode([OwnShareLink].self, forKey: .links))
 		case "shareAccessLogs": self = try .shareAccessLogs(accountId: fields.decode(String.self, forKey: .accountId), linkId: fields.decode(String.self, forKey: .linkId), logs: fields.decode([ShareAccessLog].self, forKey: .logs))
@@ -1403,7 +1412,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, attachmentId, baseShareUrl, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, operationId, periodMs, reason, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
+		case access, accountId, accounts, answer, attachmentId, baseShareUrl, code, count, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, operationId, periodMs, reason, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
 	}
 }
 

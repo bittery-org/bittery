@@ -12,6 +12,7 @@ struct ShareTests {
 		init(failures: [String: RuntimeErrorCode] = [:]) { self.failures = failures }
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+			if case .findServer = request { return .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: ""))) }
 			guard case .createShare(_, let draft, let itemId) = request else {
 				return .succeeded(.itemShareLinks(accountId: "lena", baseShareUrl: "", itemId: "shop", links: []))
 			}
@@ -37,6 +38,13 @@ struct ShareTests {
 			item: ItemProjection(
 				accountId: "lena", changedBy: .you, createdAt: "", data: data, favorite: false, itemId: "shop", status: .authoritative,
 				updatedAt: "", vaultId: "privat"))
+	}
+
+	@Test func withoutMailNobodyIsAskedForACode() async {
+		let model = model(ShareCore())
+		model.isForPeople = true
+		await model.askAboutMail("https://example.org")
+		#expect(!model.sendsMail && !model.isForPeople)
 	}
 
 	@Test func aListBecomesOneAddressAfterTheOther() {

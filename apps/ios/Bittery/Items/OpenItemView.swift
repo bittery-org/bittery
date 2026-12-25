@@ -9,7 +9,7 @@ struct OpenItemView: View {
 	/// The other places of this Account, for the form.
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
-	let isOffline: Bool
+	let account: AccountStatus
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
@@ -23,12 +23,13 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, accountId: String, itemId: String, messages: Messages, ways: ItemPlacesProjection?, isOffline: Bool,
+		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
 		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
-		(self.onTag, self.onOpen, self.onGone, self.core, self.accountId, self.messages) = (onTag, onOpen, onGone, core, accountId, messages)
-		self.isOffline = isOffline
+		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
+		let accountId = account.accountId
+		(self.account, self.accountId) = (account, accountId)
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -82,7 +83,7 @@ struct OpenItemView: View {
 				switch page {
 				case .link:
 					ShareView(
-						core: core, item: item, sendsMail: true, isOffline: isOffline, messages: messages, onTeam: teamWay(item),
+						core: core, item: item, account: account, messages: messages, onTeam: teamWay(item),
 						onAllLinks: { sharing = .links })
 				case .links: ItemLinksView(core: core, item: item, messages: messages) { sharing = .link }
 				}

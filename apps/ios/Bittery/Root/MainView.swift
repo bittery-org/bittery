@@ -169,8 +169,8 @@ struct MainView: View {
 
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
-			core: core, accountId: account.accountId, itemId: itemId, messages: messages, ways: items.places,
-			isOffline: account.offline != nil, onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
+			core: core, account: account, itemId: itemId, messages: messages, ways: items.places,
+			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
 			onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}
 }

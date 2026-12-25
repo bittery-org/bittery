@@ -43,6 +43,8 @@ final class ShareModel {
 	var isOnce = false
 	var isNamed = true
 	var hasCode: Bool
+	/// Without mail the Server cannot ask one person for a code. As long as nobody knows, a link says itself that it does not work.
+	private(set) var sendsMail = true
 	private(set) var isCreating = false
 	private(set) var problem: LocalizedStringResource?
 	private var made: [CreatedLink] = []
@@ -67,6 +69,15 @@ final class ShareModel {
 			await core.request(.listItemShareLinks(accountId: item.accountId, itemId: item.itemId))
 		else { return }
 		open = links.filter { $0.status == .active }
+	}
+
+	func askAboutMail(_ serverUrl: String) async {
+		// This Device already uses this address.
+		guard case .succeeded(.serverSearched(.found(let sendsMail, _))) =
+			await core.request(.findServer(address: serverUrl, insecureTransportConfirmed: true))
+		else { return }
+		self.sendsMail = sendsMail
+		if !sendsMail { isForPeople = false }
 	}
 
 	func take() {

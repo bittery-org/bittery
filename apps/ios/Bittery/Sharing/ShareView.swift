@@ -5,9 +5,7 @@ struct ShareView: View {
 	@State private var model: ShareModel
 	@State private var isLeaving = false
 	private let core: any CoreClient
-	/// Without mail the Server cannot ask one person for a code.
-	private let sendsMail: Bool
-	private let isOffline: Bool
+	private let account: AccountStatus
 	private let messages: Messages
 	/// Whoever has Bittery gets the Item in a Vault. Nothing if there is none for it.
 	private let onTeam: (() -> Void)?
@@ -16,11 +14,11 @@ struct ShareView: View {
 	@Environment(\.look) private var look
 
 	init(
-		core: any CoreClient, item: ItemProjection, sendsMail: Bool, isOffline: Bool, messages: Messages, onTeam: (() -> Void)?,
+		core: any CoreClient, item: ItemProjection, account: AccountStatus, messages: Messages, onTeam: (() -> Void)?,
 		onAllLinks: @escaping () -> Void
 	) {
 		_model = State(initialValue: ShareModel(core: core, item: item))
-		(self.core, self.sendsMail, self.isOffline, self.messages) = (core, sendsMail, isOffline, messages)
+		(self.core, self.account, self.messages) = (core, account, messages)
 		(self.onTeam, self.onAllLinks) = (onTeam, onAllLinks)
 	}
 
@@ -29,7 +27,8 @@ struct ShareView: View {
 			ScrollView {
 				Group {
 					if model.links.isEmpty {
-						ShareForm(core: core, model: model, sendsMail: sendsMail, isOffline: isOffline, messages: messages, onTeam: onTeam, onAllLinks: onAllLinks)
+						ShareForm(
+							core: core, model: model, isOffline: account.offline != nil, messages: messages, onTeam: onTeam, onAllLinks: onAllLinks)
 					} else {
 						NewLinks(model: model)
 					}
@@ -66,6 +65,7 @@ struct ShareView: View {
 				? Text(.shareLeaveManyText(people: peopleWord(model.uncopied.compactMap(\.email)))) : Text(.shareLeaveText)
 		}
 		.task { await model.readOpenLinks() }
+		.task { if let url = account.displayIdentity?.serverUrl { await model.askAboutMail(url) } }
 		.bitteryLook()
 	}
 
@@ -75,7 +75,6 @@ struct ShareView: View {
 private struct ShareForm: View {
 	let core: any CoreClient
 	@Bindable var model: ShareModel
-	let sendsMail: Bool
 	let isOffline: Bool
 	let messages: Messages
 	let onTeam: (() -> Void)?
@@ -87,8 +86,8 @@ private struct ShareForm: View {
 		VStack(alignment: .leading, spacing: 18) {
 			Text(.shareIntro).writing(.row).foregroundStyle(look.inkSoft)
 			openLinks
-			part(.shareWho, hint: sendsMail ? nil : .shareNoMail) {
-				if sendsMail {
+			part(.shareWho, hint: model.sendsMail ? nil : .shareNoMail) {
+				if model.sendsMail {
 					Segmented(label: .shareWho, value: model.isForPeople, options: [(false, .shareAnyone), (true, .shareCertainPeople)]) {
 						model.isForPeople = $0
 					}
