@@ -775,7 +775,6 @@
 	"form_problem_email": "Das ist noch keine E‑Mail-Adresse.",
 	"form_leave_title": "Änderungen verwerfen?",
 	"form_leave_text": "Was du an „{title}“ geändert hast, ist noch nicht gespeichert.",
-	"form_kind_leftover": "Ein Teil deiner Eingaben passt nicht zu dieser Art und wird nicht gespeichert. Wechselst du zurück, ist er wieder da.",
 	"form_new_leave_title": "Neuen Eintrag verwerfen?",
 	"form_new_leave_text": "Du hast ihn noch nicht gespeichert.",
 	"form_leave": "Verwerfen",

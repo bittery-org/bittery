@@ -31,12 +31,25 @@ fn session_platform_helpers_normalize_inputs_and_web_client_ids() {
 }
 
 #[test]
-fn a_phone_is_named_after_its_system() {
-    for (user_agent, name) in [
-        ("Bittery/1.0.0 (Android 16)", "Bittery on Android 16"),
-        ("Bittery/1.0.0 (iPhone OS 26.1)", "Bittery on iOS 26.1"),
+fn an_app_is_named_after_its_system() {
+    for (platform, user_agent, name) in [
+        (
+            "mobile",
+            "Bittery/1.0.0 (Android 16)",
+            "Bittery on Android 16",
+        ),
+        (
+            "mobile",
+            "Bittery/1.0.0 (iPhone OS 26.1)",
+            "Bittery on iOS 26.1",
+        ),
+        (
+            "desktop",
+            "Bittery/1.0.0 (macOS)",
+            "Bittery Desktop on macOS",
+        ),
     ] {
-        let device = parse_user_agent(user_agent, Some("mobile"));
+        let device = parse_user_agent(user_agent, Some(platform));
         assert_eq!(device.device_name, name);
         assert_eq!(device.browser_name, None);
     }
