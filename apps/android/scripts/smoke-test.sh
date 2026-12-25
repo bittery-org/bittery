@@ -14,6 +14,6 @@ if [ -z "${BITTERY_ANDROID_KEYSTORE:-}" ]; then
 	export BITTERY_ANDROID_KEY_ALIAS=androiddebugkey BITTERY_ANDROID_KEY_PASSWORD=android
 fi
 argument=-Pandroid.testInstrumentationRunnerArguments
-exec ./gradlew :app:connectedReleaseAndroidTest -PtestBuildType=release "-Pabis=${BITTERY_ABI:-arm64-v8a}" \
-	"$argument.class=com.bittery.mobile.SmokeTest" "$argument.server=$BITTERY_SERVER" "$argument.email=$BITTERY_EMAIL" \
+exec ./gradlew :smoke:connectedReleaseAndroidTest "-Pabis=${BITTERY_ABI:-arm64-v8a}" \
+	"$argument.server=$BITTERY_SERVER" "$argument.email=$BITTERY_EMAIL" \
 	"$argument.password=$BITTERY_PASSWORD" "$argument.secretKey=$BITTERY_SECRET_KEY"

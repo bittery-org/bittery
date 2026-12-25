@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import org.gradle.process.ExecOperations
 
 plugins {
@@ -41,8 +42,6 @@ android {
 			keyAlias = System.getenv("BITTERY_ANDROID_KEY_ALIAS")
 			keyPassword = System.getenv("BITTERY_ANDROID_KEY_PASSWORD")
 		}
-	// The smoke test runs on what is published, and all the others on what is developed.
-	testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
 	buildTypes {
 		debug {
 			// Beside the real app, so its data stays apart.
@@ -193,6 +192,11 @@ abstract class PhoneCore : DefaultTask() {
 	@get:PathSensitive(PathSensitivity.RELATIVE)
 	abstract val crates: ConfigurableFileCollection
 
+	/** Prints the flags that keep the folders of this computer out of the library. */
+	@get:InputFile
+	@get:PathSensitive(PathSensitivity.NONE)
+	abstract val plainPaths: RegularFileProperty
+
 	@get:Input
 	abstract val abis: ListProperty<String>
 
@@ -210,9 +214,16 @@ abstract class PhoneCore : DefaultTask() {
 
 	@TaskAction
 	fun build() {
+		val flags = ByteArrayOutputStream()
+		exec.exec {
+			commandLine("sh", plainPaths.get())
+			standardOutput = flags
+		}
 		exec.exec {
 			workingDir(runtime.get())
 			environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+			// Not RUSTFLAGS, which would take the place of those in `.cargo/config.toml`.
+			for (target in listOf("AARCH64", "X86_64")) environment("CARGO_TARGET_${target}_LINUX_ANDROID_RUSTFLAGS", flags.toString().trim())
 			commandLine(
 				listOf("cargo", "ndk", "--platform", "30", "--output-dir", libraries.get().asFile.path) +
 					abis.get().flatMap { listOf("--target", it) } +
@@ -226,6 +237,7 @@ abstract class PhoneCore : DefaultTask() {
 val phoneCore = tasks.register<PhoneCore>("phoneCore") {
 	runtime = repository.resolve("packages/client-runtime")
 	crates.from(hostCore.map { it.crates }, repository.resolve(".cargo/config.toml"))
+	plainPaths = repository.resolve("packages/crypto/core/plain-paths.sh")
 	abis.set(phoneAbis)
 	ndk = androidComponents.sdkComponents.ndkDirectory
 }

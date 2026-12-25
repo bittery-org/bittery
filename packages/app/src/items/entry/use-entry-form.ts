@@ -186,6 +186,8 @@ export function useEntryForm({
 		isNew,
 		/** Something that somebody wrote for another kind has no place in this one. */
 		isMissingSome,
+		/** Until somebody chooses one again. */
+		hasLostFiles: writing.hasLostFiles && !draft.files.some(({ file }) => file),
 		/** The addresses that somebody signs in with most. */
 		usernames,
 		/** The line that somebody has just added or brought back. It takes the focus. */

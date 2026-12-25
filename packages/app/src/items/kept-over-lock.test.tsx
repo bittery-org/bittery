@@ -87,6 +87,12 @@ test("a new Item stands there again after a lock, and is given up by closing it"
 	await before.settled();
 	write("title", "Bakery");
 	write("username", "ada");
+	const choose = (name: string) =>
+		fireEvent.change(screen.getByTestId("file-input"), {
+			target: { files: [new File(["x"], name)] },
+		});
+	choose("contract.pdf");
+	screen.getByText("contract.pdf");
 	const draft = await kept(before);
 	expect(draft.place).toEqual({ type: "new", category: "login" });
 	cleanup();
@@ -97,6 +103,10 @@ test("a new Item stands there again after a lock, and is given up by closing it"
 	screen.getByTestId("new-item-dialog");
 	expect(field("title")?.value).toBe("Bakery");
 	expect(field("username")?.value).toBe("ada");
+	const said = "Your files are no longer attached. Choose them again.";
+	screen.getByText(said);
+	choose("contract.pdf");
+	expect(screen.queryByText(said)).toBeNull();
 	fireEvent.click(screen.getByText("Cancel"));
 	await after.settled();
 	fireEvent.click(screen.getByText("Discard"));

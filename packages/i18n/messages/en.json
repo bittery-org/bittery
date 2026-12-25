@@ -792,6 +792,7 @@
 	"form_remove": "Remove {name}",
 	"form_goes_when_saved": "Will be removed when you save",
 	"form_bring_back": "Bring back",
+	"form_kept_files": "Your files are no longer attached. Choose them again.",
 	"form_kind_hides": "This kind has no line for some of what you wrote. It will not be saved. Change back and it is there again.",
 	"form_problem_title": "Give the item a name, so that you find it again.",
 	"form_problem_card_number": "This number is not right. Check the digits.",

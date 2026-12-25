@@ -22,4 +22,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "bittery-android"
-include(":app")
+include(":app", ":smoke")
