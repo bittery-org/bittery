@@ -73,21 +73,11 @@ Vite runs separately while that development smoke executes. Final artifacts use 
 record the actual command/artifact used. Windows currently bundles NSIS, despite older README MSI
 wording. Packaging does not itself establish real application acceptance.
 
-The maintained [native foundation/source tests](../../../apps/web/tests/e2e/runtime-native-foundation.spec.ts)
-reuse real Server provisioning and native executors as supporting checks:
-
-```sh
-BITTERY_NATIVE_FOUNDATION=1 pnpm --filter web test:e2e runtime-native-foundation.spec.ts
-BITTERY_NATIVE_SOURCE_ACCEPTANCE=1 pnpm --filter web test:e2e runtime-native-foundation.spec.ts
-pnpm check:ci
-pnpm check:ci:rust
-```
-
-Use that fixture's scoped credentials/provisioning rather than invoking an ignored Rust acceptance
-test without its required setup. Its four-process Runtime and actual native binary histories do not
-exercise the full Tauri renderer or real biometric prompt. Current
-[CI](../../../.github/workflows/ci.yml) has Linux Desktop Rust suites and Windows compile checking;
-neither those jobs nor release artifact builds replace the matrix above.
+`pnpm --filter extension test:e2e:desktop` drives the Core of Desktop with its SQLite files against a real
+Server, together with a real browser and without a window: sign in, a restart from the stored files, lock
+and unlock. CI runs it. It does not exercise the Tauri page or a real biometric prompt.
+[CI](../../../.github/workflows/ci.yml) also has Linux Desktop Rust suites and Windows compile checking;
+none of them nor the release builds replaces the matrix above.
 
 ## Environment, evidence and completion
 
