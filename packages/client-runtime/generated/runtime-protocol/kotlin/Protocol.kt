@@ -34,6 +34,7 @@ data class AccountStatus(
 	val access: AccountAccessState,
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
+	val inDesktopApp: AccountAccessState? = null,
 	val lostChanges: Long = 0,
 	val offline: OfflineStatus? = null,
 	val replicaRevision: String,
@@ -821,6 +822,16 @@ data class LocalDataAccount(
 	val unsentChanges: Long?,
 ) {
 	override fun toString() = "LocalDataAccount"
+}
+
+@Serializable
+data class MadePassword(
+	val password: String,
+	val usedAt: String,
+	val waitsFor: String? = null,
+	val website: String? = null,
+) {
+	override fun toString() = "MadePassword"
 }
 
 @Serializable
@@ -1704,6 +1715,25 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("noteMadePassword")
+	data class NoteMadePassword(
+		val accountId: String,
+		val address: String?,
+		val password: String,
+		val waitsFor: String?,
+	) : RuntimeRequest {
+		override fun toString() = "NoteMadePassword"
+	}
+
+	@Serializable
+	@SerialName("readMadePasswords")
+	data class ReadMadePasswords(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadMadePasswords"
+	}
+
+	@Serializable
 	@SerialName("trashItem")
 	data class TrashItem(
 		val accountId: String,
@@ -2210,6 +2240,14 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("noted")
 	data object Noted : RuntimeResponse
+
+	@Serializable
+	@SerialName("madePasswords")
+	data class MadePasswords(
+		val passwords: List<MadePassword>,
+	) : RuntimeResponse {
+		override fun toString() = "MadePasswords"
+	}
 
 	@Serializable
 	@SerialName("itemsFound")

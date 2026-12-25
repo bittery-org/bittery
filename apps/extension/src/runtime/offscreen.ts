@@ -3,7 +3,8 @@
  * Extension is locked as soon as this document is gone.
  *
  * Its storage is `localStorage`, `sessionStorage` and IndexedDB, as on the Web. No content script can
- * read those, unlike `chrome.storage`. The Session at the Server ends with the document.
+ * read those, unlike `chrome.storage`. The Session is gone with the document, unless the desktop app has the
+ * Account: then Core also keeps it sealed.
  */
 
 import {
@@ -15,6 +16,8 @@ import {
 	encodeRuntimeClientIdentity,
 } from "@bittery/client-runtime/web";
 import { version } from "../../package.json";
+import { chooseTheme } from "../lib/theme";
+import { createAppLink } from "./app-link";
 import { serveCallers } from "./callers";
 import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
@@ -22,7 +25,13 @@ import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
-import type { AskTab, OpenWindow, TabAnswer } from "./wake";
+import {
+	APP_PORT,
+	type AskTab,
+	type OpenApp,
+	type OpenWindow,
+	type TabAnswer,
+} from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
 
@@ -77,6 +86,38 @@ const askTab = async (
 		question,
 	} satisfies AskTab)) || null;
 
+/** The name is a secret of this document and the service worker, so whoever comes with it is that one. */
+function connectApp(): Promise<chrome.runtime.Port> {
+	const name = crypto.randomUUID();
+	return new Promise((resolve, reject) => {
+		const listen = (port: chrome.runtime.Port) => {
+			if (port.name !== APP_PORT + name) return;
+			chrome.runtime.onConnect.removeListener(listen);
+			resolve(port);
+		};
+		chrome.runtime.onConnect.addListener(listen);
+		const wish: OpenApp = { type: "bittery:open-app", name };
+		chrome.runtime.sendMessage(wish).then(
+			(isOpen) => {
+				if (isOpen === true) return;
+				chrome.runtime.onConnect.removeListener(listen);
+				reject(new Error("The service worker did not answer."));
+			},
+			(error) => {
+				chrome.runtime.onConnect.removeListener(listen);
+				reject(error);
+			},
+		);
+	});
+}
+
+// The session has to be known by the time somebody clicks.
+client.session().subscribe(() => {});
+const app = createAppLink(client, {
+	id: chrome.runtime.id,
+	connect: connectApp,
+	showColors: chooseTheme,
+});
 const fill = createFillDesk(client);
 const save = createSaveDesk(client, {
 	look: async (tabId) => {
@@ -91,9 +132,24 @@ const save = createSaveDesk(client, {
 // This has to happen before the first wait: the service worker calls a loaded document ready.
 serveCallers(chrome.runtime.onConnect, {
 	runtime,
-	passkeys: createPasskeyDesk(client, openWindow),
+	passkeys: createPasskeyDesk(
+		{
+			...client,
+			recordActivity: (accountId) => {
+				app.noteUse();
+				return client.recordActivity(accountId);
+			},
+		},
+		openWindow,
+	),
 	fill,
 	save,
-	list: createListDesk(client, fill.allow, openWindow, save.questionFor),
+	list: createListDesk(client, {
+		allow: fill.allow,
+		openWindow,
+		questionFor: save.questionFor,
+		app,
+	}),
 	clipboard: createClipboardDesk(),
+	app,
 });

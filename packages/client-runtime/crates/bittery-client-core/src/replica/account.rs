@@ -41,6 +41,8 @@ pub(crate) struct AccountState {
     pub known_keys: BTreeMap<String, KnownKey>,
     /// The person agreed on this Device that Core asks a service about leaked passwords.
     pub checks_leaks: bool,
+    /// The passwords that Bittery made lately, sealed under the master unlock key.
+    pub made_passwords: Option<String>,
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
     pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
@@ -266,6 +268,7 @@ impl AccountState {
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
             checks_leaks: false,
+            made_passwords: None,
             device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
@@ -631,6 +634,7 @@ impl AccountState {
     /// What a Sign out leaves of an Account: its name, the settings of this Device, and which Vault keys it
     /// trusts. After the next sign-in everything is fetched again.
     pub(crate) fn forget_everything(&mut self) {
+        self.made_passwords = None;
         self.device_notes.clear();
         self.vaults.clear();
         self.items.clear();

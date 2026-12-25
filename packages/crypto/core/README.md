@@ -2,7 +2,7 @@
 
 The Rust core is the only implementation of Bittery's crypto formats and primitives. The
 `bittery-crypto-api` UniFFI crate generates the WASM bindings used by web, desktop, and the
-browser extension. The server links the core crate directly; ADR 0010 documents the limited desktop native-host dependency.
+browser extension. The server and the Runtime link the core crate directly.
 
 ## Features
 

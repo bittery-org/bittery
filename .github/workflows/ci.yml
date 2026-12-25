@@ -807,6 +807,17 @@ jobs:
       - name: Build server binaries
         run: cargo build --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
 
+      - name: Install what the desktop app is built with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
       - name: Migrate database
         run: cargo run --manifest-path apps/server/Cargo.toml --bin migrate
 
@@ -819,6 +830,7 @@ jobs:
           set -euo pipefail
           start="$(date +%s)"
           pnpm --filter extension run test:e2e
+          pnpm --filter extension run test:e2e:desktop
           elapsed="$(( $(date +%s) - start ))"
           echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 

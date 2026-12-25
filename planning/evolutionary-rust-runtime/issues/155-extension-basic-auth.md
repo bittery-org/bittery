@@ -1,7 +1,7 @@
 # 155 — Sign in where the server asks before the page
 
 Status: ready-for-agent
-Blocked by: 76, 153
+Blocked by: 153
 
 Test systems of customers often ask with HTTP Basic Auth. Bittery answers before the browser shows its own window.
 
