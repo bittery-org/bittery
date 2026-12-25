@@ -86,7 +86,7 @@ export function OpenInvitations({
 				onSave={(invitation, vaults) =>
 					void commands
 						.setVaults({ invitation, vaults })
-						.finally(() => setChanged(null))
+						.then((isSaved) => isSaved && setChanged(null))
 				}
 				onClose={() => setChanged(null)}
 			/>
@@ -225,11 +225,14 @@ function useInvitationCommands(teamId: string) {
 				{ signal },
 			),
 	});
-	const attempt = async (work: () => Promise<void>) => {
+	/** Whether it worked. */
+	const attempt = async (work: () => Promise<void>): Promise<boolean> => {
 		try {
 			await work();
+			return true;
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
+			return false;
 		} finally {
 			for (const queryKey of TEAM_KEYS)
 				void queryClient.invalidateQueries({ queryKey });
