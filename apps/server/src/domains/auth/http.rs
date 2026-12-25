@@ -50,6 +50,8 @@ request_dto!(SignupRequest {
     encrypted_private_key: String,
     encrypted_master_key: String,
     recovery_key_hint: String,
+    /// Proves the Recovery Key at a recovery. The Server stores only its SHA-256.
+    recovery_key_proof: String,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
     kdf_params: KdfParamsRequest,
@@ -84,6 +86,10 @@ request_dto!(ResetPasswordRequest {
     encrypted_private_key: String,
     encrypted_master_key: String,
     recovery_key_hint: String,
+    /// Of the new Recovery Key.
+    recovery_key_proof: String,
+    /// Of the Recovery Key that the person has typed.
+    current_recovery_key_proof: String,
     secret_key_hint: Option<String>,
     #[schema(max_items = 500)]
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
@@ -121,6 +127,7 @@ request_dto!(SecretKeyRotationRequest {
 request_dto!(RecoveryKeyRequest {
     encrypted_master_key: String,
     recovery_key_hint: String,
+    recovery_key_proof: String,
 });
 request_dto!(ChangeNameRequest {
     #[schema(min_length = 1, max_length = 100)]
@@ -349,6 +356,7 @@ async fn signup(
                 encrypted_private_key: input.encrypted_private_key,
                 encrypted_master_key: input.encrypted_master_key,
                 recovery_key_hint: input.recovery_key_hint,
+                recovery_key_proof: input.recovery_key_proof,
                 encrypted_vault_key: input.encrypted_vault_key,
                 kdf_params: input.kdf_params.into(),
             },
@@ -371,6 +379,7 @@ async fn signup(
                 encrypted_private_key: input.encrypted_private_key,
                 encrypted_master_key: input.encrypted_master_key,
                 recovery_key_hint: input.recovery_key_hint,
+                recovery_key_proof: input.recovery_key_proof,
                 encrypted_vault_key: input.encrypted_vault_key,
                 kdf_params: input.kdf_params.into(),
             },
@@ -536,6 +545,8 @@ async fn reset_password(
             encrypted_private_key: input.encrypted_private_key,
             encrypted_master_key: input.encrypted_master_key,
             recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
+            current_recovery_key_proof: input.current_recovery_key_proof,
             secret_key_hint: input.secret_key_hint,
             encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
             kdf_params: input.kdf_params.into(),
@@ -701,6 +712,7 @@ async fn store_recovery_key(
         auth::StoreRecoveryKeyInput {
             encrypted_master_key: input.encrypted_master_key,
             recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
         },
     )
     .await?;

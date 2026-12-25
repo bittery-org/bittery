@@ -26,6 +26,9 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 |------|--------|------------------------|
 | Email address | Plaintext | Yes |
 | Secret Key hint | First segment only (`A3-XXXXXX`) | Partial (for UX) |
+| Recovery Key hint | First segment only (`R1-XXXXXX`) | Partial (for UX) |
+| Recovery Key proof | SHA-256 of a value derived from the Recovery Key | No (only hash stored) |
+| Master key, for a recovery | AES-GCM-AAD-V1 encrypted with a key from the Recovery Key | No |
 | SRP salt and verifier | Hex strings | Cannot recover password |
 | RSA public key | PEM plaintext | Yes (needed for sharing) |
 | RSA private key | AES-GCM-AAD-V1 encrypted | No |
@@ -90,6 +93,17 @@ Format: `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`
 - **Storage**: Generated on signup, shown once to the user. Only the first segment (`A3-XXXXXX`) is stored server-side as a hint.
 
 The Secret Key ensures that even a weak master password cannot be brute-forced from the server database alone — an attacker would need both factors.
+
+### Recovery Key
+
+Format: `R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, with the character set of the Secret Key and about 185 bits from a cryptographically secure random generator. It gives two values that say nothing about each other:
+
+- **Encryption key**: PBKDF2-SHA256 with 100,000 iterations and your lowercase email as the salt. It encrypts the master key, and the server stores only the result.
+- **Proof**: HKDF-SHA256 without a salt (info: `"bittery-recovery-key-proof-v1"`), 32 bytes. The server stores only its SHA-256.
+
+**A recovery** needs a code from your email and the Recovery Key. The code alone changes nothing: whoever sets a new master password has to send the proof, and the server compares it in constant time. A wrong one counts like a wrong code. Your device opens the master key itself and sends neither it nor the Recovery Key.
+
+**A Recovery Key counts once.** You save a new kit with a new Secret Key and a new Recovery Key first. The new password and both keys then replace the old ones in one step, every session ends, and you get an email that it happened. A new master password, email address or Secret Key ends the Recovery Key as well.
 
 ### Symmetric Encryption
 

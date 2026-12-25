@@ -4,10 +4,11 @@
 //! the intermediate password-derived master key for account recovery flows.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use hkdf::Hkdf;
 use pbkdf2::pbkdf2_hmac;
 use rand::Rng;
 use sha2::Sha256;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::identity::normalize_email;
 use crate::secret_key::CHARSET;
@@ -18,6 +19,9 @@ const VERSION_PREFIX: &str = "R1";
 
 /// Number of PBKDF2 iterations for recovery key encryption key derivation
 const RECOVERY_PBKDF2_ITERATIONS: u32 = 100_000;
+
+/// HKDF info of the value that proves a Recovery Key to the Server
+const PROOF_INFO: &[u8] = b"bittery-recovery-key-proof-v1";
 
 /// Master key length in bytes (256 bits)
 const MASTER_KEY_LENGTH: usize = 32;
@@ -93,6 +97,22 @@ pub fn derive_recovery_encryption_key(
 
     salt_bytes.zeroize();
     Ok(derived_key)
+}
+
+/// The value that proves to the Server that somebody has the Recovery Key: HKDF-SHA256 without a salt,
+/// as 64 hexadecimal characters. A Recovery Key has 185 random bits, so nobody finds it from the proof,
+/// and the proof opens nothing.
+pub fn derive_recovery_key_proof(recovery_key: &str) -> Result<Zeroizing<String>, CryptoError> {
+    if !validate_recovery_key(recovery_key) {
+        return Err(CryptoError::InvalidInput(
+            "Invalid recovery key format".to_string(),
+        ));
+    }
+    let mut proof = Zeroizing::new([0u8; MASTER_KEY_LENGTH]);
+    Hkdf::<Sha256>::new(None, recovery_key.as_bytes())
+        .expand(PROOF_INFO, proof.as_mut())
+        .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
+    Ok(Zeroizing::new(hex::encode(proof.as_ref())))
 }
 
 /// Encrypt a raw 32-byte master key with a recovery key
@@ -213,6 +233,18 @@ mod tests {
             .unwrap();
 
         assert_eq!(nfc, nfd);
+    }
+
+    #[test]
+    fn test_recovery_key_proof_is_fixed_and_not_the_encryption_key() {
+        let proof = derive_recovery_key_proof(TEST_RECOVERY_KEY).unwrap();
+        assert_eq!(
+            *proof,
+            "cf568c3fbcd030894b2ec50c75fb5f59336212ebff467eb7a9378f0e7a623782"
+        );
+        let key = derive_recovery_encryption_key(TEST_RECOVERY_KEY, "test@example.com").unwrap();
+        assert_ne!(*proof, hex::encode(key));
+        assert!(derive_recovery_key_proof("R1-ABC").is_err());
     }
 
     #[test]

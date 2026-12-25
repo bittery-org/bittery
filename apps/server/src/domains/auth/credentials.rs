@@ -1,8 +1,8 @@
 use super::{
     bad_request_handler_error,
     email::deliver_email_changed_notice,
-    enforce_window_limit, hash_normalized_email, validate_hex_string, validate_resource_id,
-    validated_name,
+    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, validate_hex_string,
+    validate_resource_id, validated_name,
     verification_code::{
         LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
     },
@@ -421,7 +421,7 @@ async fn update_user_email_data(
         });
     }
     query(
-        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7, email_verified = $8 WHERE id = $9",
+        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7, email_verified = $8 WHERE id = $9",
     )
     .bind(new_email)
     .bind(&input.srp_salt)
@@ -458,7 +458,7 @@ async fn update_user_password_data(
 ) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, password_changed_at = now(), recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, password_changed_at = now(), recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
@@ -492,7 +492,7 @@ async fn update_user_secret_key_data(
 ) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
     query(
-        "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
+        "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
     )
     .bind(&input.secret_key_hint)
     .bind(&input.srp_salt)
@@ -530,9 +530,10 @@ async fn store_recovery_key_data(
     input: &StoreRecoveryKeyInput,
 ) -> Result<(), AppError> {
     let mut transaction = begin_credential_change(pool, session).await?;
-    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $3")
+    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_proof_hash = $3, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $4")
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
+        .bind(recovery_key_proof_hash(&input.recovery_key_proof)?)
         .bind(&session.user_id)
         .execute(transaction.as_mut())
         .await
