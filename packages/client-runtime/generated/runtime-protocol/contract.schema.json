@@ -3377,6 +3377,37 @@
         "logins"
       ]
     },
+    "MadePassword": {
+      "description": "A password that Bittery made lately and somebody took along. It is on this Device only.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string"
+        },
+        "usedAt": {
+          "description": "When somebody took it along last.",
+          "type": "string"
+        },
+        "waitsFor": {
+          "description": "The Item that still has its old password. The website may have this one already, so the person has\nto save it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "password",
+        "usedAt"
+      ]
+    },
     "MyInvitationAction": {
       "type": "string",
       "enum": [
@@ -7503,6 +7534,63 @@
           ]
         },
         {
+          "description": "Somebody takes a password along that Bittery made: they copy it, fill it in or save it. Not for one\nthat was only tried. It stays on this Device for 30 days, the last 20 of them\nand every one that an Item still waits for.\n\n`waits_for` is the Login that it is meant for. It waits until that has another password than now.\nThe same password once more without it means that nothing waits any more.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "description": "The page that it is for, if the host knows it. Core keeps only the website.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteMadePassword"
+            },
+            "waitsFor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "password",
+            "address",
+            "waitsFor"
+          ]
+        },
+        {
+          "description": "Answers `MadePasswords`, the last one first.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readMadePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters\nof a hash, and the service sees the address of this Device.",
           "type": "object",
           "properties": {
@@ -9721,6 +9809,26 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "passwords": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MadePassword"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "madePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "passwords"
           ]
         },
         {

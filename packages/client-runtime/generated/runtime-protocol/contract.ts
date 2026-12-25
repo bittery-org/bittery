@@ -403,6 +403,9 @@ type: "itemShareLinks"
 } | {
 type: "noted"
 } | {
+passwords: MadePassword[]
+type: "madePasswords"
+} | {
 type: "filledIn"
 /**
  * Only what was asked for and what the Item has.
@@ -1243,6 +1246,18 @@ type: "noteVaultOpened"
 vaultId: string
 } | {
 accountId: string
+/**
+ * The page that it is for, if the host knows it. Core keeps only the website.
+ */
+address: (string | null)
+password: string
+type: "noteMadePassword"
+waitsFor: (string | null)
+} | {
+accountId: string
+type: "readMadePasswords"
+} | {
+accountId: string
 isOn: boolean
 type: "setLeakCheck"
 } | {
@@ -2015,6 +2030,22 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
+}
+/**
+ * A password that Bittery made lately and somebody took along. It is on this Device only.
+ */
+export interface MadePassword {
+password: string
+/**
+ * When somebody took it along last.
+ */
+usedAt: string
+/**
+ * The Item that still has its old password. The website may have this one already, so the person has
+ * to save it.
+ */
+waitsFor?: (string | null)
+website?: (string | null)
 }
 /**
  * One value that goes into a page.

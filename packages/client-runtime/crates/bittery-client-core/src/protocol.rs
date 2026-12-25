@@ -17,6 +17,7 @@ mod invitations;
 mod item_form;
 mod item_list;
 mod logins;
+mod made_passwords;
 mod my_invitations;
 mod passkeys;
 #[cfg(feature = "mobile")]
@@ -39,6 +40,7 @@ pub use item_list::{
 pub use logins::{
     FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin, TypedLogin, WhatToSave,
 };
+pub use made_passwords::MadePassword;
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -812,6 +814,28 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         vault_id: String,
     },
+    /// Somebody takes a password along that Bittery made: they copy it, fill it in or save it. Not for one
+    /// that was only tried. It stays on this Device for 30 days, the last 20 of them
+    /// and every one that an Item still waits for.
+    ///
+    /// `waits_for` is the Login that it is meant for. It waits until that has another password than now.
+    /// The same password once more without it means that nothing waits any more.
+    NoteMadePassword {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        password: crate::SecretString,
+        /// The page that it is for, if the host knows it. Core keeps only the website.
+        #[serde(default)]
+        address: Option<String>,
+        #[serde(default)]
+        waits_for: Option<String>,
+    },
+    /// Answers `MadePasswords`, the last one first.
+    ReadMadePasswords {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
     SetLeakCheck {
@@ -1321,6 +1345,8 @@ impl fmt::Debug for RuntimeRequest {
             | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
+            Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
+            Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
                 .debug_struct("SetLeakCheck")
                 .field("is_on", is_on)
@@ -1577,6 +1603,8 @@ impl RuntimeRequest {
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
             | Self::NoteVaultOpened { account_id, .. }
+            | Self::NoteMadePassword { account_id, .. }
+            | Self::ReadMadePasswords { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
@@ -2966,6 +2994,9 @@ pub enum RuntimeResponse {
     },
     /// This Device remembers it.
     Noted,
+    MadePasswords {
+        passwords: Vec<MadePassword>,
+    },
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,

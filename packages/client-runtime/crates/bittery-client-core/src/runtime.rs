@@ -39,6 +39,7 @@ mod local_access;
 mod local_data;
 mod lock;
 mod logins;
+mod made_passwords;
 mod move_to_account;
 mod my_invitations;
 mod naming;
@@ -121,6 +122,8 @@ mod item_totp_tests;
 mod leaks_tests;
 #[cfg(test)]
 mod logins_tests;
+#[cfg(test)]
+mod made_passwords_tests;
 #[cfg(test)]
 mod move_to_account_tests;
 #[cfg(test)]
@@ -830,6 +833,16 @@ impl Runtime {
         let cancelled = || cancellation.clone();
         match request {
             Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
+            Request::NoteMadePassword {
+                password,
+                address,
+                waits_for,
+                ..
+            } => {
+                self.note_made_password(session, password, address.as_deref(), waits_for)
+                    .await
+            }
+            Request::ReadMadePasswords { .. } => self.made_passwords(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,

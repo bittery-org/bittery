@@ -14,6 +14,7 @@ import type {
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
+	MadePassword,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -70,6 +71,7 @@ export type {
 	LoginForPage,
 	LoginItemData,
 	LoginsForPage,
+	MadePassword,
 	OperationProjection,
 	OperationsProjection,
 	PageValue,
@@ -1042,6 +1044,19 @@ export interface RuntimeClient {
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
 	/**
+	 * Somebody takes a password along that Bittery made, by copying it, filling it in or saving it. It stays
+	 * on this Device for 30 days. With `waitsFor` it waits until that Login has another password than now,
+	 * and the same password once more without it says that nothing waits any more.
+	 */
+	noteMadePassword(
+		input: Omit<Extract<RuntimeRequest, { type: "noteMadePassword" }>, "type">,
+	): Promise<void>;
+	/** The last one first, each with the Login that waits for it. */
+	madePasswords(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly MadePassword[]>;
+	/**
 	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
 	 * service gets five characters of a hash and sees the address of the Device.
 	 */
@@ -1944,6 +1959,17 @@ export function createRuntimeClient(
 				"noted",
 				undefined,
 			);
+		},
+		async noteMadePassword(input) {
+			await call({ type: "noteMadePassword", ...input }, "noted", undefined);
+		},
+		async madePasswords(accountId, callOptions) {
+			const { passwords } = await call(
+				{ type: "readMadePasswords", accountId },
+				"madePasswords",
+				callOptions,
+			);
+			return passwords;
 		},
 		async setLeakCheck(accountId, isOn) {
 			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);
