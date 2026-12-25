@@ -51,8 +51,45 @@ fn client_data(kind: &str, challenge: &str, origin: &str) -> Result<Vec<u8>, Run
     .map_err(|_| invalid("the client data could not be written"))
 }
 
+/// What the signature is about, besides the relying party.
+pub(super) enum ClientDataOf {
+    /// Core wrote it.
+    Core(Vec<u8>),
+    /// Somebody who may do that wrote it, and gave only the hash.
+    #[cfg(feature = "mobile")]
+    Caller([u8; 32]),
+}
+
+impl ClientDataOf {
+    pub(super) fn core(is_new: bool, challenge: &str, origin: &str) -> Result<Self, RuntimeError> {
+        let kind = if is_new {
+            "webauthn.create"
+        } else {
+            "webauthn.get"
+        };
+        client_data(kind, challenge, origin).map(Self::Core)
+    }
+
+    fn hash(&self) -> [u8; 32] {
+        match self {
+            Self::Core(json) => Sha256::digest(json).into(),
+            #[cfg(feature = "mobile")]
+            Self::Caller(hash) => *hash,
+        }
+    }
+
+    /// Empty when only the caller knows it.
+    fn spelled(&self) -> String {
+        match self {
+            Self::Core(json) => BASE64URL.encode(json),
+            #[cfg(feature = "mobile")]
+            Self::Caller(_) => String::new(),
+        }
+    }
+}
+
 /// An import may have brought the other spelling.
-fn bytes_of(text: &str) -> Option<Vec<u8>> {
+pub(super) fn bytes_of(text: &str) -> Option<Vec<u8>> {
     let text = text.trim_end_matches('=').replace('+', "-");
     BASE64URL.decode(text.replace('/', "_")).ok()
 }
@@ -66,7 +103,7 @@ fn flags(is_verified: bool) -> u8 {
     crypto::FLAG_UP | crypto::FLAG_BE | crypto::FLAG_BS | verified
 }
 
-fn party_of(origin: &str, rp_id: Option<&str>) -> Result<RelyingParty, RuntimeError> {
+pub(super) fn party_of(origin: &str, rp_id: Option<&str>) -> Result<RelyingParty, RuntimeError> {
     relying_party(origin, rp_id).ok_or_else(|| {
         RuntimeError::new(
             RuntimeErrorCode::AccessDenied,
@@ -178,9 +215,25 @@ impl Runtime {
         let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
         let password = asked.master_password.as_ref();
         let is_verified = self.is_verified(session, &account_id, password).await?;
-        let assertion = sign_in(session, &party, &asked, is_verified)?;
+        let client_data = ClientDataOf::core(false, &asked.challenge, &party.origin)?;
+        let which = (&*asked.item_id, &*asked.credential_id);
+        self.sign_in_with_passkey(session, account_id, &party, which, client_data, is_verified)
+            .await
+    }
+
+    /// `which` names the Item and the passkey in it.
+    pub(super) async fn sign_in_with_passkey(
+        &self,
+        session: &Session,
+        account_id: AccountId,
+        party: &RelyingParty,
+        which: (&str, &str),
+        client_data: ClientDataOf,
+        is_verified: bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let assertion = sign_in(session, party, which, &client_data, is_verified)?;
         // The person is signed in either way.
-        let _ = self.note_item_used(account_id, &asked.item_id).await;
+        let _ = self.note_item_used(account_id, which.0).await;
         Ok(RuntimeResponse::PasskeyUsed { assertion })
     }
 
@@ -192,24 +245,47 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
-        let user_id = bytes_of(&asked.user_id).unwrap_or_default();
-        let names = [&asked.rp_name, &asked.user_name, &asked.user_display_name];
-        if !(1..=MAX_USER_ID_BYTES).contains(&user_id.len())
-            || names.iter().any(|name| name.len() > MAX_NAME_BYTES)
-        {
-            return Err(invalid("a passkey cannot be made for this user"));
-        }
-        if !asked.excluded.is_empty() {
-            let known = self.find_passkeys(&party.origin, Some(&party.id), &asked.excluded);
-            if matches!(known.outcome?, RuntimeResponse::PasskeyChoices { choices } if !choices.is_empty())
-            {
-                return Ok(RuntimeResponse::PasskeyExists);
-            }
+        let client_data = ClientDataOf::core(true, &asked.challenge, &party.origin)?;
+        let user_id = user_of(&asked)?;
+        if self.knows_one_of(&party, &asked.excluded)? {
+            return Ok(RuntimeResponse::PasskeyExists);
         }
         let password = asked.master_password.as_ref();
         let is_verified = self.is_verified(session, &account_id, password).await?;
+        let making = Making {
+            party: &party,
+            user_id: &user_id,
+            client_data,
+            is_verified,
+        };
+        self.store_new_passkey(account_id, making, asked, cancellation)
+            .await
+    }
+
+    /// Whether one of the passkeys that the website knows is here.
+    pub(super) fn knows_one_of(
+        &self,
+        party: &RelyingParty,
+        excluded: &[String],
+    ) -> Result<bool, RuntimeError> {
+        if excluded.is_empty() {
+            return Ok(false);
+        }
+        let known = self.find_passkeys(&party.origin, Some(&party.id), excluded);
+        Ok(
+            matches!(known.outcome?, RuntimeResponse::PasskeyChoices { choices } if !choices.is_empty()),
+        )
+    }
+
+    pub(super) async fn store_new_passkey(
+        &self,
+        account_id: AccountId,
+        making: Making<'_>,
+        asked: NewPasskey,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         let now = rfc3339(self.clock.now_ms()?)?;
-        let (passkey, created) = make(&party, &asked, &user_id, is_verified, now)?;
+        let (passkey, created) = make(&making, &asked, now)?;
         // The website hears of it only once it is stored.
         match asked.place {
             PasskeyPlace::Login { item_id } => {
@@ -217,7 +293,7 @@ impl Runtime {
                 self.accept_item_change(change, cancellation).await?;
             }
             PasskeyPlace::NewLogin { vault_id } => {
-                let draft = new_login(&party, &asked.user_name, passkey);
+                let draft = new_login(making.party, &asked.user_name, passkey);
                 self.accept_new_item(account_id, cancellation, |_, _| {
                     Ok((vault_id.clone(), ItemDraft::clone(&draft)))
                 })
@@ -259,37 +335,56 @@ impl Runtime {
     }
 }
 
+/// The ID that the website gave the person, if a passkey can be made for it.
+pub(super) fn user_of(asked: &NewPasskey) -> Result<Vec<u8>, RuntimeError> {
+    let user_id = bytes_of(&asked.user_id).unwrap_or_default();
+    let names = [&asked.rp_name, &asked.user_name, &asked.user_display_name];
+    if !(1..=MAX_USER_ID_BYTES).contains(&user_id.len())
+        || names.iter().any(|name| name.len() > MAX_NAME_BYTES)
+    {
+        return Err(invalid("a passkey cannot be made for this user"));
+    }
+    Ok(user_id)
+}
+
+/// Everything about a new passkey that has been checked.
+pub(super) struct Making<'a> {
+    pub(super) party: &'a RelyingParty,
+    pub(super) user_id: &'a [u8],
+    pub(super) client_data: ClientDataOf,
+    pub(super) is_verified: bool,
+}
+
 fn sign_in(
     session: &Session,
     party: &RelyingParty,
-    asked: &PasskeyUse,
+    (item_id, credential_id): (&str, &str),
+    client_data: &ClientDataOf,
     is_verified: bool,
 ) -> Result<PasskeyAssertion, RuntimeError> {
     let gone = || invalid("the selected passkey is not there any more");
     let shown = session.shown();
     let state = shown.state.as_ref().ok_or_else(gone)?;
     let mut items = shown.items.iter().filter(|item| is_here(item));
-    let item = items.find(|item| item.item_id == asked.item_id);
+    let item = items.find(|item| item.item_id == item_id);
     let draft = Zeroizing::new(open_whole(state, session, item.ok_or_else(gone)?)?);
     let ItemDraft::Login(login) = &*draft else {
         return Err(gone());
     };
     let is_it = |passkey: &&Passkey| {
-        passkey.rp_id == party.id && is_same_id(&passkey.credential_id, &asked.credential_id)
+        passkey.rp_id == party.id && is_same_id(&passkey.credential_id, credential_id)
     };
     let passkey = login.passkeys.iter().find(is_it).ok_or_else(gone)?;
 
-    let client_data = client_data("webauthn.get", &asked.challenge, &party.origin)?;
     let failed = |_| invalid("the passkey could not sign");
     let authenticator_data =
         crypto::build_authenticator_data(&party.id, flags(is_verified), 0, None).map_err(failed)?;
     let key = BASE64.decode(&passkey.private_key);
     let key = Zeroizing::new(key.map_err(|_| invalid("the passkey is not readable"))?);
-    let signature =
-        crypto::sign_assertion(&key, &authenticator_data, &Sha256::digest(&client_data));
+    let signature = crypto::sign_assertion(&key, &authenticator_data, &client_data.hash());
     Ok(PasskeyAssertion {
         credential_id: passkey.credential_id.clone(),
-        client_data_json: BASE64URL.encode(client_data),
+        client_data_json: client_data.spelled(),
         authenticator_data: BASE64URL.encode(authenticator_data),
         signature: BASE64URL.encode(signature.map_err(failed)?),
         user_handle: passkey.user_handle.clone(),
@@ -298,19 +393,22 @@ fn sign_in(
 
 /// What is stored in the Item, and what the website gets.
 fn make(
-    party: &RelyingParty,
+    making: &Making<'_>,
     asked: &NewPasskey,
-    user_id: &[u8],
-    is_verified: bool,
     now: String,
 ) -> Result<(Zeroizing<Passkey>, CreatedPasskey), RuntimeError> {
+    let Making {
+        party,
+        user_id,
+        client_data,
+        is_verified,
+    } = making;
     let failed = |_| invalid("the passkey could not be made");
-    let client_data = client_data("webauthn.create", &asked.challenge, &party.origin)?;
     let pair = crypto::generate_passkey_keypair().map_err(failed)?;
     let credential_id = crypto::generate_credential_id();
     let authenticator_data = crypto::build_authenticator_data(
         &party.id,
-        flags(is_verified) | crypto::FLAG_AT,
+        flags(*is_verified) | crypto::FLAG_AT,
         0,
         Some(&crypto::AttestedCredentialData {
             aaguid: crypto::PASSKEY_AAGUID,
@@ -342,7 +440,7 @@ fn make(
     };
     let created = CreatedPasskey {
         credential_id: passkey.credential_id.clone(),
-        client_data_json: BASE64URL.encode(client_data),
+        client_data_json: client_data.spelled(),
         authenticator_data: BASE64URL.encode(authenticator_data),
         attestation_object: BASE64URL.encode(attestation_object),
         public_key: BASE64URL.encode(&pair.public_key_spki),

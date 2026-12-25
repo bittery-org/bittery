@@ -24,6 +24,8 @@ mod my_invitations;
 mod passkeys;
 #[cfg(feature = "mobile")]
 mod password_report;
+#[cfg(feature = "mobile")]
+mod phone_passkeys;
 mod server_search;
 mod team_admin;
 mod team_page;
@@ -52,6 +54,8 @@ pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
     ReportedPassword,
 };
+#[cfg(feature = "mobile")]
+pub use phone_passkeys::{NewPhonePasskey, PasskeyCaller, PhonePasskeyUse};
 pub use server_search::ServerSearch;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
@@ -764,6 +768,39 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         passkey: NewPasskey,
     },
+    /// `FindPasskeys` for whatever asks a phone.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindPhonePasskeys {
+        caller: PasskeyCaller,
+        #[serde(default)]
+        rp_id: Option<String>,
+        allowed: Vec<String>,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindPhonePasskeyPlaces {
+        caller: PasskeyCaller,
+        #[serde(default)]
+        rp_id: Option<String>,
+        user_name: String,
+    },
+    /// Answers `PersonRequired` when the website wants to know that the person is there and Core has
+    /// seen no proof within the last minute. An unlock is one, and it counts once.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    UsePhonePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: PhonePasskeyUse,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    CreatePhonePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: NewPhonePasskey,
+    },
     DuplicateItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1350,6 +1387,11 @@ impl fmt::Debug for RuntimeRequest {
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
+            #[cfg(feature = "mobile")]
+            Self::FindPhonePasskeys { .. }
+            | Self::FindPhonePasskeyPlaces { .. }
+            | Self::UsePhonePasskey { .. }
+            | Self::CreatePhonePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::UsePasskey { .. }
@@ -1561,7 +1603,12 @@ impl RuntimeRequest {
             | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             #[cfg(feature = "mobile")]
-            Self::RatePassword { .. } => None,
+            Self::RatePassword { .. }
+            | Self::FindPhonePasskeys { .. }
+            | Self::FindPhonePasskeyPlaces { .. } => None,
+            #[cfg(feature = "mobile")]
+            Self::UsePhonePasskey { account_id, .. }
+            | Self::CreatePhonePasskey { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::FindServer { .. }
             | Self::ReadSecretKeyHint { .. }
@@ -3031,6 +3078,9 @@ pub enum RuntimeResponse {
     PasskeyChoices {
         choices: Vec<PasskeyChoice>,
     },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    PersonRequired,
     PasskeyUsed {
         assertion: PasskeyAssertion,
     },
