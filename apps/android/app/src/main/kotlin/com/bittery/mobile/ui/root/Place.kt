@@ -23,8 +23,8 @@ sealed interface Place : NavKey {
 
 	@Serializable data class ItemLinks(val itemId: String) : Place
 
-	/** Every change that the Server refused. */
-	@Serializable data object Unsaved : Place
+	/** Every change that the Server refused. [wasLeft] says that somebody has tried to save everything again, and some of it needs an answer first. */
+	@Serializable data class Unsaved(val wasLeft: Boolean = false) : Place
 
 	@Serializable data object NewVault : Place
 
@@ -69,10 +69,16 @@ enum class AccountSetting { Person, Password, Kit, Words, Devices, Travel, Delet
 val NavKey.isForm
 	get() =
 		when (this) {
-			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
+			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, is Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
 			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook, is Place.Setting, is Place.NewPassword -> true
 			else -> false
 		}
+
+/**
+ * Whether the search is over on the way from [before] to here. What was found would lie above a page that has just
+ * opened. Whoever goes back finds it as it was.
+ */
+fun List<NavKey>.endsSearch(before: List<NavKey>) = last().let { it !in before && !it.isForm && it !is Place.Item }
 
 /** The three places of the app, in the bar for the thumb. */
 enum class MainPlace(val place: Place, @StringRes val label: Int, @DrawableRes val sign: Int) {

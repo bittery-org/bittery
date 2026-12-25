@@ -48,6 +48,7 @@ import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
+import com.bittery.mobile.ui.vaults.isWritable
 
 @Composable
 fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<VaultProjection>, onRestore: (ListedItem, vault: String) -> Unit) {
@@ -59,13 +60,16 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 	val shown = items
 	if (shown == null) return LoadingRows(Modifier.padding(16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
 	if (offline != null && offline.completeAt == null && shown.isEmpty()) return NothingHereYet()
+	// Whoever may only read a Vault neither brings back nor deletes what is in it.
+	val own = shown.filter { item -> vaults.find { it.vaultId == item.vaultId }?.isWritable == true }
+	val kept = shown.size - own.size
 	OfflineLine(offline)
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveDock) {
 		item(key = "title") {
 			Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 				Text(stringResource(R.string.trash), Modifier.weight(1f).semantics { heading() }, style = Type.title)
-				if (shown.isNotEmpty())
-					Button(stringResource(R.string.trash_empty), { doomed = shown }, sign = R.drawable.lucide_trash_2)
+				if (own.isNotEmpty())
+					Button(stringResource(R.string.trash_empty), { doomed = own }, sign = R.drawable.lucide_trash_2)
 			}
 		}
 		if (shown.isEmpty()) item(key = "nothing") { QuietPlace(R.drawable.lucide_trash_2, text = stringResource(R.string.trash_nothing)) }
@@ -83,6 +87,7 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 				TrashRow(
 					item,
 					vaults.find { it.vaultId == item.vaultId },
+					isOwn = item in own,
 					onRestore = { onRestore(item, vaults.find { it.vaultId == item.vaultId }?.name.orEmpty()) },
 					onDelete = { doomed = listOf(item) },
 				)
@@ -100,13 +105,22 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 					doomed = null
 					messages.say(
 						if (problem != null) Message(words.getString(problem.text), isProblem = true)
-						else Message(words.getString(if (isAll) R.string.trash_emptied else R.string.deleted_for_good)),
+						else if (!isAll) Message(words.getString(R.string.deleted_for_good))
+						else if (kept > 0) Message(words.getString(R.string.trash_deleted_many, items.size.toString()))
+						else Message(words.getString(R.string.trash_emptied)),
 					)
 				}
 			},
 			onLeave = { doomed = null },
 			cancel = stringResource(R.string.cancel),
-			text = if (isAll) stringResource(R.string.trash_empty_text, items.size) else stringResource(R.string.trash_delete_text),
+			text =
+				if (!isAll) stringResource(R.string.trash_delete_text)
+				else
+					listOfNotNull(
+							stringResource(R.string.trash_empty_text, items.size),
+							if (kept == 0) null else if (kept == 1) stringResource(R.string.trash_kept_one) else stringResource(R.string.trash_kept, kept),
+						)
+						.joinToString(" "),
 			isDangerous = true,
 			busy = if (isDeleting) stringResource(R.string.trash_deleting) else null,
 		)
@@ -114,7 +128,7 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 }
 
 @Composable
-private fun TrashRow(item: ListedItem, vault: VaultProjection?, onRestore: () -> Unit, onDelete: () -> Unit) {
+private fun TrashRow(item: ListedItem, vault: VaultProjection?, isOwn: Boolean, onRestore: () -> Unit, onDelete: () -> Unit) {
 	Row(
 		Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = Sizes.spacingInset, end = 4.dp),
 		Arrangement.spacedBy(Sizes.spacingMid),
@@ -126,6 +140,7 @@ private fun TrashRow(item: ListedItem, vault: VaultProjection?, onRestore: () ->
 			if (vault != null) Text(vault.name, color = look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
 			Text(timeLeft(item), color = look.inkQuiet, style = Type.tiny)
 		}
+		if (!isOwn) return@Row
 		val restore = stringResource(R.string.trash_restore_named, item.title)
 		Button(stringResource(R.string.restore), onRestore, Modifier.semantics { contentDescription = restore }, ButtonKind.Quiet)
 		SignButton(R.drawable.lucide_trash_2, stringResource(R.string.delete_for_good_named, item.title), onDelete, tint = look.inkQuiet)

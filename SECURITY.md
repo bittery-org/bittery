@@ -211,12 +211,12 @@ An app on a phone keeps an encrypted copy of your vaults, so that it works witho
 
 | | iOS | Android |
 | --- | --- | --- |
-| Key of the device | In the Keychain, for this device only, never in iCloud | In the Android Keystore, never exported |
+| Key of the device | In the Keychain, for this device only, never in iCloud | In the Android Keystore, never exported. From Android 15 it works only while the phone is unlocked |
 | Key for biometrics | In the Secure Enclave. A new face or finger makes it useless, and the code of the phone does not replace it | In the Android Keystore. A new face or finger makes it useless, and the code of the phone does not replace it |
-| Files | Unreadable while the phone is locked | Encrypted by the system together with the phone |
+| Files | Unreadable while the phone is locked | Encrypted by the system, and unreadable until the phone is unlocked for the first time after a start |
 | Backups | Left out | Left out |
 
-To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login.
+To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login. Android learns the names and user names of the logins that fit while it shows them, and the password only of the one you touched.
 
 If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
 

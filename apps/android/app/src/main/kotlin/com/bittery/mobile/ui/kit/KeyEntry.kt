@@ -146,6 +146,8 @@ fun ColumnScope.KeyForm(
 	begins: String? = null,
 	/** What is going on while the key is checked. */
 	busy: String? = null,
+	/** Where somebody goes who does not have the key any more. */
+	onLost: (() -> Unit)? = null,
 ) {
 	var isMissing by rememberSaveable { mutableStateOf(false) }
 	var isScanning by rememberSaveable { mutableStateOf(false) }
@@ -196,6 +198,7 @@ fun ColumnScope.KeyForm(
 	Button(stringResource(R.string.outside_continue), onDone, Modifier.padding(top = 8.dp), ButtonKind.Main, ButtonSize.Wide, isEnabled = missing <= 0, busy = busy)
 	QuietLinks {
 		QuietLink(stringResource(R.string.kit_missing), { isMissing = true })
+		if (onLost != null) QuietLink(stringResource(R.string.secret_key_lost), onLost, isEnabled = busy == null)
 		QuietLink(stringResource(R.string.ui_back), onBack, isEnabled = busy == null)
 	}
 	if (isMissing)

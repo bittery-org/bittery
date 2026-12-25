@@ -6,6 +6,9 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -88,10 +91,13 @@ fun PlaceFrame(query: TextFieldState, ask: String, name: String, onPerson: () ->
 
 /** Nothing is sent before somebody has done this. Everything here stays and waits. */
 @Composable
-fun WaitingNotice(text: String, action: String, onAction: () -> Unit) {
+fun WaitingNotice(text: String, action: String, onAction: () -> Unit) = WaitingNotice({ Text(text, style = Type.small) }) { Button(action, onAction) }
+
+@Composable
+fun WaitingNotice(text: @Composable ColumnScope.() -> Unit, buttons: @Composable FlowRowScope.() -> Unit) {
 	Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().surface(Shapes.inner, look.quiet).padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp)) {
-		Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.small)
-		Button(action, onAction)
+		Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, content = text)
+		FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
 	}
 }
 
