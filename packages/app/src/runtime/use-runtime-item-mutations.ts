@@ -14,6 +14,8 @@ export interface UpdateItemInput {
 	data: Partial<PublicDecryptedItemData>;
 	/** The credential IDs of passkeys that go with this edit. */
 	removedPasskeys?: string[];
+	/** Where the Item goes with this edit, if it does not stay. */
+	targetVaultId?: string;
 }
 
 interface ToggleFavoriteInput {
@@ -60,7 +62,7 @@ export function useUpdateItem() {
 	return useRuntimeMutation({
 		accountId: ({ item }: UpdateItemInput) => item.accountId,
 		mutationFn: async (
-			{ item, data, removedPasskeys = [] }: UpdateItemInput,
+			{ item, data, removedPasskeys = [], targetVaultId }: UpdateItemInput,
 			signal,
 		) => {
 			if (!item.editGuard)
@@ -72,6 +74,7 @@ export function useUpdateItem() {
 					guard: item.editGuard,
 					draft: mergeRuntimeItemDraft(item, data),
 					removedPasskeys,
+					targetVaultId,
 				},
 				{ signal },
 			);

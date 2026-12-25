@@ -24,6 +24,8 @@ mod current_user;
 mod desktop_app;
 mod device_notes;
 mod device_sessions;
+#[cfg(test)]
+mod edit_and_move_tests;
 mod export;
 mod failure;
 mod fill_steps;
@@ -86,6 +88,8 @@ mod travel_commands;
 mod travel_policy;
 mod unlock_handover;
 mod unsaved_changes;
+#[cfg(test)]
+mod vault_count_tests;
 mod vault_key;
 mod vault_mutation;
 mod versions;
@@ -812,6 +816,10 @@ impl Runtime {
                     })
                 })
             }
+            Request::CountVaultItems {
+                account_id,
+                vault_id,
+            } => return self.count_vault_items(&account_id, &vault_id),
             Request::CountTwins {
                 account_id,
                 vault_id,
@@ -1068,16 +1076,19 @@ impl Runtime {
                 account_id,
                 attachment_id,
                 name,
+                vault_id,
             } => {
-                self.rename_attachment(account_id, attachment_id, name, cancelled())
+                let file = (attachment_id, vault_id);
+                self.rename_attachment(account_id, file, name, cancelled())
                     .await
             }
             Request::DeleteAttachment {
                 account_id,
                 attachment_id,
+                vault_id,
             } => {
-                self.delete_attachment(account_id, attachment_id, cancelled())
-                    .await
+                let file = (attachment_id, vault_id);
+                self.delete_attachment(account_id, file, cancelled()).await
             }
             Request::DownloadAttachment {
                 account_id,
@@ -1092,6 +1103,7 @@ impl Runtime {
                 name,
                 content_type,
                 file_size,
+                vault_id,
             } => {
                 let upload = attachment::Upload {
                     account_id,
@@ -1099,6 +1111,7 @@ impl Runtime {
                     name,
                     content_type,
                     file_size,
+                    vault_id,
                 };
                 self.upload_attachment(upload, file, cancelled()).await
             }

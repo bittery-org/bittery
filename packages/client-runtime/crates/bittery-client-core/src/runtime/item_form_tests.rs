@@ -329,6 +329,7 @@ async fn a_form_that_comes_too_late_is_kept_even_if_a_line_is_wrong() {
         guard: shown.edit_guard.unwrap(),
         draft: draft("login", json!({ "title": "Mine", "totpSecret": "0189" })),
         removed_passkeys: Vec::new(),
+        target_vault_id: None,
     };
     let answer = device.request(late).await.unwrap();
     assert!(matches!(answer, RuntimeResponse::ItemEditNotSaved { .. }));

@@ -2415,8 +2415,18 @@ sealed interface RuntimeRequest {
 		val guard: ItemEditGuard,
 		val itemId: String,
 		val removedPasskeys: List<String> = emptyList(),
+		val targetVaultId: String? = null,
 	) : RuntimeRequest {
 		override fun toString() = "UpdateItem"
+	}
+
+	@Serializable
+	@SerialName("countVaultItems")
+	data class CountVaultItems(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "CountVaultItems"
 	}
 
 	@Serializable
@@ -2807,6 +2817,7 @@ sealed interface RuntimeRequest {
 		val accountId: String,
 		val attachmentId: String,
 		val name: String,
+		val vaultId: String? = null,
 	) : RuntimeRequest {
 		override fun toString() = "RenameAttachment"
 	}
@@ -2816,6 +2827,7 @@ sealed interface RuntimeRequest {
 	data class DeleteAttachment(
 		val accountId: String,
 		val attachmentId: String,
+		val vaultId: String? = null,
 	) : RuntimeRequest {
 		override fun toString() = "DeleteAttachment"
 	}
@@ -2855,6 +2867,7 @@ sealed interface RuntimeRequest {
 		val fileSize: String,
 		val itemId: String,
 		val name: String,
+		val vaultId: String? = null,
 	) : RuntimeRequest {
 		override fun toString() = "UploadAttachment"
 	}
@@ -3582,6 +3595,15 @@ sealed interface RuntimeResponse {
 		val count: Long,
 	) : RuntimeResponse {
 		override fun toString() = "PasswordsSeenCounted"
+	}
+
+	@Serializable
+	@SerialName("vaultItemsCounted")
+	data class VaultItemsCounted(
+		val items: Long,
+		val trashed: Long,
+	) : RuntimeResponse {
+		override fun toString() = "VaultItemsCounted"
 	}
 
 	@Serializable

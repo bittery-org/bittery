@@ -1019,7 +1019,10 @@ export interface RuntimeClient {
 	): Promise<RuntimeItemEdit>;
 	/** Throws what `updateItem` would, and saves nothing. Ask before the files of an Item change. */
 	checkItemDraft(
-		input: Omit<UpdateItemInput, "itemId" | "removedPasskeys">,
+		input: Omit<
+			UpdateItemInput,
+			"itemId" | "removedPasskeys" | "targetVaultId"
+		>,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */
@@ -1030,6 +1033,10 @@ export interface RuntimeClient {
 	countTwins(
 		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
 	): Promise<number>;
+	/** What goes with this Vault, also what nobody can read here. `items` are those outside the Trash. */
+	countVaultItems(
+		input: Omit<Extract<RuntimeRequest, { type: "countVaultItems" }>, "type">,
+	): Promise<{ items: number; trashed: number }>;
 	/** How many passwords a person could see in these Vaults, as `formerMembers` lists them afterwards. */
 	countPasswordsSeen(
 		input: Omit<
@@ -1981,6 +1988,14 @@ export function createRuntimeClient(
 				undefined,
 			);
 			return suggestions;
+		},
+		async countVaultItems(input) {
+			const { items, trashed } = await call(
+				{ type: "countVaultItems", ...input },
+				"vaultItemsCounted",
+				undefined,
+			);
+			return { items, trashed };
 		},
 		async countTwins(input) {
 			const { count } = await call(
