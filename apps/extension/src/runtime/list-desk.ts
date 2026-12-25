@@ -38,6 +38,8 @@ type Client = Pick<
 >;
 
 const MOST_ROWS = 20;
+/** As long as somebody may take to unlock and go on where they were. */
+const BACK_FOR_MS = 2 * 60_000;
 /** How long "Saved" stands there. */
 const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
@@ -73,6 +75,8 @@ export function createListDesk(
 		allow,
 		pointing,
 		openWindow,
+		closeWindow,
+		listAgain,
 		questionFor,
 		activeAccount,
 		app,
@@ -81,6 +85,9 @@ export function createListDesk(
 		allow: (wish: FillWish | MadeWish) => void;
 		pointing: FillDesk["pointing"];
 		openWindow: (tabId: number) => Promise<boolean>;
+		closeWindow: () => void;
+		/** Opens the list at the same field, if the page still has it. */
+		listAgain: (tabId: number) => Promise<boolean>;
 		questionFor: (tabId: number) => Question | undefined;
 		/** The one that the small window shows. */
 		activeAccount: () => string | null;
@@ -118,6 +125,26 @@ export function createListDesk(
 		list.frame?.disconnect();
 	};
 
+	/** Where somebody was when they went to the window to unlock. */
+	let cameFrom: { tabId: number; isList: boolean; until: number } | undefined;
+	const goToWindow = async (list: Open) => {
+		const { type } = list.content;
+		const { tabId } = list.website;
+		if (type === "locked" || type === "saveLocked") {
+			const until = Date.now() + BACK_FOR_MS;
+			cameFrom = { tabId, isList: type === "locked", until };
+		}
+		close(list);
+		await openWindow(tabId);
+	};
+	const goBack = async () => {
+		const from = cameFrom;
+		cameFrom = undefined;
+		if (!from || Date.now() > from.until) return;
+		// A question comes back by itself, below the window.
+		if (!from.isList || (await listAgain(from.tabId))) closeWindow();
+	};
+
 	const act = async (list: Open, message: FromListFrame) => {
 		const { origin, tabId } = list.website;
 		switch (message.type) {
@@ -150,15 +177,10 @@ export function createListDesk(
 				return close(list);
 			}
 			case "openWindow":
-				// The question comes back by itself once Bittery is open.
-				close(list);
-				await openWindow(tabId);
-				return;
+				return goToWindow(list);
 			case "unlock": {
 				if (await app.unlock()) return;
-				close(list);
-				await openWindow(tabId);
-				return;
+				return goToWindow(list);
 			}
 			case "answer": {
 				const { question } = list;
@@ -226,6 +248,7 @@ export function createListDesk(
 	client.session().subscribe(() => {
 		const { accounts } = client.session().getSnapshot();
 		if (!accounts.some(({ access }) => access === "unlocked")) return;
+		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
 			const { kind, website } = list;

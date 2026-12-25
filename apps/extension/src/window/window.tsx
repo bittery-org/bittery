@@ -14,7 +14,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
-import { Spinner, setHostClipboard, Toaster } from "@bittery/ui";
+import { Spinner, Toaster } from "@bittery/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +24,6 @@ import {
 	PasskeyQuestionPage,
 } from "@/runtime/passkey-question";
 import { AppProvider, tellApp, useApp, useAppState } from "./app";
-import { copyInRuntime } from "./copy";
 import { Inside } from "./inside";
 import { Locked } from "./locked";
 import { type OpenServerQuestion, ServerQuestionPage } from "./server-question";
@@ -41,7 +40,6 @@ export function showWindow(
 ): void {
 	const close = () => window.close();
 	reportActivity(client);
-	setHostClipboard(copyInRuntime);
 	createRoot(root).render(
 		<QueryClientProvider client={new QueryClient()}>
 			<RuntimeProvider client={client}>

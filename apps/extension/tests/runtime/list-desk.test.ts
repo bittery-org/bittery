@@ -70,6 +70,7 @@ function setUp({
 	appHelps = false,
 	isPointing = false,
 	canNote = true,
+	hasField = true,
 } = {}) {
 	const session = store({
 		state: access,
@@ -80,6 +81,8 @@ function setUp({
 	const recipes: unknown[] = [];
 	const windows: number[] = [];
 	const cancelled: number[] = [];
+	/** The way back from the window. */
+	const went: string[] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -112,6 +115,11 @@ function setUp({
 				? { accountId: "a", cancel: () => cancelled.push(tabId) }
 				: undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
+		closeWindow: () => went.push("close"),
+		listAgain: async (tabId) => {
+			went.push(`list ${tabId}`);
+			return hasField;
+		},
 		questionFor: () => question,
 		activeAccount: () => "a",
 		app: {
@@ -148,6 +156,7 @@ function setUp({
 		recipes,
 		windows,
 		cancelled,
+		went,
 		asked,
 		open,
 		frame,
@@ -251,6 +260,27 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	expect(beside.allowed).toEqual([]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
+
+test("whoever unlocks in the window goes on at the same field", async () => {
+	const unlockFrom = async (hasField: boolean, isAgain = false) => {
+		const it = setUp({ access: "locked", hasField });
+		const list = await it.frame((await it.open("login")).id);
+		await list.say({ type: "unlock" });
+		expect(it.went).toEqual([]);
+		await it.change("unlocked");
+		if (isAgain) await it.change("unlocked");
+		return it.went;
+	};
+	expect(await unlockFrom(true, true)).toEqual(["list 7", "close"]);
+	// The page has gone on. Then the window shows what there is.
+	expect(await unlockFrom(false)).toEqual(["list 7"]);
+
+	// Nobody came from a page.
+	const window = setUp({ access: "locked" });
+	await window.open("login");
+	await window.change("unlocked");
+	expect(window.went).toEqual([]);
 });
 
 test("what was refused is never called saved, and can be tried again", async () => {

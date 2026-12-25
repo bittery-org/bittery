@@ -13,6 +13,7 @@ import {
 	useAttempt,
 	useCopy,
 	useItems,
+	useNextStep,
 	useOneTimeCode,
 	usePlatform,
 	VaultSign,
@@ -346,6 +347,7 @@ function StepRow({
 	const { m } = useI18n();
 	const { copyStep } = useCopy();
 	const label = stepLabel(step.name);
+	const isNext = useNextStep(item.id) === step.name;
 	const isCode = step.name === "code";
 	const hides = step.isSecret && !isCode;
 	return (
@@ -382,7 +384,8 @@ function StepRow({
 			)}
 			<span
 				{...useCopied(placeOf(item, step.name))}
-				className="group/copy pointer-events-none grid size-tap place-items-center text-ink-quiet group-hover/value:text-ink"
+				data-next={isNext || undefined}
+				className="group/copy pointer-events-none grid size-tap place-items-center text-ink-quiet group-hover/value:text-ink data-next:text-brand"
 			>
 				<CopySign />
 			</span>

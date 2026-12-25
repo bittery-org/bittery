@@ -3,6 +3,9 @@ import type { ShownValue } from "../lib/field-detection/shown";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
 
+/** To the page: open the list again at the field where it was. It answers whether that field is there. */
+export const LIST_AGAIN = "bittery:list-again";
+
 /** Which field somebody is to click next, or that they are done. */
 export type PointStep = ShownValue | "done";
 

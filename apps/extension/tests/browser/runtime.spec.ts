@@ -1007,9 +1007,10 @@ test("a locked list leads to the window, and has the logins afterwards", async (
 		await type(PASSWORD);
 		await click("Unlock");
 		await expect.poll(() => session(helper)).toBe("unlocked");
-		await helper.evaluate(() =>
-			chrome.extension.getViews({ type: "popup" })[0]?.close(),
-		);
+		// They go on where they were, and the window is out of the way.
+		await expect.poll(text).toBe("");
+		await expect.poll(find).toBeDefined();
+		await expect(page.locator("[name=user]")).toBeFocused();
 	});
 });
 
@@ -1403,7 +1404,23 @@ test("a copied password leaves the clipboard after the window has closed", async
 			chrome.extension.getViews({ type: "popup" })[0]?.close(),
 		);
 		await expect.poll(text).toBe("");
-		expect(await copied()).toBe("never-shown");
+		// It opens again at the same login, although that one is not for this page.
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Copy Username");
+		await expect.poll(copied).toBe("4471 0082");
+		const marked = () =>
+			helper.evaluate(() => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const sign = view?.document.querySelector("[data-next]");
+				return sign?.closest("li")?.textContent ?? "";
+			});
+		await expect.poll(marked).toContain("Password");
+		await click("Copy Password");
+		await expect.poll(copied).toBe("never-shown");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
 		await expect.poll(copied, { timeout: 35_000 }).toBe("");
 	});
 });

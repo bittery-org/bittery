@@ -14,7 +14,7 @@ import {
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
-import type { OpenList } from "./list-messages";
+import { LIST_AGAIN, type OpenList } from "./list-messages";
 import { AT_FIELD, type AtField, type Shortcut } from "./shortcut-messages";
 import { knowsShown, learnShown } from "./shown-content";
 
@@ -84,8 +84,8 @@ export function offerTheList(): void {
 /** Where somebody pressed the right mouse button last. */
 let pressed: EventTarget | null = null;
 
-/** With the keys or the right mouse button. The browser says so, and not the page. */
-export function listenToShortcuts(): void {
+/** For the keys, the right mouse button and the way back from the window. No page can say it. */
+export function listenToRuntime(): void {
 	document.addEventListener(
 		"contextmenu",
 		(event) => {
@@ -94,11 +94,20 @@ export function listenToShortcuts(): void {
 		true,
 	);
 	chrome.runtime.onMessage.addListener((message, _sender, answer) => {
+		if (message === LIST_AGAIN) return answer(openAgain());
 		const { type, shortcut, how } = Object(message) as Partial<AtField>;
 		if (type !== AT_FIELD || !shortcut) return;
 		void atField(shortcut, how === "fill").then(answer, () => answer(false));
 		return true;
 	});
+}
+
+/** Whether the field is still there. */
+function openAgain(): boolean {
+	if (!place?.field.isConnected) return false;
+	place.field.focus();
+	void open();
+	return true;
 }
 
 /** Whether there is a field for it. */

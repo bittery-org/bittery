@@ -3,6 +3,7 @@ import {
 	ItemSearch,
 	kindName,
 	labelOf,
+	lastCopied,
 	latestFirst,
 	NewAddressNotice,
 	readShortForm,
@@ -120,8 +121,10 @@ export function Home({
 				? part.vaults.map(({ id }) => `vault:${id}`)
 				: [],
 	);
-	// A single Login for this page is the answer, so it lies open until somebody closes it.
-	const shownId = openId === undefined && !isSearching ? start.onlyId : openId;
+	// Whoever copies wants the next value. A single Login for this page is the answer.
+	const [copiedId] = useState(() => lastCopied()?.itemId ?? "");
+	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
+	const shownId = openId === undefined && !isSearching ? firstId : openId;
 	useCopyKeys(shownId ?? rows[chosen] ?? null);
 
 	const search = (next: string) => {

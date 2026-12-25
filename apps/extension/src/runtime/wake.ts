@@ -1,4 +1,5 @@
 import type { NEXT_STEP } from "./fill-messages";
+import type { LIST_AGAIN } from "./list-messages";
 import type { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
 import type { AtField } from "./shortcut-messages";
 
@@ -20,6 +21,8 @@ export const APP_WINDOW_PORT = "bittery:app-window";
 export const APP_PORT = "bittery:app:";
 /** In place of a message of the app: no app is connected to this browser. */
 export const NO_APP = "bittery:no-app";
+/** Only pages of the Extension hear this channel. */
+export const CLOSE_WINDOW = "bittery:close-window";
 /** The only page of the Extension that a website can put into a frame. */
 export const LIST_PAGE = "list.html";
 
@@ -43,6 +46,7 @@ export interface AskTab {
 		| typeof HAS_PASSWORD_FIELD
 		| typeof SHOW_QUESTION
 		| typeof NEXT_STEP
+		| typeof LIST_AGAIN
 		| AtField;
 }
 
