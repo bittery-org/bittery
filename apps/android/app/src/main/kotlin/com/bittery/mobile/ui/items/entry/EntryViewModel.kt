@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The Item is saved, and these files of it are not. Nobody should find that out later. */
 class FilesLeft(val item: Saved.Done, val files: List<AttachedFile>, @StringRes val problem: Int, val isSending: Boolean = false)
@@ -65,6 +66,9 @@ sealed interface Saved {
 	/** Nothing is saved, and the form stays with everything in it. */
 	class Problem(@StringRes val text: Int) : Saved
 }
+
+/** Core shows an Item in its new Vault at once. */
+private const val THERE_WITHIN_MS = 5_000L
 
 /**
  * The form of one Item. It keeps the Item as it was when the form opened, because what somebody writes
@@ -334,8 +338,11 @@ class EntryViewModel(
 					first = draft
 					firstVaultId = vaultId
 					movedTo = vaultId
-					before = read(opened.content.itemId) { it.content.vaultId == vaultId }
-					changeFiles(opened.content.itemId)?.let { Saved.FilesMissing(title, form.files.count(::isFileChanged), it.text) } ?: Saved.Done(opened.content.itemId, title)
+					// The Server may have refused it by now, and then it never gets there.
+					val there = withTimeoutOrNull(THERE_WITHIN_MS) { read(opened.content.itemId) { it.content.vaultId == vaultId } }
+					before = there ?: opened
+					val problem = if (there == null) RuntimeErrorCode.AuthorityMissing else changeFiles(opened.content.itemId)
+					problem?.let { Saved.FilesMissing(title, form.files.count(::isFileChanged), it.text) } ?: Saved.Done(opened.content.itemId, title)
 				}
 			}
 		} finally {

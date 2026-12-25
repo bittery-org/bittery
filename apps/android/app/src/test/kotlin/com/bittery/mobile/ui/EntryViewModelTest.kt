@@ -74,6 +74,7 @@ class EntryViewModelTest {
 		val saved = mutableListOf<RuntimeRequest>()
 
 		private val vault = MutableStateFlow("private")
+		var refusesMoves = false
 
 		override fun observe(observation: ObservationRequest) = vault.map(::item)
 
@@ -120,7 +121,7 @@ class EntryViewModelTest {
 					is RuntimeRequest.MakePassword -> RuntimeResponse.PasswordMade(NewPassword("made-by-core", request.recipe, NewPasswordStrength.Strong))
 					is RuntimeRequest.CreateItem, is RuntimeRequest.UpdateItem, is RuntimeRequest.MoveItem -> {
 						saved += request
-						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { vault.value = it }
+						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { if (!refusesMoves) vault.value = it }
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
@@ -390,6 +391,18 @@ class EntryViewModelTest {
 		assertEquals("the rest is not sent again", listOf(true, false), core.saved.map { it is RuntimeRequest.UpdateItem })
 		assertEquals(listOf<String?>("team"), core.placesOfFiles)
 		assertFalse(model.isChanged)
+	}
+
+	@Test
+	fun `a form does not wait for an Item that never gets there`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+		core.refusesMoves = true
+		val model = open(core, "item")
+		model.form.vaultId = "team"
+		model.form.add(picked("one.pdf"))
+		assertTrue(model.save(listOf("private", "team")) is Saved.FilesMissing)
+		assertFalse(model.isSaving)
+		assertTrue("no file goes to a Vault where the Item is not", core.placesOfFiles.isEmpty())
 	}
 
 	@Test
