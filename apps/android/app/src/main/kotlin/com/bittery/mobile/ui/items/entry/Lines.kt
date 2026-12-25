@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.Field
+import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.SecretField
 import com.bittery.mobile.ui.components.SignButton
@@ -126,15 +127,6 @@ private fun Gone(name: String, onBringBack: () -> Unit) {
 			Text(stringResource(R.string.form_goes_when_saved), Modifier.weight(1f), look.inkQuiet, style = Type.small)
 			Button(stringResource(R.string.form_bring_back), onBringBack)
 		}
-	}
-}
-
-/** For what has no room for its name inside, like tags or several lines. */
-@Composable
-fun NameAbove(name: String, content: @Composable () -> Unit) {
-	Column {
-		Text(name, Modifier.padding(top = 4.dp, bottom = 6.dp), look.inkQuiet, style = Type.small)
-		content()
 	}
 }
 

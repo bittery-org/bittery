@@ -63,13 +63,13 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.VaultSign
-import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
+import com.bittery.mobile.ui.vaults.isWritable
 
 /** What somebody can do with the open Item. Copies are said where they were made. */
 class ItemActions(

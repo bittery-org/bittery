@@ -52,7 +52,7 @@ import com.bittery.mobile.ui.theme.surface
 
 /** The search and the person stand above every place. */
 @Composable
-fun PlaceFrame(query: TextFieldState, name: String, onPerson: () -> Unit, onNewAddress: (() -> Unit)?, content: @Composable () -> Unit) {
+fun PlaceFrame(query: TextFieldState, ask: String, name: String, onPerson: () -> Unit, onNewAddress: (() -> Unit)?, content: @Composable () -> Unit) {
 	Column(
 		Modifier.fillMaxSize()
 			.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -62,7 +62,7 @@ fun PlaceFrame(query: TextFieldState, name: String, onPerson: () -> Unit, onNewA
 			Arrangement.spacedBy(12.dp),
 			Alignment.CenterVertically,
 		) {
-			SearchField(query, Modifier.weight(1f))
+			SearchField(query, ask, Modifier.weight(1f))
 			val label = stringResource(R.string.nav_account, name)
 			Box {
 				Avatar(
@@ -100,8 +100,7 @@ private fun NewAddressNotice(onEnter: () -> Unit) {
 }
 
 @Composable
-private fun SearchField(query: TextFieldState, modifier: Modifier = Modifier) {
-	val ask = stringResource(R.string.search_ask)
+private fun SearchField(query: TextFieldState, ask: String, modifier: Modifier = Modifier) {
 	val interactions = remember { MutableInteractionSource() }
 	val isFocused by interactions.collectIsFocusedAsState()
 	val focus = LocalFocusManager.current
