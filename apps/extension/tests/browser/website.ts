@@ -67,6 +67,9 @@ const STEPS: Record<string, string> = {
 <script>document.querySelector("[name=user]").value = new URLSearchParams(location.search).get("user") ?? "";</script>`,
 	"/steps/code": `<!doctype html><title>Sign in</title><form action="/session"><h1>Your code</h1>
 <label>Code <input name="code" autocomplete="one-time-code"></label><button>Sign in</button></form>`,
+	"/unclear": `<!doctype html><title>Members</title><form action="/session"><h1>Members</h1>
+<label>Participant <input name="one"></label><label>Magic phrase <input name="two"></label><button>Go</button></form>
+<script>if (location.search === "?changed") document.querySelector("form").prepend(document.createElement("input"));</script>`,
 	"/steps/embedded": `<!doctype html><title>Something else</title><iframe src="/steps/password" width="400"></iframe>`,
 };
 

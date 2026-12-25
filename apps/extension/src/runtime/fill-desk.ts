@@ -40,6 +40,8 @@ const VALUES = Object.keys({
 } satisfies Record<PageValue, true>) as PageValue[];
 /** The page answers at once, or it never will. */
 const PAGE_ANSWERS_MS = 3_000;
+/** As long as somebody may take to find the fields. */
+const POINTS_FOR_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 500;
 /** Core has the same limit, and its own counts. After it nobody has to look any more. */
 const STEPS_FOR_MS = 3 * 60_000;
@@ -49,6 +51,8 @@ export interface FillDesk {
 	serveWebsite(port: Port, website: Website): void;
 	/** For a choice that was not made in the window. */
 	allow(wish: FillWish): void;
+	/** Whether somebody shows the fields of this page now. */
+	pointing(website: Website): { cancel(): void } | undefined;
 }
 
 export function createFillDesk(
@@ -105,14 +109,22 @@ export function createFillDesk(
 		);
 	};
 
+	const allow = (wish: FillWish) => {
+		const mine: Open = { ...wish, tell: () => forget() };
+		const forget = () => {
+			if (open === mine) open = undefined;
+		};
+		setTimeout(forget, wish.points ? POINTS_FOR_MS : pageAnswersMs);
+		open = mine;
+	};
+
 	return {
-		allow(wish) {
-			const mine: Open = { ...wish, tell: () => forget() };
-			const forget = () => {
-				if (open === mine) open = undefined;
-			};
-			setTimeout(forget, pageAnswersMs);
-			open = mine;
+		allow,
+		pointing({ origin, tabId }) {
+			const mine = open;
+			if (!mine?.points || mine.tabId !== tabId || mine.origin !== origin)
+				return;
+			return { cancel: () => mine.tell("nothing") };
 		},
 		serveWindow(port) {
 			let mine: Open | undefined;
@@ -120,6 +132,12 @@ export function createFillDesk(
 				if (open === mine) open = undefined;
 			};
 			port.onMessage.addListener((wish: FillWish) => {
+				if (wish.points) {
+					// The window closes with the first click into the page. A choice from before is over.
+					steps.delete(wish.tabId);
+					allow(wish);
+					return port.postMessage("ready" satisfies ToFillWindow);
+				}
 				const tell = (outcome: ToFillWindow) => {
 					clearTimeout(timer);
 					forget();

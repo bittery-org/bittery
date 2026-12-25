@@ -67,6 +67,7 @@ function setUp({
 	similar = undefined as unknown,
 	question = undefined as Question | undefined,
 	appHelps = false,
+	isPointing = false,
 } = {}) {
 	const session = store({
 		state: access,
@@ -74,6 +75,7 @@ function setUp({
 	});
 	const allowed: FillWish[] = [];
 	const windows: number[] = [];
+	const cancelled: number[] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -93,6 +95,8 @@ function setUp({
 	} as unknown as RuntimeClient;
 	const desk = createListDesk(client, {
 		allow: (wish) => allowed.push(wish),
+		pointing: ({ tabId }) =>
+			isPointing ? { cancel: () => cancelled.push(tabId) } : undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
 		questionFor: () => question,
 		app: {
@@ -118,7 +122,7 @@ function setUp({
 	};
 	const change = (access: string) =>
 		session.change({ state: access, accounts: [{ accountId: "a", access }] });
-	return { allowed, windows, asked, open, frame, change };
+	return { allowed, windows, cancelled, asked, open, frame, change };
 }
 
 const LOGIN = {
@@ -264,4 +268,29 @@ test("a list that the desktop app opens shows its rows, and only then can somebo
 	await list.say({ type: "choose", row: 0 });
 	expect(allowed).toHaveLength(1);
 	expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
+});
+
+test("the frame says which field comes next, and its end is the end of it", async () => {
+	const { cancelled, open, frame } = setUp({ isPointing: true });
+	const { page, id } = await open("point");
+	const pill = await frame(id);
+	const host = "leine-bank.example";
+	expect(pill.received as unknown[]).toEqual([
+		{ type: "point", step: "userName", host },
+	]);
+	await page.say({ type: "point", step: "password", host: "other.example" });
+	expect(pill.received.at(-1) as unknown).toEqual({
+		type: "point",
+		step: "password",
+		host,
+	});
+	await pill.say({ type: "close" });
+	expect(cancelled).toEqual([bank.tabId]);
+	expect(page.received.at(-1)?.type).toBe("close");
+});
+
+test("a page alone cannot say that somebody shows it something", async () => {
+	const { page } = await setUp().open("point");
+	expect(page.received).toEqual([]);
+	expect(page.end.isClosed).toBe(true);
 });

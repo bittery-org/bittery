@@ -7,6 +7,7 @@ export const PASSKEY_PORT = "bittery:passkey";
 export const FILL_PORT = "bittery:fill";
 export const FILL_WINDOW_PORT = "bittery:fill-window";
 export const CLIPBOARD_PORT = "bittery:clipboard";
+export const SHOWN_PORT = "bittery:shown";
 export const LIST_PORT = "bittery:list";
 export const SAVE_PORT = "bittery:save";
 export const LIST_FRAME_PORT = "bittery:list-frame";

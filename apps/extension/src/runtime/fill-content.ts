@@ -10,14 +10,17 @@ import {
 	type RecognizedField,
 	recognizeFields,
 } from "../lib/field-detection/recognize";
+import { hasUnclearField } from "../lib/field-detection/shown";
 import {
 	FILL_IN,
 	type FillKind,
 	type FromFillPage,
 	LOOK_FOR_FIELDS,
 	NEXT_STEP,
+	type PageFields,
 	type ToFillPage,
 } from "./fill-messages";
+import { learnShown, shownFields, wasShown } from "./shown-content";
 import { connectToRuntime, FILL_PORT } from "./wake";
 
 type Control = RecognizedField["input"];
@@ -79,6 +82,12 @@ export function pageFields(root: Document): Field[] {
 			return [{ input, part, meaning: meaning.value, kind, value }];
 		},
 	);
+	// What a page says itself counts first.
+	if (!fields.some(({ kind }) => kind === "login"))
+		for (const { input, part, value } of shownFields()) {
+			const meaning = value === "password" ? "currentPassword" : "username";
+			fields.push({ input, part, meaning, kind: "login", value });
+		}
 	const partFor = (kind: FillKind) => {
 		const all = fields.filter((it) => it.kind === kind);
 		const first = (value: PageValue) => all.find((it) => it.value === value);
@@ -165,7 +174,24 @@ async function askFor(
 	port.postMessage(question([...new Set(fields.map(({ value }) => value))]));
 }
 
-export function fillPage(): Promise<void> {
+/** Before somebody looks for a login in the page, so that what was shown here before counts. */
+async function learnFields(): Promise<void> {
+	const isClear = pageFields(document).some(({ kind }) => kind === "login");
+	if (!isClear && hasUnclearField()) await learnShown();
+}
+
+async function lookForFields(): Promise<PageFields> {
+	await learnFields().catch(() => {});
+	const kinds = [...new Set(pageFields(document).map(({ kind }) => kind))];
+	const isUnclear = !kinds.includes("login") && hasUnclearField();
+	return {
+		kinds,
+		unclear: isUnclear ? (wasShown() ? "changed" : "new") : null,
+	};
+}
+
+export async function fillPage(): Promise<void> {
+	await learnFields();
 	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
 }
 
@@ -194,6 +220,7 @@ export function nextStep(root: Document): {
 let isAsking = false;
 
 async function fillNext(): Promise<void> {
+	await learnFields();
 	const { fields, userName } = nextStep(document);
 	if (isAsking || fields.length === 0) return;
 	isAsking = true;
@@ -206,8 +233,10 @@ async function fillNext(): Promise<void> {
 
 export function answerTheWindow(): void {
 	chrome.runtime.onMessage.addListener((message, _sender, answer) => {
-		if (message === LOOK_FOR_FIELDS)
-			answer([...new Set(pageFields(document).map(({ kind }) => kind))]);
+		if (message === LOOK_FOR_FIELDS) {
+			void lookForFields().then(answer);
+			return true;
+		}
 		if (message === FILL_IN) void fillPage().catch(() => {});
 		if (message === NEXT_STEP) {
 			answer(true);

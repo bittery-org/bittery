@@ -1,9 +1,18 @@
 import type { BiometricHardware } from "@bittery/client-runtime/client";
+import type { ShownValue } from "../lib/field-detection/shown";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
 
-/** From the content script: somebody went into a field of this kind, or there is a question for them. */
-export type FromListPage = { type: "open"; kind: FillKind | "question" };
+/** Which field somebody is to click next, or that they are done. */
+export type PointStep = ShownValue | "done";
+
+/** From the content script. */
+export type OpenList =
+	/** Somebody went into a field of this kind, or there is a question for them. */
+	| { type: "open"; kind: FillKind | "question" }
+	/** They want to show the fields. */
+	| { type: "open"; kind: "point"; step: PointStep };
+export type FromListPage = OpenList | { type: "point"; step: PointStep };
 
 export type ToListPage =
 	/** There is something to show. Only the frame that knows `id` gets it. */
@@ -29,6 +38,12 @@ export type ListContent =
 	| { type: "locked"; biometrics: BiometricHardware | null }
 	/** The address looks like the one of a saved login. */
 	| { type: "similar"; isSuspicious: boolean };
+
+export interface PointContent {
+	type: "point";
+	step: PointStep;
+	host: string;
+}
 
 export type FromListFrame =
 	| { type: "hello"; id: string }

@@ -533,6 +533,62 @@ test("a login goes from the window only into the page that somebody means", asyn
 	});
 });
 
+test("somebody shows the fields once, and then it works by itself in this page", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const host = `leine-bank.example:${new URL(website.url).port}`;
+		const openOver = async (path: string) => {
+			await page.goto(`http://${host}/${path}`);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
+		const said = async () => {
+			const frame = page.frames().find((it) => it.url().includes("list.html"));
+			return (await frame?.locator("body").textContent()) ?? "";
+		};
+
+		// Whoever changes their mind has given nothing away.
+		await openOver("unclear");
+		await expect.poll(text).toContain("cannot find the fields");
+		await click("Show the fields");
+		await expect.poll(text).toBe("");
+		await expect.poll(said).toContain("the user name");
+		await page.keyboard.press("Escape");
+		await expect.poll(said).toBe("");
+		await page.click("[name=one]");
+		await page.click("[name=two]");
+		expect(await typed()).toEqual(["", ""]);
+
+		await openOver("unclear");
+		await click("Show the fields");
+		await expect.poll(said).toContain("the user name");
+		await page.click("[name=one]");
+		await expect.poll(said).toContain("the password");
+		expect(await typed()).toEqual(["", ""]);
+		await page.click("[name=two]");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(said).toContain(`in this browser for ${host}`);
+		await expect.poll(said).toBe("");
+
+		await openOver("unclear");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
+
+		await openOver("unclear?changed");
+		await expect.poll(text).toContain("looks different than last time");
+		expect(await typed()).toEqual(["", "", ""]);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
 test("the list at a field fills in what a person has seen and clicked", async () => {
 	const page = await browser.newPage();
 	const { port } = new URL(website.url);

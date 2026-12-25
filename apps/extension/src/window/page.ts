@@ -7,6 +7,9 @@ import {
 	type FillKind,
 	type FillWish,
 	LOOK_FOR_FIELDS,
+	type PageFields,
+	POINT_AT_FIELDS,
+	type PointAtFields,
 	type ToFillWindow,
 } from "../runtime/fill-messages";
 import { connectToRuntime, FILL_WINDOW_PORT } from "../runtime/wake";
@@ -17,6 +20,8 @@ export interface PageBelow {
 	address: string;
 	/** What there are fields for. */
 	kinds: readonly FillKind[];
+	/** It has none for a login, but one that somebody can show. */
+	unclear: PageFields["unclear"];
 	/** Without it Bittery suggests nothing. What stays on this computer needs none. */
 	hasEncryption: boolean;
 	/** With its port, as the address bar shows it. */
@@ -61,12 +66,17 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			const { host } = new URL(address);
 			const hasEncryption = ENCRYPTED.test(address);
 			// The page may still load, or show its form later.
-			for (let isFirst = true; isCurrent; isFirst = false) {
-				const kinds = (await askPage(tabId, LOOK_FOR_FIELDS)) ?? [];
+			let before: PageFields["unclear"] | undefined;
+			while (isCurrent) {
+				const answer = await askPage<PageFields>(tabId, LOOK_FOR_FIELDS);
+				const { kinds, unclear } = answer ?? { kinds: [], unclear: null };
 				const isThere = kinds.length > 0;
-				if (isCurrent && (isFirst || isThere))
-					setPage({ tabId, address, host, found, kinds, hasEncryption });
+				if (isCurrent && (unclear !== before || isThere)) {
+					const fields = { kinds, unclear };
+					setPage({ tabId, address, host, found, ...fields, hasEncryption });
+				}
 				if (isThere) return;
+				before = unclear;
 				await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
 			}
 		})().catch(() => {});
@@ -83,10 +93,10 @@ export function openWebsite(address: string): void {
 }
 
 /** Pages of the browser itself, and those that were open before Bittery came, do not answer. */
-const askPage = (
+const askPage = <Answer>(
 	tabId: number,
-	message: string,
-): Promise<FillKind[] | undefined> =>
+	message: string | PointAtFields,
+): Promise<Answer | undefined> =>
 	chrome.tabs
 		.sendMessage(tabId, message, { frameId: 0 })
 		.catch(() => undefined);
@@ -103,6 +113,24 @@ export async function fillIn(wish: FillWish): Promise<boolean> {
 		port.onDisconnect.addListener(() => resolve(false));
 		port.postMessage(wish);
 	});
+}
+
+/** Somebody shows the fields for this Login, and then it goes into them. The window closes meanwhile. */
+export async function pointAtFields(
+	wish: FillWish,
+	values: PointAtFields["values"],
+): Promise<void> {
+	const port = await connectToRuntime(FILL_WINDOW_PORT);
+	await new Promise<void>((resolve, reject) => {
+		port.onMessage.addListener(() => resolve());
+		port.onDisconnect.addListener(() => reject(new Error("Nobody answers.")));
+		port.postMessage({ ...wish, points: true } satisfies FillWish);
+	});
+	const isThere = await askPage<true>(wish.tabId, {
+		type: POINT_AT_FIELDS,
+		values,
+	});
+	if (!isThere) throw new Error("The page does not answer.");
 }
 
 export function hostOf(address: string): string {

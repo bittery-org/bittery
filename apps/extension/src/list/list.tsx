@@ -17,13 +17,16 @@ import type {
 	FromListFrame,
 	ListContent,
 	ListRow,
+	PointContent,
 } from "@/runtime/list-messages";
 import type { SaveContent, SaveOutcome } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
+import { Pointing } from "./pointing";
 import { SaveCard } from "./save-card";
 import { useSeen } from "./use-seen";
 
 type Say = (message: FromListFrame) => void;
+type Content = ListContent | SaveContent | PointContent;
 
 applyTheme();
 // The website behind it decides about the ground.
@@ -38,25 +41,23 @@ window.addEventListener("message", async ({ data, source }) => {
 	const port = await connectToRuntime(LIST_FRAME_PORT);
 	const say: Say = (message) => port.postMessage(message);
 	const page = root && createRoot(root);
-	let shown: ListContent | SaveContent | undefined;
-	port.onMessage.addListener(
-		(message: ListContent | SaveContent | SaveOutcome) => {
-			const isOutcome = message.type === "saved" || message.type === "failed";
-			if (!isOutcome) shown = message;
-			if (shown === undefined) return;
-			page?.render(
-				<I18nProvider>
-					<Frame
-						// Something else gets its own time to be seen.
-						key={shown.type}
-						content={shown}
-						outcome={isOutcome ? message : null}
-						say={say}
-					/>
-				</I18nProvider>,
-			);
-		},
-	);
+	let shown: Content | undefined;
+	port.onMessage.addListener((message: Content | SaveOutcome) => {
+		const isOutcome = message.type === "saved" || message.type === "failed";
+		if (!isOutcome) shown = message;
+		if (shown === undefined) return;
+		page?.render(
+			<I18nProvider>
+				<Frame
+					// Something else gets its own time to be seen.
+					key={shown.type}
+					content={shown}
+					outcome={isOutcome ? message : null}
+					say={say}
+				/>
+			</I18nProvider>,
+		);
+	});
 	say({ type: "hello", id: data });
 });
 
@@ -71,7 +72,7 @@ function Frame({
 	outcome,
 	say,
 }: {
-	content: ListContent | SaveContent;
+	content: Content;
 	outcome: SaveOutcome | null;
 	say: Say;
 }) {
@@ -106,6 +107,8 @@ function Frame({
 					onOpenWindow={really(openWindow)}
 					onUnlock={really(unlock)}
 				/>
+			) : content.type === "point" ? (
+				<Pointing content={content} onCancel={() => say({ type: "close" })} />
 			) : (
 				<SaveCard
 					content={content}

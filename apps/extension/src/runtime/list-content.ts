@@ -3,9 +3,11 @@
  * so neither the page nor this script can read it or choose for the person.
  */
 
+import { isUnclear } from "../lib/field-detection/shown";
 import { fillPage, pageFields } from "./fill-content";
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
+import { knowsShown, learnShown } from "./shown-content";
 
 const SIGN_PX = 26;
 const NARROWEST_PX = 304;
@@ -41,10 +43,21 @@ export function offerTheList(): void {
 		if (!isTrusted || !navigator.userActivation.isActive) return;
 		if (place?.field === target) return offer();
 		if (place !== undefined && target !== place.host) leave();
+		if (stands(target) || knowsShown() || !isUnclear(target)) return;
+		// Somebody may have shown it before.
+		void learnShown().then(
+			() => document.activeElement === target && stands(target),
+			() => {},
+		);
+	};
+	/** Whether the sign is in this field now. */
+	const stands = (target: EventTarget | null): boolean => {
 		const field = pageFields(document).find(({ input }) => input === target);
-		if (field === undefined || field.input instanceof HTMLSelectElement) return;
+		if (field === undefined || field.input instanceof HTMLSelectElement)
+			return false;
 		place = stand(field.input, field.kind);
 		offer();
+		return true;
 	};
 	/** Where something stands already, only the sign or the arrow opens the list. */
 	const offer = () => {
@@ -159,7 +172,7 @@ async function open(): Promise<void> {
 	mine.isOpening = true;
 	mine.isUnwanted = false;
 	try {
-		const list = await openFrame(mine.kind, mine.root, {
+		const list = await openFrame({ type: "open", kind: mine.kind }, mine.root, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);

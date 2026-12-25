@@ -75,7 +75,7 @@ function setUp(
 		desk.serveWebsite(end.port, website);
 		return end;
 	};
-	return { asked, next, later, tab, window, page };
+	return { asked, next, later, tab, window, page, desk };
 }
 
 test("the page that was chosen gets the values, for the address of its Port", async () => {
@@ -210,4 +210,30 @@ test("another tab gets no step, and after the time nobody does", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 260));
 	expect(page().end.isClosed).toBe(true);
 	expect(next).toEqual([]);
+});
+
+test("somebody shows the fields while the window closes, and only in this page", async () => {
+	const { asked, window, page, desk } = setUp();
+	await window.say({ ...wish, points: true });
+	expect(window.received).toEqual(["ready"]);
+	window.leave();
+	// Longer than a page may take that has its fields already.
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	expect(desk.pointing({ ...bank, tabId: 8 })).toBeUndefined();
+	const other = { ...bank, origin: "https://other.example" };
+	expect(desk.pointing(other)).toBeUndefined();
+	expect(desk.pointing(bank)).toBeDefined();
+	await page().say(wanted);
+	expect(asked).toHaveLength(1);
+	expect(desk.pointing(bank)).toBeUndefined();
+});
+
+test("whoever stops showing the fields has chosen nothing", async () => {
+	const { window, page, desk } = setUp();
+	await window.say({ ...wish, points: true });
+	desk.pointing(bank)?.cancel();
+	expect(page().end.isClosed).toBe(true);
+	// Without that wish nobody shows anything.
+	await window.say(wish);
+	expect(desk.pointing(bank)).toBeUndefined();
 });

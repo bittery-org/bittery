@@ -1,4 +1,5 @@
 import type { FilledValue, PageValue } from "@bittery/client-runtime/client";
+import type { ShownValue } from "../lib/field-detection/shown";
 
 /** From the small window to the page. Neither says which Item, so a page learns nothing from it. */
 export const LOOK_FOR_FIELDS = "bittery:look-for-fields";
@@ -6,8 +7,25 @@ export const FILL_IN = "bittery:fill-in";
 /** Somebody has chosen a Login in this tab. If the page has an empty field for more of it, it asks. */
 export const NEXT_STEP = "bittery:next-step";
 
-/** What a page has fields for. It answers with all of them. */
+/** Somebody wants to show the page's fields for these. */
+export const POINT_AT_FIELDS = "bittery:point-at-fields";
+export interface PointAtFields {
+	type: typeof POINT_AT_FIELDS;
+	values: ShownValue[];
+}
+
 export type FillKind = "login" | "card" | "person";
+
+/** What a page says to the small window. */
+export interface PageFields {
+	/** All that it has fields for. */
+	kinds: FillKind[];
+	/**
+	 * There is no field for a login, but one that Bittery cannot read. `changed` when somebody showed it
+	 * before and the page looks different now.
+	 */
+	unclear: "new" | "changed" | null;
+}
 
 /** What somebody chose in the small window. */
 export interface FillWish {
@@ -18,6 +36,8 @@ export interface FillWish {
 	itemId: string;
 	/** They saw that the Login belongs to another address. */
 	isForeign: boolean;
+	/** They show the page's fields first, and that takes a while. */
+	points?: boolean;
 }
 
 /** `ready` once the document waits for the page, then how it went. */

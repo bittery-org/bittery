@@ -11,12 +11,15 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
+import type { FillDesk } from "./fill-desk";
 import type { FillKind, FillWish } from "./fill-messages";
 import type {
 	FromListFrame,
 	FromListPage,
 	ListContent,
 	ListRow,
+	PointContent,
+	PointStep,
 	ToListPage,
 } from "./list-messages";
 import type { Website } from "./passkey-desk";
@@ -41,8 +44,10 @@ interface Choice {
 }
 
 interface Found {
-	content: ListContent | SaveContent;
+	content: ListContent | SaveContent | PointContent;
 	choices: Choice[];
+	/** Set while somebody shows the fields. */
+	pointing?: ReturnType<FillDesk["pointing"]>;
 	/** Set for the question whether to save something. */
 	question?: Question;
 }
@@ -56,12 +61,14 @@ export function createListDesk(
 	client: Client,
 	{
 		allow,
+		pointing,
 		openWindow,
 		questionFor,
 		app,
 	}: {
 		/** Lets the page ask for the values of this one Item. */
 		allow: (wish: FillWish) => void;
+		pointing: FillDesk["pointing"];
 		openWindow: (tabId: number) => Promise<boolean>;
 		questionFor: (tabId: number) => Question | undefined;
 		app: Pick<
@@ -90,6 +97,7 @@ export function createListDesk(
 
 	const close = (list: Open, isFieldNext = false) => {
 		if (!lists.delete(list.id)) return;
+		list.pointing?.cancel();
 		list.page.postMessage({ type: "close", isFieldNext } satisfies ToListPage);
 		list.frame?.disconnect();
 	};
@@ -177,17 +185,41 @@ export function createListDesk(
 			let isGone = false;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
-				if (mine && lists.delete(mine.id)) mine.frame?.disconnect();
+				if (!mine || !lists.delete(mine.id)) return;
+				mine.pointing?.cancel();
+				mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
-				if (mine !== undefined) return;
+				if (mine !== undefined) {
+					if (mine.content.type !== "point") return;
+					const step = stepFrom(message);
+					mine.content = { ...mine.content, step };
+					mine.frame?.postMessage(mine.content);
+					const { id } = mine;
+					if (step === "done")
+						setTimeout(() => {
+							const list = lists.get(id);
+							if (list) close(list);
+						}, SAID_FOR_MS);
+					return;
+				}
 				app.look();
 				if (isLocked()) await app.settled();
 				const asked = Object(message).kind;
 				const kind = KINDS.find((it) => it === asked);
 				const question = questionFor(tabId);
-				const found =
-					asked === "question" && question
+				const shows = asked === "point" ? pointing(website) : undefined;
+				const found: Found | null = shows
+					? {
+							content: {
+								type: "point",
+								step: stepFrom(message),
+								host: new URL(origin).host,
+							},
+							choices: [],
+							pointing: shows,
+						}
+					: asked === "question" && question
 						? { content: question.content, choices: [], question }
 						: kind
 							? await find(client, kind, origin, app.biometrics()).catch(
@@ -235,6 +267,11 @@ export function createListDesk(
 		},
 	};
 }
+
+const stepFrom = (message: unknown): PointStep => {
+	const { step } = Object(message);
+	return step === "password" || step === "done" ? step : "userName";
+};
 
 /** `null` when there is nothing to say at this field. */
 async function find(

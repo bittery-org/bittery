@@ -16,17 +16,10 @@ Somebody chooses a login once. The password on the next page and the code on the
 - Fields that nobody can see are never filled. A lonely field for a newsletter gets no sign.
 - This is one pure function with real forms as tests. It decides nothing about secrets.
 
-**The chain**
+**The chain:** done. Core decides in `runtime/fill_steps.rs`, and `fill-desk.ts` watches the tab.
 
-- Core remembers for a tab which Item was chosen and gives out the next value only while all of this holds: same tab, the
-  page itself and no embedded one, an address that fits the Item like the first, https if the first was https, at most
-  three minutes, not locked. If the page names another user name, it ends.
-- Nothing is filled in on a page where nobody has chosen. "Sign in at once" is a setting that is off.
-
-**When Bittery recognises nothing**
-
-- "Show the fields": the person clicks the user name and the password once. This browser remembers it for exactly this
-  address, with a fingerprint of the form. If that no longer fits, Bittery asks again instead of guessing.
+**When Bittery recognises nothing:** done. `lib/field-detection/shown.ts` finds the fields again that somebody showed, and
+`shown-desk.ts` keeps them for exactly this address.
 
 **The list in the page**
 
