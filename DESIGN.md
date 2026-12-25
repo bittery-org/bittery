@@ -21,7 +21,7 @@ stays small, so it imports nothing that does.
 The settings are in `packages/app/src/settings`, one file for each row. A new one is a `SettingRow` with its
 card, or a `SettingLine` if all its possibilities stand beside each other.
 
-A page is a component in `packages/app/src/pages` and a route file in each app that shows it. It gets the
+A page is a component in `packages/app` and a route file in each app that shows it. It gets the
 Items, Vaults and tags from `useItems()`, actions from `useItemActions()`, and what differs between Web and
 Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths that both apps share.
 
