@@ -8,6 +8,7 @@ export const androidSurface = {
 		"itemPlaces",
 		"openItem",
 		"runtimeStatus",
+		"travelMode",
 		"writableVaultCatalog",
 	],
 	RuntimeProjection: [
@@ -15,6 +16,7 @@ export const androidSurface = {
 		"itemPlaces",
 		"openItem",
 		"runtimeStatus",
+		"travelMode",
 		"writableVaultCatalog",
 	],
 	RuntimeRequest: [
@@ -22,6 +24,7 @@ export const androidSurface = {
 		"biometricAvailability",
 		"biometricUnlock",
 		"cancelTeamInvitation",
+		"checkItemDraft",
 		"chooseVersion",
 		"confirmVaultKey",
 		"convertVaultType",
@@ -119,6 +122,7 @@ export const androidSurface = {
 		"deviceRechecked",
 		"emergencyKitRead",
 		"importBatchAccepted",
+		"itemDraftFits",
 		"itemDraftRefused",
 		"itemEditNotSaved",
 		"itemMovedToAccount",

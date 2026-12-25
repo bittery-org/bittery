@@ -258,7 +258,19 @@ class EntryViewModel(
 		try {
 			val draft = form.draft(start, dates)
 			val opened = before
-			if (opened != null) changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
+			if (opened != null && areFilesChanged) {
+				// A file that is gone does not come back when Core refuses a line.
+				if (draft != first) {
+					val fits = core.request(RuntimeRequest.CheckItemDraft(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone))
+					if (fits is RuntimeOutcome.Failed) return Saved.Problem(fits.value.code.text)
+					val refused = (fits as RuntimeOutcome.Succeeded).value as? RuntimeResponse.ItemDraftRefused
+					if (refused != null) {
+						form.problem = refused.field.line
+						return null
+					}
+				}
+				changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
+			}
 			val outcome =
 				when {
 					opened == null -> core.request(RuntimeRequest.CreateItem(accountId, draft, vaultId))

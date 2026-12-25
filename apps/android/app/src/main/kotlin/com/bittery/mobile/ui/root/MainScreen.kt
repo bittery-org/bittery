@@ -212,6 +212,7 @@ when {
 					)
 			}
 		}
+		val travel by items.isTravelling.collectAsStateWithLifecycle()
 		var moving by remember { mutableStateOf<ListedItem?>(null) }
 		val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= WIDE.dp
 		Box(Modifier.fillMaxSize().appGround(look)) {
@@ -257,6 +258,7 @@ when {
 							val model = viewModel { ShareViewModel(graph.core, accountId, place.itemId, account.displayIdentity?.serverUrl.orEmpty()) }
 							val shared by model.item.collectAsStateWithLifecycle()
 							val vaults = ways?.vaults.orEmpty()
+							LeavesWith(shared?.listed?.vaultId, travel, ways, places)
 							val hasTeam =
 								vaults.find { it.vaultId == shared?.listed?.vaultId }?.isWritable == true &&
 									vaults.any { it.isWritable && it.vaultType == VaultProjectionType.Team && it.vaultId != shared?.listed?.vaultId }
@@ -287,8 +289,8 @@ when {
 								onBack = { places.removeLastOrNull() },
 							)
 						}
-						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, places, newTitle, onNew = items.query::clearText) }
-						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
+						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, isTravelling = travel, places, newTitle, onNew = items.query::clearText) }
+						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, isTravelling = travel, places) }
 						entry<Place.Unsaved> { ways?.let { UnsavedScreen(it, accountId, graph.deeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.removeLastOrNull() } } }
 						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, team, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
 						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, team, places) }
@@ -441,6 +443,16 @@ private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, show
 	)
 }
 
+/**
+ * A page keeps what somebody wrote also when its Item is gone. Only a journey takes it away, together with a
+ * Vault that stays at home: nothing may tell then that something is missing.
+ */
+@Composable
+private fun LeavesWith(vaultId: String?, isTravelling: Boolean, ways: ItemPlacesProjection?, places: NavBackStack<NavKey>) {
+	val isLeftBehind = isTravelling && vaultId != null && ways != null && ways.vaults.none { it.vaultId == vaultId }
+	LaunchedEffect(isLeftBehind) { if (isLeftBehind) places.removeLastOrNull() }
+}
+
 /** The form of an Item. When it is saved, the Item itself is there again. */
 @Composable
 private fun Form(
@@ -449,6 +461,7 @@ private fun Form(
 	itemId: String?,
 	vaultId: String?,
 	ways: ItemPlacesProjection?,
+	isTravelling: Boolean,
 	places: NavBackStack<NavKey>,
 	title: String = "",
 	onNew: () -> Unit = {},
@@ -461,6 +474,7 @@ private fun Form(
 		val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
 		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
 	}
+	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
 		if (saved !is Saved.Problem) places.removeLastOrNull()
 		when (saved) {
@@ -568,6 +582,10 @@ private fun itemActions(graph: AppGraph, accountId: String, model: OpenItemViewM
 		},
 		decision = { item ->
 			val isShown by model.isShown.collectAsStateWithLifecycle()
+			if (item.listed.deletedAt != null) {
+				val vault = vaults.find { it.vaultId == item.listed.vaultId }
+				TrashBar(item.listed, if (vault?.isWritable == true) ({ graph.deeds.restore(accountId, item.listed, vault.name) }) else null)
+			}
 			item.content.unsaved?.let { UnsavedBar(it, accountId, vaults, graph.deeds, onUnsaved) }
 			VersionQuestion(item, accountId, graph.deeds, isShown, { model.isShown.value = !isShown }, rows.copied) { value, place ->
 				copying.copyValue(accountId, item.listed.itemId, place, value.text, value.isSecret)

@@ -890,6 +890,14 @@ enum class NewPasswordStrength {
 @Serializable
 sealed interface ObservationRequest {
 	@Serializable
+	@SerialName("travelMode")
+	data class TravelMode(
+		val accountId: String,
+	) : ObservationRequest {
+		override fun toString() = "TravelMode"
+	}
+
+	@Serializable
 	@SerialName("writableVaultCatalog")
 	data object WritableVaultCatalog : ObservationRequest
 
@@ -1244,6 +1252,14 @@ sealed interface RuntimeOutcome {
 
 @Serializable
 sealed interface RuntimeProjection {
+	@Serializable
+	@SerialName("travelMode")
+	data class TravelMode(
+		val value: TravelModeProjection,
+	) : RuntimeProjection {
+		override fun toString() = "TravelMode"
+	}
+
 	@Serializable
 	@SerialName("writableVaultCatalog")
 	data class WritableVaultCatalog(
@@ -1809,6 +1825,16 @@ sealed interface RuntimeRequest {
 		val itemId: String,
 	) : RuntimeRequest {
 		override fun toString() = "UpdateItem"
+	}
+
+	@Serializable
+	@SerialName("checkItemDraft")
+	data class CheckItemDraft(
+		val accountId: String,
+		val draft: EditableItemDraft,
+		val guard: ItemEditGuard,
+	) : RuntimeRequest {
+		override fun toString() = "CheckItemDraft"
 	}
 
 	@Serializable
@@ -2521,6 +2547,10 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("itemDraftFits")
+	data object ItemDraftFits : RuntimeResponse
+
+	@Serializable
 	@SerialName("importBatchAccepted")
 	data class ImportBatchAccepted(
 		val itemIds: List<String>,
@@ -3063,6 +3093,15 @@ data class TotpSetup(
 	val secret: String,
 ) {
 	override fun toString() = "TotpSetup"
+}
+
+@Serializable
+data class TravelModeProjection(
+	val accountId: String,
+	val isOn: Boolean,
+	val revision: String,
+) {
+	override fun toString() = "TravelModeProjection"
 }
 
 @Serializable

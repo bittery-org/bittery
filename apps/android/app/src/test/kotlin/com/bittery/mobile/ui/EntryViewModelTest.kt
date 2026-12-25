@@ -116,6 +116,8 @@ class EntryViewModelTest {
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
 					}
+					is RuntimeRequest.CheckItemDraft ->
+						if ((request.draft as EditableItemDraft.Login).data.title.isBlank()) RuntimeResponse.ItemDraftRefused(ItemDraftField.Title) else RuntimeResponse.ItemDraftFits
 					is RuntimeRequest.RenameAttachment -> {
 						saved += request
 						RuntimeResponse.AttachmentRenamed("lena", request.attachmentId)
@@ -362,5 +364,19 @@ class EntryViewModelTest {
 			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "file-7", "other.pdf")),
 			core.saved,
 		)
+	}
+
+	@Test
+	fun `no file is changed while a line cannot be saved`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core, "item")
+		model.form.add(picked("one.pdf"))
+		model.write(Line.Title, " ")
+		assertNull(model.save())
+		assertEquals(Line.Title, model.form.problem)
+		assertTrue(core.saved.isEmpty())
+		model.write(Line.Title, "GitLab")
+		model.save()
+		assertEquals(listOf(true, false), core.saved.map { it is RuntimeRequest.UploadAttachment })
 	}
 }
