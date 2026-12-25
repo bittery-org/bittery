@@ -230,6 +230,7 @@ impl Runtime {
             name: file.name.clone(),
             content_type: file.content_type.clone(),
             file_size: u64::try_from(file.file_size).unwrap_or(0),
+            vault_id: None,
         };
         let mut source = Some(RequestFile::Source(Box::new(held)));
         self.upload_attachment(upload, &mut source, cancellation.clone())

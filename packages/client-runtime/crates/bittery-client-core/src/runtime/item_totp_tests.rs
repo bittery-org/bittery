@@ -77,6 +77,7 @@ async fn edit(device: &TestRuntime, change: impl FnOnce(&mut crate::EditableLogi
         guard: item.edit_guard.unwrap(),
         draft: crate::EditableItemDraft::Login(login.editable).into_private(),
         removed_passkeys: Vec::new(),
+        target_vault_id: None,
     };
     device.request(request).await.unwrap();
 }

@@ -205,6 +205,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
             item_id: item_id.clone(),
             draft: draft(),
             removed_passkeys: Vec::new(),
+            target_vault_id: None,
         },
         RuntimeRequest::SetItemFavorite {
             account_id: account_id.clone(),

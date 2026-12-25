@@ -175,6 +175,7 @@ async fn duplicate_uses_exact_readable_overlay_owner_and_refuses_stale_source() 
                 guard: original.edit_guard.clone().unwrap(),
                 draft: edited,
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             RequestCancellation::new(),
         )
@@ -241,6 +242,7 @@ async fn duplicate_reads_a_failed_overlay_without_inventing_confirmed_authority(
                     guard: original.edit_guard.clone().unwrap(),
                     draft: edited,
                     removed_passkeys: Vec::new(),
+                    target_vault_id: None,
                 },
                 RequestCancellation::new(),
             )

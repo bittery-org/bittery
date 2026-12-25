@@ -1019,7 +1019,10 @@ export interface RuntimeClient {
 	): Promise<RuntimeItemEdit>;
 	/** Throws what `updateItem` would, and saves nothing. Ask before the files of an Item change. */
 	checkItemDraft(
-		input: Omit<UpdateItemInput, "itemId" | "removedPasskeys">,
+		input: Omit<
+			UpdateItemInput,
+			"itemId" | "removedPasskeys" | "targetVaultId"
+		>,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */

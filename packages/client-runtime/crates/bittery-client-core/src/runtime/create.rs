@@ -163,6 +163,8 @@ pub(super) enum ExistingItemIntent {
         draft: Box<ItemDraft>,
         guard: crate::protocol::ItemEditGuard,
         removed_passkeys: Vec<String>,
+        /// Where the Item goes with this edit, if it does not stay.
+        target_vault_id: Option<String>,
     },
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
@@ -182,6 +184,8 @@ pub(super) enum ExistingItemIntent {
     Restore,
     Move {
         target_vault_id: String,
+        /// What it says from now on. Without it the Item stays as it is.
+        content: Option<Box<ItemDraft>>,
     },
     PermanentlyDelete,
 }
@@ -232,11 +236,14 @@ impl ItemChange {
                 guard,
                 draft,
                 removed_passkeys,
+                target_vault_id,
             } => {
+                let target_vault_id = target_vault_id.filter(|id| *id != guard.vault_id);
                 let intent = ExistingItemIntent::Update {
                     draft: Box::new(draft),
                     guard,
                     removed_passkeys,
+                    target_vault_id,
                 };
                 (account_id, item_id, intent)
             }
@@ -271,7 +278,10 @@ impl ItemChange {
                 item_id,
                 target_vault_id,
             } => {
-                let intent = ExistingItemIntent::Move { target_vault_id };
+                let intent = ExistingItemIntent::Move {
+                    target_vault_id,
+                    content: None,
+                };
                 (account_id, item_id, intent)
             }
             Request::PermanentlyDeleteItem {
@@ -419,6 +429,7 @@ impl Runtime {
                 stands_for: Vec::new(),
                 accepted_at: now.to_owned(),
                 kind: OperationKind::SetItemFavorite,
+                edited: false,
                 target: ResourceRef::Item {
                     item_id: item_id.clone(),
                     vault_id: item.vault_id,
@@ -461,12 +472,14 @@ impl Runtime {
                 mut draft,
                 guard,
                 removed_passkeys,
+                target_vault_id,
             } => {
                 if guard.item_id != item_id {
                     return Err(invalid("the edit guard belongs to another Item"));
                 }
                 // Not even encrypted: a key of this Device would open it on the way.
-                if !state.stays(&guard.vault_id) {
+                let place = target_vault_id.as_ref().unwrap_or(&guard.vault_id);
+                if !state.stays(&guard.vault_id) || !state.stays(place) {
                     return Err(RuntimeError::new(
                         RuntimeErrorCode::AuthorityMissing,
                         "the selected Item is not there any more",
@@ -483,6 +496,7 @@ impl Runtime {
                         draft,
                         guard,
                         removed_passkeys,
+                        target_vault_id,
                     },
                     (Some(RejectionCode::ItemVersionConflict), Some(theirs))
                         if versions::is_same(&draft, &theirs) =>
@@ -490,7 +504,13 @@ impl Runtime {
                         let mut draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
                         remove_passkeys(&mut draft, &removed_passkeys);
                         let draft = Box::new(draft);
-                        ExistingItemIntent::PrivateUpdate { draft }
+                        match target_vault_id {
+                            Some(target_vault_id) => ExistingItemIntent::Move {
+                                target_vault_id,
+                                content: Some(draft),
+                            },
+                            None => ExistingItemIntent::PrivateUpdate { draft },
+                        }
                     }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
@@ -498,7 +518,7 @@ impl Runtime {
                         return keep_refused_form(
                             state,
                             material,
-                            &guard,
+                            (&guard, place),
                             &draft,
                             reason,
                             accepted_at,
@@ -573,6 +593,21 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
+            // One change, so nobody in the Vault that it leaves ever gets the new content.
+            ExistingItemIntent::Update {
+                mut draft,
+                removed_passkeys,
+                target_vault_id: Some(target_vault_id),
+                ..
+            } => {
+                let stored =
+                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
+                ExistingItemIntent::Move {
+                    target_vault_id,
+                    content: Some(draft),
+                }
+            }
             other => other,
         };
         // Whatever does not change the content still has to open what it shows.
@@ -601,46 +636,30 @@ impl Runtime {
             name: "If-Match".into(),
             value: format!("\"{expected_version}\""),
         };
-        let private_update = matches!(&intent, ExistingItemIntent::PrivateUpdate { .. });
-        let removed_passkeys = match &intent {
+        let edited = matches!(
+            &intent,
+            ExistingItemIntent::Move {
+                content: Some(_),
+                ..
+            }
+        );
+        let intent = match intent {
             ExistingItemIntent::Update {
-                removed_passkeys, ..
-            } => removed_passkeys.clone(),
-            _ => Vec::new(),
+                mut draft,
+                removed_passkeys,
+                ..
+            } => {
+                let stored =
+                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
+                ExistingItemIntent::PrivateUpdate { draft }
+            }
+            other => other,
         };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
-            ExistingItemIntent::Update { mut draft, .. }
-            | ExistingItemIntent::PrivateUpdate { mut draft } => {
-                if authority_item_category(draft.category()) != item.category {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "an Item update cannot change its category",
-                    ));
-                }
+            ExistingItemIntent::PrivateUpdate { draft } => {
+                require_same_category(&draft, item)?;
                 let vault_key = sealing_key(state, source_vault, master_unlock_key)?;
-                if !private_update {
-                    if matches!(draft.as_ref(), ItemDraft::Login(login) if !login.passkeys.is_empty())
-                    {
-                        return Err(RuntimeError::new(
-                            RuntimeErrorCode::InvariantViolation,
-                            "ordinary Item edits cannot submit private credentials",
-                        ));
-                    }
-                    let stored =
-                        open_current(state, master_unlock_key, source_vault, item, content_key)?;
-                    let mut stored =
-                        super::item_content::decode_item_plaintext(&stored, &item.category)?;
-                    draft.keep_what_no_form_decides(&stored);
-                    if let (ItemDraft::Login(login), ItemDraft::Login(stored)) =
-                        (draft.as_mut(), &mut stored)
-                    {
-                        login.passkeys = std::mem::take(&mut stored.passkeys);
-                        let previous = stored.password.as_deref();
-                        apply_login_password_history(login, previous, accepted_at);
-                    }
-                    stored.zeroize();
-                    remove_passkeys(&mut draft, &removed_passkeys);
-                }
                 let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {
                     RuntimeError::new(
                         RuntimeErrorCode::InvariantViolation,
@@ -710,15 +729,26 @@ impl Runtime {
                     item.vault_id.clone(),
                 )
             }
-            ExistingItemIntent::Move { target_vault_id } => {
+            ExistingItemIntent::Move {
+                target_vault_id,
+                content,
+            } => {
                 let target_vault = writable_vault(state, &target_vault_id)?;
                 let source_key = Zeroizing::new(unwrap_vault_key(
                     source_vault,
                     &state.user_id,
                     master_unlock_key,
                 )?);
-                let plaintext =
-                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                let plaintext = match &content {
+                    Some(draft) => {
+                        require_same_category(draft, item)?;
+                        let plaintext = item_plaintext(draft);
+                        Zeroizing::new(plaintext.map_err(|_| operation_serialization_error())?)
+                    }
+                    None => {
+                        open_current(state, master_unlock_key, source_vault, item, content_key)?
+                    }
+                };
                 super::item_content::decode_item_plaintext(&plaintext, &item.category)?;
                 let target_key = sealing_key(state, target_vault, master_unlock_key)?;
                 let sealed = encrypt_with_aad(
@@ -738,6 +768,7 @@ impl Runtime {
                         "the selected Item could not be sealed for its target Vault",
                     )
                 })?;
+                require_storable_item(&sealed.ciphertext)?;
                 overlay.encrypted_data = sealed.ciphertext.clone();
                 overlay.encryption_iv = sealed.iv.clone();
                 overlay.encryption_algorithm = sealed.algorithm.clone();
@@ -805,8 +836,9 @@ impl Runtime {
             }
             ExistingItemIntent::AddPasskey { .. }
             | ExistingItemIntent::SetAddress { .. }
-            | ExistingItemIntent::SetPassword { .. } => {
-                unreachable!("a change of one part was normalized to a private Update")
+            | ExistingItemIntent::SetPassword { .. }
+            | ExistingItemIntent::Update { .. } => {
+                unreachable!("every new content was normalized to a private Update or a Move")
             }
         };
         headers.push(if_match);
@@ -816,6 +848,7 @@ impl Runtime {
             stands_for: Vec::new(),
             accepted_at: accepted_at.to_owned(),
             kind,
+            edited,
             target: ResourceRef::Item {
                 item_id: item_id.to_owned(),
                 vault_id: operation_vault_id,
@@ -836,19 +869,54 @@ impl Runtime {
     }
 }
 
+fn require_same_category(
+    draft: &ItemDraft,
+    item: &AuthorityItemRecord,
+) -> Result<(), RuntimeError> {
+    if authority_item_category(draft.category()) != item.category {
+        return Err(invalid("an Item update cannot change its category"));
+    }
+    Ok(())
+}
+
+/// Adds what no form decides to what somebody wrote: the passkeys and the passwords from before.
+fn complete_form(
+    draft: &mut ItemDraft,
+    stored: &str,
+    item: &AuthorityItemRecord,
+    removed_passkeys: &[String],
+    accepted_at: &str,
+) -> Result<(), RuntimeError> {
+    require_same_category(draft, item)?;
+    if matches!(&*draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
+        return Err(invalid(
+            "ordinary Item edits cannot submit private credentials",
+        ));
+    }
+    let mut stored = super::item_content::decode_item_plaintext(stored, &item.category)?;
+    draft.keep_what_no_form_decides(&stored);
+    if let (ItemDraft::Login(login), ItemDraft::Login(stored)) = (&mut *draft, &mut stored) {
+        login.passkeys = std::mem::take(&mut stored.passkeys);
+        apply_login_password_history(login, stored.password.as_deref(), accepted_at);
+    }
+    stored.zeroize();
+    remove_passkeys(draft, removed_passkeys);
+    Ok(())
+}
+
 /// Keeps what somebody wrote for an Item that they can no longer change like this, until they save it as a
 /// new one or let it go. It is never sent. If the Vault is gone together with its key, it is sealed under a
 /// key of its own that only this Account opens, and a journey takes such a change away.
 fn keep_refused_form(
     state: &AccountState,
     material: &VaultKeyMaterial,
-    guard: &crate::protocol::ItemEditGuard,
+    (guard, vault_id): (&crate::protocol::ItemEditGuard, &str),
     draft: &ItemDraft,
     reason: RejectionCode,
     accepted_at: &str,
 ) -> Result<OperationRecord, RuntimeError> {
     const VERSION: i32 = 1;
-    let of_the_vault = state.vault(&guard.vault_id).and_then(|vault| {
+    let of_the_vault = state.vault(vault_id).and_then(|vault| {
         let key = sealing_key(state, vault, material).ok()?;
         let sealed_under = wrap_sealing_key(vault, &key, material)?;
         Some((Zeroizing::new(key.to_vec()), sealed_under))
@@ -868,7 +936,7 @@ fn keep_refused_form(
     let plaintext =
         Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
     let context = AadContext {
-        vault_id: guard.vault_id.clone(),
+        vault_id: vault_id.to_owned(),
         entity_id: guard.item_id.clone(),
         entity_type: "item".into(),
         version: VERSION as u64,
@@ -882,7 +950,12 @@ fn keep_refused_form(
         accepted_as: None,
         stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
-        kind: OperationKind::UpdateItem,
+        // A Move is no question about two versions: it can only be saved as a new Item over there.
+        kind: match vault_id == guard.vault_id {
+            true => OperationKind::UpdateItem,
+            false => OperationKind::MoveItem,
+        },
+        edited: vault_id != guard.vault_id,
         request: ImmutableHttpRequest {
             method: HttpMethod::Patch,
             path: format!("/api/v1/items/{}", guard.item_id),
@@ -891,7 +964,7 @@ fn keep_refused_form(
         },
         target: ResourceRef::Item {
             item_id: guard.item_id.clone(),
-            vault_id: guard.vault_id.clone(),
+            vault_id: vault_id.to_owned(),
         },
         overlay: Some(ItemOverlay {
             category: authority_item_category(draft.category()),
@@ -1002,6 +1075,7 @@ pub(super) fn prepare_create_as(
         stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::CreateItem,
+        edited: false,
         request: ImmutableHttpRequest {
             method: HttpMethod::Put,
             path: create_item_path(vault_id, &item_id),

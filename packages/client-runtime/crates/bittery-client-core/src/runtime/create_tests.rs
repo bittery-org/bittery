@@ -383,6 +383,7 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
                 item_id: "item-existing".into(),
                 draft: edited,
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             RequestCancellation::new(),
         )
@@ -533,6 +534,7 @@ async fn an_edit_guard_of_another_item_is_refused() {
         guard,
         draft: draft(),
         removed_passkeys: Vec::new(),
+        target_vault_id: None,
     };
 
     let answer = runtime.request(edit, RequestCancellation::new()).await;
@@ -985,6 +987,7 @@ async fn category_independent_item_acceptance_has_no_login_admission_guard() {
                     item_id: "item-existing".into(),
                     draft: draft.clone(),
                     removed_passkeys: Vec::new(),
+                    target_vault_id: None,
                 },
                 _ => action.request(&runtime, account_id),
             };
@@ -1248,6 +1251,7 @@ async fn an_item_the_server_cannot_store_is_refused_before_acceptance() {
             guard,
             draft: large,
             removed_passkeys: Vec::new(),
+            target_vault_id: None,
         },
     ] {
         let error = runtime
@@ -1489,6 +1493,7 @@ impl RemainingKindCase {
                 item_id: "item-existing".into(),
                 draft: draft(),
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             Self::Favorite => RuntimeRequest::SetItemFavorite {
                 account_id,
@@ -1562,6 +1567,7 @@ async fn login_password_update_retains_previous_password_in_encrypted_history_af
                 item_id: "item-existing".into(),
                 draft: next,
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             RequestCancellation::new(),
         )
@@ -1626,6 +1632,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
                     item_id: "item-existing".into(),
                     draft,
                     removed_passkeys: Vec::new(),
+                    target_vault_id: None,
                 },
                 RequestCancellation::new(),
             )
@@ -1671,6 +1678,7 @@ async fn login_password_history_preserves_restore_normalization_and_ten_entry_li
                 )
                 .unwrap(),
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             RequestCancellation::new(),
         )
@@ -1712,6 +1720,7 @@ async fn failed_password_history_acceptance_preserves_prior_authority() {
                 item_id: "item-existing".into(),
                 draft: update,
                 removed_passkeys: Vec::new(),
+                target_vault_id: None,
             },
             RequestCancellation::new()
         )

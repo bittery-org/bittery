@@ -1,5 +1,9 @@
 import type { RuntimeItemEdit } from "@bittery/client-runtime/client";
-import { unsavedReason } from "@bittery/client-runtime/presentation";
+import {
+	errorText,
+	isCancelled,
+	unsavedReason,
+} from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
 	useRuntimeItemsView,
@@ -10,6 +14,7 @@ import { type Messages, useToast } from "../frame/messages";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
 import {
 	useCheckItem,
+	useMoveItem,
 	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
@@ -45,11 +50,15 @@ export function useIsLeftBehind() {
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
 	const toast = useToast();
+	const { items } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
+	const moveItem = useMoveItem();
 	const checkItem = useCheckItem();
 	const [opened, setOpened, readOpened] = useAccountPresentationState<{
 		item: Item;
 		written: { current: Writing | null };
+		/** It is in another Vault by now, and only its files are missing there. */
+		hasMoved?: boolean;
 	}>(accountId);
 	const isGone = useIsLeftBehind();
 	const item = opened && !isGone(opened.item) ? opened.item : null;
@@ -64,47 +73,100 @@ export function useItemEditor(accountId: string | null) {
 		/**
 		 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits
 		 * to be sent. So they go first. If one is refused, the form stays and knows what is done already.
-		 * Answers whether the Item has the change now.
+		 *
+		 * An Item that goes to another Vault goes there first, together with what somebody wrote, and its
+		 * files follow. So nobody in the Vault that it leaves gets to see any of it.
+		 * Answers whether the Item has everything now.
 		 */
 		async submit(
 			{ data, removedPasskeys, files: changes, vaultId }: ItemChange,
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
-			const hasFileChanges = Object.values(changes).some((it) => it.length > 0);
-			// A file that is gone does not come back when Core refuses the rest.
-			if (data && hasFileChanges)
-				await checkItem.mutateAsync({ item: item.projection, data });
-			for (const { id, name, file } of changes.added) {
-				const { attachmentId } = await files.upload.mutateAsync({
+			const isMoving = vaultId !== item.vaultId;
+			const now = opened?.hasMoved && items.find(({ id }) => id === item.id);
+			const { projection } = now || item;
+			const changeFiles = async (vaultId?: string) => {
+				for (const { id, name, file } of changes.added) {
+					const { attachmentId } = await files.upload.mutateAsync({
+						accountId: item.accountId,
+						itemId: item.id,
+						name,
+						file,
+						vaultId,
+					});
+					progress.stored(id, attachmentId);
+				}
+				for (const { id, name } of changes.renamed)
+					await files.rename.mutateAsync({
+						attachmentId: id,
+						newName: name,
+						vaultId,
+					});
+				for (const id of changes.removed) {
+					await files.remove.mutateAsync({ attachmentId: id, vaultId });
+					progress.removed(id);
+				}
+			};
+			const close = () => {
+				// Somebody may have gone on to another form meanwhile.
+				if (readOpened()?.item === item) setOpened(null);
+			};
+			const count = Object.values(changes).flat().length;
+			if (!isMoving && count > 0) {
+				// A file that is gone does not come back when Core refuses the rest.
+				if (data) await checkItem.mutateAsync({ item: projection, data });
+				await changeFiles();
+			}
+			const edit = data
+				? await updateItem.mutateAsync({
+						item: projection,
+						data,
+						removedPasskeys,
+						targetVaultId: isMoving ? vaultId : undefined,
+					})
+				: null;
+			if (edit && edit.type !== "accepted") {
+				reportItemEdit(toast, edit, "", m.unsaved_status());
+				close();
+				return false;
+			}
+			if (!isMoving) {
+				toast.success(m.item_changes_saved());
+				close();
+				return true;
+			}
+			if (!edit)
+				await moveItem.mutateAsync({
 					accountId: item.accountId,
 					itemId: item.id,
-					name,
-					file,
+					targetVaultId: vaultId,
 				});
-				progress.stored(id, attachmentId);
+			if (count > 0) {
+				progress.moved();
+				try {
+					await changeFiles(vaultId);
+				} catch (error) {
+					if (isCancelled(error)) return false;
+					const title = data?.title.trim() ?? item.title;
+					toast.error(
+						count === 1
+							? m.files_left_title({ title })
+							: m.files_left_title_many({ title, count }),
+						{ description: errorText(error) },
+					);
+					const opened = readOpened();
+					if (opened?.item === item)
+						setOpened({
+							...opened,
+							item: { ...item, vaultId },
+							hasMoved: true,
+						});
+					return false;
+				}
 			}
-			for (const { id, name } of changes.renamed)
-				await files.rename.mutateAsync({ attachmentId: id, newName: name });
-			for (const id of changes.removed) {
-				await files.remove.mutateAsync(id);
-				progress.removed(id);
-			}
-			const edit =
-				data &&
-				(await updateItem.mutateAsync({
-					item: item.projection,
-					data,
-					removedPasskeys,
-				}));
-			// Whoever moves the Item says that it is saved, once it is there.
-			const isMoving = vaultId !== item.vaultId;
-			if (edit && !(isMoving && edit.type === "accepted"))
-				reportItemEdit(toast, edit, m.item_changes_saved(), m.unsaved_status());
-			else if (!isMoving) toast(m.item_changes_saved());
-			// Somebody may have gone on to another form meanwhile.
-			if (readOpened()?.item === item) setOpened(null);
-			return !edit || edit.type === "accepted";
+			close();
+			return true;
 		},
 	};
 }
