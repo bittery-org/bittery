@@ -1,4 +1,4 @@
-import type { QueryKey } from "@tanstack/react-query";
+import { hashKey, type QueryKey } from "@tanstack/react-query";
 import type {
 	RuntimeAuditLog,
 	RuntimeAuditLogQuery,
@@ -55,9 +55,9 @@ export function useRuntimeTeamMemberAccess(
 }
 
 /**
- * The newest audit events for typed filters; Core owns the Server's cursors. A new query
- * (filters or a larger count) keeps the Account's previous answer on screen while `fetching`,
- * so "Load more" extends the list instead of blanking it.
+ * The newest audit events for typed filters; Core owns the Server's cursors. A larger count keeps the
+ * previous answer on screen while `fetching`, so "Load more" extends the list instead of blanking it.
+ * Another filter does not, because the events before would stand below it.
  */
 export function useRuntimeAuditLog(
 	query: RuntimeAuditLogQuery,
@@ -65,7 +65,12 @@ export function useRuntimeAuditLog(
 	return useRuntimeServerRead(
 		TEAM_ADMIN_SERVER_READS.auditLog,
 		readAuditLog(query),
-		{ variables: query, keepPreviousOfAccount: true },
+		{
+			variables: query,
+			extendsPrevious: (before) =>
+				hashKey([{ ...Object(before), limit: query.limit }]) ===
+				hashKey([query]),
+		},
 	);
 }
 
