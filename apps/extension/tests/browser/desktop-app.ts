@@ -87,6 +87,8 @@ export class DesktopApp {
 
 	/** Without a word, as after a crash. */
 	async kill(): Promise<void> {
+		const { exitCode, signalCode } = this.#process;
+		if (exitCode !== null || signalCode !== null) return;
 		const ended = new Promise((resolve) => this.#process.once("exit", resolve));
 		this.#process.kill("SIGKILL");
 		await ended;
