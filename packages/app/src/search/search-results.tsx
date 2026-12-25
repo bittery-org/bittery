@@ -23,6 +23,7 @@ import {
 import { useCopy } from "../items/copying";
 import { useItemActions } from "../items/item-actions";
 import { useItemCards } from "../items/item-card";
+import { useItems } from "../items/items-provider";
 import { stepsOf } from "../items/steps";
 import { ResultRow } from "./result-row";
 import { type Entry, useSections } from "./sections";
@@ -207,6 +208,7 @@ export function SearchResults({
 function useRun(onLeave: () => void) {
 	const navigate = useNavigate();
 	const { restore } = useItemActions();
+	const { tagAddresses } = useItems();
 	return (entry: Exclude<Entry, { kind: "item" | "elsewhere" }>) => {
 		onLeave();
 		switch (entry.kind) {
@@ -217,8 +219,8 @@ function useRun(onLeave: () => void) {
 				});
 			case "tag":
 				return void navigate({
-					to: "/vaults/tag/$tagName",
-					params: { tagName: encodeURIComponent(entry.tag) },
+					to: "/vaults/tag/$tagId",
+					params: { tagId: tagAddresses.wordFor(entry.tag) },
 				});
 			case "person":
 				return void navigate({

@@ -22,13 +22,14 @@ export function PhoneFilters() {
 		state,
 		tags,
 		tagColor,
+		tagAddresses,
 		vaultById,
 	} = useItems();
-	const { vaultId, tagName } = useParams({ strict: false }) as {
+	const { vaultId, tagId } = useParams({ strict: false }) as {
 		vaultId?: string;
-		tagName?: string;
+		tagId?: string;
 	};
-	const tag = tagName && decodeURIComponent(tagName);
+	const tag = tagAddresses.tagOf(tagId);
 	const vault = vaultId ? vaultById.get(vaultId) : undefined;
 	const hasNothing =
 		state === "ready" && items.length === 0 && sortedVaults.length < 2;
@@ -87,8 +88,8 @@ export function PhoneFilters() {
 				value={tag ?? null}
 				onChoose={(next) =>
 					navigate({
-						to: "/vaults/tag/$tagName",
-						params: { tagName: encodeURIComponent(next) },
+						to: "/vaults/tag/$tagId",
+						params: { tagId: tagAddresses.wordFor(next) },
 					})
 				}
 				trigger={
