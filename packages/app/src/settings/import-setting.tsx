@@ -42,6 +42,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 					text: m.import_leave_text(),
 					leave: m.import_leave(),
 					stay: m.import_stay(),
+					isOfPage: true,
 				}
 			: null,
 	);

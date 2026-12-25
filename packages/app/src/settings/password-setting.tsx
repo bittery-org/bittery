@@ -51,7 +51,7 @@ export function PasswordSetting() {
 function PasswordForm() {
 	const { m } = useI18n();
 	const toast = useToast();
-	const { close, openNewSheet } = useSettings();
+	const { close, finish, openNewSheet } = useSettings();
 	const { change, prepareKit } = useCredentials();
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
@@ -94,12 +94,16 @@ function PasswordForm() {
 				});
 			} catch {
 				// The row of the kit says that it is missing.
-				close();
+				finish();
 			}
 		});
 
 	return (
-		<SettingForm onSubmit={save} data-testid="password-form">
+		<SettingForm
+			onSubmit={save}
+			lost={current + next + again !== "" && m.master_password()}
+			data-testid="password-form"
+		>
 			<MasterPasswordField
 				id="password-current"
 				label={m.password_current()}

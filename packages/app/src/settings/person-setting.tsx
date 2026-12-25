@@ -85,7 +85,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
-	const { close, turnTo, openNewSheet } = useSettings();
+	const { close, finish, turnTo, openNewSheet } = useSettings();
 	const { change, prepareKit } = useCredentials();
 	const isTravelling = useIsTravelling();
 	const [newName, setNewName] = useState(name);
@@ -137,7 +137,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			openNewSheet({ kit, masterPassword });
 		} catch {
 			// The row of the kit says that it is missing.
-			close();
+			finish();
 		}
 	};
 	const save = () =>
@@ -150,7 +150,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 				return fail({ password: m.master_password_missing() });
 			if (!(await saveName())) return;
 			if (!isNewEmail) {
-				close();
+				finish();
 				return void toast(m.saved());
 			}
 			try {
@@ -173,7 +173,11 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 
 	if (isCodeSent)
 		return (
-			<SettingForm onSubmit={save} data-testid="email-code-form">
+			<SettingForm
+				onSubmit={save}
+				lost={m.sign_in_email()}
+				data-testid="email-code-form"
+			>
 				<SettingText>
 					<b>{m.recover_code_title()}.</b>{" "}
 					{m.recover_code_text({ email: address })}
@@ -217,7 +221,14 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			</SettingForm>
 		);
 	return (
-		<SettingForm onSubmit={save} data-testid="person-form">
+		<SettingForm
+			onSubmit={save}
+			lost={
+				(newName !== name && m.sign_up_name()) ||
+				(isNewEmail && m.sign_in_email())
+			}
+			data-testid="person-form"
+		>
 			<Field label={m.sign_up_name()} error={problem.name}>
 				<Input
 					id="setting-name"
@@ -226,6 +237,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 					maxLength={100}
 					value={newName}
 					onValueChange={(next) => {
+						if (saving.isRunning) return;
 						setProblem({});
 						setNewName(next);
 					}}
@@ -244,6 +256,7 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 					autoCapitalize="off"
 					value={newEmail}
 					onValueChange={(next) => {
+						if (saving.isRunning) return;
 						setProblem({});
 						setNewEmail(next);
 					}}

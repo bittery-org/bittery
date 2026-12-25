@@ -126,7 +126,9 @@ mock.module("../kit/kit-file", () => ({
 		return true;
 	},
 }));
+const router = { history: { block: () => () => {} } };
 mock.module("@tanstack/react-router", () => ({
+	useRouter: () => router,
 	useNavigate:
 		() =>
 		async ({ to }: { to: string }) => {
@@ -155,6 +157,7 @@ mock.module("../frame/open-card", () => ({
 	}),
 }));
 
+const { LeavingProvider } = await import("../frame/leaving");
 const { SettingsProvider } = await import("./settings-context");
 const { PersonSetting } = await import("./person-setting");
 const { KitSetting } = await import("./kit-setting");
@@ -165,9 +168,11 @@ function Page({ children }: { children: ReactNode }) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<I18nProvider>
-				<SettingsProvider>
-					<ul>{children}</ul>
-				</SettingsProvider>
+				<LeavingProvider>
+					<SettingsProvider>
+						<ul>{children}</ul>
+					</SettingsProvider>
+				</LeavingProvider>
 			</I18nProvider>
 		</QueryClientProvider>
 	);
@@ -412,4 +417,35 @@ test("what is left on the device is named until it is gone", async () => {
 		"select null",
 		"go to /",
 	]);
+});
+
+test("what somebody has changed in a setting does not go without a question", async () => {
+	await show("person");
+	await press(m.cancel(), "person-form");
+	expect(openId).toBeNull();
+
+	await turnTo("person");
+	write("setting-name", "Lena Vogt");
+	await press(m.cancel(), "person-form");
+	expect(openId).toBe("person");
+	const question = () => within(screen.getByTestId("loss-question"));
+	expect(screen.getByTestId("loss-question").textContent).toContain(
+		m.sign_up_name(),
+	);
+	await act(async () => {
+		fireEvent.click(question().getByText(m.form_stay()));
+	});
+	expect(
+		(document.getElementById("setting-name") as HTMLInputElement).value,
+	).toBe("Lena Vogt");
+
+	// Another setting would close this one.
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: m.kit() }));
+	});
+	expect(openId).toBe("person");
+	await act(async () => {
+		fireEvent.click(question().getByText(m.form_leave()));
+	});
+	expect(openId).toBe("kit");
 });

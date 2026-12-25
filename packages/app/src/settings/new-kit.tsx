@@ -35,7 +35,7 @@ export function NewKit({
 }) {
 	const { m } = useI18n();
 	const toast = useToast();
-	const { turnTo, close } = useSettings();
+	const { turnTo, finish } = useSettings();
 	const checkKit = useCheckKit();
 	const { accountId } = useItems();
 	const [sheet, setSheet] = useState(readySheet);
@@ -56,7 +56,7 @@ export function NewKit({
 				</SettingText>
 			</PasswordForNewSheet>
 		);
-	if (counts) return <CheckKit isNew onDone={close} />;
+	if (counts) return <CheckKit isNew onDone={finish} />;
 	return (
 		<SaveSheet
 			sheet={sheet}
@@ -67,7 +67,7 @@ export function NewKit({
 				}
 				// Nobody has to type the same characters twice.
 				void checkKit(accountId ?? "", lastCharacters).catch(() => undefined);
-				close();
+				finish();
 				toast(m.secret_key_done());
 			}}
 		/>

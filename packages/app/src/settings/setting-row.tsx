@@ -1,3 +1,4 @@
+import { useI18n } from "@bittery/i18n/react";
 import { cn, DialogFooter, Paper, Row } from "@bittery/ui";
 import {
 	IconChevronDown,
@@ -5,6 +6,7 @@ import {
 	IconCircleCheck,
 } from "@bittery/ui/icons";
 import type { ComponentProps, ReactNode } from "react";
+import { useLoss } from "../frame/leaving";
 import { type SettingId, useSettings } from "./settings-context";
 
 /** Settings that belong together, on one paper. */
@@ -120,10 +122,26 @@ export function SettingState({
 /** The form in an open setting. Its words have the same column as in an open Item. */
 export function SettingForm({
 	onSubmit,
+	lost,
 	className,
 	children,
 	...props
-}: Omit<ComponentProps<"form">, "onSubmit"> & { onSubmit: () => void }) {
+}: Omit<ComponentProps<"form">, "onSubmit"> & {
+	onSubmit: () => void;
+	/** The setting in which somebody has changed something that would be lost. */
+	lost?: string | false;
+}) {
+	const { m } = useI18n();
+	useLoss(
+		lost
+			? {
+					title: m.form_leave_title(),
+					text: m.form_leave_text({ title: lost }),
+					leave: m.form_leave(),
+					stay: m.form_stay(),
+				}
+			: null,
+	);
 	return (
 		<form
 			// Without its script a browser would put the fields of a form into the address.

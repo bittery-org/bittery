@@ -47,7 +47,7 @@ function ExportForm() {
 	const { m } = useI18n();
 	const toast = useToast();
 	const runtime = useRuntimeClient();
-	const { close } = useSettings();
+	const { close, finish } = useSettings();
 	const { items } = useItems();
 	/** `null` is all of them, also the ones that come later. */
 	const [vaultIds, setVaultIds] = useState<readonly string[] | null>(null);
@@ -75,7 +75,7 @@ function ExportForm() {
 				vaultIds ?? undefined,
 			);
 			if (!(await saveFile(archive, `${m.export_file_name()}.bttrx`))) return;
-			close();
+			finish();
 			toast(m.export_done());
 		} catch (error) {
 			if (isAboutPassword(error)) setError(errorText(error));

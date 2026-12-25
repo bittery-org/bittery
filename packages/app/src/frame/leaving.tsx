@@ -16,11 +16,15 @@ interface Loss {
 	text: string;
 	leave: string;
 	stay: string;
+	/** It goes on while another card is open, and only ends with the page. */
+	isOfPage?: boolean;
 }
 
 interface Leaving {
 	/** Does what somebody wants, and asks first if they would lose something with it. */
 	leave: (go: () => void) => void;
+	/** The same for a card that closes while the page stays. */
+	leaveCard: (go: () => void) => void;
 	losses: Set<() => Loss | null>;
 	/** What the back button of the browser closes, the last one first. */
 	steps: (() => void)[];
@@ -35,6 +39,7 @@ function useLeaving(): Leaving {
 }
 
 export const useLeave = () => useLeaving().leave;
+export const useLeaveCard = () => useLeaving().leaveCard;
 
 /**
  * As long as there is something to lose, Bittery asks, whichever way somebody leaves. A function answers
@@ -83,14 +88,15 @@ export function LeavingProvider({ children }: { children: ReactNode }) {
 	} | null>(null);
 	const leaving = useMemo((): Leaving => {
 		const losses: Leaving["losses"] = new Set();
+		const askFor = (loss: Loss | null, go: () => void) => {
+			if (!loss) return go();
+			setQuestion({ loss, answer: (isLeaving) => isLeaving && go() });
+		};
 		return {
 			losses,
 			steps: [],
-			leave: (go) => {
-				const loss = findLoss(losses);
-				if (!loss) return go();
-				setQuestion({ loss, answer: (isLeaving) => isLeaving && go() });
-			},
+			leave: (go) => askFor(findLoss(losses), go),
+			leaveCard: (go) => askFor(findLoss(losses, isOfCard), go),
 		};
 	}, []);
 
@@ -113,10 +119,12 @@ export function LeavingProvider({ children }: { children: ReactNode }) {
 						goBack();
 						return true;
 					}
-					// The page stays, and what somebody has on it.
-					if (currentLocation.pathname === nextLocation.pathname) return false;
 				}
-				const loss = findLoss(losses);
+				// The page stays, and what goes on there. Only its card closes.
+				const isBackHere =
+					action === "BACK" &&
+					currentLocation.pathname === nextLocation.pathname;
+				const loss = findLoss(losses, isBackHere ? isOfCard : undefined);
 				if (!loss) return false;
 				return new Promise((resolve) =>
 					setQuestion({ loss, answer: (isLeaving) => resolve(!isLeaving) }),
@@ -139,10 +147,15 @@ export function LeavingProvider({ children }: { children: ReactNode }) {
 	);
 }
 
-function findLoss(losses: Leaving["losses"]): Loss | null {
+const isOfCard = ({ isOfPage = false }: Loss) => !isOfPage;
+
+function findLoss(
+	losses: Leaving["losses"],
+	counts: (loss: Loss) => boolean = () => true,
+): Loss | null {
 	for (const loss of losses) {
 		const found = loss();
-		if (found) return found;
+		if (found && counts(found)) return found;
 	}
 	return null;
 }

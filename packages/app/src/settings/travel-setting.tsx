@@ -43,11 +43,12 @@ function BeginTravel() {
 	const { m } = useI18n();
 	const toast = useToast();
 	const runtime = useRuntimeClient();
-	const { close } = useSettings();
+	const { finish } = useSettings();
 	const { accountId, sortedVaults } = useItems();
-	const [staying, setStaying] = useState<readonly string[]>(() =>
+	const [first] = useState<readonly string[]>(() =>
 		sortedVaults.filter(({ type }) => type === "personal").map(({ id }) => id),
 	);
+	const [staying, setStaying] = useState(first);
 	const going = sortedVaults.filter(({ id }) => !staying.includes(id)).length;
 	const starting = useAttempt();
 	const start = () =>
@@ -58,14 +59,18 @@ function BeginTravel() {
 					stayingVaultIds: [...staying],
 				});
 				if (type !== "confirmed") return void toast.error(m.travel_unknown());
-				close();
+				finish();
 				toast(m.travel_on_now());
 			} catch (error) {
 				toast.error(errorText(error));
 			}
 		});
 	return (
-		<SettingForm onSubmit={start} data-testid="travel-form">
+		<SettingForm
+			onSubmit={start}
+			lost={staying !== first && m.travel()}
+			data-testid="travel-form"
+		>
 			<SettingText>{m.travel_text()}</SettingText>
 			<VaultsField
 				label={m.travel_stays()}
@@ -99,7 +104,7 @@ function EndTravel() {
 	const { m } = useI18n();
 	const toast = useToast();
 	const runtime = useRuntimeClient();
-	const { close } = useSettings();
+	const { finish } = useSettings();
 	const { accountId } = useItems();
 	const [masterPassword, setMasterPassword] = useState("");
 	const [error, setError] = useState<string>();
@@ -119,7 +124,7 @@ function EndTravel() {
 				// The Server says no in the same way to a wrong password and to an old sign-in.
 				if (type === "retryRequired") return fail(m.travel_still_on());
 				if (type !== "confirmed") return fail(m.travel_unknown());
-				close();
+				finish();
 				toast(m.travel_off_now());
 			} catch (cause) {
 				fail(
