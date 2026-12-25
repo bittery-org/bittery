@@ -628,6 +628,23 @@ impl AccountState {
         }
     }
 
+    /// Whether these are the Vaults that are here, with the same keys. Then their Items fit as well.
+    pub(crate) fn has_vaults(&self, vaults: &[AuthorityVaultRecord]) -> bool {
+        let is_here = |vault: &AuthorityVaultRecord| {
+            self.vault(&vault.id).is_some_and(|here| {
+                here.encrypted_vault_key == vault.encrypted_vault_key
+                    && here.key_version == vault.key_version
+            })
+        };
+        let mut staying = vaults.iter().filter(|vault| self.stays(&vault.id));
+        staying.clone().count() == self.vaults.len() && staying.all(is_here)
+    }
+
+    pub(crate) fn replace_vaults(&mut self, mut vaults: Vec<AuthorityVaultRecord>) {
+        vaults.retain(|vault| self.stays(&vault.id));
+        self.vaults = shared(vaults, &self.vaults, |vault| &vault.id);
+    }
+
     /// Replaces everything that came from the Server at once, and leaves the waiting work alone.
     pub(crate) fn replace_cache(
         &mut self,

@@ -1418,6 +1418,90 @@ async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
     assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
 }
 
+// ------------------------------------------------------------------ how much is fetched
+
+/// How often this Device asked for a page of the Items, and for the Vaults.
+fn pages(device: &TestRuntime, phase: &str) -> usize {
+    let phase = format!("phase={phase}");
+    let state = device.server.state();
+    let received = state.received.iter();
+    received.filter(|it| it.query.contains(&phase)).count()
+}
+
+#[tokio::test]
+async fn a_change_of_a_vault_that_leaves_its_items_alone_fetches_only_the_vaults() {
+    let device = device().await;
+    let before = pages(&device, "items");
+    device
+        .server
+        .change(|state| state.rename_vault(WORK, "Renamed elsewhere"));
+    device.settle().await;
+    device.server.add_member(HOME, "user-kim", "Kim");
+    device.settle().await;
+    let rename = RuntimeRequest::UpdateVault {
+        account_id: account(),
+        vault_id: HOME.into(),
+        name: Some("Renamed here".into()),
+        icon: Default::default(),
+        short_form: Default::default(),
+        color: None,
+    };
+    let work = in_background(&device, rename).await.unwrap().unwrap();
+    device.deliver().await;
+
+    let names: Vec<_> = device.vaults().into_iter().map(|it| it.name).collect();
+    assert_eq!(names, ["Renamed here", "Renamed elsewhere"], "{work:?}");
+    assert_eq!(device.members(HOME), ["User One", "Kim"]);
+    assert_eq!(pages(&device, "items"), before);
+    assert!(!device.has_pending_work());
+
+    // Another key or another Vault comes with other Items.
+    device.server.replace_key(WORK, NEW_KEY);
+    device.settle().await;
+    assert_eq!(pages(&device, "items"), before + 1);
+    device.server.add_vault("new", Holds::AsOwner);
+    device.settle().await;
+    assert_eq!(pages(&device, "items"), before + 2);
+}
+
+#[tokio::test]
+async fn a_refresh_that_broke_off_goes_on_where_it_was() {
+    let server = server();
+    for number in 0..8 {
+        server.add_item(HOME, &format!("item-{number}"), &login("One of many"));
+    }
+    server.state().page_size = 1;
+    let device = TestRuntime::start(&server).await;
+    let before = pages(&device, "items");
+    assert_eq!(before, 10);
+    server.state().on_the_way = Some("/sync/bootstrap".into());
+    server.add_vault("new", Holds::AsOwner);
+    device.settle().await;
+    // Three pages of Vaults and four of Items arrive, and then the line breaks.
+    for _ in 0..3 + 7 {
+        server.let_arrive();
+        device.settle().await;
+    }
+    server.state().offline = true;
+    server.state().on_the_way = None;
+    server.let_arrive();
+    device.settle().await;
+    let read = pages(&device, "items") - before;
+    assert!((5..10).contains(&read), "{read}");
+
+    server.state().offline = false;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(device.vault_ids().len(), 3);
+    assert_eq!(device.items().len(), 10);
+    let again = pages(&device, "items") - before - read;
+    assert!(again <= 10 - read + 2, "{again} more after {read}");
+}
+
 // ------------------------------------------------------------------ changes that arrive while locked
 
 /// A locked Device cannot store the new content, because nothing here can prove that it opens. Until it

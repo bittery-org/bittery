@@ -27,8 +27,16 @@ use std::collections::BTreeMap;
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
 
+const PHASES: [&str; 2] = ["vaults", "items"];
+
 /// Everything the Server has for this Account, read in pages that belong together.
-struct Refresh {
+#[derive(Default)]
+pub(super) struct Refresh {
+    /// What was here before the first page was asked for. Everything of it was at the Server by then.
+    before: Option<Arc<AccountState>>,
+    /// Which of the phases is read, and after which row it goes on.
+    phase: usize,
+    next: Option<String>,
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
     cursor: SyncCursor,
@@ -60,7 +68,7 @@ impl Runtime {
     pub(super) async fn fetch(&self, link: &Link<'_>) -> Result<Fetched, Failure> {
         let before = self.require_snapshot(&link.scope.account_id)?;
         if before.needs_refresh {
-            return self.refresh(link, &before).await;
+            return self.refresh(link).await;
         }
         match self.catch_up(link, &before).await {
             Err(failure) if react(&failure, About::Changes) == Reaction::Refetch => {
@@ -77,8 +85,9 @@ impl Runtime {
 
     /// Fetches everything again and replaces what is here in one step. Until then the old Vaults
     /// and Items stay readable and writable.
-    async fn refresh(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
+    async fn refresh(&self, link: &Link<'_>) -> Result<Fetched, Failure> {
         let refresh = self.fetch_everything(link).await?;
+        let before = refresh.before.as_ref().expect("a refresh knows its start");
         // Read after the pages: a change of the policy that they do not cover is a later event.
         let policy = self.read_travel_policy(link).await;
         if let Err(failure) = &policy {
@@ -144,51 +153,79 @@ impl Runtime {
     }
 
     async fn fetch_everything(&self, link: &Link<'_>) -> Result<Refresh, Failure> {
-        let mut refresh = Refresh {
-            vaults: Vec::new(),
-            items: Vec::new(),
-            cursor: SyncCursor::Cold,
-            history: String::new(),
-        };
-        for phase in ["vaults", "items"] {
-            let mut next: Option<String> = None;
-            for page_number in 1.. {
-                let is_first = refresh.cursor == SyncCursor::Cold;
-                let token = self.token(link).await?;
-                let page = link
-                    .http
-                    .bootstrap_page(
-                        &token,
-                        phase,
-                        next.as_deref(),
-                        since(&refresh.cursor),
-                        link.cancellation.clone(),
-                    )
-                    .await?;
-                let page = read_page(page).ok_or(Failure::NoAnswer)?;
-                let is_same_moment =
-                    page.watermark == refresh.cursor && page.history == refresh.history;
-                let belongs = page.phase == phase
-                    && (is_first || is_same_moment)
-                    && page_number <= MAX_BOOTSTRAP_PAGES;
-                if !belongs {
+        let unfinished = || link.unfinished.lock().expect("refresh lock poisoned");
+        let mut refresh = unfinished().take().unwrap_or_default();
+        if refresh.before.is_none() {
+            refresh.before = Some(self.require_snapshot(&link.scope.account_id)?);
+        }
+        let mut pages = 0;
+        while let Some(phase) = PHASES.get(refresh.phase) {
+            let page = self.fetch_page(link, phase, &refresh).await;
+            let page = match page {
+                Err(Failure::NoAnswer) => {
+                    *unfinished() = Some(refresh);
                     return Err(Failure::NoAnswer);
                 }
-                refresh.cursor = page.watermark;
-                refresh.history = page.history;
-                refresh.vaults.extend(page.vaults);
-                refresh.items.extend(page.items);
-                if !page.has_more {
-                    break;
-                }
-                let following = page.next_cursor.filter(|cursor| !cursor.is_empty());
-                if following.is_none() || following == next {
-                    return Err(Failure::NoAnswer);
-                }
-                next = following;
+                page => read_page(page?).ok_or(Failure::NoAnswer)?,
+            };
+            pages += 1;
+            let is_first = refresh.cursor == SyncCursor::Cold;
+            let is_same_moment =
+                page.watermark == refresh.cursor && page.history == refresh.history;
+            let belongs = page.phase == *phase
+                && (is_first || is_same_moment)
+                && pages <= MAX_BOOTSTRAP_PAGES;
+            let following = page.next_cursor.filter(|cursor| !cursor.is_empty());
+            if !belongs || (page.has_more && (following.is_none() || following == refresh.next)) {
+                return Err(Failure::NoAnswer);
             }
+            refresh.cursor = page.watermark;
+            refresh.history = page.history;
+            refresh.vaults.extend(page.vaults);
+            refresh.items.extend(page.items);
+            refresh.next = following.filter(|_| page.has_more);
+            refresh.phase += usize::from(!page.has_more);
         }
         Ok(refresh)
+    }
+
+    async fn fetch_page(
+        &self,
+        link: &Link<'_>,
+        phase: &str,
+        after: &Refresh,
+    ) -> Result<BootstrapItemsResponse, Failure> {
+        let token = self.token(link).await?;
+        let (next, cursor) = (after.next.as_deref(), since(&after.cursor));
+        let cancellation = link.cancellation.clone();
+        let page = link
+            .http
+            .bootstrap_page(&token, phase, next, cursor, cancellation);
+        page.await
+    }
+
+    /// The Vaults alone, for a change that leaves their Items as they are.
+    pub(super) async fn fetch_vaults(
+        &self,
+        link: &Link<'_>,
+    ) -> Result<Vec<AuthorityVaultRecord>, Failure> {
+        let mut read = Refresh::default();
+        loop {
+            let page = self.fetch_page(link, PHASES[0], &read).await?;
+            let page = read_page(page).ok_or(Failure::NoAnswer)?;
+            read.vaults.extend(page.vaults);
+            read.cursor = page.watermark;
+            if !page.has_more {
+                return Ok(read.vaults);
+            }
+            if page.phase != PHASES[0]
+                || page.next_cursor.is_none()
+                || page.next_cursor == read.next
+            {
+                return Err(Failure::NoAnswer);
+            }
+            read.next = page.next_cursor;
+        }
     }
 
     async fn fetch_changes(
@@ -207,7 +244,12 @@ impl Runtime {
         let account_id = &link.scope.account_id;
         let changes = self.fetch_changes(link, &before.cursor).await?;
         let is_same_history = before.history.as_ref() == Some(&changes.history_id);
-        if changes.requires_full_refresh || !is_same_history || concerns_vaults(&changes) {
+        let vaults = match changes.requires_full_refresh || !is_same_history {
+            false if concerns_vaults(&changes) => Some(self.fetch_vaults(link).await?),
+            _ => None,
+        };
+        let has_other_vaults = vaults.as_ref().is_some_and(|it| !before.has_vaults(it));
+        if changes.requires_full_refresh || !is_same_history || has_other_vaults {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
@@ -251,8 +293,12 @@ impl Runtime {
                 // must not go past it, or nobody would ever look again.
                 if state.cursor != before.cursor
                     || fetched.keys().any(|id| state.item(id) != before.item(id))
+                    || vaults.as_ref().is_some_and(|it| !state.has_vaults(it))
                 {
                     return Ok(false);
+                }
+                if let Some(vaults) = &vaults {
+                    state.replace_vaults(vaults.clone());
                 }
                 match &policy {
                     Some(Ok(policy)) => state.apply_travel_policy(policy.clone()),
@@ -365,7 +411,7 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
     event.r#type == SyncEventType::TravelModeUpdated
 }
 
-/// Whether the Vaults and Items have to be fetched as a whole.
+/// Whether anything about a Vault itself changed, such as its name, its key or who is in it.
 fn concerns_vaults(changes: &SyncChangesResponse) -> bool {
     changes.events.iter().any(|event| {
         !matches!(

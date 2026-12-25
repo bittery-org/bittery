@@ -1041,11 +1041,11 @@ impl ServerState {
             .into_owned()
             .collect();
         let rows: Vec<Value> = if query["phase"] == "vaults" {
+            self.vaults.iter().map(ServerVault::json).collect()
+        } else {
             if !query.contains_key("cursor") {
                 self.refreshes += 1;
             }
-            self.vaults.iter().map(ServerVault::json).collect()
-        } else {
             let readable = self
                 .items
                 .iter()

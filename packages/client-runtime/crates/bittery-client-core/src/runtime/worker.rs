@@ -8,7 +8,7 @@ use super::changes::AccountScope;
 use super::failure::{end_of_session, leaves_nothing_here};
 use super::hints::Hints;
 use super::lock::SessionToEnd;
-use super::sync::Fetched;
+use super::sync::{Fetched, Refresh};
 use super::*;
 use crate::{auth_http::Failure, server_contract::ErrorCode, AccountId, SecretString};
 use std::{
@@ -112,6 +112,8 @@ pub(super) struct Link<'a> {
     pub(super) cancellation: RequestCancellation,
     /// The token of the last request.
     used: Mutex<Option<SecretString>>,
+    /// What a refresh has read before the line broke. The next one goes on there.
+    pub(super) unfinished: Mutex<Option<Refresh>>,
 }
 
 /// When something may be tried again, in the time of `DeviceTimer::elapsed_ms`.
@@ -449,6 +451,7 @@ impl Runtime {
             cancellation: alive.cancellation(),
             alive,
             used: Mutex::default(),
+            unfinished: Mutex::default(),
         };
         self.token(&link).await?;
         Ok(link)

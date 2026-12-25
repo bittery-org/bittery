@@ -236,9 +236,12 @@ async fn items_that_went_away_earlier_still_count() {
                     state.event("item_permanently_deleted", "item", &id, Some(HOME));
                 }
             } else {
-                state.event("vault_updated", "vault", HOME, Some(HOME));
+                // The Device was away for so long that it has to load everything again.
+                let cursor = state.last_event();
+                state.forgotten_cursors.push(cursor);
             }
         });
+        server.hint();
         device.settle().await;
         assert!(device.item("old-0").is_none());
 
