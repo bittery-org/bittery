@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -335,7 +336,7 @@ class EntryViewModel(
 					}
 				}
 				changeFiles(opened.content.itemId)?.let { problem ->
-					return if (movedTo != null && problem == RuntimeErrorCode.NotApplied) Saved.NotSaved(opened.content.itemId, hasNewFiles) else Saved.Problem(problem.text)
+					return if (wasRefused(problem, opened.content.itemId)) Saved.NotSaved(opened.content.itemId, hasNewFiles) else Saved.Problem(problem.text)
 				}
 			}
 			val outcome =
@@ -376,10 +377,10 @@ class EntryViewModel(
 					// The Server may have refused it by now, and then it never gets there.
 					val there = withTimeoutOrNull(THERE_WITHIN_MS) { read(opened.content.itemId) { it.content.vaultId == vaultId } }
 					before = there ?: return Saved.NotSaved(opened.content.itemId, hasNewFiles)
-					when (val problem = changeFiles(opened.content.itemId)) {
-						null -> Saved.Done(opened.content.itemId, title)
-						// It was refused while a file was waiting. What somebody wrote is among the changes that were not saved.
-						RuntimeErrorCode.NotApplied -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
+					val problem = changeFiles(opened.content.itemId)
+					when {
+						problem == null -> Saved.Done(opened.content.itemId, title)
+						wasRefused(problem, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
 						else -> Saved.FilesMissing(title, form.files.count(::isFileChanged), problem.text)
 					}
 				}
@@ -419,12 +420,26 @@ class EntryViewModel(
 		return null
 	}
 
+	/**
+	 * Whether the Server has refused the move by now. Then trying again can never help, and what somebody wrote is among
+	 * the changes that were not saved.
+	 */
+	private suspend fun wasRefused(problem: RuntimeErrorCode, itemId: String): Boolean {
+		val vaultId = movedTo ?: return false
+		if (problem == RuntimeErrorCode.NotApplied) return true
+		// A file that is gone is told in the same way, so only the Item itself can say it.
+		return problem == RuntimeErrorCode.AuthorityMissing && current(itemId)?.content?.vaultId != vaultId
+	}
+
+	private suspend fun current(itemId: String) =
+		(core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).filterNotNull().firstOrNull() as RuntimeProjection.OpenItem?)?.value?.item
+
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
 		files.forEachIndexed { index, file ->
 			val code = codeOf(upload(item.itemId, file)) ?: return@forEachIndexed
 			// The Server has refused the Item itself, so no file can ever get to it.
-			if (code == RuntimeErrorCode.NotApplied) return Saved.NotSaved(item.itemId, hadFiles = true)
+			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true)
 			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
 			left = FilesLeft(item, files.drop(index), if (isUnreachable) R.string.files_left_offline else code.text)
 			return null

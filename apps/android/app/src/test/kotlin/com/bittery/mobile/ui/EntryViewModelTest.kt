@@ -85,7 +85,7 @@ class EntryViewModelTest {
 	private class Notebook(private val stored: PublicItemDraft? = null, private val hasTotp: Boolean = false) : CoreClient {
 		val saved = mutableListOf<RuntimeRequest>()
 
-		private val vault = MutableStateFlow("private")
+		val vault = MutableStateFlow("private")
 		var refusesMoves = false
 
 		/** What a file hears whose Item the Server did not let go to its new Vault. */
@@ -535,6 +535,14 @@ class EntryViewModelTest {
 		val (missing, refused) = saveWith({ isOnline = false }, { refusal = RuntimeErrorCode.NotApplied })
 		assertTrue(missing is Saved.FilesMissing)
 		assertTrue("trying again can never help", refused is Saved.NotSaved)
+		// After a time without a connection Core only says that something is not there.
+		fun Notebook.missing() { refusal = RuntimeErrorCode.AuthorityMissing }
+		val (_, back) = saveWith({ isOnline = false }) {
+			vault.value = "private"
+			missing()
+		}
+		assertTrue("the Item is where it was", back is Saved.NotSaved)
+		assertTrue("only a file is gone", saveWith({ missing() }, {}).first() is Saved.FilesMissing)
 	}
 
 	@Test
@@ -620,6 +628,8 @@ class EntryViewModelTest {
 		assertNull(later.save(listOf("private")))
 		core.refusal = RuntimeErrorCode.NotApplied
 		assertTrue("sending it again can never help", later.sendAgain() is Saved.NotSaved)
+		core.refusal = RuntimeErrorCode.AuthorityMissing
+		assertTrue(new().save(listOf("private")) is Saved.NotSaved)
 	}
 
 	@Test
