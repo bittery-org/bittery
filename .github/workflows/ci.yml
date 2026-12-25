@@ -1200,6 +1200,9 @@ jobs:
       - name: Try backup, update and restore
         run: scripts/self-hosting/try.sh
 
+      - name: Break them off at each step
+        run: node --test scripts/self-hosting/interrupted.mjs
+
       - name: Validate both Caddyfiles
         shell: bash
         run: |

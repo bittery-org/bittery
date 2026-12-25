@@ -16,6 +16,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 WORK=""
 # What to say, and maybe to do, when something fails from here on.
 ON_FAILURE=""
+BACKUP=""
 COMPOSE=(docker compose)
 
 fail() { echo "$1" >&2; exit 1; }
@@ -23,11 +24,26 @@ fail() { echo "$1" >&2; exit 1; }
 finish() {
   local status=$?
   trap - EXIT
+  go_on_to_the_end
   set +e
-  [[ $status -eq 0 || -z "$ON_FAILURE" ]] || "$ON_FAILURE"
+  if [[ $status -ne 0 && -n "$ON_FAILURE" ]]; then
+    # Docker would end itself at its first word to somebody who is gone.
+    { echo "  Stopped before the end. One moment." >&2; } 2>/dev/null || exec &>/dev/null
+    "$ON_FAILURE"
+  fi
   [[ -z "$WORK" ]] || rm -rf "$WORK"
   exit "$status"
 }
+
+# Ctrl+C, `kill` and a lost connection are failures like any other. After a lost connection nobody reads any
+# more, and a word written there would end the script too early.
+can_be_broken_off() {
+  trap 'exit 1' INT TERM
+  trap 'exec &>/dev/null; exit 1' HUP PIPE
+}
+
+# For steps of which the half would be worse than the whole. Docker still listens to Ctrl+C.
+go_on_to_the_end() { trap '' HUP INT TERM PIPE; }
 
 # Two at a time would stop and start the containers of each other. The system lets go of this folder as soon as
 # the script ends, however that happens.
@@ -46,6 +62,7 @@ docker() { command docker "$@" 9<&-; }
 begin_work() {
   be_the_only_one
   trap finish EXIT
+  can_be_broken_off
   WORK="$(mktemp -d "${PWD}/.bittery-XXXXXX")"
 }
 
@@ -133,8 +150,12 @@ check() {
 
 # ── Backup ─────────────────────────────────────────────────
 
-# Whether this installation runs a service itself.
-runs() { [[ $'\n'"$("${COMPOSE[@]}" config --services)"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+# Whether this installation runs a service itself. No answer is not a no.
+runs() {
+  local services
+  services="$("${COMPOSE[@]}" config --services)" || exit 1
+  [[ $'\n'"$services"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
 
 project() { "${COMPOSE[@]}" config | sed -n 's/^name: *//p'; }
 
@@ -183,9 +204,11 @@ database_tool() {
     '"$1"
 }
 
+start() { docker compose up -d || echo "  ✗ Bittery stands still. Start it with: docker compose up -d" >&2; }
+
 start_again() {
-  docker compose up -d
-  echo "  ✗ There is no backup, and nothing has changed." >&2
+  start
+  [[ -f "$BACKUP" ]] || echo "  ✗ There is no backup, and nothing has changed." >&2
 }
 
 # Sets BACKUP. Bittery stands still afterwards.
@@ -208,8 +231,8 @@ write_backup() {
   rm -rf "${WORK}/backup"
   mkdir -p backups
   name="bittery-$(setting BITTERY_RELEASE)-$(date +%Y-%m-%d-%H%M%S).tar"
-  mv "${WORK}/backup.tar" "backups/${name}"
   BACKUP="backups/${name}"
+  mv "${WORK}/backup.tar" "$BACKUP"
   echo "  ✓ Backup: ${BACKUP} ($(du -h "$BACKUP" | cut -f 1 | tr -d ' '))"
   echo "    It holds the secrets of .env. Copy it to another computer, to a place that only you can read."
   if ! runs storage && [[ -n "$(setting BITTERY_STORAGE_ENDPOINT)" ]]; then
@@ -235,7 +258,7 @@ nothing_has_changed() { echo "  ✗ The update has stopped, and nothing has chan
 
 nothing_has_changed_and_start() {
   put_files_back
-  docker compose up -d
+  start
   nothing_has_changed
 }
 
@@ -246,9 +269,15 @@ put_files_back() {
   done
 }
 
+start_and_say_the_way_back() {
+  start
+  say_the_way_back
+}
+
 say_the_way_back() {
   echo "  ✗ The new release is in place, but something does not work yet." >&2
-  echo "    Go back to the one before with: ./bittery restore ${BACKUP}" >&2
+  echo "    Try it again with: docker compose up -d && ./bittery check" >&2
+  echo "    Or go back to the one before with: ./bittery restore ${BACKUP}" >&2
 }
 
 download() {
@@ -304,13 +333,17 @@ Go back with a backup from before: ./bittery restore backups/…"
   ON_FAILURE=nothing_has_changed_and_start
   write_backup
   caddyfile="$(cksum < Caddyfile)"
+  go_on_to_the_end
   replace_files
-  ON_FAILURE=say_the_way_back
+  ON_FAILURE=start_and_say_the_way_back
   docker compose up -d
   # Caddy reads its file only when it starts, and a changed one alone does not start it again.
   if [[ "$caddyfile" != "$(cksum < Caddyfile)" ]]; then
     docker compose restart caddy
   fi
+  # The check may stop Bittery on purpose, and then it has to stay so.
+  ON_FAILURE=say_the_way_back
+  can_be_broken_off
   check 30
   echo "  ✓ Bittery ${new} is running"
   for name in "${WORK}"/beside/*; do
@@ -337,7 +370,7 @@ nothing_is_restored_and_start() {
   if [[ -f .env ]]; then
     COMPOSE=(docker compose)
     use_password
-    docker compose up -d
+    start
   fi
   nothing_is_restored
 }
@@ -347,18 +380,19 @@ restored_but() {
   echo "    Remove the cause, then repeat the same command." >&2
 }
 
-# Everything happens in one transaction. If anything in it fails, the database is as it was before.
+# Everything happens in one transaction. If anything in it fails, the database is as it was before. Its end is the
+# last line here and not left to psql, which would also keep the half of a backup that breaks off.
 restore_database() {
   {
-    echo 'SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+    echo 'BEGIN; SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
     # PostgreSQL has this setting since version 17, and a database of your own can be older.
     sed "1,40s/^SET transaction_timeout = 0;/SELECT set_config(name, '0', false) FROM pg_settings WHERE name = 'transaction_timeout';/" "$1"
     # The first helps devices that were away for longer than the server keeps its log to see that it went back
     # in time. Without a session each device asks for the master password once, also one that was signed out
     # after the backup.
-    echo 'UPDATE public.sync_history SET id = DEFAULT; DELETE FROM public.session;'
+    echo 'UPDATE public.sync_history SET id = DEFAULT; DELETE FROM public.session; COMMIT;'
   } | database_tool \
-    'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --single-transaction --output /dev/null --file -'
+    'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --output /dev/null --file -'
 }
 
 restore() {
@@ -394,6 +428,7 @@ restore() {
     docker run --rm -i -v "${FILES_BESIDE}:/data" "$TOOLS" \
       sh -euc 'rm -rf /data/.restored; mkdir /data/.restored; tar -xf - -C /data/.restored data' < "$file"
   fi
+  go_on_to_the_end
   restore_database "${WORK}/database.sql"
 
   ON_FAILURE=restored_but
@@ -408,8 +443,11 @@ restore() {
   if [[ -f "${WORK}/parts/docker-compose.override.yml" ]]; then
     mv -f "${WORK}/parts/docker-compose.override.yml" .
   fi
+  ON_FAILURE=start
   docker compose up -d
   docker compose restart caddy
+  ON_FAILURE=""
+  can_be_broken_off
   check 30
   echo "  ✓ Bittery ${release} is running, as it was in the backup"
   echo "  ! People that you have removed since the backup are back, and so are share links that had ended."

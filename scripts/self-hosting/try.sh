@@ -44,6 +44,13 @@ STUB
 cat > "$place/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 if [[ " $* " == *" pull "* ]]; then [[ -z "$NO_PULL" ]]; exit; fi
+# Breaks ./bittery off once, a moment after this call has begun.
+if [[ -n "${BREAK_AT:-}" && "$*" == *"$BREAK_AT"* ]] && mkdir "$BROKEN" 2>/dev/null; then
+  if [[ "$BREAK_WITH" == HALF ]]; then head -n 60 | "$REAL_DOCKER" "$@"; exit 137; fi
+  whom="$SCRIPT"
+  [[ "$BREAK_WITH" == TERM ]] || whom="-$SCRIPT"
+  (sleep 0.3; kill -s "$BREAK_WITH" -- "$whom") &>/dev/null &
+fi
 exec "$REAL_DOCKER" "$@"
 STUB
 chmod +x "$place"/bin/*
@@ -125,6 +132,25 @@ same "$(history)" "$before"
 head -c 40000 "$backup" > "$place/half.tar"
 refused ./bittery restore "$place/half.tar" --yes
 ./bittery check
+
+# With $1, at the call of Docker that has $2 in it. It has a group of processes of its own, as in a terminal.
+broken_off() {
+  step="broken off with $1 at $2: ${*:3}"
+  rm -rf "$place/broken"
+  refused env BREAK_WITH="$1" BREAK_AT="$2" BROKEN="$place/broken" \
+    perl -e 'setpgrp; $ENV{SCRIPT} = $$; exec @ARGV' ./bittery "${@:3}"
+  [[ -d "$place/broken" ]]
+  ./bittery check-new
+  same "$(sql "SELECT string_agg(name, ' ' ORDER BY name) FROM person")" "Lena Tom"
+  same "$(files)" $'a file of Lena\na file of Tom'
+  same "$(sed -n 's/^BITTERY_RELEASE=//p' .env)" 90.0.2
+}
+# interrupted.mjs does this at every step, with a stand-in for Docker.
+broken_off INT pg_dump backup
+broken_off TERM "tar -cf" backup
+broken_off HUP pg_dump update 90.0.2
+broken_off INT /data/.restored restore "$backup" --yes
+broken_off HALF "--file -" restore "$backup" --yes
 
 step="going back to the release before"
 ./bittery restore "$backup" --yes | tee "$place/said"
