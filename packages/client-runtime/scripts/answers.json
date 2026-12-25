@@ -143,6 +143,7 @@
 	"setLeakCheck": ["noted"],
 	"setLoginAddress": ["accepted", "itemEditNotSaved"],
 	"setLoginPassword": ["accepted", "itemEditNotSaved"],
+	"setLoginCode": ["accepted", "itemEditNotSaved"],
 	"setMasterPasswordReentryPeriod": ["masterPasswordReentryPeriod"],
 	"setQuietWebsite": ["noted"],
 	"setServerSignIn": ["noted"],

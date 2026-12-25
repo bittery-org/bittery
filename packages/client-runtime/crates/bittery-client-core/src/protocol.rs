@@ -818,6 +818,15 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         password: crate::SecretString,
     },
+    /// A Login makes one-time codes from now on. `link` is what a website shows for that, as a QR code. A
+    /// Login that makes some already keeps its own.
+    SetLoginCode {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        link: crate::SecretString,
+    },
     /// The passkeys that a website may be signed in with, in every open Account. The host takes
     /// `origin` from the browser or the system. Without `allowed` every one of them fits.
     FindPasskeys {
@@ -1556,7 +1565,8 @@ impl fmt::Debug for RuntimeRequest {
             | Self::ReadServerSignIns { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
-            | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
+            | Self::SetLoginPassword { .. }
+            | Self::SetLoginCode { .. } => formatter.write_str("LoginOfPage([redacted])"),
             #[cfg(feature = "mobile")]
             Self::FindLoginsForApp { .. }
             | Self::FillInApp { .. }
@@ -1858,6 +1868,7 @@ impl RuntimeRequest {
             | Self::ReadServerSignIns { account_id }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
+            | Self::SetLoginCode { account_id, .. }
             | Self::UsePasskey { account_id, .. }
             | Self::CreatePasskey { account_id, .. }
             | Self::DuplicateItem { account_id, .. }
