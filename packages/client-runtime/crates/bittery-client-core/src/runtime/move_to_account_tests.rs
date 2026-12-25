@@ -248,3 +248,37 @@ async fn a_crash_leaves_two_items_and_never_none() {
         }
     }
 }
+
+/// Somebody adds a file, or edits the Item, while the original is on its way to the Trash.
+#[tokio::test]
+async fn what_happens_to_the_original_at_the_last_moment_is_not_lost() {
+    for is_a_file in [true, false] {
+        let two = two().await;
+        two.here.state().stalled = Some("/api/v1/items/bank".into());
+        let moved = two.device.begin(moving(), None);
+        two.device.settle().await;
+        assert_eq!(found(&two.there).len(), 1, "only the Trash is left to do");
+        if is_a_file {
+            two.here.change(|state| {
+                let mut file = state.items[0].attachments[0].clone();
+                file.id = "of-somebody-else".into();
+                state.items[0].attachments.push(file);
+                state.event("item_updated", "item", "bank", Some(HOME));
+            });
+        } else {
+            two.here.edit_item("bank", &login("Bank, changed"));
+        }
+        two.here.change(|state| state.stalled = None);
+
+        let refused = moved.await.unwrap().unwrap_err();
+        assert_eq!(refused.code, RuntimeErrorCode::NotApplied);
+        two.device.deliver().await;
+        two.device.wait_a_while().await;
+
+        assert!(two.here.state().items[0].deleted_at.is_none());
+        let files = two.here.state().items[0].attachments.len();
+        assert_eq!(files, if is_a_file { 2 } else { 1 });
+        assert!(two.there.state().items[0].deleted_at.is_some());
+        assert!(two.device.unsaved().is_empty());
+    }
+}

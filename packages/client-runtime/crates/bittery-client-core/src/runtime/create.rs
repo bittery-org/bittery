@@ -202,6 +202,14 @@ impl ItemChange {
         }
     }
 
+    pub(super) fn restore(account_id: AccountId, item_id: String) -> Self {
+        Self {
+            account_id,
+            item_id,
+            intent: ExistingItemIntent::Restore,
+        }
+    }
+
     pub(super) fn add_passkey(
         account_id: AccountId,
         item_id: String,
