@@ -234,11 +234,12 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
 #[tokio::test]
 async fn a_reset_also_repairs_an_account_without_its_metadata() {
     let device = Device::new(&["first", "second"]);
-    let mut stored = device.platform.values.lock().unwrap();
-    let before = stored.len();
-    stored.retain(|(_, key), _| !(key.contains("first") && key.contains("metadata")));
-    assert_eq!(stored.len(), before - 1);
-    drop(stored);
+    {
+        let mut stored = device.platform.values.lock().unwrap();
+        let before = stored.len();
+        stored.retain(|(_, key), _| !(key.contains("first") && key.contains("metadata")));
+        assert_eq!(stored.len(), before - 1);
+    }
 
     let broken = device.start(Fault::None);
     let error = broken.open().await.unwrap_err();
