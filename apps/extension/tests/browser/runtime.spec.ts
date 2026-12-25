@@ -242,7 +242,7 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 				);
 			await expect.poll(click, { message: `click "${name}"` }).toBe("clicked");
 		},
-		type: (value, field = "[autocomplete=current-password]") =>
+		type: (value, field = "[type=password]") =>
 			helper.evaluate(
 				([value = "", field = ""]) => {
 					const [view] = chrome.extension.getViews({ type: "popup" });
