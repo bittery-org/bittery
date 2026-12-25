@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,8 +30,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -41,6 +44,7 @@ import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.platform.Picture
 import com.bittery.mobile.platform.chosen
+import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
@@ -52,6 +56,7 @@ import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Tile
 import com.bittery.mobile.ui.items.ItemTile
 import com.bittery.mobile.ui.items.LocalServerUrl
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -106,6 +111,7 @@ fun EntryScreen(
 		Head(model, ::leave)
 		if (!model.isOpen || places == null) return@FormFrame
 		if (model.isNew) NewName(model) else Name(model)
+		if (model.hasLeftover) Text(stringResource(R.string.form_kind_leftover), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
 		when (form.category) {
 			ItemCategory.Login -> LoginLines(form, model)
 			ItemCategory.CreditCard -> CardLines(form)

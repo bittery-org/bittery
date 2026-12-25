@@ -2,7 +2,6 @@ package com.bittery.mobile.ui.security
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -12,6 +11,7 @@ import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.FormerMember
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.MadePassword
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.PasswordRecipe
 import com.bittery.mobile.core.protocol.PasswordReportProjection
@@ -25,10 +25,12 @@ import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.Words
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.Messages
+import com.bittery.mobile.ui.items.pageOf
 import com.bittery.mobile.ui.text
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -38,24 +40,30 @@ class SecurityViewModel(private val core: CoreClient, private val accountId: Str
 		core
 			.observeOpen(ObservationRequest.PasswordReport(accountId))
 			.map { (it as? RuntimeProjection.PasswordReport)?.value }
+			.onEach { if (it != null) lookBack() }
 			.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-	/** A new password that a website may have already and Bittery has not, and the age of the one it replaces. */
-	private class Taken(val password: String, val instead: String)
-
-	private val taken = mutableStateMapOf<String, Taken>()
+	/** What Bittery made lately. A website may have one already that its Item has not. */
+	private var made by mutableStateOf<List<MadePassword>>(emptyList())
 	var isTurningLeaks by mutableStateOf(false)
 		private set
 
-	/** Once the old password is gone nothing waits any more. */
-	fun waitingFor(reported: ReportedPassword) = taken[reported.item.itemId]?.takeIf { it.instead == reported.since }?.password
+	/** It waits on this phone, also after a Lock, until the Item has another password. */
+	fun waitingFor(reported: ReportedPassword) = made.find { it.waitsFor == reported.item.itemId }?.password
 
-	fun keep(reported: ReportedPassword, password: String) {
-		taken[reported.item.itemId] = Taken(password, reported.since)
+	suspend fun keep(reported: ReportedPassword, password: String) = noteMade(reported, password, waitsFor = reported.item.itemId)
+
+	/** The website did not take it. */
+	suspend fun forget(reported: ReportedPassword, password: String) = noteMade(reported, password, waitsFor = null)
+
+	private suspend fun noteMade(reported: ReportedPassword, password: String, waitsFor: String?) {
+		ask(RuntimeRequest.NoteMadePassword(accountId = accountId, address = reported.item.website?.let(::pageOf), password = password, waitsFor = waitsFor))
+		lookBack()
 	}
 
-	fun forget(itemId: String) {
-		taken -= itemId
+	private suspend fun lookBack() {
+		val answer = core.request(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeOutcome.Succeeded
+		made = (answer?.value as? RuntimeResponse.MadePasswords)?.passwords.orEmpty()
 	}
 
 	/** Whoever leaves the page with the new password in the clipboard learns that it is still here. */
@@ -77,7 +85,7 @@ class SecurityViewModel(private val core: CoreClient, private val accountId: Str
 			is RuntimeOutcome.Succeeded -> {
 				val isSaved = outcome.value is RuntimeResponse.Accepted
 				if (isSaved) {
-					forget(reported.item.itemId)
+					forget(reported, password)
 					say(savedWord(others.map { it.item.title }, isAlsoWeak))
 				} else say(words.get(R.string.unsaved_status), isProblem = true)
 				isSaved
@@ -125,7 +133,9 @@ class SecurityViewModel(private val core: CoreClient, private val accountId: Str
 
 	private fun refuse(code: RuntimeErrorCode) = say(words.get(code.text), isProblem = true)
 
-	override fun onCleared() = taken.clear()
+	override fun onCleared() {
+		made = emptyList()
+	}
 }
 
 private val PasswordReportProjection.all get() = groups.flatMap { it.passwords } + seen

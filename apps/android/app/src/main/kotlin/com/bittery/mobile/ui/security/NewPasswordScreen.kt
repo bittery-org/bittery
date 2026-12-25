@@ -85,16 +85,15 @@ class NewPasswordViewModel(private val security: SecurityViewModel, private val 
 
 	/** The website did not take this one. */
 	fun makeOther(say: (PasswordRecipe.Characters) -> String) = work {
-		val recipe = if (password?.length == PLAIN.length) STRONG else PLAIN
+		val refused = password ?: return@work
+		val recipe = if (refused.length == PLAIN.length) STRONG else PLAIN
 		made = security.make(recipe) ?: return@work
-		security.forget(itemId)
+		security.forget(reported ?: return@work, refused)
 		security.say(say(recipe))
 	}
 
 	/** From now on it waits here, however somebody leaves. */
-	fun noteTaken() {
-		security.keep(reported ?: return, password ?: return)
-	}
+	fun noteTaken() = work { security.keep(reported ?: return@work, password ?: return@work) }
 
 	fun save(others: List<ReportedPassword>, onSaved: () -> Unit) = work { if (security.save(reported ?: return@work, password ?: return@work, others)) onSaved() }
 

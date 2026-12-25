@@ -148,5 +148,8 @@ val OpenedItem.address: String?
 	get() {
 		val url = (content.data as? PublicItemDraft.Login)?.data?.url?.trim()
 		if (url.isNullOrEmpty() || listed.website == null) return null
-		return if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+		return pageOf(url)
 	}
+
+/** Nobody types the beginning, and without one it is encrypted. */
+fun pageOf(website: String) = if (website.startsWith("http://") || website.startsWith("https://")) website else "https://$website"

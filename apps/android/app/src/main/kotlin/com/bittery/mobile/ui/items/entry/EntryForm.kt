@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,7 +14,11 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.CustomFieldKind
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.TotpAlgorithm
+import com.bittery.mobile.core.read
+import com.bittery.mobile.ui.items.address
+import com.bittery.mobile.ui.text
 import java.util.UUID
+import kotlinx.coroutines.flow.first
 
 /** Something in the form that somebody can add and take away again. */
 sealed interface Part
@@ -45,7 +50,19 @@ enum class Line(@StringRes val label: Int) : Part {
 	SocialSecurity(R.string.item_value_ssn),
 	Note(R.string.item_value_note),
 	CodeSettings(R.string.form_code_kind),
-	Tags(R.string.tags),
+	Tags(R.string.tags);
+
+	/** Whether an Item of this kind can have it. */
+	fun fits(category: ItemCategory) =
+		when (this) {
+			Title, CodeSettings, Tags -> true
+			Note -> category != ItemCategory.SecureNote
+			Text -> category == ItemCategory.SecureNote
+			Website, Username, Password -> category == ItemCategory.Login
+			CodeKey, CodeAccount, CodeIssuer -> category == ItemCategory.Login || category == ItemCategory.Authenticator
+			CardNumber, CardExpiry, Cvv, Pin, CardHolder, BillingAddress -> category == ItemCategory.CreditCard
+			FirstName, LastName, MiddleName, Birthday, Email, IdCard, Passport, License, SocialSecurity -> category == ItemCategory.Identity
+		}
 }
 
 class AnotherWebsite(private val stored: String = "", private val shown: String = stored) : Part {
@@ -100,6 +117,9 @@ class AttachedFile(
 	val name = TextFieldState(name)
 }
 
+/** It comes from its website. Here somebody can only take it away. */
+class KnownPasskey(val credentialId: String, val website: String, val userName: String) : Part
+
 data class CodeSettings(val algorithm: TotpAlgorithm = TotpAlgorithm.Sha1, val digits: Int = 6, val period: Long = 30)
 
 private fun newId() = UUID.randomUUID().toString()
@@ -123,6 +143,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 	val addresses = mutableStateListOf<PostalAddress>()
 	val fields = mutableStateListOf<OwnField>()
 	val files = mutableStateListOf<AttachedFile>()
+	val passkeys = mutableStateListOf<KnownPasskey>()
 	val tags = mutableStateListOf<String>()
 	var code by mutableStateOf(CodeSettings())
 
@@ -168,28 +189,38 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 
 	val hasCode get() = category == ItemCategory.Authenticator || text(Line.CodeKey).text.isNotEmpty()
 
-	/** Another kind of Item. What every kind has goes along. */
-	fun startOver(category: ItemCategory, isNew: Boolean = true) {
+	/** Another kind of Item. What it has no line for stays here, for whoever changes back. */
+	fun turnInto(category: ItemCategory, isNew: Boolean = true) {
+		// The text of a note is the remark of every other kind.
+		if ((category == ItemCategory.SecureNote) != (this.category == ItemCategory.SecureNote)) {
+			val (from, to) = if (category == ItemCategory.SecureNote) Line.Note to Line.Text else Line.Text to Line.Note
+			val remark = text(from).text.toString()
+			if (remark.isNotEmpty() && from !in removed) {
+				text(to).setTextAndPlaceCursorAtEnd(remark)
+				text(from).clearText()
+				if (to == Line.Note) lines += to
+			}
+		}
 		this.category = category
-		removed.clear()
-		known.clear()
-		for (line in Line.entries) if (line != Line.Title && line != Line.Note) text(line).clearText()
-		lines.retainAll(setOf(Line.Note, Line.Tags))
-		websites.clear()
-		phones.clear()
-		addresses.clear()
-		code = CodeSettings()
+		if (category == ItemCategory.Login && text(Line.CodeKey).text.isNotEmpty()) lines += Line.CodeKey
 		problem = null
 		fresh = null
 		if (isNew) addWhatIsAsked()
 	}
 
+	/** What somebody wrote and this kind has no line for. It would not be saved. */
+	val leftover: List<Part>
+		get() =
+			Line.entries.filter { !it.fits(category) && it !in removed && text(it).text.isNotBlank() } +
+				(if (category == ItemCategory.Login) emptyList() else left(websites)) +
+				(if (category == ItemCategory.Identity) emptyList() else left(phones) + left(addresses))
+
 	/** What the form of a new identity asks for. Everything else can be added. */
 	private fun addWhatIsAsked() {
 		if (category != ItemCategory.Identity) return
 		lines += listOf(Line.Birthday, Line.Email, Line.IdCard)
-		addresses += PostalAddress()
-		phones += Phone()
+		if (addresses.isEmpty()) addresses += PostalAddress()
+		if (phones.isEmpty()) phones += Phone()
 	}
 
 	fun add(part: Part) {
@@ -200,6 +231,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is PostalAddress -> addresses += part
 			is OwnField -> fields += part
 			is AttachedFile -> files += part
+			is KnownPasskey -> passkeys += part
 		}
 		fresh = part
 	}
@@ -223,6 +255,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is PostalAddress -> addresses -= part
 			is OwnField -> fields -= part
 			is AttachedFile -> files -= part
+			is KnownPasskey -> passkeys -= part
 		}
 	}
 
@@ -246,6 +279,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 			is OwnField -> part.label.text.isBlank() && part.value.text.isEmpty()
 			// Only this phone has it, and nothing is lost there.
 			is AttachedFile -> part.new != null
+			is KnownPasskey -> false
 		}
 
 	/** From here on, everything that is in the form counts as known. */

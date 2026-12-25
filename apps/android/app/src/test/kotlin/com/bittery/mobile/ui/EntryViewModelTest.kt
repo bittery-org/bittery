@@ -26,6 +26,7 @@ import com.bittery.mobile.core.protocol.OpenedItem
 import com.bittery.mobile.core.protocol.PhoneNumber
 import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.PublicLoginItemData
+import com.bittery.mobile.core.protocol.PublicPasskey
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -118,6 +119,10 @@ class EntryViewModelTest {
 					}
 					is RuntimeRequest.CheckItemDraft ->
 						if ((request.draft as EditableItemDraft.Login).data.title.isBlank()) RuntimeResponse.ItemDraftRefused(ItemDraftField.Title) else RuntimeResponse.ItemDraftFits
+					is RuntimeRequest.NoteMadePassword -> {
+						saved += request
+						RuntimeResponse.Noted
+					}
 					is RuntimeRequest.RenameAttachment -> {
 						saved += request
 						RuntimeResponse.AttachmentRenamed("lena", request.attachmentId)
@@ -298,6 +303,54 @@ class EntryViewModelTest {
 		model.form.remove(Line.CodeKey)
 		model.save()
 		assertEquals("", ((core.saved.last() as RuntimeRequest.UpdateItem).draft as EditableItemDraft.Login).data.totpSecret)
+	}
+
+	@Test
+	fun `nothing that somebody wrote is lost when they choose another kind`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		model.choose(ItemCategory.Identity)
+		model.choose(ItemCategory.CreditCard)
+		model.choose(ItemCategory.Login)
+		assertFalse("the kind alone is nothing yet", model.isChanged)
+		model.write(Line.Title, "Tür")
+		model.write(Line.Username, "lena")
+		model.form.add(Line.Note)
+		model.write(Line.Note, "Zweimal klingeln")
+		assertFalse(model.hasLeftover)
+		model.choose(ItemCategory.SecureNote)
+		assertTrue(model.hasLeftover)
+		assertEquals("Zweimal klingeln", model.form.text(Line.Text).text.toString())
+		model.choose(ItemCategory.Login)
+		assertFalse(model.hasLeftover)
+		model.save()
+		val login = (core.saved.single() as RuntimeRequest.CreateItem).draft as EditableItemDraft.Login
+		assertEquals("lena" to "Zweimal klingeln", login.data.username to login.data.notes)
+	}
+
+	@Test
+	fun `a passkey goes when the form is saved, and the others stay`() = runTest {
+		fun passkey(id: String) =
+			PublicPasskey(-7, "2026-12-01T10:00:00Z", id, publicKey = "", rpId = "shop.example", rpName = "Shop", signCount = 0, transports = emptyList(), userDisplayName = "", userHandle = "", userName = "lena")
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop", passkeys = listOf(passkey("old"), passkey("new")))))
+		val model = open(core, "item")
+		assertFalse(model.isChanged)
+		model.form.remove(model.form.passkeys.first())
+		assertTrue(model.isChanged)
+		model.save()
+		assertEquals(listOf("old"), (core.saved.single() as RuntimeRequest.UpdateItem).removedPasskeys)
+	}
+
+	@Test
+	fun `a password that Bittery made is remembered once it is saved, and not before`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		model.write(Line.Title, "Shop")
+		model.maker.make()
+		model.maker.make()
+		assertEquals(emptyList<RuntimeRequest>(), core.saved)
+		model.save()
+		assertEquals("made-by-core", core.saved.filterIsInstance<RuntimeRequest.NoteMadePassword>().single().password)
 	}
 
 	@Test

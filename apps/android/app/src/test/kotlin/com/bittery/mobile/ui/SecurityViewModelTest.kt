@@ -6,6 +6,7 @@ import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemProjectionStatus
 import com.bittery.mobile.core.protocol.LeakProgress
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.MadePassword
 import com.bittery.mobile.core.protocol.NewPassword
 import com.bittery.mobile.core.protocol.NewPasswordStrength
 import com.bittery.mobile.core.protocol.ObservationRequest
@@ -68,12 +69,20 @@ class SecurityViewModelTest {
 		)
 	private val shown = MutableStateFlow(report)
 	private val requests = mutableListOf<RuntimeRequest>()
+
+	/** What Core remembers on this phone. */
+	private var made: MadePassword? = null
 	private val core =
 		object : CoreClient {
 			override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
 				requests += request
 				return RuntimeOutcome.Succeeded(
 					when (request) {
+						is RuntimeRequest.NoteMadePassword -> {
+							made = MadePassword(request.password, "2026-12-25T10:00:00Z", request.waitsFor)
+							RuntimeResponse.Noted
+						}
+						is RuntimeRequest.ReadMadePasswords -> RuntimeResponse.MadePasswords(listOfNotNull(made))
 						is RuntimeRequest.MakePassword -> RuntimeResponse.PasswordMade(NewPassword("ganz-Neu-7", request.recipe, NewPasswordStrength.Strong))
 						is RuntimeRequest.SetLoginPassword -> RuntimeResponse.Accepted(itemId = request.itemId, operationId = "one", replicaRevision = "2")
 						else -> error("not asked here: $request")
@@ -101,7 +110,10 @@ class SecurityViewModelTest {
 		val later = NewPasswordViewModel(security, "shop")
 		assertEquals(3, later.step)
 		assertEquals("ganz-Neu-7", later.password)
+		val afterALock = SecurityViewModel(core, "lena", messages, PlainWords)
+		assertEquals(3, NewPasswordViewModel(afterALock, "shop").step)
 		// Somebody has changed it on another device meanwhile.
+		made = made?.copy(waitsFor = null)
 		shown.value = report.copy(groups = listOf(report.groups.single().copy(passwords = listOf(password("shop", since = "2026-12-24T10:00:00Z"), forum))))
 		assertNull(NewPasswordViewModel(security, "shop").password)
 	}
@@ -114,7 +126,7 @@ class SecurityViewModelTest {
 		page.noteTaken()
 		page.save(report.alike(shop)) { isSaved = true }
 		assertTrue(isSaved)
-		assertEquals("ganz-Neu-7", (requests.last() as RuntimeRequest.SetLoginPassword).password)
+		assertEquals("ganz-Neu-7", requests.filterIsInstance<RuntimeRequest.SetLoginPassword>().single().password)
 		assertTrue(messages.shown?.text.orEmpty().contains("forum"))
 		assertNull(security.waitingFor(shop))
 	}
