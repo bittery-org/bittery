@@ -5446,7 +5446,7 @@
           }
         ],
         "requestBody": {
-          "description": "A JPEG, PNG, WebP, GIF or AVIF picture of at most 5 MiB",
+          "description": "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB",
           "content": {
             "application/octet-stream": {}
           }
