@@ -64,10 +64,24 @@ fn hide(user_id: &str) -> RuntimeRequest {
     }
 }
 
+async fn count_seen(device: &TestRuntime, vaults: &[&str]) -> u32 {
+    let request = RuntimeRequest::CountPasswordsSeen {
+        account_id: account(),
+        vault_ids: vaults.iter().map(|id| id.to_string()).collect(),
+    };
+    match device.request(request).await {
+        Ok(RuntimeResponse::PasswordsSeenCounted { count }) => count,
+        other => panic!("expected a number, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn a_list_says_what_somebody_could_see_and_gets_shorter() {
     let device = device().await;
     assert!(device.former_members().is_empty());
+    assert_eq!(count_seen(&device, &[]).await, 0);
+    assert_eq!(count_seen(&device, &[TEAM]).await, 3);
+    assert_eq!(count_seen(&device, &[TEAM, OWN]).await, 4);
     device.advance(MINUTE).await;
     device.server.remove_member(TEAM, "paula");
     device.settle().await;
