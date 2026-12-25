@@ -8,6 +8,7 @@ import {
 	APP_PORT,
 	type AskTab,
 	OFFSCREEN_PAGE,
+	type OpenApp,
 	type OpenWindow,
 	type TabAnswer,
 	WAKE,
@@ -58,6 +59,20 @@ async function askTab({ tabId, question }: AskTab): Promise<TabAnswer> {
 	return { address, answer };
 }
 
+/** Passes on what the desktop app and the document of the Runtime say. Keys in it are sealed. */
+async function openApp({ name }: OpenApp): Promise<void> {
+	const port = chrome.runtime.connect({ name: APP_PORT + name });
+	const app = chrome.runtime.connectNative(APP);
+	app.onMessage.addListener((message) => port.postMessage(message));
+	port.onMessage.addListener((message) => app.postMessage(message));
+	port.onDisconnect.addListener(() => app.disconnect());
+	app.onDisconnect.addListener(() => {
+		// Without the app Chrome wants somebody to have seen the reason.
+		void chrome.runtime.lastError;
+		port.disconnect();
+	});
+}
+
 function workFor(
 	message: unknown,
 	sender: chrome.runtime.MessageSender,
@@ -68,31 +83,15 @@ function workFor(
 		});
 		return opening;
 	}
-	const { type } = Object(message) as Partial<OpenWindow | AskTab>;
+	const { type } = Object(message) as Partial<OpenWindow | AskTab | OpenApp>;
 	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
 	if (type === "bittery:open-window" && isFromRuntime)
 		return openWindow(message as OpenWindow);
+	if (type === "bittery:open-app" && isFromRuntime)
+		return openApp(message as OpenApp);
 	if (type === "bittery:ask-tab" && isFromRuntime)
 		return askTab(message as AskTab);
 }
-
-/** Passes on what the document of the Runtime and the desktop app say. Keys in it are sealed. */
-chrome.runtime.onConnect.addListener((port) => {
-	if (
-		port.name !== APP_PORT ||
-		port.sender?.url !== chrome.runtime.getURL(OFFSCREEN_PAGE)
-	)
-		return;
-	const app = chrome.runtime.connectNative(APP);
-	app.onMessage.addListener((message) => port.postMessage(message));
-	port.onMessage.addListener((message) => app.postMessage(message));
-	port.onDisconnect.addListener(() => app.disconnect());
-	app.onDisconnect.addListener(() => {
-		// Without the app Chrome wants somebody to have seen the reason.
-		void chrome.runtime.lastError;
-		port.disconnect();
-	});
-});
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
 	const work = workFor(message, sender);

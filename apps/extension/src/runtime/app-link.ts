@@ -70,12 +70,13 @@ export function createAppLink(
 	}: {
 		/** What the app verifies this Extension as. */
 		id: string;
-		connect: () => Port;
+		connect: () => Promise<Port>;
 		showColors: (colors: ThemePreference) => void;
 	},
 	{ againAfterMs = AGAIN_AFTER_MS, lookEveryMs = LOOK_EVERY_MS } = {},
 ): AppLink {
 	let app: Port | undefined;
+	let isConnecting = false;
 	let state: State | undefined;
 	let lookedAt = Number.NEGATIVE_INFINITY;
 	let usedAt = Number.NEGATIVE_INFINITY;
@@ -153,10 +154,18 @@ export function createAppLink(
 	};
 
 	const look = () => {
-		if (app || performance.now() - lookedAt < lookEveryMs) return;
+		if (app || isConnecting || performance.now() - lookedAt < lookEveryMs)
+			return;
 		lookedAt = performance.now();
 		begin();
-		const mine = connect();
+		isConnecting = true;
+		connect()
+			.then(listen, settle)
+			.finally(() => {
+				isConnecting = false;
+			});
+	};
+	const listen = (mine: Port) => {
 		app = mine;
 		mine.onMessage.addListener((message: FromDesktopApp) => {
 			if (app !== mine) return;

@@ -33,7 +33,7 @@ function port<Received>() {
 }
 
 /** Core with one Account, which the test locks and opens. */
-function setUp() {
+async function setUp() {
 	const followed: unknown[] = [];
 	const colors: string[] = [];
 	const apps: ReturnType<typeof port<ToDesktopApp>>[] = [];
@@ -65,7 +65,7 @@ function setUp() {
 		client,
 		{
 			id: "extension-1",
-			connect: () => {
+			connect: async () => {
 				const app = port<ToDesktopApp>();
 				apps.push(app);
 				return app.port;
@@ -74,6 +74,7 @@ function setUp() {
 		},
 		{ againAfterMs: 10, lookEveryMs: 100 },
 	);
+	await settle();
 	const last = () => apps.at(-1) as (typeof apps)[number];
 	const hear = (more: object = {}) =>
 		last().say({
@@ -87,7 +88,7 @@ function setUp() {
 }
 
 test("Core hears all that the app says, and its requests go to the app", async () => {
-	const { core, followed, last, hear } = setUp();
+	const { core, followed, last, hear } = await setUp();
 	core.asksFor = ["1"];
 	const accounts = [{ serverUrl: "s", userId: "u", isOpen: true }];
 	await hear({ accounts });
@@ -100,7 +101,7 @@ test("Core hears all that the app says, and its requests go to the app", async (
 });
 
 test("it connects again after the app was there, and not all the time without it", async () => {
-	const { link, apps, last, hear } = setUp();
+	const { link, apps, last, hear } = await setUp();
 	await last().leave();
 	await settle(30);
 	expect(apps).toHaveLength(1);
@@ -108,11 +109,13 @@ test("it connects again after the app was there, and not all the time without it
 	expect(apps).toHaveLength(1);
 	await settle(100);
 	link.look();
+	await settle();
 	expect(apps).toHaveLength(2);
 
 	// Somebody has started the app and opens the window right away.
 	await last().leave();
 	link.serveWindow(port<ToAppWindow>().port);
+	await settle();
 	expect(apps).toHaveLength(3);
 
 	await hear();
@@ -122,7 +125,7 @@ test("it connects again after the app was there, and not all the time without it
 });
 
 test("a click asks the app to open, and fetches the key when it is open there", async () => {
-	const { link, core, last, hear } = setUp();
+	const { link, core, last, hear } = await setUp();
 	await hear();
 	expect(await link.unlock()).toBe(false);
 	expect(last().received).toEqual([]);
@@ -147,7 +150,7 @@ test("a click asks the app to open, and fetches the key when it is open there", 
 });
 
 test("somebody who waits for the app is not left waiting when it goes", async () => {
-	const { link, core, last, hear } = setUp();
+	const { link, core, last, hear } = await setUp();
 	core.account.inDesktopApp = "unlocked";
 	await hear();
 	core.asksFor = ["3"];
@@ -158,7 +161,7 @@ test("somebody who waits for the app is not left waiting when it goes", async ()
 });
 
 test("a window hears of the app once it is known whether that opens by itself", async () => {
-	const { link, core, last, hear } = setUp();
+	const { link, core, last, hear } = await setUp();
 	const window = port<ToAppWindow>();
 	link.serveWindow(window.port);
 	await settle();
@@ -186,7 +189,7 @@ test("a window hears of the app once it is known whether that opens by itself", 
 });
 
 test("the colours follow only an app that has the same Account", async () => {
-	const { core, colors, hear } = setUp();
+	const { core, colors, hear } = await setUp();
 	await hear();
 	expect(colors).toEqual([]);
 	core.account.inDesktopApp = "locked";

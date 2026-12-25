@@ -24,7 +24,13 @@ import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
-import { APP_PORT, type AskTab, type OpenWindow, type TabAnswer } from "./wake";
+import {
+	APP_PORT,
+	type AskTab,
+	type OpenApp,
+	type OpenWindow,
+	type TabAnswer,
+} from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
 
@@ -79,11 +85,36 @@ const askTab = async (
 		question,
 	} satisfies AskTab)) || null;
 
+/** The name is a secret of this document and the service worker, so whoever comes with it is that one. */
+function connectApp(): Promise<chrome.runtime.Port> {
+	const name = crypto.randomUUID();
+	return new Promise((resolve, reject) => {
+		const listen = (port: chrome.runtime.Port) => {
+			if (port.name !== APP_PORT + name) return;
+			chrome.runtime.onConnect.removeListener(listen);
+			resolve(port);
+		};
+		chrome.runtime.onConnect.addListener(listen);
+		const wish: OpenApp = { type: "bittery:open-app", name };
+		chrome.runtime.sendMessage(wish).then(
+			(isOpen) => {
+				if (isOpen === true) return;
+				chrome.runtime.onConnect.removeListener(listen);
+				reject(new Error("The service worker did not answer."));
+			},
+			(error) => {
+				chrome.runtime.onConnect.removeListener(listen);
+				reject(error);
+			},
+		);
+	});
+}
+
 // The session has to be known by the time somebody clicks.
 client.session().subscribe(() => {});
 const app = createAppLink(client, {
 	id: chrome.runtime.id,
-	connect: () => chrome.runtime.connect({ name: APP_PORT }),
+	connect: connectApp,
 	showColors: chooseTheme,
 });
 const fill = createFillDesk(client);
