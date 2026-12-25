@@ -12,7 +12,9 @@ struct OtherKit: Equatable {
 
 @MainActor @Observable
 final class SignInModel {
-	var address: String { didSet { if address != oldValue { (problem, needsConsent, allowsPlainHttp) = (nil, false, false) } } }
+	var address: String { didSet { if address != oldValue { (problem, needsConsent, allowsPlainHttp, addressOfKit) = (nil, false, false, nil) } } }
+	/// The whole address, as a kit says it. The page shows only its host.
+	private var addressOfKit: String?
 	var email: String { didSet { corrected(oldValue, email) } }
 	/// Both only here, and only until this page is left.
 	var secretKey = "" { didSet { corrected(oldValue, secretKey) } }
@@ -25,7 +27,10 @@ final class SignInModel {
 	/// The way to the Server is not encrypted, and the person has to agree.
 	private(set) var needsConsent = false
 	var allowsPlainHttp = false
-	private(set) var serverUrl: String?
+	/// With its secret part, so it goes to Core and to no page.
+	private var serverUrl: String?
+	/// What a page may show of it.
+	var serverHost: String { hostOf(serverUrl ?? "") }
 	/// How the Secret Key begins. Whoever has two kits sees which one is meant.
 	private(set) var keyBegins: String?
 	/// A kit that names another Server or address than the person did. It waits for an answer.
@@ -34,10 +39,16 @@ final class SignInModel {
 	private let core: any CoreClient
 	private let onSignedIn: (String) -> Void
 
+	/// Why nothing of the Account is here any more, if somebody ended it from elsewhere.
+	let ended: AccountWaitingReason?
+
 	/// `known` is an Account that is here and only needs its Secret Key again.
-	init(core: any CoreClient, known: AccountDisplayIdentity?, onSignedIn: @escaping (String) -> Void) {
-		(self.core, self.onSignedIn) = (core, onSignedIn)
-		address = known.map { $0.serverUrl.replacing(/^https:\/\//, with: "") } ?? ""
+	init(
+		core: any CoreClient, known: AccountDisplayIdentity?, ended: AccountWaitingReason? = nil, onSignedIn: @escaping (String) -> Void
+	) {
+		(self.core, self.ended, self.onSignedIn) = (core, ended, onSignedIn)
+		address = known.map { hostOf($0.serverUrl) } ?? ""
+		if ended == .serverClosed { problem = .closedRefused }
 		email = known?.email ?? ""
 	}
 
@@ -68,6 +79,28 @@ final class SignInModel {
 		}
 	}
 
+	/// The first page needs only the address of the kit. Its keys are asked for later, and nothing of them stays.
+	func readAddress(in file: URL) async {
+		await work {
+			guard let text = await KitFile.text(in: file), await findServer(onKit: text) else { return problem = .kitReadNoKit }
+		}
+	}
+
+	/// From the camera. Answers whether the text is a kit.
+	func readAddress(ofCode text: String) async -> Bool {
+		var isKit = false
+		await work { isKit = await findServer(onKit: text) }
+		return isKit
+	}
+
+	private func findServer(onKit text: String) async -> Bool {
+		guard case .succeeded(.emergencyKitRead(let kit?)) = await core.request(.readEmergencyKit(text: text)) else { return false }
+		address = hostOf(kit.serverUrl)
+		addressOfKit = kit.serverUrl
+		await findServer()
+		return true
+	}
+
 	func useOtherKit() {
 		if let otherKit { secretKey = otherKit.key }
 		otherKit = nil
@@ -76,22 +109,24 @@ final class SignInModel {
 	/// The other key on the sheet is not kept.
 	private func take(_ kit: EmergencyKit) {
 		guard let key = kit.secretKey else { return problem = .kitReadNoSecret }
-		let here = serverOnKit(serverUrl ?? "")
+		let here = hostOf(serverUrl ?? "")
 		let other = OtherKit(
 			key: key,
 			email: kit.email == writtenEmail.lowercased() ? nil : kit.email,
-			server: serverOnKit(kit.serverUrl) == here ? nil : serverOnKit(kit.serverUrl))
+			server: hostOf(kit.serverUrl) == here ? nil : hostOf(kit.serverUrl))
 		if other.email == nil, other.server == nil { secretKey = key } else { otherKit = other }
 	}
 
 	private func findServer() async {
-		let answer = await core.request(.findServer(address: address, insecureTransportConfirmed: allowsPlainHttp))
+		let answer = await core.request(.findServer(address: addressOfKit ?? address, insecureTransportConfirmed: allowsPlainHttp))
 		switch answer {
 		case .failed(let error): problem = error.code.text
 		case .succeeded(.serverSearched(.found(let url))):
 			serverUrl = url
 			steps.append(.email)
 		case .succeeded(.serverSearched(.notEncrypted)): needsConsent = true
+		case .succeeded(.serverSearched(.closed(let hasSecret))):
+			problem = hasSecret ? .closedRefused : address.contains("#") ? .closedCutOff : .closedPartMissing
 		case .succeeded(.serverSearched(.silent)): problem = .mobileServerSilent
 		case .succeeded: problem = .serverStepNobody
 		}
@@ -144,7 +179,8 @@ final class SignInModel {
 	private func corrected(_ before: String, _ now: String) { if before != now, !now.isEmpty { problem = nil } }
 }
 
-/// How the Server stands on the Emergency Kit.
-func serverOnKit(_ serverUrl: String) -> String {
-	serverUrl.replacing(/^https?:\/\//, with: "").replacing(/\/+$/, with: "")
+/// The Server as people read it. What stands behind the address opens it, so no page shows that.
+func hostOf(_ serverUrl: String) -> String {
+	guard let url = URLComponents(string: serverUrl), let host = url.host else { return "" }
+	return url.port.map { "\(host):\($0)" } ?? host
 }

@@ -12,11 +12,25 @@ func shownCardNumber(_ text: String) -> String {
 	.joined(separator: " ")
 }
 
+/// What is stored, as somebody writes it here. Whatever else an import brought along is shown as it is: a line
+/// that looks empty, or lacks a digit, would change the Item once the form is saved.
+enum Stored {
+	static func cardNumber(_ stored: String) -> String {
+		let shown = shownCardNumber(stored)
+		return shown.filter { $0 != " " } == stored.filter { !$0.isWhitespace && $0 != "-" } ? shown : stored
+	}
+
+	/// Only this century is written with two digits.
+	static func expiryDate(_ stored: String) -> String {
+		let text = stored.filter { !$0.isWhitespace }
+		guard let match = text.wholeMatch(of: /(\d{1,2})\/(?:20)?(\d{2})/) ?? text.wholeMatch(of: /(\d{2})(?:20)?(\d{2})/) else { return stored }
+		return "\(match.output.1.count == 1 ? "0" : "")\(match.output.1) / \(match.output.2)"
+	}
+}
+
 /// "08 / 29". The line comes by itself, and goes again with the digit in front of it.
-func shownExpiry(_ text: String, after before: String = "") -> String {
-	var digits = text.filter { $0.isASCII && $0.isNumber }
-	if digits.count == 6 { digits.removeSubrange(digits.index(digits.startIndex, offsetBy: 2)..<digits.index(digits.startIndex, offsetBy: 4)) }
-	digits = String(digits.prefix(4))
+func shownExpiry(_ text: String, after before: String) -> String {
+	let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(4))
 	let isDeleting = text.count < before.count
 	return digits.count > 2 || (digits.count == 2 && !isDeleting) ? "\(digits.prefix(2)) / \(digits.dropFirst(2))" : digits
 }
