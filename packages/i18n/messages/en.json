@@ -1821,6 +1821,7 @@
 	"browsers_connect": "Connect to the browser",
 	"browsers_are_on": "Connected to the browser",
 	"browsers_are_off": "No longer connected to the browser",
+	"browsers_not_installed": "For this, Bittery has to be installed on this computer for good.",
 	"browsers_failed": "That did not work. Restart the app.",
 	"window_app_text_touch": "Use your finger, and the desktop app opens too.",
 	"window_app_text_way": "Use {way}, and the desktop app opens too.",

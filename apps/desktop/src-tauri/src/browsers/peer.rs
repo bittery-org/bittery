@@ -1,8 +1,8 @@
 //! Who is at the other end. The system says which process it is, and both programs of Bittery accept only
 //! each other.
 //!
-//! This keeps out every other program that the person runs. It does not keep out one that can replace the
-//! files of Bittery or that can look into its memory.
+//! So nothing but the native host of this app talks to the app, and it talks to nothing but the app. It says
+//! nothing about who has started that native host: every program with the rights of the person can do that.
 
 // The app and its native host each use one half of this.
 #![allow(dead_code, unused_imports)]

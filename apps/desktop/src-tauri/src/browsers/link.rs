@@ -51,58 +51,63 @@ pub(super) async fn serve(
             }
         }
     };
-    let answering = async move {
+    // Core may have to wait for its storage. A lock that it has told meanwhile does not wait for that.
+    let (answered, mut answers) = mpsc::channel(WAITING);
+    let working = async move {
+        while let Some(message) = messages.recv().await {
+            match message {
+                ToDesktopApp::AskToUnlock { with_biometrics } => ask_to_unlock(with_biometrics),
+                ToDesktopApp::Lock => {
+                    if let Err(error) = core.lock_everything().await {
+                        eprintln!("[browsers] locking failed: {:?}", error.code);
+                    }
+                }
+                ToDesktopApp::NoteUse => {
+                    let _ = core.note_use_in_extension().await;
+                }
+                ToDesktopApp::RequestUnlockKey { request } => {
+                    // The state says why there is no answer.
+                    let answer = core.seal_unlock_key(extension::EXTENSION, &request).await;
+                    if let Ok(answer) = answer {
+                        let answer = FromDesktopApp::UnlockKey { answer };
+                        if answered.send(answer).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    };
+    let writing = async move {
         state.mark_changed();
-        let mut is_goodbye = false;
-        while !is_goodbye {
+        loop {
             let message = tokio::select! {
-                // First, so that a lock never waits behind a question.
+                // First, so that a lock never waits behind an answer.
                 biased;
                 changed = state.changed() => {
                     changed.map_err(|_| io::ErrorKind::ConnectionAborted)?;
-                    let State { mut accounts, colors, biometrics, .. } = {
-                        let state = state.borrow_and_update();
-                        is_goodbye = state.is_goodbye;
-                        state.clone()
-                    };
+                    let State { mut accounts, colors, biometrics, is_goodbye } =
+                        state.borrow_and_update().clone();
                     // Without an Account in the app the extension keeps nothing for it.
                     if is_goodbye {
                         accounts.clear();
                     }
-                    FromDesktopApp::State { accounts, colors, biometrics }
+                    let last = FromDesktopApp::State { accounts, colors, biometrics };
+                    if is_goodbye {
+                        return frames::write(&mut output, &serde_json::to_vec(&last)?).await;
+                    }
+                    last
                 }
-                message = messages.recv() => match message {
-                    None => return Ok(()),
-                    Some(ToDesktopApp::AskToUnlock { with_biometrics }) => {
-                        ask_to_unlock(with_biometrics);
-                        continue;
-                    }
-                    Some(ToDesktopApp::Lock) => {
-                        if let Err(error) = core.lock_everything().await {
-                            eprintln!("[browsers] locking failed: {:?}", error.code);
-                        }
-                        continue;
-                    }
-                    Some(ToDesktopApp::NoteUse) => {
-                        let _ = core.note_use_in_extension().await;
-                        continue;
-                    }
-                    Some(ToDesktopApp::RequestUnlockKey { request }) => {
-                        match core.seal_unlock_key(extension::EXTENSION, &request).await {
-                            Ok(answer) => FromDesktopApp::UnlockKey { answer },
-                            // The state says why.
-                            Err(_) => continue,
-                        }
-                    }
-                },
+                Some(answer) = answers.recv() => answer,
             };
             frames::write(&mut output, &serde_json::to_vec(&message)?).await?;
         }
-        Ok(())
     };
     tokio::select! {
         ended = reading => ended,
-        ended = answering => ended,
+        ended = working => ended,
+        ended = writing => ended,
     }
 }
 

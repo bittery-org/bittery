@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
 	AskServerArgs,
+	BrowserLink,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	RuntimeBridgeAttachment,
@@ -52,7 +53,8 @@ export const listenAway = (listener: (isAway: boolean) => void) =>
 export const restart = () => invoke<void>("restart");
 
 /** Whether the extension in the browsers of this person may talk to the app. */
-export const browsersConnected = () => invoke<boolean>("browsers_connected");
+export const browsersConnected = () =>
+	invoke<BrowserLink>("browsers_connected");
 
 export const connectBrowsers = (args: ConnectBrowsersArgs) =>
 	invoke<void>("connect_browsers", { ...args });

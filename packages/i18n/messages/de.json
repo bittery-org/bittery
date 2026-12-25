@@ -1821,6 +1821,7 @@
 	"browsers_connect": "Mit dem Browser verbinden",
 	"browsers_are_on": "Mit dem Browser verbunden",
 	"browsers_are_off": "Nicht mehr mit dem Browser verbunden",
+	"browsers_not_installed": "Dafür muss Bittery fest auf diesem Rechner installiert sein.",
 	"browsers_failed": "Das hat nicht geklappt. Starte die App neu.",
 	"window_app_text_touch": "Leg den Finger auf, dann öffnet sich auch die Desktop-App.",
 	"window_app_text_way": "Nimm {way}, dann öffnet sich auch die Desktop-App.",

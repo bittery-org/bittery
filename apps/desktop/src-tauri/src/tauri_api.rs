@@ -120,6 +120,17 @@ pub struct ServerAnswer {
     pub body: String,
 }
 
+/// Whether the extension in the browsers of this person may talk to the app.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub enum BrowserLink {
+    On,
+    Off,
+    /// The app does not lie in a place where a browser finds it again.
+    NotInstalled,
+}
+
 /// `connect_browsers(isOn)`
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]

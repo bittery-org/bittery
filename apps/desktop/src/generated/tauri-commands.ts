@@ -18,6 +18,11 @@ asStranger: boolean,
 insecureTransportConfirmed: boolean, method: string, path: string, body: string | null, };
 
 /**
+ * Whether the extension in the browsers of this person may talk to the app.
+ */
+export type BrowserLink = "on" | "off" | "notInstalled";
+
+/**
  * `connect_browsers(isOn)`
  */
 export type ConnectBrowsersArgs = { isOn: boolean, };

@@ -12,14 +12,17 @@ mod extension;
 mod frames;
 mod link;
 mod peer;
+mod place;
 
+use crate::tauri_api::BrowserLink;
 use bittery_client_core::{
     AccountAccessState, AccountId, AppColors, BiometricFailure, BiometricHardware,
-    ObservationHandle, ObservationRequest, ObservationSink, RequestCancellation, Runtime,
-    RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    DesktopAppAccount, ObservationHandle, ObservationRequest, ObservationSink, RequestCancellation,
+    Runtime, RuntimeProjection, RuntimeRequest, RuntimeResponse,
 };
 use link::State;
 use std::{
+    future::Future,
     io,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -100,7 +103,17 @@ impl<R: tauri::Runtime> Browsers<R> {
         Ok(browsers)
     }
 
-    pub(crate) fn is_on(&self) -> bool {
+    pub(crate) fn link(&self) -> BrowserLink {
+        match self.native_host() {
+            Ok(host) if !place::is_lasting(&host, place::is_app_image()) => {
+                BrowserLink::NotInstalled
+            }
+            _ if self.is_on() => BrowserLink::On,
+            _ => BrowserLink::Off,
+        }
+    }
+
+    fn is_on(&self) -> bool {
         self.off().is_ok_and(|off| !off.exists())
     }
 
@@ -181,6 +194,10 @@ impl<R: tauri::Runtime> Browsers<R> {
 
     async fn serve(self: Arc<Self>) -> io::Result<()> {
         let native_host = self.native_host()?;
+        if !place::is_lasting(&native_host, place::is_app_image()) {
+            entries::remove_stale(&self.home()?);
+            return Err(io::Error::other("the app is not installed for good"));
+        }
         let mut listener = endpoint::Listener::open(&native_host)?;
         entries::write(&self.home()?, &native_host)?;
         // They end together with this task.
@@ -209,27 +226,10 @@ impl<R: tauri::Runtime> Browsers<R> {
         Ok(())
     }
 
-    /// Every browser hears of a change as soon as Core has it.
     async fn follow_core(self: Arc<Self>) {
-        let mut heard = None;
-        loop {
-            let Some(accounts) = self.core.accounts_for_extension() else {
-                return;
-            };
-            // Core says something new for every changed Item as well.
-            if heard.as_ref() != Some(&accounts) {
-                let biometrics = match accounts.iter().all(|account| account.is_open) {
-                    true => None,
-                    false => self.biometrics().await.map(|(hardware, _)| hardware),
-                };
-                heard = Some(accounts.clone());
-                self.state.send_modify(|state| {
-                    state.accounts = accounts;
-                    state.biometrics = biometrics;
-                });
-            }
-            self.locked.changed.notified().await;
-        }
+        let sensor = || async { self.biometrics().await.map(|(hardware, _)| hardware) };
+        let accounts = || self.core.accounts_for_extension();
+        follow(&self.state, &self.locked.changed, accounts, sensor).await;
     }
 
     /// The sensor and the locked Accounts that it opens now, if there are any.
@@ -279,5 +279,101 @@ impl<R: tauri::Runtime> Browsers<R> {
         };
         let is_done = |failure| matches!(failure, None | Some(BiometricFailure::Cancelled));
         accounts.iter().any(|account| is_done(account.failure))
+    }
+}
+
+/// Every browser hears of a change as soon as Core has it. The sensor may take its time, so what it can do
+/// comes after that. Ends with the Runtime.
+async fn follow<Sensor: Future<Output = Option<BiometricHardware>>>(
+    state: &watch::Sender<State>,
+    changed: &tokio::sync::Notify,
+    accounts: impl Fn() -> Option<Vec<DesktopAppAccount>>,
+    sensor: impl Fn() -> Sensor,
+) {
+    let mut heard = None;
+    while let Some(accounts) = accounts() {
+        // Core says something new for every changed Item as well.
+        let is_new = heard.as_ref() != Some(&accounts);
+        let is_locked = accounts.iter().any(|account| !account.is_open);
+        if is_new {
+            heard = Some(accounts.clone());
+            state.send_modify(|state| {
+                state.accounts = accounts;
+                state.biometrics = None;
+            });
+        }
+        let look = async {
+            if is_locked && state.borrow().biometrics.is_none() {
+                let biometrics = sensor().await;
+                if biometrics.is_some() {
+                    state.send_modify(|state| state.biometrics = biometrics);
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            () = changed.notified() => {}
+            () = look => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_lock_is_told_at_once_and_what_the_sensor_says_after_it() {
+        let account = |is_open| DesktopAppAccount {
+            server_url: "https://vault.example.test".into(),
+            user_id: "user-1".into(),
+            is_open,
+        };
+        let (state, mut told) = watch::channel(State::default());
+        let changed = tokio::sync::Notify::new();
+        let is_open = std::sync::atomic::AtomicBool::new(true);
+        let accounts = || {
+            Some(vec![account(
+                is_open.load(std::sync::atomic::Ordering::SeqCst),
+            )])
+        };
+        let finger = tokio::sync::Semaphore::new(0);
+        let sensor = || async {
+            finger.acquire().await.unwrap().forget();
+            Some(BiometricHardware {
+                has_hardware: true,
+                is_enrolled: true,
+                kind: None,
+            })
+        };
+        let person = async {
+            told.changed().await.unwrap();
+            assert!(told.borrow_and_update().accounts[0].is_open);
+            is_open.store(false, std::sync::atomic::Ordering::SeqCst);
+            changed.notify_one();
+            // Nobody has answered for the sensor yet.
+            told.changed().await.unwrap();
+            assert!(!told.borrow().accounts[0].is_open);
+            assert!(told.borrow_and_update().biometrics.is_none());
+            // A change meanwhile does not wait for it either.
+            is_open.store(true, std::sync::atomic::Ordering::SeqCst);
+            changed.notify_one();
+            told.changed().await.unwrap();
+            assert!(told.borrow_and_update().accounts[0].is_open);
+            is_open.store(false, std::sync::atomic::Ordering::SeqCst);
+            changed.notify_one();
+            told.changed().await.unwrap();
+            told.borrow_and_update();
+            finger.add_permits(1);
+            told.changed().await.unwrap();
+            assert!(told.borrow().biometrics.is_some());
+        };
+        let within = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                () = follow(&state, &changed, accounts, sensor) => panic!("it goes on"),
+                () = person => {}
+            }
+        });
+        within.await.unwrap();
     }
 }

@@ -124,9 +124,9 @@ fn restart(app: tauri::AppHandle) {
 
 /// Without its storage the app has no connection to a browser either.
 #[tauri::command]
-fn browsers_connected(app: tauri::AppHandle) -> bool {
+fn browsers_connected(app: tauri::AppHandle) -> tauri_api::BrowserLink {
     let browsers = app.try_state::<Arc<Browsers>>();
-    browsers.is_some_and(|browsers| browsers.is_on())
+    browsers.map_or(tauri_api::BrowserLink::Off, |browsers| browsers.link())
 }
 
 #[tauri::command]

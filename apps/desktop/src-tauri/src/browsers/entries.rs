@@ -1,6 +1,6 @@
 //! The entry in each browser that says where the native host is. Only an installed browser gets one.
 
-use super::extension;
+use super::{extension, place};
 use std::{io, path::Path};
 
 const NAME: &str = "com.bittery.desktop";
@@ -9,11 +9,26 @@ fn entry(native_host: &Path) -> io::Result<Vec<u8>> {
     let entry = serde_json::json!({
         "name": NAME,
         "description": "Connects the browser extension of Bittery to the desktop app",
-        "path": native_host,
+        "path": plain(&native_host.to_string_lossy()),
         "type": "stdio",
         "allowed_origins": [extension::origin()],
     });
     Ok(serde_json::to_vec_pretty(&entry)?)
+}
+
+/// Windows writes a path that it has looked up in a longer way, which not every program reads.
+fn plain(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    }
+}
+
+/// Whether the entry leads to a program that is not there to stay.
+fn is_stale(entry: &[u8]) -> bool {
+    let entry: Option<serde_json::Value> = serde_json::from_slice(entry).ok();
+    let program = entry.as_ref().and_then(|entry| entry["path"].as_str());
+    !program.is_some_and(|program| place::is_lasting(Path::new(program), false))
 }
 
 /// One browser that fails does not stop the others. The next start of the app tries again.
@@ -75,6 +90,17 @@ mod system {
         Ok(())
     }
 
+    /// Leaves the entry of an app that is installed elsewhere.
+    pub fn remove_stale(home: &Path) {
+        each(used(home), |browser| {
+            let place = place_in(&browser);
+            match std::fs::read(&place) {
+                Ok(entry) if is_stale(&entry) => std::fs::remove_file(place),
+                _ => Ok(()),
+            }
+        });
+    }
+
     pub fn remove(home: &Path) {
         each(used(home), |browser| {
             match std::fs::remove_file(place_in(&browser)) {
@@ -115,6 +141,13 @@ mod system {
         Ok(())
     }
 
+    pub fn remove_stale(home: &Path) {
+        let file = home.join(format!("{NAME}.json"));
+        if std::fs::read(file).is_ok_and(|entry| is_stale(&entry)) {
+            remove(home);
+        }
+    }
+
     pub fn remove(home: &Path) {
         each(used(), |place| {
             match RegKey::predef(HKEY_CURRENT_USER).delete_subkey(place) {
@@ -126,11 +159,48 @@ mod system {
     }
 }
 
-pub use system::{remove, write};
+pub use system::{remove, remove_stale, write};
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_path_is_one_that_every_program_reads() {
+        for (looked_up, path) in [
+            (
+                r"\\?\C:\Program Files\bittery\host.exe",
+                r"C:\Program Files\bittery\host.exe",
+            ),
+            (r"\\?\UNC\server\share\host.exe", r"\\server\share\host.exe"),
+            (
+                "/Applications/bittery.app/host",
+                "/Applications/bittery.app/host",
+            ),
+        ] {
+            assert_eq!(plain(looked_up), path);
+        }
+    }
+
+    #[test]
+    fn an_entry_goes_when_its_program_is_not_there_to_stay() {
+        let home = tempfile::tempdir().unwrap();
+        let chrome = home
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        std::fs::create_dir_all(&chrome).unwrap();
+        let file = chrome.join("NativeMessagingHosts/com.bittery.desktop.json");
+
+        write(home.path(), Path::new("/Volumes/bittery/host")).unwrap();
+        remove_stale(home.path());
+        assert!(!file.exists());
+
+        // Another app that is installed keeps its own.
+        let installed = Path::new("/bin/sh").canonicalize().unwrap();
+        write(home.path(), &installed).unwrap();
+        remove_stale(home.path());
+        assert!(file.exists());
+    }
 
     #[test]
     fn a_used_browser_gets_an_entry_and_loses_it_again() {

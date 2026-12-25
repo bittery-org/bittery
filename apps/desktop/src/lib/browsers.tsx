@@ -24,7 +24,7 @@ const queryKey = ["browsers-connected"];
 export function BrowsersLine() {
 	const { m } = useI18n();
 	const queryClient = useQueryClient();
-	const { data: isOn } = useQuery({ queryKey, queryFn: browsersConnected });
+	const { data: link } = useQuery({ queryKey, queryFn: browsersConnected });
 	const change = useMutation({
 		mutationFn: (isOn: boolean) => connectBrowsers({ isOn }),
 		onSuccess: (_, isOn) =>
@@ -34,12 +34,18 @@ export function BrowsersLine() {
 	});
 	return (
 		<SettingLine name={m.browsers_connect()}>
-			<Switch
-				aria-label={m.browsers_connect()}
-				checked={change.isPending ? change.variables : isOn === true}
-				disabled={isOn === undefined}
-				onCheckedChange={(next) => change.mutate(next)}
-			/>
+			{link === "notInstalled" ? (
+				<span className="text-pretty text-ink-quiet text-small">
+					{m.browsers_not_installed()}
+				</span>
+			) : (
+				<Switch
+					aria-label={m.browsers_connect()}
+					checked={change.isPending ? change.variables : link === "on"}
+					disabled={link === undefined}
+					onCheckedChange={(next) => change.mutate(next)}
+				/>
+			)}
 		</SettingLine>
 	);
 }
