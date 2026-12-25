@@ -161,6 +161,10 @@ function install(
 			failAt: (words) => {
 				options.env.DOCKER_FAILS_AT = words;
 			},
+			/** A knock hears this from now on. */
+			hear: (answer) => {
+				options.env.KNOCKED = answer;
+			},
 			again: () => run(target, options),
 			docker: () => readFileSync(options.env.DOCKER_LOG, "utf8"),
 		});
@@ -303,6 +307,17 @@ test("a second run of the installer changes nothing", () => {
 		assert.match(stderr, /nothing was changed/);
 		assert.match(stderr, /\.\/bittery update/);
 		assert.match(stderr, /\.\/bittery address/);
+	});
+});
+
+test("after an update that lets strangers in, nobody is told to start it again", () => {
+	install(withoutQuestions, ({ bittery, docker, hear }) => {
+		hear('{"allowPublicSignup":true}');
+		const { status, stderr } = bittery("update", "0.7.0");
+		assert.equal(status, 1);
+		assert.equal(changes(docker()).at(-1), "compose stop");
+		assert.doesNotMatch(stderr, /docker compose up/);
+		assert.match(stderr, /\.\/bittery restore backups\//);
 	});
 });
 

@@ -276,8 +276,7 @@ start_and_say_the_way_back() {
 
 say_the_way_back() {
   echo "  ✗ The new release is in place, but something does not work yet." >&2
-  echo "    Try it again with: docker compose up -d && ./bittery check" >&2
-  echo "    Or go back to the one before with: ./bittery restore ${BACKUP}" >&2
+  echo "    Go back to the one before with: ./bittery restore ${BACKUP}" >&2
 }
 
 download() {
@@ -369,7 +368,8 @@ nothing_is_restored_and_start() {
   fi
   if [[ -f .env ]]; then
     COMPOSE=(docker compose)
-    use_password
+    # On its own, because an error in it must not keep Bittery from starting.
+    (use_password)
     start
   fi
   nothing_is_restored
