@@ -936,6 +936,8 @@ jobs:
           --health-retries 10
     env:
       RUSTC_WRAPPER: sccache
+      # The database is empty while the Server is built.
+      SQLX_OFFLINE: "true"
       DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
       JWT_SECRET: ci-test-secret
       BITTERY_DOOR_KEY: test-test-test-test-test
