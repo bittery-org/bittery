@@ -28,6 +28,7 @@ export const SIGN_IN_STEPS = ["email", "secretKey", "password"] as const;
 export function SignInSteps({
 	email: knownEmail = "",
 	why,
+	others,
 	onBack,
 	onOpen,
 }: {
@@ -35,6 +36,8 @@ export function SignInSteps({
 	email?: string;
 	/** What happened here, if nobody chose to come to this page. */
 	why?: { title: string; text: string };
+	/** The way to the Accounts that are still here. */
+	others?: ReactNode;
 	/** Out of the first step, to the page that led here. */
 	onBack?: () => void;
 	/** Core has stored everything that the next visit needs. */
@@ -65,6 +68,7 @@ export function SignInSteps({
 					setEmail(next);
 					goTo("secretKey");
 				}}
+				others={others}
 				back={
 					(onBack ?? askAgain) && (
 						<button
@@ -107,12 +111,14 @@ function EmailStep({
 	why,
 	step,
 	onDone,
+	others,
 	back,
 }: {
 	email: string;
 	why?: { title: string; text: string };
 	step: Marks;
 	onDone: (email: string) => void;
+	others?: ReactNode;
 	back?: ReactNode;
 }) {
 	const { m } = useI18n();
@@ -149,7 +155,12 @@ function EmailStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
-			{back && <QuietLinks>{back}</QuietLinks>}
+			{(others || back) && (
+				<QuietLinks>
+					{others}
+					{back}
+				</QuietLinks>
+			)}
 			<SmallPrint>{m.sign_in_no_account()}</SmallPrint>
 		</OutsidePage>
 	);

@@ -8,10 +8,12 @@ const updateItem = mock(
 		type: "accepted",
 	}),
 );
+const moveItem = mock(async (_input: object) => {});
 const checkItem = mock(async (_input: object) => {});
 const success = mock((_message: string) => {});
 const failed = mock((_message: string, _options: object) => {});
 let vaults = [{ id: "vault" }];
+let items: object[] = [];
 let isOn = false;
 const ui = await import("@bittery/ui");
 mock.module("@bittery/ui", () => ({
@@ -31,18 +33,19 @@ mock.module("@bittery/client-runtime/react", () => ({
 		};
 		return [value, set, () => current.current];
 	},
-	useRuntimeItemsView: () => ({ accountId: "account", vaults }),
+	useRuntimeItemsView: () => ({ accountId: "account", vaults, items }),
 	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
 }));
 mock.module("../runtime/use-runtime-item-mutations", () => ({
 	useUpdateItem: () => ({ mutateAsync: updateItem, isPending: false }),
 	useCheckItem: () => ({ mutateAsync: checkItem }),
+	useMoveItem: () => ({ mutateAsync: moveItem }),
 }));
-const upload = mock(async ({ name }: { name: string }) => ({
+const upload = mock(async ({ name }: { name: string; vaultId?: string }) => ({
 	attachmentId: name,
 }));
 const rename = mock(async (_input: object) => {});
-const remove = mock(async (_id: string) => {});
+const remove = mock(async (_file: object) => {});
 mock.module("../runtime/use-runtime-item-attachments", () => ({
 	useRuntimeItemAttachments: () => ({
 		upload: { mutateAsync: upload },
@@ -60,10 +63,13 @@ const { useItemEditor } = await import("./use-item-editor");
 afterEach(() => {
 	cleanup();
 	vaults = [{ id: "vault" }];
+	items = [];
 	isOn = false;
 	for (const spy of [
 		updateItem,
 		checkItem,
+		moveItem,
+		moved,
 		success,
 		failed,
 		upload,
@@ -89,7 +95,8 @@ const typed: ItemChange = {
 };
 const stored = mock((_id: string, _storedId: string) => {});
 const removed = mock((_id: string) => {});
-const done = { stored, removed };
+const moved = mock(() => {});
+const done = { stored, removed, moved };
 
 function openedForm() {
 	const form = renderHook(() => useItemEditor("account"));
@@ -102,7 +109,14 @@ test("a form sends what the Item was when it opened", async () => {
 	form.rerender();
 	await act(() => form.result.current.submit(typed, done));
 	expect(updateItem.mock.calls).toEqual([
-		[{ item: shown.projection, data: typed.data, removedPasskeys: [] }],
+		[
+			{
+				item: shown.projection,
+				data: typed.data,
+				removedPasskeys: [],
+				targetVaultId: undefined,
+			},
+		],
 	]);
 	expect(success).toHaveBeenCalledWith("item_changes_saved");
 	expect(form.result.current.item).toBeNull();
@@ -127,13 +141,100 @@ test("an answer that comes late does not close the form that somebody opened sin
 	expect(form.result.current.item).toBe(other);
 });
 
-test("saved is not said before the Item has reached its other Vault", async () => {
-	const form = openedForm();
-	await act(async () => {
-		await form.result.current.submit({ ...typed, vaultId: "other" }, done);
+test("an Item that also goes to another Vault is one change, and its files follow it", async () => {
+	const order: string[] = [];
+	updateItem.mockImplementationOnce(async () => {
+		order.push("edit");
+		return { type: "accepted" };
 	});
-	expect(updateItem).toHaveBeenCalled();
+	moved.mockImplementationOnce(() => void order.push("moved"));
+	upload.mockImplementationOnce(async () => {
+		order.push("upload");
+		return { attachmentId: "stored-a" };
+	});
+	const form = openedForm();
+	const changes = {
+		added: [{ id: "a", name: "a.txt", file: new File(["x"], "a") }],
+		renamed: [{ id: "b", name: "b.txt" }],
+		removed: ["old"],
+	};
+	const change = { ...typed, files: changes, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(true);
+	});
+	expect(order).toEqual(["edit", "moved", "upload"]);
+	expect(updateItem.mock.calls[0]?.[0]).toMatchObject({
+		data: typed.data,
+		targetVaultId: "other",
+	});
+	expect(moveItem).not.toHaveBeenCalled();
+	// Core lets no file into any other Vault than this one.
+	for (const work of [upload, rename, remove])
+		expect(work.mock.calls[0]?.[0]).toMatchObject({ vaultId: "other" });
+	// Whoever asked for it says where the Item is now.
 	expect(success).not.toHaveBeenCalled();
+	expect(form.result.current.item).toBeNull();
+});
+
+test("whoever only chose another Vault and a file moves the Item first", async () => {
+	const form = openedForm();
+	const change = {
+		...typed,
+		data: null,
+		files: { ...files, removed: ["old"] },
+		vaultId: "other",
+	};
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(true);
+	});
+	expect(updateItem).not.toHaveBeenCalled();
+	expect(moveItem).toHaveBeenCalledTimes(1);
+	expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test("a file that does not follow keeps the form open for the next try", async () => {
+	upload.mockImplementationOnce(async () => {
+		throw new Error("offline");
+	});
+	const form = openedForm();
+	const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
+	const change = { ...typed, files: { ...files, added }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
+	expect(form.result.current.item?.vaultId).toBe("other");
+
+	const projection = { itemId: "item", editGuard: { contentId: "newer" } };
+	items = [{ ...shown, vaultId: "other", projection }];
+	form.rerender();
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(true);
+	});
+	// Somebody may have written more meanwhile, and that belongs to the Item as it is now.
+	expect(updateItem.mock.calls[1]?.[0]).toMatchObject({
+		item: projection,
+		targetVaultId: undefined,
+	});
+	expect(form.result.current.item).toBeNull();
+});
+
+test("no file goes anywhere when the change was not saved", async () => {
+	updateItem.mockImplementationOnce(async () => ({
+		type: "itemEditNotSaved",
+		operationId: "edit",
+		rejectionCode: "item_version_conflict",
+	}));
+	const form = openedForm();
+	const change = {
+		...typed,
+		files: { ...files, removed: ["old"] },
+		vaultId: "other",
+	};
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(remove).not.toHaveBeenCalled();
 });
 
 test("a form says when the edit was kept and not saved", async () => {

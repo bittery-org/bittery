@@ -18,8 +18,8 @@ struct FilesTests {
 			requests.append(request)
 			return switch request {
 			case .checkItemDraft: .succeeded(refuses ? .itemDraftRefused(field: .title) : .itemDraftFits)
-			case .deleteAttachment(_, let id): .succeeded(.attachmentDeleted(accountId: "lena", attachmentId: id))
-			case .renameAttachment(_, let id, _): .succeeded(.attachmentRenamed(accountId: "lena", attachmentId: id))
+			case .deleteAttachment(_, let id, _): .succeeded(.attachmentDeleted(accountId: "lena", attachmentId: id))
+			case .renameAttachment(_, let id, _, _): .succeeded(.attachmentRenamed(accountId: "lena", attachmentId: id))
 			default: .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
 			}
 		}

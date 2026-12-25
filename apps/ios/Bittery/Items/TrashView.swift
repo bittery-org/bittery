@@ -34,14 +34,21 @@ final class TrashModel {
 		if isDeleting { return }
 		isDeleting = true
 		defer { isDeleting = false }
-		let isAll = doomed.count > 1
+		// What stops one of them does not stop the others.
+		var problem: RuntimeErrorCode?
+		let count = doomed.count
 		for item in doomed {
-			if case .failed(let error) = await core.request(.permanentlyDeleteItem(accountId: accountId, itemId: item.itemId)) {
-				return messages.problem(error.code.text)
-			}
+			if case .failed(let error) = await core.request(.permanentlyDeleteItem(accountId: accountId, itemId: item.itemId)) { problem = error.code }
 		}
 		doomed = []
-		messages.say(isAll ? .trashEmptied : .deletedForGood)
+		if let problem { return messages.problem(problem.text) }
+		messages.say(count == 1 ? .deletedForGood : count == items?.count ? .trashEmptied : .trashDeletedMany(count: "\(count)"))
+	}
+
+	/// Where somebody only reads, Core deletes nothing for them.
+	func deletable(in vaults: [VaultProjection]) -> [ListedItem] {
+		let writable = Set(vaults.filter(\.canWrite).map(\.vaultId))
+		return (items ?? []).filter { writable.contains($0.vaultId) }
 	}
 
 	static func daysLeft(_ deletedAt: String?, now: Date = .now) -> Int {
@@ -53,6 +60,7 @@ final class TrashModel {
 struct TrashView: View {
 	let vaults: [VaultProjection]
 	@State private var model: TrashModel
+	@State private var isAll = false
 	@Environment(\.look) private var look
 
 	init(core: any CoreClient, accountId: String, messages: Messages, vaults: [VaultProjection]) {
@@ -76,17 +84,20 @@ struct TrashView: View {
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
 			ToolbarItem(placement: .topBarTrailing) {
-				if let items = model.items, !items.isEmpty { Button { model.doomed = items } label: { Text(.trashEmpty) } }
+				let items = model.deletable(in: vaults)
+				if !items.isEmpty { Button { (model.doomed, isAll) = (items, true) } label: { Text(.trashEmpty) } }
 			}
 		}
 		.task { await model.watch() }
 		.question(isPresented: Binding { !model.doomed.isEmpty } set: { if !$0 { model.doomed = [] } }) {
-			let isAll = model.doomed.count > 1
+			let (count, kept) = (model.doomed.count, (model.items ?? []).count - model.deletable(in: vaults).count)
 			Question(
 				title: isAll ? .trashEmptyTitle : .trashDeleteQuestion(title: model.doomed.first?.title ?? ""),
-				text: isAll ? .trashEmptyText(count: "\(model.doomed.count)") : .trashDeleteText, confirm: .deleteForGood, cancel: .cancel,
+				text: isAll && count > 1 ? .trashEmptyText(count: "\(count)") : .trashDeleteText, confirm: .deleteForGood, cancel: .cancel,
 				isDangerous: true, busy: model.isDeleting ? .trashDeleting : nil, onConfirm: { Task { await model.deleteForGood() } }
-			) {}
+			) {
+				if isAll, kept > 0 { Text(kept == 1 ? .trashKeptOne : .trashKept(count: "\(kept)")).writing(.row).foregroundStyle(look.inkSoft) }
+			}
 		}
 	}
 
@@ -104,7 +115,8 @@ struct TrashView: View {
 	}
 
 	private func row(_ item: ListedItem) -> some View {
-		let vault = vaults.first { $0.vaultId == item.vaultId }?.name ?? ""
+		let place = vaults.first { $0.vaultId == item.vaultId }
+		let vault = place?.name ?? ""
 		return HStack(spacing: Sizes.spacingMid) {
 			ItemTile(item: item)
 			VStack(alignment: .leading, spacing: 0) {
@@ -114,13 +126,15 @@ struct TrashView: View {
 			}
 			.accessibilityElement(children: .combine)
 			Spacer(minLength: 0)
-			Button { Task { await model.restore(item, to: vault) } } label: { Text(.restore) }.bitteryButton(.quiet)
-				.accessibilityLabel(Text(.trashRestoreNamed(title: item.title)))
-			Button { model.doomed = [item] } label: {
-				Sign(.lucideTrash2).foregroundStyle(look.inkQuiet).frame(width: 36, height: 44).contentShape(.rect)
+			if place?.canWrite == true {
+				Button { Task { await model.restore(item, to: vault) } } label: { Text(.restore) }.bitteryButton(.quiet)
+					.accessibilityLabel(Text(.trashRestoreNamed(title: "\(item.title), \(vault)")))
+				Button { (model.doomed, isAll) = ([item], false) } label: {
+					Sign(.lucideTrash2).foregroundStyle(look.inkQuiet).frame(width: 36, height: 44).contentShape(.rect)
+				}
+				.buttonStyle(PressedStyle())
+				.accessibilityLabel(Text(.deleteForGoodNamed(title: "\(item.title), \(vault)")))
 			}
-			.buttonStyle(PressedStyle())
-			.accessibilityLabel(Text(.deleteForGoodNamed(title: item.title)))
 		}
 		.padding(.horizontal, Sizes.spacingInset)
 		.frame(minHeight: 76)

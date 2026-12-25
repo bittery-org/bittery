@@ -33,7 +33,7 @@ struct RootView: View {
 			case .signIn(let account):
 				SignInView(
 					core: core, known: account?.displayIdentity, needsAddress: model.needsAddress, onSignedIn: model.show,
-					onForgotten: model.startRecovery, onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
+					onForgotten: model.startRecovery, onLeave: model.needsAddress ? { model.enterAddress(false) } : model.wayBack.map { _ in { Task { await model.leaveEnded() } } }
 				)
 				.environment(\.refusal, model.refusal)
 				.environment(\.ended, account?.waitingReason)

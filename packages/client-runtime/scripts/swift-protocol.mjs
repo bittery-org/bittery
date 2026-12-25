@@ -35,6 +35,7 @@ export const iosSurface = {
 		"convertVaultType",
 		"countPasswordsSeen",
 		"countTwins",
+		"countVaultItems",
 		"createItem",
 		"createPhonePasskey",
 		"createShare",

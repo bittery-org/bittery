@@ -593,6 +593,7 @@ impl Setup {
                     guard: self.shown("item-existing").edit_guard.unwrap(),
                     draft: login("Offline"),
                     removed_passkeys: Vec::new(),
+                    target_vault_id: None,
                 },
                 Work::Import => RuntimeRequest::ImportItems {
                     account_id,
@@ -1074,6 +1075,7 @@ impl Setup {
             name: "report.txt".into(),
             content_type: "text/plain".into(),
             file_size: 18,
+            vault_id: None,
         };
         let answer = self.online_with(request, chosen(content)).await;
         (answer, storage.uploads.load(Ordering::SeqCst))
@@ -1084,6 +1086,7 @@ impl Setup {
             account_id: self.seed.account_id.clone(),
             attachment_id: "file".into(),
             name: "renamed.txt".into(),
+            vault_id: None,
         })
         .await
     }

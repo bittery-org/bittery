@@ -20,11 +20,9 @@ struct LockedVault {
     role: VaultRole,
 }
 
-fn validate_update(input: &UpdateVaultInput, retained: bool) -> Result<(), AppError> {
+fn validate_update(input: &UpdateVaultInput) -> Result<(), AppError> {
     if let Some(name) = input.name.as_deref() {
-        if name.trim().chars().count() < if retained { VAULT_NAME_MIN_CHARS } else { 1 }
-            || name.chars().count() > VAULT_NAME_MAX_CHARS
-        {
+        if name.trim().is_empty() || name.chars().count() > VAULT_NAME_MAX_CHARS {
             return Err(AppError::bad_request("Invalid params"));
         }
     }
@@ -177,7 +175,7 @@ pub(crate) async fn update_vault(
     request_client_id: Option<&str>,
     input: UpdateVaultInput,
 ) -> Result<UpdateVaultResponse, AppError> {
-    validate_update(&input, false)?;
+    validate_update(&input)?;
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Vault update"))?;
@@ -330,7 +328,7 @@ pub(crate) async fn execute_update_vault_operation(
     user_id: &str,
     input: UpdateVaultOperationInput,
 ) -> Result<OperationResolution, AppError> {
-    validate_update(&input.update, true)?;
+    validate_update(&input.update)?;
     execute_vault_mutation(
         pool,
         user_id,

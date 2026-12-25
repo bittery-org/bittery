@@ -4487,6 +4487,18 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				"team_membership_required",
 			);
 
+			for (method, body, kind) in [
+				(Method::PUT, json!({ "name": "X", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }), "create_vault"),
+				(Method::PATCH, json!({ "name": "Y" }), "update_vault"),
+			] {
+				let one_character = app
+					.api_json(method, "/api/v1/vaults/vault_one_character", Some(body), idempotency_headers(&solo_session.token, kind))
+					.await;
+				one_character.assert_contract_status();
+				assert_eq!(one_character.body["kind"], kind);
+				assert_eq!(one_character.body["result"]["status"], "applied");
+			}
+
 			let blank_update_response = app
 				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "   " })), owner_headers.clone())
 				.await;

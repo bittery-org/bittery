@@ -354,8 +354,7 @@ mod tests {
                 item_id: item.item_id.clone(),
                 name: "native-attachment.bin".into(),
                 content_type: "application/octet-stream".into(),
-                file_size: expected.len() as u64,
-            },
+                file_size: expected.len() as u64, vault_id: None, },
             Some(given(Zeroizing::new(expected.clone()))),
         )
         .await
@@ -368,8 +367,7 @@ mod tests {
             RuntimeRequest::RenameAttachment {
                 account_id: account_id.clone(),
                 attachment_id: attachment_id.clone(),
-                name: "renamed-native.bin".into(),
-            },
+                name: "renamed-native.bin".into(), vault_id: None, },
         )
         .await
         .map_err(|error| format!("Native Attachment rename: {error}"))?;
@@ -393,8 +391,7 @@ mod tests {
             native.core(),
             RuntimeRequest::DeleteAttachment {
                 account_id: account_id.clone(),
-                attachment_id,
-            },
+                attachment_id, vault_id: None, },
         )
         .await
         .map_err(|error| format!("Native Attachment delete: {error}"))?;
@@ -455,8 +452,7 @@ mod tests {
                 item_id: item.item_id.clone(),
                 name: "move-attachment.bin".into(),
                 content_type: "application/octet-stream".into(),
-                file_size: (ATTACHMENT_BYTES + 12) as u64,
-            },
+                file_size: (ATTACHMENT_BYTES + 12) as u64, vault_id: None, },
             Some(given(Zeroizing::new(bytes))),
         )
         .await?
@@ -603,8 +599,7 @@ mod tests {
             native.core(),
             RuntimeRequest::DeleteAttachment {
                 account_id: account_id.clone(),
-                attachment_id,
-            },
+                attachment_id, vault_id: None, },
         )
         .await
         .map_err(|error| format!("Reopened Move Attachment deletion: {error}"))?;

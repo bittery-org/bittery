@@ -160,10 +160,12 @@ fn online_requests() -> Vec<RuntimeRequest> {
             account_id: account_id(),
             attachment_id: "file".into(),
             name: "renamed.txt".into(),
+            vault_id: None,
         },
         Request::DeleteAttachment {
             account_id: account_id(),
             attachment_id: "file".into(),
+            vault_id: None,
         },
         Request::DownloadAttachment {
             account_id: account_id(),

@@ -22,6 +22,7 @@
 	"convertVaultType": ["vaultChanged"],
 	"countPasswordsSeen": ["passwordsSeenCounted"],
 	"countTwins": ["twinsCounted"],
+	"countVaultItems": ["vaultItemsCounted"],
 	"createItem": ["accepted", "itemDraftRefused"],
 	"createPasskey": ["passkeyCreated", "passkeyExists"],
 	"createPhonePasskey": ["passkeyCreated", "passkeyExists", "personRequired"],

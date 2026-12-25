@@ -1,15 +1,16 @@
 import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
+import { Button, Menu, MenuContent, MenuTrigger } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { whyGivenUp } from "../account/given-up";
+import { OtherAccounts } from "../account/other-accounts";
 import { useForgottenNotes } from "../start/account-notes";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
-import { WaitingPage } from "./outside-page";
+import { quietLink, WaitingPage } from "./outside-page";
 import { SignInSteps } from "./sign-in-steps";
 import { SilentServerPage } from "./silent-server-page";
 import { UnlockPage } from "./unlock-page";
@@ -47,7 +48,33 @@ export function LoginPage({
 		);
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
 	if (shown === "unavailable") return <StoppedPage />;
-	return <SignIn {...givenUp} returnTo={returnTo} onOpen={open} />;
+	return (
+		<SignIn
+			{...givenUp}
+			returnTo={returnTo}
+			onOpen={open}
+			others={onAddAccount && <StillHere onAddAccount={onAddAccount} />}
+		/>
+	);
+}
+
+/** The Account on the page has ended. Whoever has others here goes on with one of them. */
+function StillHere({ onAddAccount }: { onAddAccount: () => void }) {
+	const { m } = useI18n();
+	const { accounts, accountId } = useRuntimeSession();
+	const isThere = accounts.some((account) => account.accountId !== accountId);
+	return (
+		isThere && (
+			<Menu>
+				<MenuTrigger data-testid="use-different-account" className={quietLink}>
+					{m.unlock_other_account()}
+				</MenuTrigger>
+				<MenuContent align="start">
+					<OtherAccounts onAdd={onAddAccount} onChoose={(choose) => choose()} />
+				</MenuContent>
+			</Menu>
+		)
+	);
 }
 
 /** Another Device or the Team ended this one. The person did nothing here, so the page says what happened. */
@@ -110,6 +137,7 @@ function SignIn({
 }: {
 	email?: string;
 	why?: { title: string; text: string };
+	others?: ReactNode;
 	returnTo: string;
 	onOpen: () => void;
 }) {
@@ -127,10 +155,9 @@ function SignIn({
 
 	if (signUp.isSilent)
 		return (
-			<SilentServerPage
-				onRetry={signUp.askAgain}
-				isRetrying={signUp.isAsking}
-			/>
+			<SilentServerPage onRetry={signUp.askAgain} isRetrying={signUp.isAsking}>
+				{given.others}
+			</SilentServerPage>
 		);
 	if (signUp.isOpen !== false) return <WaitingPage />;
 	return <SignInSteps key={url} {...given} onOpen={onOpen} />;
