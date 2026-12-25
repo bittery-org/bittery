@@ -1,7 +1,7 @@
 use crate::server_contract::VaultColor;
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
-use sha2::{Digest, Sha256};
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,

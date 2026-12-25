@@ -71,8 +71,7 @@ export interface Passkey {
 }
 
 /** Credential metadata on ordinary Item reads. Signing material remains in private transfers. */
-export type PublicPasskey = Omit<Passkey, "privateKey"> & {
-};
+export type PublicPasskey = Omit<Passkey, "privateKey"> & {};
 
 /**
  * Decrypted data payload for vault items (without metadata)

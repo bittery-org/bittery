@@ -236,12 +236,7 @@ export function withCategory(draft: Draft, category: ItemCategory): Draft {
 
 /** The lists of a form in which each entry can be added and taken away. */
 export type ListName =
-	| "websites"
-	| "phones"
-	| "addresses"
-	| "fields"
-	| "passkeys"
-	| "files";
+	"websites" | "phones" | "addresses" | "fields" | "passkeys" | "files";
 
 const isEmpty: {
 	[Name in ListName]: (entry: Draft[Name][number]) => boolean;
@@ -496,7 +491,7 @@ export function isContentChanged(
 	return (
 		removedPasskeysOf(draft).length > 0 ||
 		JSON.stringify(itemDataOf(written, before)) !==
-		JSON.stringify(itemDataOf(start, before))
+			JSON.stringify(itemDataOf(start, before))
 	);
 }
 

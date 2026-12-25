@@ -8,8 +8,8 @@ import {
 	itemDataOf,
 	newDraft,
 	newEntry,
-	removeEntry,
 	removedPasskeysOf,
+	removeEntry,
 	removeLine,
 	withCategory,
 	withCodeSetup,
@@ -165,7 +165,12 @@ test("a file is no content of the Item, whatever somebody does with it", () => {
 
 test("a passkey goes when the form is saved, and is no text that anybody sends", () => {
 	const passkey = (credentialId: string) =>
-		({ credentialId, rpId: "shop.example", rpName: "", userName: "lena" }) as never;
+		({
+			credentialId,
+			rpId: "shop.example",
+			rpName: "",
+			userName: "lena",
+		}) as never;
 	const login = { title: "Shop", passkeys: [passkey("old"), passkey("new")] };
 	const start = draftOf("login", "vault", login);
 	const without = removeEntry(start, "passkeys", "old");
