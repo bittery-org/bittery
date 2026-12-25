@@ -390,6 +390,7 @@ async fn a_new_login_goes_where_its_neighbours_are() {
         server.add_vault(vault_id, Holds::AsOwner);
         server.state().rename_vault(vault_id, name);
     }
+    server.state().vault_mut(HOME).icon = Some("lock".into());
     server.add_item("wiki", "wiki", &saved("wiki", "https://wiki.example"));
     let device = TestRuntime::start(&server).await;
     for (address, expected) in [
@@ -403,6 +404,51 @@ async fn a_new_login_goes_where_its_neighbours_are() {
         };
         assert_eq!(vault_id, expected, "{address}");
     }
+}
+
+/// No Item of the website is here yet, so nothing says where the new one belongs.
+#[tokio::test]
+async fn a_new_login_without_neighbours_goes_where_the_person_works() {
+    let server = TestServer::new();
+    for (vault_id, name, holds) in [
+        ("a-nursery", "Nursery", Holds::AsOwner),
+        ("b-garden", "Garden", Holds::AsOwner),
+        ("c-private", "Private", Holds::AsOwner),
+        ("d-company", "Company", Holds::AsMember),
+    ] {
+        server.add_vault(vault_id, holds);
+        server.state().rename_vault(vault_id, name);
+    }
+    server.state().vault_mut("c-private").icon = Some("lock".into());
+    let device = TestRuntime::start(&server).await;
+    let place = async |address: &str| {
+        let answer = what_to_save(&device, (address, "mira", "new one"), address).await;
+        let WhatToSave::New { vault_id, .. } = answer else {
+            panic!("expected something new, got {answer:?}");
+        };
+        vault_id
+    };
+    let open = async |vault_id: &str| {
+        device.advance(60_000).await;
+        let opened = RuntimeRequest::NoteVaultOpened {
+            account_id: account(),
+            vault_id: vault_id.into(),
+        };
+        device.request(opened).await.unwrap();
+        device.settle().await;
+    };
+
+    // Nothing was used here, so it is the Vault that came with the Account.
+    assert_eq!(place("https://kornblume.example").await, "c-private");
+
+    // Then the one of their own that was used last, and never one that others see.
+    open("b-garden").await;
+    open("d-company").await;
+    assert_eq!(place("https://kornblume.example").await, "b-garden");
+
+    // A name in the address says more, but only when it is one name.
+    assert_eq!(place("https://company.example").await, "d-company");
+    assert_eq!(place("https://company-nursery.example").await, "b-garden");
 }
 
 #[tokio::test]
