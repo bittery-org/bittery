@@ -1332,6 +1332,7 @@
 	"form_password_words": "Words",
 	"form_password_words_of": "{count} words",
 	"form_password_words_why": "Easy to type",
+	"form_password_earlier": "Made earlier",
 	"item_value_pin": "PIN",
 	"item_value_id_card": "ID card",
 	"files_left_title": "{title} is saved, the file is not yet",
