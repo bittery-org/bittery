@@ -36,6 +36,10 @@ impl Runtime {
         let mut result = Ok(());
         for (account_id, (held_number, ended, _storing)) in closed {
             ended.gone().await;
+            // What is open in the app beside this process has a time of its own.
+            if self.only_answers() {
+                continue;
+            }
             let raised = async {
                 let _storage = self.storage_of(account_id).await?;
                 self.raise_lock_number(account_id, held_number, |_| {})

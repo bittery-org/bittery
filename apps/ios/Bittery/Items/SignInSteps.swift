@@ -123,6 +123,7 @@ private struct MainValue: View {
 			ValueLabel(text: String(localized: step.label), place: place)
 			if step == .code { OneTimeCode(model: model, item: item.content, writing: .hero) }
 			else if step.isSecret, isCaptured { HiddenSecret() }
+			else if step.isSecret { SelectableSecret(text: item.content.data.value(of: step) ?? "", writing: .value) }
 			else { Text(verbatim: item.content.data.value(of: step) ?? "").writing(.value).textSelection(.enabled) }
 			Button { Task { await copier.copy(step, of: item.listed) } } label: {
 				HStack(spacing: 6) {

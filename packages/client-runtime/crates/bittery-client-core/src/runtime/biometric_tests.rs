@@ -431,3 +431,52 @@ async fn the_system_keeps_no_key_of_an_account_that_left() {
     assert_eq!(access(&device), AccountAccessState::SignedOut);
     assert!(enclave.keys.lock().unwrap().is_empty());
 }
+
+/// Bad reception: the request goes out, and nothing comes back.
+#[tokio::test]
+async fn a_finger_waits_three_seconds_at_most_for_the_travel_policy() {
+    let (device, _) = device().await;
+    let sent = |device: &TestRuntime| {
+        let state = device.server.state();
+        let received = state.received.iter();
+        let asked = received.filter(|it| it.path.ends_with("/travel-mode"));
+        asked.count()
+    };
+    let before = sent(&device);
+    device.server.state().stalled = Some("/".into());
+    // Somebody begins a journey on another device, and this one does not hear of it yet.
+    device.server.hide_vaults(&["vault-work"]);
+    let unlocking = device.begin(unlock(), None);
+    device.settle().await;
+    assert_eq!(sent(&device), before + 1);
+    device.advance(2_999).await;
+    assert_eq!(access(&device), AccountAccessState::Locked);
+
+    device.advance(1).await;
+    assert!(unlocking.is_finished());
+    assert_eq!(failure(unlocking.await.unwrap()), None);
+    assert_eq!(access(&device), AccountAccessState::Unlocked);
+    assert!(device.vault_ids().contains(&"vault-work".to_string()));
+
+    // The answer still counts when it comes.
+    device.server.change(|state| state.stalled = None);
+    device.wait_a_while().await;
+    assert!(!device.vault_ids().contains(&"vault-work".to_string()));
+}
+
+/// Then nobody knows what may be here.
+#[tokio::test]
+async fn a_device_that_never_heard_a_travel_policy_waits_for_one() {
+    let (device, _) = device().await;
+    device
+        .runtime
+        .edit_account(&account(), |state| state.travel_policy = None);
+    device.server.state().stalled = Some("/".into());
+    let unlocking = device.begin(unlock(), None);
+    device.settle().await;
+    device.advance(29_000).await;
+    assert!(!unlocking.is_finished());
+    device.server.change(|state| state.stalled = None);
+    device.settle().await;
+    assert_eq!(failure(unlocking.await.unwrap()), None);
+}

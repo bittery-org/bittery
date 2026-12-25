@@ -96,7 +96,8 @@ struct SignInModelTests {
 		#expect(model.secretKey == Self.key)
 	}
 
-	@Test(arguments: [("https://a.example/open#k7qm-x2pd", "a.example"), ("http://localhost:3710", "localhost:3710"), ("", "")])
+	@Test(arguments: [("https://a.example/open#k7qm-x2pd", "a.example"), ("http://localhost:3710", "localhost:3710"), ("", ""), ("shop.example/login", "shop.example"), ("nas.home:5000", "nas.home:5000"),
+		("https://аррӏе.example", "xn--80ak6aa92e.example"), ("https://shop.example:443", "shop.example")])
 	func onlyTheHostIsShown(address: String, host: String) {
 		#expect(hostOf(address) == host)
 	}

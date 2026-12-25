@@ -389,6 +389,7 @@
 	"item_card_ends_in": "endet auf {end}",
 	"item_no_password": "Noch keins",
 	"item_add_password": "Hinzufügen",
+	"item_select_all": "Alles auswählen",
 	"item_copy": "Kopieren",
 	"item_copy_step": "{label} kopieren",
 	"item_copy_step_of": "{step}: {title}",
@@ -1976,5 +1977,8 @@
 	"mobile_fill_page_text": "Füll den Login nur aus, wenn du der Seite und der App vertraust. Beide sehen dann dein Passwort.",
 	"mobile_fill_page_says": "Die Seite sagt, sie sei",
 	"mobile_fill_page_silent": "Sie nennt keine Adresse",
-	"mobile_fill_page_shown_by": "Gezeigt von"
+	"mobile_fill_page_shown_by": "Gezeigt von",
+	"mobile_fill_port_title": "Ist das der richtige Dienst?",
+	"mobile_fill_port_text": "Auf einem Gerät zu Hause können mehrere Dienste laufen. Android nennt den Port nicht. Vergleich die Adresse im Browser.",
+	"mobile_fill_port_hint": "Mit Port, falls einer in der Adresse steht"
 }

@@ -34,13 +34,15 @@ struct AutoFillSetting: View {
 	}
 
 	private func look(again _: Void) async {
-		isOn = await ASCredentialIdentityStore.shared.state().isEnabled
-		suggests = Home.suggests == true
+		let isOnNow = await ASCredentialIdentityStore.shared.state().isEnabled
+		// iOS forgets them when Bittery is turned off there.
+		if isOnNow, isOn == false, Home.suggests == true { onChange() }
+		(isOn, suggests) = (isOnNow, Home.suggests == true)
 	}
 
 	private func turnOn() async {
 		isOn = await ASSettingsHelper.requestToTurnOnCredentialProviderExtension()
-		if isOn == true, Home.suggests == nil { isAsking = true }
+		if isOn == true { if Home.suggests == nil { isAsking = true } else { onChange() } }
 	}
 
 	private func choose(_ isOn: Bool) {

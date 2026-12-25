@@ -64,7 +64,7 @@ pub(super) fn login(title: &str) -> ItemDraft {
 #[derive(Default)]
 struct ManualClock {
     passed_ms: AtomicU64,
-    /// How long the computer slept. Its clock goes on then, and its timers do not.
+    /// How long the computer slept. Its clocks go on then, and whoever waits for a timer waits longer.
     slept_ms: AtomicU64,
     /// How far somebody set the clock back. It shows another time then, and a timer runs on.
     set_back_ms: AtomicU64,
@@ -99,7 +99,7 @@ impl DeviceTimer for ManualClock {
     }
 
     fn elapsed_ms(&self) -> u64 {
-        self.passed_ms.load(Ordering::SeqCst)
+        self.passed_ms.load(Ordering::SeqCst) + self.slept_ms.load(Ordering::SeqCst)
     }
 }
 
@@ -792,7 +792,8 @@ impl TestRuntime {
     /// The process beside the app that only answers. It has the same databases and the same stored Session.
     #[cfg(feature = "mobile")]
     pub(super) async fn answering_beside(&self) -> Self {
-        let config = auth_config().only_for_answers();
+        let config = self.runtime.auth_client_config.clone().unwrap();
+        let config = config.only_for_answers();
         let (server, disk) = (self.server.clone(), self.disk.clone());
         let beside = Self::start_as(config, server, disk, self.tab.clone(), self.clock.clone());
         beside.runtime.open().await.unwrap();

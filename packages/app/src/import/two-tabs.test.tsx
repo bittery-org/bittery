@@ -49,7 +49,12 @@ const runtime = {
 	importItems: async ({ items }: { items: { draft: { data: object } }[] }) => {
 		const operationId = `import-${batches.length}`;
 		batches.push(items.map(({ draft }) => JSON.stringify(draft.data)));
-		const sent = { operationId, kind: "importItems", resolution: "pending" };
+		const sent = {
+			operationId,
+			kind: "importItems",
+			resolution: "pending",
+			importedCount: null,
+		};
 		operations = [...operations, sent];
 		answer = () => {
 			operations = operations.map((each) =>
@@ -207,7 +212,12 @@ test("the same file comes again once Core has brought everything that a closed p
 			JSON.stringify([await left(operationId)]),
 		);
 	operations = [
-		{ operationId: "sending", kind: "importItems", resolution: "pending" },
+		{
+			operationId: "sending",
+			kind: "importItems",
+			resolution: "pending",
+			importedCount: null,
+		},
 	];
 	await store("sending");
 	expect((await tab()).at()).toMatchObject({
@@ -240,18 +250,20 @@ test("whoever comes back sees what Core has brought meanwhile", async () => {
 		{ operationId: "there", count: 200 },
 		{ operationId: "forgotten", count: 200 },
 		{ operationId: "sending", count: 50 },
+		{ operationId: "at the Server", count: 30 },
 		{ operationId: "refused", count: 5 },
 	];
 	const [part] = begun.parts;
-	const left = { ...begun, parts: [{ ...part, next: 455, underWay: batches }] };
+	const left = { ...begun, parts: [{ ...part, next: 485, underWay: batches }] };
 	const answers = [
 		{ operationId: "there", resolution: "applied" },
-		{ operationId: "sending", resolution: "pending" },
+		{ operationId: "sending", resolution: "pending", importedCount: null },
+		{ operationId: "at the Server", resolution: "pending", importedCount: 30 },
 		{ operationId: "refused", resolution: "rejected" },
 	] as OperationProjection[];
 	const { arrivedOf, withArrived } = await import("./import-memory");
 	const [now] = withArrived(left as BegunImport, answers).parts;
-	expect(arrivedOf(now as PartMark)).toBe(400);
+	expect(arrivedOf(now as PartMark)).toBe(430);
 });
 
 async function hashOf(content: string) {

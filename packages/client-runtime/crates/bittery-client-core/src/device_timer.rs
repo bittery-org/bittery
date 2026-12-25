@@ -26,18 +26,42 @@ pub(crate) trait DeviceTimer: TimerRequirements {
     /// `not_before_ms` and never from the timer.
     async fn sleep_ms(&self, milliseconds: u64);
 
-    /// Time that only runs forward, from any start. Somebody may correct the clock of the Device, and
-    /// no wait may get longer by that.
+    /// Time that only runs forward, from any start, also while the Device sleeps. Somebody may set the
+    /// clock of the Device back, and nothing may stay open or wait longer by that.
     fn elapsed_ms(&self) -> u64 {
         elapsed_ms()
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn elapsed_ms() -> u64 {
-    static START: std::sync::LazyLock<std::time::Instant> =
-        std::sync::LazyLock::new(std::time::Instant::now);
-    u64::try_from(START.elapsed().as_millis()).unwrap_or(u64::MAX)
+/// `std::time::Instant` stands still while a Mac, a phone or a computer with Linux sleeps.
+#[cfg(unix)]
+pub fn elapsed_ms() -> u64 {
+    #[cfg(target_vendor = "apple")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+    #[cfg(not(target_vendor = "apple"))]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: it only writes into `now`, which lives until the end.
+    let code = unsafe { libc::clock_gettime(CLOCK, &mut now) };
+    // Every system that Bittery runs on has it. Without a time nothing could ever lock.
+    assert_eq!(
+        code, 0,
+        "this system has no clock that goes on while it sleeps"
+    );
+    now.tv_sec as u64 * 1_000 + now.tv_nsec as u64 / 1_000_000
+}
+
+#[cfg(windows)]
+pub fn elapsed_ms() -> u64 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTickCount64() -> u64;
+    }
+    // SAFETY: it takes nothing and always answers. It counts the time asleep as well.
+    unsafe { GetTickCount64() }
 }
 
 /// `performance` lives on the global scope of a Window and of a Worker alike.
@@ -154,5 +178,34 @@ impl DeviceTimer for SystemDeviceTimer {
                 return;
             }
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_runs_forward() {
+        let begin = elapsed_ms();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let passed = elapsed_ms() - begin;
+        assert!((15..10_000).contains(&passed), "{passed}");
+    }
+
+    /// The other clock of the system stands still while the computer sleeps, so it never shows more.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn the_time_asleep_counts() {
+        let mut awake = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: it only writes into `awake`.
+        assert_eq!(
+            unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut awake) },
+            0
+        );
+        assert!(elapsed_ms() >= awake.tv_sec as u64 * 1_000);
     }
 }

@@ -26,7 +26,9 @@ class TypedLogins(private val scope: CoroutineScope) {
 		}
 	}
 
-	fun forget() {
+	/** Not another one that came after it. */
+	fun forget(typed: Typed) {
+		if (last.value !== typed) return
 		end?.cancel()
 		last.value = null
 	}

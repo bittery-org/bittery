@@ -7,9 +7,10 @@ struct KeyField: View {
 	@Binding var key: String
 	var hint: LocalizedStringResource?
 	var error: LocalizedStringResource?
+	@Environment(\.isSceneCaptured) private var isCaptured
 
 	var body: some View {
-		Field(label: label, text: $key, placeholder: "\(kind.prefix)", hint: hint, error: error, writing: .secret)
+		Field(label: label, text: $key, placeholder: "\(kind.prefix)", hint: hint, error: error, writing: .secret, isHidden: isCaptured && !key.isEmpty)
 			// It is no word, and a keyboard must not learn it.
 			.keyboardType(.asciiCapable)
 			.textInputAutocapitalization(.characters)
