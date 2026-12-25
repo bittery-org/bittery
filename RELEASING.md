@@ -25,7 +25,7 @@ Before merging:
 
 - Fetch the current Public Suffix List with `node packages/client-runtime/scripts/update-public-suffix-list.mjs`. It decides which website may use a passkey.
 - Fetch the current list of browsers with `node apps/android/scripts/update-browser-list.mjs`, and read what has changed: Bittery on Android believes these apps when they say which website is open.
-- Run `apps/android/scripts/smoke-test.sh` with an emulator in English and an Account that was made for testing. It signs in, makes a Login, locks and finds it again, in the app as it is published. The script says what it needs.
+- Run `apps/android/scripts/smoke-test.sh` with an emulator in English, and `apps/ios/smoke-test.sh` with a simulator, each with an Account that was made for testing. They sign in, make a Login, lock and find it again, in the app as it would be published. CI does not run them. The scripts say what they need.
 - Confirm the proposed version is appropriate.
 - Review the comparison link in the pull request description.
 - Confirm user-facing changes are ready to publish.
@@ -51,6 +51,8 @@ The **Tag release** workflow checks out the exact merge commit and verifies that
 It then creates an annotated `vX.Y.Z` tag on the merge commit and dispatches the **Release** workflow for that tag.
 
 The release workflow validates the tag against the repository before building anything. It then builds and publishes the server and web container images for Intel, AMD and ARM processors, the installer for people who run Bittery themselves, desktop installers, browser extension archive, checksums, provenance attestations, and GitHub Release.
+
+It does not build the apps for Android and iOS. They carry the same version, and CI builds and tests them when they or Core have changed, but nobody publishes them anywhere yet. Who signs them and where they go is not decided.
 
 Then change the release in the template for Railway, see [its README](deploy/railway/README.md#with-every-release).
 
@@ -126,7 +128,7 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Desktop `tauri.conf.json`
 - Server and desktop `Cargo.toml`
 - The Bittery package entries in the server and desktop Cargo lockfiles
-- Android `build.gradle.kts` and iOS `Project.xcconfig`. The number that the stores ask for follows from the version: 1.2.3 is 1002003. So a second upload needs a new version
+- Android `build.gradle.kts` and iOS `Project.xcconfig`. The number that the stores would ask for follows from the version: 1.2.3 is 1002003. So a second upload would need a new version
 
 The browser extension manifest is not on that list because `apps/extension/manifest.config.js` derives its version from `apps/extension/package.json`, so it cannot drift.
 

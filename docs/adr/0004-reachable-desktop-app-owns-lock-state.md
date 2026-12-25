@@ -4,7 +4,7 @@ While the desktop app can be reached, it alone decides which of its Accounts are
 on their own would soon disagree, and nobody could tell whether "locked" is true.
 
 - **State:** the app sends all of it in one message each time something changes: its Accounts with the addresses of their
-  Servers, whether each is open, and the colours. There are no single events that could get lost. An address goes over
+  Servers, whether each is open, whether a finger would open them now, and the colours. There are no single events that could get lost. An address goes over
   without its secret part ([ADR 0018](0018-the-address-opens-the-server.md)).
 - **Locking:** an Account that is locked in the app is locked in the extension, which shows no field for the password. The
   lock in the extension counts there at once, for every Account, and asks the app to lock as well.
@@ -65,7 +65,8 @@ is the only time that a Secret Key crosses over.
   no and gets neither the token nor what is sealed.
 - **The Session is made last**, after the yes, by the Session of the app. It counts as no recent sign-in and cannot make another
   one. If the extension does not say that it has it, the app ends it at the Server again.
-- **An Account that the extension has already** is left alone.
+- **An Account that the extension has already** is left alone. Only one that was signed out there comes back, as long as no
+  change of it still waits. If one of the Accounts cannot be installed, none of them stays.
 
 **Nobody compares a code.** The two sides have no common secret yet, so a program in between could put its own public key in
 place of the right one. That program would have to run with the rights of the person, and as soon as a browser is connected such

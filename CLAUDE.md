@@ -47,5 +47,6 @@ hosts.
 - A new Server route needs the `write-openapi` binary, `pnpm --filter @bittery/api-contract generate`
   and the new counts in `apps/server/src/http/openapi.rs`. `pnpm contracts:check` shows what is stale.
 - Changed Core or crypto code, a new Rust version or a changed lockfile changes the WASM bindings. Run
-  `pnpm build:crypto-wasm` and commit the result.
+  `pnpm build:crypto-wasm` and commit the result. The WASM itself is not in Git. So run it after a merge or a
+  checkout that brings another Core as well, or browser tests use the old one and do not say so.
 - Create migrations with `pnpm run db:create -- <name>`. A merged migration is frozen.
