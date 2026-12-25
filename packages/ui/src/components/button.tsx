@@ -51,6 +51,7 @@ export function Button({
 	size,
 	render,
 	busy,
+	disabled,
 	children,
 	...props
 }: ButtonProps) {
@@ -60,7 +61,6 @@ export function Button({
 		props: mergeProps<"button">(
 			{
 				className: cn(buttonVariants({ variant, size, className })),
-				...(busy && { disabled: true, "aria-label": busy }),
 				children: busy ? (
 					<>
 						<Spinner className="absolute" />
@@ -70,7 +70,14 @@ export function Button({
 					children
 				),
 			},
-			{ "data-slot": "button", type: "button", ...props } as typeof props,
+			{
+				"data-slot": "button",
+				type: "button",
+				...props,
+				disabled,
+				// Whatever its owner says besides.
+				...(busy && { disabled: true, "aria-label": busy }),
+			} as typeof props,
 		),
 	});
 }

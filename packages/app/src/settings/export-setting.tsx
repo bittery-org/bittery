@@ -61,6 +61,7 @@ function ExportForm() {
 		({ vaultId }) => vaultIds === null || vaultIds.includes(vaultId),
 	).length;
 	const download = async () => {
+		if (attempt.current) return;
 		if (masterPassword === "") return setError(m.master_password_missing());
 		const controller = new AbortController();
 		attempt.current = controller;
@@ -80,6 +81,7 @@ function ExportForm() {
 			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
+			attempt.current = null;
 			setProgress(null);
 		}
 	};

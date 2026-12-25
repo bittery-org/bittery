@@ -32,5 +32,5 @@ export function useArrivedVaults() {
 		toast(all.length === 1 ? m.vault_arrived(words) : m.vaults_arrived(words), {
 			id: "vaults-arrived",
 		});
-	}, [state, vaults, m]);
+	}, [state, vaults, m, toast]);
 }

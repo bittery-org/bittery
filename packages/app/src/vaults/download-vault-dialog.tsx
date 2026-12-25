@@ -46,6 +46,7 @@ export function DownloadVaultDialog({
 	useEffect(() => () => attempt.current?.abort(), []);
 
 	const download = async () => {
+		if (attempt.current) return;
 		if (masterPassword === "") return setError(m.master_password_missing());
 		const controller = new AbortController();
 		attempt.current = controller;
@@ -65,6 +66,7 @@ export function DownloadVaultDialog({
 			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
+			attempt.current = null;
 			setProgress(null);
 		}
 	};
