@@ -40,9 +40,12 @@ async fn seed(app: &ApiTestApp) -> HeaderMap {
             "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, expires_at) VALUES ($1 || '_link_of_bob', $1 || '_item', 'bob', 'bob' || $1, 'active', 'data', 'iv', now() + interval '1 day')",
             "INSERT INTO share_access_log (id, share_link_id, success) VALUES ('opened_' || $1, $1 || '_link', true)",
             "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('vault_' || $1, 'bob', 'vault_updated', 'vault', $1)",
-            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('item_' || $1, 'bob', 'item_updated', 'item', $1 || '_item')",
+            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata) VALUES ('item_' || $1, 'bob', 'item_created', 'item', $1 || '_item', json_build_object('vaultId', $1))",
             "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('link_' || $1, 'bob', 'share_created', 'share_link', $1 || '_link')",
             "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata) VALUES ('import_' || $1, 'bob', 'item_import_rejected', 'operation', 'operation', json_build_object('vaultId', $1))",
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ('alice', $1 || '_operation', 'import_items', decode(repeat('ab', 32), 'hex'), 'applied', jsonb_build_object('vaultId', $1, 'importedCount', 3))",
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, entity_id, entity_version) VALUES ('alice', $1 || '_item_operation', 'update_item', decode(repeat('ab', 32), 'hex'), 'applied', $1 || '_item', 2)",
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ('alice', $1 || '_link_operation', 'create_share', decode(repeat('ab', 32), 'hex'), 'applied', jsonb_build_object('shareLinkId', $1 || '_link', 'baseShareUrl', 'https://example.com', 'expiresAt', '2030-01-01T00:00:00Z'))",
             "INSERT INTO vault_access_waiting (vault_id, user_id, role) VALUES ($1, 'carol', 'member')",
             "INSERT INTO team_invitation_vault (invitation_id, vault_id, role, requested_by_id) VALUES ('invitation', $1, 'member', 'alice')",
             "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('created_' || $1, 'vault_created', $1, 'vault', $1, 'alice')",
@@ -131,6 +134,9 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
             "/api/v1/items/VAULT_item/attachments",
             "/api/v1/items/VAULT_item/share-links",
             "/api/v1/share-links/VAULT_link/access-logs",
+            "/api/v1/operations/VAULT_operation",
+            "/api/v1/operations/VAULT_item_operation",
+            "/api/v1/operations/VAULT_link_operation",
         ] {
             let stays = get(&app, &headers, &path.replace("VAULT", "passport_vault")).await;
             assert_eq!(stays.0, StatusCode::OK, "{path}: {}", stays.1);
@@ -178,12 +184,12 @@ async fn every_route_refuses_what_belongs_to_a_vault_that_does_not_stay() {
         ("attachmentId", "VAULT_file"),
         ("linkId", "VAULT_link"),
         ("planId", "VAULT_plan"),
+        ("operationId", "VAULT_operation"),
     ];
     let of_no_vault = [
         "attemptId",
         "invitationId",
         "kind",
-        "operationId",
         "sessionId",
         "teamId",
         "token",
@@ -230,7 +236,7 @@ async fn every_route_refuses_what_belongs_to_a_vault_that_does_not_stay() {
                 };
                 let outcome = "#/components/schemas/OperationOutcome";
                 let answer = &operation["responses"]["200"]["content"]["application/json"];
-                let takes_queued_work = answer["schema"]["$ref"] == outcome;
+                let takes_queued_work = answer["schema"]["$ref"] == outcome && method != Method::GET;
                 let home = ask("secret_vault_1").await;
                 let is_refused = [
                     (StatusCode::FORBIDDEN, "Access denied to this vault"),

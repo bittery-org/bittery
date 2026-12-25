@@ -291,6 +291,53 @@ async fn a_move_uses_the_authority_at_its_turn() {
 
 /// Encrypted content belongs to one Vault. What was encrypted for the Vault an Item has left is a
 /// conflict like any other outdated change.
+/// Somebody may be in only one of the two Vaults, or have only one of them with them.
+#[tokio::test]
+async fn whoever_reads_about_a_move_does_not_learn_the_other_vault() {
+    with_api_test_app("item_move_other_vault", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let item = &fixture.movable_item_id;
+        let (first, second, personal) = (
+            &fixture.main_vault_id,
+            &fixture.target_vault_id,
+            &fixture.owner_personal_vault_id,
+        );
+        for (source, target, version) in [(first, second, 1), (second, personal, 2)] {
+            let moved = app
+                .api_json(
+                    Method::POST,
+                    &format!("/api/v1/items/{item}/moves"),
+                    Some(move_body(source, target, &[])),
+                    idempotent_item_headers(&session.token, version, &format!("move-{version}")),
+                )
+                .await;
+            assert_applied(&moved.body, "move_item", item, version + 1);
+        }
+
+        let events: Vec<Option<String>> =
+            query_scalar("SELECT metadata FROM sync_event WHERE event_type = 'item_moved'")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(events, [None, None, None, None]);
+        let logged: Vec<Value> = query_scalar(
+            "SELECT metadata::jsonb FROM audit_log WHERE action = 'item_moved' ORDER BY metadata::jsonb->>'version'",
+        )
+        .fetch_all(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            logged,
+            [
+                json!({ "vaultId": second, "version": 2 }),
+                json!({ "vaultId": second, "version": 3 }),
+            ]
+        );
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
     let storage = Arc::new(RecordingObjectStorage::succeeding(None));

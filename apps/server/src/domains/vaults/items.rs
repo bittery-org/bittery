@@ -17,9 +17,7 @@ use super::{
     VaultItemDetailsResponse,
 };
 use crate::{
-    db::events::{
-        begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
-    },
+    db::events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
     db::{
         enums::{OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType},
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
@@ -197,7 +195,8 @@ pub(crate) async fn apply_create_item(
         "item_created",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": input.vault_id, "category": input.category })),
+        &input.vault_id,
+        json!({ "category": input.category }),
     )
     .await?;
     insert_item_sync_event(
@@ -341,9 +340,9 @@ async fn apply_import_items(
         // It is on the Operation, not on the Vault, and its action is not `vault_updated`. That
         // keeps it strictly separate from the applied batch's Vault audit row, so "an applied
         // empty batch writes no audit and no `vault_updated`" stays exactly true.
-        insert_audit_event(
+        insert_vault_audit_event(
             &mut **transaction,
-            &generate_resource_id("audit"),
+            &input.vault_id,
             user_id,
             "item_import_rejected",
             "operation",
@@ -548,11 +547,18 @@ async fn reject_item_operation(
     vault_id: Option<&str>,
     code: OperationRejectionCode,
 ) -> Result<ItemEffect, AppError> {
-    let metadata = match vault_id {
-        Some(vault_id) => json!({ "vaultId": vault_id, "code": code }),
-        None => json!({ "code": code }),
-    };
-    insert_item_audit_log(&mut **transaction, action, item_id, user_id, Some(metadata)).await?;
+    if let Some(vault_id) = vault_id {
+        let details = json!({ "code": code });
+        insert_item_audit_log(
+            &mut **transaction,
+            action,
+            item_id,
+            user_id,
+            vault_id,
+            details,
+        )
+        .await?;
+    }
     Ok(ItemEffect::Rejected(code))
 }
 
@@ -690,7 +696,8 @@ pub(crate) async fn apply_trash_item(
         "item_deleted",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": new_version })),
+        &existing_item.vault_id,
+        json!({ "version": new_version }),
     )
     .await?;
 
@@ -786,7 +793,8 @@ pub(crate) async fn apply_restore_item(
         "item_restored",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": new_version })),
+        &existing_item.vault_id,
+        json!({ "version": new_version }),
     )
     .await?;
 
@@ -879,7 +887,7 @@ pub(crate) async fn apply_move_item(
     }
     // Members of only one of the two Vaults get only that Vault's events.
     for vault_id in [&input.source_vault_id, &input.target_vault_id] {
-        insert_item_sync_event_with_metadata(
+        insert_item_sync_event(
             transaction,
             SyncEventType::ItemMoved,
             &input.item_id,
@@ -887,20 +895,26 @@ pub(crate) async fn apply_move_item(
             user_id,
             input.client_id.as_deref(),
             new_version,
-            json!({ "sourceVaultId": input.source_vault_id }),
         )
         .await?;
     }
+    // Neither its log nor its members learn which other Vault it was. The Team hears where an Item came to,
+    // and that one is gone if it went to a personal Vault.
+    let logged_for: String = query_scalar(
+        "SELECT CASE WHEN team_id IS NULL THEN $2 ELSE id END FROM vault WHERE id = $1",
+    )
+    .bind(&input.target_vault_id)
+    .bind(&input.source_vault_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to load the Vault of a Move"))?;
     insert_item_audit_log(
         &mut **transaction,
         "item_moved",
         &input.item_id,
         user_id,
-        Some(json!({
-            "sourceVaultId": input.source_vault_id,
-            "targetVaultId": input.target_vault_id,
-            "version": new_version,
-        })),
+        &logged_for,
+        json!({ "version": new_version }),
     )
     .await?;
 
@@ -1101,7 +1115,8 @@ pub(crate) async fn apply_permanently_delete_item(
         "item_permanently_deleted",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": deleted_version })),
+        &existing_item.vault_id,
+        json!({ "version": deleted_version }),
     )
     .await?;
 
@@ -1139,9 +1154,9 @@ async fn insert_bulk_import_audit_event<'e>(
     user_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "vault",
@@ -1151,46 +1166,23 @@ async fn insert_bulk_import_audit_event<'e>(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn insert_item_sync_event_with_metadata(
-    transaction: &mut Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    item_id: &str,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    version: i32,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        event_type,
-        item_id,
-        SyncEntityType::Item,
-        vault_id,
-        user_id,
-        version,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
-}
-
 async fn insert_item_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     action: &str,
     item_id: &str,
     user_id: &str,
-    metadata: Option<serde_json::Value>,
+    vault_id: &str,
+    mut details: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    details["vaultId"] = json!(vault_id);
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "item",
         item_id,
-        metadata,
+        Some(details),
     )
     .await
 }

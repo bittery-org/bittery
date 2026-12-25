@@ -380,8 +380,7 @@ async fn update_user_email_data(
         &input.encrypted_vault_keys,
     )
     .await?;
-    let metadata =
-        json!({ "newEmail": new_email, "vaultKeysUpdated": input.encrypted_vault_keys.len() });
+    let metadata = json!({ "newEmail": new_email });
     log_change(&mut transaction, session, "email_changed", Some(metadata)).await?;
     transaction
         .commit()
@@ -417,14 +416,7 @@ async fn update_user_password_data(
         &input.encrypted_vault_keys,
     )
     .await?;
-    let metadata = json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() });
-    log_change(
-        &mut transaction,
-        session,
-        "password_changed",
-        Some(metadata),
-    )
-    .await?;
+    log_change(&mut transaction, session, "password_changed", None).await?;
     transaction
         .commit()
         .await
@@ -465,14 +457,7 @@ async fn update_user_secret_key_data(
         &input.encrypted_vault_keys,
     )
     .await?;
-    let metadata = json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() });
-    log_change(
-        &mut transaction,
-        session,
-        "secret_key_regenerated",
-        Some(metadata),
-    )
-    .await?;
+    log_change(&mut transaction, session, "secret_key_regenerated", None).await?;
     transaction
         .commit()
         .await

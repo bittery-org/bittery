@@ -12,7 +12,6 @@ use super::{
 use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool};
 use subtle::ConstantTimeEq;
 use time::{Duration, OffsetDateTime};
@@ -403,9 +402,8 @@ async fn reset_user_password_with_recovery(
     {
         return Err(AppError::unauthorized("Invalid recovery session"));
     }
-    let metadata = json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() });
     let action = "password_reset_via_recovery";
-    record(&mut *transaction, request, &user_id, action, Some(metadata)).await?;
+    record(&mut *transaction, request, &user_id, action, None).await?;
 
     transaction
         .commit()

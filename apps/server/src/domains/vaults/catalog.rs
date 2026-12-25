@@ -23,7 +23,8 @@ use crate::{
         VaultRole, VaultType,
     },
     db::events::{
-        begin_sync_event_transaction, generate_resource_id, insert_audit_event, insert_sync_event,
+        begin_sync_event_transaction, generate_resource_id, insert_sync_event,
+        insert_vault_audit_event,
     },
     domains::{
         operations::{
@@ -269,6 +270,7 @@ pub(crate) async fn execute_create_vault_operation(
                     &mut transaction,
                     user_id,
                     &input.operation_id,
+                    None,
                     "vault_create_rejected",
                     code,
                 )
@@ -380,6 +382,7 @@ pub(crate) async fn convert_vault_type(
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to team"))?;
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
     } else {
         let member_count: i64 =
             query_scalar("SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1")
@@ -392,6 +395,8 @@ pub(crate) async fn convert_vault_type(
                 "Team vault can only be converted to personal when the owner is the only member",
             ));
         }
+        // The last thing that the Team reads about it.
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
         query("UPDATE vault SET type = 'personal'::vault_type, team_id = NULL, updated_at = $1 WHERE id = $2")
 			.bind(OffsetDateTime::now_utc())
 			.bind(&input.vault_id)
@@ -406,7 +411,6 @@ pub(crate) async fn convert_vault_type(
         input.client_id.as_deref().or(request_client_id),
     )
     .await?;
-    insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
     transaction
         .commit()
         .await
@@ -478,9 +482,9 @@ async fn insert_vault_created_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_created",
         "vault",
@@ -515,9 +519,9 @@ async fn insert_vault_updated_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_updated",
         "vault",
@@ -534,9 +538,9 @@ pub(crate) async fn insert_vault_audit_log_with_metadata<'e>(
     user_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "vault",
@@ -614,9 +618,9 @@ async fn insert_vault_deleted_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_deleted",
         "vault",

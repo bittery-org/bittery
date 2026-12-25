@@ -26,8 +26,8 @@ use crate::{
             SyncEventType,
         },
         events::{
-            begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-            insert_sync_event, insert_user_sync_event,
+            begin_sync_event_transaction, generate_resource_id, insert_sync_event,
+            insert_user_sync_event, insert_vault_audit_event,
         },
     },
     domains::vaults::{
@@ -617,19 +617,22 @@ pub(crate) async fn reject_operation(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     operation_id: &str,
+    vault_id: Option<&str>,
     audit_action: &str,
     code: OperationRejectionCode,
 ) -> Result<Decision, AppError> {
-    insert_audit_event(
-        &mut **transaction,
-        &generate_resource_id("audit"),
-        user_id,
-        audit_action,
-        "operation",
-        operation_id,
-        Some(json!({ "code": code })),
-    )
-    .await?;
+    if let Some(vault_id) = vault_id {
+        insert_vault_audit_event(
+            &mut **transaction,
+            vault_id,
+            user_id,
+            audit_action,
+            "operation",
+            operation_id,
+            Some(json!({ "vaultId": vault_id, "code": code })),
+        )
+        .await?;
+    }
     Ok(Decision::rejected(code))
 }
 
@@ -726,12 +729,14 @@ pub(crate) async fn execute_create_share_operation(
 async fn reject_share(
     transaction: &mut Transaction<'_, Postgres>,
     input: &CreateShareOperationInput,
+    vault_id: Option<&str>,
     code: OperationRejectionCode,
 ) -> Result<Decision, AppError> {
     reject_operation(
         transaction,
         &input.user_id,
         &input.operation_id,
+        vault_id,
         "share_create_rejected",
         code,
     )
@@ -751,10 +756,22 @@ async fn apply_create_share(
     .await
     .map_err(|error| database_error(error, "Failed to load Share Item access"))?;
     let Some(access) = access else {
-        return reject_share(transaction, input, OperationRejectionCode::ItemNotFound).await;
+        return reject_share(
+            transaction,
+            input,
+            None,
+            OperationRejectionCode::ItemNotFound,
+        )
+        .await;
     };
     if !access.role.can_write() {
-        return reject_share(transaction, input, OperationRejectionCode::VaultReadOnly).await;
+        return reject_share(
+            transaction,
+            input,
+            Some(&access.vault_id),
+            OperationRejectionCode::VaultReadOnly,
+        )
+        .await;
     }
     let share_link_id = generate_resource_id("share_link");
     query(
@@ -775,9 +792,9 @@ async fn apply_create_share(
     .execute(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to insert Share link"))?;
-    insert_audit_event(
+    insert_vault_audit_event(
         &mut **transaction,
-        &generate_resource_id("audit"),
+        &access.vault_id,
         &input.user_id,
         "share_created",
         "share_link",

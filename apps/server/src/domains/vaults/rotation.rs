@@ -21,7 +21,8 @@ use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType, VaultKeyRotationManifestKind as RecordKind},
         events::{
-            generate_resource_id, insert_audit_event, insert_sync_event, lock_sync_event_order,
+            generate_resource_id, insert_sync_event, insert_vault_audit_event,
+            lock_sync_event_order,
         },
     },
     error::AppError,
@@ -460,9 +461,9 @@ pub(crate) async fn finalize_plan(
         None,
     )
     .await?;
-    insert_audit_event(
+    insert_vault_audit_event(
         &mut *transaction,
-        &generate_resource_id("audit"),
+        &result.vault_id,
         user_id,
         "vault_key_rotated",
         "vault",

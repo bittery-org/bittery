@@ -4,10 +4,7 @@ use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
 
 use crate::{
     config::{format_timestamp, ServerConfig},
-    db::events::{
-        begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-        load_scoped_item_access,
-    },
+    db::events::{begin_sync_event_transaction, insert_vault_audit_event, load_scoped_item_access},
     db::{
         enums::{ShareLinkAccessMode, ShareLinkStatus},
         models::*,
@@ -181,7 +178,7 @@ pub(crate) async fn revoke_share_link(
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
-    require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
+    let vault_id = require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
     // A link that ended before keeps its reason.
     let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE id = $1 AND status = 'active'")
         .bind(&input.link_id)
@@ -190,9 +187,9 @@ pub(crate) async fn revoke_share_link(
         .map_err(|error| database_error(error, "Failed to revoke share link"))?
         .rows_affected();
     if ended > 0 {
-        insert_audit_event(
+        insert_vault_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
+            &vault_id,
             user_id,
             "share_revoked",
             "share_link",
@@ -466,25 +463,21 @@ pub(crate) async fn verify_email_and_access(
     Ok(content.into())
 }
 
-/// Refuses unless the User is in the Vault of the link's Item and made the link or manages the Vault.
+/// Answers the Vault of the link's Item. Refuses unless the User is in it and made the link or manages it.
 async fn require_visible_share_link<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     link_id: &str,
     user_id: &str,
-) -> Result<(), AppError> {
-    let visible = query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin')))",
+) -> Result<String, AppError> {
+    query_scalar(
+        "SELECT i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin'))",
     )
     .bind(link_id)
     .bind(user_id)
-    .fetch_one(executor)
+    .fetch_optional(executor)
     .await
-    .map_err(|error| database_error(error, "Failed to load share link"))?;
-    if visible {
-        Ok(())
-    } else {
-        Err(AppError::not_found("Share link not found"))
-    }
+    .map_err(|error| database_error(error, "Failed to load share link"))?
+    .ok_or_else(|| AppError::not_found("Share link not found"))
 }
 
 fn public_status(link: &DbPublicShareLinkRow) -> ShareLinkStatus {

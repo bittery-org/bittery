@@ -87,6 +87,13 @@ async fn stays_at_home(
         "linkId" => {
             "SELECT i.vault_id FROM share_link sl JOIN item i ON i.id = sl.item_id WHERE sl.id = $2"
         }
+        "operationId" => {
+            "SELECT coalesce(
+                applied_payload->>'vaultId',
+                (SELECT vault_id FROM item WHERE id = entity_id),
+                (SELECT i.vault_id FROM share_link sl JOIN item i ON i.id = sl.item_id WHERE sl.id = applied_payload->>'shareLinkId')
+            ) FROM operation_outcome WHERE user_id = $1 AND operation_id = $2"
+        }
         "planId" => "SELECT vault_id FROM vault_key_rotation_plan WHERE id = $2",
         _ => return Ok(false),
     };
