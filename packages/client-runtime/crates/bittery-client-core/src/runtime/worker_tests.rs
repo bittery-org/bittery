@@ -833,6 +833,7 @@ async fn an_answer_about_a_file_does_not_bring_its_item_back() {
         account_id: account(),
         attachment_id: "file".into(),
         name: "renamed.txt".into(),
+        vault_id: None,
     };
     let rename = in_background(&device, rename);
     device.settle().await;
@@ -875,6 +876,7 @@ async fn a_late_answer_about_a_file_does_not_undo_what_happened_since() {
             account_id: account(),
             attachment_id: "file".into(),
             name: "renamed.txt".into(),
+            vault_id: None,
         };
         let rename = in_background(&device, rename);
         device.settle().await;
@@ -1177,6 +1179,7 @@ async fn passwords_that_were_replaced_offline_stay_in_the_history() {
             guard,
             draft,
             removed_passkeys: Vec::new(),
+            target_vault_id: None,
         };
         device.accept(edit).await;
     }

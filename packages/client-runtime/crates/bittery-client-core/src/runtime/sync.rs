@@ -570,6 +570,7 @@ fn newer_here(item: &AuthorityItemRecord, sealed_under: Option<SealedUnder>) -> 
         accepted_at: item.updated_at.clone(),
         position: 0,
         kind: OperationKind::UpdateItem,
+        edited: false,
         target: ResourceRef::Item {
             item_id: item.id.clone(),
             vault_id: item.vault_id.clone(),

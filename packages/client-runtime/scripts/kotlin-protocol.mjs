@@ -35,6 +35,7 @@ export const androidSurface = {
 		"convertVaultType",
 		"countPasswordsSeen",
 		"countTwins",
+		"countVaultItems",
 		"createItem",
 		"createPhonePasskey",
 		"createShare",

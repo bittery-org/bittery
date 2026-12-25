@@ -7,9 +7,8 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Question } from "@bittery/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useToast } from "../frame/messages";
-import { useItems } from "../items/items-provider";
 
 /** Asks before a Vault is gone for everybody, with everything in it. */
 export function DeleteVaultQuestion({
@@ -28,15 +27,26 @@ export function DeleteVaultQuestion({
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
-	const { items } = useItems();
 	const [isDeleting, setIsDeleting] = useState(false);
-	const count = items.filter(({ vaultId }) => vaultId === vault.id).length;
-	const what =
-		count === 0
-			? m.vault_delete_empty()
-			: count === 1
-				? m.vault_delete_one()
-				: m.vault_delete_many({ count });
+	const [goes, setGoes] = useState<{ items: number; trashed: number }>();
+	const failed = useEffectEvent((error: unknown) => {
+		if (!isCancelled(error)) toast.error(errorText(error));
+		onClose();
+	});
+	const { accountId, id: vaultId } = vault;
+	useEffect(() => {
+		if (!isOpen) return;
+		let isAsking = true;
+		runtime.countVaultItems({ accountId, vaultId }).then(
+			(counted) => isAsking && setGoes(counted),
+			(error) => isAsking && failed(error),
+		);
+		return () => {
+			isAsking = false;
+			setGoes(undefined);
+		};
+	}, [runtime, accountId, vaultId, isOpen]);
+	const what = goes && whatGoes(m, goes);
 	const run = async () => {
 		setIsDeleting(true);
 		try {
@@ -55,12 +65,12 @@ export function DeleteVaultQuestion({
 	};
 	return (
 		<Question
-			open={isOpen}
+			open={isOpen && what !== undefined}
 			onOpenChange={(open) => !open && onClose()}
 			title={m.vault_delete_title({ vault: vault.name })}
 			description={[
 				people > 1
-					? m.vault_delete_for_all({ what, count: people })
+					? m.vault_delete_for_all({ what: what ?? "", count: people })
 					: `${what}.`,
 				m.cannot_be_undone(),
 			].join(" ")}
@@ -74,4 +84,19 @@ export function DeleteVaultQuestion({
 			onConfirm={() => void run()}
 		/>
 	);
+}
+
+/** What nobody sees in the list goes too: what lies in the Trash, and what does not open here. */
+function whatGoes(
+	m: ReturnType<typeof useI18n>["m"],
+	{ items, trashed }: { items: number; trashed: number },
+): string {
+	const count = items + trashed;
+	if (count === 0) return m.vault_delete_empty();
+	if (items === 0)
+		return trashed === 1
+			? m.vault_delete_only_trash_one()
+			: m.vault_delete_only_trash({ trashed });
+	if (trashed > 0) return m.vault_delete_with_trash({ count, trashed });
+	return count === 1 ? m.vault_delete_one() : m.vault_delete_many({ count });
 }

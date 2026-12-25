@@ -216,13 +216,15 @@ private struct ItemHead: View {
 	let vault: VaultProjection?
 	@Environment(\.look) private var look
 	@Environment(\.openURL) private var openURL
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	var body: some View {
 		HStack(spacing: 14) {
 			ItemTile(item: item, size: 48)
 			VStack(alignment: .leading, spacing: 0) {
 				Text(verbatim: item.title).writing(.title).accessibilityAddTraits(.isHeader)
-				HStack(spacing: 14) {
+				let lines = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 14))
+				lines {
 					// Only what a browser opens. The address of a server has no link.
 					if let website = item.website, !item.steps.contains(.address), let url = URL(string: "https://\(website)") {
 						Button { openURL(url) } label: {
@@ -241,8 +243,9 @@ private struct ItemHead: View {
 					if let vault {
 						HStack(spacing: 6) {
 							VaultSign(vault: vault, size: 14)
-							Text(verbatim: vault.name).writing(.small).lineLimit(1).foregroundStyle(look.inkQuiet)
+							Text(verbatim: vault.name).writing(.small).lineLimit(typeSize >= .xxLarge ? 3 : 1).truncationMode(.middle).foregroundStyle(look.inkQuiet)
 						}
+						.layoutPriority(1)
 					}
 				}
 			}

@@ -156,28 +156,30 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			? openInVault(targetVaultId, itemId)
 			: navigate({ to: "/vaults", search: { itemId }, ignoreBlocker: true });
 
-	/** Nobody has to confirm a key any more. */
-	const carry = async (item: Item, target: RuntimeVaultOption) => {
-		const send = (to: string) =>
-			moveItem.mutateAsync({
-				accountId: item.accountId,
-				itemId: item.id,
-				targetVaultId: to,
-			});
-		if (!(await attempt(() => send(target.id)))) return;
-		// It has left this page, so the page goes along. A list of everything still has it.
-		if (vaultId) await openInVault(target.id, item.id);
-		toast(m.item_moved({ title: item.title, vault: target.name }), {
-			action: {
-				label: m.undo(),
-				onClick: () => void attempt(() => send(item.vaultId)),
-			},
+	const send = (item: Item, targetVaultId: string) =>
+		moveItem.mutateAsync({
+			accountId: item.accountId,
+			itemId: item.id,
+			targetVaultId,
 		});
+	/** It has left this page, so the page goes along. A list of everything still has it. */
+	const follow = async (item: Item, target: RuntimeVaultOption) => {
+		if (vaultId) await openInVault(target.id, item.id);
 	};
 
 	const move = async (item: Item, target: RuntimeVaultOption) => {
-		if (await attempt(() => askAboutKeys(item.vaultId, target.id)))
-			await carry(item, target);
+		const isMoved = await attempt(async () => {
+			await askAboutKeys(item.vaultId, target.id);
+			await send(item, target.id);
+		});
+		if (!isMoved) return;
+		await follow(item, target);
+		toast(m.item_moved({ title: item.title, vault: target.name }), {
+			action: {
+				label: m.undo(),
+				onClick: () => void attempt(() => send(item, item.vaultId)),
+			},
+		});
 	};
 
 	/** It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it. */
@@ -222,11 +224,11 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			if (item) await askAboutKeys(item.vaultId, change.vaultId);
 			const isSaved = await editor.submit(change, files);
 			const target = vaultById.get(change.vaultId);
-			if (isSaved && item && target && target.id !== item.vaultId)
-				await carry(
-					{ ...item, title: change.data?.title.trim() ?? item.title },
-					target,
-				);
+			if (!isSaved || !item || !target || target.id === item.vaultId) return;
+			await follow(item, target);
+			// There is no way back from here: what somebody wrote for this Vault stays in it.
+			const title = change.data?.title.trim() ?? item.title;
+			toast(m.item_moved({ title, vault: target.name }));
 		},
 		changePassword: async (item, password) => {
 			let isSaved = false;
