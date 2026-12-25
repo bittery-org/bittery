@@ -34,6 +34,9 @@ pub struct CoreConfig {
     /// Like "Android 16". Without it the devices of an Account show a phone without a name.
     #[uniffi(default = None)]
     pub system: Option<String>,
+    /// For a process beside the app that opens an Account for one answer, like the AutoFill extension of iOS.
+    #[uniffi(default = false)]
+    pub only_answers: bool,
 }
 
 /// Why something could not even begin. The code is one of the protocol's `RuntimeErrorCode`.
@@ -326,6 +329,10 @@ async fn open_native(
     let client = match config.system {
         Some(system) => client.with_system(system)?,
         None => client,
+    };
+    let client = match config.only_answers {
+        true => client.only_for_answers(),
+        false => client,
     };
     let native = NativeRuntime::open(directory, Arc::new(secrets), client).await?;
     let biometrics = Arc::new(BoundBiometrics::new(keys));

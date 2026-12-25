@@ -11,7 +11,7 @@ use super::*;
 use crate::{
     account_keys::{open_private_key, MasterUnlockKey},
     authentication::credentials_rejected,
-    platform_storage::{AccountMetadataDocument, QuickUnlockDocument},
+    platform_storage::{AccountMetadataDocument, QuickUnlockDocument, WrongPasswordsDocument},
     protocol::TeamPageProblem,
     server_contract::ErrorCode,
 };
@@ -20,14 +20,6 @@ use sha2::{Digest, Sha256};
 
 const TRIES: u32 = 5;
 const PAUSE_MS: u64 = 30_000;
-
-/// Wrong passwords in a row. It slows somebody down who sits at the keyboard and nothing more, so a new
-/// start of the app forgets it.
-#[derive(Default)]
-pub(super) struct WrongPasswords {
-    count: u32,
-    pause_ends_at_ms: u64,
-}
 
 /// Whether nobody answered at all, also not whether this is the password. What the Server refuses, or cannot decide, stays undecided here too.
 pub(super) fn is_silence(error: &RuntimeError) -> bool {
@@ -56,7 +48,10 @@ impl Runtime {
             && self.private_key_here(state).await?.is_some())
     }
 
-    async fn private_key_here(&self, state: &AccountState) -> Result<Option<String>, RuntimeError> {
+    pub(super) async fn private_key_here(
+        &self,
+        state: &AccountState,
+    ) -> Result<Option<String>, RuntimeError> {
         let session = self
             .stored_session(&state.account_id, &state.incarnation)
             .await?;
@@ -95,7 +90,9 @@ impl Runtime {
         // A page can say that this Device only knows the password from before.
         self.note_silence(account_id);
         let credentials = (&metadata, &quick_unlock);
-        let key = self.check_password_here(credentials, &private_key, master_password)?;
+        let key = self
+            .check_password_here(credentials, &private_key, master_password)
+            .await?;
         let entered = quick_unlock.record_master_password_entry(self.clock.now_ms()?)?;
         self.platform_storage.store_quick_unlock(&entered).await?;
         let keys = VaultKeyMaterial::new(key, private_key);
@@ -114,7 +111,8 @@ impl Runtime {
             .stored_credentials(&scope.account_id, &scope.incarnation)
             .await?;
         let private_key = &session.keys.encrypted_private_key;
-        self.check_password_here((&metadata, &quick_unlock), private_key, master_password)?;
+        self.check_password_here((&metadata, &quick_unlock), private_key, master_password)
+            .await?;
         Ok(())
     }
 
@@ -140,7 +138,7 @@ impl Runtime {
         }
     }
 
-    async fn stored_credentials(
+    pub(super) async fn stored_credentials(
         &self,
         account_id: &AccountId,
         incarnation: &crate::Incarnation,
@@ -153,38 +151,40 @@ impl Runtime {
         Ok((metadata, quick_unlock))
     }
 
-    fn check_password_here(
+    /// Whoever tries passwords waits after five of them, in whichever process or tab and after whatever start
+    /// they try. It slows somebody down who sits at the Device and nothing more.
+    pub(super) async fn check_password_here(
         &self,
         (metadata, quick_unlock): (&AccountMetadataDocument, &QuickUnlockDocument),
         encrypted_private_key: &str,
         master_password: &str,
     ) -> Result<MasterUnlockKey, RuntimeError> {
-        let account_id = &metadata.account_id;
-        let now_ms = self.elapsed();
-        let pause = self
-            .access()
-            .account(account_id)
-            .wrong_passwords
-            .pause_ends_at_ms;
-        if pause > now_ms {
-            return Err(too_many_tries(pause - now_ms));
+        let (account_id, storage) = (&metadata.account_id, &self.platform_storage);
+        let _one_after_the_other = self.password_tries.lock(account_id).await;
+        let now_ms = self.clock.now_ms()?;
+        let wrong = storage.load_wrong_passwords(account_id).await?;
+        let left_ms = wrong.pause_ends_at_ms.saturating_sub(now_ms);
+        if left_ms > PAUSE_MS {
+            // Somebody has set the clock back. That makes no pause longer.
+            let pause = WrongPasswordsDocument::new(0, now_ms.saturating_add(PAUSE_MS));
+            storage.store_wrong_passwords(account_id, &pause).await?;
         }
+        if left_ms > 0 {
+            return Err(too_many_tries(left_ms.min(PAUSE_MS)));
+        }
+        // It counts before anybody knows whether it is right. Ending the process saves no try.
+        let tries = wrong.count + 1;
+        let counted = if tries >= TRIES {
+            WrongPasswordsDocument::new(0, now_ms.saturating_add(PAUSE_MS))
+        } else {
+            WrongPasswordsDocument::new(tries, 0)
+        };
+        storage.store_wrong_passwords(account_id, &counted).await?;
         let key = derive_here(metadata, quick_unlock, master_password)?;
-        let is_right = open_private_key(encrypted_private_key, &key).is_ok();
-        let mut access = self.access();
-        let wrong = &mut access.account(account_id).wrong_passwords;
-        if is_right {
-            *wrong = WrongPasswords::default();
-            return Ok(key);
-        }
-        wrong.count += 1;
-        if wrong.count == TRIES {
-            *wrong = WrongPasswords {
-                count: 0,
-                pause_ends_at_ms: now_ms.saturating_add(PAUSE_MS),
-            };
-        }
-        Err(credentials_rejected())
+        open_private_key(encrypted_private_key, &key).map_err(|_| credentials_rejected())?;
+        let none = WrongPasswordsDocument::new(0, 0);
+        storage.store_wrong_passwords(account_id, &none).await?;
+        Ok(key)
     }
 }
 

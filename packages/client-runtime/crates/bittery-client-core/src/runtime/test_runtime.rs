@@ -694,7 +694,16 @@ impl TestRuntime {
         tab: Arc<MemoryPlatform>,
         clock: Arc<ManualClock>,
     ) -> Self {
-        let config = auth_config();
+        Self::start_as(auth_config(), server, disk, tab, clock)
+    }
+
+    fn start_as(
+        config: crate::AuthClientConfig,
+        server: Arc<TestServer>,
+        disk: Arc<TestDisk>,
+        tab: Arc<MemoryPlatform>,
+        clock: Arc<ManualClock>,
+    ) -> Self {
         let runtime = Runtime::with_persistence(
             Arc::new(SerializedReplicaPersistence::new(disk.clone())),
             Arc::new(PlatformStorage::for_platform(
@@ -754,6 +763,16 @@ impl TestRuntime {
         );
         let opened = device.runtime.open().await;
         (device, opened)
+    }
+
+    /// The process beside the app that only answers. It has the same databases and the same stored Session.
+    #[cfg(feature = "mobile")]
+    pub(super) async fn answering_beside(&self) -> Self {
+        let config = auth_config().only_for_answers();
+        let (server, disk) = (self.server.clone(), self.disk.clone());
+        let beside = Self::start_as(config, server, disk, self.tab.clone(), self.clock.clone());
+        beside.runtime.open().await.unwrap();
+        beside
     }
 
     /// Somebody opens another tab of the same browser.
@@ -853,6 +872,14 @@ impl TestRuntime {
         let shared = self.disk.documents.values.lock().unwrap().clone();
         let of_the_tab = self.tab.values.lock().unwrap().clone();
         format!("{shared:?}{of_the_tab:?}{}", self.disk.stored().await)
+    }
+
+    /// Takes away how many there were. Nothing else of the Device changes.
+    pub(super) fn forget_wrong_passwords(&self) {
+        let mut documents = self.disk.documents.values.lock().unwrap();
+        let before = documents.len();
+        documents.retain(|(_, key), _| !key.ends_with(":wrong-passwords"));
+        assert_eq!(documents.len(), before - 1);
     }
 
     /// How many sign-ins have left something on this Device.

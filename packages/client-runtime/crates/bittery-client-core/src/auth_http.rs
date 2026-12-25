@@ -173,6 +173,8 @@ pub struct AuthClientConfig {
     pub(crate) language: Option<WordLanguage>,
     /// The system of a phone. The Server names the Device after it. A browser says it by itself.
     system: Option<String>,
+    /// A process that opens an Account for one answer, beside the one of the app.
+    pub(crate) only_answers: bool,
 }
 
 impl AuthClientConfig {
@@ -189,6 +191,7 @@ impl AuthClientConfig {
             version,
             language: None,
             system: None,
+            only_answers: false,
         };
         validate_config(&config)?;
         Ok(config)
@@ -198,6 +201,13 @@ impl AuthClientConfig {
         self.client_tab = Some(tab);
         validate_config(&self)?;
         Ok(self)
+    }
+
+    /// For the AutoFill extension of iOS. It never makes, renews or ends a Session, and nothing runs in the
+    /// background: whatever it stores is sent by the app.
+    pub fn only_for_answers(mut self) -> Self {
+        self.only_answers = true;
+        self
     }
 
     /// Like "Android 16".
