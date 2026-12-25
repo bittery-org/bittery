@@ -67,7 +67,9 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
             .execute(&app.pool)
             .await
             .unwrap();
-        let mut cursor = "sync_before".to_owned();
+        let start = "/api/v1/sync/bootstrap?phase=vaults";
+        let start = send(&app, "rita", Method::GET, start, None).await;
+        let mut cursor = start.body["syncCursor"]["id"].as_str().unwrap().to_owned();
 
         let mia = "/api/v1/vaults/shared_vault/members/mia";
         let key = json!({ "role": "member", "encryptedVaultKey": "for-mia", "vaultKeyVersion": 1 });
@@ -111,7 +113,7 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
             assert_eq!(events.len(), 1, "{path}: {}", changes.body);
             assert_eq!(events[0]["vaultId"], "shared_vault");
             assert_ne!(events[0]["entityType"], "item");
-            cursor = events[0]["id"].as_str().unwrap().to_owned();
+            cursor = changes.body["cursor"]["id"].as_str().unwrap().to_owned();
             let mut everybody = vec![
                 "alice <alice@example.com> owner".to_owned(),
                 "rita <rita@example.com> read-only".to_owned(),

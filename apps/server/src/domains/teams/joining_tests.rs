@@ -137,7 +137,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             .await
             .unwrap();
         let before = send(&app, "bob", Method::GET, boot, None).await;
-        assert_eq!(before.body["syncCursor"]["id"], "sync_before");
+        let place = before.body["syncCursor"]["id"].as_str().unwrap();
         let invitation = invite(&app, "alice", "Bob@Example.com").await;
         assert_eq!(invitation.status, StatusCode::OK, "{}", invitation.body);
 
@@ -182,7 +182,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             &app,
             "bob",
             Method::GET,
-            "/api/v1/sync/changes?sinceId=sync_before",
+            &format!("/api/v1/sync/changes?sinceId={place}"),
             None,
         )
         .await;

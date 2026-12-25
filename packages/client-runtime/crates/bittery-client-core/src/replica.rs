@@ -275,7 +275,10 @@ impl Replica {
             };
             let unreadable = read_rows(&mut state, &rows);
             if unreadable.is_empty() && !is_headless {
-                return Ok(Some(Arc::new(state)));
+                return Ok(Some(Arc::new(match self.snapshot(account_id) {
+                    Some(held) => state.sharing_with(&held),
+                    None => state,
+                })));
             }
             for row in &unreadable {
                 match row.kind {

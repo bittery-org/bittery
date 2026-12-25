@@ -154,6 +154,7 @@ impl Runtime {
                 )
                 .await?
                 .map_or_else(Vec::new, |answer| answer.shared_vault_ids);
+                let affected = with_vaults_of(&flow.expected, &member_id, affected);
                 Ok(self.finish_removal(&mut flow, &member_id, affected).await)
             }
             RuntimeRequest::RemoveVaultMember {
@@ -515,6 +516,23 @@ struct AttachmentInput {
     attachment_key_iv: String,
     attachment_key_algorithm: String,
     envelope_version: u32,
+}
+
+/// The Server says where somebody was, and this Device knows it as well. A Vault that this person
+/// manages needs a new key, whoever of the two names it. About all others only the Server can say
+/// whether one is due.
+fn with_vaults_of(state: &AccountState, member_id: &str, named: Vec<String>) -> Vec<String> {
+    let here = state.vaults.values().filter(|vault| {
+        let mut members = vault.members.iter();
+        let is_managed = matches!(
+            vault.role,
+            AuthorityVaultRole::Owner | AuthorityVaultRole::Admin
+        );
+        is_managed && members.any(|member| member.user_id == member_id)
+    });
+    let here = here.map(|vault| vault.id.clone());
+    let all: std::collections::BTreeSet<_> = named.into_iter().chain(here).collect();
+    all.into_iter().collect()
 }
 
 /// One page of the plan. Pages move strictly forward, so reading them always ends.

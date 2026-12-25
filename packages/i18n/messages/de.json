@@ -225,6 +225,8 @@
 	"unsaved_reason_changed": "Der Eintrag wurde inzwischen an anderer Stelle geändert.",
 	"unsaved_reason_trashed": "Der Eintrag wurde inzwischen in den Papierkorb verschoben.",
 	"unsaved_reason_gone": "Den Eintrag gibt es nicht mehr.",
+	"unsaved_reason_server_older": "Dem Server fehlt dieser Stand. Vermutlich kam er aus einer Sicherung zurück.",
+	"unsaved_reason_key_unconfirmed": "Sie wartet, bis du den neuen Schlüssel dieses Tresors bestätigst.",
 	"unsaved_reason_no_access": "Du hast keinen Zugriff mehr auf diesen Tresor.",
 	"unsaved_reason_read_only": "Du darfst diesen Tresor nur lesen.",
 	"unsaved_reason_not_manager": "Du darfst diesen Tresor nicht mehr verwalten.",

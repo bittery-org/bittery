@@ -308,6 +308,10 @@ accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
 } | {
+left: number
+saved: number
+type: "newerItemsSaved"
+} | {
 answer: ServerSearch
 type: "serverSearched"
 } | {
@@ -958,6 +962,10 @@ vaultId: string
 accountId: string
 operationId: string
 type: "dismissUnsavedChange"
+} | {
+accountId: string
+type: "saveNewerItems"
+vaultId?: (string | null)
 } | {
 accountId: string
 guard: ItemEditGuard

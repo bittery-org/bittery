@@ -91,6 +91,8 @@ type Meanwhile = Box<dyn Fn() + Send + Sync>;
 pub(super) struct Objects {
     pub(super) stored: Mutex<BTreeMap<String, Vec<u8>>>,
     pub(super) uploads: std::sync::atomic::AtomicUsize,
+    /// Each address of a download counts once, as if the line was so slow that it is over afterwards.
+    pub(super) used: Mutex<std::collections::HashSet<String>>,
     /// Uploads and downloads that are on their way now.
     pub(super) running: std::sync::atomic::AtomicUsize,
     pub(super) answer: Mutex<Answer>,
@@ -154,6 +156,9 @@ impl Drop for Transfer {
 impl ObjectStorage for Arc<Objects> {
     async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
         self.pass().await;
+        if !self.used.lock().unwrap().insert(url.into()) {
+            return Err(TransferFailed);
+        }
         let stored = self.stored.lock().unwrap().clone();
         let mut asked = stored.iter();
         let asked = asked.find(|(id, _)| url.contains(id.as_str()));

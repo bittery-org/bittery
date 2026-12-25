@@ -1,6 +1,6 @@
 use super::{
-    assert_item_write_access, base64_encoded_length, encrypted_attachment_storage_size,
-    pending_attachment_upload_expiry,
+    assert_item_write_access, attachment_upload_lifetime, base64_encoded_length,
+    encrypted_attachment_storage_size,
 };
 use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
@@ -16,7 +16,7 @@ use axum::http::{
 };
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, query, query_as, query_scalar, AssertSqlSafe, PgPool};
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
 use std::sync::Arc;
 
@@ -596,13 +596,12 @@ fn encrypted_attachment_storage_size_accounts_for_metadata_overhead() {
 }
 
 #[test]
-fn pending_attachment_upload_expiry_adds_fifteen_minutes() {
-    let now = OffsetDateTime::from_unix_timestamp(1_717_171_717).unwrap();
-
-    assert_eq!(
-        pending_attachment_upload_expiry(now) - now,
-        Duration::minutes(15)
-    );
+fn an_upload_has_as_long_as_a_slow_line_needs() {
+    let minutes = |size| attachment_upload_lifetime(size).whole_minutes();
+    assert_eq!(minutes(1_000), 15);
+    // 100 MiB at 32 KiB a second take 53 minutes.
+    assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
+    assert!(attachment_upload_lifetime(i32::MAX) < time::Duration::days(1));
 }
 
 #[tokio::test]
@@ -1911,6 +1910,11 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
             .execute(&app.pool)
             .await
             .unwrap();
+        let seen: String =
+            query_scalar("SELECT id || '_' || (SELECT max(seq) FROM sync_event) FROM sync_history")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
         let owner = app.issue_session(&fixture.owner_user_id).await;
         let moved = app
             .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
@@ -1922,7 +1926,7 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
         let changes = app
             .api_json(
                 Method::GET,
-                "/api/v1/sync/changes?sinceId=event_seen",
+                &format!("/api/v1/sync/changes?sinceId={seen}"),
                 None,
                 headers.clone(),
             )
