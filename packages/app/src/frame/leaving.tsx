@@ -1,3 +1,4 @@
+import { useI18n } from "@bittery/i18n/react";
 import { isLayerOpen, Question } from "@bittery/ui";
 import { type BlockerFn, useRouter } from "@tanstack/react-router";
 import {
@@ -57,6 +58,21 @@ export function useLoss(loss: Loss | null | (() => Loss | null)) {
 			losses.delete(entry);
 		};
 	}, [losses]);
+}
+
+/** For a form that changes something: what somebody has changed, by its name. */
+export function useChangeLoss(changed: string | false | undefined) {
+	const { m } = useI18n();
+	useLoss(
+		changed
+			? {
+					title: m.form_leave_title(),
+					text: m.form_leave_text({ title: changed }),
+					leave: m.form_leave(),
+					stay: m.form_stay(),
+				}
+			: null,
+	);
 }
 
 /**
