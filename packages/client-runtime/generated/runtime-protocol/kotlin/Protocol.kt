@@ -2041,14 +2041,6 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
-	@SerialName("readServerAddress")
-	data class ReadServerAddress(
-		val accountId: String,
-	) : RuntimeRequest {
-		override fun toString() = "ReadServerAddress"
-	}
-
-	@Serializable
 	@SerialName("setTeamImage")
 	data class SetTeamImage(
 		val accountId: String,
@@ -2374,14 +2366,6 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
-	@SerialName("signOut")
-	data class SignOut(
-		val accountId: String,
-	) : RuntimeRequest {
-		override fun toString() = "SignOut"
-	}
-
-	@Serializable
 	@SerialName("removeAccount")
 	data class RemoveAccount(
 		val accountId: String,
@@ -2522,17 +2506,6 @@ sealed interface RuntimeRequest {
 		val wanted: List<PageValue>,
 	) : RuntimeRequest {
 		override fun toString() = "FillIn"
-	}
-
-	@Serializable
-	@SerialName("setLoginAddress")
-	data class SetLoginAddress(
-		val accountId: String,
-		val address: String,
-		val belongs: Boolean,
-		val itemId: String,
-	) : RuntimeRequest {
-		override fun toString() = "SetLoginAddress"
 	}
 
 	@Serializable
@@ -3255,15 +3228,6 @@ sealed interface RuntimeResponse {
 		val teamId: String,
 	) : RuntimeResponse {
 		override fun toString() = "TeamUpdated"
-	}
-
-	@Serializable
-	@SerialName("serverAddress")
-	data class ServerAddress(
-		val address: String,
-		val shareLinksOpen: Boolean,
-	) : RuntimeResponse {
-		override fun toString() = "ServerAddress"
 	}
 
 	@Serializable

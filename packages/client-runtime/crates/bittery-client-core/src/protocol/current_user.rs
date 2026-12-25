@@ -26,9 +26,7 @@ pub struct EmergencyKit {
     pub server_url: String,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub secret_key: Option<crate::SecretString>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub recovery_key: Option<crate::SecretString>,
 }

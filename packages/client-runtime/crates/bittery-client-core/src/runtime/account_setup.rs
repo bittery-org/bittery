@@ -226,7 +226,7 @@ impl Runtime {
             user_id: Some(user_id.clone()),
             vault_id: Some(vault_id.clone()),
             email: email.clone(),
-            invitation_token: invitation_token.map(|token| token.expose_for_delivery().to_owned()),
+            invitation_token: invitation_token.map(|token| token.to_string()),
             name,
             vault_name: Some(vault_name),
             secret_key_hint: get_secret_key_hint(&secret_key),

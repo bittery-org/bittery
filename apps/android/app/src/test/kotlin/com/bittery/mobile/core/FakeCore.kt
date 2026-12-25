@@ -41,7 +41,6 @@ class FakeCore(vararg accounts: AccountStatus = arrayOf(lena)) : CoreClient {
 				if (request.masterPassword == "falsch") failed(RuntimeErrorCode.CredentialsRejected)
 				else to(request.accountId, AccountAccessState.Unlocked)
 			is RuntimeRequest.Lock -> to(request.accountId, AccountAccessState.Locked)
-			is RuntimeRequest.SignOut -> to(request.accountId, AccountAccessState.SignedOut)
 			is RuntimeRequest.RecordActivity -> RuntimeOutcome.Succeeded(RuntimeResponse.ActivityRecorded)
 			is RuntimeRequest.LocalSecuritySettings ->
 				RuntimeOutcome.Succeeded(RuntimeResponse.LocalSecuritySettings(request.accountId, (timeouts[request.accountId] ?: 300_000).toString(), "0"))
@@ -52,6 +51,11 @@ class FakeCore(vararg accounts: AccountStatus = arrayOf(lena)) : CoreClient {
 			}
 			else -> failed(RuntimeErrorCode.ConnectionRequired)
 		}
+	}
+
+	/** Core does it by itself when the Server has ended the Session. */
+	fun signOut(accountId: String) {
+		to(accountId, AccountAccessState.SignedOut)
 	}
 
 	private fun to(accountId: String, access: AccountAccessState): RuntimeOutcome {

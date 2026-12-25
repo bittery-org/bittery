@@ -229,21 +229,11 @@ impl HttpResponse {
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-struct HttpTransportContract {
+pub(crate) struct HttpTransportContract {
     request: HttpRequest,
     response: HttpResponse,
     stream_command: stream::HttpStreamCommand,
     stream_response: stream::HttpStreamResponse,
-}
-
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub fn http_transport_contract_schema() -> schemars::Schema {
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
-    settings.contract = schemars::generate::Contract::Serialize;
-    settings
-        .into_generator()
-        .into_root_schema_for::<HttpTransportContract>()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

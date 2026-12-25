@@ -100,7 +100,7 @@ class RootViewModelTest {
 		val model = watch(core)
 		// Core knows the reason a moment earlier.
 		assertEquals(Root.Main(ending, listOf(ending)), model.root.value)
-		core.request(RuntimeRequest.SignOut("lena"))
+		core.signOut("lena")
 		val ended = ending.copy(access = AccountAccessState.SignedOut)
 		assertEquals(Root.SignIn(ended, listOf(ended)), model.root.value)
 	}
@@ -112,7 +112,7 @@ class RootViewModelTest {
 		val model = watch(core)
 		model.noteRefusal(RuntimeErrorCode.AccountDeleted)
 		assertEquals("this page says it itself", Root.Unlock(FakeCore.lena, listOf(FakeCore.lena, jonas)), model.root.value)
-		core.request(RuntimeRequest.SignOut("lena"))
+		core.signOut("lena")
 		assertEquals(RuntimeErrorCode.AccountDeleted, (model.root.value as Root.SignIn).refusal)
 		model.choose("jonas")
 		assertEquals(null, (model.root.value as Root.SignIn).refusal)

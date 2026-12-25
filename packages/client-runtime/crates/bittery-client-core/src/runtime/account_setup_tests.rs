@@ -6,7 +6,7 @@ use super::*;
 use crate::{
     auth_http::ClientPlatform,
     replica::{InMemoryReplica, OperationKind},
-    InvitationToken, RuntimeStatusProjection,
+    RuntimeStatusProjection,
 };
 #[path = "account_deletion_tests.rs"]
 mod account_deletion;
@@ -756,7 +756,7 @@ fn signup_with(invitation: Option<&str>) -> RuntimeRequest {
         name: "Alice".into(),
         vault_name: "Privat".into(),
         master_password: PASSWORD.into(),
-        invitation_token: invitation.map(|token| InvitationToken::from(token.to_owned())),
+        invitation_token: invitation.map(Into::into),
         insecure_transport_confirmed: false,
     }
 }

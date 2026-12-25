@@ -4,8 +4,8 @@ use super::team_page::TeamPageListKind;
 use super::*;
 use crate::{
     auth_http::{InvitationAccess, MyInvitationMutationAnswer, TeamPageHttpRoute},
-    protocol::{InvitationToken, MyInvitationAction, MyTeamInvitation},
-    server_contract,
+    protocol::{MyInvitationAction, MyTeamInvitation},
+    server_contract, SecretString,
 };
 use std::collections::HashSet;
 
@@ -83,7 +83,7 @@ impl ForegroundServerFlow<'_> {
     async fn mutate(
         &mut self,
         invitation_id: &str,
-        link_token: Option<InvitationToken>,
+        link_token: Option<SecretString>,
         action: MyInvitationAction,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if invitation_id.is_empty() {
@@ -91,10 +91,7 @@ impl ForegroundServerFlow<'_> {
         }
         // The Server checks that a link belongs to the User's address.
         let (access, listed_team_id) = match &link_token {
-            Some(token) => {
-                let token = token.expose_for_delivery();
-                (InvitationAccess::Link { token }, None)
-            }
+            Some(token) => (InvitationAccess::Link { token }, None),
             None => {
                 let listed = self
                     .pending()

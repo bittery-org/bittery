@@ -1523,7 +1523,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case readTeamMemberAccess(accountId: String, userId: String)
 	case updateTeam(accountId: String, name: String, teamId: String)
 	case updateVaultMemberRole(accountId: String, role: VaultRole, userId: String, vaultId: String)
-	case readServerAddress(accountId: String)
 	case setTeamImage(accountId: String, image: String, teamId: String)
 	case removeTeamImage(accountId: String, teamId: String)
 	case setVaultImage(accountId: String, image: String, vaultId: String)
@@ -1758,9 +1757,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(role, forKey: .role)
 			try fields.encode(userId, forKey: .userId)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .readServerAddress(accountId):
-			try fields.encode("readServerAddress", forKey: .type)
-			try fields.encode(accountId, forKey: .accountId)
 		case let .setTeamImage(accountId, image, teamId):
 			try fields.encode("setTeamImage", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2193,7 +2189,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case currentDeviceSessionRevokeRefused(sessionId: String)
 	case teamMemberAccess(access: TeamMemberAccess)
 	case teamUpdated(teamId: String)
-	case serverAddress(address: String, shareLinksOpen: Bool)
 	case vaultChanged(vaultId: String)
 	case vaultMemberRoleUpdated(role: VaultRole, userId: String, vaultId: String)
 	case travelMode(accountId: String, result: TravelModeCommandResult)
@@ -2305,7 +2300,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "currentDeviceSessionRevokeRefused": self = try .currentDeviceSessionRevokeRefused(sessionId: fields.decode(String.self, forKey: .sessionId))
 		case "teamMemberAccess": self = try .teamMemberAccess(access: fields.decode(TeamMemberAccess.self, forKey: .access))
 		case "teamUpdated": self = try .teamUpdated(teamId: fields.decode(String.self, forKey: .teamId))
-		case "serverAddress": self = try .serverAddress(address: fields.decode(String.self, forKey: .address), shareLinksOpen: fields.decode(Bool.self, forKey: .shareLinksOpen))
 		case "vaultChanged": self = try .vaultChanged(vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultMemberRoleUpdated": self = try .vaultMemberRoleUpdated(role: fields.decode(VaultRole.self, forKey: .role), userId: fields.decode(String.self, forKey: .userId), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "travelMode": self = try .travelMode(accountId: fields.decode(String.self, forKey: .accountId), result: fields.decode(TravelModeCommandResult.self, forKey: .result))
@@ -2381,7 +2375,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

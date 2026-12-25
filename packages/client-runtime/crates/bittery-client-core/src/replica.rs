@@ -30,7 +30,7 @@ pub(crate) use account::{
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]
 #[doc(hidden)]
-pub use rows::persistence_contract_schema;
+pub(crate) use rows::ReplicaPersistenceContract;
 use rows::{difference, mark, read_head, read_rows, ReplicaCommit, RowKind};
 pub(crate) use rows::{ReplicaPersistenceRequest, ReplicaPersistenceResponse};
 #[cfg(not(target_arch = "wasm32"))]

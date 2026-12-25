@@ -26,7 +26,6 @@ pub struct LoginsForPage {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LoginForPage {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub item_id: String,
     pub title: String,
@@ -105,7 +104,6 @@ pub struct TypedLogin {
     pub address: String,
     /// Empty when the page only asked for a password.
     pub user_name: String,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub password: crate::SecretString,
 }
 
@@ -126,7 +124,6 @@ pub enum WhatToSave {
     /// Nobody can say it before an Account is open.
     Locked,
     New {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         /// Where it fits best. The person sees who else is in there before anything is saved.
         vault_id: String,

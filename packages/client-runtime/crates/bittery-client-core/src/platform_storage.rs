@@ -62,8 +62,11 @@ where
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema), schemars(inline))]
 #[serde(transparent)]
-pub struct SecretString(Zeroizing<String>);
+pub struct SecretString(
+    #[cfg_attr(feature = "generators", schemars(with = "String"))] Zeroizing<String>,
+);
 
 impl SecretString {
     fn new(value: String) -> Self {
@@ -890,7 +893,6 @@ pub enum PlatformStorageRequest {
         area: PlatformStorageArea,
         #[zeroize(skip)]
         key: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         value: SecretString,
     },
     Delete {
@@ -1021,7 +1023,6 @@ impl<'de> Deserialize<'de> for PlatformStorageRequest {
 pub enum PlatformStorageResponse {
     Value {
         #[serde(deserialize_with = "required_option::deserialize")]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         value: Option<SecretString>,
     },
     #[zeroize(skip)]
@@ -1123,19 +1124,9 @@ where
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-struct PlatformStorageContract {
+pub(crate) struct PlatformStorageContract {
     request: PlatformStorageRequest,
     response: PlatformStorageResponse,
-}
-
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub fn platform_storage_contract_schema() -> schemars::Schema {
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
-    settings.contract = schemars::generate::Contract::Serialize;
-    settings
-        .into_generator()
-        .into_root_schema_for::<PlatformStorageContract>()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

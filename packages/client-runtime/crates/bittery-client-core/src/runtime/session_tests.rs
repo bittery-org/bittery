@@ -205,7 +205,7 @@ async fn nothing_stays_open_for_a_request_that_the_server_never_answers() {
     let device = device().await;
     for request in online_requests() {
         for ending in [lock(), sign_out()] {
-            let label = format!("{request:?}");
+            let label = crate::protocol::answers::type_of(&request);
             let saved = Saved::default();
             let file = match &request {
                 RuntimeRequest::UploadAttachment { .. } => chosen(b"what the file says"),
@@ -241,7 +241,7 @@ async fn too_many_requests_say_when_it_works_again() {
     limited["headers"].as_array_mut().unwrap().push(header);
     device.server.state().strange = Some(("/".into(), limited));
     for request in online_requests() {
-        let label = format!("{request:?}");
+        let label = crate::protocol::answers::type_of(&request);
         let file = match &request {
             RuntimeRequest::UploadAttachment { .. } => chosen(b"what the file says"),
             RuntimeRequest::DownloadAttachment { .. } => Saved::default().target(),
