@@ -24,7 +24,7 @@ import { useCopy } from "../items/copying";
 import { useItemActions } from "../items/item-actions";
 import { useItemCards } from "../items/item-card";
 import { useItems } from "../items/items-provider";
-import { stepsOf } from "../items/steps";
+import { type Step, stepLabel, stepsOf } from "../items/steps";
 import { ResultRow } from "./result-row";
 import { type Entry, useSections } from "./sections";
 
@@ -198,7 +198,13 @@ export function SearchResults({
 						<MakeNew query={query} />
 					</div>
 				) : (
-					<KeyHints hasItems={hits > 0} />
+					<KeyHints
+						steps={
+							openId === null && selected?.kind === "item"
+								? stepsOf(selected.hit.item)
+								: []
+						}
+					/>
 				)}
 			</div>
 		</CardList>
@@ -295,22 +301,21 @@ function Highlight({
 	);
 }
 
-function KeyHints({ hasItems }: { hasItems: boolean }) {
+/** What the keys do with the marked hit. */
+function KeyHints({ steps }: { steps: readonly Step[] }) {
 	const { m } = useI18n();
 	const hints: [string[], string][] = [
 		[["↑", "↓"], m.search_key_choose()],
 		[["↵"], m.search_key_open()],
-		...(hasItems
-			? ([
-					[["⌘C"], m.item_step_username()],
-					[["⇧⌘C"], m.item_step_password()],
-				] satisfies [string[], string][])
-			: []),
+		...steps.flatMap(({ name, keys }): [string[], string][] =>
+			keys ? [[[keys], stepLabel(name)]] : [],
+		),
 		[["esc"], m.search_key_back()],
 	];
 	return (
 		<p
 			aria-hidden
+			data-testid="search-keys"
 			className="mt-4 flex items-center gap-4 px-inset text-ink-quiet text-tiny tracking-normal phone:hidden"
 		>
 			{hints.map(([keys, word]) => (

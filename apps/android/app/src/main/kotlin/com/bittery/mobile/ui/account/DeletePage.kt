@@ -89,14 +89,14 @@ fun DeletePage(
 	val mine = vaults.filter { it.members.size <= 1 }
 	val names = LocalResources.current.vaultNames(mine.map { it.name })
 	SettingPage(stringResource(R.string.account_delete), onBack, stringResource(R.string.account_delete), model::delete, if (model.isBusy) stringResource(R.string.account_delete_busy) else null, ButtonKind.Danger) {
-		val what =
+		val here =
 			when {
 				mine.isEmpty() || ownItems == null -> null
 				ownItems == 1 -> stringResource(R.string.account_delete_items_one, names)
 				else -> stringResource(R.string.account_delete_items, ownItems, names)
 			}
-		val shared = if (mine.size < vaults.size) stringResource(R.string.account_delete_shared) + " " else ""
-		SettingText(shared + stringResource(R.string.account_delete_final), what)
+		val shared = if (mine.size < vaults.size) stringResource(R.string.account_delete_shared) else null
+		SettingText(listOfNotNull(here, shared, stringResource(R.string.account_delete_final)).joinToString(" "), stringResource(R.string.account_delete_all))
 		MasterPasswordField(model.masterPassword, model.problem?.let { stringResource(it) }, onDone = model::delete)
 	}
 }

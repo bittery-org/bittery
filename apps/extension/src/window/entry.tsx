@@ -102,6 +102,7 @@ export function Entry({
 	return (
 		<li
 			ref={row}
+			data-row={item.id}
 			data-testid="window-entry"
 			className={cn(
 				"group/row relative not-first:before:absolute not-first:before:top-0 not-first:before:right-3 not-first:before:left-14 not-first:before:h-px not-first:before:bg-line",

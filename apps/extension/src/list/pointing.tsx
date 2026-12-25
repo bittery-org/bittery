@@ -16,7 +16,7 @@ export function Pointing({
 		<div
 			role="status"
 			data-testid="pointing"
-			className="flex min-h-8 items-center gap-2.5 px-3 text-small"
+			className="flex min-h-8 items-center gap-2.5 px-3 text-pretty text-small"
 		>
 			{step === "done" ? (
 				<IconCheck className="shrink-0 text-good" />
@@ -25,7 +25,7 @@ export function Pointing({
 			) : (
 				<IconAtSign className="shrink-0 text-ink-soft" />
 			)}
-			<span className="min-w-0 flex-1 truncate">
+			<span className="min-w-0 flex-1 py-1.5 leading-4.5 [overflow-wrap:anywhere]">
 				{step === "done"
 					? m.point_done({ host })
 					: step === "password"

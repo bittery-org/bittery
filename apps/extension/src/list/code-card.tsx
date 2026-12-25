@@ -3,7 +3,7 @@ import { IconCircleAlert, IconSmartphone } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import type { ListContent } from "@/runtime/list-messages";
-import { Failed, Logins } from "./save-card";
+import { Failed, Logins, OtherPeople } from "./save-card";
 import type { Really } from "./use-seen";
 
 /** Sets up the one-time codes that the page shows a QR code for. */
@@ -67,7 +67,6 @@ export function CodeCard({
 				</p>
 			</div>
 		);
-	const others = logins[login ?? -1]?.otherPeople ?? 0;
 	return (
 		<div data-testid="code-card" className="p-2">
 			<h1 className="font-semibold text-value">{m.code_title()}</h1>
@@ -80,9 +79,7 @@ export function CodeCard({
 					onChoose={setLogin}
 				/>
 				<p className="mt-2 text-pretty text-ink-soft">{m.code_text()}</p>
-				{others > 0 && (
-					<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
-				)}
+				<OtherPeople count={logins[login ?? -1]?.otherPeople} />
 			</div>
 			{hasFailed && <Failed />}
 			<div className="mt-3 flex justify-end gap-1.5">

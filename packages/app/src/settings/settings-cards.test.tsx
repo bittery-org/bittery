@@ -50,6 +50,8 @@ const client = {
 		return kit;
 	},
 	writeEmergencyKit: async () => "bittery:emergency-kit?…",
+	checkEmergencyKit: async (input: { lastCharacters: string }) =>
+		kit.secretKey.endsWith(input.lastCharacters),
 	changeCredentials: async ({
 		change: { type, code },
 	}: {
@@ -83,7 +85,13 @@ const client = {
 	},
 };
 let isTravelling = false;
-const { toast } = await import("@bittery/ui");
+let message = "";
+const toast = Object.assign(
+	(text: string) => {
+		message = text;
+	},
+	{ error: () => {} },
+);
 mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	DEVICE_SESSIONS_RESOURCE: "deviceSessions",
@@ -244,6 +252,14 @@ test("the new key counts only once its sheet is saved", async () => {
 	expect(screen.getByText(m.kit_check_title())).toBeTruthy();
 });
 
+test("a sheet that was looked at proves its Secret Key and nothing else", async () => {
+	await askForNewKit();
+	await press(m.kit_download());
+	write("last-characters", "7JGLZ");
+	await press(m.kit_check());
+	expect(message).toBe("The Secret Key on your sheet is right.");
+});
+
 test("whoever closes the card before that keeps the old key", async () => {
 	await askForNewKit();
 	await turnTo(null);
@@ -371,6 +387,9 @@ test("the deletion says what goes, and what it cannot do touches nothing", async
 		m.account_delete_items({ count: 2, vaults: "Private" }),
 	);
 	expect(text).toContain(m.account_delete_shared());
+	// What this Device does not have goes as well, for example during a journey.
+	expect(text).toContain("Every vault that only you can see");
+	expect(text).toContain("not on this device");
 	for (const [answer, says] of [
 		[fails("CREDENTIALS_REJECTED"), m.error_master_password_wrong()],
 		[() => ({ type: "blocked" }), m.account_delete_blocked()],

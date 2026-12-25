@@ -29,6 +29,10 @@ Object.assign(globalThis, {
 	KeyboardEvent: (window as unknown as { KeyboardEvent: unknown })
 		.KeyboardEvent,
 	CSS: { escape: (text: string) => text },
+	HTMLInputElement: (window as unknown as { HTMLInputElement: unknown })
+		.HTMLInputElement,
+	HTMLTextAreaElement: (window as unknown as { HTMLTextAreaElement: unknown })
+		.HTMLTextAreaElement,
 });
 window.matchMedia = globalThis.matchMedia;
 window.Element.prototype.scrollIntoView = () => {};

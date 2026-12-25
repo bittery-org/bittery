@@ -127,13 +127,13 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 	return (
 		<SettingForm onSubmit={deleteAccount} data-testid="delete-account-form">
 			<SettingText>
-				{mine.length > 0 && (
-					<b>
-						{count === 1
+				<b>{m.account_delete_all()}</b>{" "}
+				{mine.length > 0 &&
+					`${
+						count === 1
 							? m.account_delete_items_one({ vaults })
-							: m.account_delete_items({ count, vaults })}
-					</b>
-				)}{" "}
+							: m.account_delete_items({ count, vaults })
+					} `}
 				{mine.length < sortedVaults.length && `${m.account_delete_shared()} `}
 				{m.account_delete_final()}
 			</SettingText>

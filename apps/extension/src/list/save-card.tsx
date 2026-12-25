@@ -198,12 +198,11 @@ function Changes({
 }) {
 	const { m } = useI18n();
 	const [only] = logins;
-	const others = logins[chosen ?? -1]?.otherPeople ?? 0;
 	return (
 		<div className="mt-2 text-small">
 			{logins.length === 1 && only ? (
 				<p className="text-pretty text-ink-soft [overflow-wrap:anywhere]">
-					{m.save_change_text({ name: only.userName || only.title })}
+					{m.save_change_text({ name: only.title, vault: only.vaultName })}
 				</p>
 			) : (
 				<Logins
@@ -213,14 +212,24 @@ function Changes({
 					onChoose={onChoose}
 				/>
 			)}
-			{others > 0 && (
-				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
-			)}
+			<OtherPeople count={logins[chosen ?? -1]?.otherPeople} />
 		</div>
 	);
 }
 
-/** Whose it is, and in which Vault. */
+/** Who else gets what is saved. It changes with the login that is chosen. */
+export function OtherPeople({ count = 0 }: { count?: number }) {
+	const { m } = useI18n();
+	return (
+		<p role="status" className="not-empty:mt-1.5">
+			{count === 1
+				? m.save_change_person()
+				: count > 1 && m.save_change_people({ count })}
+		</p>
+	);
+}
+
+/** What it is called, whose it is, and in which Vault. */
 export function Logins({
 	legend,
 	logins,
@@ -247,11 +256,11 @@ export function Logins({
 						onChange={() => onChoose(at)}
 					/>
 					<span className="min-w-0">
-						<span className="block truncate font-medium">
-							{login.userName || login.title}
-						</span>
+						<span className="block truncate font-medium">{login.title}</span>
 						<span className="block truncate text-ink-soft">
-							{[login.vaultName, login.account].filter(Boolean).join(" · ")}
+							{[login.userName, login.vaultName, login.account]
+								.filter(Boolean)
+								.join(" · ")}
 						</span>
 					</span>
 				</label>

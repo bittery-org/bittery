@@ -130,7 +130,7 @@ export function Home({
 	const [copiedId] = useState(() => lastCopied()?.itemId ?? "");
 	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
 	const shownId = openId === undefined && !isSearching ? firstId : openId;
-	useCopyKeys(shownId ?? rows[chosen] ?? null);
+	useCopyKeys(rows[chosen] ?? shownId ?? null);
 
 	const search = (next: string) => {
 		setQuery(next);
@@ -174,7 +174,9 @@ export function Home({
 	};
 	const press = (row: string | undefined) => {
 		if (row?.startsWith("vault:")) return enter(row.slice("vault:".length));
-		if (row) setOpenId(row === shownId ? null : row);
+		if (!row) return;
+		setOpenId(row === shownId ? null : row);
+		setChosen(rows.indexOf(row));
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {

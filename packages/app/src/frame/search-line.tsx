@@ -4,6 +4,7 @@ import {
 	matches,
 	SearchField,
 	Shortcut,
+	spokenShortcut,
 	useEscape,
 } from "@bittery/ui";
 import { useLocation } from "@tanstack/react-router";
@@ -20,8 +21,8 @@ import { HITS, type ResultKeys } from "../search/search-results";
 export type Query = string | null;
 
 /**
- * The search stands on every page in the same place. ⌘K leads here and shows what can be done, and `/`
- * only leads here.
+ * The search stands on every page in the same place. ⌘K leads here and shows what can be done. A single
+ * letter does not, because speech control and the browser itself need those.
  */
 export function SearchLine({
 	input,
@@ -57,16 +58,15 @@ export function SearchLine({
 		input.current?.focus();
 	});
 	const onShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-		if (isLayerOpen()) return;
-		const isCommand =
-			(event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
-		const isTyping = (event.target as Element).closest(
-			"input, textarea, select, [contenteditable]",
-		);
-		if (!isCommand && (event.key !== "/" || isTyping)) return;
+		if (event.key.toLowerCase() !== "k" || event.metaKey === event.ctrlKey)
+			return;
+		if (event.altKey || event.shiftKey || event.isComposing) return;
+		if (event.defaultPrevented || isLayerOpen()) return;
+		// A card covers the search on the phone.
+		if (matches("phone") && document.querySelector("[data-card]")) return;
 		event.preventDefault();
 		input.current?.focus();
-		if (isCommand) onChange(query === "" ? null : "");
+		onChange(query === "" ? null : "");
 	});
 	useEffect(() => {
 		const listener = (event: globalThis.KeyboardEvent) => onShortcut(event);
@@ -96,6 +96,7 @@ export function SearchLine({
 				aria-expanded={isSearching}
 				aria-haspopup="grid"
 				aria-controls={HITS}
+				aria-keyshortcuts={spokenShortcut("⌘K")}
 				aria-label={m.search()}
 				placeholder={
 					vaultName

@@ -6,6 +6,7 @@ import {
 	HiddenSecret,
 	Secret,
 	Shortcut,
+	spokenShortcut,
 } from "@bittery/ui";
 import { IconPlus } from "@bittery/ui/icons";
 import { PasswordHint } from "../security/password-hint";
@@ -157,6 +158,7 @@ function StepCopy({
 			variant={isMain ? "main" : "normal"}
 			size="big"
 			aria-label={label}
+			aria-keyshortcuts={keys && spokenShortcut(keys)}
 			data-first-focus={isMain ? "" : undefined}
 			onClick={onClick}
 			end={
@@ -263,6 +265,7 @@ export function MainValue({ item }: { item: Item }) {
 				size="big"
 				data-first-focus=""
 				aria-label={m.item_copy_step({ label })}
+				aria-keyshortcuts={spokenShortcut("⌘C")}
 				onClick={() => void copyStep(item, step)}
 				end={
 					<Shortcut

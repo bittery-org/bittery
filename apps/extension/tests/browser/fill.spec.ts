@@ -193,7 +193,7 @@ test("somebody shows the fields once, and then it works by itself in this page",
 		await expect.poll(text).toContain("cannot find the fields");
 		await click("Show the fields");
 		await expect.poll(text).toBe("");
-		await expect.poll(said).toContain("the user name");
+		await expect.poll(said).toContain("the username");
 		await page.keyboard.press("Escape");
 		await expect.poll(said).toBe("");
 		await page.click("[name=one]");
@@ -202,10 +202,14 @@ test("somebody shows the fields once, and then it works by itself in this page",
 
 		await openOver("unclear");
 		await click("Show the fields");
-		await expect.poll(said).toContain("the user name");
-		await page.click("[name=one]");
+		await expect.poll(said).toContain("the username");
+		// Enter means the field too, and does not send the form.
+		const address = page.url();
+		await page.focus("[name=one]");
+		await page.keyboard.press("Enter");
 		await expect.poll(said).toContain("the password");
 		expect(await typed()).toEqual(["", ""]);
+		expect(page.url()).toBe(address);
 		await page.click("[name=two]");
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(said).toContain(`in this browser for ${host}`);
