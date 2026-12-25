@@ -60,7 +60,10 @@ struct RootView: View {
 			// Whoever signs in anew begins at the beginning.
 			let here = model.accounts.filter { $0.access != .signedOut }.map(\.accountId)
 			places.forget(allBut: here)
-			if !model.accounts.isEmpty || root == .signIn(nil) { VaultMemory.forget(allBut: here) }
+			if !model.accounts.isEmpty || root == .signIn(nil) {
+				VaultMemory.forget(allBut: here)
+				Task { await Suggestions.shared.forget(allBut: Set(here)) }
+			}
 		}
 	}
 

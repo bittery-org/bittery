@@ -381,6 +381,8 @@ struct TravelSheet: View {
 		if isBusy { return }
 		(isBusy, problem) = (true, nil)
 		defer { isBusy = false }
+		// Before the first Vault goes. What stays comes back with the next look at the Items.
+		await Suggestions.shared.empty()
 		switch await model.core.request(.enableTravelMode(accountId: model.accountId, stayingVaultIds: vaults.map(\.vaultId).filter(staying.contains))) {
 		case .succeeded(.travelMode(_, .confirmed)):
 			model.messages.say(.travelOnNow)

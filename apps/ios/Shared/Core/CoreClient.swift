@@ -21,6 +21,9 @@ protocol CoreClient: Sendable {
 	/// Comes before anything else once somebody is back. Answers whether what is observed still counts: if the
 	/// databases were reset meanwhile, everything has to be asked for anew.
 	func wake() async -> Bool
+
+	/// Ends all work and lets go of every file. The next question opens it again.
+	func shutdown() async
 }
 
 extension CoreClient {
@@ -32,6 +35,7 @@ extension CoreClient {
 	func picture(_ url: String) async -> Data? { nil }
 	func sleep() async {}
 	func wake() async -> Bool { true }
+	func shutdown() async {}
 }
 
 /// Says only the code. What Core writes beside it is not for a person and not for a log.

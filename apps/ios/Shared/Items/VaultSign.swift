@@ -45,3 +45,25 @@ struct TagDot: View {
 		Circle().fill(look.tags[color % look.tags.count]).frame(width: 8, height: 8).accessibilityHidden(true)
 	}
 }
+
+/// The sign for a name that Core knows.
+func vaultSign(_ icon: String?) -> ImageResource {
+	switch icon {
+	case "person", "lock": .lucideUserRound
+	case "heart": .lucideHeart
+	case "house": .lucideHouse
+	case "hammer": .lucideHammer
+	case "school": .lucideGraduationCap
+	case "briefcase": .lucideBriefcase
+	case "key": .lucideKeyRound
+	case "shield": .lucideShield
+	case "car": .lucideCar
+	case "piggy_bank": .lucidePiggyBank
+	case "plane": .lucidePlane
+	case "music": .lucideMusic
+	case "games": .lucideGamepad2
+	case "leaf": .lucideLeaf
+	case "square_terminal": .lucideSquareTerminal
+	default: .lucideFolder
+	}
+}
