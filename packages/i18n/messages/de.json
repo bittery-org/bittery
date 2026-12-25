@@ -87,6 +87,7 @@
 	"vaults_import_warning_attachments_skipped": "{title}: Anhänge wurden beim Import übersprungen.",
 	"vaults_import_warning_category_fallback": "{title}: Unbekannte Kategorie \"{sourceCategory}\", als Login importiert.",
 	"vaults_import_warning_totp_secret_missing": "{title}: Kein TOTP-Geheimnis gefunden, als sichere Notiz importiert.",
+	"vaults_import_warning_totp_kept_in_field": "{title}: Aus einem Schlüssel kann Bittery hier keinen Einmalcode erzeugen. Er steht in einem verdeckten Feld.",
 	"vaults_import_warning_reprompt_not_supported": "{title}: Die erneute Master-Passwort-Abfrage wird nicht unterstützt und wurde nicht importiert.",
 	"vaults_import_warning_unsupported_item_type": "{title}: Der Eintragstyp \"{sourceCategory}\" wird noch nicht unterstützt und wurde übersprungen.",
 	"vaults_import_warning_passkeys_skipped": "{title}: Passkeys können nicht übertragen werden und wurden übersprungen.",
