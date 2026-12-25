@@ -34,6 +34,15 @@ class FieldUseTest {
 	}
 
 	@Test
+	fun `a browser can name the password first`() {
+		check("Firefox", "Anmelden", password("password pass Passwort", "current-password") to Password, text("username user Benutzername", "username") to UserName)
+		check("without names", "Anmelden", password("p Passwort") to Password, text("k Kundennummer") to UserName)
+		check("an address", "Anmelden", password("p Passwort") to Password, email("mail") to UserName)
+		check("a newsletter", "Anmelden", password("p Passwort") to Password, email("newsletter") to null)
+		check("more of the page", "Anmelden", password("p Passwort") to Password, email("mail") to null, text("Nachricht") to null)
+	}
+
+	@Test
 	fun `a sign-in over several pages`() {
 		check("user name", "Weiter", email("identifier E-Mail oder Telefonnummer") to UserName)
 		check("named", "", text("i0116", "username") to UserName)

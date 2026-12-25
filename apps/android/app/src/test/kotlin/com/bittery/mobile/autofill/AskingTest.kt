@@ -36,4 +36,14 @@ class AskingTest {
 		assertTrue("it can stand in a frame of another website", asking(chrome, Screen(CHROME, ADDRESS, isOwnAddress = false)) is Asking.Page)
 		assertTrue(asking(chrome, Screen(CHROME, address = null)) is Asking.Page)
 	}
+
+	@Test
+	fun `an address is written so that nobody can take it for another one`() {
+		assertEquals("https://shop.example", addressOf("https", "Shop.example"))
+		assertEquals("https://xn--shp-ted.example", addressOf("https", "sh\u043Ep.example"))
+		assertEquals("http://nas", addressOf(null, "nas"))
+		assertEquals("http://[2001:db8::7]", addressOf("http", "[2001:db8::7]"))
+		for (odd in listOf("", "a b", "\u202e:::[x", "x/y", "a..b", "shop.example@evil.example")) assertEquals(odd, "", addressOf("https", odd))
+		assertEquals(Asking.Page(null, CHROME, "An app"), asking(chrome, Screen(CHROME, "", isOwnAddress = true)))
+	}
 }

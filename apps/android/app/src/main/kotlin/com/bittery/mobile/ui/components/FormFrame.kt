@@ -70,5 +70,5 @@ fun FormHead(title: String, onBack: () -> Unit) =
 	}
 
 /** Lies above something that rests. A finger and TalkBack find nothing below it. */
-private fun Modifier.stopsTouch() =
+fun Modifier.stopsTouch() =
 	pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }

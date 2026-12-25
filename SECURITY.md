@@ -205,9 +205,24 @@ What this cannot do:
 - **A device that never comes online again** keeps its encrypted copy. So does a browser that was closed: it keeps the session only as long as its tab is open, and nobody can be told anything without one.
 - **If Bittery was unlocked** when the device went missing, somebody may have read what is in it. Change those passwords.
 
+### What Phones Keep
+
+An app on a phone keeps an encrypted copy of your vaults, so that it works without a connection. Titles, user names, addresses and everything secret in it are encrypted with your keys. Readable for whoever can read the files of the phone are the address of your server, the names of vaults and of the people in them with their email addresses, the kind of each item, IDs and times. The Secret Key, the session and what biometrics open are encrypted once more with a key of the device.
+
+| | iOS | Android |
+| --- | --- | --- |
+| Key of the device | In the Keychain, for this device only, never in iCloud | In the Android Keystore, never exported |
+| Key for biometrics | In the Secure Enclave. A new face or finger makes it useless, and the code of the phone does not replace it | In the Android Keystore. A new face or finger makes it useless, and the code of the phone does not replace it |
+| Files | Unreadable while the phone is locked | Encrypted by the system together with the phone |
+| Backups | Left out | Left out |
+
+To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login.
+
+If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+
 ### Travel Mode
 
-For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
+For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as Bittery runs there and is online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
 
 A recovery is the exception. It needs a code from your email and your Recovery Key, and replaces the wrapped keys of all your vaults. So the server then sends the ID and the wrapped key of every vault, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 

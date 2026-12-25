@@ -15,7 +15,7 @@ pub(super) struct Contact {
 }
 
 impl Contact {
-    fn is_offline(&self) -> bool {
+    pub(super) fn is_offline(&self) -> bool {
         self.silent >= SILENT_REQUESTS
     }
 

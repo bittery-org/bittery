@@ -12,9 +12,14 @@ import kotlinx.coroutines.launch
 
 /** Asks where a login goes that somebody typed somewhere else, and what is new about it. */
 class SaveActivity : PrivateActivity() {
+	/** The question that this page was opened for. */
+	private var typed: Typed? = null
+
+	override val isOpenedByOthers = true
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val typed = graph.typed.waiting.value ?: return finish()
+		this.typed = typed
 		lifecycleScope.launch {
 			graph.typed.waiting.first { it !== typed }
 			finish()
@@ -23,14 +28,14 @@ class SaveActivity : PrivateActivity() {
 			RootScreen(graph) { main ->
 				SaveScreen(graph, main, typed) { isSaved ->
 					if (isSaved) Toast.makeText(this, R.string.mobile_fill_saved, Toast.LENGTH_SHORT).show()
-					graph.typed.forget()
+					graph.typed.forget(typed)
 				}
 			}
 		}
 	}
 
 	override fun onDestroy() {
-		if (isFinishing) graph.typed.forget()
+		if (isFinishing) typed?.let(graph.typed::forget)
 		super.onDestroy()
 	}
 }

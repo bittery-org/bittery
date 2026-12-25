@@ -5,6 +5,8 @@ struct Offer: Identifiable, Hashable {
 	enum Kind: Hashable { case login(address: String), passkey(credentialId: String), place(PasskeyPlace) }
 
 	let kind: Kind
+	/// Codes can also be in an Item of their own.
+	var category = ItemCategory.login
 	let accountId: String
 	let itemId: String?
 	let title: String
@@ -13,6 +15,10 @@ struct Offer: Identifiable, Hashable {
 	let vaultName: String
 	/// The address that was saved, if it is not the one that is open.
 	var savedFor: String?
+	/// Nobody knows whether it belongs here, so somebody says it each time.
+	var isUncertain = false
+	/// Saved for an encrypted page, and this one is not.
+	var losesEncryption = false
 
 	var id: String { "\(accountId)/\(itemId ?? vaultId)/\(kind)" }
 	/// A new passkey can come to a Login that is here, or into a Vault.
@@ -47,22 +53,40 @@ final class AutoFillModel {
 	var query = "" { didSet { if query.isEmpty { found = [] } } }
 	private(set) var found: [Offer] = []
 	/// A Login that does not belong to the page. Somebody sees both addresses first.
-	var foreign: Offer?
-	private(set) var joining: Joining?
+	var foreign: Offer? { didSet { if foreign != nil { askedAt = .now } } }
+	/// It fits, but whoever listens on the way could read it.
+	var readable: Offer? { didSet { if readable != nil { askedAt = .now } } }
+	/// Nothing fits, and the page has an address that looks like the one of this Login.
+	private(set) var similar: SimilarLogin?
+	private(set) var joining: Joining? { didSet { if joining != nil { askedAt = .now } } }
 	/// Somebody types the master password now, and wants a face or a finger to do it from the next time on.
 	var wantsBiometrics = false
 	private(set) var isWorking = false
 	private(set) var problem: LocalizedStringResource?
+	/// iOS has named a page at home without its port. Core then says of no Login that it fits.
+	private(set) var isPortOpen = false
 	/// The website wants to know that somebody is there, and the unlock is too long ago.
 	private(set) var asksAgain = false
 	let asked: Asked
 	let core: any CoreClient
 	private let suggested: Suggested?
+	/// What iOS shows above the keyboard must not outlive what this process finds out.
+	private let suggestions: Suggestions?
+	private var following: Task<Void, Never>?
+	/// One question can take the place of another below a finger that taps twice. So a new one hears no yes yet.
+	private var askedAt = ContinuousClock.now
+	private let patience: Duration
+	/// Counts up when the page has to look at the Accounts anew.
+	private(set) var rounds = 0
 	private let activeId: String?
 	private let onAnswer: (Answer) -> Void
 
-	init(core: any CoreClient, asked: Asked, suggested: Suggested? = nil, activeId: String?, onAnswer: @escaping (Answer) -> Void) {
-		(self.core, self.asked, self.suggested, self.activeId, self.onAnswer) = (core, asked, suggested, activeId, onAnswer)
+	init(
+		core: any CoreClient, asked: Asked, suggested: Suggested? = nil, suggestions: Suggestions? = nil, patience: Duration = .milliseconds(500),
+		activeId: String?, onAnswer: @escaping (Answer) -> Void
+	) {
+		(self.core, self.asked, self.suggested, self.suggestions) = (core, asked, suggested, suggestions)
+		(self.patience, self.activeId, self.onAnswer) = (patience, activeId, onAnswer)
 	}
 
 	/// What is open in the page or app, as somebody reads it.
@@ -74,13 +98,47 @@ final class AutoFillModel {
 		}
 	}
 
+	/// Whoever is in the same network can read what goes to this page.
+	var isPageReadable: Bool {
+		guard let address = websites.first, address.hasPrefix("http://") else { return false }
+		return !["localhost", "127.0.0.1", "[::1]"].contains(hostOf(address).split(separator: ":").first.map(String.init) ?? "")
+	}
+
 	var accounts: [AccountStatus] = []
+
+	private var hearsYes: Bool { ContinuousClock.now - askedAt >= patience }
+
+	/// What is open here closes after the same time as in the app, and then somebody unlocks again.
+	func watch() async {
+		await open()
+		var openIds: Set<String> = []
+		do {
+			for try await projection in core.observe(.runtimeStatus(accountId: nil)) {
+				guard case .runtimeStatus(let status)? = projection else { continue }
+				let before = openIds
+				openIds = Set(status.accounts.filter { $0.access == .unlocked }.map(\.accountId))
+				guard case .open(let account) = stage, before.contains(account.accountId), !openIds.contains(account.accountId),
+					let now = status.accounts.first(where: { $0.accountId == account.accountId })
+				else { continue }
+				close(now)
+			}
+		} catch {}
+	}
+
+	private func close(_ account: AccountStatus) {
+		(offers, found, similar, foreign, readable, joining, query, problem) = ([], [], nil, nil, nil, nil, "", nil)
+		stage = account.access == .signedOut ? .nobody : .locked(account)
+	}
+
+	/// iOS stops this process with the answer.
+	func finish() async { await following?.value }
 
 	func open() async {
 		do {
 			for try await projection in core.observe(.runtimeStatus(accountId: nil)) {
 				guard case .runtimeStatus(let status)? = projection else { continue }
 				accounts = status.accounts.filter { $0.access != .signedOut }
+				follow { [accounts] in await $0.forget(allBut: Set(accounts.map(\.accountId))) }
 				guard let account = accounts.active(suggested?.accountId ?? activeId) else { stage = .nobody; break }
 				if account.access == .unlocked, !asksAgain { break }
 				stage = .locked(account)
@@ -97,11 +155,24 @@ final class AutoFillModel {
 		// That is for the next time. If the system makes no key, this answer comes all the same.
 		if wantsBiometrics { _ = await core.request(.setBiometricEnabled(accountId: account.accountId, enabled: true)) }
 		await find()
+		follow { [core] in await $0.follow(account.accountId, core) }
 		guard let suggested else { return }
 		// Somebody has chosen above the keyboard already.
-		if let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) { return await choose(offer) }
-		// iOS names no port, and at home two of them can be two services. So somebody says whether it is the right one.
-		if let website { foreign = await logins(like: website, in: account).first { $0.itemId == suggested.itemId } }
+		if let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) { await pick(offer) }
+	}
+
+	private func follow(_ change: @escaping @Sendable (Suggestions) async -> Void) {
+		guard let suggestions else { return }
+		let before = following
+		following = Task {
+			await before?.value
+			await change(suggestions)
+		}
+	}
+
+	/// Somebody has touched it. What speaks against it comes first.
+	func pick(_ offer: Offer) async {
+		if offer.isUncertain { foreign = offer } else if offer.losesEncryption { readable = offer } else { await choose(offer) }
 	}
 
 	private func find() async {
@@ -119,11 +190,14 @@ final class AutoFillModel {
 		var found: [Offer] = []
 		for website in websites {
 			guard case .succeeded(.loginsFound(let logins)) = await core.request(.findLogins(address: website)) else { continue }
-			for login in logins.logins where !found.contains(where: { $0.itemId == login.itemId && $0.accountId == login.accountId }) {
+			isPortOpen = isPortOpen || logins.isPortOpen
+			similar = similar ?? logins.similar
+			for login in logins.logins + logins.sameHost where !found.contains(where: { $0.itemId == login.itemId && $0.accountId == login.accountId }) {
 				found.append(
 					Offer(
 						kind: .login(address: website), accountId: login.accountId, itemId: login.itemId, title: login.title, userName: login.userName,
-						vaultId: login.vaultId, vaultName: login.vaultName, savedFor: login.isExact ? nil : hostOf(login.address)))
+						vaultId: login.vaultId, vaultName: login.vaultName, savedFor: login.isExact ? nil : hostOf(login.address),
+						isUncertain: logins.sameHost.contains(login), losesEncryption: login.losesEncryption))
 			}
 		}
 		return found
@@ -146,20 +220,19 @@ final class AutoFillModel {
 	func search() async {
 		let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !asked.isEmpty, case .open(let account) = stage else { return }
-		let logins = await logins(like: asked, in: account)
-		if !Task.isCancelled { found = logins }
-	}
-
-	private func logins(like asked: String, in account: AccountStatus) async -> [Offer] {
 		let request = RuntimeRequest.searchItems(accountId: account.accountId, query: asked, vaultId: nil)
-		guard case .succeeded(.itemsFound(let result)) = await core.request(request) else { return [] }
-		return (result.here + result.elsewhere).map(\.item).filter { $0.category == .login }.map { login in
+		guard case .succeeded(.itemsFound(let result)) = await core.request(request), !Task.isCancelled else { return }
+		let step: ItemStep = wantsCode ? .code : .password
+		let logins = (result.here + result.elsewhere).map(\.item).filter { $0.steps.contains(step) }
+		found = logins.map { login in
 			let userName = if case .text(let name)? = login.detail { name } else { "" }
 			return Offer(
-				kind: .login(address: Self.unknown), accountId: account.accountId, itemId: login.itemId, title: login.title, userName: userName,
+				kind: .login(address: Self.unknown), category: login.category, accountId: account.accountId, itemId: login.itemId, title: login.title, userName: userName,
 				vaultId: login.vaultId, vaultName: "", savedFor: login.website ?? "")
 		}
 	}
+
+	private var wantsCode: Bool { if case .code = asked { true } else { false } }
 
 	/// An app that has proved no website has no address. This one belongs to nobody, so nothing ever fits to it.
 	private static let unknown = "https://app.invalid"
@@ -171,9 +244,16 @@ final class AutoFillModel {
 		}
 	}
 
+	/// Somebody knows that others can read it, and wants it all the same.
+	func chooseReadable() async {
+		guard let offer = readable, hearsYes else { return }
+		await choose(offer)
+		readable = nil
+	}
+
 	/// Somebody has seen both addresses, and wants it all the same.
 	func chooseForeign() async {
-		guard let offer = foreign else { return }
+		guard let offer = foreign, hearsYes else { return }
 		await choose(offer, isForeign: true)
 		foreign = nil
 	}
@@ -193,7 +273,6 @@ final class AutoFillModel {
 
 	private func fill(_ offer: Offer, _ address: String, _ isForeign: Bool) async {
 		guard let itemId = offer.itemId else { return }
-		let wantsCode = if case .code = asked { true } else { false }
 		let request = RuntimeRequest.fillIn(
 			accountId: offer.accountId, address: address, isForeign: isForeign, itemId: itemId, place: nil,
 			wanted: wantsCode ? [.oneTimeCode] : [.userName, .password])
@@ -205,8 +284,8 @@ final class AutoFillModel {
 		} else {
 			guard let password = texts[.password] else { return problem = .autofillNoPassword(title: offer.title) }
 			let answer = Answer.password(userName: texts[.userName] ?? "", password: password)
-			// An app that has proved no website has no address that a Login could keep.
-			if isForeign, let address = websites.first, let vault = await vault(of: offer), vault.role != .readOnly {
+			// An app that has proved no website has no address that a Login could keep, and one without its port counts for too much.
+			if isForeign, !isPortOpen, let address = websites.first, let vault = await vault(of: offer), vault.role != .readOnly {
 				let others = vault.members.filter { !$0.isYou }.count
 				joining = Joining(offer: offer, address: address, vaultName: vault.name, otherPeople: others, answer: answer)
 			} else {
@@ -227,7 +306,7 @@ final class AutoFillModel {
 
 	/// The page gets its answer either way, also if the address could not be kept.
 	func join(_ belongs: Bool) async {
-		guard let joining, !isWorking else { return }
+		guard let joining, !isWorking, !belongs || hearsYes else { return }
 		isWorking = true
 		defer { isWorking = false }
 		if belongs, let itemId = joining.offer.itemId {
@@ -275,13 +354,17 @@ final class AutoFillModel {
 		// A new Core begins locked.
 		await core.shutdown()
 		await open()
+		rounds += 1
 	}
 
 	private func answer(to request: RuntimeRequest) async -> RuntimeResponse? {
 		switch await core.request(request) {
 		case .succeeded(let answer): return answer
 		case .failed(let error):
-			problem = error.code.text
+			if error.code == .accountLocked, case .open(var account) = stage {
+				account.access = .locked
+				close(account)
+			} else { problem = error.code.text }
 			return nil
 		}
 	}

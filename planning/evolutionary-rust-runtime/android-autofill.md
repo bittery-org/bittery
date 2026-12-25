@@ -1,6 +1,6 @@
 # Android: autofill and passkeys
 
-The plan for part 4. Autofill works from Android 11, passkeys from Android 14, because older versions let no other app
+How it works, and why. Autofill works from Android 11, passkeys from Android 14, because older versions let no other app
 answer for them.
 
 ## Who answers, and what it holds
@@ -35,9 +35,16 @@ Android: the list would go through the other app, and it could fetch every login
 Never the name of a package alone. Android gives the package, and the app reads its signing certificate.
 
 - **A browser on the list.** Its certificate has to fit too. Then the address it reports counts, and Core matches it like in
-  the Extension. Only fields with the same address as the one in focus are filled.
+  the Extension. Only fields with the same address as the one in focus are filled. The field has to name its address
+  itself. Some browsers name only the one of the whole page, and then a frame of somebody else looks as if it belonged to
+  it. There Bittery suggests nothing: whoever chooses by hand sees which page it is, and says that it is the right one.
 - **A browser that is not on the list** is an app like any other. Its address is ignored, it gets no passkey, and a password
   only when somebody chooses it by hand on a page that says so.
+- **A page inside of an app** is not the app. It gets no suggestion and nothing is remembered for it. Whoever fills it in
+  by hand sees what the page says it is, and which app shows it.
+- **At home** many services live at one address and differ by the port, which Android does not name. So Core suggests
+  nothing there. The logins of the same machine come first, each with its address, and Bittery asks whether this is the
+  right one. A new login shows the address before it is saved, so that somebody can add the port.
 - **An app** belongs to a website if that website says so in its Digital Asset Links, for this package and this certificate
   (`delegate_permission/common.get_login_creds`). **Core checks it**, because it is a rule about secrets: it asks only
   websites of saved logins whose name is a part of the package, over https, without redirects, with a limit for size and time.
@@ -51,6 +58,16 @@ Never the name of a package alone. Android gives the package, and the app reads 
 The list is the public one that Google Password Manager uses, without its test builds. A script copies it into the
 repository, as with the public suffixes, and a person reads the difference. The app never loads it.
 
+An address is always written so that no letter can pass for another one (`xn--…`).
+
+## What comes from other apps
+
+The structure of a form and the request for a passkey are written by the app that asks. So they are read away from the main
+thread and only up to a certain length, and one that makes no sense gets no answer. A service of our own stands in front of
+the one of AndroidX for that. The pages that another app can open take no touch in their first half second, and none while
+something else lies above them. Which parts of Bittery other apps can start is a list in `scripts/check-exported.mjs`, and
+CI compares it with the finished app.
+
 ## Passkeys
 
 Core signs, and the host never sees a private key. The requests exist only with the feature `mobile`: the build for the
@@ -60,7 +77,8 @@ Web does not know them, so neither the Web nor the Extension can send one by mis
   `CallingAppInfo.getOrigin(list)` has returned for a browser on the list. Core still checks that the origin may speak for
   the relying party. A website that shares its passkeys with another domain ("related origins") is therefore refused.
 - `app { package, certificates }`. No hash. Core writes the client data itself with the origin `android:apk-key-hash:…`, and
-  the relying party has to name the app in its Digital Asset Links. No connection, no signature.
+  the relying party has to name the app in its Digital Asset Links. No connection, no signature. If it does not, the page
+  says so.
 - `system { relyingParty, clientDataHash }` is for iOS, where the system has checked the origin.
 
 **Core alone says whether the person is verified**, in the same way for both phones. It notes the moment of the last unlock
@@ -70,7 +88,7 @@ which a host could claim it.
 ## Saving
 
 Android asks whether to save, and Bittery then shows its own page: what is new, into which Vault, and who sees it. Core
-decides with `findWhatToSave`. While it is locked it has to be unlocked first. A password that Bittery made for the page is
+decides with `findWhatToSave`. Where nothing may be suggested, nothing that is there already is replaced either. While it is locked it has to be unlocked first. A password that Bittery made for the page is
 kept with `noteMadePassword` as soon as it is filled in.
 
 ## Turning it on
@@ -85,15 +103,9 @@ a switch of its own; Bittery says so and opens that page. A line in Bittery show
 - The names of the logins that fit are with Android as long as they are shown. That is why a locked Bittery gives none.
 - Old browsers that only work with the "compatibility mode" are left out: there the address comes from a text on the screen.
 
-## Order and proof
+## Which apps Bittery can see
 
-1. Core: Digital Asset Links, the two requests, the remembered choice. Tests with a wrong certificate, another relying party,
-   a redirect, no connection, a hash without a trusted caller.
-2. What a field is for, as one pure function with the table of the Extension.
-3. Autofill, then passkeys, then saving.
-4. On the emulator with Chrome, a small app signed with another key, and one that only copies the name of a browser.
-
-**Which apps Bittery can see.** Browsers, because the manifest names them. Android hides every other app from it, and Bittery
+Browsers, because the manifest names them. Android hides every other app from it, and Bittery
 does not ask for the permission to see them all. So a new app first gets only "Choose in Bittery". As soon as somebody opens
 that page from there, Android lets Bittery read the certificate, and the page already knows which logins belong to the app.
 From then on they stand below the field, until the phone starts again.

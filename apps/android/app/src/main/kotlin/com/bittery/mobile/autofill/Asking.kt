@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
 import android.content.pm.SigningInfo
+import android.text.TextUtils
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.PhoneApp
+import java.net.IDN
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -41,6 +43,22 @@ data class Screen(
 	val isOwnAddress: Boolean = false,
 )
 
+/**
+ * As a browser writes it, so letters that only look alike show up as `xn--…`. Empty for a name that no website can
+ * have: then it is a page all the same, and one without an address.
+ */
+fun addressOf(scheme: String?, domain: String): String {
+	val host =
+		try {
+			IDN.toASCII(domain).lowercase()
+		} catch (_: IllegalArgumentException) {
+			""
+		}
+	return if (HOST.matches(host)) "${scheme ?: "http"}://$host" else ""
+}
+
+private val HOST = Regex("""[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?|\[[0-9a-f:.]+]""")
+
 /** The browsers whose word about the open page counts: the name of the package, and the certificates of each. */
 fun browsersIn(list: String): Map<String, Set<String>> =
 	Json.parseToJsonElement(list).jsonObject.getValue("apps").jsonArray.associate { app ->
@@ -54,12 +72,15 @@ fun askingOf(app: PhoneApp, label: String, screen: Screen, browsers: Map<String,
 	val isBrowser = app.certificates.any(known::contains)
 	val address = screen.address
 	return when {
-		isBrowser && address != null && screen.isOwnAddress -> Asking.Website(address)
+		isBrowser && !address.isNullOrEmpty() && screen.isOwnAddress -> Asking.Website(address)
 		// A browser is never an app that a login belongs to. What it shows is somebody else's.
-		isBrowser || address != null -> Asking.Page(address, app.packageName, label)
+		isBrowser || address != null -> Asking.Page(address?.ifEmpty { null }, app.packageName, label)
 		else -> Asking.App(app, label)
 	}
 }
+
+private const val LONGEST_LABEL = 200
+private const val WIDEST_LABEL = 400f
 
 /** Looks at the apps of this phone. */
 class Callers(private val context: Context) {
@@ -96,7 +117,8 @@ class Callers(private val context: Context) {
 
 	private fun labelOf(packageName: String) =
 		try {
-			packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString()
+			// An app writes its own name, and it could be a whole page of text.
+			TextUtils.makeSafeForPresentation(packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString(), LONGEST_LABEL, WIDEST_LABEL, TextUtils.SAFE_STRING_FLAG_TRIM or TextUtils.SAFE_STRING_FLAG_FIRST_LINE).toString().ifEmpty { packageName }
 		} catch (_: NameNotFoundException) {
 			packageName
 		}

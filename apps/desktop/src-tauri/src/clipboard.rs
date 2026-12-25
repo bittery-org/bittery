@@ -6,6 +6,7 @@
 
 use std::{sync::Mutex, time::Duration};
 
+use bittery_client_core::elapsed_ms;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::tauri_api::CopyToClipboardArgs;
@@ -58,13 +59,22 @@ fn copy<R: Runtime>(
     if let Some(secret) = secret.clone() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(clear_after).await;
+            until_passed(clear_after).await;
             // It fails only when the app is quitting, and that clears too.
             let _ = app.run_on_main_thread(move || secret.clear());
         });
     }
     *app.state::<LastSecret>().0.lock().unwrap() = secret;
     Ok(())
+}
+
+/// Also while the computer sleeps. The timer stands still then, so it is asked every second.
+async fn until_passed(time: Duration) {
+    let begin = elapsed_ms();
+    let passed = || Duration::from_millis(elapsed_ms().saturating_sub(begin));
+    while let Some(left) = time.checked_sub(passed()).filter(|left| !left.is_zero()) {
+        tokio::time::sleep(left.min(Duration::from_secs(1))).await;
+    }
 }
 
 pub(crate) fn clear_on_quit<R: Runtime>(app: &AppHandle<R>) {

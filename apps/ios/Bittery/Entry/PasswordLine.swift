@@ -89,7 +89,7 @@ struct PasswordLine: View {
 
 	/// The fields for the recipe need the room of the keyboard.
 	private func make() {
-		UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+		hideKeyboard()
 		Task { if let password = await maker.make(with: model.core) { model.use(made: password) } }
 	}
 

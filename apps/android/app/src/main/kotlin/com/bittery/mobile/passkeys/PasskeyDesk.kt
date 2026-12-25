@@ -34,8 +34,12 @@ class PasskeyDesk(private val core: CoreClient) {
 	suspend fun find(caller: PasskeyCaller, wish: PasskeyWish): List<PasskeyChoice> =
 		(core.answer(RuntimeRequest.FindPhonePasskeys(allowed = wish.allowed, caller = caller, rpId = wish.rpId)) as? RuntimeResponse.PasskeyChoices)?.choices.orEmpty()
 
-	suspend fun places(caller: PasskeyCaller, wish: NewPasskeyWish): List<PasskeyChoice> =
-		(core.answer(RuntimeRequest.FindPhonePasskeyPlaces(caller = caller, rpId = wish.rpId, userName = wish.userName)) as? RuntimeResponse.PasskeyChoices)?.choices.orEmpty()
+	/** `null` when the website does not name the app that asks. */
+	suspend fun places(caller: PasskeyCaller, wish: NewPasskeyWish): List<PasskeyChoice>? {
+		val outcome = core.request(RuntimeRequest.FindPhonePasskeyPlaces(caller = caller, rpId = wish.rpId, userName = wish.userName))
+		if (outcome is RuntimeOutcome.Failed && outcome.value.code == RuntimeErrorCode.AccessDenied) return null
+		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.PasskeyChoices)?.choices.orEmpty()
+	}
 
 	suspend fun use(caller: PasskeyCaller, wish: PasskeyWish, hash: ByteArray?, chosen: PasskeyTask.Use): PasskeyOutcome {
 		val passkey =

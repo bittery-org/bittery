@@ -206,7 +206,7 @@ impl<K> Default for SideBySide<'_, K> {
 }
 
 impl<'a, K: PartialEq> SideBySide<'a, K> {
-    fn contains(&self, key: &K) -> bool {
+    pub(super) fn contains(&self, key: &K) -> bool {
         self.0.iter().any(|(known, _)| known == key)
     }
 
@@ -227,13 +227,26 @@ impl<'a, K: PartialEq> SideBySide<'a, K> {
 }
 
 impl Runtime {
+    /// Whether another process does everything but answer.
+    pub(super) fn only_answers(&self) -> bool {
+        let config = self.auth_client_config.as_ref();
+        config.is_some_and(|config| config.only_answers)
+    }
+
     /// Everything that happens without a request of the host. The host only polls this, so it owns
     /// how long it runs. It ends with the Runtime.
     #[doc(hidden)]
     pub async fn run_background_work(self: Arc<Self>) {
         let config = self.auth_client_config.as_ref();
-        if config.is_none_or(|config| config.only_answers) {
-            // Nobody can sign in here, or somebody else does all of it.
+        if config.is_none() {
+            // Nobody can sign in here.
+            return;
+        }
+        #[cfg(feature = "mobile")]
+        if self.only_answers() {
+            // Somebody else does everything but this. What is open here closes after the same time as in the
+            // app, and a Travel policy that came too late for the unlock still counts.
+            tokio::join!(self.run_inactivity(), self.hear_late_policies());
             return;
         }
         #[cfg(feature = "mobile")]

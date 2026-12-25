@@ -9,11 +9,11 @@ struct SignInView: View {
 	@State private var model: SignInModel
 
 	init(
-		core: any CoreClient, known: AccountDisplayIdentity?, ended: AccountWaitingReason? = nil,
+		core: any CoreClient, known: AccountDisplayIdentity?, needsAddress: Bool = false,
 		onSignedIn: @escaping (String) -> Void, onForgotten: @escaping (Forgotten) -> Void, onLeave: (() -> Void)? = nil
 	) {
 		(self.onForgotten, self.onLeave) = (onForgotten, onLeave)
-		_model = State(initialValue: SignInModel(core: core, known: known, ended: ended, onSignedIn: onSignedIn))
+		_model = State(initialValue: SignInModel(core: core, known: known, needsAddress: needsAddress, onSignedIn: onSignedIn))
 	}
 
 	var body: some View {
@@ -49,7 +49,7 @@ private struct Step<Behind: View, Content: View>: View {
 
 	var body: some View {
 		OutsidePage(serverHost: step == .server ? nil : model.serverHost) {
-			if step == .server { Ended(reason: model.ended) }
+			if step == .server { Ended() }
 			sheet()
 			PageHead(title: title, text: text, step: (step.rawValue + 1, of: SignInStep.allCases.count))
 			content()
@@ -60,11 +60,13 @@ private struct Step<Behind: View, Content: View>: View {
 extension EnvironmentValues {
 	/// Why the Server opens the Account that was here no more. It can come after the page.
 	@Entry var refusal: RuntimeErrorCode?
+	/// Why nothing of the Account is here any more. Core first closes the Account and then says this.
+	@Entry var ended: AccountWaitingReason?
 }
 
 /// Nobody did anything here, so the page has to say what happened.
 private struct Ended: View {
-	let reason: AccountWaitingReason?
+	@Environment(\.ended) private var reason
 	@Environment(\.refusal) private var refusal
 
 	var body: some View {

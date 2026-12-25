@@ -14,22 +14,32 @@ final class Life {
 	/// One after the other, however fast somebody goes and comes back.
 	private var turn: Task<Void, Never>?
 	private var isAsleep = false
+	private var isActive = true
+	/// How often somebody has left.
+	private var departures = 0
+	var isCovered: Bool { cover.isShown }
 
-	init(core: any CoreClient) {
+	init(core: any CoreClient, center: NotificationCenter = .default) {
 		self.core = core
-		let center = NotificationCenter.default
 		center.addObserver(self, selector: #selector(leaves), name: UIScene.willDeactivateNotification, object: nil)
 		center.addObserver(self, selector: #selector(sleeps), name: UIScene.didEnterBackgroundNotification, object: nil)
 		center.addObserver(self, selector: #selector(wakes), name: UIScene.willEnterForegroundNotification, object: nil)
 		center.addObserver(self, selector: #selector(isBack), name: UIScene.didActivateNotification, object: nil)
 	}
 
-	@objc private func leaves() { if hasContent { cover.show() } }
+	@objc private func leaves() {
+		isActive = false
+		if hasContent { cover.show() }
+	}
 
-	@objc private func isBack() { if !isAsleep { cover.hide() } }
+	@objc private func isBack() {
+		isActive = true
+		if !isAsleep { cover.hide() }
+	}
 
 	@objc private func sleeps() {
 		isAsleep = true
+		departures += 1
 		// iOS gives a few seconds, and letting go of a file takes none of them.
 		let time = UIApplication.shared.beginBackgroundTask()
 		next { [core] in
@@ -40,6 +50,7 @@ final class Life {
 
 	@objc private func wakes() {
 		guard isAsleep else { return }
+		let visit = departures
 		next { [self] in
 			let counts = await core.wake()
 			if counts {
@@ -48,8 +59,10 @@ final class Life {
 			} else {
 				onStale()
 			}
+			// Somebody has left again meanwhile, and the next visit needs a look of its own.
+			if visit != departures { return }
 			isAsleep = false
-			cover.hide()
+			if isActive { cover.hide() }
 		}
 	}
 
@@ -66,6 +79,7 @@ final class Life {
 @MainActor
 private final class Cover {
 	private var window: UIWindow?
+	var isShown: Bool { window != nil }
 
 	func show() {
 		let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

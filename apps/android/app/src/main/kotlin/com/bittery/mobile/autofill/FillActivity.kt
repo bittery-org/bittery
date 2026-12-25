@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  * values go into the fields at once. Otherwise somebody unlocks and chooses here.
  */
 class FillActivity : PrivateActivity() {
+	override val isOpenedByOthers = true
 	private var isSeen by mutableStateOf(false)
 
 	override fun onCreate(savedInstanceState: Bundle?) {

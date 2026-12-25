@@ -176,6 +176,7 @@ dependencies = [
  "hmac",
  "idna",
  "js-sys",
+ "libc",
  "percent-encoding",
  "publicsuffix",
  "rusqlite",

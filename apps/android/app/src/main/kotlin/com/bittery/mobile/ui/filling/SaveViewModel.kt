@@ -34,6 +34,10 @@ class SaveViewModel(
 ) : ViewModel() {
 	val title = TextFieldState(typed.asking.name.removePrefix("www."))
 	val userName = typed.userName
+
+	/** Only for a page at home, whose port Android does not say. Somebody sees it and can add the port. */
+	var address by mutableStateOf<TextFieldState?>(null)
+		private set
 	val asking = typed.asking
 
 	/** `null` until Core has answered. */
@@ -53,6 +57,8 @@ class SaveViewModel(
 
 	init {
 		viewModelScope.launch {
+			val website = asking as? Asking.Website
+			if (website != null && desk.find(website).isPortOpen) address = TextFieldState(website.address)
 			val answer = desk.whatToSave(typed, accountId)
 			when (answer) {
 				is WhatToSave.New -> vaultId = answer.vaultId
@@ -88,7 +94,7 @@ class SaveViewModel(
 			EditableLoginItemData(
 				password = typed.password,
 				title = title.text.trim().toString().ifEmpty { asking.name },
-				url = (asking as? Asking.Website)?.address,
+				url = (address?.text?.trim()?.toString() ?: (asking as? Asking.Website)?.address)?.ifEmpty { null },
 				username = userName.ifEmpty { null },
 			)
 		val made = core.answer(RuntimeRequest.CreateItem(new.accountId, EditableItemDraft.Login(data), vaultId ?: return false)) as? RuntimeResponse.Accepted
