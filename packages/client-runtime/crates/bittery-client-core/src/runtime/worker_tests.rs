@@ -1524,6 +1524,74 @@ async fn a_refresh_that_broke_off_goes_on_where_it_was() {
     assert!(again <= 10 - read + 2, "{again} more after {read}");
 }
 
+/// What the Server was asked for since then: pages of Items, single Items, and changes that were sent.
+fn asked(device: &TestRuntime, since: usize) -> (usize, usize, usize) {
+    let state = device.server.state();
+    let received = &state.received[since..];
+    let count = |is_it: &dyn Fn(&Received) -> bool| received.iter().filter(|it| is_it(it)).count();
+    (
+        count(&|it| it.query.contains("phase=items")),
+        count(&|it| it.path.ends_with("/authority")),
+        count(&|it| it.header("idempotency-key").is_some()),
+    )
+}
+
+/// It counts requests and rows and never the time, so it says the same on every computer.
+#[tokio::test]
+async fn a_large_account_costs_no_more_than_it_has_to() {
+    const ITEMS: usize = 1_000;
+    let server = server();
+    for number in 2..ITEMS {
+        server.add_item(HOME, &format!("item-{number}"), &login("One of many"));
+    }
+    let device = TestRuntime::start(&server).await;
+    let begin = || device.server.state().received.len();
+    assert_eq!(asked(&device, 0), (2, 0, 0), "500 Items are one page");
+
+    // One edit here, and one somewhere else.
+    let since = begin();
+    device.accept(device.edit("mail", "Mail, second")).await;
+    device.settle().await;
+    let (pages, items, sent) = asked(&device, since);
+    assert_eq!((pages, sent), (0, 1));
+    assert!(items <= 2, "{items}");
+    let since = begin();
+    device.server.edit_item("mail", &login("Mail, third"));
+    device.settle().await;
+    assert_eq!(asked(&device, since), (0, 1, 0));
+
+    // A Vault with another name.
+    let since = begin();
+    device
+        .server
+        .change(|state| state.rename_vault(HOME, "Another name"));
+    device.settle().await;
+    assert_eq!(asked(&device, since), (0, 0, 0));
+
+    // An Import of five batches that are handed over together.
+    let titles: Vec<_> = (0..200).map(|number| format!("New {number}")).collect();
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    device.server.state().offline = true;
+    for _ in 0..5 {
+        device.accept(import(HOME, &titles)).await;
+    }
+    device.settle().await;
+    device.server.state().offline = false;
+    let since = begin();
+    let refreshes = device.server.state().refreshes;
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.settle().await;
+    let (_, items, sent) = asked(&device, since);
+    assert_eq!((items, sent), (0, 5));
+    let refreshes = device.server.state().refreshes - refreshes;
+    assert!(refreshes <= 2, "{refreshes}");
+    assert_eq!(device.items().len(), ITEMS + 1_000);
+    assert!(!device.has_pending_work());
+}
+
 // ------------------------------------------------------------------ changes that arrive while locked
 
 /// A locked Device cannot store the new content, because nothing here can prove that it opens. Until it
