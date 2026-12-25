@@ -418,6 +418,12 @@ websites: string[]
 forms: ShownForm[]
 type: "shownForms"
 } | {
+answer: ServerLogins
+type: "serverLogins"
+} | {
+own: ServerSignIn[]
+type: "serverSignIns"
+} | {
 /**
  * Something of the Login is still to come, see `FillInNext`.
  */
@@ -1190,6 +1196,23 @@ place: string
 type: "fillInNext"
 userName: (string | null)
 wanted: PageValue[]
+} | {
+accountId: (string | null)
+address: string
+type: "findServerLogins"
+} | {
+accountId: string
+address: string
+itemId: string
+type: "useServerLogin"
+} | {
+accountId: string
+address: string
+itemId: (string | null)
+type: "setServerSignIn"
+} | {
+accountId: string
+type: "readServerSignIns"
 } | {
 accountId: string
 address: string
@@ -2114,6 +2137,60 @@ password: (number | null)
 userName: (number | null)
 }
 /**
+ * The Logins for exactly this server, and what goes by itself.
+ */
+export interface ServerLogins {
+/**
+ * The one that was used last comes first.
+ */
+logins: LoginForPage[]
+/**
+ * One of them, if the person wants to be signed in with it here by itself.
+ */
+own?: (ServerSignIn | null)
+/**
+ * Where a new one would go. `None` when the person may write nowhere.
+ */
+place?: (VaultPlace | null)
+}
+/**
+ * A Login in the list for a page. It carries no secret.
+ */
+export interface LoginForPage {
+accountId: string
+/**
+ * The saved address that was compared with the page.
+ */
+address: string
+/**
+ * Whether the person may add an address to it.
+ */
+canAddAddress: boolean
+isExact: boolean
+itemId: string
+/**
+ * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
+ */
+losesEncryption: boolean
+/**
+ * How many other people see the Login, and so every address that is added to it.
+ */
+otherPeople: number
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface ServerSignIn {
+accountId: string
+itemId: string
+website: string
+}
+export interface VaultPlace {
+accountId: string
+vaultId: string
+}
+/**
  * One value that goes into a page.
  */
 export interface FilledValue {
@@ -2235,34 +2312,6 @@ export interface LoginsForPage {
  */
 logins: LoginForPage[]
 similar?: (SimilarLogin | null)
-}
-/**
- * A Login in the list for a page. It carries no secret.
- */
-export interface LoginForPage {
-accountId: string
-/**
- * The saved address that was compared with the page.
- */
-address: string
-/**
- * Whether the person may add an address to it.
- */
-canAddAddress: boolean
-isExact: boolean
-itemId: string
-/**
- * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
- */
-losesEncryption: boolean
-/**
- * How many other people see the Login, and so every address that is added to it.
- */
-otherPeople: number
-title: string
-userName: string
-vaultId: string
-vaultName: string
 }
 export interface SimilarLogin {
 /**

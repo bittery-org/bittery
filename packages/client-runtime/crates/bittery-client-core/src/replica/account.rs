@@ -47,6 +47,8 @@ pub(crate) struct AccountState {
     pub quiet_websites: Option<String>,
     /// The fields that somebody showed at a page, sealed the same way.
     pub shown_forms: Option<String>,
+    /// Which servers get a Login by itself, sealed the same way.
+    pub server_sign_ins: Option<String>,
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
     pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
@@ -275,6 +277,7 @@ impl AccountState {
             made_passwords: None,
             quiet_websites: None,
             shown_forms: None,
+            server_sign_ins: None,
             device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
@@ -610,6 +613,7 @@ impl AccountState {
             self.made_passwords = None;
             self.quiet_websites = None;
             self.shown_forms = None;
+            self.server_sign_ins = None;
         }
         self.travel_policy = Some(policy);
         if !self.is_travelling() {
@@ -661,6 +665,7 @@ impl AccountState {
         self.made_passwords = None;
         self.quiet_websites = None;
         self.shown_forms = None;
+        self.server_sign_ins = None;
         self.device_notes.clear();
         self.vaults.clear();
         self.items.clear();

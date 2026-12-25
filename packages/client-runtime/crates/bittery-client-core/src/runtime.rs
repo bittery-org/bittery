@@ -60,6 +60,7 @@ mod renewal;
 mod reseal;
 mod rotation;
 mod sealed_notes;
+mod server_logins;
 mod session;
 mod share_management;
 mod shown_forms;
@@ -152,6 +153,8 @@ mod reseal_tests;
 mod rotation_tests;
 #[cfg(test)]
 mod server_address_tests;
+#[cfg(test)]
+mod server_logins_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
@@ -747,6 +750,10 @@ impl Runtime {
             }
             Request::FindLogins { address } => return self.find_logins(&address),
             Request::FindShownForms { address } => self.shown_forms(&address),
+            Request::FindServerLogins {
+                address,
+                account_id,
+            } => return self.find_server_logins(&address, account_id.as_ref()),
             Request::FillInNext {
                 place,
                 address,
@@ -889,6 +896,18 @@ impl Runtime {
             Request::NoteShownForm { address, form, .. } => {
                 self.note_shown_form(session, &address, form).await
             }
+            Request::UseServerLogin {
+                account_id,
+                item_id,
+                address,
+            } => {
+                self.use_server_login(session, account_id, item_id, &address)
+                    .await
+            }
+            Request::SetServerSignIn {
+                address, item_id, ..
+            } => self.set_server_sign_in(session, &address, item_id).await,
+            Request::ReadServerSignIns { .. } => self.server_sign_ins(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,

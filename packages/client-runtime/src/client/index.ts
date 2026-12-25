@@ -28,6 +28,8 @@ import type {
 	RuntimeResponse,
 	RuntimeStatusProjection,
 	SealedUnlockKey,
+	ServerLogins,
+	ServerSignIn,
 	ShownForm,
 	TotpSetup,
 	TravelModeProjection,
@@ -98,6 +100,8 @@ export type {
 	PublicPasskey,
 	SealedUnlockKey,
 	SecureNoteItemData,
+	ServerLogins,
+	ServerSignIn,
 	ShareAccessLog,
 	ShareLinkSummary,
 	ShownForm,
@@ -1071,6 +1075,23 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "findWhatToSave" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<WhatToSave>;
+	/** For a server that asks before it shows this page. */
+	findServerLogins(
+		input: Omit<Extract<RuntimeRequest, { type: "findServerLogins" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<ServerLogins>;
+	useServerLogin(
+		input: Omit<Extract<RuntimeRequest, { type: "useServerLogin" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<{ values: readonly FilledValue[] }>;
+	/** Which Login the server of this page gets by itself from now on, or none. */
+	setServerSignIn(
+		input: Omit<Extract<RuntimeRequest, { type: "setServerSignIn" }>, "type">,
+	): Promise<void>;
+	serverSignIns(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly ServerSignIn[]>;
 	/** Another password for a Login. The old one stays with it. */
 	setLoginPassword(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginPassword" }>, "type">,
@@ -2057,6 +2078,27 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return answer;
+		},
+		async findServerLogins(input, callOptions) {
+			const { answer } = await call(
+				{ type: "findServerLogins", ...input },
+				"serverLogins",
+				callOptions,
+			);
+			return answer;
+		},
+		useServerLogin: (input, callOptions) =>
+			call({ type: "useServerLogin", ...input }, "filledIn", callOptions),
+		async setServerSignIn(input) {
+			await call({ type: "setServerSignIn", ...input }, "noted", undefined);
+		},
+		async serverSignIns(accountId, callOptions) {
+			const { own } = await call(
+				{ type: "readServerSignIns", accountId },
+				"serverSignIns",
+				callOptions,
+			);
+			return own;
 		},
 		setLoginPassword: (input, callOptions) =>
 			call({ type: "setLoginPassword", ...input }, "accepted", callOptions),

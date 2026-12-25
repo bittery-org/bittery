@@ -100,6 +100,18 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
     (registrable(one) == registrable(other)).then_some(Fit::SameDomain)
 }
 
+/// Whether the address names exactly this server. Another port or another host of the same domain is
+/// another one, and an address with `www.` in front as well.
+pub(crate) fn is_same_server(address: &str, page: &Url) -> bool {
+    let place = |url: &Url| {
+        (
+            url.host_str().map(str::to_owned),
+            url.port_or_known_default(),
+        )
+    };
+    saved(address, page).is_some_and(|saved| place(&saved) == place(page))
+}
+
 /// What stays on this computer needs none.
 pub(crate) fn has_encryption(page: &Url) -> bool {
     page.scheme() == "https" || page.host_str().is_some_and(is_local)

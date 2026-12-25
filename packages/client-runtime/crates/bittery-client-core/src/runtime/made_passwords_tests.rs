@@ -241,6 +241,12 @@ async fn nothing_from_before_a_journey_comes_along() {
         },
     };
     device.request(shown).await.unwrap();
+    let own = RuntimeRequest::SetServerSignIn {
+        account_id: account(),
+        address: "https://shop.example".into(),
+        item_id: Some("bank".into()),
+    };
+    device.request(own).await.unwrap();
 
     device.server.hide_vaults(&["vault-2"]);
     device.settle().await;
@@ -249,6 +255,7 @@ async fn nothing_from_before_a_journey_comes_along() {
     assert!(state.made_passwords.is_none(), "not even sealed");
     assert!(state.quiet_websites.is_none(), "it names websites as well");
     assert!(state.shown_forms.is_none(), "so does this");
+    assert!(state.server_sign_ins.is_none(), "so does this");
 
     // What is made on the way stays, also after the next unlock.
     device.request(note("made-3", None)).await.unwrap();

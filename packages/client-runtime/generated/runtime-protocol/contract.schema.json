@@ -7162,6 +7162,105 @@
           ]
         },
         {
+          "description": "A server asks who somebody is before it shows this page. `address` comes from the browser, and\n`account_id` is the one that is shown. Answers `ServerLogins`.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "findServerLogins"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Hands out user name and password of a Login for exactly this server. Answers `FilledIn`.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "useServerLogin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "address"
+          ]
+        },
+        {
+          "description": "From now on the server gets this Login by itself, only on this Device and only with encryption.\nWithout `item_id` nobody goes there by itself any more.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "setServerSignIn"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "itemId"
+          ]
+        },
+        {
+          "description": "Answers `ServerSignIns`, the last one first.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readServerSignIns"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "Says whether the website of this page belongs to a Login. It counts for everybody who sees the\nLogin, and the other answer takes it back.",
           "type": "object",
           "properties": {
@@ -10083,6 +10182,43 @@
         {
           "type": "object",
           "properties": {
+            "answer": {
+              "$ref": "#/$defs/ServerLogins"
+            },
+            "type": {
+              "type": "string",
+              "const": "serverLogins"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "own": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ServerSignIn"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "serverSignIns"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "own"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "hasMore": {
               "description": "Something of the Login is still to come, see `FillInNext`.",
               "type": "boolean"
@@ -10628,6 +10764,45 @@
         "itemId"
       ]
     },
+    "ServerLogins": {
+      "description": "The Logins for exactly this server, and what goes by itself.",
+      "type": "object",
+      "properties": {
+        "logins": {
+          "description": "The one that was used last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoginForPage"
+          }
+        },
+        "own": {
+          "description": "One of them, if the person wants to be signed in with it here by itself.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServerSignIn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "place": {
+          "description": "Where a new one would go. `None` when the person may write nowhere.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VaultPlace"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "logins"
+      ]
+    },
     "ServerSearch": {
       "description": "What is at an address that somebody typed.",
       "oneOf": [
@@ -10714,6 +10889,26 @@
             "type"
           ]
         }
+      ]
+    },
+    "ServerSignIn": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "website": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "website",
+        "itemId"
       ]
     },
     "ShareAccessLog": {
@@ -12012,6 +12207,22 @@
         "email",
         "role",
         "isYou"
+      ]
+    },
+    "VaultPlace": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "vaultId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "vaultId"
       ]
     },
     "VaultProjection": {

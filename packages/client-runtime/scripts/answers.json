@@ -49,6 +49,7 @@
 	"findPasskeyPlaces": ["passkeyChoices"],
 	"findPasskeys": ["passkeyChoices"],
 	"findServer": ["serverSearched"],
+	"findServerLogins": ["serverLogins"],
 	"findShownForms": ["shownForms"],
 	"findWhatToSave": ["whatToSave"],
 	"followDesktopApp": ["unlockKeysRequested"],
@@ -91,6 +92,7 @@
 	"readQuietWebsites": ["quietWebsites"],
 	"readSecretKeyHint": ["secretKeyHintRead"],
 	"readServerAddress": ["serverAddress"],
+	"readServerSignIns": ["serverSignIns"],
 	"readTeamAdmin": ["teamAdmin"],
 	"readTeamMemberAccess": ["teamMemberAccess"],
 	"readTeamPage": ["teamPage"],
@@ -131,6 +133,7 @@
 	"setLoginPassword": ["accepted", "itemEditNotSaved"],
 	"setMasterPasswordReentryPeriod": ["masterPasswordReentryPeriod"],
 	"setQuietWebsite": ["noted"],
+	"setServerSignIn": ["noted"],
 	"setShareLinksOpen": ["shareLinksOpenSet"],
 	"setTeamImage": ["teamUpdated"],
 	"setTeamInvitationVaults": [
@@ -152,6 +155,7 @@
 	"updateVaultMemberRole": ["vaultMemberRoleUpdated"],
 	"uploadAttachment": ["attachmentUploaded"],
 	"usePasskey": ["passkeyUsed"],
+	"useServerLogin": ["filledIn"],
 	"verifyRecovery": ["recoveryCodeChecked"],
 	"wipe": ["teardown"],
 	"writeEmergencyKit": ["emergencyKitWritten"]

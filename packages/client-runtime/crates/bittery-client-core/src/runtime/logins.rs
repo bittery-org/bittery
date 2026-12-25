@@ -33,7 +33,7 @@ impl OpenLogin<'_> {
         fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)))
     }
 
-    fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
+    pub(super) fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
         let others = self.vault.members.iter().filter(|it| !it.is_you).count();
         LoginForPage {
             account_id: self.account_id.clone(),
@@ -300,7 +300,11 @@ impl Runtime {
     }
 
     /// The only Vault whose name is in the address, otherwise one that nobody else is in.
-    fn vault_for(&self, page: &Url, preferred: Option<&AccountId>) -> Option<(AccountId, String)> {
+    pub(super) fn vault_for(
+        &self,
+        page: &Url,
+        preferred: Option<&AccountId>,
+    ) -> Option<(AccountId, String)> {
         let mut accounts = self.unlocked_accounts();
         accounts.sort_by_key(|id| (Some(id) != preferred, id.as_str().to_owned()));
         let mut named = Vec::new();

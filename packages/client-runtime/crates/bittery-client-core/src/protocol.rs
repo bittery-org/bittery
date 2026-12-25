@@ -24,6 +24,7 @@ mod my_invitations;
 mod passkeys;
 #[cfg(feature = "mobile")]
 mod password_report;
+mod server_logins;
 mod server_search;
 mod shown_forms;
 mod team_admin;
@@ -53,6 +54,7 @@ pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
     ReportedPassword,
 };
+pub use server_logins::{ServerLogins, ServerSignIn, VaultPlace};
 pub use server_search::ServerSearch;
 pub use shown_forms::ShownForm;
 pub use team_admin::{
@@ -728,6 +730,34 @@ pub enum RuntimeRequest {
         user_name: Option<String>,
         wanted: Vec<PageValue>,
     },
+    /// A server asks who somebody is before it shows this page. `address` comes from the browser, and
+    /// `account_id` is the one that is shown. Answers `ServerLogins`.
+    FindServerLogins {
+        address: String,
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        #[serde(default)]
+        account_id: Option<AccountId>,
+    },
+    /// Hands out user name and password of a Login for exactly this server. Answers `FilledIn`.
+    UseServerLogin {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        address: String,
+    },
+    /// From now on the server gets this Login by itself, only on this Device and only with encryption.
+    /// Without `item_id` nobody goes there by itself any more.
+    SetServerSignIn {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        item_id: Option<String>,
+    },
+    /// Answers `ServerSignIns`, the last one first.
+    ReadServerSignIns {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
     SetLoginAddress {
@@ -1387,6 +1417,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::FindLogins { .. }
             | Self::FillIn { .. }
             | Self::FillInNext { .. }
+            | Self::FindServerLogins { .. }
+            | Self::UseServerLogin { .. }
+            | Self::SetServerSignIn { .. }
+            | Self::ReadServerSignIns { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
@@ -1626,6 +1660,7 @@ impl RuntimeRequest {
             | Self::SetLanguage { .. }
             | Self::FindLogins { .. }
             | Self::FindShownForms { .. }
+            | Self::FindServerLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FillInNext { .. }
@@ -1655,6 +1690,9 @@ impl RuntimeRequest {
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
             | Self::FillIn { account_id, .. }
+            | Self::UseServerLogin { account_id, .. }
+            | Self::SetServerSignIn { account_id, .. }
+            | Self::ReadServerSignIns { account_id }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
             | Self::UsePasskey { account_id, .. }
@@ -3047,6 +3085,12 @@ pub enum RuntimeResponse {
     },
     ShownForms {
         forms: Vec<ShownForm>,
+    },
+    ServerLogins {
+        answer: ServerLogins,
+    },
+    ServerSignIns {
+        own: Vec<ServerSignIn>,
     },
     FilledIn {
         /// Only what was asked for and what the Item has.
