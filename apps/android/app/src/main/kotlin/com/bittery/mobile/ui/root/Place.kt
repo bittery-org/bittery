@@ -74,6 +74,12 @@ val NavKey.isForm
 			else -> false
 		}
 
+/**
+ * Whether the search is over on the way from [before] to here. What was found would lie above a page that has just
+ * opened. Whoever goes back finds it as it was.
+ */
+fun List<NavKey>.endsSearch(before: List<NavKey>) = last().let { it !in before && !it.isForm && it !is Place.Item }
+
 /** The three places of the app, in the bar for the thumb. */
 enum class MainPlace(val place: Place, @StringRes val label: Int, @DrawableRes val sign: Int) {
 	Items(Place.Items, R.string.items, R.drawable.lucide_key_round),

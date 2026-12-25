@@ -216,6 +216,12 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
 		val security = viewModel { SecurityViewModel(graph.core, accountId, messages, graph.words) }
 		val copies = rowCopies(graph.copying, accountId)
+		var before by remember { mutableStateOf(places.toList()) }
+		val here = places.toList()
+		LaunchedEffect(here) {
+			if (here.endsSearch(before)) items.query.clearText()
+			before = here
+		}
 		// What somebody was looking for is no part of the saved state.
 		var newTitle by remember { mutableStateOf("") }
 		fun make(title: String) {
@@ -289,6 +295,7 @@ when {
 								ways?.vaults.orEmpty(),
 								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
 								itemActions(graph, accountId, model, ways?.vaults.orEmpty(), onUnsaved = { places.open(Place.Unsaved()) }) { tag ->
+									items.query.clearText()
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
