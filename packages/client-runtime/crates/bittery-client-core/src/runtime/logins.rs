@@ -39,7 +39,7 @@ impl OpenLogin<'_> {
         fits.min_by_key(|(fit, it)| (*fit, loses_encryption(it, page)))
     }
 
-    fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
+    pub(super) fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
         self.shown_as(address, is_exact, loses_encryption(address, page))
     }
 
@@ -370,7 +370,7 @@ impl Runtime {
 
     /// The only Vault whose name is in the address. Otherwise one that nobody else is in: the one that was
     /// used last on this Device, or the one that came with the Account. An app has no address.
-    fn vault_for(
+    pub(super) fn vault_for(
         &self,
         page: Option<&Url>,
         preferred: Option<&AccountId>,

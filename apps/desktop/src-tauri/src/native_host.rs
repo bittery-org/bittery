@@ -47,8 +47,10 @@ async fn serve(origin: &str) -> io::Result<()> {
         _ = frames::read(&mut browser, frames::MOST_FROM_BROWSER) => return Ok(()),
     };
     let (mut from_app, mut to_app) = tokio::io::split(app);
-    // Only this program knows from the browser who it was started for.
-    frames::write(&mut to_app, origin.as_bytes()).await?;
+    // Only this program knows from the browser who it was started for, and by whom.
+    let program = peer::parent().map(|program| program.display().to_string());
+    let greeting = format!("{origin}\n{}", program.unwrap_or_default());
+    frames::write(&mut to_app, greeting.as_bytes()).await?;
     tokio::select! {
         ended = pass_on(&mut browser, &mut to_app, frames::MOST_FROM_BROWSER) => ended,
         ended = pass_on(&mut from_app, &mut to_browser, frames::MOST_FROM_APP) => ended,

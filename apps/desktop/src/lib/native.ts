@@ -7,8 +7,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
+	AnswerBrowserArgs,
 	AskServerArgs,
 	BrowserLink,
+	BrowserQuestion,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	RuntimeBridgeAttachment,
@@ -71,6 +73,18 @@ export const browsersConnected = () =>
 
 export const connectBrowsers = (args: ConnectBrowsersArgs) =>
 	invoke<void>("connect_browsers", { ...args });
+
+/** What a browser wants from the person now, if anything. */
+export const browserQuestion = () =>
+	invoke<BrowserQuestion | null>("browser_question");
+
+/** The question has come, or it is over. */
+export const listenBrowserAsks = (listener: () => void) =>
+	getCurrentWebview().listen<null>("browser-asks", () => listener());
+
+/** Rejects with a `BrowserRefusal`. */
+export const answerBrowser = (answer: AnswerBrowserArgs) =>
+	invoke<void>("answer_browser", { answer });
 
 export const tellBrowsers = (args: TellBrowsersArgs) =>
 	invoke<void>("tell_browsers", { ...args });

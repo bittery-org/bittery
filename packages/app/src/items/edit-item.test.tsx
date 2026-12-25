@@ -82,6 +82,7 @@ async function openForm(button = "item-edit-button") {
 		</PlatformProvider>,
 	);
 	await account.settled();
+	await account.answerNoDraft();
 	fireEvent.click(screen.getByTestId(button));
 	await account.settled();
 	return account;

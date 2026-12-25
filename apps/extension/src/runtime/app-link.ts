@@ -9,6 +9,7 @@
 import type {
 	FromDesktopApp,
 	RuntimeClient,
+	SealedAccounts,
 	SealedUnlockKey,
 	ToDesktopApp,
 	UnlockKeyRequest,
@@ -22,7 +23,12 @@ type Port = Pick<
 >;
 type Client = Pick<
 	RuntimeClient,
-	"session" | "followDesktopApp" | "requestUnlockKey" | "unlockWithKey"
+	| "session"
+	| "followDesktopApp"
+	| "requestUnlockKey"
+	| "unlockWithKey"
+	| "requestAccounts"
+	| "takeAccounts"
 >;
 type State = Extract<FromDesktopApp, { type: "state" }>;
 
@@ -31,12 +37,18 @@ export type FromAppWindow =
 	| { type: "lock" }
 	| { type: "use" }
 	/** With the finger, or with the password in the app itself. */
-	| { type: "unlock"; withBiometrics: boolean };
+	| { type: "unlock"; withBiometrics: boolean }
+	/** At the first start: the app may hand its Accounts over. */
+	| { type: "connect" };
 
 export interface ToAppWindow {
 	biometrics: State["biometrics"];
 	/** The app has it open, and its key does not open it here. Then only the password does. */
 	hasRefused: boolean;
+	/** The app has an Account, and here is none yet. */
+	canConnect: boolean;
+	/** `asks` while the person has to answer in the app. */
+	connecting: "asks" | "refused" | null;
 }
 
 /** After the app has ended, or was started anew. */
@@ -48,6 +60,8 @@ const USE_EVERY_MS = 10_000;
 const SETTLES_IN_MS = 1_000;
 /** Longer than a Server needs that does not answer. */
 const PATIENCE_MS = 15_000;
+/** The person has a minute, and then the app and the Server have to work. */
+const CONNECTS_IN_MS = 90_000;
 
 export interface AppLink {
 	serveWindow(port: Port): void;
@@ -83,6 +97,8 @@ export function createAppLink(
 	let lookedAt = Number.NEGATIVE_INFINITY;
 	let usedAt = Number.NEGATIVE_INFINITY;
 	let hasRefused = false;
+	let connecting: { requestId: string | null } | "refused" | null = null;
+	let connectsUntil: ReturnType<typeof setTimeout> | undefined;
 	let shown: ThemePreference | undefined;
 	let settled = Promise.resolve();
 	let settle = () => {};
@@ -107,6 +123,8 @@ export function createAppLink(
 		window.postMessage({
 			biometrics: biometrics(),
 			hasRefused,
+			canConnect: known().length === 0 && (state?.accounts.length ?? 0) > 0,
+			connecting: connecting && connecting !== "refused" ? "asks" : connecting,
 		} satisfies ToAppWindow);
 	const tellWindows = () => {
 		for (const window of windows) tell(window);
@@ -165,6 +183,46 @@ export function createAppLink(
 		waiting.get(answer.requestId)?.(isOpen);
 	};
 
+	const settleConnecting = (next: typeof connecting) => {
+		clearTimeout(connectsUntil);
+		connecting = next;
+		tellWindows();
+	};
+	/** After a click. The window closes when the app comes to the front, so this goes on without it. */
+	const connectAccounts = async () => {
+		if (!app || (connecting && connecting !== "refused")) return;
+		const mine: { requestId: string | null } = { requestId: null };
+		settleConnecting(mine);
+		connectsUntil = setTimeout(
+			() => connecting === mine && settleConnecting("refused"),
+			CONNECTS_IN_MS,
+		);
+		try {
+			const { userAgent } = navigator;
+			const request = await client.requestAccounts({ asker: id, userAgent });
+			mine.requestId = request.requestId;
+			say({ type: "requestAccounts", request });
+		} catch {
+			settleConnecting("refused");
+		}
+	};
+	const isAwaited = (requestId: string) =>
+		connecting !== null &&
+		connecting !== "refused" &&
+		connecting.requestId === requestId;
+	/** Core stores all of it or nothing. The app ends the Sessions again if it does not hear of that. */
+	const takeAccounts = async (answer: SealedAccounts) => {
+		const { requestId } = answer;
+		if (!isAwaited(requestId)) return;
+		try {
+			await client.takeAccounts(answer);
+			say({ type: "accountsTaken", requestId });
+			settleConnecting(null);
+		} catch {
+			settleConnecting("refused");
+		}
+	};
+
 	const look = () => {
 		if (app || isConnecting || performance.now() - lookedAt < lookEveryMs)
 			return;
@@ -184,7 +242,10 @@ export function createAppLink(
 			if (message === NO_APP)
 				return void client.followDesktopApp(id, []).catch(() => {});
 			if (message.type === "state") followOrLeave(mine, message);
-			else void open(message.answer);
+			if (message.type === "unlockKey") void open(message.answer);
+			if (message.type === "accounts") void takeAccounts(message.answer);
+			if (message.type === "accountsRefused" && isAwaited(message.requestId))
+				settleConnecting("refused");
 		});
 		mine.onDisconnect.addListener(() => leave(mine, againAfterMs));
 	};
@@ -203,7 +264,7 @@ export function createAppLink(
 		state = undefined;
 		hasRefused = false;
 		for (const answer of [...waiting.values()]) answer(false);
-		tellWindows();
+		settleConnecting(null);
 		void client.followDesktopApp(id, null).catch(() => {});
 		if (!wasThere) return settle();
 		begin();
@@ -224,6 +285,7 @@ export function createAppLink(
 	client.session().subscribe(() => {
 		lookAlike();
 		const accounts = known();
+		if (accounts.length !== followedBy.length) tellWindows();
 		const isNew = accounts.some((it) => !followedBy.includes(it));
 		followedBy = accounts;
 		if (isNew && app && state) followOrLeave(app, state);
@@ -266,6 +328,7 @@ export function createAppLink(
 				if (message.type === "lock") say({ type: "lock" });
 				if (message.type === "use") noteUse();
 				if (message.type === "unlock") await unlock(message.withBiometrics);
+				if (message.type === "connect") await connectAccounts();
 			});
 			// So the window does not begin with a lock that opens by itself.
 			void settled.then(() => windows.has(port) && tell(port));

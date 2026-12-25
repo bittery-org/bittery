@@ -76,7 +76,6 @@ pub fn open_unlock_key(
     Ok(Zeroizing::new(opened))
 }
 
-/// `ends` are the public keys of the one that asks and the one that answers, in this order.
 fn derive(
     own: &HandoverKey,
     other: &str,
@@ -87,28 +86,42 @@ fn derive(
     if !validate_secret_key(secret_key) {
         return Err(CryptoError::InvalidSecretKey);
     }
-    // Refuses whatever is no point of the curve.
-    let other = PublicKey::from_sec1_bytes(&BASE64.decode(other)?)
-        .map_err(|_| CryptoError::InvalidInput("no public key".into()))?;
-    let shared = diffie_hellman(own.0.to_nonzero_scalar(), other.as_affine());
-    let input = Zeroizing::new(joined(&[
-        shared.raw_secret_bytes().as_slice(),
-        secret_key.as_bytes(),
-    ])?);
-    let info = joined(&[
-        LABEL,
-        ends[0].as_bytes(),
-        ends[1].as_bytes(),
-        handover.asker.as_bytes(),
-        handover.request_id.as_bytes(),
-        handover.server_url.as_bytes(),
-        handover.user_id.as_bytes(),
-    ])?;
-    let mut key = Zeroizing::new([0u8; 32]);
-    Hkdf::<Sha256>::new(None, &input)
-        .expand(&info, &mut *key)
-        .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
-    Ok(key)
+    let bound = [
+        handover.asker,
+        handover.request_id,
+        handover.server_url,
+        handover.user_id,
+    ];
+    own.shared_key(LABEL, other, ends, &[secret_key], &bound)
+}
+
+impl HandoverKey {
+    /// `ends` are the public keys of the one that asks and the one that answers, in this order. Whoever
+    /// does not know `known`, or uses the key for something else than what is `bound`, gets another one.
+    pub(crate) fn shared_key(
+        &self,
+        label: &[u8],
+        other: &str,
+        ends: [&str; 2],
+        known: &[&str],
+        bound: &[&str],
+    ) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+        // Refuses whatever is no point of the curve.
+        let other = PublicKey::from_sec1_bytes(&BASE64.decode(other)?)
+            .map_err(|_| CryptoError::InvalidInput("no public key".into()))?;
+        let shared = diffie_hellman(self.0.to_nonzero_scalar(), other.as_affine());
+        let mut input = vec![shared.raw_secret_bytes().as_slice()];
+        input.extend(known.iter().map(|part| part.as_bytes()));
+        let input = Zeroizing::new(joined(&input)?);
+        let mut info = vec![label, ends[0].as_bytes(), ends[1].as_bytes()];
+        info.extend(bound.iter().map(|part| part.as_bytes()));
+        let info = joined(&info)?;
+        let mut key = Zeroizing::new([0u8; 32]);
+        Hkdf::<Sha256>::new(None, &input)
+            .expand(&info, &mut *key)
+            .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
+        Ok(key)
+    }
 }
 
 /// Each part after its length, so that nothing can move from one part to the next.

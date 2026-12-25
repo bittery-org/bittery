@@ -6,11 +6,13 @@
  */
 
 import type {
+	AccountsRequest,
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
 	DesktopAppAccount,
 	FilledValue,
+	FormDraft,
 	ItemDraftField,
 	ItemSuggestions,
 	ItemsProjection,
@@ -27,7 +29,11 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	SealedAccounts,
 	SealedUnlockKey,
+	ServerLogins,
+	ServerSignIn,
+	ShownForm,
 	TotpSetup,
 	TravelModeProjection,
 	UnlockKeyRequest,
@@ -56,6 +62,7 @@ import {
 } from "./transport";
 
 export type {
+	AccountsRequest,
 	Address,
 	AuthenticatorItemData,
 	BiometricHardware,
@@ -67,6 +74,7 @@ export type {
 	EditableItemDraft,
 	EditableLoginItemData,
 	FilledValue,
+	FormDraft,
 	FromDesktopApp,
 	IdentityItemData,
 	ImportItemDraft,
@@ -95,10 +103,14 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
+	SealedAccounts,
 	SealedUnlockKey,
 	SecureNoteItemData,
+	ServerLogins,
+	ServerSignIn,
 	ShareAccessLog,
 	ShareLinkSummary,
+	ShownForm,
 	ToDesktopApp,
 	TotpAlgorithm,
 	TotpDigits,
@@ -941,6 +953,12 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<readonly UnlockKeyRequest[]>;
 	/** Opens an Account with what the desktop app has answered. */
+	/** At the first start. The answer of the app goes into `takeAccounts`, once. */
+	requestAccounts(
+		input: Omit<Extract<RuntimeRequest, { type: "requestAccounts" }>, "type">,
+	): Promise<AccountsRequest>;
+	/** Those that were not here yet. They stay locked until the app opens them. */
+	takeAccounts(answer: SealedAccounts): Promise<readonly string[]>;
 	unlockWithKey(
 		answer: SealedUnlockKey,
 		options?: RuntimeCallOptions,
@@ -1033,6 +1051,17 @@ export interface RuntimeClient {
 	countTwins(
 		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
 	): Promise<number>;
+	/**
+	 * Keeps what somebody is writing over the next Lock, in memory and sealed. The last one replaces the one
+	 * before. `content` is in the words of the host, which gets it back from `readDraft`.
+	 */
+	keepDraft(
+		input: Omit<Extract<RuntimeRequest, { type: "keepDraft" }>, "type">,
+	): Promise<void>;
+	/** Asked right after an unlock. */
+	readDraft(accountId: string): Promise<FormDraft | null>;
+	/** Somebody has closed the form. */
+	dropDraft(accountId: string): Promise<void>;
 	/** What goes with this Vault, also what nobody can read here. `items` are those outside the Trash. */
 	countVaultItems(
 		input: Omit<Extract<RuntimeRequest, { type: "countVaultItems" }>, "type">,
@@ -1084,6 +1113,23 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "findWhatToSave" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<WhatToSave>;
+	/** For a server that asks before it shows this page. */
+	findServerLogins(
+		input: Omit<Extract<RuntimeRequest, { type: "findServerLogins" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<ServerLogins>;
+	useServerLogin(
+		input: Omit<Extract<RuntimeRequest, { type: "useServerLogin" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<{ values: readonly FilledValue[] }>;
+	/** Which Login the server of this page gets by itself from now on, or none. */
+	setServerSignIn(
+		input: Omit<Extract<RuntimeRequest, { type: "setServerSignIn" }>, "type">,
+	): Promise<void>;
+	serverSignIns(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly ServerSignIn[]>;
 	/** Another password for a Login. The old one stays with it. */
 	setLoginPassword(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginPassword" }>, "type">,
@@ -1130,6 +1176,15 @@ export interface RuntimeClient {
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly MadePassword[]>;
+	/** Somebody showed which fields of this page are for a Login. Only on this Device. */
+	noteShownForm(
+		input: Omit<Extract<RuntimeRequest, { type: "noteShownForm" }>, "type">,
+	): Promise<void>;
+	/** From every open Account. */
+	shownForms(
+		address: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly ShownForm[]>;
 	/** Whether `findWhatToSave` stays silent on the website of this page. Only on this Device. */
 	setQuietWebsite(
 		input: Omit<Extract<RuntimeRequest, { type: "setQuietWebsite" }>, "type">,
@@ -1799,6 +1854,22 @@ export function createRuntimeClient(
 			);
 			return requests;
 		},
+		async requestAccounts(input) {
+			const { request } = await call(
+				{ type: "requestAccounts", ...input },
+				"accountsRequested",
+				undefined,
+			);
+			return request;
+		},
+		async takeAccounts(answer) {
+			const { accountIds } = await call(
+				{ type: "takeAccounts", answer },
+				"accountsTaken",
+				undefined,
+			);
+			return accountIds;
+		},
 		async unlockWithKey(answer, callOptions) {
 			await call(
 				{ type: "unlockWithKey", answer },
@@ -1989,6 +2060,20 @@ export function createRuntimeClient(
 			);
 			return suggestions;
 		},
+		async keepDraft(input) {
+			await call({ type: "keepDraft", ...input }, "noted", undefined);
+		},
+		async readDraft(accountId) {
+			const { draft } = await call(
+				{ type: "readDraft", accountId },
+				"draftRead",
+				undefined,
+			);
+			return draft ?? null;
+		},
+		async dropDraft(accountId) {
+			await call({ type: "dropDraft", accountId }, "noted", undefined);
+		},
 		async countVaultItems(input) {
 			const { items, trashed } = await call(
 				{ type: "countVaultItems", ...input },
@@ -2086,6 +2171,27 @@ export function createRuntimeClient(
 			);
 			return answer;
 		},
+		async findServerLogins(input, callOptions) {
+			const { answer } = await call(
+				{ type: "findServerLogins", ...input },
+				"serverLogins",
+				callOptions,
+			);
+			return answer;
+		},
+		useServerLogin: (input, callOptions) =>
+			call({ type: "useServerLogin", ...input }, "filledIn", callOptions),
+		async setServerSignIn(input) {
+			await call({ type: "setServerSignIn", ...input }, "noted", undefined);
+		},
+		async serverSignIns(accountId, callOptions) {
+			const { own } = await call(
+				{ type: "readServerSignIns", accountId },
+				"serverSignIns",
+				callOptions,
+			);
+			return own;
+		},
 		setLoginPassword: (input, callOptions) =>
 			call({ type: "setLoginPassword", ...input }, "accepted", callOptions),
 		setLoginAddress: (input, callOptions) =>
@@ -2139,6 +2245,17 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return passwords;
+		},
+		async noteShownForm(input) {
+			await call({ type: "noteShownForm", ...input }, "noted", undefined);
+		},
+		async shownForms(address, callOptions) {
+			const { forms } = await call(
+				{ type: "findShownForms", address },
+				"shownForms",
+				callOptions,
+			);
+			return forms;
 		},
 		async setQuietWebsite(input) {
 			await call({ type: "setQuietWebsite", ...input }, "noted", undefined);

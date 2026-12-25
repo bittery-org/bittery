@@ -13,6 +13,8 @@ import type { ListDesk } from "./list-desk";
 import type { PasskeyDesk, Website } from "./passkey-desk";
 import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
 import type { SaveDesk } from "./save-desk";
+import type { ServerDesk } from "./server-desk";
+import { SERVER_PORT, SERVER_WINDOW_PORT } from "./server-messages";
 import type { ShownDesk } from "./shown-desk";
 import {
 	APP_WINDOW_PORT,
@@ -33,15 +35,24 @@ export type Caller =
 	| { kind: "window" }
 	/** The list, in a frame on a website. Anybody can put it there, so it proves nothing yet. */
 	| { kind: "list"; tabId: number }
+	/** The service worker, which passes on what the browser asks. */
+	| { kind: "browser" }
 	/** A website, or the content script that runs in it. */
 	| { kind: "website"; origin: string; tabId: number };
 
 const WINDOW_PAGE = "/popup.html";
+const SERVICE_WORKER = "/service-worker-loader.js";
 
 export function whoAsks(
 	sender: chrome.runtime.MessageSender | undefined,
 	extensionOrigin = location.origin,
 ): Caller | undefined {
+	// The browser names no origin for it.
+	if (
+		sender?.url === `${extensionOrigin}${SERVICE_WORKER}` &&
+		sender.tab === undefined
+	)
+		return { kind: "browser" };
 	if (sender?.url === undefined || sender.origin === undefined) return;
 	const { origin, url, tab } = sender;
 	// What is embedded asks for nobody, also a page of the Extension: a website can show, cover and move it.
@@ -70,11 +81,22 @@ interface Desks {
 	shown: ShownDesk;
 	clipboard: ReturnType<typeof createClipboardDesk>;
 	app: AppLink;
+	servers: ServerDesk;
 }
 
 export function serveCallers(
 	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
-	{ runtime, passkeys, fill, list, save, shown, clipboard, app }: Desks,
+	{
+		runtime,
+		passkeys,
+		fill,
+		list,
+		save,
+		shown,
+		clipboard,
+		app,
+		servers,
+	}: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
 		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
@@ -82,6 +104,7 @@ export function serveCallers(
 		[FILL_WINDOW_PORT]: fill.serveWindow,
 		[CLIPBOARD_PORT]: clipboard.serveWindow,
 		[APP_WINDOW_PORT]: app.serveWindow,
+		[SERVER_WINDOW_PORT]: servers.serveWindow,
 	};
 	/** All that a website may ask. */
 	const forWebsite: Record<
@@ -99,12 +122,15 @@ export function serveCallers(
 		// Other parts of the Extension have Ports of their own.
 		if (
 			name !== LIST_FRAME_PORT &&
+			name !== SERVER_PORT &&
 			!Object.hasOwn({ ...forWindow, ...forWebsite }, name)
 		)
 			return;
 		const caller = whoAsks(port.sender);
 		if (caller?.kind === "list" && name === LIST_FRAME_PORT)
 			list.serveFrame(port, caller.tabId);
+		else if (caller?.kind === "browser" && name === SERVER_PORT)
+			servers.serveBrowser(port);
 		else if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
 			forWindow[name]?.(port);
 		else if (caller?.kind === "website" && Object.hasOwn(forWebsite, name))

@@ -189,7 +189,7 @@ struct ShareVaultQuestion: View {
 }
 
 /// Asks whether the person who looks after the Vault has made its new key, or who gave somebody a Vault of their own.
-private struct KeyTalk: View {
+struct KeyTalk: View {
 	let vault: VaultProjection
 	let keyId: String
 	let me: String

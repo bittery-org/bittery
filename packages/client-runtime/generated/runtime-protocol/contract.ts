@@ -15,6 +15,12 @@ type: "state"
 } | {
 answer: SealedUnlockKey
 type: "unlockKey"
+} | {
+answer: SealedAccounts
+type: "accounts"
+} | {
+requestId: string
+type: "accountsRefused"
 })
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AppColors = ("light" | "dark" | "system")
@@ -290,6 +296,12 @@ type: "biometricUnlock"
 requests: UnlockKeyRequest[]
 type: "unlockKeysRequested"
 } | {
+request: AccountsRequest
+type: "accountsRequested"
+} | {
+accountIds: string[]
+type: "accountsTaken"
+} | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
@@ -422,6 +434,15 @@ type: "madePasswords"
 type: "quietWebsites"
 websites: string[]
 } | {
+forms: ShownForm[]
+type: "shownForms"
+} | {
+answer: ServerLogins
+type: "serverLogins"
+} | {
+own: ServerSignIn[]
+type: "serverSignIns"
+} | {
 /**
  * Something of the Login is still to come, see `FillInNext`.
  */
@@ -446,6 +467,12 @@ type: "vaultIconSuggested"
 } | {
 count: number
 type: "passwordsSeenCounted"
+} | {
+/**
+ * Nothing if nobody was writing.
+ */
+draft: (FormDraft | null)
+type: "draftRead"
 } | {
 /**
  * Without those in the Trash.
@@ -640,6 +667,16 @@ export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
  * What a website or a form asks for, in this order.
  */
 export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
+/**
+ * The form that a draft belongs to.
+ */
+export type DraftPlace = ({
+category: ItemCategory
+type: "new"
+} | {
+itemId: string
+type: "item"
+})
 /**
  * Whether to ask about a login that somebody typed.
  */
@@ -1076,6 +1113,13 @@ type: "requestUnlockKey"
 answer: SealedUnlockKey
 type: "unlockWithKey"
 } | {
+asker: string
+type: "requestAccounts"
+userAgent: string
+} | {
+answer: SealedAccounts
+type: "takeAccounts"
+} | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
 } | {
@@ -1190,6 +1234,21 @@ targetVaultId?: (string | null)
 type: "updateItem"
 } | {
 accountId: string
+/**
+ * The form in the words of the host. Only the same host reads it again, without its files.
+ */
+content: string
+place: DraftPlace
+type: "keepDraft"
+vaultId: string
+} | {
+accountId: string
+type: "readDraft"
+} | {
+accountId: string
+type: "dropDraft"
+} | {
+accountId: string
 type: "countVaultItems"
 vaultId: string
 } | {
@@ -1218,6 +1277,23 @@ place: string
 type: "fillInNext"
 userName: (string | null)
 wanted: PageValue[]
+} | {
+accountId: (string | null)
+address: string
+type: "findServerLogins"
+} | {
+accountId: string
+address: string
+itemId: string
+type: "useServerLogin"
+} | {
+accountId: string
+address: string
+itemId: (string | null)
+type: "setServerSignIn"
+} | {
+accountId: string
+type: "readServerSignIns"
 } | {
 accountId: string
 address: string
@@ -1320,6 +1396,14 @@ waitsFor: (string | null)
 } | {
 accountId: string
 type: "readMadePasswords"
+} | {
+accountId: string
+address: string
+form: ShownForm
+type: "noteShownForm"
+} | {
+address: string
+type: "findShownForms"
 } | {
 accountId: string
 address: string
@@ -1531,6 +1615,12 @@ withBiometrics: boolean
 request: UnlockKeyRequest
 type: "requestUnlockKey"
 } | {
+request: AccountsRequest
+type: "requestAccounts"
+} | {
+requestId: string
+type: "accountsTaken"
+} | {
 type: "lock"
 } | {
 type: "noteUse"
@@ -1562,6 +1652,14 @@ kind: (BiometricKind | null)
  * The answer. It opens once, for the one that asked and only for a short time.
  */
 export interface SealedUnlockKey {
+publicKey: string
+requestId: string
+sealed: string
+}
+/**
+ * Address, Secret Key and a Session of each Account, sealed for the extension.
+ */
+export interface SealedAccounts {
 publicKey: string
 requestId: string
 sealed: string
@@ -2058,6 +2156,21 @@ serverUrl: string
 userId: string
 }
 /**
+ * Whom the Accounts are for. Nothing in it proves who asks.
+ */
+export interface AccountsRequest {
+/**
+ * What the Server will know the extension as, and the browser that it is in.
+ */
+clientId: string
+/**
+ * The answer can only be opened with the other half of this.
+ */
+publicKey: string
+requestId: string
+userAgent: string
+}
+/**
  * One Account as "Reset local data" names it.
  */
 export interface LocalDataAccount {
@@ -2134,6 +2247,74 @@ usedAt: string
  */
 waitsFor?: (string | null)
 website?: (string | null)
+}
+/**
+ * One form of a page where somebody showed the fields for a Login. Only places, never what was in them.
+ */
+export interface ShownForm {
+/**
+ * What it looked like, in the words of the host. When it looks different, the places mean nothing.
+ */
+form: string
+password: (number | null)
+/**
+ * Which field it is, counted from the top.
+ */
+userName: (number | null)
+}
+/**
+ * The Logins for exactly this server, and what goes by itself.
+ */
+export interface ServerLogins {
+/**
+ * The one that was used last comes first.
+ */
+logins: LoginForPage[]
+/**
+ * One of them, if the person wants to be signed in with it here by itself.
+ */
+own?: (ServerSignIn | null)
+/**
+ * Where a new one would go. `None` when the person may write nowhere.
+ */
+place?: (VaultPlace | null)
+}
+/**
+ * A Login in the list for a page. It carries no secret.
+ */
+export interface LoginForPage {
+accountId: string
+/**
+ * The saved address that was compared with the page.
+ */
+address: string
+/**
+ * Whether the person may add an address to it.
+ */
+canAddAddress: boolean
+isExact: boolean
+itemId: string
+/**
+ * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
+ */
+losesEncryption: boolean
+/**
+ * How many other people see the Login, and so every address that is added to it.
+ */
+otherPeople: number
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface ServerSignIn {
+accountId: string
+itemId: string
+website: string
+}
+export interface VaultPlace {
+accountId: string
+vaultId: string
 }
 /**
  * One value that goes into a page.
@@ -2236,6 +2417,17 @@ title?: (string | null)
 usernames: string[]
 website?: (string | null)
 }
+export interface FormDraft {
+/**
+ * As the host has kept it.
+ */
+content: string
+place: DraftPlace
+/**
+ * The Vault that somebody has chosen in the form.
+ */
+vaultId: string
+}
 /**
  * What a link or a QR code for one-time codes says.
  */
@@ -2268,34 +2460,6 @@ logins: LoginForPage[]
  */
 sameHost?: LoginForPage[]
 similar?: (SimilarLogin | null)
-}
-/**
- * A Login in the list for a page. It carries no secret.
- */
-export interface LoginForPage {
-accountId: string
-/**
- * The saved address that was compared with the page.
- */
-address: string
-/**
- * Whether the person may add an address to it.
- */
-canAddAddress: boolean
-isExact: boolean
-itemId: string
-/**
- * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
- */
-losesEncryption: boolean
-/**
- * How many other people see the Login, and so every address that is added to it.
- */
-otherPeople: number
-title: string
-userName: string
-vaultId: string
-vaultName: string
 }
 export interface SimilarLogin {
 /**

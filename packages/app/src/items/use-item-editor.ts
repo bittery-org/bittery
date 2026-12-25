@@ -68,7 +68,8 @@ export function useItemEditor(accountId: string | null) {
 		item,
 		/** What somebody has written in the form so far. */
 		written: opened?.written,
-		open: (item: Item) => setOpened({ item, written: { current: null } }),
+		open: (item: Item, written: Writing | null = null) =>
+			setOpened({ item, written: { current: written } }),
 		close: () => setOpened(null),
 		/**
 		 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits
