@@ -130,3 +130,24 @@ async fn it_goes_with_a_sign_out() {
     device.request(full_sign_in(PASSWORD)).await.unwrap();
     assert!(read(&device).await.is_none());
 }
+
+#[tokio::test]
+async fn one_that_is_being_sealed_goes_with_a_sign_out_as_well() {
+    let device = device().await;
+    let session = device.runtime.opened(&account()).unwrap();
+    let account_id = account();
+    let leaving = device.begin(RuntimeRequest::SignOut { account_id }, None);
+    while device.runtime.is_unlocked(&account()) {
+        tokio::task::yield_now().await;
+    }
+    let content = WORDS.to_owned().into();
+    let kept = device
+        .runtime
+        .keep_draft(&session, a_note(), HOME.into(), &content);
+    kept.unwrap();
+    drop(session);
+    leaving.await.unwrap().unwrap();
+
+    device.request(full_sign_in(PASSWORD)).await.unwrap();
+    assert!(read(&device).await.is_none());
+}

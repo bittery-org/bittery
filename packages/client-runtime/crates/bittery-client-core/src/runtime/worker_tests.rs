@@ -1005,6 +1005,20 @@ async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
     assert_eq!(device.items().len(), 4);
 }
 
+/// The Server says only that the Vault has changed.
+#[tokio::test]
+async fn what_somebody_imports_arrives_on_their_other_devices() {
+    let one = device().await;
+    let other = TestRuntime::start(&one.server).await;
+    one.accept(import(HOME, &["One", "Two"])).await;
+    one.deliver().await;
+    other.wait_a_while().await;
+
+    for device in [&one, &other] {
+        assert_eq!(device.items().len(), 4);
+    }
+}
+
 /// Whoever shows how far an Import is does not have to wait for the refresh behind it.
 #[tokio::test]
 async fn an_import_says_what_the_server_has_before_the_refresh_brings_it() {
