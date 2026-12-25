@@ -39,6 +39,14 @@ export function useMadePasswords() {
 		readAgain,
 		/** Somebody takes the password along and sets it on the website of this Item. */
 		takeAlong: async (item: Item, password: string) => {
+			// Whoever closes the card right after the copy has to hear that it waits.
+			await queries.cancelQueries({ queryKey: KEY });
+			const usedAt = new Date().toISOString();
+			const taken = { password, usedAt, website: null, waitsFor: item.id };
+			queries.setQueryData<readonly MadePassword[]>(
+				[...KEY, accountId],
+				(made = []) => [taken, ...made],
+			);
 			await runtime.noteMadePassword({
 				accountId: item.accountId,
 				password,
