@@ -403,6 +403,9 @@ async fn the_places_name_what_was_not_saved_until_somebody_decides() {
         panic!("expected one change");
     };
     assert!(change.is_question);
+    let (frames, _list) = open(&device, ItemPlace::Everything, None);
+    let status = || frames.last().sections[0].items[0].status;
+    assert_eq!(status(), ItemProjectionStatus::Failed);
     assert_eq!(change.items[0].title.as_deref(), Some("Mine"));
     let request = RuntimeRequest::DismissUnsavedChange {
         account_id: account(),
@@ -410,6 +413,7 @@ async fn the_places_name_what_was_not_saved_until_somebody_decides() {
     };
     device.request(request).await.unwrap();
     assert!(unsaved().is_empty());
+    assert_eq!(status(), ItemProjectionStatus::Authoritative);
 }
 
 #[derive(Default)]

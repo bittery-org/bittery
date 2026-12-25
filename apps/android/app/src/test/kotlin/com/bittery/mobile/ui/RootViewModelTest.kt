@@ -30,8 +30,14 @@ class RootViewModelTest {
 	private class Pointer(id: String? = null) : ActiveAccount {
 		override val id = MutableStateFlow(id)
 
+		var kept: Set<String>? = null
+
 		override fun choose(accountId: String) {
 			id.value = accountId
+		}
+
+		override fun keepOnly(accountIds: Set<String>) {
+			kept = accountIds
 		}
 	}
 
@@ -66,7 +72,9 @@ class RootViewModelTest {
 		val core = FakeCore(FakeCore.lena, jonas)
 		val all = listOf(FakeCore.lena, jonas)
 		assertEquals(Root.Main(jonas, all), watch(core, Pointer("jonas")).root.value)
-		val model = watch(core, Pointer("gone"))
+		val gone = Pointer("gone")
+		val model = watch(core, gone)
+		assertEquals("nothing is left here of the others", setOf("lena", "jonas"), gone.kept)
 		assertEquals(Root.Unlock(FakeCore.lena, all), model.root.value)
 		model.choose("jonas")
 		assertEquals(Root.Main(jonas, all), model.root.value)
@@ -95,6 +103,30 @@ class RootViewModelTest {
 		core.request(RuntimeRequest.SignOut("lena"))
 		val ended = ending.copy(access = AccountAccessState.SignedOut)
 		assertEquals(Root.SignIn(ended, listOf(ended)), model.root.value)
+	}
+
+	@Test
+	fun `whoever the Server opens no more reads why, until another Account is chosen`() = runTest(dispatcher) {
+		val jonas = FakeCore.lena.copy(accountId = "jonas", access = AccountAccessState.SignedOut)
+		val core = FakeCore(FakeCore.lena, jonas)
+		val model = watch(core)
+		model.noteRefusal(RuntimeErrorCode.AccountDeleted)
+		assertEquals("this page says it itself", Root.Unlock(FakeCore.lena, listOf(FakeCore.lena, jonas)), model.root.value)
+		core.request(RuntimeRequest.SignOut("lena"))
+		assertEquals(RuntimeErrorCode.AccountDeleted, (model.root.value as Root.SignIn).refusal)
+		model.choose("jonas")
+		assertEquals(null, (model.root.value as Root.SignIn).refusal)
+	}
+
+	@Test
+	fun `whoever has a new kit sees it, although their Account is open by then`() = runTest(dispatcher) {
+		val core = FakeCore()
+		val model = watch(core)
+		model.startRecovery()
+		core.request(RuntimeRequest.QuickUnlock("lena", "das neue"))
+		assertTrue((model.root.value as Root.Unlock).isRecovering)
+		model.endRecovery()
+		assertTrue(model.root.value is Root.Main)
 	}
 
 	@Test

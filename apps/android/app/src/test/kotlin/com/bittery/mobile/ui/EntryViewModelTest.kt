@@ -26,6 +26,7 @@ import com.bittery.mobile.core.protocol.OpenedItem
 import com.bittery.mobile.core.protocol.PhoneNumber
 import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.PublicLoginItemData
+import com.bittery.mobile.core.protocol.PublicPasskey
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -115,6 +116,12 @@ class EntryViewModelTest {
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
+					}
+					is RuntimeRequest.CheckItemDraft ->
+						if ((request.draft as EditableItemDraft.Login).data.title.isBlank()) RuntimeResponse.ItemDraftRefused(ItemDraftField.Title) else RuntimeResponse.ItemDraftFits
+					is RuntimeRequest.NoteMadePassword -> {
+						saved += request
+						RuntimeResponse.Noted
 					}
 					is RuntimeRequest.RenameAttachment -> {
 						saved += request
@@ -299,6 +306,54 @@ class EntryViewModelTest {
 	}
 
 	@Test
+	fun `nothing that somebody wrote is lost when they choose another kind`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		model.choose(ItemCategory.Identity)
+		model.choose(ItemCategory.CreditCard)
+		model.choose(ItemCategory.Login)
+		assertFalse("the kind alone is nothing yet", model.isChanged)
+		model.write(Line.Title, "Tür")
+		model.write(Line.Username, "lena")
+		model.form.add(Line.Note)
+		model.write(Line.Note, "Zweimal klingeln")
+		assertFalse(model.hasLeftover)
+		model.choose(ItemCategory.SecureNote)
+		assertTrue(model.hasLeftover)
+		assertEquals("Zweimal klingeln", model.form.text(Line.Text).text.toString())
+		model.choose(ItemCategory.Login)
+		assertFalse(model.hasLeftover)
+		model.save()
+		val login = (core.saved.single() as RuntimeRequest.CreateItem).draft as EditableItemDraft.Login
+		assertEquals("lena" to "Zweimal klingeln", login.data.username to login.data.notes)
+	}
+
+	@Test
+	fun `a passkey goes when the form is saved, and the others stay`() = runTest {
+		fun passkey(id: String) =
+			PublicPasskey(-7, "2026-12-01T10:00:00Z", id, publicKey = "", rpId = "shop.example", rpName = "Shop", signCount = 0, transports = emptyList(), userDisplayName = "", userHandle = "", userName = "lena")
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop", passkeys = listOf(passkey("old"), passkey("new")))))
+		val model = open(core, "item")
+		assertFalse(model.isChanged)
+		model.form.remove(model.form.passkeys.first())
+		assertTrue(model.isChanged)
+		model.save()
+		assertEquals(listOf("old"), (core.saved.single() as RuntimeRequest.UpdateItem).removedPasskeys)
+	}
+
+	@Test
+	fun `a password that Bittery made is remembered once it is saved, and not before`() = runTest {
+		val core = Notebook()
+		val model = open(core)
+		model.write(Line.Title, "Shop")
+		model.maker.make()
+		model.maker.make()
+		assertEquals(emptyList<RuntimeRequest>(), core.saved)
+		model.save()
+		assertEquals("made-by-core", core.saved.filterIsInstance<RuntimeRequest.NoteMadePassword>().single().password)
+	}
+
+	@Test
 	fun `another Vault is a move, and only that`() = runTest {
 		val core = Notebook(PublicItemDraft.Login(login))
 		val model = open(core, "item")
@@ -362,5 +417,19 @@ class EntryViewModelTest {
 			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "file-7", "other.pdf")),
 			core.saved,
 		)
+	}
+
+	@Test
+	fun `no file is changed while a line cannot be saved`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core, "item")
+		model.form.add(picked("one.pdf"))
+		model.write(Line.Title, " ")
+		assertNull(model.save())
+		assertEquals(Line.Title, model.form.problem)
+		assertTrue(core.saved.isEmpty())
+		model.write(Line.Title, "GitLab")
+		model.save()
+		assertEquals(listOf(true, false), core.saved.map { it is RuntimeRequest.UploadAttachment })
 	}
 }

@@ -67,6 +67,17 @@ impl Runtime {
             request @ RuntimeRequest::CompleteSignup { .. } => {
                 self.complete_signup(alive, request, cancellation).await
             }
+            RuntimeRequest::SendRecoveryCode {
+                server_url,
+                email,
+                insecure_transport_confirmed,
+            } => {
+                let email = normalize_email(&email);
+                let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+                let sent = http.send_recovery_code(&email, cancellation.clone());
+                alive.run(&cancellation, sent).await?;
+                Ok(RuntimeResponse::RecoveryCodeSent)
+            }
             RuntimeRequest::VerifyRecovery {
                 server_url,
                 email,
@@ -130,12 +141,13 @@ impl Runtime {
         server_url: &str,
         insecure_transport_confirmed: bool,
     ) -> Result<AuthHttpClient<'_>, RuntimeError> {
-        let config = self.auth_client_config.clone().ok_or_else(|| {
+        let mut config = self.auth_client_config.clone().ok_or_else(|| {
             RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
                 "authentication is not configured for this Runtime",
             )
         })?;
+        config.language = *self.language.lock().expect("language lock poisoned");
         AuthHttpClient::new(
             &self.http_transport,
             &self.known_address(server_url),

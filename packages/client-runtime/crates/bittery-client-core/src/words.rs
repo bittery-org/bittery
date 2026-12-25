@@ -12,6 +12,15 @@ pub enum WordLanguage {
     De,
 }
 
+impl WordLanguage {
+    pub(crate) fn tag(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::De => "de",
+        }
+    }
+}
+
 static ENGLISH: LazyLock<Vec<&str>> =
     LazyLock::new(|| include_str!("words/en.txt").lines().collect());
 static GERMAN: LazyLock<Vec<&str>> =

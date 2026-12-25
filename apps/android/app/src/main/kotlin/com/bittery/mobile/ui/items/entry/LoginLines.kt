@@ -1,8 +1,10 @@
 package com.bittery.mobile.ui.items.entry
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -26,10 +28,13 @@ import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.NumberSlider
 import com.bittery.mobile.ui.components.SecretField
 import com.bittery.mobile.ui.components.Segmented
+import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.kit.CodeScanner
 import com.bittery.mobile.ui.kit.Scanned
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
+import kotlinx.coroutines.flow.map
 
 private val asAddress = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)
 
@@ -46,6 +51,16 @@ fun LoginLines(form: EntryForm, model: EntryViewModel) {
 	if (form.has(Line.CodeKey))
 		Removable(form, Line.CodeKey, stringResource(Line.CodeKey.label)) { CodeKey(form, model, stringResource(Line.CodeKey.label)) }
 	if (form.hasCode) CodeKind(form)
+	val passkey = stringResource(R.string.item_value_passkey)
+	for (known in form.passkeys)
+		Removable(form, known, "$passkey ${known.website}", top = 24.dp) {
+			NameAbove(passkey) {
+				FlowRow(Modifier.padding(start = 16.dp).heightIn(min = 40.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+					Text(known.website)
+					Text(known.userName, color = look.inkQuiet, style = Type.small)
+				}
+			}
+		}
 }
 
 /** Below a new one stand the addresses that somebody uses most, one tap away. */

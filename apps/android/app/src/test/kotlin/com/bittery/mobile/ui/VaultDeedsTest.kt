@@ -20,10 +20,9 @@ import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.ui.components.Messages
-import com.bittery.mobile.ui.vaults.KeptIds
+import com.bittery.mobile.ui.vaults.KeptNotes
 import com.bittery.mobile.ui.vaults.VaultDeeds
 import com.bittery.mobile.ui.vaults.VaultLook
-import com.bittery.mobile.ui.vaults.VaultMemory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -52,20 +51,20 @@ class VaultDeedsTest {
 		}
 	}
 
-	private class Phone : KeptIds {
+	private class Phone : KeptNotes {
 		private val kept = mutableMapOf<String, Set<String>>()
 
-		override fun read(name: String) = kept[name].orEmpty()
+		override fun read(accountId: String) = kept[accountId].orEmpty()
 
-		override fun write(name: String, ids: Set<String>) {
-			kept[name] = ids
+		override fun write(accountId: String, notes: Set<String>) {
+			kept[accountId] = notes
 		}
 	}
 
 	private val messages = Messages().apply { open = setOf("lena") }
 	private val phone = Phone()
 
-	private fun TestScope.deeds(server: Server) = VaultDeeds(server, backgroundScope, messages, PlainWords, VaultMemory(phone))
+	private fun TestScope.deeds(server: Server) = VaultDeeds(server, backgroundScope, messages, PlainWords, phone)
 
 	private fun member(id: String, role: VaultProjectionRole = VaultProjectionRole.Member) =
 		VaultMemberProjection(userId = id, name = "$id Brandt", email = "$id@brandt.example", role = role, isYou = id == "Lena")
@@ -130,9 +129,9 @@ class VaultDeedsTest {
 			deeds(server).replaceKey("lena", before) { looks++ }
 			assertEquals(1, looks)
 			val deeds = deeds(server)
-			assertEquals(listOf("Mila"), deeds.memory.strangersIn(now).map { it.userId })
-			deeds.memory.acceptStrangers("familie")
-			assertTrue(deeds.memory.strangersIn(now).isEmpty())
+			assertEquals(listOf("Mila"), deeds.memoryOf("lena").strangersIn(now).map { it.userId })
+			deeds.memoryOf("lena").acceptStrangers("familie")
+			assertTrue(deeds.memoryOf("lena").strangersIn(now).isEmpty())
 			answer = RuntimeResponse.VaultKeyReplaced("familie")
 			deeds.replaceKey("lena", now) { looks++ }
 			assertEquals("${R.string.vault_key_notice_toast_replaced}", messages.shown?.text)

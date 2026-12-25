@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.outside
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -11,20 +12,27 @@ import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountDisplayIdentity
-import com.bittery.mobile.core.protocol.EmergencyKit
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
+import com.bittery.mobile.core.read
 import com.bittery.mobile.platform.LocalNetwork
+import com.bittery.mobile.ui.components.Secret
+import com.bittery.mobile.ui.kit.KeyEntry
 import com.bittery.mobile.ui.kit.PrintedKey
+import com.bittery.mobile.ui.kit.kitIn
+import com.bittery.mobile.ui.sharing.EMAIL
 import com.bittery.mobile.ui.text
 import java.net.URI
+import javax.crypto.SecretKey
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -45,14 +53,10 @@ data class SignIn(
 	val isLocalNetworkRefused: Boolean = false,
 	/** Its whole address, for Core alone. */
 	val serverUrl: String? = null,
+	val sendsMail: Boolean = true,
 	/** How the Secret Key begins. Whoever has two kits sees which one is meant. */
 	val keyBegins: String? = null,
-	/** A kit that names another Server or address than the person did. It waits for an answer. */
-	val otherKit: OtherKit? = null,
 )
-
-/** What of a kit does not fit the sign-in, and its key. */
-class OtherKit(val key: String, val email: String?, val server: String?)
 
 /**
  * The Server as it is shown and compared. What stands behind the # of its whole address opens it, so that is
@@ -77,18 +81,19 @@ class SignInViewModel(
 	private var fromKit: Pair<String, String>? = null
 	val email = TextFieldState(known?.email.orEmpty())
 
+	private val state = MutableStateFlow(SignIn())
+
 	/** Both only here, and only until this page is left. */
-	val secretKey = TextFieldState()
+	val secretKey = KeyEntry(core, PrintedKey.Secret, viewModelScope, ::writtenEmail) { state.value.serverUrl.orEmpty() }
 	val masterPassword = TextFieldState()
 
 	val steps = mutableStateListOf(SignInStep.Server)
-	private val state = MutableStateFlow(SignIn())
 	val signIn: StateFlow<SignIn> = state
 
 	init {
 		// What was wrong is no longer said once somebody corrects it.
 		viewModelScope.launch {
-			merge(*listOf(address, email, secretKey, masterPassword).map { snapshotFlow { it.text }.drop(1) }.toTypedArray())
+			merge(*listOf(address, email, masterPassword).map { snapshotFlow { it.text }.drop(1) }.toTypedArray())
 				.collect { state.update { it.copy(problem = null) } }
 		}
 		viewModelScope.launch {
@@ -117,14 +122,14 @@ class SignInViewModel(
 		when (steps.last()) {
 			SignInStep.Server -> findServer()
 			SignInStep.Email -> takeEmail()
-			SignInStep.SecretKey -> takeSecretKey()
+			SignInStep.SecretKey -> if (secretKey.isRight()) steps += SignInStep.Password
 			SignInStep.Password -> signIn()
 		}
 	}
 
 	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
 	suspend fun readAddress(text: String): Boolean {
-		val kit = kitIn(text) ?: return false
+		val kit = core.kitIn(text) ?: return false
 		val name = nameOfServer(kit.serverUrl)
 		val shown = if (kit.serverUrl.startsWith("http://")) "http://$name" else name
 		fromKit = shown to kit.serverUrl
@@ -139,38 +144,8 @@ class SignInViewModel(
 
 	private fun writtenAddress() = address.text.toString().let { written -> fromKit?.takeIf { it.first == written }?.second ?: written }
 
-	private suspend fun kitIn(text: String): EmergencyKit? {
-		val answer = core.request(RuntimeRequest.ReadEmergencyKit(text)) as? RuntimeOutcome.Succeeded
-		return (answer?.value as? RuntimeResponse.EmergencyKitRead)?.kit
-	}
-
-	/** From the camera. Answers whether [text] is a kit. */
-	suspend fun readCode(text: String): Boolean {
-		take(kitIn(text) ?: return false)
-		return true
-	}
-
-	/** From a file. [read] gives the text that Bittery put into it. */
-	fun readFile(read: suspend () -> String?) = work {
-		val text = read()
-		if (text == null || !readCode(text)) refuse(R.string.kit_read_no_kit)
-	}
-
-	/** Takes the key of a kit that does not fit, or leaves it. */
-	fun answerOtherKit(isWanted: Boolean) {
-		val other = state.value.otherKit ?: return
-		state.update { it.copy(otherKit = null) }
-		if (isWanted) secretKey.setTextAndPlaceCursorAtEnd(other.key)
-	}
-
-	/** The other key on the sheet is not kept. */
-	private fun take(kit: EmergencyKit) {
-		val key = kit.secretKey ?: return refuse(R.string.kit_read_no_secret)
-		val email = kit.email.takeIf { it != writtenEmail().lowercase() }
-		val server = nameOfServer(kit.serverUrl).takeIf { it != nameOfServer(state.value.serverUrl.orEmpty()) }
-		if (email == null && server == null) secretKey.setTextAndPlaceCursorAtEnd(key)
-		else state.update { it.copy(otherKit = OtherKit(key, email, server)) }
-	}
+	/** For somebody who has the kit, but not the password. */
+	fun forgotten() = state.value.let { Forgotten(it.serverUrl.orEmpty(), writtenEmail(), it.allowsPlainHttp, it.sendsMail) }
 
 	fun writtenEmail() = email.text.trim().toString()
 
@@ -182,7 +157,7 @@ class SignInViewModel(
 			is RuntimeOutcome.Succeeded ->
 				when (val found = (answer.value as RuntimeResponse.ServerSearched).answer) {
 					is ServerSearch.Found -> {
-						state.update { it.copy(serverUrl = found.serverUrl) }
+						state.update { it.copy(serverUrl = found.serverUrl, sendsMail = found.sendsMail) }
 						steps += SignInStep.Email
 					}
 					// Without its whole address the Server says no more than that it is there.
@@ -214,16 +189,6 @@ class SignInViewModel(
 		}
 	}
 
-	private fun takeSecretKey() {
-		val key = secretKey.text.toString()
-		when {
-			key.startsWith(PrintedKey.Recovery.prefix) -> refuse(R.string.sign_in_key_other)
-			PrintedKey.Secret.missing(key) > 0 -> Unit
-			!PrintedKey.Secret.hasOnlyItsSigns(key) -> refuse(R.string.key_mistyped)
-			else -> steps += SignInStep.Password
-		}
-	}
-
 	private fun signIn() {
 		if (masterPassword.text.isEmpty()) return refuse(R.string.master_password_missing)
 		val now = state.value
@@ -232,7 +197,7 @@ class SignInViewModel(
 				email = writtenEmail(),
 				insecureTransportConfirmed = now.allowsPlainHttp,
 				masterPassword = masterPassword.text.toString(),
-				secretKey = secretKey.text.toString(),
+				secretKey = secretKey.text.text.toString(),
 				serverUrl = now.serverUrl.orEmpty(),
 			)
 		masterPassword.clearText()
@@ -265,12 +230,7 @@ class SignInViewModel(
 	}
 
 	override fun onCleared() {
-		secretKey.clearText()
+		secretKey.text.clearText()
 		masterPassword.clearText()
-	}
-
-	private companion object {
-		/** Enough to notice a slip. The Server decides. */
-		val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
 	}
 }

@@ -2,6 +2,7 @@ package com.bittery.mobile.ui.outside
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -11,8 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -22,16 +23,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,28 +44,30 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.platform.AndroidLocalNetwork
 import com.bittery.mobile.platform.openAppSettings
 import com.bittery.mobile.ui.components.BottomSheet
-import com.bittery.mobile.ui.components.Button
-import com.bittery.mobile.ui.components.ButtonKind
-import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietLink
 import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Switch
+import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.kit.CodeScanner
-import com.bittery.mobile.ui.kit.GroupedKey
+import com.bittery.mobile.ui.kit.KeyForm
 import com.bittery.mobile.ui.kit.KitPicture
-import com.bittery.mobile.ui.kit.PrintedKey
 import com.bittery.mobile.ui.kit.Scanned
 import com.bittery.mobile.ui.kit.textInKitFile
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
+import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
+import javax.crypto.SecretKey
+import kotlinx.coroutines.launch
 
 /** Its ViewModel ends with this page, and the keys that somebody typed end with it. */
 @Composable
@@ -76,21 +79,27 @@ fun SignInScreen(
 	/** Back to the Accounts that are here already. */
 	onLeave: (() -> Unit)? = null,
 	onOtherAccount: (() -> Unit)? = null,
+	/** Why the Server opens the Account that was here no more. */
+	refusal: RuntimeErrorCode? = null,
+	/** Stands here instead of the questions while somebody makes a new master password. */
+	recovery: (@Composable (Forgotten) -> Unit)? = null,
+	onForgotten: () -> Unit = {},
 ) {
-	if (onLeave != null) BackHandler(onBack = onLeave)
+	if (onLeave != null && recovery == null) BackHandler(onBack = onLeave)
 	val context = LocalContext.current.applicationContext
 	val model =
 		viewModel(rememberViewModelStoreOwner()) { SignInViewModel(core, known?.displayIdentity, AndroidLocalNetwork(context), onSignedIn) }
 	val now by model.signIn.collectAsStateWithLifecycle()
+	if (recovery != null) return recovery(model.forgotten())
 	NavDisplay(
 		model.steps,
 		onBack = model::back,
 		entryProvider =
 			entryProvider {
-				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, onLeave, onOtherAccount) }
+				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, refusal, onLeave, onOtherAccount) }
 				entry(SignInStep.Email) { EmailStep(model, now) }
 				entry(SignInStep.SecretKey) { SecretKeyStep(model, now) }
-				entry(SignInStep.Password) { PasswordStep(model, now) }
+				entry(SignInStep.Password) { PasswordStep(model, now, onForgotten) }
 			},
 	)
 }
@@ -126,31 +135,20 @@ private fun Step(
 	}
 }
 
-@Composable
-private fun MainButton(@StringRes text: Int, now: SignIn, @StringRes busy: Int, isEnabled: Boolean = true, onClick: () -> Unit) {
-	Button(
-		stringResource(text),
-		onClick,
-		Modifier.padding(top = 12.dp),
-		ButtonKind.Main,
-		ButtonSize.Wide,
-		isEnabled = isEnabled,
-		busy = if (now.isWorking) stringResource(busy) else null,
-	)
-}
-
 /** The first question of an app that did not come from a Server: where is it? */
 @Composable
 private fun ServerStep(
 	model: SignInViewModel,
 	now: SignIn,
 	why: AccountWaitingReason?,
+	refusal: RuntimeErrorCode?,
 	onLeave: (() -> Unit)?,
 	onOtherAccount: (() -> Unit)?,
 ) {
 	// Another Device or the Team ended this one. The person did nothing here, so the page says what happened.
 	val (title, text) =
-		when (why) {
+		if (refusal != null) R.string.signed_out_title to refusal.text
+		else when (why) {
 			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
 			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
 			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused
@@ -175,10 +173,10 @@ private fun ServerStep(
 		if (now.needsConsent) PlainHttpConsent(now.allowsPlainHttp, model::allowPlainHttp)
 		MainButton(
 			R.string.outside_continue,
-			now,
+			model::next,
+			now.isWorking,
 			R.string.server_step_busy,
 			isEnabled = !now.needsConsent || now.allowsPlainHttp,
-			onClick = model::next,
 		)
 		if (now.asksForLocalNetwork) LocalNetworkQuestion(model::answerLocalNetwork)
 		val context = LocalContext.current
@@ -243,7 +241,7 @@ private fun EmailStep(model: SignInViewModel, now: SignIn) {
 			keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
 			onDone = { model.next() },
 		)
-		MainButton(R.string.outside_continue, now, R.string.outside_waiting, onClick = model::next)
+		MainButton(R.string.outside_continue, model::next, now.isWorking, R.string.outside_waiting)
 		QuietLinks { QuietLink(stringResource(R.string.server_step_other), model::back) }
 		Text(
 			stringResource(R.string.sign_in_no_account),
@@ -255,114 +253,13 @@ private fun EmailStep(model: SignInViewModel, now: SignIn) {
 }
 
 @Composable
-private fun SecretKeyStep(model: SignInViewModel, now: SignIn) {
-	var isMissing by rememberSaveable { mutableStateOf(false) }
-	var isScanning by rememberSaveable { mutableStateOf(false) }
-	val files = LocalContext.current.contentResolver
-	val pickFile = rememberLauncherForActivityResult(OpenDocument()) { file ->
-		if (file != null) model.readFile { textInKitFile(files, file) }
+private fun SecretKeyStep(model: SignInViewModel, now: SignIn) =
+	Step(SignInStep.SecretKey, now, R.string.sign_in_key_title, stringResource(R.string.sign_in_key_text), sheet = { KitPicture(now.keyBegins) }) {
+		KeyForm(model.secretKey, onDone = model::next, onBack = model::back, begins = now.keyBegins)
 	}
-	val missing = PrintedKey.Secret.missing(model.secretKey.text)
-	Step(
-		SignInStep.SecretKey,
-		now,
-		R.string.sign_in_key_title,
-		stringResource(R.string.sign_in_key_text),
-		sheet = { KitPicture(now.keyBegins) },
-	) {
-		val isEmpty = model.secretKey.text.isEmpty()
-		if (isEmpty) {
-			Button(
-				stringResource(R.string.kit_scan_sheet),
-				{ isScanning = true },
-				kind = ButtonKind.Main,
-				size = ButtonSize.Wide,
-				sign = R.drawable.lucide_camera,
-			)
-			Text(
-				stringResource(R.string.outside_or),
-				Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp),
-				color = look.inkQuiet,
-				style = Type.small,
-			)
-		}
-		Field(
-			model.secretKey,
-			stringResource(R.string.kit_secret_key),
-			placeholder = PrintedKey.Secret.prefix,
-			hint =
-				when {
-					isEmpty -> now.keyBegins?.let { stringResource(R.string.sign_in_key_begins, it) }
-					missing > 0 -> stringResource(R.string.ui_key_missing, missing)
-					else -> stringResource(R.string.ui_key_complete)
-				},
-			error = now.problem?.let { stringResource(it) },
-			keyboard =
-				KeyboardOptions(
-					capitalization = KeyboardCapitalization.Characters,
-					autoCorrectEnabled = false,
-					// It is no word, and a keyboard must not learn it.
-					keyboardType = KeyboardType.Password,
-					imeAction = ImeAction.Next,
-				),
-			writing = Type.secret,
-			transformation = GroupedKey(PrintedKey.Secret),
-			onDone = { model.next() },
-		)
-		Button(
-			stringResource(R.string.kit_open_file),
-			{ pickFile.launch(arrayOf("application/pdf", "text/plain")) },
-			Modifier.fillMaxWidth().padding(top = 8.dp),
-			sign = R.drawable.lucide_file_up,
-			busy = if (now.isWorking) stringResource(R.string.kit_read_busy) else null,
-		)
-		if (!isEmpty)
-			Button(stringResource(R.string.kit_scan), { isScanning = true }, Modifier.fillMaxWidth(), sign = R.drawable.lucide_camera)
-		Button(
-			stringResource(R.string.outside_continue),
-			model::next,
-			Modifier.padding(top = 8.dp),
-			ButtonKind.Main,
-			ButtonSize.Wide,
-			isEnabled = missing <= 0,
-		)
-		QuietLinks {
-			QuietLink(stringResource(R.string.kit_missing), { isMissing = true })
-			QuietLink(stringResource(R.string.ui_back), model::back)
-		}
-	}
-	if (isMissing)
-		Question(
-			title = stringResource(R.string.kit_missing_title),
-			text = stringResource(R.string.kit_missing_sign_in),
-			confirm = stringResource(R.string.understood),
-			onConfirm = { isMissing = false },
-			onLeave = { isMissing = false },
-		)
-	if (isScanning)
-		CodeScanner(Scanned.Kit, onRead = { code -> model.readCode(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
-	now.otherKit?.let { OtherKitQuestion(it, model, now) }
-}
 
 @Composable
-private fun OtherKitQuestion(kit: OtherKit, model: SignInViewModel, now: SignIn) {
-	val texts =
-		listOfNotNull(
-			kit.server?.let { stringResource(R.string.kit_other_server_text, it, nameOfServer(now.serverUrl.orEmpty())) },
-			kit.email?.let { stringResource(R.string.kit_other_email_text, it, model.writtenEmail()) },
-		)
-	Question(
-		title = stringResource(if (kit.server != null) R.string.kit_other_server_title else R.string.kit_other_email_title),
-		text = texts.joinToString(" "),
-		confirm = stringResource(R.string.kit_other_use),
-		cancel = stringResource(R.string.cancel),
-		onConfirm = { model.answerOtherKit(true) },
-		onLeave = { model.answerOtherKit(false) },
-	)
-}
-
-@Composable
-private fun PasswordStep(model: SignInViewModel, now: SignIn) {
+private fun PasswordStep(model: SignInViewModel, now: SignIn, onForgotten: () -> Unit) {
 	val text = stringResource(R.string.sign_in_password_text, model.writtenEmail())
 	Step(SignInStep.Password, now, R.string.sign_in_password_title, text) {
 		Field(
@@ -374,7 +271,10 @@ private fun PasswordStep(model: SignInViewModel, now: SignIn) {
 			keyboard = KeyboardOptions(imeAction = ImeAction.Go),
 			onDone = { model.next() },
 		)
-		MainButton(R.string.sign_in_action, now, R.string.sign_in_busy, onClick = model::next)
-		QuietLinks { QuietLink(stringResource(R.string.ui_back), model::back, isEnabled = !now.isWorking) }
+		MainButton(R.string.sign_in_action, model::next, now.isWorking, R.string.sign_in_busy)
+		QuietLinks {
+			QuietLink(stringResource(R.string.master_password_forgot), onForgotten, isEnabled = !now.isWorking)
+			QuietLink(stringResource(R.string.ui_back), model::back, isEnabled = !now.isWorking)
+		}
 	}
 }

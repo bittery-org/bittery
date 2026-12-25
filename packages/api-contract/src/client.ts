@@ -40,7 +40,6 @@ import type {
 	OperationOutcome,
 	PendingTeamInvitation,
 	PublicTeamInvitation,
-	RecoveryVerificationInput,
 	RefreshSessionResponse,
 	RegistrationStatus,
 	RenameSessionInput,
@@ -137,9 +136,6 @@ export interface ApiClient {
 			initialPage: ApiPage<AuthVaultKey>,
 			requestOrigin: ApiRequestOrigin,
 		): Promise<ApiResult<readonly AuthVaultKey[]>>;
-		requestRecoveryVerification(
-			input: RecoveryVerificationInput,
-		): Promise<ApiResult<unknown>>;
 		me(): Promise<ApiResult<AuthUser>>;
 		sessions: {
 			list(): Promise<ApiResult<readonly Session[]>>;
@@ -730,8 +726,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 				return { ...result, data: validateFinishLogin(result.data) };
 			},
 			drainVaultKeys: drainIssuedVaultKeys,
-			requestRecoveryVerification: (input) =>
-				call("POST", "/api/v1/auth/recovery-verifications", { body: input }),
 			me: () => call("GET", "/api/v1/users/me"),
 			sessions: {
 				async list() {

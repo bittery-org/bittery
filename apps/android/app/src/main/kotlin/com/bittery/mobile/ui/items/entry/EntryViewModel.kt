@@ -1,9 +1,11 @@
 package com.bittery.mobile.ui.items.entry
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -20,6 +22,7 @@ import com.bittery.mobile.core.protocol.ItemSuggestions
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.OpenedItem
+import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -28,6 +31,14 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
+import com.bittery.mobile.platform.fileSize
+import com.bittery.mobile.platform.save
+import com.bittery.mobile.ui.components.Problem
+import com.bittery.mobile.ui.components.of
+import com.bittery.mobile.ui.items.OpenItem
+import com.bittery.mobile.ui.kit.codeOf
+import com.bittery.mobile.ui.root.open
+import com.bittery.mobile.ui.settings.shownName
 import com.bittery.mobile.ui.text
 import java.util.Locale
 import kotlinx.coroutines.flow.collectLatest
@@ -72,7 +83,7 @@ class EntryViewModel(
 	val dates = DateWriting(locale)
 	val form = EntryForm(ItemCategory.Login, vaultId)
 	val maker =
-		PasswordMaker(core, viewModelScope, form.text(Line.Password), if (locale.language == Locale.GERMAN.language) WordLanguage.De else WordLanguage.En)
+		PasswordMaker(core, accountId, viewModelScope, form.text(Line.Password), if (locale.language == Locale.GERMAN.language) WordLanguage.De else WordLanguage.En)
 
 	/** The Item as it was. */
 	private var before by mutableStateOf<OpenedItem?>(null)
@@ -102,8 +113,10 @@ class EntryViewModel(
 	private val areFilesChanged
 		get() = form.files.any { it.new != null || it in form.removed || it.name.text.toString() != namesBefore[it.id] }
 
+	private val removedPasskeys get() = form.passkeys.filter { it in form.removed }.map { it.credentialId }
+
 	/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
-	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || areFilesChanged || form.draft(start, dates) != first) }
+	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || areFilesChanged || removedPasskeys.isNotEmpty() || hasLeftover || form.draft(start, dates) != first) }
 
 	/** A new Item needs at least a name, or a card its number. */
 	val isNothingYet by derivedStateOf {
@@ -149,24 +162,30 @@ class EntryViewModel(
 		beginWith(start)
 		namesBefore = opened.content.attachments.associate { it.attachmentId to it.name }
 		form.files += opened.content.attachments.map { AttachedFile(it.attachmentId, it.name, it.fileSize.toLong()) }
+		for (passkey in (opened.content.data as? PublicItemDraft.Login)?.data?.passkeys.orEmpty())
+			form.passkeys += KnownPasskey(passkey.credentialId, passkey.rpName.ifEmpty { passkey.rpId }, passkey.userName)
 		before = opened
 	}
 
 	private fun beginWith(draft: EditableItemDraft) {
-		form.startOver(draft.kind, isNew = false)
+		form.turnInto(draft.kind, isNew = false)
 		form.fill(draft, dates)
 		form.begin()
 		first = form.draft(draft, dates)
 	}
 
-	/** Another kind of Item. What somebody has written so far goes along as far as it fits. */
+	/** Another kind of Item. What it has no line for waits until somebody changes back. */
 	fun choose(kind: ItemCategory) {
-		start = nothingOf(kind)
-		guessed.clear()
 		nameOfWebsite = null
-		form.startOver(kind)
+		start = nothingOf(kind)
+		// The kind alone is nothing that somebody could lose.
+		first = EntryForm(kind, null).draft(start, dates)
+		form.turnInto(kind)
 		if (kind == ItemCategory.CreditCard) form.guess(Line.CardHolder, ownName)
 	}
+
+	/** Whether something that the person wrote themselves would not be saved. */
+	val hasLeftover by derivedStateOf { form.leftover.any { it !is Line || form.text(it).text.toString() != guessed[it] } }
 
 	/** Lets the name and the website of a new Item complete each other. */
 	private fun help() {
@@ -258,15 +277,28 @@ class EntryViewModel(
 		try {
 			val draft = form.draft(start, dates)
 			val opened = before
-			if (opened != null) changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
+			if (opened != null && areFilesChanged) {
+				// A file that is gone does not come back when Core refuses a line.
+				if (draft != first) {
+					val fits = core.request(RuntimeRequest.CheckItemDraft(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone))
+					if (fits is RuntimeOutcome.Failed) return Saved.Problem(fits.value.code.text)
+					val refused = (fits as RuntimeOutcome.Succeeded).value as? RuntimeResponse.ItemDraftRefused
+					if (refused != null) {
+						form.problem = refused.field.line
+						return null
+					}
+				}
+				changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
+			}
 			val outcome =
 				when {
 					opened == null -> core.request(RuntimeRequest.CreateItem(accountId, draft, vaultId))
-					draft == first -> null
-					else -> core.request(RuntimeRequest.UpdateItem(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone, opened.content.itemId))
+					draft == first && removedPasskeys.isEmpty() -> null
+					else -> core.request(RuntimeRequest.UpdateItem(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone, opened.content.itemId, removedPasskeys))
 				}
 			val answer = (outcome as? RuntimeOutcome.Succeeded)?.value
 			val title = form.text(Line.Title).text.trim().toString()
+			if (answer is RuntimeResponse.Accepted) maker.noteSaved(form.text(Line.Website).text.toString())
 			return when {
 				outcome is RuntimeOutcome.Failed -> Saved.Problem(outcome.value.code.text)
 				answer is RuntimeResponse.ItemDraftRefused -> {

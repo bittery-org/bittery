@@ -1,16 +1,11 @@
 package com.bittery.mobile.ui.vaults
 
 import android.content.res.Resources
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,13 +25,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -44,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.platform.ownPicture
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
@@ -54,12 +46,11 @@ import com.bittery.mobile.ui.components.Chosen
 import com.bittery.mobile.ui.components.ColorChoice
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.FormFrame
-import com.bittery.mobile.ui.components.LocalMessages
+import com.bittery.mobile.ui.components.FormHead
 import com.bittery.mobile.ui.components.ManyChoiceSheet
-import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.NameAbove
+import com.bittery.mobile.ui.components.PictureButton
 import com.bittery.mobile.ui.components.Sign
-import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.SignChoice
 import com.bittery.mobile.ui.components.VaultTile
 import com.bittery.mobile.ui.components.vaultPicture
@@ -94,14 +85,11 @@ fun VaultFormScreen(model: VaultFormViewModel, others: List<VaultProjection>, on
 			)
 		},
 	) {
-		Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-			SignButton(R.drawable.lucide_chevron_left, stringResource(R.string.ui_back), onBack, Modifier.offset(x = (-15).dp), look.ink)
-			Text(stringResource(if (isNew) R.string.vault_new else R.string.vault_edit), Modifier.offset(x = (-5).dp).semantics { heading() }, style = Type.lead)
-		}
+		FormHead(stringResource(if (isNew) R.string.vault_new else R.string.vault_edit), onBack)
 		Name(model) { isLookOpen = !isLookOpen }
 		if (isLookOpen) VaultLookChoice(model)
 		ShortFormLine(model, others)
-		if (model.team?.all?.isNotEmpty() == true) Access(model.team.all, model.chosen) { model.chosen = it }
+		if (model.team?.others?.isNotEmpty() == true) Access(model.team.others, model.chosen) { model.chosen = it }
 	}
 }
 
@@ -130,27 +118,10 @@ private fun Name(model: VaultFormViewModel, onLook: () -> Unit) {
 
 @Composable
 private fun VaultLookChoice(model: VaultFormViewModel) {
-	val scope = rememberCoroutineScope()
-	val files = LocalContext.current.contentResolver
-	val messages = LocalMessages.current
-	val words = LocalResources.current
-	val choose = rememberLauncherForActivityResult(PickVisualMedia()) { chosen ->
-		if (chosen != null)
-			scope.launch {
-				val picture = files.ownPicture(chosen)
-				if (picture == null) messages.say(Message(words.getString(R.string.picture_wrong_kind), isProblem = true)) else model.choosePicture(picture)
-			}
-	}
 	NameAbove(stringResource(R.string.vault_look)) {
 		ColorChoice(model.color) { model.color = it }
 		SignChoice(vaultSigns, model.icon.takeUnless { model.hasPicture }, model::chooseIcon)
-		Button(
-			stringResource(if (model.hasPicture) R.string.picture_remove else R.string.picture_own),
-			{ if (model.hasPicture) model.removePicture() else choose.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-			Modifier.offset(x = (-4).dp),
-			ButtonKind.Quiet,
-			sign = R.drawable.lucide_image,
-		)
+		PictureButton(model.hasPicture, model::choosePicture, model::removePicture)
 	}
 }
 

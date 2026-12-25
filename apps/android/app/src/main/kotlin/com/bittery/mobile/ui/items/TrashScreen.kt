@@ -39,6 +39,7 @@ import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.PaperRow
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietPlace
+import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
@@ -123,19 +124,33 @@ private fun TrashRow(item: ListedItem, vault: VaultProjection?, onRestore: () ->
 		Column(Modifier.weight(1f).padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {
 			Text(item.title.ifEmpty { stringResource(R.string.untitled) }, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.row.medium)
 			if (vault != null) Text(vault.name, color = look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
-			val left = item.deletedAt?.let(::daysLeft) ?: 0
-			Text(
-				when (left) {
-					0 -> stringResource(R.string.trash_left_none)
-					1 -> stringResource(R.string.trash_left_day)
-					else -> stringResource(R.string.trash_left_days, left)
-				},
-				color = look.inkQuiet,
-				style = Type.tiny,
-			)
+			Text(timeLeft(item), color = look.inkQuiet, style = Type.tiny)
 		}
 		val restore = stringResource(R.string.trash_restore_named, item.title)
 		Button(stringResource(R.string.restore), onRestore, Modifier.semantics { contentDescription = restore }, ButtonKind.Quiet)
 		SignButton(R.drawable.lucide_trash_2, stringResource(R.string.delete_for_good_named, item.title), onDelete, tint = look.inkQuiet)
+	}
+}
+
+/** "12 days left", until the Server deletes it for good. */
+@Composable
+private fun timeLeft(item: ListedItem): String =
+	when (val left = item.deletedAt?.let(::daysLeft) ?: 0) {
+		0 -> stringResource(R.string.trash_left_none)
+		1 -> stringResource(R.string.trash_left_day)
+		else -> stringResource(R.string.trash_left_days, left)
+	}
+
+/** On the page of an Item that somebody finds in the Trash. */
+@Composable
+fun TrashBar(item: ListedItem, onRestore: (() -> Unit)?) {
+	Row(
+		Modifier.padding(bottom = 16.dp).fillMaxWidth().surface(Shapes.inner, look.quiet).padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+		Arrangement.spacedBy(12.dp),
+		Alignment.CenterVertically,
+	) {
+		Sign(R.drawable.lucide_trash_2, tint = look.inkQuiet)
+		Text("${stringResource(R.string.trash)}, ${timeLeft(item)}", Modifier.weight(1f), look.inkSoft, style = Type.small)
+		if (onRestore != null) Button(stringResource(R.string.restore), onRestore)
 	}
 }
