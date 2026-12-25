@@ -4,7 +4,7 @@ use super::operation_fixtures::PlainReplica;
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::{protocol::OperationProjectionKind, ItemProjectionStatus};
+use crate::{protocol::OperationProjectionKind, ItemDraft, ItemProjectionStatus};
 
 const HOME: &str = "vault-home";
 const WORK: &str = "vault-work";
@@ -52,6 +52,23 @@ async fn save_all(device: &TestRuntime, vault_id: Option<&str>) -> (u32, u32) {
         RuntimeResponse::NewerItemsSaved { saved, left } => (saved, left),
         other => panic!("expected what was saved, got {other:?}"),
     }
+}
+
+async fn save_one(device: &TestRuntime, vault_id: &str) -> Vec<String> {
+    let request = RuntimeRequest::SaveUnsavedChange {
+        account_id: account(),
+        operation_id: device.unsaved()[0].operation_id.clone(),
+        vault_id: vault_id.into(),
+    };
+    device.accept(request).await.item_ids
+}
+
+/// What the Server has in this Vault.
+fn contents_of(device: &TestRuntime, vault_id: &str) -> String {
+    let contents = device.server.contents();
+    let state = device.server.state();
+    let items = state.items.iter().filter(|item| item.vault_id == vault_id);
+    items.map(|item| contents[&item.id].as_str()).collect()
 }
 
 /// Somebody has the same Account on another Device, which knows everything and is locked now.
@@ -182,6 +199,148 @@ async fn several_devices_bring_back_one_item_and_not_several() {
     assert_eq!(device.server.contents().len(), 3);
 }
 
+/// Neither has heard of the other yet. The second one has nothing left to decide.
+#[tokio::test]
+async fn devices_that_save_at_the_same_moment_bring_back_one_item() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    device.accept(create(HOME, "Made today")).await;
+    device.deliver().await;
+    let rows = crate::replica::InMemoryReplica::default();
+    let other = TestRuntime::start_on(&device.server, PlainReplica::new(rows)).await;
+    restore(&device, &backup).await;
+    other.wait_a_while().await;
+    device.server.state().offline = true;
+    for device in [&device, &other] {
+        assert_eq!(save_all(device, None).await, (1, 0));
+        device.settle().await;
+    }
+    device.server.state().offline = false;
+    for device in [&device, &other] {
+        device.wait_a_while().await;
+    }
+
+    for device in [&device, &other] {
+        assert!(device.unsaved().is_empty(), "{:?}", device.unsaved());
+        assert_eq!(titles(device), ["Made today", "Mail", "Wiki"]);
+    }
+    assert_eq!(device.server.contents().len(), 3);
+}
+
+/// One of them was locked when its new Item arrived, so it only has the change itself.
+#[tokio::test]
+async fn a_new_item_that_another_device_has_brought_back_is_no_question() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    device.server.state().offline = true;
+    device.accept(create(HOME, "Made today")).await;
+    device.lock().await;
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    let rows = crate::replica::InMemoryReplica::default();
+    let other = TestRuntime::start_on(&device.server, PlainReplica::new(rows)).await;
+    restore(&other, &backup).await;
+    unlock_again(&device).await;
+    assert_eq!((newer(&device).len(), newer(&other).len()), (1, 1));
+
+    save_all(&other, None).await;
+    other.deliver().await;
+    device.wait_a_while().await;
+    assert!(device.unsaved().is_empty(), "{:?}", device.unsaved());
+    assert_eq!(titles(&device), ["Made today", "Mail", "Wiki"]);
+}
+
+/// The other Devices know it by its ID as well when somebody decides about it alone.
+#[tokio::test]
+async fn an_item_that_is_saved_alone_keeps_its_id() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    let made = device.accept(create(HOME, "Made today")).await;
+    device.deliver().await;
+    restore(&device, &backup).await;
+
+    assert_eq!(save_one(&device, HOME).await, made.item_ids);
+    device.deliver().await;
+    assert!(device.server.contents().contains_key(&made.item_ids[0]));
+
+    device.server.state().offline = true;
+    let imported = device
+        .accept(import(WORK, &["Imported today", "Imported too"]))
+        .await;
+    device.lock().await;
+    device.server.state().offline = false;
+    device.advance(60_000).await;
+    device.server.change(|state| state.restore(&backup));
+    unlock_again(&device).await;
+    let batch = |change: &crate::UnsavedChange| change.items.len() == 2;
+    let batch = device.unsaved().into_iter().find(batch).unwrap();
+    let request = RuntimeRequest::SaveUnsavedChange {
+        account_id: account(),
+        operation_id: batch.operation_id,
+        vault_id: WORK.into(),
+    };
+    assert_eq!(device.accept(request).await.item_ids, imported.item_ids);
+    device.deliver().await;
+    assert!(contents_of(&device, WORK).contains("Imported too"));
+}
+
+/// The Server has the ID in a Vault that this person does not see.
+#[tokio::test]
+async fn an_item_whose_id_is_taken_is_saved_with_a_new_one() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    let made = device.accept(create(HOME, "Made today")).await;
+    device.deliver().await;
+    device.server.change(|state| {
+        let of_somebody = state.items.iter().find(|it| it.id == made.item_ids[0]);
+        let mut of_somebody = of_somebody.unwrap().clone();
+        state.restore(&backup);
+        of_somebody.vault_id = "vault-of-somebody".into();
+        state.items.push(of_somebody);
+    });
+    device.server.hint();
+    device.wait_a_while().await;
+
+    save_one(&device, HOME).await;
+    device.deliver().await;
+    assert_eq!(device.unsaved()[0].rejection_code, "item_id_conflict");
+    assert_ne!(save_one(&device, HOME).await, made.item_ids);
+    device.deliver().await;
+    assert!(device.unsaved().is_empty());
+    assert!(contents_of(&device, HOME).contains("Made today"));
+}
+
+/// A Device that was away has something older than what somebody wrote since the restore. Both versions count.
+#[tokio::test]
+async fn an_item_that_was_changed_since_the_restore_is_a_question() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    for title in ["Mail of the morning", "Mail of today"] {
+        device.accept(device.edit("mail", title)).await;
+        device.deliver().await;
+    }
+    device.accept(device.edit("wiki", "Wiki of today")).await;
+    device.deliver().await;
+    let other = locked_device_beside(&device).await;
+    restore(&device, &backup).await;
+    device.accept(device.edit("mail", "Written since")).await;
+    device.deliver().await;
+
+    unlock_again(&other).await;
+    assert_eq!(newer(&other), ["Mail of today", "Wiki of today"]);
+    assert_eq!(save_all(&other, None).await, (1, 0));
+    other.deliver().await;
+
+    assert_eq!(titles(&other), ["Wiki of today", "Written since"]);
+    let [question] = &other.unsaved()[..] else {
+        panic!("expected one question, got {:?}", other.unsaved());
+    };
+    assert_eq!(question.rejection_code, "item_version_conflict");
+    assert!(question.is_question);
+    let own = other.item("mail").unwrap().own_version.unwrap();
+    assert_eq!(title(&own.data), "Mail of today");
+}
+
 /// The Device stopped at a place from before the backup, so it hears what happened after it.
 #[tokio::test]
 async fn what_ended_before_the_backup_does_not_come_back() {
@@ -232,6 +391,74 @@ async fn what_a_device_has_saved_a_moment_ago_is_not_taken_for_deleted() {
     device.server.add_vault("another", Holds::AsOwner);
     device.wait_a_while().await;
     assert_eq!(newer(&device), ["Made today"]);
+}
+
+/// It was in one Vault at the time of the backup and in another one after it.
+#[tokio::test]
+async fn an_item_goes_back_to_the_vault_that_it_was_in() {
+    let device = device().await;
+    device.server.add_vault("shared", Holds::AsMember);
+    device.server.add_item("shared", "door", &login("Door"));
+    device.wait_a_while().await;
+    let backup = device.server.state().backup();
+    device.accept(move_item("door", HOME)).await;
+    device.accept(device.edit("door", "Door of today")).await;
+    device.deliver().await;
+    restore(&device, &backup).await;
+
+    assert_eq!(save_all(&device, None).await, (1, 0));
+    device.deliver().await;
+    device.wait_a_while().await;
+
+    assert!(contents_of(&device, HOME).contains("Door of today"));
+    assert!(!contents_of(&device, "shared").contains("Door of today"));
+}
+
+/// Whatever the Server says about the place of an Item, its content stays in the Vault it was written for.
+#[tokio::test]
+async fn an_item_that_is_said_to_be_in_another_vault_is_saved_in_its_own() {
+    for (is_restored, is_later) in [(true, false), (false, false), (true, true), (false, true)] {
+        let device = device().await;
+        device.server.add_vault("shared", Holds::AsMember);
+        device.accept(device.edit("mail", "Mail of today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        let backup = device.server.state().backup();
+        let mut something_else = login("Something else");
+        if let ItemDraft::Login(login) = &mut something_else {
+            login.password = Some("of-somebody-else".into());
+        }
+        if is_restored {
+            device.server.change(|state| state.restore(&backup));
+        }
+        let gone = |state: &mut ServerState| state.items.retain(|item| item.id != "mail");
+        device.server.change(gone);
+        device.server.add_item("shared", "mail", &something_else);
+        device.server.change(|state| {
+            if !is_later {
+                state.items.last_mut().unwrap().updated_at = "2023-01-01T00:00:00Z".into();
+            }
+        });
+        device.server.hint();
+        device.wait_a_while().await;
+
+        let saved = save_all(&device, None).await;
+        device.deliver().await;
+        if is_later {
+            // Somebody has written it since then, so the person looks at it first.
+            assert_eq!(saved, (0, 0));
+            assert_eq!(device.unsaved()[0].rejection_code, "item_version_conflict");
+            assert_ne!(save_one(&device, HOME).await, ["mail"]);
+            device.deliver().await;
+        } else {
+            assert_eq!(saved, (1, 0));
+        }
+        device.wait_a_while().await;
+        assert!(device.unsaved().is_empty());
+        assert!(!contents_of(&device, "shared").contains("Mail of today"));
+        let own = contents_of(&device, HOME);
+        assert!(own.contains("Mail of today") && !own.contains("of-somebody-else"));
+    }
 }
 
 #[tokio::test]
