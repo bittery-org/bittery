@@ -1776,7 +1776,8 @@ pub enum PublicItemDraft {
     Authenticator(AuthenticatorItemData),
 }
 
-/// A normal Create or Update cannot submit a credential, even if the caller forges JSON.
+/// A normal Create or Update cannot submit a credential or the Password history, even if the caller
+/// forges JSON. Core keeps both with the Item.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
@@ -1794,9 +1795,9 @@ pub enum EditableItemDraft {
 }
 
 impl EditableItemDraft {
-    pub fn into_private(self, passkeys: Vec<Passkey>) -> ItemDraft {
+    pub fn into_private(self) -> ItemDraft {
         match self {
-            Self::Login(value) => ItemDraft::Login(value.into_private(passkeys)),
+            Self::Login(value) => ItemDraft::Login(value.into_private()),
             Self::SecureNote(value) => ItemDraft::SecureNote(value),
             Self::CreditCard(value) => ItemDraft::CreditCard(value),
             Self::Identity(value) => ItemDraft::Identity(value),
@@ -1809,7 +1810,7 @@ fn deserialize_editable_item_draft<'de, D>(deserializer: D) -> Result<ItemDraft,
 where
     D: Deserializer<'de>,
 {
-    Ok(EditableItemDraft::deserialize(deserializer)?.into_private(Vec::new()))
+    Ok(EditableItemDraft::deserialize(deserializer)?.into_private())
 }
 
 impl From<&ItemDraft> for PublicItemDraft {
@@ -1872,7 +1873,8 @@ impl fmt::Debug for PublicItemDraft {
     }
 }
 
-/// Ordinary callers can edit the Login fields shown in the UI, never its credential array.
+/// Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+/// passwords.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1886,8 +1888,6 @@ pub struct EditableLoginItemData {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub password_history: Vec<PasswordHistoryEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1924,7 +1924,6 @@ impl From<&LoginItemData> for EditableLoginItemData {
             urls: value.urls.clone(),
             username: value.username.clone(),
             password: value.password.clone(),
-            password_history: value.password_history.clone(),
             notes: value.notes.clone(),
             note: value.note.clone(),
             custom_fields: value.custom_fields.clone(),
@@ -1940,15 +1939,15 @@ impl From<&LoginItemData> for EditableLoginItemData {
 }
 
 impl EditableLoginItemData {
-    pub fn into_private(self, passkeys: Vec<Passkey>) -> LoginItemData {
+    pub fn into_private(self) -> LoginItemData {
         LoginItemData {
             title: self.title,
             url: self.url,
             urls: self.urls,
             username: self.username,
             password: self.password,
-            password_history: self.password_history,
-            passkeys,
+            password_history: Vec::new(),
+            passkeys: Vec::new(),
             notes: self.notes,
             note: self.note,
             custom_fields: self.custom_fields,
@@ -1970,6 +1969,8 @@ pub struct PublicLoginItemData {
     #[serde(flatten)]
     pub editable: EditableLoginItemData,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_history: Vec<PasswordHistoryEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passkeys: Vec<PublicPasskey>,
 }
 
@@ -1977,6 +1978,7 @@ impl From<&LoginItemData> for PublicLoginItemData {
     fn from(value: &LoginItemData) -> Self {
         Self {
             editable: EditableLoginItemData::from(value),
+            password_history: value.password_history.clone(),
             passkeys: value.passkeys.iter().map(PublicPasskey::from).collect(),
         }
     }
@@ -2061,9 +2063,14 @@ impl ItemDraft {
         })
     }
 
-    /// An edit that does not name the key of the codes keeps the stored one, because no list shows it.
-    /// An empty one takes it away.
-    pub(crate) fn settle_totp_key(&mut self, stored: &Self) {
+    /// The earlier passwords belong to the Item, whatever the form says about them. An edit that does
+    /// not name the key of the codes keeps the stored one, because no list shows it. An empty one takes
+    /// it away.
+    pub(crate) fn keep_what_no_form_decides(&mut self, stored: &Self) {
+        if let (Self::Login(login), Self::Login(stored)) = (&mut *self, stored) {
+            login.password_history.zeroize();
+            login.password_history = stored.password_history.clone();
+        }
         let stored = stored.totp().map(|totp| totp.key.to_owned());
         let key = match self {
             Self::Login(value) => &mut value.totp_secret,

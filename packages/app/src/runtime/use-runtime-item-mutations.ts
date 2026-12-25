@@ -40,7 +40,8 @@ export function mergeRuntimeItemDraft(
 	if (item.data.category === "login") {
 		if (Object.hasOwn(data, "passkeys"))
 			throw new Error("Use the credential command to change a passkey");
-		const { passkeys: _publicCredentials, ...editable } = item.data.data;
+		// Core keeps both with the Item.
+		const { passkeys: _, passwordHistory: __, ...editable } = item.data.data;
 		return {
 			category: "login",
 			data: { ...editable, ...data },

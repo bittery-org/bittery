@@ -977,10 +977,6 @@ async fn passwords_that_were_replaced_offline_stay_in_the_history() {
             unreachable!("an edit of a Login");
         };
         draft.password = Some(password.into());
-        // The form sends the history back that it shows.
-        let shown = serde_json::to_value(device.item("mail").unwrap().data).unwrap();
-        let history = shown["data"]["passwordHistory"].clone();
-        draft.password_history = serde_json::from_value(history).unwrap_or_default();
         let draft = crate::ItemDraft::Login(draft);
         let edit = RuntimeRequest::UpdateItem {
             account_id,

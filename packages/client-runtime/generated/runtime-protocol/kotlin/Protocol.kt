@@ -329,7 +329,6 @@ data class EditableLoginItemData(
 	val note: String? = null,
 	val notes: String? = null,
 	val password: String? = null,
-	val passwordHistory: List<PasswordHistoryEntry> = emptyList(),
 	val tags: List<String> = emptyList(),
 	val title: String,
 	val totpAccountName: String? = null,
