@@ -403,7 +403,7 @@ It keeps neither your master password nor any copy of the Master Unlock Key, wra
 
 Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, for 30 days, so that a password you set on a website is not lost when Bittery locks before you saved it. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out.
 
-In the web app, the desktop app and the phone apps, what you are writing in the form of an item when Bittery locks is there again after you unlock. Files that you chose are not. Until then it is only in the memory of the app, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app.
+What you are writing in the form of an item when Bittery locks is there again after you unlock. In the extension it is also there again after its window has closed. Files that you chose are not. Until then it is only in the memory of the app or the browser, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app or the browser.
 
 Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
 
