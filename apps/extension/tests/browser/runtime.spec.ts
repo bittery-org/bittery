@@ -586,6 +586,7 @@ test("a login goes from the window only into the page that somebody means", asyn
 
 		await openOver("zugvogel.example", "login");
 		await expect.poll(text).toContain("Nothing for this page");
+		await expect.poll(text).toContain("Last used");
 		// Another login only after both addresses were seen.
 		await click("Leine Bank");
 		await click("Fill in here");
