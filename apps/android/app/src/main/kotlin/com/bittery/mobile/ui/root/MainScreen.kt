@@ -282,8 +282,8 @@ when {
 									onNew = ::make,
 									onNewVault = { places.open(Place.NewVault) },
 									today = { TeamToday(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId) { places.goTo(MainPlace.Team) } },
-									vaultHead = { vault, count, isClosed ->
-									VaultHead(vault, count, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
+									vaultHead = { vault, isClosed ->
+									VaultHead(vault, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
 									},
 								)
 							}
