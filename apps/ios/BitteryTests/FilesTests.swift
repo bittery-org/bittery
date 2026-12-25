@@ -83,6 +83,34 @@ struct FilesTests {
 		#expect(await core.received == [Data("hello".utf8)])
 	}
 
+	/// Nobody in the Vault that it leaves gets to see what was written, and no file goes there.
+	@Test func anItemGoesToItsNewVaultInOneChangeAndItsFilesFollow() async throws {
+		let core = FileCore(failsAt: 0)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "a.txt")]))
+		model.write(.title, "Shop at home")
+		model.change { $0.vaultId = "home" }
+		model.remove(model.draft.files[0], from: \.files, isEmpty: false)
+		model.add(try file("c.txt", "hello"), to: \.files)
+		#expect(await model.save() == nil)
+		#expect(model.left?.files.map(\.name) == ["c.txt"] && !model.isChanged)
+		#expect(await model.sendLeft() == "shop")
+		let requests = await core.requests
+		guard case .updateItem(_, _, _, "shop", _, "home") = requests.first else { return #expect(Bool(false)) }
+		let upload = RuntimeRequest.uploadAttachment(
+			accountId: "lena", contentType: "text/plain", fileSize: "5", itemId: "shop", name: "c.txt", vaultId: "home")
+		#expect(Array(requests.dropFirst()) == [.deleteAttachment(accountId: "lena", attachmentId: "a", vaultId: "home"), upload, upload])
+	}
+
+	@Test func anItemThatOnlyMovesTakesItsFilesAlong() async throws {
+		let core = FileCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([]))
+		model.change { $0.vaultId = "home" }
+		model.add(try file("c.txt", "hello"), to: \.files)
+		#expect(await model.save() == "shop")
+		#expect(await core.requests.first == .moveItem(accountId: "lena", itemId: "shop", targetVaultId: "home"))
+		#expect(await core.requests.count == 2)
+	}
+
 	@Test func aLineThatCoreRefusesLeavesTheFilesAsTheyAre() async {
 		let core = FileCore(refuses: true)
 		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "a.txt")]))
