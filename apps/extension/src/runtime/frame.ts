@@ -28,6 +28,19 @@ interface Hears {
 	closed(isFieldNext: boolean): void;
 }
 
+/** What is smaller nobody can read. */
+const LEAST_PX = { width: 240, height: 72 };
+
+/**
+ * How large a frame gets where there is so much room. Below the least it stands over the edge of the
+ * window. The browser then says that not all of it is in sight, and no click in it counts.
+ */
+export const fitInto = (
+	room: number,
+	wanted: number,
+	side: keyof typeof LEAST_PX,
+): number => Math.min(wanted, Math.max(room, LEAST_PX[side]));
+
 /** Something in the top layer, where nothing of the page stands above it, and nobody finds the inside. */
 export function standOnTop(): { host: HTMLElement; root: ShadowRoot } {
 	const host = document.createElement("div");

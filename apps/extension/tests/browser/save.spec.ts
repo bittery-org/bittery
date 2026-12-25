@@ -65,14 +65,14 @@ test("after signing in it asks once whether to save what is new", async () => {
 test("the question stays in a small window, and Escape answers it", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
-	await page.setViewportSize({ width: 320, height: 240 });
+	await page.setViewportSize({ width: 320, height: 256 });
 	const { card, words, signIn } = signingIn(page, helper);
 	await signIn("another secret");
 	await expect.poll(words).toContain("password");
 	const box = await (await card()?.frameElement())?.boundingBox();
 	expect(box?.x).toBeGreaterThanOrEqual(0);
 	expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
-	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(240);
+	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(256);
 	// What is further down scrolls in the frame, and a click on it counts.
 	const later = card()?.getByRole("button", { name: "Not now" });
 	await later?.scrollIntoViewIfNeeded();
@@ -85,6 +85,26 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	await card()?.getByRole("button", { name: "Not now" }).focus();
 	await page.keyboard.press("Escape");
 	await expect.poll(card).toBeUndefined();
+	await page.close();
+	await helper.close();
+});
+
+test("in a window too small to read the question no click answers it", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { card, words, signIn, saved } = signingIn(page, helper);
+	const before = await saved();
+	expect(before).toHaveLength(1);
+	await page.setViewportSize({ width: 100, height: 100 });
+	await signIn("a secret nobody has seen");
+	await expect.poll(words).toContain("Change password?");
+	const change = card()?.getByRole("button", { name: "Change", exact: true });
+	await change?.scrollIntoViewIfNeeded();
+	await page.waitForTimeout(1_000);
+	await change?.click({ force: true });
+	await page.waitForTimeout(1_000);
+	expect(await saved()).toEqual(before);
+	expect(await words()).toContain("Change password?");
 	await page.close();
 	await helper.close();
 });

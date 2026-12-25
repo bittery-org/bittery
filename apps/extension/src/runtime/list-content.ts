@@ -15,7 +15,7 @@ import {
 	pageFields,
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
-import { type OpenFrame, openFrame, standOnTop } from "./frame";
+import { fitInto, type OpenFrame, openFrame, standOnTop } from "./frame";
 import { LIST_AGAIN, type OpenList } from "./list-messages";
 import {
 	AT_FIELD,
@@ -29,8 +29,6 @@ const SIGN_PX = 26;
 const NARROWEST_PX = 304;
 const WIDEST_PX = 384;
 const HIGHEST_PX = 344;
-/** One row. Less than that helps nobody, even if it stands over the edge. */
-const LOWEST_PX = 72;
 const GAP_PX = 6;
 /** From pressing to letting go. */
 const SAME_CLICK_MS = 1_000;
@@ -316,8 +314,8 @@ function arrange({ field, host, root, list, height }: Place) {
 	const below = innerHeight - box.bottom;
 	const isBelow = 2 * GAP_PX + height <= below || box.top < below;
 	// What does not fit there scrolls in the frame.
-	const room = Math.max(isBelow ? below : box.top, LOWEST_PX) - 2 * GAP_PX;
-	const high = Math.min(height, room);
+	const room = (isBelow ? below : box.top) - 2 * GAP_PX;
+	const high = fitInto(room, height, "height");
 	const left = Math.min(0, innerWidth - box.left - width - GAP_PX);
 	list.element.style.width = `${width}px`;
 	list.element.style.height = `${high}px`;

@@ -4,7 +4,7 @@ import {
 	type RecognizedField,
 	recognizeFields,
 } from "../lib/field-detection/recognize";
-import { type OpenFrame, openFrame, standOnTop } from "./frame";
+import { fitInto, type OpenFrame, openFrame, standOnTop } from "./frame";
 import {
 	HAS_PASSWORD_FIELD,
 	type SentLogin,
@@ -114,7 +114,7 @@ async function showQuestion(): Promise<void> {
 	const { host, root } = standOnTop();
 	host.style.top = `${EDGE_PX}px`;
 	host.style.right = `${EDGE_PX}px`;
-	const width = Math.min(WIDTH_PX, innerWidth - 2 * EDGE_PX);
+	const width = fitInto(innerWidth - 2 * EDGE_PX, WIDTH_PX, "width");
 	host.style.width = `${width}px`;
 	const closed = () => {
 		isAsking = false;
@@ -127,7 +127,7 @@ async function showQuestion(): Promise<void> {
 			{
 				height: (px) => {
 					frame.element.style.width = `${width}px`;
-					frame.element.style.height = `${Math.min(px, innerHeight - 2 * EDGE_PX)}px`;
+					frame.element.style.height = `${fitInto(innerHeight - 2 * EDGE_PX, px, "height")}px`;
 				},
 				closed,
 			},
