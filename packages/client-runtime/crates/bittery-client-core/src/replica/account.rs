@@ -474,6 +474,22 @@ impl AccountState {
         operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
     }
 
+    /// Whether this waits for the person: its Vault has a new key that nobody has confirmed. It is sent
+    /// by itself once somebody does. Until then it can be saved somewhere else or let go.
+    pub(crate) fn waits_for_a_key(&self, operation: &OperationRecord) -> bool {
+        let vault = self.vault(operation.vault_id());
+        operation.superseded
+            && operation.rejected.is_none()
+            && !self.is_hidden(operation)
+            && vault.is_some_and(|vault| !self.is_key_confirmed(vault))
+    }
+
+    /// Everything that is not saved until the person decides.
+    pub(crate) fn undecided(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
+        let waiting = self.waiting().filter(|work| self.waits_for_a_key(work));
+        self.unsaved().chain(waiting)
+    }
+
     /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
         operation.vault_ids().iter().any(|id| !self.stays(id))

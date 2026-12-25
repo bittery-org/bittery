@@ -632,3 +632,52 @@ async fn somebody_who_took_a_vault_over_is_asked_once() {
     device.settle().await;
     assert!(!is_confirmed(&device, HOME).await);
 }
+
+/// Nobody confirms the new key, so the change would wait for ever.
+#[tokio::test]
+async fn a_change_that_waits_for_a_key_can_be_saved_elsewhere_or_let_go() {
+    for saves in [true, false] {
+        let server = TestServer::new();
+        server.add_vault("home", Holds::AsOwner);
+        server.add_vault("shared", Holds::AsMember);
+        server.add_item("shared", "door", &login("Door"));
+        let device = TestRuntime::start(&server).await;
+        server.state().offline = true;
+        let work = device.accept(device.edit("door", "Door, mine")).await;
+        device.accept(device.edit("door", "Door, mine again")).await;
+        server.replace_key("shared", [41; 32]);
+        server.state().offline = false;
+        device.wait_a_while().await;
+        assert!(device.unconfirmed_key("shared").is_some());
+
+        let waiting = device.unsaved();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].operation_id, work.operation_id);
+        assert_eq!(waiting[0].rejection_code, "vault_key_unconfirmed");
+        assert_eq!(device.status().unsaved_changes, 1);
+
+        let operation_id = work.operation_id.clone();
+        let account_id = account();
+        let decision = if saves {
+            RuntimeRequest::SaveUnsavedChange {
+                account_id,
+                operation_id,
+                vault_id: "home".into(),
+            }
+        } else {
+            RuntimeRequest::DismissUnsavedChange {
+                account_id,
+                operation_id,
+            }
+        };
+        device.request(decision).await.unwrap();
+        device.wait_a_while().await;
+
+        assert!(device.unsaved().is_empty() && !device.has_pending_work());
+        let titles = device.titles().into_iter();
+        let titles: Vec<_> = titles.map(|(title, _)| title).collect();
+        assert_eq!(titles.contains(&"Door, mine again".into()), saves);
+        assert!(titles.contains(&"Door".into()));
+        assert!(device.unconfirmed_key("shared").is_some());
+    }
+}

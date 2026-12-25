@@ -156,6 +156,9 @@ pub(crate) enum RejectionCode {
     TeamMembershipRequired,
     /// Not from the Server: it only has an older version than this Device, or none any more.
     ServerIsOlder,
+    /// Not from the Server and not final: the Vault has a new key, and the change waits until the person
+    /// confirms it.
+    VaultKeyUnconfirmed,
     /// The Server took none of it and gave no reason of its own.
     Refused,
 }

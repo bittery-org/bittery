@@ -25,6 +25,7 @@ const REASONS: Partial<Record<string, () => string>> = {
 	item_trashed: m.unsaved_reason_trashed,
 	item_not_found: m.unsaved_reason_gone,
 	server_is_older: m.unsaved_reason_server_older,
+	vault_key_unconfirmed: m.unsaved_reason_key_unconfirmed,
 	vault_access_denied: m.unsaved_reason_no_access,
 	target_vault_access_denied: m.unsaved_reason_no_access,
 	team_membership_required: m.unsaved_reason_no_access,

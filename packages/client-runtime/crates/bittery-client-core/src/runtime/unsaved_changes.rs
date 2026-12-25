@@ -18,7 +18,7 @@ pub(super) fn unsaved_changes(
     state: &AccountState,
     material: &VaultKeyMaterial,
 ) -> Vec<UnsavedChange> {
-    let mut refused: Vec<_> = state.unsaved().collect();
+    let mut refused: Vec<_> = state.undecided().collect();
     refused.sort_by_key(|operation| operation.position);
     refused
         .into_iter()
@@ -27,7 +27,7 @@ pub(super) fn unsaved_changes(
 }
 
 impl Runtime {
-    /// The person lets a refused change go. Work that still waits is never given up this way.
+    /// The person lets a refused change go. Work that still waits to be sent is never given up this way.
     pub(super) async fn dismiss_unsaved_change(
         &self,
         account_id: AccountId,
@@ -36,6 +36,7 @@ impl Runtime {
         let _storage = self.storage_of(&account_id).await?;
         let session = self.session(&account_id)?;
         self.change_account(&session.scope, |state| {
+            end_waiting_for_a_key(state, &operation_id);
             if state
                 .waiting()
                 .any(|operation| operation.answers_for(&operation_id))
@@ -76,6 +77,7 @@ impl Runtime {
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let material = &session.keys;
+                end_waiting_for_a_key(state, &operation_id);
                 let refused = state
                     .operations
                     .values()
@@ -170,6 +172,17 @@ impl Runtime {
     }
 }
 
+/// The person decides about a change that waits for a key. What they did to the same Item afterwards
+/// builds on it and goes the same way.
+fn end_waiting_for_a_key(state: &mut AccountState, operation_id: &str) {
+    let is_it =
+        |it: &&Arc<OperationRecord>| it.answers_for(operation_id) && state.waits_for_a_key(it);
+    let waiting = state.waiting().find(is_it).cloned();
+    if let Some(operation_id) = waiting.map(|it| it.operation_id.clone()) {
+        state.refuse(&operation_id, RejectionCode::VaultKeyUnconfirmed);
+    }
+}
+
 pub(super) fn no_such_change() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
@@ -255,7 +268,11 @@ fn unsaved_change(
         kind: shown.kind,
         vault_id: operation.vault_id().to_owned(),
         accepted_at: operation.accepted_at.clone(),
-        rejection_code: shown.rejection_code.unwrap_or_default(),
+        rejection_code: spelled(
+            operation
+                .rejected
+                .unwrap_or(RejectionCode::VaultKeyUnconfirmed),
+        ),
         has_content: operation.has_content(),
         items: overlays.into_iter().map(item).collect(),
         is_question: super::versions::is_question(state, operation),
