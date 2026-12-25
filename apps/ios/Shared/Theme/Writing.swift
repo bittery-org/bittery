@@ -30,6 +30,14 @@ struct Writing: Hashable, Sendable {
 	/// Only the letters. Whatever is a line of its own takes `writing(_:)`, which gives it its height as well.
 	@MainActor func font(_ typeSize: DynamicTypeSize) -> Font { Font(Fonts.font(self, typeSize) as CTFont) }
 
+	/// The same for a text of UIKit.
+	@MainActor func attributes(_ typeSize: DynamicTypeSize, _ color: UIColor) -> [NSAttributedString.Key: Any] {
+		let font = Fonts.font(self, typeSize)
+		let lines = NSMutableParagraphStyle()
+		lines.lineSpacing = max(0, font.pointSize * lineHeight - font.lineHeight)
+		return [.font: font, .foregroundColor: color, .kern: font.pointSize * tracking, .paragraphStyle: lines]
+	}
+
 	func with(_ change: (inout Writing) -> Void) -> Writing {
 		var changed = self
 		change(&changed)

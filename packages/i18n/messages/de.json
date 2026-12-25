@@ -371,6 +371,7 @@
 	"item_card_ends_in": "endet auf {end}",
 	"item_no_password": "Noch keins",
 	"item_add_password": "Hinzufügen",
+	"item_select_all": "Alles auswählen",
 	"item_copy": "Kopieren",
 	"item_copy_step": "{label} kopieren",
 	"item_copy_step_of": "{step}: {title}",
