@@ -167,11 +167,48 @@ struct EntryTests {
 	@Test func anotherKindKeepsTheNameTheNoteAndTheTags() {
 		let model = new()
 		model.write(.title, "Door")
+		model.write(.notes, "Below the mat")
 		model.change { ($0.tags, $0.lines) = (["House"], [.tags]) }
 		model.startOver(as: .creditCard, holder: "Lena Brandt")
 		#expect(model.draft[.title] == "Door")
+		#expect(model.draft[.notes] == "Below the mat")
 		#expect(model.draft.tags == ["House"])
 		#expect(model.draft[.holder] == "Lena Brandt")
+		#expect(!model.hidesSomething)
+	}
+
+	@Test func theTextOfANoteAndTheNoteOfAnItemAreTheSameToWhoeverWroteThem() {
+		let model = new()
+		model.write(.notes, "Below the mat")
+		model.startOver(as: .secureNote, holder: "")
+		#expect(model.draft[.note] == "Below the mat")
+		model.write(.note, "In the shed")
+		model.startOver(as: .login, holder: "")
+		#expect(model.draft[.notes] == "In the shed")
+		#expect(model.draft.lines.contains(.text(.notes)))
+		#expect(!model.hidesSomething)
+	}
+
+	/// Nothing that somebody typed may vanish without a word.
+	@Test func whatAnotherKindHasNoLineForComesBackWithTheFirstOne() {
+		let model = new()
+		model.write(.password, "secret")
+		model.change { $0.websites = [Website(url: "shop.example")] }
+		model.startOver(as: .secureNote, holder: "")
+		#expect(model.hidesSomething)
+		#expect(model.isChanged)
+		model.startOver(as: .login, holder: "")
+		#expect(model.draft[.password] == "secret")
+		#expect(model.draft.websites.map(\.url) == ["shop.example"])
+		#expect(!model.hidesSomething)
+	}
+
+	@Test func anotherKindAloneIsNoChange() {
+		let model = new()
+		for kind in [ItemCategory.identity, .creditCard, .login, .identity] {
+			model.startOver(as: kind, holder: "Lena Brandt")
+			#expect(!model.isChanged, "\(kind)")
+		}
 	}
 
 	@Test(arguments: [("4242424242424242", "4242 4242 4242 4242"), ("378282246310005", "3782 822463 10005"), ("42425", "4242 5")])

@@ -44,6 +44,12 @@ func writeBars() {
 	let bar = UINavigationBar.appearance()
 	bar.titleTextAttributes = [.font: Fonts.font(.row.strong, typeSize)]
 	bar.largeTitleTextAttributes = [.font: Fonts.font(.hero, typeSize)]
+	// A number is no alarm.
+	let tabs = UITabBarAppearance()
+	for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
+		(item.normal.badgeBackgroundColor, item.selected.badgeBackgroundColor) = (.systemGray, .systemGray)
+	}
+	UITabBar.appearance().standardAppearance = tabs
 	UITabBarItem.appearance().setTitleTextAttributes([.font: Fonts.font(.tiny.medium.with { $0.size = 10.5 }, typeSize)], for: .normal)
 }
 

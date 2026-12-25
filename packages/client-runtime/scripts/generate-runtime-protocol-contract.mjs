@@ -7,7 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { compile } from "json-schema-to-typescript";
 import { generateStandaloneValidator } from "./generate-standalone-validator.mjs";
 import { androidSurface, kotlinProtocol } from "./kotlin-protocol.mjs";
-import { withoutMobile } from "./mobile-protocol.mjs";
+import { withAnswers, withoutMobile } from "./mobile-protocol.mjs";
 import { iosSurface, swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
@@ -95,8 +95,8 @@ const outputs = [
 	[typesPath, typesText],
 	[validatorPath, validatorText],
 	[declarationsPath, declarationsText],
-	[kotlinPath, kotlinProtocol(whole, androidSurface)],
-	[swiftPath, swiftProtocol(whole, iosSurface)],
+	[kotlinPath, kotlinProtocol(whole, withAnswers(androidSurface))],
+	[swiftPath, swiftProtocol(whole, withAnswers(iosSurface))],
 ];
 if (check) {
 	const stale = [];

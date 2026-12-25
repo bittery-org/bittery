@@ -18,6 +18,8 @@ struct Chooser<ChoiceSign: View>: View {
 	var firstLabel: LocalizedStringResource = .usedLast
 	let chosen: String?
 	let onChoose: (String) -> Void
+	/// The way to one that is not there yet.
+	var new: (label: LocalizedStringResource, action: () -> Void)?
 	@ViewBuilder let sign: (String) -> ChoiceSign
 	@State private var query = ""
 	@Environment(\.dismiss) private var dismiss
@@ -29,6 +31,24 @@ struct Chooser<ChoiceSign: View>: View {
 					Section { rows(first.compactMap { id in choices.first { $0.id == id } }) } header: { Text(firstLabel) }
 				}
 				Section { rows(found) }
+				if let new {
+					Button {
+						dismiss()
+						new.action()
+					} label: {
+						HStack(spacing: 10) {
+							Sign(.lucidePlus)
+							Text(new.label).writing(.row.quiet)
+							Spacer()
+						}
+						.frame(minHeight: 48)
+						.contentShape(.rect)
+					}
+					.buttonStyle(PressedStyle())
+					.listRowBackground(Color.clear)
+					.listRowSeparator(.hidden)
+					.listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
+				}
 			}
 			.listStyle(.plain)
 			.scrollContentBackground(.hidden)
@@ -36,7 +56,7 @@ struct Chooser<ChoiceSign: View>: View {
 			.navigationBarTitleDisplayMode(.inline)
 			.searchable(ifMany: choices.count > Self.few, text: $query, prompt: Text(ask))
 		}
-		.presentationDetents(choices.count > Self.few ? [.medium, .large] : [.height(CGFloat(choices.count) * 52 + 76), .large])
+		.presentationDetents(choices.count > Self.few ? [.medium, .large] : [.height(CGFloat(choices.count + (new == nil ? 0 : 1)) * 52 + 76), .large])
 		.sheetGround()
 		.bitteryLook()
 	}

@@ -59,7 +59,8 @@ private struct SheetGround: ViewModifier {
 	@Environment(\.look) private var look
 
 	func body(content: Content) -> some View {
-		if #available(iOS 26, *) { content } else {
+		// Words stand on it, so what lies behind is hardly there.
+		if #available(iOS 26, *) { content.presentationBackground(.thickMaterial) } else {
 			content.presentationBackground { look.sheet }.presentationCornerRadius(Sizes.radiusBox)
 		}
 	}

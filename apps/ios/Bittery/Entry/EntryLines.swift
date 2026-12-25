@@ -131,6 +131,8 @@ struct WritingField: View {
 			.privacySensitive(isSecret)
 			// iOS must not change a letter of a password, and must not learn it.
 			.modifier(Exact(isOn: isMono))
+			// A note can hold a secret too, and iOS learns words only where it corrects them.
+			.autocorrectionDisabled()
 			.focused($isFocused)
 			.accessibilityLabel(Text(label))
 			.frame(minHeight: 28)

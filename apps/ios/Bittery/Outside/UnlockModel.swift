@@ -37,7 +37,7 @@ final class UnlockModel {
 	/// `wrong` is what the page says about a wrong password, if it knows more than that.
 	init(
 		core: any CoreClient, accountId: String, wrong: LocalizedStringResource? = nil,
-		onRefused: @escaping (RuntimeErrorCode) -> Void = { _ in }, onOpen: @escaping (String?) -> Void = { _ in }
+		onOpen: @escaping (String?) -> Void = { _ in }, onRefused: @escaping (RuntimeErrorCode) -> Void = { _ in }
 	) {
 		(self.core, self.accountId, self.wrong, self.onRefused, self.onOpen) = (core, accountId, wrong, onRefused, onOpen)
 	}
