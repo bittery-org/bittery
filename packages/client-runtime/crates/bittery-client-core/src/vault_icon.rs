@@ -89,9 +89,7 @@ pub(crate) fn icon_for(name: &str) -> &'static str {
             (!starts || is_free(before)) && (!ends || is_free(after))
         })
     };
-    let fitting = HINTS
-        .iter()
-        .find(|(_, hints)| hints.iter().any(is_in));
+    let fitting = HINTS.iter().find(|(_, hints)| hints.iter().any(is_in));
     fitting.map_or(USUAL, |(icon, _)| icon)
 }
 
