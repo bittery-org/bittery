@@ -1,4 +1,4 @@
-import { AccountNotes } from "../start/account-notes";
+import { AccountNotes, useAccountNotes } from "../start/account-notes";
 
 /** How far one Vault of the file is. */
 export interface PartMark {
@@ -38,7 +38,7 @@ const notes = new AccountNotes<BegunImport>("begun_imports");
 /** Without storage an import works too, but it cannot go on after the page was closed. */
 export const begunImports = (accountId: string) => notes.of(accountId);
 export const useBegunImports = (accountId: string | null) =>
-	notes.use(accountId);
+	useAccountNotes(notes, accountId);
 
 const others = (accountId: string, hash: string) =>
 	begunImports(accountId).filter((begun) => begun.hash !== hash);

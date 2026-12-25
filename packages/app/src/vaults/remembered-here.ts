@@ -1,6 +1,6 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
-import { AccountNotes } from "../start/account-notes";
+import { AccountNotes, useAccountNotes } from "../start/account-notes";
 
 const refusedKeys = new AccountNotes<string>("refused_vault_keys");
 const hiddenWishes = new AccountNotes<string>("hidden_wishes");
@@ -10,7 +10,7 @@ const knownMembers = new AccountNotes<string>("known_members");
 function useNotes(notes: AccountNotes<string>) {
 	const { accountId } = useRuntimeSession();
 	return {
-		noted: notes.use(accountId),
+		noted: useAccountNotes(notes, accountId),
 		note: (change: (now: readonly string[]) => readonly string[]) => {
 			if (accountId !== null)
 				notes.write(accountId, change(notes.of(accountId)));

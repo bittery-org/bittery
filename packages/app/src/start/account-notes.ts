@@ -67,16 +67,7 @@ export class AccountNotes<Entry> {
 		this.#announce();
 	}
 
-	/** The notes about one Account, for a component that follows them. */
-	use(accountId: string | null): readonly Entry[] {
-		return useSyncExternalStore(
-			this.#subscribe,
-			() => this.of(accountId),
-			() => this.#none,
-		);
-	}
-
-	readonly #subscribe = (listener: () => void) => {
+	readonly subscribe = (listener: () => void) => {
 		this.#listeners.add(listener);
 		return () => {
 			this.#listeners.delete(listener);
@@ -97,6 +88,17 @@ export class AccountNotes<Entry> {
 		}
 	}
 }
+
+/** The notes about one Account, for a component that follows them. */
+export const useAccountNotes = <Entry>(
+	notes: AccountNotes<Entry>,
+	accountId: string | null,
+): readonly Entry[] =>
+	useSyncExternalStore(
+		notes.subscribe,
+		() => notes.of(accountId),
+		() => notes.of(null),
+	);
 
 export function forgetNotesExceptOf(accountIds: readonly string[]) {
 	for (const notes of AccountNotes.every) notes.forgetExceptOf(accountIds);
