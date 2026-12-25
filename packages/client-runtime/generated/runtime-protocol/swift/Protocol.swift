@@ -216,6 +216,15 @@ enum CreateVaultType: String, Encodable, Hashable, Sendable {
 	case shared
 }
 
+struct CreatedPasskey: Decodable, Hashable, Sendable, Unprinted {
+	var attestationObject: String
+	var authenticatorData: String
+	var clientDataJson: String
+	var credentialId: String
+	var publicKey: String
+	var transports: [String]
+}
+
 struct CreatedShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var shareLinkId: String
@@ -464,6 +473,11 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
 	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
 	case accountLocked = "ACCOUNT_LOCKED"
+}
+
+struct FilledValue: Decodable, Hashable, Sendable, Unprinted {
+	var text: String
+	var value: PageValue
 }
 
 struct FormerMember: Decodable, Hashable, Sendable, Unprinted {
@@ -847,6 +861,25 @@ struct LocalDataAccount: Decodable, Hashable, Sendable, Unprinted {
 	var unsentChanges: Int?
 }
 
+struct LoginForPage: Decodable, Hashable, Sendable, Unprinted {
+	var accountId: String
+	var address: String
+	var canAddAddress: Bool
+	var isExact: Bool
+	var itemId: String
+	var losesEncryption: Bool
+	var otherPeople: Int
+	var title: String
+	var userName: String
+	var vaultId: String
+	var vaultName: String
+}
+
+struct LoginsForPage: Decodable, Hashable, Sendable, Unprinted {
+	var logins: [LoginForPage]
+	var similar: SimilarLogin? = nil
+}
+
 struct MadePassword: Decodable, Hashable, Sendable, Unprinted {
 	var password: String
 	var usedAt: String
@@ -884,6 +917,20 @@ enum NewPasswordStrength: String, Decodable, Hashable, Sendable {
 	case weak
 	case fair
 	case strong
+}
+
+struct NewPhonePasskey: Encodable, Hashable, Sendable, Unprinted {
+	var caller: PasskeyCaller
+	var challenge: String
+	var clientDataHash: String?
+	var excluded: [String]
+	var needsPerson: Bool
+	var place: PasskeyPlace
+	var rpId: String?
+	var rpName: String
+	var userDisplayName: String
+	var userId: String
+	var userName: String
 }
 
 enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
@@ -984,6 +1031,91 @@ extension OwnVersion {
 	}
 }
 
+enum PageValue: String, Encodable, Decodable, Hashable, Sendable {
+	case userName
+	case password
+	case oneTimeCode
+	case cardNumber
+	case cardName
+	case cardCvv
+	case name
+	case firstName
+	case lastName
+	case email
+	case phone
+	case street
+	case city
+	case state
+	case postalCode
+	case country
+	case dateOfBirth
+	case cardExpiry
+}
+
+struct PasskeyAssertion: Decodable, Hashable, Sendable, Unprinted {
+	var authenticatorData: String
+	var clientDataJson: String
+	var credentialId: String
+	var signature: String
+	var userHandle: String
+}
+
+enum PasskeyCaller: Encodable, Hashable, Sendable, Unprinted {
+	case browser(origin: String)
+	case app(certificates: [String], packageName: String)
+	case system
+
+	func encode(to encoder: any Encoder) throws {
+		var fields = encoder.container(keyedBy: CodingKeys.self)
+		switch self {
+		case let .browser(origin):
+			try fields.encode("browser", forKey: .type)
+			try fields.encode(origin, forKey: .origin)
+		case let .app(certificates, packageName):
+			try fields.encode("app", forKey: .type)
+			try fields.encode(certificates, forKey: .certificates)
+			try fields.encode(packageName, forKey: .packageName)
+		case .system:
+			try fields.encode("system", forKey: .type)
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case certificates, origin, packageName, type
+	}
+}
+
+struct PasskeyChoice: Decodable, Hashable, Sendable, Unprinted {
+	var accountId: String
+	var credentialId: String? = nil
+	var itemId: String? = nil
+	var title: String
+	var userName: String
+	var vaultId: String
+	var vaultName: String
+}
+
+enum PasskeyPlace: Encodable, Hashable, Sendable, Unprinted {
+	case login(itemId: String)
+	case newLogin(vaultId: String)
+
+	func encode(to encoder: any Encoder) throws {
+		var fields = encoder.container(keyedBy: CodingKeys.self)
+		switch self {
+		case let .login(itemId):
+			try fields.encode("login", forKey: .type)
+			try fields.encode(itemId, forKey: .itemId)
+		case let .newLogin(vaultId):
+			try fields.encode("newLogin", forKey: .type)
+			try fields.encode(vaultId, forKey: .vaultId)
+		}
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case itemId, type, vaultId
+	}
+}
+
 enum PasskeyStatus: String, Decodable, Hashable, Sendable {
 	case active
 	case suspect
@@ -1061,6 +1193,16 @@ struct PhoneNumber: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var label: String
 	var number: String
+}
+
+struct PhonePasskeyUse: Encodable, Hashable, Sendable, Unprinted {
+	var caller: PasskeyCaller
+	var challenge: String
+	var clientDataHash: String?
+	var credentialId: String
+	var itemId: String
+	var needsPerson: Bool
+	var rpId: String?
 }
 
 enum Protects: String, Decodable, Hashable, Sendable {
@@ -1334,7 +1476,13 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
 	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [])
 	case checkItemDraft(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard)
+	case findLogins(address: String)
+	case fillIn(accountId: String, address: String, isForeign: Bool, itemId: String, place: String?, wanted: [PageValue])
 	case setLoginPassword(accountId: String, itemId: String, password: String)
+	case findPhonePasskeys(allowed: [String], caller: PasskeyCaller, rpId: String?)
+	case findPhonePasskeyPlaces(caller: PasskeyCaller, rpId: String?, userName: String)
+	case usePhonePasskey(accountId: String, passkey: PhonePasskeyUse)
+	case createPhonePasskey(accountId: String, passkey: NewPhonePasskey)
 	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
 	case searchItems(accountId: String, query: String, vaultId: String?)
@@ -1704,11 +1852,40 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
+		case let .findLogins(address):
+			try fields.encode("findLogins", forKey: .type)
+			try fields.encode(address, forKey: .address)
+		case let .fillIn(accountId, address, isForeign, itemId, place, wanted):
+			try fields.encode("fillIn", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(address, forKey: .address)
+			try fields.encode(isForeign, forKey: .isForeign)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(place, forKey: .place)
+			try fields.encode(wanted, forKey: .wanted)
 		case let .setLoginPassword(accountId, itemId, password):
 			try fields.encode("setLoginPassword", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(password, forKey: .password)
+		case let .findPhonePasskeys(allowed, caller, rpId):
+			try fields.encode("findPhonePasskeys", forKey: .type)
+			try fields.encode(allowed, forKey: .allowed)
+			try fields.encode(caller, forKey: .caller)
+			try fields.encode(rpId, forKey: .rpId)
+		case let .findPhonePasskeyPlaces(caller, rpId, userName):
+			try fields.encode("findPhonePasskeyPlaces", forKey: .type)
+			try fields.encode(caller, forKey: .caller)
+			try fields.encode(rpId, forKey: .rpId)
+			try fields.encode(userName, forKey: .userName)
+		case let .usePhonePasskey(accountId, passkey):
+			try fields.encode("usePhonePasskey", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(passkey, forKey: .passkey)
+		case let .createPhonePasskey(accountId, passkey):
+			try fields.encode("createPhonePasskey", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(passkey, forKey: .passkey)
 		case let .duplicateItem(accountId, sourceGuard, sourceItemId, title):
 			try fields.encode("duplicateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1841,7 +2018,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, attachmentId, category, change, code, color, confirmEmail, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isHandled, isOn, itemId, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, password, periodMs, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, vaultId, vaultIds, vaultType, vaults, waitsFor, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, caller, category, change, code, color, confirmEmail, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
 	}
 }
 
@@ -1928,6 +2105,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemShareLinks(accountId: String, baseShareUrl: String, itemId: String, links: [ShareLinkSummary])
 	case noted
 	case madePasswords(passwords: [MadePassword])
+	case filledIn(hasMore: Bool, values: [FilledValue])
 	case itemsFound(found: ItemSearchResult)
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
@@ -1935,6 +2113,12 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case passwordsSeenCounted(count: Int)
 	case twinsCounted(count: Int)
 	case totpLinkRead(setup: TotpSetup?)
+	case loginsFound(logins: LoginsForPage)
+	case passkeyChoices(choices: [PasskeyChoice])
+	case personRequired
+	case passkeyUsed(assertion: PasskeyAssertion)
+	case passkeyCreated(created: CreatedPasskey)
+	case passkeyExists
 	case ownShareLinks(links: [OwnShareLink])
 	case shareAccessLogs(accountId: String, linkId: String, logs: [ShareAccessLog])
 	case shareLinkRevoked(accountId: String, linkId: String)
@@ -2029,6 +2213,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemShareLinks": self = try .itemShareLinks(accountId: fields.decode(String.self, forKey: .accountId), baseShareUrl: fields.decode(String.self, forKey: .baseShareUrl), itemId: fields.decode(String.self, forKey: .itemId), links: fields.decode([ShareLinkSummary].self, forKey: .links))
 		case "noted": self = .noted
 		case "madePasswords": self = try .madePasswords(passwords: fields.decode([MadePassword].self, forKey: .passwords))
+		case "filledIn": self = try .filledIn(hasMore: fields.decode(Bool.self, forKey: .hasMore), values: fields.decode([FilledValue].self, forKey: .values))
 		case "itemsFound": self = try .itemsFound(found: fields.decode(ItemSearchResult.self, forKey: .found))
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
@@ -2036,6 +2221,12 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "passwordsSeenCounted": self = try .passwordsSeenCounted(count: fields.decode(Int.self, forKey: .count))
 		case "twinsCounted": self = try .twinsCounted(count: fields.decode(Int.self, forKey: .count))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
+		case "loginsFound": self = try .loginsFound(logins: fields.decode(LoginsForPage.self, forKey: .logins))
+		case "passkeyChoices": self = try .passkeyChoices(choices: fields.decode([PasskeyChoice].self, forKey: .choices))
+		case "personRequired": self = .personRequired
+		case "passkeyUsed": self = try .passkeyUsed(assertion: fields.decode(PasskeyAssertion.self, forKey: .assertion))
+		case "passkeyCreated": self = try .passkeyCreated(created: fields.decode(CreatedPasskey.self, forKey: .created))
+		case "passkeyExists": self = .passkeyExists
 		case "ownShareLinks": self = try .ownShareLinks(links: fields.decode([OwnShareLink].self, forKey: .links))
 		case "shareAccessLogs": self = try .shareAccessLogs(accountId: fields.decode(String.self, forKey: .accountId), linkId: fields.decode(String.self, forKey: .linkId), logs: fields.decode([ShareAccessLog].self, forKey: .logs))
 		case "shareLinkRevoked": self = try .shareLinkRevoked(accountId: fields.decode(String.self, forKey: .accountId), linkId: fields.decode(String.self, forKey: .linkId))
@@ -2049,7 +2240,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, attachmentId, baseShareUrl, code, codeRequired, count, currentTeamId, deviceName, enabled, failures, field, found, hardware, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 
@@ -2165,6 +2356,11 @@ struct SharedItemName: Decodable, Hashable, Sendable, Unprinted {
 	var title: String
 	var vaultId: String
 	var vaultName: String
+}
+
+struct SimilarLogin: Decodable, Hashable, Sendable, Unprinted {
+	var isSuspicious: Bool
+	var login: LoginForPage
 }
 
 struct TagLook: Decodable, Hashable, Sendable, Unprinted {
