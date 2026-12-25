@@ -200,6 +200,50 @@ async fn a_change_that_arrived_before_the_restore_is_not_lost_either() {
     );
 }
 
+/// Without the keys nobody can compare, so a locked Device does not even ask. A Lock on the way ends the
+/// refresh as well.
+#[tokio::test]
+async fn a_locked_device_fetches_nothing_until_the_unlock() {
+    for is_on_the_way in [false, true] {
+        let device = device().await;
+        let backup = device.server.state().backup();
+        device.accept(create(HOME, "Made today")).await;
+        device.deliver().await;
+        if is_on_the_way {
+            device.server.state().stalled = Some("/sync/bootstrap".into());
+        } else {
+            device.lock().await;
+        }
+        device.server.change(|state| state.restore(&backup));
+        device.server.hint();
+        device.settle().await;
+        if is_on_the_way {
+            device.lock().await;
+            device.server.change(|state| state.stalled = None);
+        }
+        device.settle().await;
+        let asked = |what: &str| {
+            let state = device.server.state();
+            let received = state.received.iter();
+            let asked = received.filter(|it| format!("{}?{}", it.path, it.query).contains(what));
+            asked.count()
+        };
+        let before = asked("/api/v1/sync/");
+        for _ in 0..24 {
+            device.advance(3_600_000).await;
+        }
+        assert_eq!(asked("/api/v1/sync/"), before, "{is_on_the_way}");
+        let loaded = asked("phase=items");
+        assert_eq!(device.status().access, AccountAccessState::Locked);
+
+        device.sign_in_again().await;
+        device.unlock().await;
+        device.wait_a_while().await;
+        assert_eq!(newer(&device), ["Made today"], "{is_on_the_way}");
+        assert_eq!(asked("phase=items") - loaded, 1, "{is_on_the_way}");
+    }
+}
+
 /// The history is the same, and one Item is what it was before.
 #[tokio::test]
 async fn an_older_version_of_an_item_is_not_taken_over_in_silence() {
