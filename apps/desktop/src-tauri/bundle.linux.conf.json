@@ -1,7 +1,8 @@
 {
 	"bundle": {
 		"resources": {
-			"target/bundle-resources/bittery-native-host": "bittery-native-host"
+			"target/bundle-resources/bittery-native-host": "bittery-native-host",
+			"target/bundle-resources/licenses.txt": "licenses.txt"
 		}
 	}
 }

@@ -2,7 +2,8 @@
 	"bundle": {
 		"targets": ["nsis"],
 		"resources": {
-			"target/bundle-resources/bittery-native-host.exe": "bittery-native-host.exe"
+			"target/bundle-resources/bittery-native-host.exe": "bittery-native-host.exe",
+			"target/bundle-resources/licenses.txt": "licenses.txt"
 		}
 	}
 }
