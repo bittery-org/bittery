@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.root
 
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.clearText
@@ -28,6 +31,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,10 +51,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -64,21 +70,44 @@ import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.protocol.AccountDisplayIdentity
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.core.protocol.NewPassword
+import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
+import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.platform.SaveWhere
 import com.bittery.mobile.platform.save
+import com.bittery.mobile.ui.Words
+import com.bittery.mobile.ui.account.AccountViewModel
+import com.bittery.mobile.ui.account.DeletePage
+import com.bittery.mobile.ui.account.DeleteViewModel
+import com.bittery.mobile.ui.account.DevicesPage
+import com.bittery.mobile.ui.account.JourneyFirst
+import com.bittery.mobile.ui.account.KitPage
+import com.bittery.mobile.ui.account.KitViewModel
+import com.bittery.mobile.ui.account.PasswordPage
+import com.bittery.mobile.ui.account.PasswordViewModel
+import com.bittery.mobile.ui.account.PersonPage
+import com.bittery.mobile.ui.account.PersonViewModel
+import com.bittery.mobile.ui.account.SettingWays
+import com.bittery.mobile.ui.account.TravelPage
+import com.bittery.mobile.ui.account.TravelViewModel
+import com.bittery.mobile.ui.account.WordsPage
+import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.MessageLine
+import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemActions
@@ -94,6 +123,7 @@ import com.bittery.mobile.ui.items.OpenItemViewModel
 import com.bittery.mobile.ui.items.PlaceFrame
 import com.bittery.mobile.ui.items.RowCopies
 import com.bittery.mobile.ui.items.SearchResults
+import com.bittery.mobile.ui.items.TrashBar
 import com.bittery.mobile.ui.items.TrashScreen
 import com.bittery.mobile.ui.items.TrashViewModel
 import com.bittery.mobile.ui.items.WaitingNotice
@@ -107,12 +137,22 @@ import com.bittery.mobile.ui.items.unsaved.UnsavedBar
 import com.bittery.mobile.ui.items.unsaved.UnsavedScreen
 import com.bittery.mobile.ui.items.unsaved.VersionQuestion
 import com.bittery.mobile.ui.outside.SessionEndedQuestion
+import com.bittery.mobile.ui.security.FormerMemberNotice
+import com.bittery.mobile.ui.security.FormerMemberScreen
+import com.bittery.mobile.ui.security.NEW_PASSWORD
+import com.bittery.mobile.ui.security.NewPasswordScreen
+import com.bittery.mobile.ui.security.NewPasswordViewModel
+import com.bittery.mobile.ui.security.PasswordHint
+import com.bittery.mobile.ui.security.SecurityScreen
+import com.bittery.mobile.ui.security.SecurityViewModel
+import com.bittery.mobile.ui.security.leftWithPasswords
 import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
 import com.bittery.mobile.ui.settings.SettingsScreen
 import com.bittery.mobile.ui.settings.SettingsViewModel
 import com.bittery.mobile.ui.settings.SignOutQuestion
 import com.bittery.mobile.ui.settings.shownName
+import com.bittery.mobile.ui.sharing.ItemLinks
 import com.bittery.mobile.ui.sharing.LinksScreen
 import com.bittery.mobile.ui.sharing.LinksViewModel
 import com.bittery.mobile.ui.sharing.OwnLinksScreen
@@ -136,6 +176,7 @@ import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.appGround
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
+import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
 import com.bittery.mobile.ui.vaults.MembersScreen
 import com.bittery.mobile.ui.vaults.UnreadableQuestion
@@ -145,6 +186,10 @@ import com.bittery.mobile.ui.vaults.VaultHead
 import com.bittery.mobile.ui.vaults.VaultWays
 import com.bittery.mobile.ui.vaults.isWritable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -166,7 +211,9 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 	) {
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
 		val ways by items.places.collectAsStateWithLifecycle()
+		val mine = viewModel { AccountViewModel(graph.core, accountId, messages, graph.words) }
 		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
+		val security = viewModel { SecurityViewModel(graph.core, accountId, messages, graph.words) }
 		val copies = rowCopies(graph.copying, accountId)
 		// What somebody was looking for is no part of the saved state.
 		var newTitle by remember { mutableStateOf("") }
@@ -248,6 +295,10 @@ when {
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
+								passwordHint = {
+									val report by security.report.collectAsStateWithLifecycle()
+									PasswordHint(place.itemId, report) { places.open(Place.NewPassword(place.itemId)) }
+								},
 								onEdit = { places.open(Place.EditItem(place.itemId)) },
 								onShare = { places.open(Place.ShareItem(place.itemId)) },
 								more = moreActions(graph.deeds, accountId, model, places) { moving = it },
@@ -298,11 +349,17 @@ when {
 							// Somebody else may take it away meanwhile.
 							val vault = ways?.vaults?.find { it.vaultId == place.vaultId }
 							if (vault != null)
-								MembersScreen(team, vault, accountId, graph.vaultDeeds) { places.removeLastOrNull() }
+								MembersScreen(team, vault, accountId, graph.vaultDeeds, { FormerMembers(security, ways?.vaults.orEmpty(), places, place.vaultId) }) { places.removeLastOrNull() }
 							else if (ways != null) LaunchedEffect(Unit) { places.removeLastOrNull() }
 						}
-						entry<Place.Security> { frame {} }
-						entry<Place.Team> { frame { TeamScreen(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId, teamWays(places, graph.copying)) } }
+						entry<Place.Security> {
+							frame { SecurityScreen(security, ways?.vaults.orEmpty(), onOpen = { places.open(Place.NewPassword(it)) }, onDevices = { places.open(Place.Setting(AccountSetting.Devices)) }) }
+						}
+						entry<Place.NewPassword> { place -> NewPassword(place, graph, accountId, security, ways, isTravelling = travel, places) }
+						entry<Place.Former> { place ->
+							frame { FormerMemberScreen(place.userId, security, ways?.vaults.orEmpty(), onOpen = { places.open(Place.NewPassword(it)) }, onTeam = { places.goTo(MainPlace.Team) }) }
+						}
+						entry<Place.Team> { frame { TeamScreen(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId, teamWays(places, graph.copying)) { FormerMembers(security, ways?.vaults.orEmpty(), places) } } }
 						entry<Place.Person> { place ->
 							val person = team.page?.members?.find { it.userId == place.userId }
 							OnlyWith(person, team, places) { PersonScreen(graph.core, team, it, ways ?: return@OnlyWith, graph.vaultDeeds, accountId) { places.removeLastOrNull() } }
@@ -320,8 +377,9 @@ when {
 						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
-							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, colors, graph.settings::choose) }
+							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, mine, account.displayIdentity, travel, colors, graph.settings::choose, settingWays(places)) }
 						}
+						entry<Place.Setting> { place -> account.displayIdentity?.let { Setting(place.which, graph.core, mine, it, travel, ways, places) } }
 					},
 			)
 			val movable = moving
@@ -416,6 +474,83 @@ private fun teamWays(places: NavBackStack<NavKey>, copying: Copying) =
 
 		override fun copyLink(link: String) = copying.copyLink(INVITATION, link)
 	}
+
+private fun settingWays(places: NavBackStack<NavKey>) =
+	object : SettingWays {
+		override fun openPerson() = places.open(Place.Setting(AccountSetting.Person))
+
+		override fun openPassword() = places.open(Place.Setting(AccountSetting.Password))
+
+		override fun openKit() = places.open(Place.Setting(AccountSetting.Kit))
+
+		override fun openWords() = places.open(Place.Setting(AccountSetting.Words))
+
+		override fun openDevices() = places.open(Place.Setting(AccountSetting.Devices))
+
+		override fun openTravel() = places.open(Place.Setting(AccountSetting.Travel))
+
+		override fun openDelete() = places.open(Place.Setting(AccountSetting.Delete))
+	}
+
+/** The page of one setting. */
+@Composable
+private fun Setting(which: AccountSetting, core: CoreClient, account: AccountViewModel, me: AccountDisplayIdentity, isTravelling: Boolean, ways: ItemPlacesProjection?, places: NavBackStack<NavKey>) {
+	val vaults = (ways ?: return).vaults
+	val back: () -> Unit = { places.removeLastOrNull() }
+	fun turnTo(next: AccountSetting) {
+		places.removeLastOrNull()
+		places.open(Place.Setting(next))
+	}
+	// Whoever has just got a new sheet sees it at once.
+	val toKit = { turnTo(AccountSetting.Kit) }
+	val toTravel = { turnTo(AccountSetting.Travel) }
+	when (which) {
+		AccountSetting.Person -> PersonPage(viewModel { PersonViewModel(account, me.name, me.email) }, isTravelling, back, toKit)
+		AccountSetting.Password ->
+			if (isTravelling) JourneyFirst(stringResource(R.string.master_password), toTravel, back)
+			else PasswordPage(viewModel { PasswordViewModel(core, account) }, back, toKit)
+		AccountSetting.Kit -> KitPage(viewModel { KitViewModel(account, back) }, account, me, isTravelling, toTravel, back)
+		AccountSetting.Words -> WordsPage(core, account.accountId, back)
+		AccountSetting.Devices -> DevicesPage(account, { turnTo(AccountSetting.Password) }, back)
+		AccountSetting.Travel -> TravelPage(viewModel { TravelViewModel(core, account, vaults, back) }, isTravelling, vaults, back)
+		AccountSetting.Delete -> {
+			val own = vaults.filter { it.members.size <= 1 }.map { it.vaultId }
+			val count by
+				produceState<Int?>(null, own) {
+					val list = core.observeOpen(ObservationRequest.ItemList(account.accountId, ItemPlace.Everything, null, 0)).filterNotNull().first() as RuntimeProjection.ItemList
+					value = list.value.sections.sumOf { section -> section.items.count { it.vaultId in own } }
+				}
+			DeletePage(viewModel { DeleteViewModel(core, account.accountId, me.email) }, vaults, count, back)
+		}
+	}
+}
+
+@Composable
+private fun FormerMembers(model: SecurityViewModel, vaults: List<VaultProjection>, places: NavBackStack<NavKey>, vaultId: String? = null) {
+	val report by model.report.collectAsStateWithLifecycle()
+	for (person in report.leftWithPasswords(vaultId))
+		FormerMemberNotice(person, model, vaults, onLook = { places.open(Place.Former(person.userId)) }, Modifier.padding(bottom = 12.dp))
+}
+
+@Composable
+private fun NewPassword(place: Place.NewPassword, graph: AppGraph, accountId: String, security: SecurityViewModel, ways: ItemPlacesProjection?, isTravelling: Boolean, places: NavBackStack<NavKey>) {
+	val report by security.report.collectAsStateWithLifecycle()
+	val model = viewModel { NewPasswordViewModel(security, place.itemId) }
+	val open = viewModel { OpenItemViewModel(graph.core, accountId, place.itemId) }
+	val item by open.item.collectAsStateWithLifecycle()
+	val vaultId = model.reported?.item?.vaultId
+	LeavesWith(vaultId, isTravelling, ways, places)
+	val browser = LocalUriHandler.current
+	NewPasswordScreen(
+		model,
+		report,
+		ways?.vaults?.find { it.vaultId == vaultId },
+		rowCopies(graph.copying, accountId),
+		onWebsite = { (item as? OpenItem.Shown)?.item?.address?.let(browser::openUri) },
+		onCopyNew = { graph.copying.copyValue(accountId, place.itemId, placeOf(place.itemId, NEW_PASSWORD), it, isSecret = true) },
+		onBack = { places.remove(place) },
+	)
+}
 
 private fun vaultWays(places: NavBackStack<NavKey>, onLeave: () -> Unit) =
 	object : VaultWays {

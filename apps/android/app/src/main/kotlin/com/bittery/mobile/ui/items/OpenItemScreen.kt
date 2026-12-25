@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.VaultSign
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -70,6 +73,8 @@ import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
 import com.bittery.mobile.ui.vaults.isWritable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 
 /** What somebody can do with the open Item. Copies are said where they were made. */
 class ItemActions(
@@ -93,6 +98,8 @@ fun OpenItemScreen(
 	vaults: List<VaultProjection>,
 	tagColor: (String) -> Int,
 	actions: ItemActions,
+	/** What is wrong with the password. */
+	passwordHint: @Composable () -> Unit,
 	onEdit: () -> Unit,
 	onShare: () -> Unit,
 	more: MoreActions,
@@ -130,6 +137,7 @@ fun OpenItemScreen(
 			val hasSteps = item.listed.category == ItemCategory.Login || item.listed.category == ItemCategory.CreditCard
 			if (hasSteps) SignInSteps(item, code, isShown, actions) { model.isShown.value = !isShown }
 			else MainValue(item, code, actions)
+			if (item.content.unsaved == null && item.content.ownVersion == null && item.listed.deletedAt == null) passwordHint()
 			Rest(item, isShown, !hasSteps, tagColor, actions) { model.isShown.value = !isShown }
 		}
 	}

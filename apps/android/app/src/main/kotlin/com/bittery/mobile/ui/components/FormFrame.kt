@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +32,7 @@ import com.bittery.mobile.ui.theme.look
 
 /** On a tablet a line does not become longer than somebody reads at once. */
 private val WIDEST = 640.dp
+private val RUNS_OUT = 24.dp
 
 /** A page of its own for something that somebody fills in. Its [button] stays in sight. */
 @Composable
@@ -47,8 +49,8 @@ fun FormFrame(button: (@Composable () -> Unit)?, content: @Composable ColumnScop
 				.widthIn(max = WIDEST)
 				.fillMaxWidth()
 				// The form runs out into the ground.
-				.background(Brush.verticalGradient(0f to look.sheetEnd.copy(alpha = 0f), 0.35f to look.sheetEnd))
-				.padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 16.dp),
+				.background(Brush.verticalGradient(listOf(look.sheetEnd.copy(alpha = 0f), look.sheetEnd), endY = with(LocalDensity.current) { RUNS_OUT.toPx() }))
+				.padding(start = 20.dp, top = RUNS_OUT, end = 20.dp, bottom = 16.dp),
 		) {
 			button()
 		}

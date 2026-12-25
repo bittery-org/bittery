@@ -1,7 +1,6 @@
 package com.bittery.mobile.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -48,7 +47,9 @@ fun BottomSheet(onLeave: () -> Unit, isBusy: Boolean = false, content: @Composab
 		scrimColor = look.veil,
 		dragHandle = null,
 	) {
-		Box(Modifier.navigationBarsPadding().padding(8.dp)) {
+		Column(Modifier.navigationBarsPadding().padding(8.dp)) {
+			// The page below cannot be seen now, and so neither can what is said there.
+			MessageLine(LocalMessages.current, Modifier.padding(bottom = 8.dp))
 			Column(
 				Modifier.fillMaxWidth()
 					.surface(Shapes.box, look.lift, look.shadowRaise)

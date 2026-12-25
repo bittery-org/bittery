@@ -43,9 +43,15 @@ sealed interface Root {
 		val isOneMore: Boolean = false,
 		/** Why the Server opens the Account that was here no more. */
 		val refusal: RuntimeErrorCode? = null,
-	) : Root
+		override val isRecovering: Boolean = false,
+	) : Outside
 
-	data class Unlock(val account: AccountStatus, val all: List<AccountStatus>) : Root
+	data class Unlock(val account: AccountStatus, val all: List<AccountStatus>, override val isRecovering: Boolean = false) : Outside
+
+	/** Where somebody can say that they have forgotten their master password. */
+	sealed interface Outside : Root {
+		val isRecovering: Boolean
+	}
 
 	data class Main(val account: AccountStatus, val all: List<AccountStatus>) : Root
 }
@@ -62,6 +68,9 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 	private val tries = MutableStateFlow(0)
 	private val refusal = MutableStateFlow<RuntimeErrorCode?>(null)
 
+	/** The Account opens before somebody has seen their new kit, so this page stays until they are done. */
+	private val recovering = MutableStateFlow<Root?>(null)
+
 	@OptIn(ExperimentalCoroutinesApi::class)
 	val root: StateFlow<Root> =
 		tries
@@ -75,6 +84,7 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 						if (isAdding || moved != null) Root.SignIn(moved, isOneMore = true) else rootOf(status, activeId)
 					}
 					.combine(refusal) { root, refusal -> if (root is Root.SignIn && !root.isOneMore) root.copy(refusal = refusal) else root }
+					.combine(recovering) { root, recovering -> recovering ?: root }
 					.onStart { emit(Root.Loading) }
 					.catch { failure -> emit(rootOf(failure as? CoreFailure ?: throw failure)) }
 			}
@@ -86,6 +96,19 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 	/** The page that asked goes at once, so the next one says why. */
 	fun noteRefusal(code: RuntimeErrorCode) {
 		refusal.value = code
+	}
+
+	fun startRecovery() {
+		recovering.value =
+			when (val now = root.value) {
+				is Root.SignIn -> now.copy(isRecovering = true)
+				is Root.Unlock -> now.copy(isRecovering = true)
+				else -> null
+			}
+	}
+
+	fun endRecovery() {
+		recovering.value = null
 	}
 
 	fun choose(accountId: String) {

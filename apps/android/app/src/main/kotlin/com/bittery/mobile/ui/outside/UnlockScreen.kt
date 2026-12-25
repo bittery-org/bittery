@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicSecureTextField
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +50,7 @@ import com.bittery.mobile.ui.components.Placeholder
 import com.bittery.mobile.ui.components.QuietLink
 import com.bittery.mobile.ui.components.saysOnlyDots
 import com.bittery.mobile.ui.stateOf
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -59,7 +62,7 @@ private const val SHOWN_IN_SECONDS = 90
 
 /** Somebody Bittery knows. The list sleeps below. */
 @Composable
-fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit) {
+fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit, onForgotten: () -> Unit) {
 	val prompt = stringResource(R.string.biometric_prompt_unlock_bittery)
 	// It ends with this page, and what somebody typed ends with it.
 	val model =
@@ -99,6 +102,7 @@ fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, 
 			)
 			QuietLinks(Modifier.padding(top = 2.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
 				QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
+				QuietLink(stringResource(R.string.master_password_forgot), onForgotten)
 			}
 		}
 	}

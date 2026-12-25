@@ -33,10 +33,9 @@ function appName(platform: string): string {
 			return m.device_app_desktop();
 		case "extension":
 			return m.device_app_extension();
-		case "ios":
-			return "iOS";
-		case "android":
-			return "Android";
+		// The Server calls every phone so.
+		case "mobile":
+			return m.device_app_mobile();
 		default:
 			return m.device_app_browser();
 	}

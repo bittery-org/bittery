@@ -88,13 +88,13 @@ interface TeamWays {
 
 /** Everybody in the Team, and whoever is invited. */
 @Composable
-fun TeamScreen(core: CoreClient, model: TeamViewModel, vaults: List<VaultProjection>, deeds: VaultDeeds, accountId: String, ways: TeamWays) {
+fun TeamScreen(core: CoreClient, model: TeamViewModel, vaults: List<VaultProjection>, deeds: VaultDeeds, accountId: String, ways: TeamWays, formerMembers: @Composable () -> Unit) {
 	// It names the Vaults that somebody waits for, so it is asked again when this phone shows other ones.
 	LaunchedEffect(vaults.map { it.vaultId to it.members.size }) { model.load() }
 	val page = model.page
 	val problem = model.problem
 	when {
-		page != null -> Team(core, page, model, vaults, deeds, accountId, ways)
+		page != null -> Team(core, page, model, vaults, deeds, accountId, ways, formerMembers)
 		problem != null -> ServerTrouble(problem, model::load)
 		else ->
 			Column {
@@ -128,7 +128,7 @@ private fun ServerTrouble(problem: RuntimeErrorCode, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vaults: List<VaultProjection>, deeds: VaultDeeds, accountId: String, ways: TeamWays) {
+private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vaults: List<VaultProjection>, deeds: VaultDeeds, accountId: String, ways: TeamWays, formerMembers: @Composable () -> Unit) {
 	val team = page.team
 	val isAlone = page.members.size + page.invitations.size < 2
 	val people =
@@ -140,6 +140,7 @@ private fun Team(core: CoreClient, page: TeamPageData, model: TeamViewModel, vau
 		item(key = "title") { Title(if (page.canManage && !isAlone) ways::invite else null) }
 		for (person in people.filter { it.wishesIn(vaults).isNotEmpty() })
 			item(key = "new ${person.userId}") { Newcomer(person, vaults, core, deeds, accountId, Modifier.padding(bottom = 12.dp)) }
+		item(key = "former") { Column { formerMembers() } }
 		itemsIndexed(people, key = { _, person -> person.userId }) { index, person ->
 			PaperRow(index == 0, index == people.lastIndex) { PersonRow(person, person.userId == page.user.id, vaults) { ways.open(person) } }
 		}

@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -40,6 +41,7 @@ import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultRole
+import com.bittery.mobile.ui.account.PersonLine
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonSize
@@ -61,13 +63,15 @@ import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
+import com.bittery.mobile.ui.theme.quiet
+import kotlinx.coroutines.flow.map
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
 private const val MANY = 8
 
 /** Who sees a Vault, and what each of them may do. */
 @Composable
-fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds, onBack: () -> Unit) {
+fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String, deeds: VaultDeeds, formerMembers: @Composable () -> Unit, onBack: () -> Unit) {
 	LaunchedEffect(Unit) { team.load() }
 	val canManage = vault.isShared && vault.isManaged
 	val strangers = deeds.memoryOf(accountId).strangersIn(vault)
@@ -92,6 +96,7 @@ fun MembersScreen(team: TeamViewModel, vault: VaultProjection, accountId: String
 			) {
 				Button(stringResource(R.string.members_strangers_right), { deeds.memoryOf(accountId).acceptStrangers(vault.vaultId) }, size = ButtonSize.Wide)
 			}
+		if (canManage) formerMembers()
 		Column {
 			vault.members.forEachIndexed { index, member ->
 				PersonLine(member.name, member.email, isFirst = index == 0, isYou = member.isYou, isNew = member in strangers) {

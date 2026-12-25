@@ -34,6 +34,12 @@ sealed interface Place : NavKey {
 
 	@Serializable data object Security : Place
 
+	/** The three steps to a better password. */
+	@Serializable data class NewPassword(val itemId: String) : Place
+
+	/** What somebody could see who has left. */
+	@Serializable data class Former(val userId: String) : Place
+
 	@Serializable data object Team : Place
 
 	@Serializable data class Person(val userId: String) : Place
@@ -51,14 +57,20 @@ sealed interface Place : NavKey {
 	@Serializable data object Trash : Place
 
 	@Serializable data object Settings : Place
+
+	/** One setting of the Account. */
+	@Serializable data class Setting(val which: AccountSetting) : Place
 }
+
+@Serializable
+enum class AccountSetting { Person, Password, Kit, Words, Devices, Travel, Delete }
 
 /** A form has the whole screen, so that nothing beside it takes away what somebody writes or makes. */
 val NavKey.isForm
 	get() =
 		when (this) {
 			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
-			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook -> true
+			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook, is Place.Setting, is Place.NewPassword -> true
 			else -> false
 		}
 

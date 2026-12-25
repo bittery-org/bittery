@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bittery.mobile.R
 import com.bittery.mobile.ui.components.Avatar
+import com.bittery.mobile.ui.components.Button
+import com.bittery.mobile.ui.components.ButtonKind
+import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.StepMarks
 import com.bittery.mobile.ui.components.Wordmark
@@ -105,6 +108,18 @@ fun PageHead(title: String, text: String? = null, step: Pair<Int, Int>? = null) 
 			)
 	}
 }
+
+@Composable
+fun MainButton(@StringRes text: Int, onClick: () -> Unit, isWorking: Boolean, @StringRes busy: Int, isEnabled: Boolean = true) =
+	Button(
+		stringResource(text),
+		onClick,
+		Modifier.padding(top = 12.dp),
+		ButtonKind.Main,
+		ButtonSize.Wide,
+		isEnabled = isEnabled,
+		busy = if (isWorking) stringResource(busy) else null,
+	)
 
 /** Below the main button: at most two ways to go on, one at each end. */
 @Composable

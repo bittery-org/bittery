@@ -29,12 +29,12 @@ import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.NamedVaultAccess
 import com.bittery.mobile.core.protocol.TeamMemberAccess
-import com.bittery.mobile.core.protocol.TeamMemberDevice
 import com.bittery.mobile.core.protocol.TeamMemberShareLinkStatus
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.TeamPageRole
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultRole
+import com.bittery.mobile.ui.account.nameOf
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
@@ -176,7 +176,7 @@ private fun Activity(access: Access) {
 		if (devices.isEmpty()) null
 		else ({
 			for (device in devices)
-				Line({ Sign(R.drawable.lucide_laptop, size = 16.dp, tint = look.inkQuiet) }, nameOf(device), stringResource(R.string.device_last, agoOf(device.lastActiveAt)))
+				Line({ Sign(R.drawable.lucide_laptop, size = 16.dp, tint = look.inkQuiet) }, LocalResources.current.nameOf(device.deviceName, device.browserName, device.osName), stringResource(R.string.device_last, agoOf(device.lastActiveAt)))
 		}),
 	)
 	val links = access.value?.shareLinks.orEmpty().filter { it.status == TeamMemberShareLinkStatus.Active && !it.isExpired }
@@ -196,14 +196,6 @@ private fun Activity(access: Access) {
 			}
 		}),
 	)
-}
-
-/** The name somebody gave it. Until then the Server calls it "Firefox on Windows", in English only. */
-@Composable
-private fun nameOf(device: TeamMemberDevice): String {
-	val (browser, system) = device.browserName to device.osName
-	if (browser != null && system != null && device.deviceName == "$browser on $system") return stringResource(R.string.device_software, browser, system)
-	return device.deviceName?.ifEmpty { null } ?: stringResource(R.string.device_unnamed)
 }
 
 /** Gives a person what they wait for, and more Vaults that they do not have. */

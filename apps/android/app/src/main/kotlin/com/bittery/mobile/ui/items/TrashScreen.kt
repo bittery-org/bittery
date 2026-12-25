@@ -39,6 +39,7 @@ import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.PaperRow
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietPlace
+import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes

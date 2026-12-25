@@ -97,7 +97,7 @@ class SignInViewModelTest {
 	fun `four questions, and a wrong password only asks for the password again`() {
 		toTheKey()
 		assertEquals("A3-ABCDEF", model.signIn.value.keyBegins)
-		model.secretKey.setTextAndPlaceCursorAtEnd(KEY)
+		model.secretKey.text.setTextAndPlaceCursorAtEnd(KEY)
 		model.next()
 		model.masterPassword.setTextAndPlaceCursorAtEnd("falsch")
 		model.next()
@@ -112,7 +112,7 @@ class SignInViewModelTest {
 	@Test
 	fun `whoever has signed in is known, also when the page is gone before Core has answered`() = runTest {
 		toTheKey()
-		model.secretKey.setTextAndPlaceCursorAtEnd(KEY)
+		model.secretKey.text.setTextAndPlaceCursorAtEnd(KEY)
 		model.next()
 		val page = ViewModelStore().apply { put("page", model) }
 		core.beforeAnswer = { delay(100) }
@@ -195,14 +195,14 @@ class SignInViewModelTest {
 	@Test
 	fun `the kit of somebody else is not used without a question`() = runTest {
 		toTheKey()
-		assertFalse(model.readCode("a menu of a restaurant"))
-		assertTrue(model.readCode("jonas@brandt.example"))
-		assertEquals("", model.secretKey.text.toString())
-		assertEquals("jonas@brandt.example", model.signIn.value.otherKit?.email)
-		assertNull(model.signIn.value.otherKit?.server)
-		model.answerOtherKit(false)
-		assertEquals("", model.secretKey.text.toString())
-		assertTrue(model.readCode("lena@brandt.example"))
-		assertEquals(KEY, model.secretKey.text.toString())
+		assertFalse(model.secretKey.readCode("a menu of a restaurant"))
+		assertTrue(model.secretKey.readCode("jonas@brandt.example"))
+		assertEquals("", model.secretKey.text.text.toString())
+		assertEquals("jonas@brandt.example", model.secretKey.otherKit?.email)
+		assertNull(model.secretKey.otherKit?.server)
+		model.secretKey.answerOtherKit(false)
+		assertEquals("", model.secretKey.text.text.toString())
+		assertTrue(model.secretKey.readCode("lena@brandt.example"))
+		assertEquals(KEY, model.secretKey.text.text.toString())
 	}
 }

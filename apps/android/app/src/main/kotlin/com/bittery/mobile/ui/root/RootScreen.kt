@@ -26,8 +26,11 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.platform.LocalPictures
+import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.outside.BrokenStorageScreen
+import com.bittery.mobile.ui.outside.Forgotten
 import com.bittery.mobile.ui.outside.MessagePage
+import com.bittery.mobile.ui.outside.RecoverScreen
 import com.bittery.mobile.ui.outside.SignInScreen
 import com.bittery.mobile.ui.outside.UnlockScreen
 import com.bittery.mobile.ui.outside.WaitingPage
@@ -35,6 +38,7 @@ import com.bittery.mobile.ui.settings.OtherAccountSheet
 import com.bittery.mobile.ui.settings.SignOutQuestion
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.look
+import kotlinx.coroutines.flow.map
 
 /**
  * The gate. Unlocking is no place somebody can go back to, so the places that were open wait behind it and
@@ -65,6 +69,15 @@ fun RootScreen(graph: AppGraph) {
 			graph.pictures.forget()
 			graph.messages.forget()
 			graph.vaultDeeds.forget()
+		}
+	}
+	val recovery: @Composable (Forgotten) -> Unit = { who ->
+		RecoverScreen(graph.core, graph.scope, who, onLeave = model::endRecovery) { accountId ->
+			if (accountId != null) {
+				model.choose(accountId)
+				graph.messages.say(Message(graph.words.get(R.string.recover_done)))
+			}
+			model.endRecovery()
 		}
 	}
 	CompositionLocalProvider(LocalPictures provides graph.pictures) {
@@ -102,18 +115,23 @@ fun RootScreen(graph: AppGraph) {
 								onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
 								onOtherAccount = onOtherAccount.takeIf { shown.account != null && !shown.isOneMore },
 								refusal = shown.refusal,
+								recovery = recovery.takeIf { shown.isRecovering },
+								onForgotten = model::startRecovery,
 							)
 						}
 					}
 				is Root.Unlock ->
 					WithOtherAccounts(graph, model, shown.account, shown.all) { onOtherAccount ->
-						UnlockScreen(
+						val who = shown.account.displayIdentity
+						if (shown.isRecovering && who != null) recovery(Forgotten(who.serverUrl, who.email, allowsPlainHttp = who.serverUrl.startsWith("http://")))
+						else UnlockScreen(
 							graph.core,
 							shown.account,
 							asksAtOnce = !model.isLockedByHand,
 							onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) },
 							onRefused = model::noteRefusal,
 							onOtherAccount,
+							onForgotten = model::startRecovery,
 						)
 					}
 				is Root.Main -> // Two of them are there at once while one goes and the other comes.

@@ -119,6 +119,17 @@ class RootViewModelTest {
 	}
 
 	@Test
+	fun `whoever has a new kit sees it, although their Account is open by then`() = runTest(dispatcher) {
+		val core = FakeCore()
+		val model = watch(core)
+		model.startRecovery()
+		core.request(RuntimeRequest.QuickUnlock("lena", "das neue"))
+		assertTrue((model.root.value as Root.Unlock).isRecovering)
+		model.endRecovery()
+		assertTrue(model.root.value is Root.Main)
+	}
+
+	@Test
 	fun `a Server with a new address asks for it, and whoever turns back goes on as before`() = runTest(dispatcher) {
 		val closed = FakeCore.lena.copy(access = AccountAccessState.Unlocked, waitingReason = AccountWaitingReason.ServerClosed)
 		val model = watch(FakeCore(closed))
