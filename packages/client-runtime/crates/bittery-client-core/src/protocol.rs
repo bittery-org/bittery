@@ -717,6 +717,12 @@ pub enum RuntimeRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target_vault_id: Option<String>,
     },
+    /// How many Items go when this Vault is deleted, with those that nobody can read.
+    CountVaultItems {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+    },
     /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
     /// because a file that is gone does not come back with the form.
     CheckItemDraft {
@@ -1550,6 +1556,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
             Self::CheckItemDraft { .. } => formatter.write_str("CheckItemDraft([redacted])"),
+            Self::CountVaultItems { vault_id, .. } => formatter
+                .debug_struct("CountVaultItems")
+                .field("vault_id", vault_id)
+                .finish(),
             Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::CountPasswordsSeen { .. } => {
                 formatter.write_str("CountPasswordsSeen([redacted])")
@@ -1804,6 +1814,7 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
+            | Self::CountVaultItems { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
@@ -3236,6 +3247,13 @@ pub enum RuntimeResponse {
     PasswordsSeenCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         count: u32,
+    },
+    VaultItemsCounted {
+        /// Without those in the Trash.
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        items: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        trashed: u32,
     },
     TwinsCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]

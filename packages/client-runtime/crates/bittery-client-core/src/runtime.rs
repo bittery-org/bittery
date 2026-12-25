@@ -88,6 +88,8 @@ mod travel_commands;
 mod travel_policy;
 mod unlock_handover;
 mod unsaved_changes;
+#[cfg(test)]
+mod vault_count_tests;
 mod vault_key;
 mod vault_mutation;
 mod versions;
@@ -814,6 +816,10 @@ impl Runtime {
                     })
                 })
             }
+            Request::CountVaultItems {
+                account_id,
+                vault_id,
+            } => return self.count_vault_items(&account_id, &vault_id),
             Request::CountTwins {
                 account_id,
                 vault_id,
