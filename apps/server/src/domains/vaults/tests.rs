@@ -16,7 +16,7 @@ use axum::http::{
 };
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, query, query_as, query_scalar, AssertSqlSafe, PgPool};
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
 use std::sync::Arc;
 
