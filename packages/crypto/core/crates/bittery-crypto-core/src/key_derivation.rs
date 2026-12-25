@@ -28,12 +28,18 @@ const AUTH_KEY_INFO: &[u8] = b"bittery-auth-key";
 const UNLOCK_KEY_INFO: &[u8] = b"bittery-unlock-key";
 
 /// Derived keys from password and secret key
-#[derive(Debug, Clone, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct DerivedKeys {
     /// Authentication key for SRP protocol
     pub auth_key: [u8; KEY_LENGTH],
     /// Master unlock key for encrypting vault keys
     pub master_unlock_key: [u8; KEY_LENGTH],
+}
+
+impl std::fmt::Debug for DerivedKeys {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DerivedKeys([redacted])")
+    }
 }
 
 /// Derive authentication and master unlock keys from password + secret key
@@ -148,6 +154,27 @@ pub fn derive_keys_from_master_key(
 mod tests {
     use super::*;
     use crate::kdf_policy::current_kdf_profile;
+    use crate::srp6a::{Ephemeral, Session};
+
+    #[test]
+    fn nothing_secret_is_in_the_debug_output() {
+        let keys = DerivedKeys {
+            auth_key: [211; KEY_LENGTH],
+            master_unlock_key: [212; KEY_LENGTH],
+        };
+        let ephemeral = Ephemeral {
+            public: "public-value".into(),
+            secret: "secret-value".into(),
+        };
+        let session = Session {
+            key: "secret-value".into(),
+            proof: "proof-value".into(),
+        };
+        let shown = format!("{keys:?} {ephemeral:?} {session:?}");
+        for secret in ["211", "212", "value"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+    }
 
     fn profile(iterations: u32) -> KdfProfile {
         KdfProfile {

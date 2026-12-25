@@ -34,9 +34,8 @@ struct BootstrapQuery {
     #[param(inline)]
     phase: BootstrapPhase,
     cursor: Option<String>,
+    /// The place in the event log that the first page named. All pages of one bootstrap belong to it.
     sync_cursor: Option<String>,
-    #[serde(default)]
-    sync_cursor_captured: bool,
     #[serde(default = "default_bootstrap_limit")]
     #[schema(minimum = 1, maximum = 500, default = 500)]
     limit: u16,
@@ -62,7 +61,6 @@ impl From<BootstrapQuery> for sync::BootstrapItemsInput {
             },
             cursor: value.cursor,
             sync_cursor: value.sync_cursor,
-            sync_cursor_captured: value.sync_cursor_captured,
             limit: Some(i32::from(value.limit)),
         }
     }
@@ -236,8 +234,11 @@ enum BootstrapItemsResponse {
         vaults: Vec<BootstrapVaultSummary>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
+        /// Another one than before means that this Server was restored from a backup.
+        #[serde(rename = "historyId")]
+        history_id: String,
         #[serde(rename = "syncCursor")]
-        sync_cursor: Option<SyncCursorResponse>,
+        sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
         has_more: bool,
     },
@@ -245,8 +246,11 @@ enum BootstrapItemsResponse {
         items: Vec<BootstrapItemResponse>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
+        /// Another one than before means that this Server was restored from a backup.
+        #[serde(rename = "historyId")]
+        history_id: String,
         #[serde(rename = "syncCursor")]
-        sync_cursor: Option<SyncCursorResponse>,
+        sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
         has_more: bool,
     },
@@ -258,23 +262,27 @@ impl From<sync::BootstrapItemsResponse> for BootstrapItemsResponse {
             sync::BootstrapItemsResponse::Vaults {
                 vaults,
                 next_cursor,
+                history_id,
                 sync_cursor,
                 has_more,
             } => Self::Vaults {
                 vaults: vaults.into_iter().map(Into::into).collect(),
                 next_cursor,
-                sync_cursor: sync_cursor.map(Into::into),
+                history_id,
+                sync_cursor: sync_cursor.into(),
                 has_more,
             },
             sync::BootstrapItemsResponse::Items {
                 items,
                 next_cursor,
+                history_id,
                 sync_cursor,
                 has_more,
             } => Self::Items {
                 items: items.into_iter().map(Into::into).collect(),
                 next_cursor,
-                sync_cursor: sync_cursor.map(Into::into),
+                history_id,
+                sync_cursor: sync_cursor.into(),
                 has_more,
             },
         }
@@ -381,17 +389,9 @@ async fn changes(
     ChangesApiQuery(query): ChangesApiQuery,
 ) -> Result<Json<SyncChangesResponse>, ApiError> {
     let pool = &state.db_pool;
-    let mut response: SyncChangesResponse =
-        sync::get_events_since(pool, &auth.session.user_id, query.into())
-            .await?
-            .into();
-    if truncate_serialized(&mut response.events, RESPONSE_PAGE_ITEMS_BYTES)? {
-        response.has_more = true;
-        response.cursor = response.events.last().map(|event| SyncCursorResponse {
-            id: event.id.clone(),
-        });
-    }
-    Ok(Json(response))
+    // The query keeps the page within its size, with more for each event than it takes here.
+    let changes = sync::get_events_since(pool, &auth.session.user_id, query.into()).await?;
+    Ok(Json(changes.into()))
 }
 
 #[utoipa::path(
@@ -516,9 +516,10 @@ mod tests {
                 }],
             }],
             next_cursor: Some("item_test".to_string()),
-            sync_cursor: Some(ServiceSyncCursorResponse {
-                id: "event_test".to_string(),
-            }),
+            history_id: "history_test".to_string(),
+            sync_cursor: ServiceSyncCursorResponse {
+                id: "history_test_7".to_string(),
+            },
             has_more: true,
         }
         .into();
@@ -526,7 +527,8 @@ mod tests {
         let json = serde_json::to_value(response).expect("bootstrap response should serialize");
         assert_eq!(json["phase"], json!("items"));
         assert_eq!(json["nextCursor"], json!("item_test"));
-        assert_eq!(json["syncCursor"]["id"], json!("event_test"));
+        assert_eq!(json["syncCursor"]["id"], json!("history_test_7"));
+        assert_eq!(json["historyId"], json!("history_test"));
         assert_eq!(json["items"][0]["lastModifiedBy"], json!("user_test"));
         assert_eq!(json["items"][0]["attachments"][0]["fileSize"], json!(42));
         assert_eq!(
@@ -557,7 +559,10 @@ mod tests {
                 former_members: Vec::new(),
             }],
             next_cursor: None,
-            sync_cursor: None,
+            history_id: "history_test".to_string(),
+            sync_cursor: ServiceSyncCursorResponse {
+                id: "history_test_7".to_string(),
+            },
             has_more: false,
         }
         .into();
@@ -565,7 +570,7 @@ mod tests {
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
             vault_bytes,
-            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}],"formerMembers":[]}],"nextCursor":null,"syncCursor":null,"hasMore":false}"#
+            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}],"formerMembers":[]}],"nextCursor":null,"historyId":"history_test","syncCursor":{"id":"history_test_7"},"hasMore":false}"#
         );
         let vault_json =
             serde_json::to_value(vault_response).expect("vault response should serialize");
@@ -603,9 +608,10 @@ mod tests {
                 metadata: None,
                 timestamp: i64::MAX,
             }],
-            cursor: Some(ServiceSyncCursorResponse {
-                id: "sync_event_test".to_string(),
-            }),
+            cursor: ServiceSyncCursorResponse {
+                id: "history_test_7".to_string(),
+            },
+            history_id: "history_test".to_string(),
             has_more: false,
             requires_full_refresh: false,
         }

@@ -88,7 +88,7 @@ The iteration count follows [OWASP recommendations](https://cheatsheetseries.owa
 Format: `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`
 
 - **Version prefix**: `A3` (version 3)
-- **Character set**: Base32 (`A-Z`, `2-7`) — excludes confusable characters (`0`, `1`, `8`, `9`, `O`, `I`, `L`)
+- **Character set**: Base32 (`A-Z`, `2-7`). The digits `0`, `1`, `8` and `9` never appear, so an `O`, `I`, `L` or `B` is always a letter
 - **Entropy**: ~130 bits from a cryptographically secure random generator
 - **Storage**: Generated on signup, shown once to the user. Only the first segment (`A3-XXXXXX`) is stored server-side as a hint.
 
@@ -169,7 +169,9 @@ The client enforces:
 - `algorithm` must be `pbkdf2-sha256`
 - `iterations` must fall within `600,000`–`1,200,000` — the upper bound keeps a tampered challenge from imposing unbounded work
 - `salt` must be valid hex and at least 16 bytes
-- after first successful login, the client pins values locally; future logins reject schema/algorithm/salt changes and iteration downgrades
+- after the first successful login, the client pins the schema, the algorithm and the iterations locally; later logins reject another schema or algorithm and fewer iterations
+
+The salt is not pinned, because a new password brings a new one. It protects only the proof that you know the password: the keys that open your vaults are derived with your email address as the salt, and a different salt from the server makes the login fail.
 
 This blocks KDF downgrade/tampering attempts if the login challenge path is manipulated.
 
@@ -249,7 +251,7 @@ An invitation carries no keys. It can name vaults, and after the person has join
 
 **What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for an account and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your own account and server. It survives locking, restarting the app, and signing out and in again. It says nothing about who is behind an account: somebody with a new account, or an account that only looks like theirs, has a new key, and your device takes it for a new person. A new device, or an account that is removed and added again, starts from what the server says then.
 
-**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-the-web-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
+**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-the-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
 
 **Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a versioned, domain-separated canonical public-key encoding, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
@@ -272,11 +274,11 @@ Each vault that others still use is then due for a new key, because the person m
 
 Data written under the new key cannot be decrypted with a copy of the old one.
 
-Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The web app then encrypts it again with the new key; the desktop app and the extension show it as failed instead.
+Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. Your device then encrypts it again with the new key, as soon as that key is confirmed.
 
-#### Which vault key the web app uses
+#### Which vault key the app uses
 
-For a shared vault the server hands out your wrapped copy of the key. The web app encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
+For a shared vault the server hands out your wrapped copy of the key. Bittery encrypts or shares something under a vault key only if it is the first key this device got for that vault, or a replacement that is confirmed. This covers new, edited, moved and imported items, files, giving access and replacing the key again. A replacement is confirmed if:
 
 - it is encrypted with your own Master Unlock Key and is not older than the key your device trusts, or
 - it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
@@ -292,7 +294,15 @@ This does not cover everything:
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
-- **The extension.** It does not have this check yet.
+
+### What a Server Under Somebody Else's Control Could Still Do
+
+It cannot read your items or write one that your device accepts. It decides what it sends, though, and some of that is not tied to a key:
+
+- **Show an old state.** It can send an earlier version of an item, or leave items out. A device that had the newer version keeps it, says so, and asks you which one counts. A new device has nothing to compare with.
+- **Hang a file on another item of the same vault.** A file is tied to its vault, and not to its item.
+- **Exchange the names of two vaults.** The name, the icon and the color of a vault are not encrypted. Look at what is in a vault before you put something into it that others must not see.
+- **Refuse, delay or delete.** Keep a backup if the server is yours, and export your vaults from time to time if it is not.
 
 ## Secure Sharing (Share Links)
 

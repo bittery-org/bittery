@@ -34,12 +34,6 @@ pub struct DbSyncStateEventRow {
 }
 
 #[derive(Clone, Debug, FromRow)]
-pub struct DbSyncEventCursorRow {
-    pub id: String,
-    pub seq: i64,
-}
-
-#[derive(Clone, Debug, FromRow)]
 pub struct DbSyncEventRow {
     pub id: String,
     pub seq: i64,

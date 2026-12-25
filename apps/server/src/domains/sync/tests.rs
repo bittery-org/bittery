@@ -252,7 +252,6 @@ struct SyncRouterFixture {
     old_primary_event_id: String,
     latest_primary_event_id: String,
     secondary_event_id: String,
-    hidden_event_id: String,
 }
 
 fn unauthenticated_json_headers() -> HeaderMap {
@@ -492,7 +491,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         old_primary_event_id,
         latest_primary_event_id,
         secondary_event_id,
-        hidden_event_id,
     }
 }
 
@@ -723,7 +721,7 @@ async fn sync_event_cursor_order_survives_inverse_commit_attempt() {
             &app.pool,
             &first_user_id,
             GetEventsSinceInput {
-                since_id: Some(first_event_id),
+                since_id: Some(first_page.cursor.id),
                 vault_ids: None,
                 limit: Some(10),
             },
@@ -842,6 +840,15 @@ async fn sync_handlers_reject_malformed_request_input() {
     .await;
 }
 
+/// The place in the log right after this event, as every answer names it.
+async fn place_after(pool: &PgPool, event_id: &str) -> String {
+    query_scalar("SELECT history.id || '_' || event.seq FROM sync_event event, sync_history history WHERE event.id = $1")
+        .bind(event_id)
+        .fetch_one(pool)
+        .await
+        .expect("the event should have a place in the log")
+}
+
 #[tokio::test]
 async fn get_events_since_paginates_filters_and_requires_full_refresh() {
     with_sync_test_app("sync_get_events_since_paths", |app| async move {
@@ -874,10 +881,8 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
             json!("import")
         );
         assert_eq!(first_page.body["hasMore"], json!(true));
-        assert_eq!(
-            first_page.body["cursor"]["id"],
-            json!(fixture.old_primary_event_id)
-        );
+        let after_the_first = place_after(&app.pool, &fixture.old_primary_event_id).await;
+        assert_eq!(first_page.body["cursor"]["id"], json!(after_the_first));
 
         let filtered_path = format!(
             "/api/v1/sync/changes?vaultIds={}&vaultIds={}",
@@ -899,10 +904,7 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
             json!(fixture.secondary_event_id)
         );
 
-        let next_page_path = format!(
-            "/api/v1/sync/changes?sinceId={}",
-            fixture.old_primary_event_id
-        );
+        let next_page_path = format!("/api/v1/sync/changes?sinceId={after_the_first}");
         let next_page = app
             .api_json(Method::GET, &next_page_path, None, headers.clone())
             .await;
@@ -924,17 +926,19 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
         );
         assert_eq!(next_page.body["hasMore"], json!(false));
 
-        let full_refresh_path = format!("/api/v1/sync/changes?sinceId={}", fixture.hidden_event_id);
-        let full_refresh = app
-            .api_json(Method::GET, &full_refresh_path, None, headers)
-            .await;
-        full_refresh.assert_contract_status();
-        assert_eq!(full_refresh.body["events"], json!([]));
-        assert_eq!(full_refresh.body["requiresFullRefresh"], json!(true));
-        assert_eq!(
-            full_refresh.body["cursor"]["id"],
-            json!(fixture.secondary_event_id)
-        );
+        let latest = place_after(&app.pool, &fixture.secondary_event_id).await;
+        assert_eq!(next_page.body["cursor"]["id"], json!(latest));
+        // Nothing names a place in this history, so nobody can say what is missing.
+        for unknown in ["another-history_1", "event_sync_hidden", "no-place-at-all"] {
+            let path = format!("/api/v1/sync/changes?sinceId={unknown}");
+            let full_refresh = app
+                .api_json(Method::GET, &path, None, headers.clone())
+                .await;
+            full_refresh.assert_contract_status();
+            assert_eq!(full_refresh.body["events"], json!([]));
+            assert_eq!(full_refresh.body["requiresFullRefresh"], json!(true));
+            assert_eq!(full_refresh.body["cursor"]["id"], json!(latest));
+        }
     })
     .await;
 }
@@ -1054,7 +1058,10 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
         let offline_catch_up = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/sync/changes?sinceId={baseline_event_id}"),
+                &format!(
+                    "/api/v1/sync/changes?sinceId={}",
+                    place_after(&app.pool, baseline_event_id).await
+                ),
                 None,
                 owner_headers.clone(),
             )
@@ -1069,15 +1076,16 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             json!(deleted_vault_id)
         );
         assert_eq!(offline_catch_up.body["events"][0]["vaultId"], Value::Null);
+        let after_the_deletion = place_after(&app.pool, &deleted_event_id).await;
         assert_eq!(
             offline_catch_up.body["cursor"]["id"],
-            json!(deleted_event_id)
+            json!(after_the_deletion)
         );
 
         let already_caught_up = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/sync/changes?sinceId={deleted_event_id}"),
+                &format!("/api/v1/sync/changes?sinceId={after_the_deletion}"),
                 None,
                 owner_headers.clone(),
             )
@@ -1086,19 +1094,20 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
         assert_eq!(already_caught_up.body["events"], json!([]));
         assert_eq!(already_caught_up.body["requiresFullRefresh"], json!(false));
 
-        let offline_cursor_from_deleted_vault = app
+        // A Device that saw the last change of the Vault hears of its end like any other.
+        let place = place_after(&app.pool, deleted_vault_prior_event_id).await;
+        let from_the_deleted_vault = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/sync/changes?sinceId={deleted_vault_prior_event_id}"),
+                &format!("/api/v1/sync/changes?sinceId={place}"),
                 None,
                 owner_headers.clone(),
             )
             .await;
-        offline_cursor_from_deleted_vault.assert_contract_status();
-        assert_eq!(offline_cursor_from_deleted_vault.body["events"], json!([]));
+        from_the_deleted_vault.assert_contract_status();
         assert_eq!(
-            offline_cursor_from_deleted_vault.body["requiresFullRefresh"],
-            json!(true)
+            from_the_deleted_vault.body["events"][0]["id"],
+            json!(deleted_event_id)
         );
 
         let delete_last_vault = app
@@ -1121,7 +1130,10 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
         let no_remaining_vaults = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/sync/changes?sinceId={last_vault_deleted_event_id}"),
+                &format!(
+                    "/api/v1/sync/changes?sinceId={}",
+                    place_after(&app.pool, &last_vault_deleted_event_id).await
+                ),
                 None,
                 owner_headers,
             )
@@ -1134,14 +1146,13 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
         let outsider_probe = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/sync/changes?sinceId={deleted_event_id}"),
+                &format!("/api/v1/sync/changes?sinceId={after_the_deletion}"),
                 None,
                 authenticated_json_headers(&outsider_session.token),
             )
             .await;
         outsider_probe.assert_contract_status();
         assert_eq!(outsider_probe.body["events"], json!([]));
-        assert_eq!(outsider_probe.body["requiresFullRefresh"], json!(true));
     })
     .await;
 }
@@ -1186,7 +1197,7 @@ async fn operation_resolved_continues_through_count_bounded_sync_pages() {
                 Method::GET,
                 &format!(
                     "/api/v1/sync/changes?limit=1&sinceId={}",
-                    fixture.secondary_event_id
+                    place_after(&app.pool, &fixture.secondary_event_id).await
                 ),
                 None,
                 headers.clone(),
@@ -1259,7 +1270,7 @@ async fn large_sync_event_pages_stay_byte_bounded_and_continue() {
             .await;
         }
 
-        let mut since_id = fixture.secondary_event_id.clone();
+        let mut since_id = place_after(&app.pool, &fixture.secondary_event_id).await;
         let mut seen_ids = Vec::new();
         for _ in 0..3 {
             let response = app
@@ -1406,6 +1417,7 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
+        let watermark = place_after(&app.pool, &fixture.secondary_event_id).await;
 
         let first_vault_page = app
             .api_json(
@@ -1437,10 +1449,7 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
             first_vault_page.body["nextCursor"],
             json!(fixture.primary_vault_id)
         );
-        assert_eq!(
-            first_vault_page.body["syncCursor"]["id"],
-            json!(fixture.secondary_event_id)
-        );
+        assert_eq!(first_vault_page.body["syncCursor"]["id"], json!(watermark));
 
         let later_event_id = "event_sync_after_bootstrap_page_1";
         seed_sync_event(
@@ -1460,7 +1469,7 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
 
         let second_vault_page_path = format!(
             "/api/v1/sync/bootstrap?phase=vaults&cursor={}&syncCursor={}&limit=1",
-            fixture.primary_vault_id, fixture.secondary_event_id
+            fixture.primary_vault_id, watermark
         );
         let second_vault_page = app
             .api_json(Method::GET, &second_vault_page_path, None, headers.clone())
@@ -1479,22 +1488,12 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
         );
         assert_eq!(second_vault_page.body["hasMore"], json!(false));
         assert_eq!(second_vault_page.body["nextCursor"], Value::Null);
-        assert_eq!(
-            second_vault_page.body["syncCursor"]["id"],
-            json!(fixture.secondary_event_id)
-        );
-        assert_ne!(
-            second_vault_page.body["syncCursor"]["id"],
-            json!(later_event_id)
-        );
+        assert_eq!(second_vault_page.body["syncCursor"]["id"], json!(watermark));
 
         let first_item_page = app
             .api_json(
                 Method::GET,
-                &format!(
-                    "/api/v1/sync/bootstrap?phase=items&syncCursor={}&limit=1",
-                    fixture.secondary_event_id
-                ),
+                &format!("/api/v1/sync/bootstrap?phase=items&syncCursor={watermark}&limit=1"),
                 None,
                 headers.clone(),
             )
@@ -1520,7 +1519,7 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
                 Method::GET,
                 &format!(
                     "/api/v1/sync/bootstrap?phase=items&cursor={}&syncCursor={}&limit=1",
-                    fixture.primary_item_id, fixture.secondary_event_id
+                    fixture.primary_item_id, watermark
                 ),
                 None,
                 headers,
@@ -1533,16 +1532,13 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
         );
         assert_eq!(second_item_page.body["hasMore"], json!(false));
         assert_eq!(second_item_page.body["nextCursor"], Value::Null);
-        assert_eq!(
-            second_item_page.body["syncCursor"]["id"],
-            json!(fixture.secondary_event_id)
-        );
+        assert_eq!(second_item_page.body["syncCursor"]["id"], json!(watermark));
     })
     .await;
 }
 
 #[tokio::test]
-async fn bootstrap_rejects_invalid_or_inaccessible_sync_cursors() {
+async fn bootstrap_rejects_a_place_that_is_not_in_this_history() {
     with_sync_test_app("sync_bootstrap_cursor_visibility", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
@@ -1550,7 +1546,7 @@ async fn bootstrap_rejects_invalid_or_inaccessible_sync_cursors() {
 
         for (sync_cursor, expected_detail) in [
             ("bad!", "Invalid resource ID"),
-            (fixture.hidden_event_id.as_str(), "Invalid params"),
+            ("another-history_1", "Invalid params"),
         ] {
             let response = app
                 .api_json(
@@ -1629,71 +1625,175 @@ async fn bootstrap_captures_sync_cursor_before_fetching_the_first_item_page() {
 
             let response = response_task.await.expect("bootstrap task should finish");
             response.assert_contract_status();
-            assert_eq!(
-                response.body["syncCursor"]["id"],
-                json!(fixture.secondary_event_id)
-            );
-            assert_ne!(response.body["syncCursor"]["id"], json!(later_event_id));
+            let watermark = place_after(&app.pool, &fixture.secondary_event_id).await;
+            assert_eq!(response.body["syncCursor"]["id"], json!(watermark));
     })
     .await;
 }
 
+/// A person whose first load brought no event, and a Device that was away for longer than the log.
 #[tokio::test]
-async fn bootstrap_pins_an_empty_sync_cursor_across_item_pages() {
-    with_sync_test_app("sync_bootstrap_empty_cursor", |app| async move {
-        let fixture = build_sync_router_fixture(&app.pool).await;
-        query("DELETE FROM sync_event")
-            .execute(&app.pool)
-            .await
-            .expect("fixture events should be removable");
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-
-        let first_page = app
-            .api_json(
-                Method::GET,
-                "/api/v1/sync/bootstrap?phase=items&limit=1",
-                None,
-                headers.clone(),
-            )
-            .await;
-        first_page.assert_contract_status();
-        assert_eq!(first_page.status, StatusCode::OK);
-        assert_eq!(first_page.body["syncCursor"], Value::Null);
-        let next_cursor = first_page.body["nextCursor"]
-            .as_str()
-            .expect("first page should continue");
-
-        seed_sync_event(
+async fn whoever_was_away_for_longer_than_the_log_loads_everything_again() {
+    with_sync_test_app("sync_away_too_long", |app| async move {
+        seed_user(&app.pool, "quiet", "Quiet", "quiet@example.com").await;
+        seed_vault(&app.pool, "quiet_vault", "Quiet", "personal", "quiet", None).await;
+        seed_vault_key(
             &app.pool,
-            "event_sync_after_empty_bootstrap_cursor",
-            "item_updated",
-            &fixture.secondary_item_id,
-            "item",
-            Some(&fixture.secondary_vault_id),
-            &fixture.owner_user_id,
-            2,
-            Some("client-sync-after-empty-cursor"),
-            None,
-            datetime!(2025-05-01 15:00 UTC),
+            "quiet_key",
+            "quiet_vault",
+            "quiet",
+            "key",
+            "owner",
         )
         .await;
+        let session = app.issue_session("quiet").await;
+        let headers = authenticated_json_headers(&session.token);
+        let get = |path: String| {
+            let (app, headers) = (&app, headers.clone());
+            async move {
+                let answer = app.api_json(Method::GET, &path, None, headers).await;
+                assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+                answer.body
+            }
+        };
+        let since = |body: &Value, field: &str| {
+            let place = body[field]["id"]
+                .as_str()
+                .expect("every answer names a place");
+            format!("/api/v1/sync/changes?sinceId={place}")
+        };
+        let event = |id: &'static str, created_at: OffsetDateTime| {
+            let pool = &app.pool;
+            async move {
+                let vault = Some("quiet_vault");
+                seed_sync_event(
+                    pool,
+                    id,
+                    "item_created",
+                    id,
+                    "item",
+                    vault,
+                    "quiet",
+                    1,
+                    None,
+                    None,
+                    created_at,
+                )
+                .await;
+            }
+        };
+        let now = OffsetDateTime::now_utc();
 
-        let second_page = app
-            .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/sync/bootstrap?phase=items&cursor={}&limit=1&syncCursorCaptured=true",
-                    next_cursor
-                ),
-                None,
-                headers,
-            )
-            .await;
-        second_page.assert_contract_status();
-        assert_eq!(second_page.status, StatusCode::OK);
-        assert_eq!(second_page.body["syncCursor"], Value::Null);
-        assert_eq!(second_page.body["items"].as_array().map(Vec::len), Some(1));
+        let first_load = get("/api/v1/sync/bootstrap?phase=vaults".into()).await;
+        let nothing_yet = get(since(&first_load, "syncCursor")).await;
+        assert_eq!(nothing_yet["requiresFullRefresh"], json!(false));
+        event("event_long_ago", now - time::Duration::days(39)).await;
+        event("event_of_today", now).await;
+        let changes = get(since(&nothing_yet, "cursor")).await;
+        assert_eq!(changes["events"].as_array().map(Vec::len), Some(2));
+
+        let saw_the_first = place_after(&app.pool, "event_long_ago").await;
+        crate::jobs::sql::prune_sync_events(&app.pool)
+            .await
+            .unwrap();
+
+        // Whoever was away before that misses something, and whoever saw it does not.
+        for path in [
+            since(&first_load, "syncCursor"),
+            "/api/v1/sync/changes".into(),
+        ] {
+            let away = get(path).await;
+            assert_eq!(away["requiresFullRefresh"], json!(true));
+            assert_eq!(away["events"], json!([]));
+        }
+        let went_on = get(format!("/api/v1/sync/changes?sinceId={saw_the_first}")).await;
+        assert_eq!(went_on["requiresFullRefresh"], json!(false));
+        assert_eq!(went_on["events"][0]["id"], "event_of_today");
+
+        // Also when the whole log is gone, its end is still a place to go on from.
+        query("UPDATE sync_event SET created_at = now() - interval '31 days'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        crate::jobs::sql::prune_sync_events(&app.pool)
+            .await
+            .unwrap();
+        let up_to_date = get(since(&changes, "cursor")).await;
+        assert_eq!(up_to_date["requiresFullRefresh"], json!(false));
+        let away = get(since(&first_load, "syncCursor")).await;
+        assert_eq!(away["requiresFullRefresh"], json!(true));
+    })
+    .await;
+}
+
+/// The log is shortened after the place of the Device was checked and before its page is read.
+#[tokio::test]
+async fn a_page_misses_nothing_while_the_log_is_shortened() {
+    with_sync_test_app("sync_shortened_meanwhile", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let headers = authenticated_json_headers(&session.token);
+        let place = place_after(&app.pool, &fixture.old_primary_event_id).await;
+        // Holds the request at the Vaults, which it reads between the two.
+        let mut vaults = app.pool.begin().await.unwrap();
+        query("LOCK TABLE vault_key IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *vaults)
+            .await
+            .unwrap();
+        let request = tokio::spawn({
+            let app = app.clone();
+            async move {
+                let path = format!("/api/v1/sync/changes?sinceId={place}");
+                app.api_json(Method::GET, &path, None, headers).await
+            }
+        });
+        tokio::time::timeout(StdDuration::from_secs(5), async {
+            let waits = "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM vault_key%')";
+            while !query_scalar::<_, bool>(waits).fetch_one(&app.pool).await.unwrap() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the request should wait for the Vaults");
+
+        crate::jobs::sql::prune_sync_events(&app.pool).await.unwrap();
+        vaults.commit().await.unwrap();
+
+        let answer = request.await.unwrap();
+        assert_eq!(answer.body["requiresFullRefresh"], json!(false));
+        assert_eq!(answer.body["events"].as_array().map(Vec::len), Some(2));
+    })
+    .await;
+}
+
+/// `./bittery restore` runs this statement at its end.
+#[tokio::test]
+async fn a_restored_server_begins_a_new_history() {
+    with_sync_test_app("sync_restored", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let headers = authenticated_json_headers(&session.token);
+        let get = |path: String| {
+            let (app, headers) = (&app, headers.clone());
+            async move { app.api_json(Method::GET, &path, None, headers).await }
+        };
+        let before = get("/api/v1/sync/bootstrap?phase=vaults".into()).await.body;
+
+        query("UPDATE sync_history SET id = DEFAULT")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let place = before["syncCursor"]["id"].as_str().unwrap();
+        let changes = get(format!("/api/v1/sync/changes?sinceId={place}"))
+            .await
+            .body;
+        assert_eq!(changes["requiresFullRefresh"], json!(true));
+        assert_ne!(changes["historyId"], before["historyId"]);
+        let next_page = format!("/api/v1/sync/bootstrap?phase=items&syncCursor={place}");
+        assert_eq!(get(next_page).await.status, StatusCode::BAD_REQUEST);
+        let after = get("/api/v1/sync/bootstrap?phase=items".into()).await.body;
+        assert_eq!(after["historyId"], changes["historyId"]);
     })
     .await;
 }

@@ -158,6 +158,8 @@ mod phone_passkeys_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
+mod restored_server_tests;
+#[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
 mod server_address_tests;
@@ -646,6 +648,10 @@ impl Runtime {
                 self.choose_version(account_id, operation_id, keep, guard, cancelled())
                     .await
             }
+            Request::SaveNewerItems {
+                account_id,
+                vault_id,
+            } => self.save_newer_items(account_id, vault_id).await,
             Request::DismissUnsavedChange {
                 account_id,
                 operation_id,

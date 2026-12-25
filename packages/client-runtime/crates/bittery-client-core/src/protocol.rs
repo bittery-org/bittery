@@ -397,7 +397,6 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    /// Deletes one of them for good.
     /// Saves the content of a change that was refused as new Items, and lets the change go.
     SaveUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -405,10 +404,19 @@ pub enum RuntimeRequest {
         operation_id: String,
         vault_id: String,
     },
+    /// Lets one of them go for good.
     DismissUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
+    },
+    /// Saves every change that was refused with `server_is_older`, in one step. Each Item goes back to
+    /// its place. `vault_id` is for those whose own Vault is gone. Without it they stay as they are.
+    SaveNewerItems {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
     },
     /// Answers which version of an Item counts that two people changed. `guard` is that of the Item as
     /// the person saw it with the question.
@@ -1306,6 +1314,14 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("operation_id", operation_id)
                 .finish(),
+            Self::SaveNewerItems {
+                account_id,
+                vault_id,
+            } => formatter
+                .debug_struct("SaveNewerItems")
+                .field("account_id", account_id)
+                .field("vault_id", vault_id)
+                .finish(),
             Self::FindServer { .. } => formatter.write_str("FindServer([redacted])"),
             Self::ReadSecretKeyHint { .. } => formatter.write_str("ReadSecretKeyHint([redacted])"),
             Self::SignIn { email, .. } => formatter
@@ -1691,6 +1707,7 @@ impl RuntimeRequest {
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::SaveNewerItems { account_id, .. }
             | Self::ChooseVersion { account_id, .. }
             | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
@@ -2993,6 +3010,13 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
+    },
+    /// They wait to be sent like any other change. The rest stays among the changes that were not saved.
+    NewerItemsSaved {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        saved: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        left: u32,
     },
     ServerSearched {
         answer: ServerSearch,

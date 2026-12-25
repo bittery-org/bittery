@@ -125,6 +125,7 @@
 		"deviceSessionRevoked"
 	],
 	"revokeShareLink": ["shareLinkRevoked"],
+	"saveNewerItems": ["newerItemsSaved"],
 	"saveUnsavedChange": ["importBatchAccepted"],
 	"searchItems": ["itemsFound"],
 	"sendRecoveryCode": ["recoveryCodeSent"],

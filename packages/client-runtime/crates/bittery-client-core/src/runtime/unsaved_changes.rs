@@ -2,16 +2,23 @@
 use super::reseal::decrypt_overlay;
 use super::shown_items::imported_overlays;
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
+use super::versions::{current_content, with_the_rest_of};
 use super::*;
-use super::{create::prepare_create, import::prepare_import};
-use crate::{replica::ItemOverlay, ImportItemDraft, UnsavedChange, UnsavedItem};
+use super::{
+    create::{prepare_create, prepare_create_as},
+    import::prepare_import,
+};
+use crate::{
+    replica::{ItemOverlay, RejectionCode},
+    ImportItemDraft, UnsavedChange, UnsavedItem,
+};
 
 /// In the order in which the person made them. Nothing about a hidden Vault is among them.
 pub(super) fn unsaved_changes(
     state: &AccountState,
     material: &VaultKeyMaterial,
 ) -> Vec<UnsavedChange> {
-    let mut refused: Vec<_> = state.unsaved().collect();
+    let mut refused: Vec<_> = state.undecided().collect();
     refused.sort_by_key(|operation| operation.position);
     refused
         .into_iter()
@@ -20,7 +27,7 @@ pub(super) fn unsaved_changes(
 }
 
 impl Runtime {
-    /// The person lets a refused change go. Work that still waits is never given up this way.
+    /// The person lets a refused change go. Work that still waits to be sent is never given up this way.
     pub(super) async fn dismiss_unsaved_change(
         &self,
         account_id: AccountId,
@@ -29,6 +36,7 @@ impl Runtime {
         let _storage = self.storage_of(&account_id).await?;
         let session = self.session(&account_id)?;
         self.change_account(&session.scope, |state| {
+            end_waiting_for_a_key(state, &operation_id);
             if state
                 .waiting()
                 .any(|operation| operation.answers_for(&operation_id))
@@ -69,6 +77,7 @@ impl Runtime {
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let material = &session.keys;
+                end_waiting_for_a_key(state, &operation_id);
                 let refused = state
                     .operations
                     .values()
@@ -88,6 +97,89 @@ impl Runtime {
             item_ids: work.value,
             replica_revision: work.replica_revision,
         })
+    }
+
+    /// Gives the Server everything back that it has lost. Each Item goes to its place and keeps its ID,
+    /// so that several Devices that do this bring back one and not several. `vault_id` is for those whose
+    /// own Vault is gone or takes nothing now.
+    pub(super) async fn save_newer_items(
+        &self,
+        account_id: AccountId,
+        vault_id: Option<String>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let _storage = self.storage_of(&account_id).await?;
+        let session = self.session(&account_id)?;
+        let now = super::create::rfc3339(self.clock.now_ms()?)?;
+        let counted = self.change_account(&session.scope, |state| {
+            let newer = state.unsaved();
+            let newer = newer.filter(|it| it.rejected == Some(RejectionCode::ServerIsOlder));
+            let mut newer: Vec<_> = newer.cloned().collect();
+            newer.sort_by_key(|operation| operation.position);
+            let (mut saved, mut left) = (0, 0);
+            for operation in newer {
+                let other = vault_id.as_deref();
+                match self.save_again(state, &session.keys, &operation, other, &now) {
+                    Ok(()) => saved += 1,
+                    Err(_) => left += 1,
+                }
+            }
+            Ok((saved, left))
+        });
+        let (saved, left) = counted.await?;
+        self.wake_workers();
+        Ok(RuntimeResponse::NewerItemsSaved { saved, left })
+    }
+
+    /// Either everything that the change contains is accepted, or it stays as it was.
+    fn save_again(
+        &self,
+        state: &mut AccountState,
+        material: &VaultKeyMaterial,
+        operation: &OperationRecord,
+        other_vault: Option<&str>,
+        now: &str,
+    ) -> Result<(), RuntimeError> {
+        let mut changed = state.clone();
+        let key = vault_key_of(state, material, operation);
+        let key = key.as_ref().map(|key| key.as_slice());
+        for (item_id, overlay) in overlays_of(state, operation) {
+            let own = decrypt_overlay(material, key, operation, &item_id, &overlay)?;
+            let current = changed.current_item(&item_id);
+            if current.is_some_and(|(item, _)| item.deleted_at.is_none()) {
+                let theirs = current_content(&changed, material, &item_id)?;
+                let content = (with_the_rest_of(own, &theirs, now), &theirs);
+                self.store_content(&mut changed, material, &item_id, content, now)?;
+                continue;
+            }
+            // One in the Trash still has the ID.
+            let item_id = match changed.item(&item_id) {
+                Some(_) => bittery_crypto_core::generate_uuid(),
+                None => item_id,
+            };
+            let create = |vault_id| {
+                let place = (vault_id, item_id.clone());
+                prepare_create_as(&changed, material, place, &own, now)
+            };
+            let creation = match (create(operation.vault_id()), other_vault) {
+                (Err(_), Some(other)) => create(other)?,
+                (creation, _) => creation?,
+            };
+            changed.accept(creation)?;
+        }
+        changed.operations.remove(&operation.operation_id);
+        *state = changed;
+        Ok(())
+    }
+}
+
+/// The person decides about a change that waits for a key. What they did to the same Item afterwards
+/// builds on it and goes the same way.
+fn end_waiting_for_a_key(state: &mut AccountState, operation_id: &str) {
+    let is_it =
+        |it: &&Arc<OperationRecord>| it.answers_for(operation_id) && state.waits_for_a_key(it);
+    let waiting = state.waiting().find(is_it).cloned();
+    if let Some(operation_id) = waiting.map(|it| it.operation_id.clone()) {
+        state.refuse(&operation_id, RejectionCode::VaultKeyUnconfirmed);
     }
 }
 
@@ -176,7 +268,11 @@ fn unsaved_change(
         kind: shown.kind,
         vault_id: operation.vault_id().to_owned(),
         accepted_at: operation.accepted_at.clone(),
-        rejection_code: shown.rejection_code.unwrap_or_default(),
+        rejection_code: spelled(
+            operation
+                .rejected
+                .unwrap_or(RejectionCode::VaultKeyUnconfirmed),
+        ),
         has_content: operation.has_content(),
         items: overlays.into_iter().map(item).collect(),
         is_question: super::versions::is_question(state, operation),

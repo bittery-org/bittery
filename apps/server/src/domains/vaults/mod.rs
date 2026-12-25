@@ -59,7 +59,7 @@ pub(crate) use pagination::ByteBoundedPage;
 use access::assert_item_write_access;
 #[cfg(test)]
 use attachments::{
-    base64_encoded_length, encrypted_attachment_storage_size, pending_attachment_upload_expiry,
+    attachment_upload_lifetime, base64_encoded_length, encrypted_attachment_storage_size,
 };
 #[cfg(test)]
 use items::oversized;

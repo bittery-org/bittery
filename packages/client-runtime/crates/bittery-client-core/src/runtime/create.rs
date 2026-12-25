@@ -202,6 +202,14 @@ impl ItemChange {
         }
     }
 
+    pub(super) fn restore(account_id: AccountId, item_id: String) -> Self {
+        Self {
+            account_id,
+            item_id,
+            intent: ExistingItemIntent::Restore,
+        }
+    }
+
     pub(super) fn add_passkey(
         account_id: AccountId,
         item_id: String,
@@ -946,8 +954,19 @@ pub(super) fn prepare_create(
     draft: &ItemDraft,
     accepted_at: &str,
 ) -> Result<OperationRecord, RuntimeError> {
-    let vault = writable_vault(state, vault_id)?;
     let item_id = bittery_crypto_core::generate_uuid();
+    prepare_create_as(state, material, (vault_id, item_id), draft, accepted_at)
+}
+
+/// The same for an Item that had an ID before. Other Devices know it by that.
+pub(super) fn prepare_create_as(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+    (vault_id, item_id): (&str, String),
+    draft: &ItemDraft,
+    accepted_at: &str,
+) -> Result<OperationRecord, RuntimeError> {
+    let vault = writable_vault(state, vault_id)?;
     let vault_key = sealing_key(state, vault, material)?;
     let plaintext = Zeroizing::new(
         item_plaintext(draft).map_err(|_| invalid("the Item draft could not be serialized"))?,
