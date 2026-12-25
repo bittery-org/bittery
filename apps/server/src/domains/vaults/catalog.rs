@@ -302,6 +302,10 @@ async fn authorize_create_vault(
         .ok_or(OperationRejectionCode::TeamMembershipRequired))
 }
 
+fn is_icon(value: &str) -> bool {
+    value == value.trim() && (1..=VAULT_ICON_MAX_CHARS).contains(&value.chars().count())
+}
+
 /// Two to five visible characters, for example the initials of a customer.
 fn is_short_form(value: &str) -> bool {
     (VAULT_SHORT_FORM_MIN_CHARS..=VAULT_SHORT_FORM_MAX_CHARS).contains(&value.chars().count())
@@ -328,10 +332,7 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
     let name_chars = input.name.chars().count();
     let valid_name = input.name == input.name.trim()
         && (VAULT_NAME_MIN_CHARS..=VAULT_NAME_MAX_CHARS).contains(&name_chars);
-    let valid_icon = input.icon.as_deref().is_some_and(|icon| {
-        let chars = icon.chars().count();
-        icon == icon.trim() && (1..=VAULT_ICON_MAX_CHARS).contains(&chars)
-    });
+    let valid_icon = input.icon.as_deref().is_some_and(is_icon);
     if !valid_name
         || !valid_icon
         || !input.short_form.as_deref().is_none_or(is_short_form)

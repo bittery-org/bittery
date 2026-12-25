@@ -13,7 +13,10 @@ use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{access::load_vault_access, items::oversized, key::validate_encrypted_vault_key};
+use super::{
+    access::load_vault_access,
+    key::{is_storable_ciphertext, validate_encrypted_vault_key, ENCRYPTED_VAULT_KEY_MAX_BYTES},
+};
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType, VaultKeyRotationManifestKind as RecordKind},
@@ -105,7 +108,6 @@ struct MemberOutput {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(dead_code)]
 struct ItemOutput {
     encrypted_data: String,
     encryption_iv: String,
@@ -113,7 +115,6 @@ struct ItemOutput {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[allow(dead_code)]
 struct AttachmentOutput {
     encrypted_attachment_key: String,
     attachment_key_iv: String,
@@ -368,7 +369,7 @@ pub(crate) async fn stage_outputs(
     transaction.commit().await.map_err(failed)
 }
 
-/// Content that nobody can open comes back as it is stored, also when a field of it is empty.
+/// Content that nobody can open comes back as it is stored.
 fn validate_output(kind: RecordKind, payload: &str, expected_version: i32) -> Result<(), AppError> {
     let invalid = || AppError::bad_request("Invalid staged output");
     let valid = match kind {
@@ -378,13 +379,22 @@ fn validate_output(kind: RecordKind, payload: &str, expected_version: i32) -> Re
         }
         RecordKind::Item => {
             let output: ItemOutput = serde_json::from_str(payload).map_err(|_| invalid())?;
-            !oversized(Some(&output.encrypted_data), ITEM_CIPHERTEXT_BYTES as usize)
+            is_storable_ciphertext(
+                &output.encrypted_data,
+                ITEM_CIPHERTEXT_BYTES as usize,
+                [&output.encryption_iv, &output.encryption_algorithm],
+            )
         }
         // The envelope version is part of the encryption context. A key wrapped for another
         // version could never be opened again.
         RecordKind::Attachment => {
             let output: AttachmentOutput = serde_json::from_str(payload).map_err(|_| invalid())?;
             output.envelope_version == expected_version
+                && is_storable_ciphertext(
+                    &output.encrypted_attachment_key,
+                    ENCRYPTED_VAULT_KEY_MAX_BYTES,
+                    [&output.attachment_key_iv, &output.attachment_key_algorithm],
+                )
         }
     };
     if valid {

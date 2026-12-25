@@ -5,7 +5,10 @@ use time::OffsetDateTime;
 use super::{
     access::{assert_read_access, find_item_row, find_vault_access, insert_item_sync_event},
     attachments::load_item_attachments,
-    key::{is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES},
+    key::{
+        is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES,
+        FILE_NAME_CIPHERTEXT_MAX_BYTES,
+    },
     pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
@@ -498,11 +501,6 @@ pub(crate) async fn apply_update_item(
     })
 }
 
-/// Whether a ciphertext the caller supplied exceeds the Item ciphertext budget.
-pub(super) fn oversized(value: Option<&str>, limit: usize) -> bool {
-    value.is_some_and(|value| value.len() > limit)
-}
-
 /// The Vault-level refusal that stops a write, if there is one.
 async fn writable_vault_rejection<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
@@ -923,22 +921,23 @@ fn is_storable_move(input: &MoveItemEffectInput) -> bool {
                 &file.encrypted_attachment_key,
                 &file.attachment_key_iv,
                 &file.attachment_key_algorithm,
+                ENCRYPTED_VAULT_KEY_MAX_BYTES,
             ),
             (
                 &file.encrypted_name,
                 &file.encryption_iv,
                 &file.encryption_algorithm,
+                FILE_NAME_CIPHERTEXT_MAX_BYTES,
             ),
             (
                 &file.encrypted_content_type,
                 &file.encrypted_content_type_iv,
                 &file.encryption_algorithm,
+                FILE_NAME_CIPHERTEXT_MAX_BYTES,
             ),
         ]
         .into_iter()
-        .all(|(data, iv, algorithm)| {
-            is_storable_ciphertext(data, ENCRYPTED_VAULT_KEY_MAX_BYTES, [iv, algorithm])
-        })
+        .all(|(data, iv, algorithm, limit)| is_storable_ciphertext(data, limit, [iv, algorithm]))
     })
 }
 

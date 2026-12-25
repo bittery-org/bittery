@@ -5457,22 +5457,6 @@ async fn import_items_refuses_a_batch_beyond_its_item_bound() {
     .await;
 }
 
-/// The ciphertext bound is a byte bound, and inclusive at the published limit.
-///
-/// It used to be a transport check on the Import route. It is now the one predicate every Item
-/// write and the Import executor share, so the property is pinned where it lives.
-#[test]
-fn item_ciphertext_limit_is_byte_based_and_inclusive() {
-    use super::oversized;
-
-    let limit = crate::http::dto::ITEM_CIPHERTEXT_BYTES as usize;
-    assert!(!oversized(Some(&"a".repeat(1_048_576)), limit));
-    assert!(oversized(Some(&"a".repeat(1_048_577)), limit));
-    assert!(!oversized(Some(&"é".repeat(524_288)), limit));
-    assert!(oversized(Some(&format!("{}a", "é".repeat(524_288))), limit));
-    assert!(!oversized(None, limit));
-}
-
 fn import_executor_input(
     operation_id: &str,
     vault_id: &str,

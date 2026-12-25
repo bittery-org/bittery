@@ -207,14 +207,15 @@ async fn fetch_scoped_bootstrap_items(
     limit: i32,
     item_id: Option<&str>,
 ) -> Result<BoundedBootstrapRows, AppError> {
+    // No Item can become larger than a page. If one is all the same, the others still arrive.
     // Keep the exact-identity query indexable even when PostgreSQL chooses a generic plan.
     let item_filter = if item_id.is_some() {
         "i.id = $5"
     } else {
         "$5::text IS NULL"
     };
-    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH candidates AS (
-            SELECT i.id, ROW_NUMBER() OVER (ORDER BY i.id ASC)::bigint AS position,
+    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH sized AS (
+            SELECT i.id,
                    (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
                     + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
@@ -234,7 +235,10 @@ async fn fetch_scoped_bootstrap_items(
                 AND stays_with(access.user_id, access.vault_id))
               AND ($2::text IS NULL OR i.id > $2)
               AND {item_filter}
-            ORDER BY i.id ASC LIMIT $3
+        ), candidates AS (
+            SELECT id, ROW_NUMBER() OVER (ORDER BY id ASC)::bigint AS position, estimated_bytes
+            FROM sized WHERE $5::text IS NOT NULL OR estimated_bytes <= $4
+            ORDER BY id ASC LIMIT $3
         ), weighted AS (
             SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
                    sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes

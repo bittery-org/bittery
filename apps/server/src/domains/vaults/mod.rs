@@ -62,8 +62,6 @@ use attachments::{
     base64_encoded_length, encrypted_attachment_storage_size, pending_attachment_upload_expiry,
 };
 #[cfg(test)]
-use items::oversized;
-
 #[cfg(test)]
 mod authority_order_tests;
 #[cfg(test)]

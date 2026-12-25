@@ -1596,7 +1596,7 @@ async fn bootstrap_captures_sync_cursor_before_fetching_the_first_item_page() {
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
                 loop {
                     let item_fetch_is_waiting = query_scalar::<_, bool>(
-                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%WITH candidates AS (%')",
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%WITH sized AS (%')",
                     )
                     .fetch_one(&app.pool)
                     .await
@@ -1779,6 +1779,45 @@ async fn max_ciphertext_bootstrap_pages_stay_byte_bounded_and_continue() {
                 1,
                 "bootstrap item {item_id} should occur exactly once"
             );
+        }
+    })
+    .await;
+}
+
+/// No Item can become so large. If one is all the same, it is in nobody's way.
+#[tokio::test]
+async fn an_item_that_fits_into_no_page_stops_no_other() {
+    with_sync_test_app("sync_bootstrap_oversized_item", |app| async move {
+        let fixture = build_sync_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let vault = &fixture.primary_vault_id;
+        let user = &fixture.owner_user_id;
+        for item_id in ["zz_item_first", "zz_item_large", "zz_item_other"] {
+            seed_item(&app.pool, item_id, vault, "login", "data", "iv", user).await;
+        }
+        query("UPDATE item SET encrypted_data = $1 WHERE id = 'zz_item_large'")
+            .bind("x".repeat(4_200_000))
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for limit in [1, 500] {
+            let mut seen = Vec::new();
+            let mut cursor = String::new();
+            loop {
+                let path = format!("/api/v1/sync/bootstrap?phase=items&limit={limit}{cursor}");
+                let headers = authenticated_json_headers(&session.token);
+                let page = app.api_json(Method::GET, &path, None, headers).await;
+                assert_eq!(page.status, StatusCode::OK, "{}", page.body["code"]);
+                for item in page.body["items"].as_array().unwrap() {
+                    seen.push(item["id"].as_str().unwrap().to_owned());
+                }
+                match page.body["nextCursor"].as_str() {
+                    Some(next) => cursor = format!("&cursor={next}"),
+                    None => break,
+                }
+            }
+            seen.retain(|id| id.starts_with("zz_"));
+            assert_eq!(seen, ["zz_item_first", "zz_item_other"], "{limit}");
         }
     })
     .await;

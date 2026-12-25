@@ -25,6 +25,11 @@ fn validate_update(input: &UpdateVaultInput, retained: bool) -> Result<(), AppEr
             return Err(AppError::bad_request("Invalid params"));
         }
     }
+    if let Some(Some(icon)) = &input.icon {
+        if !is_icon(icon) {
+            return Err(AppError::bad_request("Invalid params"));
+        }
+    }
     if let Some(Some(short_form)) = &input.short_form {
         if !is_short_form(short_form) {
             return Err(AppError::bad_request("Invalid params"));

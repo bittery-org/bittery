@@ -5,6 +5,11 @@ use crate::test_support::overtaken_by;
 
 const FILE: &str = "move_attachment";
 
+/// Base64 has no underscore, and the IDs here have one.
+fn sealed_for(what: &str, vault_id: &str) -> String {
+    format!("{what}-for-{vault_id}").replace('_', "-")
+}
+
 fn move_body(source: &str, target: &str, files: &[(&str, i32)]) -> Value {
     json!({
         "sourceVaultId": source, "targetVaultId": target, "targetVaultKeyVersion": 1,
@@ -12,10 +17,10 @@ fn move_body(source: &str, target: &str, files: &[(&str, i32)]) -> Value {
         "encryptionAlgorithm": "AES-GCM-AAD-V1",
         "attachments": files.iter().map(|(id, version)| json!({
             "attachmentId": id, "expectedEnvelopeVersion": version,
-            "encryptedAttachmentKey": format!("key-for-{target}"),
+            "encryptedAttachmentKey": sealed_for("key", target),
             "attachmentKeyIv": "moved-key-iv", "attachmentKeyAlgorithm": "AES-GCM-AAD-V1",
-            "encryptedName": format!("name-for-{target}"), "encryptionIv": "moved-name-iv",
-            "encryptedContentType": format!("type-for-{target}"),
+            "encryptedName": sealed_for("name", target), "encryptionIv": "moved-name-iv",
+            "encryptedContentType": sealed_for("type", target),
             "encryptedContentTypeIv": "moved-type-iv", "encryptionAlgorithm": "AES-GCM-AAD-V1"
         })).collect::<Vec<_>>()
     })
@@ -119,10 +124,10 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
             assert_eq!(row["blobVaultId"], json!(first));
             assert_eq!(row["storageKey"], grant.body["key"]);
             assert_eq!(row["envelopeVersion"], json!(3));
-            assert_eq!(row["encryptedName"], json!(format!("name-for-{third}")));
+            assert_eq!(row["encryptedName"], json!(sealed_for("name", third)));
             assert_eq!(
                 row["encryptedAttachmentKey"],
-                json!(format!("key-for-{third}"))
+                json!(sealed_for("key", third))
             );
             let download = app
                 .api_json(
