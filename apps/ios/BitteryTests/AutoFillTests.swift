@@ -231,6 +231,9 @@ struct AutoFillTests {
 		private var hasLeft = false
 		func leave() { hasLeft = true }
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+			if case .readLoginSuggestions = request {
+				return .succeeded(.loginSuggestions(suggestions: hasLeft ? [] : [.password(itemId: "shop", userName: "", website: "shop.example")]))
+			}
 			guard case .findLogins = request else { return .succeeded(.languageSet) }
 			let login = LoginForPage(
 				accountId: "a", address: "http://shop.example", canAddAddress: true, isExact: true, itemId: "shop", losesEncryption: true, otherPeople: 0,
@@ -252,12 +255,19 @@ struct AutoFillTests {
 	}
 
 	@Test func aVaultThatStaysAtHomeLeavesTheOpenList() async throws {
-		let model = AutoFillModel(core: LeavingCore(), asked: .password(websites: ["http://shop.example"]), activeId: nil) { _ in }
+		let shelf = Shelf()
+		let model = AutoFillModel(
+			core: LeavingCore(), asked: .password(websites: ["http://shop.example"]), suggestions: await Self.suggestions(shelf), activeId: nil
+		) { _ in }
 		await model.opened(Self.lena)
+		await model.finish()
+		#expect(await shelf.shown == [Self.one("a/shop")])
 		await model.pick(try #require(model.offers.first))
 		#expect(model.readable != nil)
 		await model.followVaults()
 		#expect(model.offers.isEmpty && model.readable == nil && model.openId == "a")
+		await model.finish()
+		#expect(await shelf.shown.isEmpty)
 	}
 
 	@Test func whatClosedMeanwhileIsUnlockedAgain() async throws {
