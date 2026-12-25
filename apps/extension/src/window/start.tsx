@@ -7,6 +7,7 @@ import {
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { readServerAddress } from "@bittery/shared/server-address";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import {
@@ -20,7 +21,6 @@ import {
 } from "@bittery/ui";
 import { IconLaptop } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { tellApp, useApp } from "./app";
 import { Door } from "./frame";
 
@@ -245,7 +245,6 @@ function SignIn({
 			fields: (
 				<KeyField
 					autoFocus
-					isTall
 					label={m.kit_secret_key()}
 					prefix={SECRET_KEY.prefix}
 					groups={SECRET_KEY.groups}

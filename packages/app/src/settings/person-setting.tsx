@@ -198,7 +198,6 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 							<DigitsInput
 								label={m.email_code()}
 								value={code}
-								autoFocus
 								isInvalid={problem.code !== undefined}
 								onChange={(next) => {
 									setProblem({});

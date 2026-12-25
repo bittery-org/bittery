@@ -103,7 +103,6 @@ export function KeyForm({
 					<KeyField
 						id={isSecretKey ? "secretKey" : "recoveryKey"}
 						autoFocus
-						isTall
 						label={isSecretKey ? m.kit_secret_key() : m.kit_recovery_key()}
 						prefix={kind.prefix}
 						groups={kind.groups}
