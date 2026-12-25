@@ -12,6 +12,9 @@ behaviour. Design, security, additions to Core and the tests: [android-design.md
 4. Autofill and passkeys as system services
 5. Leaving the workshop: smoke test, signing, version, CI
 
+Steps 1 to 4 are done, and so are the version, CI and signing with a key from outside. The smoke test is under way. Nobody
+has decided yet who signs and where the app is published, and the release workflow does not build it.
+
 Sign-in reads the code of the Emergency Kit with the camera. Importing from other managers and the administration stay on
 the Web, and the app says so.
 

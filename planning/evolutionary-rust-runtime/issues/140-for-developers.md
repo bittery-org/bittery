@@ -1,7 +1,7 @@
 # 140 — Bittery for developers
 
 Status: needs-info
-Blocked by: 78
+Blocked by: none
 
 The maintainer wants this later (2026-12-23): not before the Core and the new look are done, in pull requests of its own,
 and planned with them in detail first. Apps with their environments are a separate area beside the Vaults, not another

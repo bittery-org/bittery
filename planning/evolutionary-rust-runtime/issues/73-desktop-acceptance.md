@@ -34,6 +34,6 @@ Everything else was tried in the packaged app with 66. These need a finger, a li
 
 ## Copying
 
-[151](151-clipboard.md) needs a real machine for three systems. Windows: Win+V does not show a copied password,
+Copying needs a real machine for three systems. Windows: Win+V does not show a copied password,
 and it is gone after 30 seconds and after quitting, while a text from another app stays. KDE: Klipper does not show it.
 GNOME on Wayland: quit Bittery while another app has the focus, and paste. GNOME may bring its own copy back there.
