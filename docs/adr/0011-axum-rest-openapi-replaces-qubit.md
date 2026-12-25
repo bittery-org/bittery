@@ -1,6 +1,8 @@
 # Axum REST and OpenAPI replace Qubit JSON-RPC
 
-Status: Proposed
+Status: Accepted and carried out. Since [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) the
+Runtime talks to the Server, with types from the same OpenAPI document. The facade in `packages/api-contract` is left
+for the questions of a page that need no Account.
 
 ## Context
 
@@ -60,7 +62,7 @@ outcomes, implemented in `apps/server/src/domains/operations`.
 Item, Share, Vault, Import, and Rotation writers commit their effect or terminal rejection together
 with audit, Sync, and the User-scoped outcome. Replay and lookup return that retained answer;
 transaction failures retain nothing. The separate account-deletion proof and one-time-secret
-header refusal remain in force. Ticket 29 removes the unused response-cache table and machinery.
+header refusal remain in force. The unused response cache is gone.
 
 All collections are cursor-paginated and bounded by record count and serialized bytes.
 Encrypted item ciphertext is capped at 1 MiB. Bulk import is capped at 200 items and 16 MiB.

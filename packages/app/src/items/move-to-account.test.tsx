@@ -115,6 +115,15 @@ test("the list offers the Vaults of the other open Account, and an ended move na
 	);
 	await act(async () => {
 		await transport.settled();
+		// Nobody was writing when Bittery locked.
+		transport.answer({
+			type: "succeeded",
+			value: { type: "draftRead", draft: null },
+		});
+		await transport.settled();
+	});
+	await act(async () => {
+		await transport.settled();
 		transport.publish({
 			type: "writableVaultCatalog",
 			value: {
@@ -137,6 +146,7 @@ test("the list offers the Vaults of the other open Account, and an ended move na
 		call.type === "request" ? [JSON.parse(call.requestJson)] : [],
 	);
 	expect(sent).toEqual([
+		{ type: "readDraft", accountId: "mine" },
 		{
 			type: "moveItemToAccount",
 			accountId: "mine",

@@ -131,7 +131,11 @@ function Ask({
 			title={m.browser_asks_title({
 				browser: browser ?? m.browser_asks_unknown(),
 			})}
-			description={m.browser_asks_text()}
+			description={
+				accounts.length === 1
+					? m.browser_asks_text()
+					: m.browser_asks_text_many({ count: accounts.length })
+			}
 			cancelLabel={m.browser_asks_no()}
 			confirmLabel={
 				way ? m.browser_asks_yes_with({ way }) : m.browser_asks_yes()

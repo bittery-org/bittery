@@ -147,7 +147,7 @@ pub(super) fn prepare_import_as(
         stands_for: Vec::new(),
         accepted_at: accepted_at.to_owned(),
         kind: OperationKind::ImportItems,
-        edited: false,
+        came_from: Vec::new(),
         target: ResourceRef::ImportBatch {
             vault_id: vault_id.to_owned(),
         },

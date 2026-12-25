@@ -82,6 +82,7 @@ async function openForm(button = "item-edit-button") {
 		</PlatformProvider>,
 	);
 	await account.settled();
+	await account.answerNoDraft();
 	fireEvent.click(screen.getByTestId(button));
 	await account.settled();
 	return account;
@@ -151,6 +152,49 @@ test("a Vault that is gone is said at its field, and nothing is sent", async () 
 	expect(account.sent("updateItem")).toEqual([]);
 	expect(account.sent("moveItem")).toEqual([]);
 	await account.runtime.close();
+});
+
+test("a file whose Item did not get to the chosen Vault reaches no other one", async () => {
+	const accepted = {
+		type: "succeeded" as const,
+		value: {
+			type: "accepted" as const,
+			operationId: "operation",
+			itemId: "Cinema",
+			replicaRevision: "2",
+		},
+	};
+	const without = (code: "NOT_APPLIED" | "CONNECTION_REQUIRED") => ({
+		type: "failed" as const,
+		value: { code, message: "" },
+	});
+	for (const code of ["NOT_APPLIED", "CONNECTION_REQUIRED"] as const) {
+		const account = await openForm();
+		writeTitle("Only for me");
+		fireEvent.click(screen.getByTestId("vault-field"));
+		await account.settled();
+		fireEvent.click(screen.getByRole("option", { name: /Office/ }));
+		fireEvent.change(screen.getByTestId("file-input"), {
+			target: { files: [new File(["x"], "contract.pdf")] },
+		});
+		await account.settled();
+		await save(account);
+		await account.answer(accepted);
+		await account.answer(without(code));
+		if (code === "CONNECTION_REQUIRED") {
+			// The list still has the Item where it was: meanwhile the Server has refused the move.
+			screen.getByTestId("edit-item-form");
+			await save(account);
+		}
+		expect(screen.queryByTestId("edit-item-form")).toBeNull();
+		const [edit, ...more] = account.sent("updateItem");
+		expect(edit.targetVaultId).toBe("Office");
+		expect(more).toEqual([]);
+		const uploads = account.sent("uploadAttachment");
+		expect(uploads.map(({ vaultId }) => vaultId)).toEqual(["Office"]);
+		cleanup();
+		await account.runtime.close();
+	}
 });
 
 test("nothing can be changed while it is saved", async () => {

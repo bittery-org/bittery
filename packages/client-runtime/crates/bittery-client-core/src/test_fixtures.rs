@@ -74,7 +74,7 @@ pub(crate) fn test_operation(operation_id: &str, item_id: &str) -> OperationReco
         stands_for: Vec::new(),
         accepted_at: "2026-08-23T00:00:00Z".to_owned(),
         kind: OperationKind::CreateItem,
-        edited: false,
+        came_from: Vec::new(),
         target: crate::replica::ResourceRef::Item {
             item_id: item_id.to_owned(),
             vault_id: TEST_VAULT_ID.to_owned(),

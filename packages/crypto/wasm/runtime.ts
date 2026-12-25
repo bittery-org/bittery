@@ -1,5 +1,5 @@
-// What the Client Runtime needs of the combined WASM, without the crypto bindings that Desktop and the
-// Extension still call directly.
+// What the Client Runtime needs of the combined WASM, without the crypto bindings in it, which no client
+// calls.
 import init, {
 	openSharedItem,
 	WebClientRuntime,

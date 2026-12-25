@@ -8,11 +8,16 @@ struct FilesTests {
 	private actor FileCore: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private(set) var received: [Data] = []
-		private var failsAt: Int?
-
+		private let failsAt: Int?
+		/// What it answers one after the other, once it has as many files as `failsAt`.
+		private var failures: [RuntimeErrorCode]
 		private let refuses: Bool
+		/// The Item as everybody sees it afterwards.
+		private let item: ItemProjection?
 
-		init(failsAt: Int? = nil, refuses: Bool = false) { (self.failsAt, self.refuses) = (failsAt, refuses) }
+		init(failsAt: Int? = nil, _ failures: [RuntimeErrorCode] = [.connectionRequired], refuses: Bool = false, item: ItemProjection? = nil) {
+			(self.failsAt, self.failures, self.refuses, self.item) = (failsAt, failures, refuses, item)
+		}
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
 			requests.append(request)
@@ -27,10 +32,7 @@ struct FilesTests {
 		func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
 			let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
 			requests.append(request)
-			if failsAt == received.count {
-				failsAt = nil
-				return .failed(RuntimeError(code: .connectionRequired, message: ""))
-			}
+			if failsAt == received.count, !failures.isEmpty { return .failed(RuntimeError(code: failures.removeFirst(), message: "")) }
 			if case .downloadAttachment = request {
 				try? handle.write(contentsOf: Data("content".utf8))
 				return .succeeded(.attachmentDownloaded(accountId: "lena", attachmentId: "a"))
@@ -40,7 +42,12 @@ struct FilesTests {
 		}
 
 		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
-			AsyncThrowingStream { $0.finish() }
+			AsyncThrowingStream { stream in
+				Task {
+					stream.yield(.openItem(OpenItemProjection(accountId: "lena", item: item.map { OpenedItem(content: $0, listed: .github) })))
+					stream.finish()
+				}
+			}
 		}
 	}
 
@@ -81,6 +88,71 @@ struct FilesTests {
 			.uploadAttachment(accountId: "lena", contentType: "text/plain", fileSize: "5", itemId: "shop", name: "c.txt"),
 		])
 		#expect(await core.received == [Data("hello".utf8)])
+	}
+
+	/// Nobody in the Vault that it leaves gets to see what was written, and no file goes there.
+	@Test func anItemGoesToItsNewVaultInOneChangeAndItsFilesFollow() async throws {
+		let core = FileCore(failsAt: 0)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "a.txt")]))
+		model.write(.title, "Shop at home")
+		model.change { $0.vaultId = "home" }
+		model.remove(model.draft.files[0], from: \.files, isEmpty: false)
+		model.add(try file("c.txt", "hello"), to: \.files)
+		#expect(await model.save() == nil)
+		#expect(model.left?.files.map(\.name) == ["c.txt"] && !model.isChanged)
+		#expect(await model.sendLeft() == "shop")
+		let requests = await core.requests
+		guard case .updateItem(_, _, _, "shop", _, "home") = requests.first else { return #expect(Bool(false)) }
+		let upload = RuntimeRequest.uploadAttachment(
+			accountId: "lena", contentType: "text/plain", fileSize: "5", itemId: "shop", name: "c.txt", vaultId: "home")
+		#expect(Array(requests.dropFirst()) == [.deleteAttachment(accountId: "lena", attachmentId: "a", vaultId: "home"), upload, upload])
+	}
+
+	/// The Server refuses the Item while its file waits. Then nothing is saved, and no file will ever arrive.
+	@Test(arguments: [true, false]) func aRefusedItemIsNotSavedAndNobodyIsAskedToSendItsFileAgain(isNew: Bool) async throws {
+		for failures in [[RuntimeErrorCode.notApplied], [.connectionRequired, .authorityMissing]] {
+			let messages = Messages()
+			var refused = shop([])
+			// What was refused is still in the list, for the person to decide about it.
+			if isNew { refused.vaultId = "home" }
+			let core = FileCore(failsAt: 0, failures, item: refused)
+			let draft = EntryDraft(category: .login, vaultId: "home", title: "Shop")
+			let model = isNew
+				? EntryModel(core: core, accountId: "lena", messages: messages, draft: draft)
+				: EntryModel(core: core, accountId: "lena", messages: messages, editing: shop([]))
+			model.write(.title, "Shop at home")
+			model.change { $0.vaultId = "home" }
+			model.add(try file("c.txt", "hello"), to: \.files)
+			#expect(await model.save() == nil)
+			if failures.count > 1 {
+				#expect(model.left != nil && !model.isRefused)
+				#expect(await model.sendLeft() == nil)
+			} else { #expect(model.left == nil) }
+			#expect(model.isRefused)
+			let said = messages.shown.map { String(localized: $0.text) }
+			#expect(said == "\(String(localized: .unsavedStatus)). \(String(localized: .formKeptFiles))")
+		}
+	}
+
+	@Test func aFileThatIsGoneDoesNotMeanThatTheItemIs() async throws {
+		var moved = shop([])
+		moved.vaultId = "home"
+		let core = FileCore(failsAt: 0, [.authorityMissing], item: moved)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([]))
+		model.change { $0.vaultId = "home" }
+		model.add(try file("c.txt", "hello"), to: \.files)
+		#expect(await model.save() == nil)
+		#expect(model.left != nil && !model.isRefused)
+	}
+
+	@Test func anItemThatOnlyMovesTakesItsFilesAlong() async throws {
+		let core = FileCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([]))
+		model.change { $0.vaultId = "home" }
+		model.add(try file("c.txt", "hello"), to: \.files)
+		#expect(await model.save() == "shop")
+		#expect(await core.requests.first == .moveItem(accountId: "lena", itemId: "shop", targetVaultId: "home"))
+		#expect(await core.requests.count == 2)
 	}
 
 	@Test func aLineThatCoreRefusesLeavesTheFilesAsTheyAre() async {

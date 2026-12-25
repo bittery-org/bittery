@@ -400,6 +400,11 @@ impl AccountState {
         later.sort_by_key(|it| it.position);
         let last_content = later.iter().rfind(|it| it.has_content());
         let mut kept = OperationRecord::clone(last_content.unwrap_or(&refused));
+        let before = later.iter().chain([&refused]);
+        let before = before.filter(|it| it.position < kept.position);
+        let mut left: Vec<_> = before.flat_map(|it| it.vault_ids()).collect();
+        left.retain(|vault_id| vault_id != kept.vault_id());
+        kept.came_from.extend(left);
         for ended in later.iter().chain([&refused]) {
             self.operations.remove(&ended.operation_id);
             if ended.operation_id != kept.operation_id {

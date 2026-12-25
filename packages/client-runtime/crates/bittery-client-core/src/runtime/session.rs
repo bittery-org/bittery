@@ -215,6 +215,8 @@ pub(super) struct AccountAccess {
     pub(super) contact: super::freshness::Contact,
     pub(super) asked_unlock: Option<super::unlock_handover::AskedUnlock>,
     pub(super) desktop_app: super::desktop_app::InDesktopApp,
+    /// A Lock leaves it. Whoever signs out or removes the Account takes it away.
+    pub(super) draft: Option<super::form_drafts::KeptDraft>,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -233,6 +235,7 @@ impl Default for AccountAccess {
             contact: Default::default(),
             asked_unlock: None,
             desktop_app: Default::default(),
+            draft: None,
             is_leaving: false,
         }
     }
@@ -335,6 +338,9 @@ impl Access {
         account.asked_unlock = None;
         account.desktop_app.has_opened = false;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
+        if closed_as == Some(AccountAccessState::SignedOut) {
+            account.draft = None;
+        }
         let ended = account.until_lock.end();
         self.show_items_again(account_id);
         self.touch();

@@ -9,21 +9,31 @@ import { useEntry } from "./use-entry-form";
 /** The files of an Item. What somebody does with them happens when the form is saved. */
 export function FileLines() {
 	const { m } = useI18n();
-	const { files } = useEntry().draft;
-	if (files.length === 0) return null;
+	const { draft, hasLostFiles } = useEntry();
+	const { files } = draft;
+	if (files.length === 0 && !hasLostFiles) return null;
+	const said = hasLostFiles && (
+		<p role="status" className="text-pretty text-ink-soft text-small">
+			{m.form_kept_files()}
+		</p>
+	);
+	if (files.length === 0) return said;
 	return (
-		<FieldGroup
-			hasLines
-			label={files.length === 1 ? m.item_value_file() : m.item_value_files()}
-			// Its buttons stand below the ones of the other lines.
-			className="[--form-aside:0px]"
-		>
-			<ul className="w-full py-1 pl-inset phone:pl-0">
-				{files.map((file) => (
-					<FileLine key={file.id} file={file} />
-				))}
-			</ul>
-		</FieldGroup>
+		<>
+			<FieldGroup
+				hasLines
+				label={files.length === 1 ? m.item_value_file() : m.item_value_files()}
+				// Its buttons stand below the ones of the other lines.
+				className="[--form-aside:0px]"
+			>
+				<ul className="w-full py-1 pl-inset phone:pl-0">
+					{files.map((file) => (
+						<FileLine key={file.id} file={file} />
+					))}
+				</ul>
+			</FieldGroup>
+			{said}
+		</>
 	);
 }
 

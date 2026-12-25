@@ -9,10 +9,10 @@ import { useWithCodeKey } from "./one-time-code";
 /** The open card as a form. The words stay where they are, and fields appear around the values. */
 export function EditView({ item }: { item: Item }) {
 	const whole = useWithCodeKey(item);
-	return whole && <EditForm item={whole} />;
+	return whole && <EditForm item={whole} opened={item} />;
 }
 
-function EditForm({ item }: { item: Item }) {
+function EditForm({ item, opened }: { item: Item; opened: Item }) {
 	const { saveEdit, closeView, written } = useItemActions();
 	const [start] = useState(() =>
 		draftOf(item.category, item.vaultId, item, item.attachments),
@@ -22,6 +22,7 @@ function EditForm({ item }: { item: Item }) {
 		start,
 		before: item,
 		kept: written,
+		outlivesLock: opened,
 	});
 	return (
 		<EntryForm

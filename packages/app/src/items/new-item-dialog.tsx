@@ -34,7 +34,9 @@ import { useLeave, useLoss } from "../frame/leaving";
 import { useUploadFile } from "../runtime/use-runtime-item-attachments";
 import { type Draft, type FileChanges, newDraft } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
+import { useDropDraft } from "./entry/kept-draft";
 import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
+import type { Writing } from "./entry/writing";
 import { kindName } from "./item-kind";
 import { useItems } from "./items-provider";
 
@@ -50,6 +52,8 @@ interface NewItemProps {
 	/** What somebody was looking for and did not find. */
 	title: string;
 	vaultId: string;
+	/** What somebody had written before Bittery locked. */
+	written: Writing | null;
 	/** Answers with nothing if the form has to stay. */
 	onCreate: (
 		category: ItemCategory,
@@ -57,6 +61,8 @@ interface NewItemProps {
 	) => Promise<CreatedItem | null>;
 	/** The Item is there, with every file that somebody still wants. */
 	onDone: (created: CreatedItem) => void;
+	/** The Server has refused the Item, so its files have no place either. */
+	onRefused: () => void;
 }
 
 /** For an Item that has no row yet. */
@@ -82,25 +88,35 @@ export function NewItemDialog({
 function NewItem({
 	title,
 	vaultId,
+	written,
 	onCreate,
 	onDone,
+	onRefused,
 	onCancel,
 }: NewItemProps & { onCancel: () => void }) {
 	const { m } = useI18n();
 	const me = useRuntimeAccountIdentity();
 	const { accountId } = useItems();
+	const dropDraft = useDropDraft(accountId);
 	const [start] = useState((): Draft => {
 		const draft = newDraft("login", vaultId, title);
 		const cardholderName = me?.name ?? "";
 		return { ...draft, text: { ...draft.text, cardholderName } };
 	});
-	const form = useEntryForm({ accountId: accountId ?? "", start });
 	const uploadFile = useUploadFile();
 	const [left, setLeft] = useState<{
 		created: CreatedItem;
 		files: readonly NewFile[];
 		problem: string;
 	} | null>(null);
+	const [kept] = useState({ current: written });
+	const form = useEntryForm({
+		accountId: accountId ?? "",
+		start,
+		kept,
+		// Once it is saved, only its files are missing.
+		outlivesLock: left ? undefined : null,
+	});
 	useLoss(
 		form.isChanged && !left
 			? {
@@ -108,18 +124,21 @@ function NewItem({
 					text: m.form_new_leave_text(),
 					leave: m.form_leave(),
 					stay: m.form_stay(),
+					onLeave: dropDraft,
 				}
 			: null,
 	);
 	const { draft } = form;
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	const sendFiles = async (created: CreatedItem, files: readonly NewFile[]) => {
-		const { accountId, itemId } = created;
+		const { accountId, vaultId, itemId } = created;
 		for (const [sent, { name, file }] of files.entries()) {
 			try {
-				await uploadFile.mutateAsync({ accountId, itemId, name, file });
+				const upload = { accountId, vaultId, itemId, name, file };
+				await uploadFile.mutateAsync(upload);
 			} catch (error) {
 				if (isCancelled(error)) return;
+				if (isRefused(error)) return onRefused();
 				const problem = isUnreachable(error)
 					? m.files_left_offline()
 					: errorText(error);
@@ -176,6 +195,11 @@ const isUnreachable = (error: unknown) =>
 	isConnectionRequired(error) ||
 	(error instanceof RuntimeRequestError &&
 		error.code === "RETRYABLE_TRANSPORT");
+
+/** The Server has refused the Item, now or since the last try. */
+const isRefused = (error: unknown) =>
+	error instanceof RuntimeRequestError &&
+	["NOT_APPLIED", "AUTHORITY_MISSING"].includes(error.code);
 
 /** The Item is saved, and a file of it is not. Nobody should find that out later. */
 function FilesLeft({

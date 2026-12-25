@@ -100,4 +100,18 @@ fun NavBackStack<NavKey>.open(place: Place) {
 	add(place)
 }
 
+/** Whether somebody has closed the form of an Item on the way from [before] to here, in whatever way. */
+fun List<NavKey>.closesItemForm(before: List<NavKey>) = before.any(NavKey::isItemForm) && none(NavKey::isItemForm)
+
+private val NavKey.isItemForm
+	get() = this is Place.NewItem || this is Place.EditItem
+
+/** Bittery locked while somebody was writing about [itemId], or about something new. An Item that is gone has no form any more. */
+fun NavBackStack<NavKey>.goOnWriting(itemId: String?, vaultId: String?) {
+	val here = last()
+	if (if (itemId == null) here is Place.NewItem else here == Place.EditItem(itemId)) return
+	if (here is Place.EditItem) removeAt(lastIndex)
+	if (!last().isForm) add(if (itemId == null) Place.NewItem(vaultId) else Place.EditItem(itemId))
+}
+
 private fun NavBackStack<NavKey>.removeRange(from: Int, to: Int) = repeat(to - from) { removeAt(lastIndex) }

@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.vaults
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +10,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -63,7 +67,6 @@ private enum class Asking { Share, Unshare, Delete }
 @Composable
 fun VaultHead(
 	vault: VaultProjection,
-	itemCount: Int,
 	/** This phone cannot open anything in it. */
 	isClosed: Boolean,
 	accountId: String,
@@ -73,11 +76,12 @@ fun VaultHead(
 	ways: VaultWays,
 ) {
 	var asking by remember { mutableStateOf<Asking?>(null) }
-	val showMembers = { ways.showMembers(vault) }
+	val showMembers by rememberUpdatedState { ways.showMembers(vault) }
 	Column(Modifier.padding(top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp)) {
 		Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
 			VaultTile(vault.icon, vault.color, vaultPicture(vault.imageUrl))
-			Column(Modifier.weight(1f)) {
+			// The list begins right below, so the name belongs to what a finger can hit. TalkBack reads both on their own.
+			Column(Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { showMembers() } }) {
 				val quiet = SpanStyle(look.inkQuiet, Type.small.fontSize, FontWeight.Medium, letterSpacing = Sizes.trackingCaps)
 				Text(
 					buildAnnotatedString {
@@ -119,35 +123,34 @@ fun VaultHead(
 				text = stringResource(R.string.vault_unshare_text),
 				busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.form_saving) else null,
 			)
-		Asking.Delete ->
-			Question(
-				stringResource(R.string.vault_delete_title, vault.name),
-				stringResource(R.string.vault_delete),
-				onConfirm = {
-					deeds.delete(accountId, vault) {
-						asking = null
-						ways.leave()
-					}
-				},
-				onLeave = { asking = null },
-				cancel = stringResource(R.string.cancel),
-				text = whatIsLost(vault, itemCount) + " " + stringResource(R.string.cannot_be_undone),
-				isDangerous = true,
-				busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.vault_deleting) else null,
-			)
+		Asking.Delete -> DeleteQuestion(vault, accountId, deeds, onDeleted = ways::leave) { asking = null }
 		null -> Unit
 	}
 }
 
+/** Nobody is asked before Core has counted what goes. */
 @Composable
-private fun whatIsLost(vault: VaultProjection, itemCount: Int): String {
-	val what =
-		when (itemCount) {
-			0 -> stringResource(R.string.vault_delete_empty)
-			1 -> stringResource(R.string.vault_delete_one)
-			else -> stringResource(R.string.vault_delete_many, itemCount)
-		}
-	return if (itemCount > 0 && vault.peopleCount > 1) stringResource(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what."
+private fun DeleteQuestion(vault: VaultProjection, accountId: String, deeds: VaultDeeds, onDeleted: () -> Unit, onLeave: () -> Unit) {
+	var what by remember { mutableStateOf<String?>(null) }
+	LaunchedEffect(vault.vaultId) {
+		what = deeds.whatGoesWith(accountId, vault)
+		if (what == null) onLeave()
+	}
+	Question(
+		stringResource(R.string.vault_delete_title, vault.name),
+		stringResource(R.string.vault_delete),
+		onConfirm = {
+			deeds.delete(accountId, vault) {
+				onLeave()
+				onDeleted()
+			}
+		},
+		onLeave,
+		cancel = stringResource(R.string.cancel),
+		text = (what ?: return) + " " + stringResource(R.string.cannot_be_undone),
+		isDangerous = true,
+		busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.vault_deleting) else null,
+	)
 }
 
 @Composable

@@ -65,7 +65,7 @@ enum class Line(@StringRes val label: Int) : Part {
 		}
 }
 
-class AnotherWebsite(private val stored: String = "", private val shown: String = stored) : Part {
+class AnotherWebsite(val stored: String = "", val shown: String = stored) : Part {
 	val address = TextFieldState(shown)
 
 	/** As it was, if nobody has touched it. */
@@ -85,6 +85,8 @@ class PostalAddress(
 	city: String = "",
 	state: String = "",
 	country: String = "",
+	/** Only few countries have one in their addresses. */
+	val hasState: Boolean = state.isNotEmpty(),
 ) : Part {
 	val street = TextFieldState(street)
 	val zip = TextFieldState(zip)
@@ -92,8 +94,6 @@ class PostalAddress(
 	val state = TextFieldState(state)
 	val country = TextFieldState(country)
 
-	/** Only few countries have one in their addresses. */
-	val hasState = state.isNotEmpty()
 	val parts get() = listOf(this.street, this.zip, this.city, this.state, this.country)
 }
 

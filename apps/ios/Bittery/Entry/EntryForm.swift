@@ -10,6 +10,7 @@ struct EntryForm: View {
 	/// Which Item it is now. Nobody closes the form with that before everything is saved.
 	let onSaved: (_ itemId: String, _ vaultId: String) -> Void
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.scenePhase) private var scenePhase
 	@Environment(\.look) private var look
 
 	init(model: EntryModel, ways: ItemPlacesProjection?, person: String, onSaved: @escaping (_ itemId: String, _ vaultId: String) -> Void) {
@@ -22,7 +23,7 @@ struct EntryForm: View {
 			if let left = model.left {
 				FilesLeftPage(left: left, title: model.draft[.title], isSending: model.isSaving, onSend: { finish { await model.sendLeft() } }) {
 					onSaved(left.itemId, model.draft.vaultId)
-					dismiss()
+					close()
 				}
 				.background { look.sheet.ignoresSafeArea() }
 			} else {
@@ -34,7 +35,7 @@ struct EntryForm: View {
 		// Swiping the form away must not lose what somebody wrote.
 		.interactiveDismissDisabled(model.isChanged || model.isSaving || model.left != nil)
 		.confirmationDialog(leaveTitle, isPresented: $asksToLeave, titleVisibility: .visible) {
-			Button(role: .destructive) { dismiss() } label: { Text(.formLeave) }
+			Button(role: .destructive, action: close) { Text(.formLeave) }
 			Button(role: .cancel) {} label: { Text(.formStay) }
 		} message: {
 			model.isNew ? Text(.formNewLeaveText) : Text(.formLeaveText(title: model.startTitle))
@@ -42,6 +43,12 @@ struct EntryForm: View {
 		.showingMessages()
 		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
 		.task { await model.open() }
+		// Not with every letter. Whoever leaves the app may come back to a locked one, so then at once.
+		.task(id: model.draft) {
+			try? await Task.sleep(for: .seconds(1))
+			if !Task.isCancelled { await model.keep() }
+		}
+		.onChange(of: scenePhase) { _, phase in if phase != .active { Task { await model.keep() } } }
 		.bitteryLook()
 	}
 
@@ -61,6 +68,9 @@ struct EntryForm: View {
 						}
 						OwnFields(model: model)
 						FileLines(model: model)
+						if model.lacksFiles {
+							Text(.formKeptFiles).writing(.small).foregroundStyle(look.inkSoft).frame(maxWidth: .infinity, alignment: .leading)
+						}
 						TagsLine(model: model, known: ways?.tags ?? [])
 						VaultLine(model: model, ways: ways)
 						MoreLines(model: model)
@@ -82,7 +92,7 @@ struct EntryForm: View {
 			.toolbarBackgroundVisibility(.visible, for: .navigationBar)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button { if model.isChanged { asksToLeave = true } else { dismiss() } } label: { Image(.lucideX) }
+					Button { if model.isChanged { asksToLeave = true } else { close() } } label: { Image(.lucideX) }
 						.accessibilityLabel(Text(.cancel))
 						.disabled(model.isSaving)
 				}
@@ -113,10 +123,15 @@ struct EntryForm: View {
 
 	private func finish(_ work: @escaping () async -> String?) {
 		Task {
-			guard let itemId = await work() else { return }
+			guard let itemId = await work() else { return model.isRefused ? close() : () }
 			onSaved(itemId, model.draft.vaultId)
-			dismiss()
+			close()
 		}
+	}
+
+	private func close() {
+		Task { await model.close() }
+		dismiss()
 	}
 }
 
@@ -146,6 +161,7 @@ private struct NameLine: View {
 					text: Binding { model.draft[.title] } set: { model.write(.title, $0) },
 					prompt: Text(ask).foregroundStyle(look.inkQuiet)
 				) { Text(.itemValueName) }
+				.accessibilityLabel(Text(.itemValueName))
 				.writing(.row.medium)
 				.focused($isWriting)
 				.frame(minHeight: 28)

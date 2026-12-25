@@ -39,6 +39,7 @@ async function openTrash(items: ReturnType<typeof trashed>[]) {
 		</PlatformProvider>,
 	);
 	await account.settled();
+	await account.answerNoDraft();
 	return account;
 }
 

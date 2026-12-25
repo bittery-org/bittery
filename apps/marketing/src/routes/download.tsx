@@ -44,7 +44,7 @@ export const Route = createFileRoute("/download")({
 		meta: seo({
 			title: "Download — Bittery",
 			description:
-				"Download Bittery for desktop or as a browser extension, or use the web app. Available on Windows, macOS, Linux, and all major browsers.",
+				"Download Bittery for desktop or as a browser extension, or use the web app. Available for Windows, macOS, Linux, Chrome, Edge, and Brave.",
 		}),
 	}),
 });

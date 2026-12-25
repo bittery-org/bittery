@@ -117,27 +117,37 @@ struct TrashView: View {
 	private func row(_ item: ListedItem) -> some View {
 		let place = vaults.first { $0.vaultId == item.vaultId }
 		let vault = place?.name ?? ""
-		return HStack(spacing: Sizes.spacingMid) {
+		return HStack(alignment: .top, spacing: Sizes.spacingMid) {
 			ItemTile(item: item)
 			VStack(alignment: .leading, spacing: 0) {
-				Text(verbatim: item.title).writing(.row.medium).lineLimit(1)
-				Text(verbatim: vault).writing(.small).foregroundStyle(look.inkSoft).lineLimit(1)
-				Text(left(item)).writing(.tiny).foregroundStyle(look.inkQuiet)
-			}
-			.accessibilityElement(children: .combine)
-			Spacer(minLength: 0)
-			if place?.canWrite == true {
-				Button { Task { await model.restore(item, to: vault) } } label: { Text(.restore) }.bitteryButton(.quiet)
-					.accessibilityLabel(Text(.trashRestoreNamed(title: "\(item.title), \(vault)")))
-				Button { (model.doomed, isAll) = ([item], false) } label: {
-					Sign(.lucideTrash2).foregroundStyle(look.inkQuiet).frame(width: 36, height: 44).contentShape(.rect)
+				VStack(alignment: .leading, spacing: 0) {
+					Text(verbatim: item.title).writing(.row.medium).lineLimit(2)
+					Text(verbatim: vault).writing(.small).foregroundStyle(look.inkSoft).lineLimit(1)
 				}
-				.buttonStyle(PressedStyle())
-				.accessibilityLabel(Text(.deleteForGoodNamed(title: "\(item.title), \(vault)")))
+				.accessibilityElement(children: .combine)
+				// Below the name, which needs the whole line.
+				HStack(spacing: 4) {
+					Text(left(item)).writing(.tiny).foregroundStyle(look.inkQuiet)
+					Spacer(minLength: 8)
+					if place?.canWrite == true { ways(item, vault) }
+				}
+				.frame(minHeight: place?.canWrite == true ? 44 : 0)
 			}
 		}
 		.padding(.horizontal, Sizes.spacingInset)
-		.frame(minHeight: 76)
+		.padding(.top, 10)
+		.padding(.bottom, place?.canWrite == true ? 2 : 10)
+	}
+
+	@ViewBuilder private func ways(_ item: ListedItem, _ vault: String) -> some View {
+		Button { Task { await model.restore(item, to: vault) } } label: { Text(.restore).fixedSize() }.bitteryButton(.quiet)
+			.accessibilityLabel(Text(.trashRestoreNamed(title: "\(item.title), \(vault)")))
+		Button { (model.doomed, isAll) = ([item], false) } label: {
+			Sign(.lucideTrash2).foregroundStyle(look.inkQuiet).frame(width: 44, height: 44).contentShape(.rect)
+		}
+		.buttonStyle(PressedStyle())
+		.padding(.trailing, -10)
+		.accessibilityLabel(Text(.deleteForGoodNamed(title: "\(item.title), \(vault)")))
 	}
 
 	private func left(_ item: ListedItem) -> LocalizedStringResource {

@@ -17,7 +17,10 @@ node "$repository/scripts/generate-ios-resources.mjs" "$generated/Resources" "$a
 [ "${1:-}" = "--resources" ] && exit
 
 case "${1:-}" in
-	--release) targets="aarch64-apple-ios aarch64-apple-ios-sim" profile=mobile folder=mobile ;;
+	--release)
+		targets="aarch64-apple-ios aarch64-apple-ios-sim" profile=mobile folder=mobile
+		export RUSTFLAGS="${RUSTFLAGS:-} $("$repository/packages/crypto/core/plain-paths.sh")"
+		;;
 	*) targets="aarch64-apple-ios-sim" profile=dev folder=debug ;;
 esac
 
@@ -46,3 +49,8 @@ rm -rf "$generated/Core" "$generated/BitteryCore.xcframework"
 mkdir -p "$generated/Core"
 mv "$work/bindings/BitteryCore.swift" "$generated/Core/"
 xcodebuild -create-xcframework "$@" -output "$generated/BitteryCore.xcframework" >/dev/null
+
+if [ "$profile" = mobile ] && LC_ALL=C grep -rqF "$HOME/" "$generated/BitteryCore.xcframework"; then
+	echo "The library names folders of whoever built it." >&2
+	exit 1
+fi

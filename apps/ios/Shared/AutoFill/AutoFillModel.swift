@@ -126,12 +126,13 @@ final class AutoFillModel {
 	}
 
 	/// Core answers with what this Device knew last, and may hear a little later that a Vault stays at home. Then what
-	/// is in it leaves this page, too.
+	/// is in it leaves this page, too, and what iOS shows above the keyboard.
 	func followVaults() async {
 		guard case .open(let account) = stage else { return }
 		do {
 			for try await projection in core.observe(.itemPlaces(accountId: account.accountId)) {
 				guard case .itemPlaces? = projection, case .open = stage else { continue }
+				follow { [core] in await $0.follow(account.accountId, core) }
 				await find()
 				await search()
 				let ids = Set((offers + found).map(\.id))

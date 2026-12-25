@@ -138,6 +138,34 @@ final class VaultDeeds {
 		return await done(vault.vaultId, request) { if !isShared { messages.say(.vaultUnshared(vault: vault.name)) } }
 	}
 
+	/// What goes with the Vault. The list does not show all of it.
+	struct Goes: Equatable {
+		let items, trashed: Int
+
+		var words: LocalizedStringResource {
+			let count = items + trashed
+			if count == 0 { return .vaultDeleteEmpty }
+			if items == 0 { return trashed == 1 ? .vaultDeleteOnlyTrashOne : .vaultDeleteOnlyTrash(trashed: "\(trashed)") }
+			if trashed > 0 { return .vaultDeleteWithTrash(count: "\(count)", trashed: "\(trashed)") }
+			return count == 1 ? .vaultDeleteOne : .vaultDeleteMany(count: "\(count)")
+		}
+
+		/// Nobody loses anything with an empty Vault, so it does not matter how many see it.
+		func sentence(for people: Int) -> String {
+			let what = String(localized: words)
+			return people > 1 && items + trashed > 0 ? String(localized: .vaultDeleteForAll(what: what, count: "\(people)")) : "\(what)."
+		}
+	}
+
+	func goesWith(_ vault: VaultProjection) async -> Goes? {
+		switch await core.request(.countVaultItems(accountId: accountId, vaultId: vault.vaultId)) {
+		case .succeeded(.vaultItemsCounted(let items, let trashed)): return Goes(items: items, trashed: trashed)
+		case .failed(let error): messages.problem(error.code.text)
+		case .succeeded: messages.problem(.mobileErrorUnexpected)
+		}
+		return nil
+	}
+
 	func delete(_ vault: VaultProjection) async -> Bool {
 		await done(vault.vaultId, .deleteVault(accountId: accountId, vaultId: vault.vaultId)) { messages.say(.vaultDeleted(vault: vault.name)) }
 	}

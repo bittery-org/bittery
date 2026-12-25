@@ -40,6 +40,20 @@ struct VaultTests {
 			name: "Haus", role: .owner, shortForm: "HS", vaultId: "haus", vaultType: .team)
 	}
 
+	/// The Trash goes with the Vault, and whoever only sees the list does not know of it.
+	@Test func whatLiesInTheTrashIsCountedBeforeAVaultIsDeleted() async {
+		let core = VaultCore([.succeeded(.vaultItemsCounted(items: 0, trashed: 3)), .failed(RuntimeError(code: .accountLocked, message: ""))])
+		let (deeds, haus) = (deeds(core), vault())
+		#expect(await deeds.goesWith(haus) == VaultDeeds.Goes(items: 0, trashed: 3))
+		#expect(await deeds.goesWith(haus) == nil)
+		#expect(await core.requests.first == .countVaultItems(accountId: "lena", vaultId: "haus"))
+		func words(_ items: Int, _ trashed: Int) -> String { VaultDeeds.Goes(items: items, trashed: trashed).words.key }
+		#expect(words(0, 0) == "vault_delete_empty" && words(1, 0) == "vault_delete_one" && words(2, 0) == "vault_delete_many")
+		#expect(VaultDeeds.Goes(items: 0, trashed: 0).sentence(for: 3) == "\(String(localized: .vaultDeleteEmpty)).")
+		#expect(VaultDeeds.Goes(items: 0, trashed: 1).sentence(for: 3).contains("3"))
+		#expect(words(0, 1) == "vault_delete_only_trash_one" && words(0, 3) == "vault_delete_only_trash" && words(2, 3) == "vault_delete_with_trash")
+	}
+
 	@Test func onlyWhatSomebodyHasChangedIsSent() async {
 		let core = VaultCore()
 		var look = VaultLook(vault())

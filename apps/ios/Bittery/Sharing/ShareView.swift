@@ -200,6 +200,7 @@ private struct People: View {
 					.accessibilityLabel(Text(.formRemove(name: address)))
 				}
 				TextField(text: $model.written, axis: .horizontal) { Text(.itemValueEmail) }
+					.accessibilityLabel(Text(.itemValueEmail))
 					.writing(.row)
 					.keyboardType(.emailAddress)
 					.textInputAutocapitalization(.never)

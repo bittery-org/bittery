@@ -183,4 +183,19 @@ class VaultDeedsTest {
 			assertTrue(old.isChanged)
 			Dispatchers.resetMain()
 		}
+
+	@Test
+	fun `whoever deletes a Vault reads what goes, also from the Trash`() =
+		runTest(UnconfinedTestDispatcher()) {
+			suspend fun said(items: Long, trashed: Long, vararg members: VaultMemberProjection) =
+				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))
+			fun word(text: Int, vararg parts: Any) = PlainWords.get(text, *parts)
+			assertEquals(word(R.string.vault_delete_empty) + ".", said(0, 0))
+			assertEquals(word(R.string.vault_delete_only_trash_one) + ".", said(0, 1))
+			assertEquals(word(R.string.vault_delete_only_trash, 3) + ".", said(0, 3))
+			assertEquals(word(R.string.vault_delete_with_trash, 5, 3) + ".", said(2, 3))
+			assertEquals(word(R.string.vault_delete_one) + ".", said(1, 0))
+			assertEquals(word(R.string.vault_delete_for_all, word(R.string.vault_delete_many, 2), 2), said(2, 0, member("Lena"), member("Jonas")))
+			assertNull(deeds(Server { RuntimeErrorCode.StorageUnavailable }).whatGoesWith("lena", vault()))
+		}
 }

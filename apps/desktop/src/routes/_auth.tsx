@@ -4,7 +4,10 @@ import {
 	StorageAvailabilityBoundary,
 } from "@bittery/app";
 import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
-import { useRuntimeSession } from "@bittery/client-runtime/react";
+import {
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import {
 	createFileRoute,
 	Outlet,
@@ -34,10 +37,16 @@ export const Route = createFileRoute("/_auth")({
 
 function OutsideLayout() {
 	const { isAdding = false } = Route.useSearch();
+	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
 	const navigate = useNavigate();
 	const offered = useOfferedAddress();
 	const serverUrl = deriveActiveAccountDisplayIdentity(session)?.serverUrl;
+	/** Whoever cannot go on here goes on with an Account that somebody can still open. */
+	const other = session.accounts.find(
+		({ accountId, access }) =>
+			accountId !== session.accountId && access !== "signedOut",
+	);
 	return (
 		<StorageAvailabilityBoundary retry={() => void restart()}>
 			<AccountServerProvider
@@ -60,7 +69,7 @@ function OutsideLayout() {
 									// Without its name it would be kept.
 									search: { isAdding: undefined },
 								})
-						: undefined
+						: other && (() => runtime.selectAccount(other.accountId))
 				}
 			>
 				<Outlet />

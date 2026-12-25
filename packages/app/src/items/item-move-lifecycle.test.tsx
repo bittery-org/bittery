@@ -135,11 +135,22 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 			{ wrapper: I18nProvider },
 		);
 		try {
+			await act(async () => {
+				await transport.settled();
+				// Nobody was writing when Bittery locked.
+				transport.answer({
+					type: "succeeded",
+					value: { type: "draftRead", draft: null },
+				});
+				await transport.settled();
+			});
 			fireEvent.click(await screen.findByText("Move it"));
 			await transport.settled();
 			expect(
-				transport.calls.filter((call) => call.type === "request"),
-			).toHaveLength(1);
+				transport.calls.flatMap((call) =>
+					call.type === "request" ? [JSON.parse(call.requestJson).type] : [],
+				),
+			).toEqual(["readDraft", "moveItem"]);
 			await act(async () => {
 				transport.publish({ type: "items", value: projection("target") });
 			});

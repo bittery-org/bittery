@@ -4,7 +4,9 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.bittery.mobile.ui.root.MainPlace
 import com.bittery.mobile.ui.root.Place
+import com.bittery.mobile.ui.root.closesItemForm
 import com.bittery.mobile.ui.root.endsSearch
+import com.bittery.mobile.ui.root.goOnWriting
 import com.bittery.mobile.ui.root.goTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +22,28 @@ class PlaceTest {
 			assertFalse((found + page).endsSearch(found))
 			assertFalse(found.endsSearch(found + page))
 		}
+	}
+
+	@Test
+	fun `the form that somebody was in opens again, and one of an Item that is gone becomes a new one`() {
+		val places = NavBackStack<NavKey>(Place.Items)
+		places.goOnWriting("bank", "home")
+		places.goOnWriting("bank", "home")
+		assertEquals(listOf(Place.Items, Place.EditItem("bank")), places.toList())
+		places.goOnWriting(null, "home")
+		assertEquals(listOf(Place.Items, Place.NewItem("home")), places.toList())
+		places.goOnWriting("bank", "home")
+		assertEquals("another form is never taken away", listOf(Place.Items, Place.NewItem("home")), places.toList())
+	}
+
+	@Test
+	fun `every way out of a form lets go of what Core has kept of it`() {
+		val form = listOf(Place.Items, Place.Item("bank"), Place.EditItem("bank"))
+		assertTrue(form.dropLast(1).closesItemForm(form))
+		assertTrue(listOf<NavKey>(Place.Items, Place.Team).closesItemForm(form))
+		assertTrue(listOf(Place.Items, Place.Item("new")).closesItemForm(listOf(Place.Items, Place.NewItem(null))))
+		assertFalse("it goes on as something new", listOf(Place.Items, Place.NewItem(null)).closesItemForm(form))
+		assertFalse("nobody was writing", listOf<NavKey>(Place.Items).closesItemForm(listOf(Place.Items, Place.Item("bank"))))
 	}
 
 	@Test
