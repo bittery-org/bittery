@@ -82,6 +82,12 @@ impl InDesktopApp {
         })
     }
 
+    /// Somebody has signed out here and comes back. What was asked before counts no more.
+    pub(super) fn begin_anew(&mut self) {
+        self.is_locked_by_hand = false;
+        self.was_asked = false;
+    }
+
     pub(super) fn note_opened(&mut self, opened_by: OpenedBy, was_open: bool) {
         self.is_locked_by_hand = false;
         self.has_opened = match opened_by {

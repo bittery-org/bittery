@@ -1,4 +1,5 @@
 mod account_deletion;
+mod account_handover;
 mod account_setup;
 #[cfg(feature = "mobile")]
 mod answering;
@@ -70,8 +71,10 @@ mod renewal;
 mod reseal;
 mod rotation;
 mod sealed_notes;
+mod server_logins;
 mod session;
 mod share_management;
+mod shown_forms;
 mod shown_items;
 #[cfg(feature = "mobile")]
 mod suggestions;
@@ -91,6 +94,8 @@ mod vault_mutation;
 mod versions;
 mod worker;
 
+#[cfg(test)]
+mod account_handover_tests;
 #[cfg(test)]
 mod account_page_tests;
 #[cfg(test)]
@@ -172,6 +177,8 @@ mod rotation_tests;
 #[cfg(test)]
 mod server_address_tests;
 #[cfg(test)]
+mod server_logins_tests;
+#[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 mod share_management_tests;
@@ -214,6 +221,7 @@ mod versions_tests;
 #[cfg(test)]
 mod worker_tests;
 
+pub use account_handover::{HandedAccounts, PersonProof};
 pub use attachment::{
     FileSource, FileTarget, ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome,
     RequestFile, TransferFailed,
@@ -592,6 +600,10 @@ impl Runtime {
                 self.request_unlock_key(&account_id, &asker).await
             }
             Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
+            Request::RequestAccounts { asker, user_agent } => {
+                self.request_accounts(asker, user_agent)
+            }
+            Request::TakeAccounts { answer } => self.take_accounts(answer).await,
             Request::Lock { account_id } => {
                 self.note_locked_by_hand(&account_id);
                 let access = self.lock(&account_id).await;
@@ -784,6 +796,11 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::FindShownForms { address } => self.shown_forms(&address),
+            Request::FindServerLogins {
+                address,
+                account_id,
+            } => return self.find_server_logins(&address, account_id.as_ref()),
             Request::FillInNext {
                 place,
                 address,
@@ -996,6 +1013,21 @@ impl Runtime {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
+            Request::NoteShownForm { address, form, .. } => {
+                self.note_shown_form(session, &address, form).await
+            }
+            Request::UseServerLogin {
+                account_id,
+                item_id,
+                address,
+            } => {
+                self.use_server_login(session, account_id, item_id, &address)
+                    .await
+            }
+            Request::SetServerSignIn {
+                address, item_id, ..
+            } => self.set_server_sign_in(session, &address, item_id).await,
+            Request::ReadServerSignIns { .. } => self.server_sign_ins(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             #[cfg(feature = "mobile")]
             request @ Request::FillInApp { .. } => {

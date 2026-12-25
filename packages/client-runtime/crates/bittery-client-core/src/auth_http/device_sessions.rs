@@ -64,6 +64,27 @@ impl AuthHttpClient<'_> {
         self.success_command(token, &command, cancellation).await
     }
 
+    /// A Session for the browser extension. `ReauthenticationRequired` applied nothing.
+    pub(crate) async fn create_extension_session(
+        &self,
+        token: &str,
+        request: &server_contract::CreateExtensionSessionRequest,
+        cancellation: RequestCancellation,
+    ) -> Result<TeamPageHttpAnswer<server_contract::RefreshSessionResponse>, RuntimeError> {
+        let made = self.post_json_unless_refused(
+            &["api", "v1", "sessions", "current", "extension"],
+            request,
+            201,
+            DEVICE_SESSION_RESPONSE_BYTES,
+            Some(token),
+            cancellation,
+        );
+        Ok(match made.await? {
+            Some(session) => TeamPageHttpAnswer::Present(session),
+            None => TeamPageHttpAnswer::ReauthenticationRequired(None),
+        })
+    }
+
     /// Ends the Session of this token. The Server refuses one that has ended already.
     pub(crate) async fn end_session(
         &self,

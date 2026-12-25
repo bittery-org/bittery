@@ -83,8 +83,8 @@ pub use platform_storage::{
 pub use protocol::runtime_protocol_contract_schema;
 pub use protocol::{
     AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
-    AccountStatus, AccountUnlockResult, AccountWaitingReason, ActivityKind, Address, AppColors,
-    AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
+    AccountStatus, AccountUnlockResult, AccountWaitingReason, AccountsRequest, ActivityKind,
+    Address, AppColors, AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
     BiometricAccountUnlock, BiometricFailure, BiometricHardware, BiometricKind, CreateShareDraft,
     CreateVaultType, CreatedShareLink, CredentialChange, CreditCardItemData, CustomField,
     CustomFieldKind, DesktopAppAccount, DeviceSetupDisclosure, DuplicateSourceGuard,
@@ -99,13 +99,14 @@ pub use protocol::{
     OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber,
     PublicItemDraft, PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError,
     RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse,
-    RuntimeStatusProjection, SealedUnlockKey, SecureNoteItemData, SeenPassword, ServerSearch,
-    ShareAccessLog, ShareAccessMode, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
-    ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus, ToDesktopApp,
-    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
-    UnlockKeyRequest, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess,
-    VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
+    RuntimeStatusProjection, SealedAccounts, SealedUnlockKey, SecureNoteItemData, SeenPassword,
+    ServerSearch, ShareAccessLog, ShareAccessMode, ShareExpiration, ShareLinkStatus,
+    ShareLinkSummary, ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus,
+    ToDesktopApp, TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeProjection,
+    UnconfirmedKeyReason, UnlockKeyRequest, UnreadableItem, UnsavedChange, UnsavedItem,
+    UnsavedMark, VaultAccess, VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection,
+    VaultProjectionRole, VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 #[cfg(feature = "generators")]
@@ -123,6 +124,6 @@ pub use runtime::{
     ObjectUploadOutcome, RequestFile, TransferFailed, Turn,
 };
 
-pub use runtime::{BiometricPort, BiometricPromptResult};
+pub use runtime::{BiometricPort, BiometricPromptResult, HandedAccounts, PersonProof};
 
 mod known_keys;

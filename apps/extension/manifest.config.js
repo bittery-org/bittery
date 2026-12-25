@@ -23,6 +23,9 @@ export default defineManifest({
 		"nativeMessaging",
 		"offscreen",
 		"unlimitedStorage",
+		// For servers that ask for a login before they show a page.
+		"webRequest",
+		"webRequestAuthProvider",
 	],
 	host_permissions: ["<all_urls>"],
 	action: {

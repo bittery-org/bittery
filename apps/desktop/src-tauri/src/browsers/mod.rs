@@ -13,14 +13,18 @@ mod frames;
 mod link;
 mod peer;
 mod place;
+mod program;
+mod question;
 
-use crate::tauri_api::BrowserLink;
+use crate::tauri_api::{AnswerBrowserArgs, BrowserLink, BrowserQuestion, BrowserRefusal};
 use bittery_client_core::{
-    AccountAccessState, AccountId, AppColors, BiometricFailure, BiometricHardware,
-    DesktopAppAccount, ObservationHandle, ObservationRequest, ObservationSink, RequestCancellation,
-    Runtime, RuntimeProjection, RuntimeRequest, RuntimeResponse,
+    AccountAccessState, AccountId, AccountsRequest, AppColors, BiometricFailure, BiometricHardware,
+    DesktopAppAccount, HandedAccounts, ObservationHandle, ObservationRequest, ObservationSink,
+    PersonProof, RequestCancellation, Runtime, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
+    RuntimeResponse,
 };
 use link::State;
+use question::{Questions, Refused};
 use std::{
     future::Future,
     io,
@@ -28,7 +32,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tauri::{async_runtime::JoinHandle, AppHandle, Manager};
+use tauri::{async_runtime::JoinHandle, AppHandle, Emitter, Manager};
 use tokio::{sync::watch, task::JoinSet};
 
 /// Several browsers and profiles. Nobody has more.
@@ -37,6 +41,8 @@ const MOST_CONNECTIONS: usize = 8;
 const PAUSE: Duration = Duration::from_millis(200);
 /// For the last word to every browser.
 const GOODBYE: Duration = Duration::from_secs(2);
+/// Tells the page to look for a question of a browser, or that there is none any more.
+const ASKS: &str = "browser-asks";
 /// Lies in the folder of the app while the person has switched the connection off.
 const OFF: &str = "browsers-off";
 
@@ -49,6 +55,8 @@ pub(crate) struct Browsers<R: tauri::Runtime> {
     prompt_message: Mutex<Option<String>>,
     /// The person sees one question at a time.
     asking: tokio::sync::Mutex<()>,
+    /// Which browser wants the Accounts.
+    questions: Questions,
     listening: Mutex<Option<JoinHandle<()>>>,
     _observation: Arc<ObservationHandle>,
 }
@@ -87,6 +95,7 @@ impl<R: tauri::Runtime> Browsers<R> {
             locked,
             prompt_message: Mutex::default(),
             asking: tokio::sync::Mutex::default(),
+            questions: Questions::default(),
             listening: Mutex::default(),
             _observation: observation.map_err(|error| error.message)?,
         });
@@ -103,7 +112,9 @@ impl<R: tauri::Runtime> Browsers<R> {
         Ok(browsers)
     }
 
+    /// For the settings. Whoever looks there may also let a browser ask again.
     pub(crate) fn link(&self) -> BrowserLink {
+        self.questions.allow_again();
         match self.native_host() {
             Ok(host) if !place::is_lasting(&host, place::is_app_image()) => {
                 BrowserLink::NotInstalled
@@ -215,7 +226,9 @@ impl<R: tauri::Runtime> Browsers<R> {
                     connections.spawn(async move {
                         let state = browsers.state.subscribe();
                         let ask = |with_biometrics| browsers.ask_to_unlock(with_biometrics);
-                        let _ = link::serve(stream, &browsers.core, state, ask).await;
+                        let accounts =
+                            |browser, request| browsers.ask_for_accounts(browser, request);
+                        let _ = link::serve(stream, &browsers.core, state, ask, accounts).await;
                     });
                 }
                 _ => tokio::time::sleep(PAUSE).await,
@@ -247,6 +260,76 @@ impl<R: tauri::Runtime> Browsers<R> {
         let accounts = accounts.into_iter().filter(|it| it.failure.is_none());
         let accounts: Vec<_> = accounts.map(|account| account.account_id).collect();
         (!accounts.is_empty()).then_some((hardware, accounts))
+    }
+
+    /// The window comes to the front, and the person decides there. A locked app shows its lock first.
+    async fn ask_for_accounts(
+        &self,
+        browser: Option<&'static str>,
+        request: AccountsRequest,
+    ) -> Option<HandedAccounts> {
+        let accounts = self.core.accounts_for_extension()?;
+        if accounts.is_empty() {
+            return None;
+        }
+        let changed = || {
+            let _ = self.app.emit(ASKS, ());
+            if self.questions.shown().is_some() {
+                crate::show_window(&self.app);
+            }
+        };
+        self.questions
+            .ask(browser, request, changed, question::OPEN_FOR)
+            .await
+    }
+
+    pub(crate) fn question(&self) -> Option<BrowserQuestion> {
+        self.questions.shown().map(|shown| BrowserQuestion {
+            id: shown.id,
+            browser: shown.browser.map(Into::into),
+        })
+    }
+
+    /// The page only says yes or no, and whose password it is. It gets neither the Sessions nor what is
+    /// sealed.
+    pub(crate) async fn answer(&self, answer: AnswerBrowserArgs) -> Result<(), BrowserRefusal> {
+        let AnswerBrowserArgs {
+            id,
+            account_ids,
+            master_password,
+            prompt_message,
+        } = answer;
+        let proof = match (master_password, prompt_message) {
+            (Some(password), None) => PersonProof::MasterPassword(password.into()),
+            (None, Some(prompt_message)) => PersonProof::Biometrics { prompt_message },
+            _ => {
+                self.questions.refuse(&id);
+                return Ok(());
+            }
+        };
+        let account_ids: Vec<_> = account_ids.into_iter().map(AccountId::from).collect();
+        let handing = self.questions.agree(&id, |request| async move {
+            let asker = extension::EXTENSION;
+            let core = &self.core;
+            core.hand_over_accounts(asker, &request, &account_ids, proof)
+                .await
+        });
+        match handing.await {
+            Ok(None) => Ok(()),
+            Ok(Some(nobody_waits)) => {
+                self.core.take_back_accounts(nobody_waits).await;
+                Err(BrowserRefusal::Over)
+            }
+            Err(Refused::Over) => Err(BrowserRefusal::Over),
+            Err(Refused::TooEarly) => Err(BrowserRefusal::Cancelled),
+            Err(Refused::Core(error)) => Err(match error.code {
+                RuntimeErrorCode::CredentialsRejected => BrowserRefusal::WrongPassword,
+                RuntimeErrorCode::RateLimited => BrowserRefusal::TooManyTries,
+                RuntimeErrorCode::Cancelled => BrowserRefusal::Cancelled,
+                RuntimeErrorCode::AccessDenied => BrowserRefusal::NoFinger,
+                _ => BrowserRefusal::Failed,
+            }),
+        }
     }
 
     fn ask_to_unlock(self: &Arc<Self>, with_biometrics: bool) {

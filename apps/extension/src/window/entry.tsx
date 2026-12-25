@@ -41,7 +41,12 @@ import {
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { hasFieldsFor, openWebsite, type PageBelow } from "./page";
+import {
+	hasFieldsFor,
+	openWebsite,
+	type PageBelow,
+	signInAtServer,
+} from "./page";
 import {
 	AddAddress,
 	ForeignPage,
@@ -230,6 +235,18 @@ function Open({
 					className="mb-2.5 w-full"
 				>
 					{m.window_fill()}
+				</Button>
+			)}
+			{login?.isExact && page?.serverWaits && (
+				<Button
+					// Without encryption nothing is suggested.
+					variant={page.hasEncryption ? "main" : "normal"}
+					size="big"
+					disabled={attempt.isRunning}
+					onClick={() => void attempt.run(() => signInAtServer(page, item))}
+					className="mb-2.5 w-full"
+				>
+					{m.server_sign_in()}
 				</Button>
 			)}
 			{unclear && (

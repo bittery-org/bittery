@@ -22,8 +22,8 @@ on their own would soon disagree, and nobody could tell whether "locked" is true
 - **Off means off:** the app has a switch for the connection, on from the beginning. Off, its entries in the browsers are
   gone and nothing listens.
 
-What crosses over is only the Master Unlock Key of an Account that the extension is signed in to already. No Session token
-and no password does. Core in the extension opens the Account with it as after biometrics: the key counts once it opens the
+After the first start, what crosses over is only the Master Unlock Key of an Account that the extension is signed in to
+already. No Session token and no password does. Core in the extension opens the Account with it as after biometrics: the key counts once it opens the
 stored private key, and the extension keeps its own Session.
 
 A browser forgets a Session when it ends, and the key alone cannot sign in again. So while the app has an Account, Core
@@ -35,12 +35,41 @@ password.
 
 Chrome lets only the service worker talk to a native program, and that program stands in between as well. So Core seals for
 Core. The extension makes a new P-256 key pair for each request. The app derives a key with HKDF-SHA256 and seals with
-AES-256-GCM. The Secret Key of the Account goes into the derivation: both sides have it, also while locked, and it never
-crosses over. So only who is signed in to the Account can open the answer, and a public key that somebody in between puts in
+AES-256-GCM. The Secret Key of the Account goes into the derivation: both sides have it, also while locked, and it does not
+cross over here. So only who is signed in to the Account can open the answer, and a public key that somebody in between puts in
 place of the right one is worth nothing. The id of the extension, the request, the Account, its Server and its user are
 bound to the answer. It opens once, for 30 seconds, and nobody stores it. The app seals only while the Account is open, and a
 lock between question and answer makes the answer worthless. Sealing is no request of the protocol of the Runtime, because the
 window of the app may show the Secret Key and could open the answer with it.
+
+## The first start
+
+An extension without an Account can get the open ones of the app, with one click in its window and one answer in the app. This
+is the only time that a Secret Key crosses over.
+
+- **Only while somebody waits for it.** The request comes after a click in the small window of the extension. It lives for 60
+  seconds, and only as long as the connection. The small window cannot count: the browser closes it as soon as the app comes to
+  the front. There is one question at a time. After a "no", and after no answer, the app does not ask again for this browser
+  until somebody opens its settings or it starts anew. With the connection switched off there is no question.
+- **The app asks every time**, in its own window, and says when the answer is no: when somebody else than the person has
+  clicked in the browser. The native host says which browser it is, not the message. "Connect" does not have the focus and
+  counts only once the question has been visible for half a second.
+- **"Connect" needs Touch ID or the master password** of the Account that the app shows, also when the app is open. A locked app is unlocked first, and that
+  alone is no yes.
+- **What crosses over** is for each open Account who it is, the whole address of its Server with the secret part, the Secret
+  Key, how its keys are derived, its wrapped private key and the token of a new Session. The Master Unlock Key does not. Once Core in the extension has the Secret Key, it asks for that key as always.
+- **Sealed from Core to Core**, with a new P-256 key pair on both sides, bound to the extension, the request and both public
+  keys. It opens once. Core in the extension stores nothing before all of it is right. The window of the app only says yes or
+  no and gets neither the token nor what is sealed.
+- **The Session is made last**, after the yes, by the Session of the app. It counts as no recent sign-in and cannot make another
+  one. If the extension does not say that it has it, the app ends it at the Server again.
+- **An Account that the extension has already** is left alone.
+
+**Nobody compares a code.** The two sides have no common secret yet, so a program in between could put its own public key in
+place of the right one. That program would have to run with the rights of the person, and as soon as a browser is connected such
+a program can have the same without this, see below. A code would guard the door for one minute, and people do not compare keys
+([ADR 0017](0017-the-server-is-trusted-for-the-keys-of-other-people.md)). What counts is that nobody says yes to something they
+did not start. **Whoever does gives away everything that is in the Account.**
 
 The app and its native host accept only each other: the same user, and the file that was installed with the other. They meet in
 a private folder and limit the size and number of messages. The app writes its entry into the browsers only from a place where it

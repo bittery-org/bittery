@@ -107,7 +107,9 @@ function setUp({
 	const desk = createListDesk(client, {
 		allow: (wish) => allowed.push(wish),
 		pointing: ({ tabId }) =>
-			isPointing ? { cancel: () => cancelled.push(tabId) } : undefined,
+			isPointing
+				? { accountId: "a", cancel: () => cancelled.push(tabId) }
+				: undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
 		questionFor: () => question,
 		activeAccount: () => "a",

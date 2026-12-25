@@ -14,7 +14,9 @@ fn main() {
         .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands);
     // Named here, a command works only for a window whose capability allows it.
     let app = tauri_build::AppManifest::new().commands(&[
+        "answer_browser",
         "ask_server",
+        "browser_question",
         "browsers_connected",
         "connect_browsers",
         "copy_to_clipboard",

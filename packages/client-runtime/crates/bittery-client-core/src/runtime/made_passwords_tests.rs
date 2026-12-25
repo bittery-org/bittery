@@ -231,6 +231,22 @@ async fn nothing_from_before_a_journey_comes_along() {
         is_quiet: true,
     };
     device.request(quiet).await.unwrap();
+    let shown = RuntimeRequest::NoteShownForm {
+        account_id: account(),
+        address: "https://shop.example".into(),
+        form: crate::protocol::ShownForm {
+            form: "two fields".into(),
+            user_name: Some(0),
+            password: Some(1),
+        },
+    };
+    device.request(shown).await.unwrap();
+    let own = RuntimeRequest::SetServerSignIn {
+        account_id: account(),
+        address: "https://shop.example".into(),
+        item_id: Some("bank".into()),
+    };
+    device.request(own).await.unwrap();
 
     device.server.hide_vaults(&["vault-2"]);
     device.settle().await;
@@ -238,6 +254,8 @@ async fn nothing_from_before_a_journey_comes_along() {
     let state = device.runtime.require_snapshot(&account()).unwrap();
     assert!(state.made_passwords.is_none(), "not even sealed");
     assert!(state.quiet_websites.is_none(), "it names websites as well");
+    assert!(state.shown_forms.is_none(), "so does this");
+    assert!(state.server_sign_ins.is_none(), "so does this");
 
     // What is made on the way stays, also after the next unlock.
     device.request(note("made-3", None)).await.unwrap();

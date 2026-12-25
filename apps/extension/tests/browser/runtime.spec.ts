@@ -70,6 +70,17 @@ const session = (page: Page) =>
 const accountId = (page: Page) =>
 	page.evaluate(() => window.client.session().getSnapshot().accountId ?? "");
 
+/** A window that has just opened does not have the entries yet. */
+const expectItems = (page: Page) =>
+	expect
+		.poll(() =>
+			page.evaluate(() => {
+				const { accountId } = window.client.session().getSnapshot();
+				return window.client.items(accountId ?? "").getSnapshot().state;
+			}),
+		)
+		.toBe("ready");
+
 const unlock = async (page: Page) =>
 	page.evaluate(
 		([accountId = "", masterPassword = ""]) =>
@@ -197,8 +208,9 @@ async function withWindow(act: (look: Look) => Promise<void>) {
 	const text = () =>
 		helper.evaluate(
 			() =>
+				// It may just begin.
 				chrome.extension.getViews({ type: "popup" })[0]?.document.body
-					.textContent ?? "",
+					?.textContent ?? "",
 		);
 	const look: Look = {
 		page,
@@ -582,6 +594,10 @@ test("somebody shows the fields once, and then it works by itself in this page",
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
 
+		// The profile of the browser does not say where somebody has a login.
+		const kept = await helper.evaluate(() => JSON.stringify(localStorage));
+		expect(kept).not.toContain("unclear");
+
 		await openOver("unclear?changed");
 		await expect.poll(text).toContain("looks different than last time");
 		expect(await typed()).toEqual(["", "", ""]);
@@ -723,6 +739,7 @@ test("one choice is enough for a sign-in over three pages, and only there", asyn
 	const own = `http://steps.localhost:${port}`;
 	const helper = await openWindow();
 	await expect.poll(() => session(helper)).toBe("unlocked");
+	await expectItems(helper);
 	await helper.evaluate(
 		async ({ accountId, url }) => {
 			const items = window.client.items(accountId).getSnapshot();
@@ -1029,6 +1046,7 @@ test("with several logins the person says which one gets the new password", asyn
 	const page = await browser.newPage();
 	const { card, words, signIn, answer, saved } = signingIn(page, helper);
 	const { port } = new URL(website.url);
+	await expectItems(helper);
 	await helper.evaluate(
 		async ({ accountId, url }) => {
 			const items = window.client.items(accountId).getSnapshot();
@@ -1077,6 +1095,121 @@ test("with several logins the person says which one gets the new password", asyn
 	).toHaveLength(1);
 	await page.close();
 	await helper.close();
+});
+
+test("a server that asks before its page gets only what somebody gives it", async () => {
+	await withWindow(async ({ page, helper, text, click, type }) => {
+		const { port } = new URL(website.url);
+		const at = (host: string, path = "staff") =>
+			`http://${host}.localhost:${port}/${path}`;
+		const { saved, words } = signingIn(page, helper);
+		await expectItems(helper);
+		const add = async (host: string, title: string, password: string) =>
+			helper.evaluate(
+				async ({ accountId, url, title, password }) => {
+					const items = window.client.items(accountId).getSnapshot();
+					if (items.state !== "ready") throw new Error("nothing is here");
+					await window.client.createItem({
+						accountId,
+						vaultId: items.value.vaults[0]?.vaultId ?? "",
+						draft: {
+							category: "login",
+							data: {
+								title,
+								url,
+								username: "agency",
+								password,
+								customFields: [],
+								tags: [],
+							},
+						},
+					});
+				},
+				{ accountId: await accountId(helper), url: at(host), title, password },
+			);
+		const heading = page.getByRole("heading", { name: "Only for staff" });
+		const knocks = (host: string) =>
+			website.knocks.filter((it) => it.startsWith(`${host}.localhost `));
+		await page.bringToFront();
+
+		// Refused: it goes there once, and somebody can correct it.
+		await add("stage", "Stage", "old");
+		const first = page.goto(at("stage"));
+		await expect.poll(text).toContain("before it shows the page");
+		expect(await text()).toContain("agency");
+		expect(await text()).not.toContain("old");
+		expect(knocks("stage")).toEqual(["stage.localhost "]);
+		await page.waitForTimeout(600);
+		await click("Sign in");
+		await expect.poll(text).toContain("This login no longer works");
+		expect(knocks("stage")).toHaveLength(2);
+		expect(await saved("Stage")).toEqual([["agency", "old"]]);
+		await type("right", "[name=password]");
+		await page.waitForTimeout(600);
+		await click("Change and sign in");
+		await first;
+		await expect(heading).toBeVisible();
+		await expect.poll(text).toBe("");
+		await expect.poll(() => saved("Stage")).toEqual([["agency", "right"]]);
+		await expect.poll(words).toContain("Saved in Personal");
+
+		// A new one is saved only after the server has taken it.
+		const second = page.goto(at("fresh"));
+		await expect.poll(text).toContain("before it shows the page");
+		await type("agency", "[name=username]");
+		await type("wrong", "[name=password]");
+		await page.waitForTimeout(600);
+		await click("Sign in");
+		await expect.poll(text).toContain("Nothing has been saved");
+		expect(await saved("Fresh")).toEqual([]);
+		await type("right", "[name=password]");
+		await page.waitForTimeout(600);
+		await click("Sign in");
+		await second;
+		await expect(heading).toBeVisible();
+		await expect.poll(() => saved("Fresh")).toEqual([["agency", "right"]]);
+
+		// By itself from now on, also for another area of the same server.
+		await add("own", "Own", "right");
+		const third = page.goto(at("own"));
+		await expect.poll(text).toContain("Sign in by itself");
+		await helper.evaluate(() => {
+			const [view] = chrome.extension.getViews({ type: "popup" });
+			view?.document.querySelector<HTMLElement>("[role=switch]")?.click();
+		});
+		await page.waitForTimeout(600);
+		await click("Sign in");
+		await third;
+		await expect(heading).toBeVisible();
+		await expect.poll(text).toBe("");
+		await page.goto(at("own", "staff/again"));
+		await expect(heading).toBeVisible();
+		expect(await text()).toBe("");
+
+		// A picture in another page opens nothing and gets nothing, although there is a login for it.
+		await add("late", "Late", "right");
+		await page.goto(at("shop", "picture"));
+		await expect.poll(() => knocks("late")).toEqual(["late.localhost "]);
+		await page.waitForTimeout(1_000);
+		expect(await text()).toBe("");
+		expect(knocks("late")).toHaveLength(1);
+
+		// While it is locked the browser asks. From the window somebody signs in all the same.
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await expect.poll(() => session(helper)).toBe("locked");
+		await page.goto(at("late")).catch(() => {});
+		expect(await text()).toBe("");
+		expect(knocks("late").every((it) => it.endsWith(" "))).toBe(true);
+		await unlock(helper);
+		await expect.poll(() => session(helper)).toBe("unlocked");
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Sign in");
+		await expect(heading).toBeVisible();
+		await expect.poll(text).toBe("");
+	});
 });
 
 test("a copied password leaves the clipboard after the window has closed", async () => {
@@ -1161,6 +1294,7 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 
 test("a card and an address go into a checkout", async () => {
 	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await expectItems(helper);
 		await helper.evaluate(
 			async (accountId) => {
 				const { client } = window;

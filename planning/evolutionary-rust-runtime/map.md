@@ -55,7 +55,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Done: review fixes and a simpler Core. The rest of [124](issues/124-simplify-core.md) can wait.
 3. Web: done, also in the new look. [136](issues/136-new-design.md) is what the maintainer still has to look at.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. The Extension runs on the Runtime and is connected to Desktop. Next are 155 and 156 below
+5. The Extension runs on the Runtime and is connected to Desktop. Next is 156 below
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
@@ -66,9 +66,7 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
 | Ticket | What it does |
 | --- | --- |
-| [155](issues/155-extension-basic-auth.md), [156](issues/156-extension-small-window.md) | The Extension: Basic Auth, the small window |
-
-**The Extension:** 155, then 156.
+| [156](issues/156-extension-small-window.md) | The Extension: the small window |
 
 Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
 Server that strangers cannot reach, and then [159](issues/159-railway-template.md) the template for Railway.
