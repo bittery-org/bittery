@@ -131,6 +131,21 @@ struct SecurityTests {
 		#expect(messages.shown?.text.key == LocalizedStringResource.changeSaved.key)
 	}
 
+	/// The first answer after the Lock can come before Core has the Items.
+	@Test(.timeLimit(.minutes(1))) func everyReportLooksAgainForWhatWaits() async {
+		let core = SecurityCore()
+		let model = SecurityModel(core: core, accountId: "lena", messages: Messages())
+		let watch = Task { await model.watch() }
+		core.send(report([reported("shop")]))
+		while model.report == nil, !Task.isCancelled { await Task.yield() }
+		_ = await core.request(.noteMadePassword(accountId: "lena", address: nil, password: "new", waitsFor: "shop"))
+		core.send(nil)
+		core.send(report([reported("shop"), reported("blog")]))
+		while model.taken(for: "shop") == nil, !Task.isCancelled { await Task.yield() }
+		watch.cancel()
+		#expect(model.taken(for: "shop") == "new")
+	}
+
 	@Test func aRowSaysWhyItMattersOrHowOldItIs() throws {
 		let now = try #require(moment("2026-12-25T00:00:00Z"))
 		#expect(reported("a", protects: .money).word(now: now) == String(localized: .protectsMoney))

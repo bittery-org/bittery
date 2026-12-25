@@ -8,6 +8,8 @@ final class SecurityModel {
 	private(set) var isTurning = false
 	/// The passwords that Bittery made lately, as Core keeps them. A website may have one already that the Item has not.
 	private(set) var made: [MadePassword] = []
+	/// Only the last answer counts, and none after a Lock.
+	private var asked = 0
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
@@ -29,8 +31,11 @@ final class SecurityModel {
 		await core.watch(.passwordReport(accountId: accountId)) {
 			switch $0 {
 			// A change makes it look again for a moment. What it said before stays that long.
-			case .passwordReport(let report)?: if report.isRated { self.report = report }
-			default: (report, made) = (nil, [])
+			case .passwordReport(let report)?:
+				if report.isRated { self.report = report }
+				// Something changed, and with it maybe what waits.
+				Task { await readMade() }
+			default: (report, made, asked) = (nil, [], asked + 1)
 			}
 		}
 	}
@@ -55,7 +60,10 @@ final class SecurityModel {
 	func taken(for itemId: String) -> String? { made.first { $0.waitsFor == itemId }?.password }
 
 	func readMade() async {
-		if case .succeeded(.madePasswords(let passwords)) = await core.request(.readMadePasswords(accountId: accountId)) { made = passwords }
+		asked += 1
+		let mine = asked
+		let answer = await core.request(.readMadePasswords(accountId: accountId))
+		if case .succeeded(.madePasswords(let passwords)) = answer, mine == asked { made = passwords }
 	}
 
 	/// Answers whether it is safe, also from a Lock.
