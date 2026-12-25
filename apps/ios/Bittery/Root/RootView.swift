@@ -37,7 +37,8 @@ struct RootView: View {
 				SignInView(core: core, known: nil, onSignedIn: model.show, onForgotten: model.startRecovery, onLeave: { model.addAccount(false) })
 					.transition(.opacity)
 			case .recover(let who):
-				RecoverView(core: core, who: who, onLeave: { model.endRecovery() }, onDone: model.endRecovery).transition(.opacity)
+				RecoverView(core: core, who: who, onLeave: { model.endRecovery() }, onRecovered: model.noteRecovered, onDone: model.endRecovery)
+					.transition(.opacity)
 			case .unlock(let account):
 				NavigationStack { UnlockView(core: core, account: account, root: model) { opened(account, with: $0) } }
 					.id(account.accountId)

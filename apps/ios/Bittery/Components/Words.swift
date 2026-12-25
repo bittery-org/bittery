@@ -16,6 +16,9 @@ func ago(_ text: String, now: Date = .now) -> String {
 /// The name somebody gave it. Until then the Server calls it "Firefox on Windows", in English only.
 func nameOfDevice(_ name: String?, browser: String?, system: String?) -> String {
 	if let browser, let system, name == "\(browser) on \(system)" { return String(localized: .deviceSoftware(browser: browser, system: system)) }
+	if let (_, app, system) = name?.wholeMatch(of: /(Bittery(?: Desktop)?) on (.+)/)?.output {
+		return String(localized: .deviceSoftware(browser: String(app), system: String(system)))
+	}
 	return name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: .deviceUnnamed)
 }
 

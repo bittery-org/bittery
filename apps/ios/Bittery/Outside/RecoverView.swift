@@ -4,13 +4,17 @@ import SwiftUI
 /// the keys that somebody typed end with it.
 struct RecoverView: View {
 	let onLeave: () -> Void
+	let onRecovered: (_ accountId: String) -> Void
 	/// Without an Account this Device could not open it.
 	let onDone: (_ accountId: String?) -> Void
 	private let core: any CoreClient
 	@State private var model: RecoverModel
 
-	init(core: any CoreClient, who: Forgotten, onLeave: @escaping () -> Void, onDone: @escaping (_ accountId: String?) -> Void) {
-		(self.core, self.onLeave, self.onDone) = (core, onLeave, onDone)
+	init(
+		core: any CoreClient, who: Forgotten, onLeave: @escaping () -> Void, onRecovered: @escaping (_ accountId: String) -> Void,
+		onDone: @escaping (_ accountId: String?) -> Void
+	) {
+		(self.core, self.onLeave, self.onRecovered, self.onDone) = (core, onLeave, onRecovered, onDone)
 		_model = State(initialValue: RecoverModel(core: core, who: who))
 	}
 
@@ -36,6 +40,7 @@ struct RecoverView: View {
 		}
 		.task { await model.open() }
 		.onDisappear { model.leave() }
+		.onChange(of: model.recovered?.accountId) { _, accountId in if let accountId { onRecovered(accountId) } }
 		.sensoryFeedback(.error, trigger: model.problem?.key) { _, now in now != nil }
 	}
 

@@ -120,8 +120,8 @@ struct RootModelTests {
 			await shows(.main(open), model)
 			model.startRecovery(who)
 			#expect(model.root == .recover(who) && model.root.hasSecrets)
-			model.show("lena")
-			#expect(model.root == .recover(who))
+			model.noteRecovered("lena")
+			#expect(model.root == .recover(who) && model.active == open)
 			model.endRecovery("lena")
 			#expect(model.root == .main(open))
 		}

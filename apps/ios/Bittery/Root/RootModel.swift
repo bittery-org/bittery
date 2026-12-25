@@ -90,6 +90,9 @@ final class RootModel {
 		decide()
 	}
 
+	/// From here on it is the Account in sight, also if the app ends before the kit is saved.
+	func noteRecovered(_ accountId: String) { activeAccount.id = accountId }
+
 	/// With the Account that is open now. Without one somebody signs in, or goes on as before.
 	func endRecovery(_ accountId: String? = nil) {
 		forgotten = nil

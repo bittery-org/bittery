@@ -28,7 +28,7 @@ struct KitPicture: View {
 		.foregroundStyle(look.ink)
 		.dynamicTypeSize(.large)
 		.frame(maxWidth: .infinity)
-		.frame(height: 184, alignment: .top)
+		.frame(height: asked == .secret ? 184 : 276, alignment: .top)
 		// Nothing below 72 % of it is needed, so it fades into the page.
 		.mask {
 			LinearGradient(
