@@ -40,7 +40,27 @@ import kotlinx.coroutines.launch
 /** Each gets a link of its own, and the Server makes 50 a day for one person. */
 const val MOST_ADDRESSES = 20
 
-val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@.]+")
+
+/**
+ * The addresses in what somebody has written or pasted, and the rest of it: separated by commas, spaces or lines, and also
+ * like mail programs write them, "Lisa Ohm <lisa@example.org>".
+ */
+fun addressesIn(text: String): Pair<List<String>, List<String>> {
+	val found = mutableListOf<String>()
+	val rest = mutableListOf<String>()
+	// In quotes stands only a name. Where semicolons separate people, a comma belongs to a name as well.
+	for (person in text.replace(Regex("\"[^\"]*\""), " ").split(if (';' in text) ';' else ',', '\n', '\t')) {
+		val inBrackets = Regex("<([^<>]*)>").find(person)?.let { listOf(it.groupValues[1].trim()) }
+		val words = inBrackets ?: person.split(Regex("[\\s,]+")).filter(String::isNotEmpty)
+		val (right, wrong) = words.partition { EMAIL.matches(it.withoutMailto()) }
+		found += right.map { it.withoutMailto().lowercase() }
+		if (wrong.isNotEmpty()) rest += wrong.joinToString(" ")
+	}
+	return found.distinct() to rest
+}
+
+private fun String.withoutMailto() = replace(Regex("^mailto:", RegexOption.IGNORE_CASE), "")
 
 /** One link for one person, or one for anybody who has it. Nothing else in Bittery knows it. */
 data class MadeLink(
@@ -124,13 +144,12 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 
 	/** Takes what is written into the list. Answers whether everything in it was an address. */
 	fun takeAddress(): Boolean {
-		val written = address.text.split(Regex("[\\s,;<>]+")).filter(String::isNotEmpty).map(String::lowercase)
-		val (right, wrong) = written.partition(EMAIL::matches)
+		val (right, wrong) = addressesIn(address.text.toString())
 		val all = (addresses + right).distinct()
 		addresses.clear()
 		addresses += all.take(MOST_ADDRESSES)
 		val rest = wrong + all.drop(MOST_ADDRESSES)
-		if (rest.isEmpty()) address.clearText() else address.setTextAndPlaceCursorAtEnd(rest.joinToString(" "))
+		if (rest.isEmpty()) address.clearText() else address.setTextAndPlaceCursorAtEnd(rest.joinToString(", "))
 		addressProblem =
 			when {
 				wrong.isNotEmpty() -> R.string.form_problem_email

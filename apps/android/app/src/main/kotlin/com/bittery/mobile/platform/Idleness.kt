@@ -28,15 +28,18 @@ class Idleness(
 	private val now: () -> Long,
 ) {
 	private var reportedAt: Long? = null
+	private var reportedFor: String? = null
 	private var leftAt = 0L
 
 	/** Somebody touches the screen or types. */
 	suspend fun use() {
-		val isJustSaid = reportedAt?.let { now() - it < ACTIVITY_EVERY_MS } ?: false
+		val chosen = activeAccount.id.value
+		val isJustSaid = chosen == reportedFor && reportedAt?.let { now() - it < ACTIVITY_EVERY_MS } ?: false
 		if (isJustSaid) return
 		reportedAt = now()
+		reportedFor = chosen
 		// Without a choice the first Account is the one that somebody sees.
-		val account = accounts().active(activeAccount.id.value) ?: return
+		val account = accounts().active(chosen) ?: return
 		core.request(RuntimeRequest.RecordActivity(account.accountId, ActivityKind.Interaction))
 	}
 
@@ -46,17 +49,16 @@ class Idleness(
 		return untilNextLock()
 	}
 
-	/** Also after one of several Accounts has locked. */
+	/** Core counts the time of the Account that somebody used last, and then locks all of them. */
 	suspend fun untilNextLock(): Long? {
-		val open = accounts().filter { it.access == AccountAccessState.Unlocked }
-		val times =
-			open.mapNotNull {
-				val answer = core.request(RuntimeRequest.LocalSecuritySettings(it.accountId)) as? RuntimeOutcome.Succeeded
-				(answer?.value as? RuntimeResponse.LocalSecuritySettings)?.inactivityTimeoutMs?.toLong()
-			}
-		// 0 is never.
-		val next = times.filter { it > 0 }.minOrNull() ?: return null
-		return (leftAt + next - now()).coerceAtLeast(0)
+		val accounts = accounts()
+		val used = accounts.active(activeAccount.id.value)
+		if (used == null || accounts.none { it.access == AccountAccessState.Unlocked }) return null
+		val answer = core.request(RuntimeRequest.LocalSecuritySettings(used.accountId)) as? RuntimeOutcome.Succeeded
+		val time = (answer?.value as? RuntimeResponse.LocalSecuritySettings)?.inactivityTimeoutMs?.toLong()
+		// Below 0 is never.
+		if (time == null || time < 0) return null
+		return (leftAt + time - now()).coerceAtLeast(0)
 	}
 
 	private suspend fun accounts(): List<AccountStatus> {

@@ -38,9 +38,9 @@ class TrashViewModelTest {
 				override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
 
 				override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
-					val itemId = (request as RuntimeRequest.PermanentlyDeleteItem).itemId
+					val itemId = (request as RuntimeRequest.PermanentlyDeleteItem).also { assertEquals("lena", it.accountId) }.itemId
 					asked += itemId
-					return if (itemId == "bank") RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AccessDenied, "")) else RuntimeOutcome.Succeeded(RuntimeResponse.Noted)
+					return if (itemId == "bank") RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AccessDenied, "")) else RuntimeOutcome.Succeeded(RuntimeResponse.Accepted(itemId, "operation", "2"))
 				}
 			}
 		val problems = mutableListOf<RuntimeErrorCode?>()

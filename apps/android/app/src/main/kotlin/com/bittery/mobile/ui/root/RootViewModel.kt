@@ -89,7 +89,8 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 					.onStart { emit(Root.Loading) }
 					.catch { failure -> emit(rootOf(failure as? CoreFailure ?: throw failure)) }
 			}
-			.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Root.Loading)
+			// To begin again would take away the page that somebody left for a moment, and the files that they chose.
+			.stateIn(viewModelScope, SharingStarted.Lazily, Root.Loading)
 
 	/** Opens the storage again, also after it was reset. */
 	fun retry() = tries.update { it + 1 }

@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.DraftPlace
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -193,8 +194,11 @@ class EntryViewModel(
 			delay(PAUSE_MS)
 			val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
 			// It only helps. The form works without it.
-			if (writing.form != null) answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
-			else if (isKept) answerTo(RuntimeRequest.DropDraft(accountId))
+			if (writing.form != null) {
+				answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
+				// Android tells the window of a touch, but not of a key on the screen.
+				answerTo(RuntimeRequest.RecordActivity(accountId, ActivityKind.Interaction))
+			} else if (isKept) answerTo(RuntimeRequest.DropDraft(accountId))
 			isKept = writing.form != null
 		}
 	}
@@ -319,6 +323,11 @@ class EntryViewModel(
 			form.isVaultMissing = true
 			return null
 		}
+		// To Core an empty key means that the stored one stays, and here somebody has emptied it.
+		if (before != null && form.category == ItemCategory.Authenticator && form.text(Line.CodeKey).text.isBlank()) {
+			form.problem = Line.CodeKey
+			return null
+		}
 		isSaving = true
 		try {
 			val draft = form.draft(start, dates)
@@ -365,7 +374,11 @@ class EntryViewModel(
 					null
 				}
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
-				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
+				opened == null -> {
+					// Its files may wait for another try, and after a Lock the form would come back as if nothing were saved.
+					answerTo(RuntimeRequest.DropDraft(accountId))
+					send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
+				}
 				!isMoving || !areFilesChanged -> Saved.Done(opened.content.itemId, title)
 				else -> {
 					// It is there with all that somebody wrote, and that is not sent again. Its files follow, so nobody

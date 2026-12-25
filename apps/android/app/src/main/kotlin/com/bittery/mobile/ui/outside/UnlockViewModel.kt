@@ -61,7 +61,17 @@ class UnlockViewModel(
 	val masterPassword = TextFieldState()
 	private val state = MutableStateFlow<Unlock>(Unlock.Asking)
 	val unlock: StateFlow<Unlock> = state
-	private var tries = 0
+	private var wrongTries = 0
+	private var times = 0
+
+	/** Something was changed elsewhere. Then the right password can fail, because the Secret Key here is the old one. */
+	var isSessionOver = false
+		set(isOver) {
+			field = isOver
+			// Core often finds out with the try that has just failed.
+			val now = state.value
+			if (isOver && now is Unlock.Refused && now.problem == R.string.unlock_wrong) state.value = now.copy(problem = R.string.unlock_wrong_ended)
+		}
 	private val finger = MutableStateFlow(Biometrics.Off)
 	val biometrics: StateFlow<Biometrics> = finger
 
@@ -130,14 +140,16 @@ class UnlockViewModel(
 			error.code == RuntimeErrorCode.RateLimited && seconds != null -> pause(seconds)
 			// A Lock was faster. The page stays what it is.
 			error.code == RuntimeErrorCode.Cancelled -> state.value = Unlock.Asking
-			error.code == RuntimeErrorCode.CredentialsRejected ->
-				refuse(wrong ?: if (tries + 1 < STUBBORN_TRIES) R.string.unlock_wrong else R.string.unlock_wrong_again)
+			error.code == RuntimeErrorCode.CredentialsRejected -> {
+				wrongTries++
+				refuse(wrong ?: if (isSessionOver) R.string.unlock_wrong_ended else if (wrongTries < STUBBORN_TRIES) R.string.unlock_wrong else R.string.unlock_wrong_again)
+			}
 			else -> refuse(error.code.text)
 		}
 	}
 
 	private fun refuse(@StringRes problem: Int) {
-		state.value = Unlock.Refused(problem, ++tries)
+		state.value = Unlock.Refused(problem, ++times)
 	}
 
 	private suspend fun pause(seconds: Int) {

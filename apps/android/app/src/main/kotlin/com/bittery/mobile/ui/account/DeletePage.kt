@@ -62,7 +62,7 @@ class DeleteViewModel(private val core: CoreClient, private val accountId: Strin
 						}
 					is RuntimeOutcome.Failed ->
 						when (val code = outcome.value.code) {
-							RuntimeErrorCode.OutcomeUnknown, RuntimeErrorCode.RuntimeClosed, RuntimeErrorCode.InvariantViolation -> R.string.account_delete_unknown
+							in MAYBE_APPLIED -> R.string.account_delete_unknown
 							RuntimeErrorCode.CredentialsRejected -> R.string.error_master_password_wrong
 							RuntimeErrorCode.AuthenticationUnavailable -> R.string.account_not_deleted
 							else -> code.text
