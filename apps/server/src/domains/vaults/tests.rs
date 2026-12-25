@@ -1,6 +1,6 @@
 use super::{
-    assert_item_write_access, base64_encoded_length, encrypted_attachment_storage_size,
-    pending_attachment_upload_expiry,
+    assert_item_write_access, attachment_upload_lifetime, base64_encoded_length,
+    encrypted_attachment_storage_size,
 };
 use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
@@ -596,13 +596,12 @@ fn encrypted_attachment_storage_size_accounts_for_metadata_overhead() {
 }
 
 #[test]
-fn pending_attachment_upload_expiry_adds_fifteen_minutes() {
-    let now = OffsetDateTime::from_unix_timestamp(1_717_171_717).unwrap();
-
-    assert_eq!(
-        pending_attachment_upload_expiry(now) - now,
-        Duration::minutes(15)
-    );
+fn an_upload_has_as_long_as_a_slow_line_needs() {
+    let minutes = |size| attachment_upload_lifetime(size).whole_minutes();
+    assert_eq!(minutes(1_000), 15);
+    // 100 MiB at 32 KiB a second take 53 minutes.
+    assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
+    assert!(attachment_upload_lifetime(i32::MAX) < time::Duration::days(1));
 }
 
 #[tokio::test]

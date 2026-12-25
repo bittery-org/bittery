@@ -113,10 +113,22 @@ pub(super) async fn grant(
         input.vault_key_version,
     )
     .await?;
-    let key = create_attachment_key(signing_secret, user_id, &input.item_id, &input.file_name)
-        .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
+    let lifetime = attachment_upload_lifetime(size);
+    let key = create_attachment_key(
+        signing_secret,
+        user_id,
+        &input.item_id,
+        &input.file_name,
+        lifetime,
+    )
+    .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let upload = object_storage
-        .presign_upload(&key, &input.content_type, Some(i64::from(size)), Some(300))
+        .presign_upload(
+            &key,
+            &input.content_type,
+            Some(i64::from(size)),
+            Some(lifetime.whole_seconds().unsigned_abs()),
+        )
         .await
         .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
     let attachment_id = generate_resource_id("attachment");
@@ -125,7 +137,7 @@ pub(super) async fn grant(
     query("INSERT INTO pending_attachment_upload (id,attachment_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
         .bind(generate_resource_id("attachment_pending")).bind(&attachment_id)
         .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
-        .bind(&input.content_type).bind(user_id).bind(pending_attachment_upload_expiry(now)).bind(now)
+        .bind(&input.content_type).bind(user_id).bind(now + lifetime).bind(now)
         .execute(&mut *scope.transaction).await
         .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
     scope
