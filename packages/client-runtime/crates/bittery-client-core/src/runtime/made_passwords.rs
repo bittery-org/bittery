@@ -141,22 +141,15 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let state = self.require_snapshot(&session.scope.account_id)?;
         let notes = open(&state, &session.keys, self.clock.now_ms()?);
-        let passwords = notes.into_iter().filter_map(|note| {
+        let passwords = notes.into_iter().map(|note| {
             let waits = note.waits.filter(|waits| {
                 let now = password_of(session, &waits.item_id);
                 now.as_ref() == Some(&waits.instead)
             });
-            // Nobody can say of the others whether they belong into a Vault that Travel mode hides.
-            if state.is_travelling() && waits.is_none() {
-                return None;
-            }
-            Some((note.password, note.at, note.website, waits))
-        });
-        let passwords = passwords.map(|(password, at, website, waits)| {
             Ok(MadePassword {
-                password,
-                used_at: super::create::rfc3339(at)?,
-                website,
+                password: note.password,
+                used_at: super::create::rfc3339(note.at)?,
+                website: note.website,
                 waits_for: waits.map(|waits| waits.item_id),
             })
         });

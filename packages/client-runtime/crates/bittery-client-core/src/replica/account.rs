@@ -592,6 +592,16 @@ impl AccountState {
             (Some(TravelPolicy::Only(before)), TravelPolicy::Only(now)) => !now.is_subset(before),
             _ => false,
         };
+        // Nobody can say of a made password whether it is for something that has to go. What is made on the
+        // way belongs to what stays.
+        let begins = match (&self.travel_policy, &policy) {
+            (_, TravelPolicy::Off) => false,
+            (Some(TravelPolicy::Only(before)), TravelPolicy::Only(now)) => !before.is_subset(now),
+            _ => true,
+        };
+        if begins {
+            self.made_passwords = None;
+        }
         self.travel_policy = Some(policy);
         if !self.is_travelling() {
             return;

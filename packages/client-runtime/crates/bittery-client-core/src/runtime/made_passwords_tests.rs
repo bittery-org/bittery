@@ -197,26 +197,31 @@ async fn nothing_waits_after_somebody_said_forget_it() {
     assert!(waiting(&device).await.is_empty());
 }
 
-/// Travel mode hides a Vault, and what was made for something in it.
+/// A journey takes everything away that may be about a Vault that stays at home.
 #[tokio::test]
-async fn while_travelling_only_what_waits_for_a_visible_item_is_shown() {
+async fn nothing_from_before_a_journey_comes_along() {
     let device = with_items().await;
     device.server.add_vault("vault-2", Holds::AsOwner);
-    device
-        .server
-        .add_item("vault-2", "secret", &login("secret"));
     device.server.hint();
     device.settle().await;
-    let page = Some("https://hidden.example/");
-    device.request(note("made-1", page)).await.unwrap();
-    device
-        .request(take_along("secret", "made-2"))
-        .await
-        .unwrap();
-    device.request(take_along("bank", "made-3")).await.unwrap();
+    device.request(note("made-1", None)).await.unwrap();
+    device.request(take_along("bank", "made-2")).await.unwrap();
 
     device.server.hide_vaults(&["vault-2"]);
     device.settle().await;
-    let shown = made(&device).await.unwrap();
-    assert_eq!(shown, [("made-3".into(), None)]);
+    assert!(made(&device).await.unwrap().is_empty());
+    let state = device.runtime.require_snapshot(&account()).unwrap();
+    assert!(state.made_passwords.is_none(), "not even sealed");
+
+    // What is made on the way stays, also after the next unlock.
+    device.request(note("made-3", None)).await.unwrap();
+    device.lock().await;
+    device.unlock().await;
+    device.settle().await;
+    assert_eq!(made(&device).await.unwrap().len(), 1);
+
+    // Another Vault has to go as well.
+    device.server.hide_vaults(&["vault-1", "vault-2"]);
+    device.settle().await;
+    assert!(made(&device).await.unwrap().is_empty());
 }
