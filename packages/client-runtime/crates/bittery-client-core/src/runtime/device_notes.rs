@@ -8,6 +8,8 @@ use super::changes::AccountScope;
 use super::create::rfc3339;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
+#[cfg(feature = "mobile")]
+use crate::protocol::{AppOfLogin, PhoneApp};
 use crate::{replica::DeviceNotesRecord, LastUsed};
 use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,22 @@ struct Notes {
     /// By Item: the password is taken care of for everybody who lost access until then.
     handled: BTreeMap<String, String>,
     leaks: BTreeMap<String, LeakAnswer>,
+    /// By Item: other apps on this phone that the person wants it for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    apps: BTreeMap<String, Apps>,
+}
+
+/// By the name of the package.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Apps(BTreeMap<String, AppNote>);
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AppNote {
+    name: String,
+    /// The SHA-256 of the one that signed it then. Another app with the same name of the package is not
+    /// the one that the person meant.
+    certificate: String,
 }
 
 /// What the service said about the password of an Item.
@@ -71,10 +89,14 @@ fn change(
     notes.items.retain(|item_id, _| is_here(item_id));
     notes.handled.retain(|item_id, _| is_here(item_id));
     notes.leaks.retain(|item_id, _| is_here(item_id));
+    notes
+        .apps
+        .retain(|item_id, apps| is_here(item_id) && !apps.0.is_empty());
     if notes.opened.is_none()
         && notes.items.is_empty()
         && notes.handled.is_empty()
         && notes.leaks.is_empty()
+        && notes.apps.is_empty()
     {
         state.device_notes.remove(vault_id);
         return Some(());
@@ -107,13 +129,15 @@ pub(super) fn follow_item(
     let mut before = open(state, keys, &source);
     let (used, handled) = (before.items.remove(item_id), before.handled.remove(item_id));
     let leak = before.leaks.remove(item_id);
-    if used.is_none() && handled.is_none() && leak.is_none() {
+    let apps = before.apps.remove(item_id);
+    if used.is_none() && handled.is_none() && leak.is_none() && apps.is_none() {
         return;
     }
     change(state, keys, &source, |notes| {
         notes.items.remove(item_id);
         notes.handled.remove(item_id);
         notes.leaks.remove(item_id);
+        notes.apps.remove(item_id);
     });
     change(state, keys, target_vault_id, |notes| {
         notes
@@ -123,6 +147,8 @@ pub(super) fn follow_item(
         notes.handled.extend(handled);
         let leak = leak.map(|answer| (item_id.to_owned(), answer));
         notes.leaks.extend(leak);
+        let apps = apps.map(|apps| (item_id.to_owned(), apps));
+        notes.apps.extend(apps);
     });
 }
 
@@ -239,6 +265,83 @@ impl OpenedNotes {
             ))
         });
         Handled(handled.collect())
+    }
+}
+
+#[cfg(feature = "mobile")]
+impl Apps {
+    pub(super) fn have(&self, app: &PhoneApp) -> bool {
+        let known = self.0.get(&app.package_name);
+        known.is_some_and(|known| app.certificates.contains(&known.certificate))
+    }
+
+    pub(super) fn listed(&self) -> Vec<AppOfLogin> {
+        let apps = self.0.iter().map(|(package_name, app)| AppOfLogin {
+            name: app.name.clone(),
+            package_name: package_name.clone(),
+        });
+        apps.collect()
+    }
+}
+
+#[cfg(feature = "mobile")]
+impl OpenedNotes {
+    pub(super) fn apps_of(&self, item_id: &str) -> Option<&Apps> {
+        let mut apps = self
+            .0
+            .values()
+            .filter_map(|(_, notes)| notes.apps.get(item_id));
+        apps.next()
+    }
+}
+
+#[cfg(feature = "mobile")]
+impl Runtime {
+    /// The person wants this Login for the app from now on, and has said so by itself.
+    pub(super) async fn remember_login_app(
+        &self,
+        account_id: AccountId,
+        item_id: &str,
+        app: PhoneApp,
+        name: &str,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let app = super::app_links::with_fingerprints(app);
+        let (package_name, certificate) = app
+            .and_then(|app| Some((app.package_name, app.certificates.into_iter().next()?)))
+            .ok_or_else(super::logins::not_here)?;
+        self.note(&account_id, |state, _| {
+            let item = state.current_item(item_id)?.0;
+            let package_name = package_name.clone();
+            let app = AppNote {
+                name: name.to_owned(),
+                certificate: certificate.clone(),
+            };
+            let note = move |notes: &mut Notes| {
+                let apps = notes.apps.entry(item.id).or_default();
+                apps.0.insert(package_name, app);
+            };
+            Some((item.vault_id, Box::new(note)))
+        })
+        .await
+    }
+
+    pub(super) async fn forget_login_app(
+        &self,
+        account_id: AccountId,
+        item_id: &str,
+        package_name: &str,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.note(&account_id, |state, _| {
+            let item = state.current_item(item_id)?.0;
+            let package_name = package_name.to_owned();
+            let note = move |notes: &mut Notes| {
+                if let Some(apps) = notes.apps.get_mut(&item.id) {
+                    apps.0.remove(&package_name);
+                }
+            };
+            Some((item.vault_id, Box::new(note)))
+        })
+        .await
     }
 }
 

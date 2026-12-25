@@ -698,6 +698,7 @@ private fun itemActions(graph: AppGraph, accountId: String, model: OpenItemViewM
 			copying.copyValue(accountId, itemId, placeOf(itemId, value.label), value.text, value.isSecret)
 			haptics.performHapticFeedback(HapticFeedbackType.Confirm)
 		},
+		onForgetApp = { app -> scope.launch { model.forgetApp(app.packageName)?.let(say) } },
 		onFavorite = { item -> scope.launch { model.setFavorite(!item.listed.favorite)?.let(say) } },
 		onWebsite = { item ->
 			copying.noteUse(accountId, item.listed.itemId)

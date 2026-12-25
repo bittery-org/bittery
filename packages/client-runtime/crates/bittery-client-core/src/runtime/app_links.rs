@@ -2,6 +2,7 @@
 //! package together with a certificate that signed it, because anybody can take the name of a package.
 use super::*;
 use crate::http_transport::{HttpDispatch, HttpMethod, HttpResponse};
+use crate::protocol::PhoneApp;
 use serde::Deserialize;
 
 const RELATION: &str = "delegate_permission/common.get_login_creds";
@@ -11,8 +12,7 @@ const MAX_BYTES: u32 = 512 * 1024;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct AppLink {
     host: String,
-    package_name: String,
-    certificates: Vec<String>,
+    app: PhoneApp,
 }
 
 #[derive(Deserialize)]
@@ -37,8 +37,17 @@ fn fingerprint(text: &str) -> Option<String> {
         .then(|| hex.to_ascii_lowercase())
 }
 
+/// Each certificate in the one form that they are compared in. `None` if one of them is none.
+pub(super) fn with_fingerprints(app: PhoneApp) -> Option<PhoneApp> {
+    let certificates = app.certificates.iter().map(|it| fingerprint(it));
+    Some(PhoneApp {
+        certificates: certificates.collect::<Option<_>>()?,
+        ..app
+    })
+}
+
 /// One statement that nobody understands takes nothing away from the others.
-fn names(body: &[u8], link: &AppLink) -> bool {
+fn names(body: &[u8], app: &PhoneApp) -> bool {
     let statements: Vec<serde_json::Value> = serde_json::from_slice(body).unwrap_or_default();
     let mut statements = statements
         .into_iter()
@@ -47,8 +56,8 @@ fn names(body: &[u8], link: &AppLink) -> bool {
         let mut named = target.sha256_cert_fingerprints.iter();
         relation.iter().any(|it| it == RELATION)
             && target.namespace == "android_app"
-            && target.package_name == link.package_name
-            && named.any(|it| fingerprint(it).is_some_and(|it| link.certificates.contains(&it)))
+            && target.package_name == app.package_name
+            && named.any(|it| fingerprint(it).is_some_and(|it| app.certificates.contains(&it)))
     })
 }
 
@@ -57,17 +66,15 @@ impl Runtime {
     pub(super) async fn is_app_of(
         &self,
         host: &str,
-        package_name: &str,
-        certificates: &[String],
+        app: &PhoneApp,
         cancellation: &RequestCancellation,
     ) -> bool {
-        let Some(certificates) = certificates.iter().map(|it| fingerprint(it)).collect() else {
+        let Some(app) = with_fingerprints(app.clone()) else {
             return false;
         };
         let link = AppLink {
             host: host.to_owned(),
-            package_name: package_name.to_owned(),
-            certificates,
+            app,
         };
         if self.access().app_links.contains(&link) {
             return true;
@@ -89,7 +96,7 @@ impl Runtime {
         else {
             return false;
         };
-        let is_named = names(&body, &link);
+        let is_named = names(&body, &link.app);
         if is_named {
             self.access().app_links.insert(link);
         }

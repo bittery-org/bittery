@@ -1,7 +1,7 @@
 # Android: autofill and passkeys
 
 The plan for part 4. Autofill works from Android 11, passkeys from Android 14, because older versions let no other app
-answer for them. What is marked with (?) is proved first, on the emulator.
+answer for them.
 
 ## Who answers, and what it holds
 
@@ -11,7 +11,7 @@ answer for them. What is marked with (?) is proved first, on the emulator.
 - Each request first sends `recheckDevice`, so the time counts before anything is shown.
 - Nothing of a request outlives its answer, except what somebody typed and may want to save: in memory, three minutes at
   most, gone with the answer.
-- The two pages (`ChooseActivity`, `SaveActivity`) are not exported, not in the recent apps, and as private as the app.
+- The pages (`FillActivity`, `SaveActivity`, `PasskeyActivity`) are not exported, not in the recent apps, and as private as the app.
 
 ## What they show
 
@@ -26,6 +26,10 @@ answer for them. What is marked with (?) is proved first, on the emulator.
 So Android gets names of logins that fit, and the password of the one that was chosen. It never gets the others: each line
 carries an `authentication` that asks Core at the tap. An open Account needs no second page for that.
 
+The other app starts that `authentication` itself and gets its result first. So the intent cannot be changed, it works
+once, and it answers with one login. For the same reason unlocking leads to the page of Bittery and not to a list for
+Android: the list would go through the other app, and it could fetch every login in it without anybody touching one.
+
 ## Who asks
 
 Never the name of a package alone. Android gives the package, and the app reads its signing certificate.
@@ -36,7 +40,7 @@ Never the name of a package alone. Android gives the package, and the app reads 
   only when somebody chooses it by hand on a page that says so.
 - **An app** belongs to a website if that website says so in its Digital Asset Links, for this package and this certificate
   (`delegate_permission/common.get_login_creds`). **Core checks it**, because it is a rule about secrets: it asks only
-  websites of saved logins whose name is in the package, over https, without redirects, with a limit for size and time.
+  websites of saved logins whose name is a part of the package, over https, without redirects, with a limit for size and time.
 - **An app without such a link** gets no suggestion. Whoever chooses a login by hand sees the app and the website side by
   side. "Next time too" is a question of its own. Core then remembers the yes on this phone, for the package with its
   certificate. It stands at the login, can be taken away there, and goes with the sign-out.
@@ -49,7 +53,7 @@ repository, as with the public suffixes, and a person reads the difference. The 
 
 ## Passkeys
 
-Core signs, and the host never sees a private key. Two new requests exist only with the feature `mobile`: the build for the
+Core signs, and the host never sees a private key. The requests exist only with the feature `mobile`: the build for the
 Web does not know them, so neither the Web nor the Extension can send one by mistake. They name the caller:
 
 - `browser { origin, clientDataHash }`. The hash is signed blindly, so it is only taken together with an origin that
@@ -89,5 +93,7 @@ a switch of its own; Bittery says so and opens that page. A line in Bittery show
 3. Autofill, then passkeys, then saving.
 4. On the emulator with Chrome, a small app signed with another key, and one that only copies the name of a browser.
 
-(?) Whether the app may read the certificate of every app that asks, without the permission to see all apps. If not,
-Bittery treats it as an app without a link. It never asks for that permission.
+**Which apps Bittery can see.** Browsers, because the manifest names them. Android hides every other app from it, and Bittery
+does not ask for the permission to see them all. So a new app first gets only "Choose in Bittery". As soon as somebody opens
+that page from there, Android lets Bittery read the certificate, and the page already knows which logins belong to the app.
+From then on they stand below the field, until the phone starts again.

@@ -11,13 +11,14 @@ export function withoutMobile(schema) {
 			/"#\/\$defs\/(\w+)"/g,
 		)) {
 			if (kept.has(name)) continue;
-			const { oneOf, ...definition } = schema.$defs[name];
-			kept.set(
-				name,
-				oneOf
-					? { ...definition, oneOf: oneOf.filter((one) => !one["x-mobile"]) }
-					: definition,
-			);
+			const definition = { ...schema.$defs[name] };
+			const { oneOf, properties } = definition;
+			if (oneOf) definition.oneOf = oneOf.filter((one) => !one["x-mobile"]);
+			if (properties)
+				definition.properties = Object.fromEntries(
+					Object.entries(properties).filter(([, one]) => !one["x-mobile"]),
+				);
+			kept.set(name, definition);
 			keep(kept.get(name));
 		}
 	};

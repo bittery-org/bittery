@@ -90,7 +90,7 @@ class EntryViewModelTest {
 					vaultId = "private",
 				)
 			val listed = ListedItem(category = ItemCategory.Login, favorite = false, itemId = "item", status = content.status, steps = emptyList(), title = "", vaultId = "private")
-			return flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content, listed))))
+			return flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content = content, listed = listed))))
 		}
 
 		var isOnline = true

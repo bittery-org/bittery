@@ -57,10 +57,17 @@ import com.bittery.mobile.ui.vaults.isWritable
 
 /** Where the Item lies, and who sees it there. */
 @Composable
-fun VaultLine(form: EntryForm, places: ItemPlacesProjection, onNew: (name: String) -> Unit) {
+fun VaultLine(
+	vaultId: String?,
+	places: ItemPlacesProjection,
+	onChoose: (vaultId: String) -> Unit,
+	isMissing: Boolean = false,
+	/** Without it only what is there can be chosen. */
+	onNew: ((name: String) -> Unit)? = null,
+) {
 	var isChoosing by remember { mutableStateOf(false) }
 	val label = stringResource(R.string.vault)
-	val chosen = places.vaults.find { it.vaultId == form.vaultId }
+	val chosen = places.vaults.find { it.vaultId == vaultId }
 	val who = chosen?.let { if (it.members.size > 1) stringResource(R.string.vault_people, it.members.size) else stringResource(R.string.vault_only_you) }
 	Row(
 		Modifier.fillMaxWidth()
@@ -83,7 +90,7 @@ fun VaultLine(form: EntryForm, places: ItemPlacesProjection, onNew: (name: Strin
 		if (who != null) Text(who, color = look.inkQuiet, style = Type.small)
 		Sign(R.drawable.lucide_chevron_down, size = 14.dp, tint = look.inkQuiet)
 	}
-	if (form.isVaultMissing && chosen == null) Problem(stringResource(R.string.form_problem_vault), Modifier.padding(horizontal = 16.dp))
+	if (isMissing && chosen == null) Problem(stringResource(R.string.form_problem_vault), Modifier.padding(horizontal = 16.dp))
 	if (isChoosing) {
 		val choices =
 			places.vaults.filter(VaultProjection::isWritable).map { vault ->
@@ -93,15 +100,15 @@ fun VaultLine(form: EntryForm, places: ItemPlacesProjection, onNew: (name: Strin
 		ChoiceSheet(
 			label,
 			choices,
-			form.vaultId,
-			{ form.vaultId = it },
+			vaultId,
+			onChoose,
 			onLeave = { isChoosing = false },
 			ask = stringResource(R.string.vault_find),
 			usual = places.recentVaultIds.take(MOST_RECENT).mapNotNull { id -> choices.find { it.value == id } },
 			usualTitle = stringResource(R.string.ui_choice_recent),
 			hasSearch = true,
 		) { typed ->
-			if (typed.isNotEmpty())
+			if (typed.isNotEmpty() && onNew != null)
 				SheetEntry(R.drawable.lucide_plus, stringResource(R.string.vault_new_named, typed), {
 					isChoosing = false
 					onNew(typed)
