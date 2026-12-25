@@ -68,6 +68,7 @@ USER root
 RUN rm /etc/nginx/conf.d/default.conf
 
 COPY --from=js-builder --chown=101:101 /app/apps/web/.generated/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 apps/web/nginx-headers.conf /etc/nginx/headers.conf
 COPY --from=js-builder --chown=101:101 /app/apps/web/dist/client /usr/share/nginx/html
 USER 101:101
 
