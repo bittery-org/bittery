@@ -5,6 +5,7 @@ import {
 } from "@bittery/client-runtime/client";
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { validateRuntimeRequest } from "../../../client-runtime/generated/runtime-protocol/validator.js";
+import { type BegunImport, withSent } from "./import-memory";
 import { type ImportMarks, ImportRun } from "./import-run";
 
 const draft = (title: string, category = "login") =>
@@ -30,6 +31,8 @@ function core({
 	const slow = new Map<string, () => OperationProjection["resolution"]>();
 	let revision = 0;
 	const batches: { vaultId: string; titles: string[] }[] = [];
+	/** What lies in the Vaults, as Core shows it. */
+	const items: { vaultId: string; data: object }[] = [];
 	const vaults: string[] = [];
 	const shortForms: Record<string, unknown> = {};
 	const settle = (
@@ -57,6 +60,10 @@ function core({
 				listeners.add(listener);
 				return () => listeners.delete(listener);
 			},
+		}),
+		items: () => ({
+			getSnapshot: () => ({ state: "ready", value: { items } }),
+			subscribe: () => () => {},
 		}),
 		createVault: async (input: { name: string; shortForm: string | null }) => {
 			const vaultId = `vault of ${input.name}`;
@@ -86,6 +93,12 @@ function core({
 			if (titles.includes("too large"))
 				throw new RuntimeRequestError("SIZE_REJECTED", "too large");
 			batches.push({ vaultId: input.vaultId, titles });
+			items.push(
+				...input.items.map(({ draft }) => ({
+					vaultId: input.vaultId,
+					data: draft,
+				})),
+			);
 			const batch = batches.length;
 			const operationId = settle(
 				"importItems",
@@ -102,8 +115,16 @@ function core({
 	};
 	return {
 		batches,
+		items,
 		vaults,
 		shortForms,
+		/** What a page finds that opens now, once it has asked Core. */
+		reopened: (marks: ImportMarks | undefined) =>
+			withSent(stored(marks) as BegunImport, operations),
+		/** So many other changes that Core keeps no answer to an import any more. */
+		forgetAnswers: () => {
+			operations = [];
+		},
 		/** The Server has these batches, and Core has not read the Account again yet. */
 		reach: async (count: number) => {
 			revision += 1;
@@ -166,6 +187,7 @@ test("each Vault of the file goes where the person said, in batches", async () =
 		vaultCount: 2,
 		shortFormCount: 0,
 		failures: [],
+		unclear: [],
 	});
 });
 
@@ -208,6 +230,7 @@ test("what cannot be saved does not take the rest along", async () => {
 		vaultCount: 1,
 		shortFormCount: 0,
 		failures: [{ name: "Work", count: 1 }],
+		unclear: [],
 	});
 
 	const refused = core({
@@ -225,6 +248,7 @@ test("what cannot be saved does not take the rest along", async () => {
 		vaultCount: 2,
 		shortFormCount: 0,
 		failures: [{ name: "Work", count: 1 }],
+		unclear: [],
 	});
 
 	// A note without a text is no note for Core, and nobody invents one.
@@ -289,6 +313,7 @@ test("after the page was closed it goes on behind the last batch", async () => {
 		vaultCount: 2,
 		shortFormCount: 2,
 		failures: [],
+		unclear: [],
 	});
 	expect(batches.map(({ titles }) => titles.length)).toEqual([200, 1, 3]);
 	// Nor does a Vault come twice.
@@ -296,22 +321,86 @@ test("after the page was closed it goes on behind the last batch", async () => {
 	expect(shortForms).toEqual({ work: "AB", "vault of Club": "CD" });
 });
 
-test("a batch that was on its way when the page closed comes once", async () => {
+/** An import of 401 Items whose page closed while the last one was on its way. */
+async function closedWhileSending(client: ReturnType<typeof core>) {
 	const parts = [{ name: "Work", vaultId: "work", items: drafts(401) }];
-	const { run, batches } = core();
 	const seen: ImportMarks[] = [];
-	await run(parts, (marks) => seen.push(stored(marks))).go(here(), () => {});
+	await client
+		.run(parts, (marks) => seen.push(stored(marks)))
+		.go(here(), () => {});
 	const sending = seen.filter(({ sent }) => sent).at(-1);
+	return { parts, sending };
+}
 
+test("a batch that was on its way when the page closed comes once", async () => {
+	const client = core();
+	const { parts, sending } = await closedWhileSending(client);
+	const goOn = () =>
+		client.run(parts, () => {}, client.reopened(sending)).go(here(), () => {});
 	// Core has it already.
-	const report = await run(parts, () => {}, sending).go(here(), () => {});
-	expect(report?.importedCount).toBe(401);
-	expect(batches).toHaveLength(3);
+	expect(await goOn()).toMatchObject({ importedCount: 401, unclear: [] });
+	// It is long there, and Core does not say so any more.
+	client.forgetAnswers();
+	expect(await goOn()).toMatchObject({ importedCount: 401, unclear: [] });
+	expect(client.batches).toHaveLength(3);
 
 	// Core never got it.
 	const other = core();
-	await other.run(parts, () => {}, sending).go(here(), () => {});
+	await other
+		.run(parts, () => {}, other.reopened(sending))
+		.go(here(), () => {});
 	expect(other.batches.map(({ titles }) => titles)).toEqual([["Item 400"]]);
+});
+
+test("what looks the same and was there before does not count as a batch that has come", async () => {
+	const { run, items, batches, reopened } = core();
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(2) }];
+	items.push(
+		...drafts(2).map(({ draft }) => ({ vaultId: "work", data: draft })),
+	);
+	const begun = {
+		parts: [
+			{
+				vaultId: "work",
+				next: 0,
+				underWay: [],
+				missing: 0,
+				unclear: 0,
+				isTidied: false,
+				isReady: true,
+			},
+		],
+		sent: { part: 0, count: 2, knownIds: [], alike: 2 },
+	};
+	expect(
+		await run(parts, () => {}, reopened(begun)).go(here(), () => {}),
+	).toMatchObject({ importedCount: 2, unclear: [] });
+	expect(batches).toHaveLength(1);
+});
+
+test("a batch of which only some Items are there is open, and it is not sent again", async () => {
+	const client = core();
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(3) }];
+	const seen: ImportMarks[] = [];
+	await client
+		.run(parts, (marks) => seen.push(stored(marks)))
+		.go(here(), () => {});
+	const sending = seen.find(({ sent }) => sent);
+	client.forgetAnswers();
+	// Somebody has given one of them another name since.
+	client.items[0] = { vaultId: "work", data: draft("Bakery").draft };
+	expect(
+		await client
+			.run(parts, () => {}, client.reopened(sending))
+			.go(here(), () => {}),
+	).toEqual({
+		importedCount: 0,
+		vaultCount: 0,
+		shortFormCount: 0,
+		failures: [],
+		unclear: [{ name: "Work", count: 3 }],
+	});
+	expect(client.batches).toHaveLength(1);
 });
 
 test("an Account that locks stops the import, and nothing counts as missing", async () => {
@@ -418,19 +507,63 @@ test("whoever comes back while Core still sends waits for that, and hears what w
 	expect(batches).toHaveLength(3);
 });
 
-test("on hold Core gets no more, and what it has still arrives", async () => {
-	const { run, batches, answer } = core({
-		isSlow: true,
+test("what Core has refused is not on its way, so the import of another file does not count for it", async () => {
+	const { run, batches } = core();
+	let marks: ImportMarks | undefined;
+	const first = run([{ name: "A", vaultId: "a", items: drafts(1) }], (next) => {
+		marks = stored(next);
 	});
-	const importing = run([
-		{ name: "Work", vaultId: "work", items: drafts(601) },
-	]);
-	const held = importing.go(here(), () => {
-		if (batches.length === 2) importing.hold();
+	const { runtime } = first as unknown as {
+		runtime: { importItems: () => Promise<unknown> };
+	};
+	const { importItems } = runtime;
+	runtime.importItems = async () => {
+		throw new RuntimeRequestError("STORAGE_UNAVAILABLE", "the disk is full");
+	};
+	expect(await first.go(here(), () => {})).toBeNull();
+	runtime.importItems = importItems;
+	expect(marks?.sent).toBeUndefined();
+
+	await run([{ name: "B", vaultId: "b", items: drafts(1) }]).go(
+		here(),
+		() => {},
+	);
+	const again = run(
+		[{ name: "A", vaultId: "a", items: drafts(1) }],
+		() => {},
+		marks,
+	);
+	expect(await again.go(here(), () => {})).toMatchObject({ importedCount: 1 });
+	expect(batches.map(({ vaultId }) => vaultId)).toEqual(["b", "a"]);
+});
+
+test("on hold nobody waits for the Server, and what Core has is not sent again", async () => {
+	const { run, batches, answer } = core({ isSlow: true });
+	let marks: ImportMarks | undefined;
+	const parts = [{ name: "Work", vaultId: "work", items: drafts(201) }];
+	const importing = run(parts, (next) => {
+		marks = stored(next);
 	});
+	const held = importing.go(here(), () => {});
 	await soon();
 	expect(batches).toHaveLength(2);
+	importing.hold();
+	expect(await Promise.race([held, soon()])).toBeNull();
+	expect(importing.progress).toMatchObject({ done: 0, isHandedOver: true });
+
+	const second = run(parts, () => {}, marks).go(here(), () => {});
+	await soon();
 	await answer();
-	expect(await held).toBeNull();
-	expect(importing.progress).toMatchObject({ done: 400, isHandedOver: false });
+	expect(await second).toMatchObject({ importedCount: 201, failures: [] });
+	expect(batches).toHaveLength(2);
+});
+
+test("two folders in one Vault are one Vault", async () => {
+	const { run } = core();
+	expect(
+		await run([
+			{ name: "Work", vaultId: "home", items: drafts(1) },
+			{ name: "Club", vaultId: "home", items: drafts(1) },
+		]).go(here(), () => {}),
+	).toMatchObject({ importedCount: 2, vaultCount: 1 });
 });
