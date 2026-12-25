@@ -41,8 +41,6 @@ android {
 			keyAlias = System.getenv("BITTERY_ANDROID_KEY_ALIAS")
 			keyPassword = System.getenv("BITTERY_ANDROID_KEY_PASSWORD")
 		}
-	// The smoke test runs on what is published, and all the others on what is developed.
-	testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
 	buildTypes {
 		debug {
 			// Beside the real app, so its data stays apart.

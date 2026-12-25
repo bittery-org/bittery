@@ -1,4 +1,4 @@
-package com.bittery.mobile
+package com.bittery.smoke
 
 import android.os.Bundle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,8 +39,7 @@ class SmokeTest {
 		val server = given.getString("server")
 		assumeTrue("No Server was named", server != null)
 		val password = checkNotNull(given.getString("password"))
-		val context = InstrumentationRegistry.getInstrumentation().targetContext
-		context.startActivity(checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)))
+		phone.executeShellCommand("am start -W -n com.bittery.mobile/.MainActivity")
 
 		write("Where is your Bittery?", checkNotNull(server))
 		press("Continue")

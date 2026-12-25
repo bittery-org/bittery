@@ -152,7 +152,7 @@ apps/android/                    Gradle root: settings, gradle/libs.versions.tom
 | ViewModel tests with `FakeCore` | JVM | The decisions Kotlin makes |
 | Manifest list, page sizes, `lintRelease`, release build | CI | Packaging and exported components |
 | `DeviceKeysTest` | Emulator | The real Keystore |
-| `SmokeTest` against the real Server | Emulator, Android 11 and the newest | The product works, built with R8 |
+| `SmokeTest` in the module `smoke`, against the real Server | Emulator, Android 11 and the newest | The published app works. The test has a process of its own, so R8 keeps nothing for it |
 
 By hand before a release, on a real phone: fingerprint, a newly added fingerprint, the recent-apps picture, clipboard
 clearing in the background, Auto-lock over ten minutes in the pocket. No screenshot tests and no tests of single
