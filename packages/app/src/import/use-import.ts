@@ -3,6 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { plain } from "@bittery/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
+import { waitForOperations } from "../runtime/runtime-import-progress";
 import type { ImportProviderId } from "./formats";
 import {
 	type BegunImport,
@@ -11,6 +12,7 @@ import {
 	forgetImport,
 	hashOf,
 	importAlone,
+	isHandedOver,
 	otherImportEnds,
 	rememberImport,
 } from "./import-memory";
@@ -116,6 +118,10 @@ export function useImport() {
 						: [],
 				),
 			};
+			const begun = begunOf(found);
+			// Core has brought everything meanwhile, so this is a new import of the same file.
+			if (begun && isHandedOver(begun) && !(await isUnderWay(begun, signal)))
+				forgetImport(accountId, hash);
 			setState(goOnWith(found) ?? { at: "found", ...found });
 		} catch (error) {
 			if (signal?.aborted) return;
@@ -176,6 +182,21 @@ export function useImport() {
 				each.total === found.itemCount &&
 				each.parts.length === found.vaults.length,
 		);
+	const isUnderWay = async ({ parts }: BegunImport, signal?: AbortSignal) => {
+		const ids = parts.flatMap(({ underWay }) =>
+			underWay.map(({ operationId }) => operationId),
+		);
+		return waitForOperations(
+			runtime,
+			accountId ?? "",
+			signal ?? new AbortController().signal,
+			({ operations }) =>
+				operations.some(
+					({ operationId, resolution }) =>
+						resolution !== "applied" && ids.includes(operationId),
+				),
+		);
+	};
 	/** Shows how far this file is, if an import of it has begun. */
 	const goOnWith = (found: Found): ImportState | null => {
 		const begun = begunOf(found);

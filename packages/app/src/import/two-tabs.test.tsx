@@ -57,7 +57,7 @@ const runtime = {
 			);
 			for (const listener of listeners) listener();
 		};
-		return { operationId };
+		return { operationId, replicaRevision: "1" };
 	},
 };
 const react = await import("@bittery/client-runtime/react");
@@ -158,7 +158,14 @@ test("an import on hold that another tab has ended does not begin again", async 
 		hash: await hashOf("Bakery"),
 		total: 1,
 		parts: [
-			{ vaultId: "home", next: 0, missing: 0, isTidied: false, isReady: true },
+			{
+				vaultId: "home",
+				next: 0,
+				underWay: [],
+				missing: 0,
+				isTidied: false,
+				isReady: true,
+			},
 		],
 	};
 	localStorage.setItem(
@@ -173,6 +180,39 @@ test("an import on hold that another tab has ended does not begin again", async 
 	expect(first.at().at).toBe("done");
 	await second.goOn();
 	expect(second.at()).toEqual({ at: "provider", isOverElsewhere: true });
+	expect(batches).toHaveLength(1);
+});
+
+test("the same file comes again once Core has brought everything that a closed page left to it", async () => {
+	const left = (operationId: string) =>
+		hashOf("Bakery").then((hash) => ({
+			hash,
+			total: 1,
+			parts: [
+				{
+					vaultId: "home",
+					next: 1,
+					underWay: [{ operationId, count: 1 }],
+					missing: 0,
+					isTidied: false,
+					isReady: true,
+				},
+			],
+		}));
+	const store = async (operationId: string) =>
+		localStorage.setItem(
+			"bittery_begun_imports_account",
+			JSON.stringify([await left(operationId)]),
+		);
+	operations = [
+		{ operationId: "sending", kind: "importItems", resolution: "pending" },
+	];
+	await store("sending");
+	expect((await tab()).at()).toMatchObject({ at: "running" });
+	await store("long there");
+	const later = await tab();
+	expect(later.at().at).toBe("found");
+	await later.start();
 	expect(batches).toHaveLength(1);
 });
 

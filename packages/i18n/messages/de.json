@@ -1095,6 +1095,7 @@
 	"import_unchanged": "Unverändert importieren",
 	"import_count": "{done} von {total}",
 	"import_running_text": "Alles wird auf diesem Gerät verschlüsselt. Bricht es ab, geht es später hier weiter, ohne Doppelte.",
+	"import_handed_over_text": "Bittery hat jetzt alle und sendet sie. Du kannst diese Seite verlassen, sie kommen trotzdem an.",
 	"import_held_at": "Bei {done} von {total}",
 	"import_held_text": "Angehalten. Was da ist, bleibt da, und nichts kommt doppelt.",
 	"import_hold": "Anhalten",

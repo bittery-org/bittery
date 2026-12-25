@@ -1095,6 +1095,7 @@
 	"import_unchanged": "Import unchanged",
 	"import_count": "{done} of {total}",
 	"import_running_text": "Everything is encrypted on this device. If it breaks off, it goes on here later, without duplicates.",
+	"import_handed_over_text": "Bittery has all of them now and is sending them. You can leave this page, they keep coming.",
 	"import_held_at": "At {done} of {total}",
 	"import_held_text": "On hold. What is there stays there, and nothing comes twice.",
 	"import_hold": "Hold",

@@ -3,7 +3,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { IconImport } from "@bittery/ui/icons";
 import { useEffect } from "react";
 import { useLoss } from "../frame/leaving";
-import { useBegunImports } from "../import/import-memory";
+import { isHandedOver, useBegunImports } from "../import/import-memory";
 import {
 	ChooseFile,
 	ChooseProvider,
@@ -25,7 +25,8 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	const { openId } = useSettings();
 	const operations = useRuntimeOperations(accountId);
 	const { state, suggestions, reset } = importing;
-	const begun = useBegunImports(accountId);
+	// What Core has completely needs nobody any more.
+	const begun = useBegunImports(accountId).filter((it) => !isHandedOver(it));
 	const isOpen = openId === "import";
 	// What somebody has only looked at is not kept. An import that has begun is.
 	useEffect(() => {
@@ -34,9 +35,9 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 
 	const isRunning = state.at === "running";
 	const isElsewhere = state.at === "elsewhere";
-	// Whoever has only chosen an old file again has nothing to lose yet.
+	// Whoever has only chosen an old file again has nothing to lose yet, and what Core has it brings itself.
 	useLoss(
-		isRunning && !state.isFromBefore
+		isRunning && !state.isFromBefore && !state.progress.isHandedOver
 			? {
 					title: m.import_leave_question(),
 					text: m.import_leave_text(),
