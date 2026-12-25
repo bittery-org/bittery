@@ -52,6 +52,10 @@ async function setUp() {
 		asksFor: [] as string[],
 		opens: true,
 		refuses: false,
+		isEmpty: false,
+		takes: true,
+		taken: [] as unknown[],
+		requests: 0,
 	};
 	const listeners = new Set<() => void>();
 	const requests = () => core.asksFor.map((requestId) => ({ requestId }));
@@ -61,7 +65,10 @@ async function setUp() {
 				listeners.add(listener);
 				return () => listeners.delete(listener);
 			},
-			getSnapshot: () => ({ state: "locked", accounts: [core.account] }),
+			getSnapshot: () => ({
+				state: "locked",
+				accounts: core.isEmpty ? [] : [core.account],
+			}),
 		}),
 		followDesktopApp: async (_: string, accounts: unknown) => {
 			followed.push(accounts);
@@ -69,6 +76,16 @@ async function setUp() {
 			return requests();
 		},
 		requestUnlockKey: async () => requests(),
+		requestAccounts: async ({ asker }: { asker: string }) => {
+			expect(asker).toBe("extension-1");
+			core.requests += 1;
+			return { requestId: `${core.requests}` };
+		},
+		takeAccounts: async (answer: unknown) => {
+			core.taken.push(answer);
+			if (!core.takes) throw new Error("it opens nothing");
+			return ["a"];
+		},
 		unlockWithKey: async () => {
 			if (!core.opens) throw new Error("another password");
 		},
@@ -219,6 +236,8 @@ test("a window hears of the app once it is known whether that opens by itself", 
 	expect(later.received.at(-1)).toEqual({
 		biometrics: TOUCH_ID,
 		hasRefused: false,
+		canConnect: false,
+		connecting: null,
 	} as never);
 
 	await later.say({ type: "lock" });
@@ -268,4 +287,77 @@ test("what the app has said counts for an Account that comes later", async () =>
 	expect(followed).toEqual([accounts, accounts]);
 	await change();
 	expect(followed).toHaveLength(2);
+});
+
+const ACCOUNTS = [{ serverUrl: "s", userId: "u", isOpen: true }];
+
+/** Nobody is signed in here, and the app has an Account. */
+async function firstStart() {
+	const it = await setUp();
+	it.core.isEmpty = true;
+	await it.hear({ accounts: ACCOUNTS });
+	const window = port<ToAppWindow>();
+	it.link.serveWindow(window.port);
+	await settle();
+	const connecting = () => window.received.at(-1)?.connecting;
+	const said = (type: string) =>
+		it.last().received.filter((message) => message.type === type);
+	return { ...it, window, connecting, said };
+}
+
+test("the Accounts of the app are stored before it hears that they are here", async () => {
+	const { core, window, last, connecting, said } = await firstStart();
+	expect(window.received.at(-1)).toMatchObject({
+		canConnect: true,
+		connecting: null,
+	});
+	await window.say({ type: "connect" });
+	// A second click asks nobody again.
+	await window.say({ type: "connect" });
+	expect(said("requestAccounts")).toEqual([
+		{ type: "requestAccounts", request: { requestId: "1" } },
+	] as never);
+	expect(connecting()).toBe("asks");
+	// The window closes as soon as the app comes to the front.
+	await window.leave();
+	const other = { requestId: "7", publicKey: "k", sealed: "s" };
+	await last().say({ type: "accounts", answer: other });
+	expect(core.taken).toEqual([]);
+	const answer = { ...other, requestId: "1" };
+	await last().say({ type: "accounts", answer });
+	expect(core.taken).toEqual([answer]);
+	expect(said("accountsTaken")).toEqual([
+		{ type: "accountsTaken", requestId: "1" },
+	]);
+	await last().say({ type: "accounts", answer });
+	expect(core.taken).toHaveLength(1);
+});
+
+test("after a no, and after what opens nothing, somebody can try again", async () => {
+	const { core, window, last, connecting, said } = await firstStart();
+	await window.say({ type: "connect" });
+	await last().say({ type: "accountsRefused", requestId: "7" });
+	expect(connecting()).toBe("asks");
+	await last().say({ type: "accountsRefused", requestId: "1" });
+	expect(connecting()).toBe("refused");
+
+	core.takes = false;
+	await window.say({ type: "connect" });
+	const answer = { requestId: "2", publicKey: "k", sealed: "s" };
+	await last().say({ type: "accounts", answer });
+	expect(connecting()).toBe("refused");
+	expect(said("accountsTaken")).toEqual([]);
+
+	await window.say({ type: "connect" });
+	expect(connecting()).toBe("asks");
+	await last().leave();
+	expect(connecting()).toBeNull();
+});
+
+test("whoever has an Account here is not offered those of the app", async () => {
+	const { link, hear } = await setUp();
+	const window = port<ToAppWindow>();
+	link.serveWindow(window.port);
+	await hear({ accounts: ACCOUNTS });
+	expect(window.received.at(-1)?.canConnect).toBe(false);
 });

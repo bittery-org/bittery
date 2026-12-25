@@ -45,3 +45,14 @@ test("what a website embeds asks for nobody, also the window", () => {
 	const fake = { origin, url: `${origin}/list.html`, ...embedded };
 	expect(asks(fake)).toBeUndefined();
 });
+
+test("only the service worker speaks for the browser", () => {
+	const url = `${EXTENSION}/service-worker-loader.js`;
+	expect(asks({ url })).toEqual({ kind: "browser" });
+	expect(asks({ url, tab, frameId: 0 })).toBeUndefined();
+	expect(asks({ url: `${url}?` })).toBeUndefined();
+	const origin = "https://shop.example";
+	const fake = { origin, url: `${origin}/service-worker-loader.js`, tab };
+	expect(asks({ ...fake, frameId: 0 })).toMatchObject({ kind: "website" });
+	expect(asks({ url: fake.url })).toBeUndefined();
+});

@@ -40,6 +40,19 @@ pub fn apps_of(native_host: &Path) -> Vec<PathBuf> {
     folders.iter().flat_map(of_folder).collect()
 }
 
+/// The program that has started this one.
+#[cfg(unix)]
+pub fn parent() -> Option<PathBuf> {
+    let parent = std::os::unix::process::parent_id();
+    program_of(parent).ok()
+}
+
+/// A shell stands in between there, so it says nothing.
+#[cfg(windows)]
+pub fn parent() -> Option<PathBuf> {
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn program_of(process: u32) -> io::Result<PathBuf> {
     // The link of a file that was replaced meanwhile leads nowhere, so that is refused too.

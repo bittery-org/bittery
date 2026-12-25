@@ -53,7 +53,7 @@ export interface FillDesk {
 	/** For a choice that was not made in the window. */
 	allow(wish: FillWish | MadeWish): void;
 	/** Whether somebody shows the fields of this page now. */
-	pointing(website: Website): { cancel(): void } | undefined;
+	pointing(website: Website): { accountId: string; cancel(): void } | undefined;
 }
 
 export function createFillDesk(
@@ -128,7 +128,8 @@ export function createFillDesk(
 			const mine = open;
 			if (!mine || !("points" in mine) || !mine.points) return;
 			if (mine.tabId !== tabId || mine.origin !== origin) return;
-			return { cancel: () => mine.tell("nothing") };
+			const { accountId } = mine;
+			return { accountId, cancel: () => mine.tell("nothing") };
 		},
 		serveWindow(port) {
 			let mine: Open | undefined;

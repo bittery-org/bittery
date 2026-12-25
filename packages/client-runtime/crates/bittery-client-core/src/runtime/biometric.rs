@@ -402,6 +402,40 @@ impl Runtime {
         Ok(RuntimeResponse::BiometricUnlock { accounts })
     }
 
+    /// The person is there now. For something in an Account that is open already, so the key that it
+    /// releases is not needed.
+    pub(super) async fn prove_with_biometrics(
+        &self,
+        account_id: &AccountId,
+        message: &str,
+    ) -> Result<(), RuntimeError> {
+        let refused = |failure: BiometricFailure| match failure {
+            BiometricFailure::Cancelled => ended_meanwhile(),
+            _ => RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "biometrics do not prove the person",
+            ),
+        };
+        let port = self.biometric_port();
+        let hardware = port.hardware().await?;
+        let period = self.reentry_period().await?;
+        let material = self.biometric_material(account_id, &hardware, period);
+        let (_, _, document) = material.await.map_err(refused)?;
+        let prompt = Prompt(RequestCancellation::new());
+        let _only_one = self.biometric.prompt.lock().await;
+        let result = match document.device_key()? {
+            StoredDeviceKey::Plain(_) => port.authenticate(message, prompt.0.clone()).await,
+            StoredDeviceKey::Sealed(sealed) => {
+                let opened = port.open(account_id, &sealed, message, prompt.0.clone());
+                match opened.await {
+                    Ok(_) => BiometricPromptResult::Authenticated,
+                    Err(result) => result,
+                }
+            }
+        };
+        prompt_failure(result).map_or(Ok(()), |failure| Err(refused(failure)))
+    }
+
     /// The copy opens with nothing any more, so biometric unlock is off.
     async fn give_up_key(&self, account_id: &AccountId, port: &dyn BiometricPort) {
         let Ok(_storage) = self.storage_of(account_id).await else {

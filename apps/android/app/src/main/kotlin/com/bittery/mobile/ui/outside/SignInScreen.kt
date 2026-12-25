@@ -98,7 +98,7 @@ fun SignInScreen(
 			entryProvider {
 				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, refusal, onLeave, onOtherAccount) }
 				entry(SignInStep.Email) { EmailStep(model, now) }
-				entry(SignInStep.SecretKey) { SecretKeyStep(model, now) }
+				entry(SignInStep.SecretKey) { SecretKeyStep(model, now, onForgotten) }
 				entry(SignInStep.Password) { PasswordStep(model, now, onForgotten) }
 			},
 	)
@@ -254,9 +254,9 @@ private fun EmailStep(model: SignInViewModel, now: SignIn) {
 }
 
 @Composable
-private fun SecretKeyStep(model: SignInViewModel, now: SignIn) =
+private fun SecretKeyStep(model: SignInViewModel, now: SignIn, onForgotten: () -> Unit) =
 	Step(SignInStep.SecretKey, now, R.string.sign_in_key_title, stringResource(R.string.sign_in_key_text), sheet = { KitPicture(now.keyBegins) }) {
-		KeyForm(model.secretKey, onDone = model::next, onBack = model::back, begins = now.keyBegins)
+		KeyForm(model.secretKey, onDone = model::next, onBack = model::back, begins = now.keyBegins, onLost = onForgotten)
 	}
 
 @Composable

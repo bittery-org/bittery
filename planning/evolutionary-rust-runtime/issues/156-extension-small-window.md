@@ -1,7 +1,6 @@
 # 156 — The small window, the keys and the right mouse button
 
 Status: ready-for-agent
-Blocked by: 155
 
 What the Extension needs around filling in. Most of the window is the page itself and needs no ticket.
 
@@ -18,8 +17,7 @@ What the Extension needs around filling in. Most of the window is the page itsel
   shows which login it goes to before it saves. It accepts only codes for one-time codes. The first code is filled in at
   once.
 - **Passkeys:** done, except for the look. The question opens in the window at the icon and not as a card on the page.
-- **First start:** with the desktop app one click and Touch ID, and the Accounts come with the address of their Server.
-  Without it: address, email and master password, Secret Key.
+- **First start:** done, see [ADR 0004](../../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md).
 
 **Left out:** settings that only repeat those of Bittery, and a menu that lists single logins by name.
 

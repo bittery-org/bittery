@@ -6,6 +6,7 @@
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 
+pub mod account_handover;
 pub mod attachment_blob;
 pub mod encryption;
 pub mod error;
@@ -22,6 +23,7 @@ pub mod totp;
 pub mod unlock_handover;
 pub mod uuid;
 
+pub use account_handover::{open_account, seal_account};
 pub use encryption::{
     decrypt, decrypt_with_aad, encrypt, encrypt_with_aad, generate_encryption_key, AadContext,
     EncryptedData,
