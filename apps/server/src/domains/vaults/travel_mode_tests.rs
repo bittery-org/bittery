@@ -168,6 +168,91 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
     .await;
 }
 
+/// Goes through the contract, so that a new route or a new kind of ID cannot be forgotten.
+#[tokio::test]
+async fn every_route_refuses_what_belongs_to_a_vault_that_does_not_stay() {
+    // What the path of a route can name, and whose Vault that is.
+    let of_a_vault = [
+        ("vaultId", "VAULT"),
+        ("itemId", "VAULT_item"),
+        ("attachmentId", "VAULT_file"),
+        ("linkId", "VAULT_link"),
+        ("planId", "VAULT_plan"),
+    ];
+    let of_no_vault = [
+        "attemptId",
+        "invitationId",
+        "kind",
+        "operationId",
+        "sessionId",
+        "teamId",
+        "token",
+        "userId",
+    ];
+    with_api_test_app("travel_mode_routes", |app| async move {
+        let headers = seed(&app).await;
+        for vault in ["passport_vault", "secret_vault_1"] {
+            query("INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at) VALUES ($1 || '_plan', $1, 'alice', 1, now() + interval '1 hour', now() + interval '1 hour')")
+                .bind(vault)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+        }
+        enable(&app, &headers, &["passport_vault"]).await;
+        let contract: Value = serde_json::from_str(&crate::openapi_json()).unwrap();
+        let mut refused = 0;
+        for (path, operations) in contract["paths"].as_object().unwrap() {
+            let names: Vec<_> = path
+                .split('/')
+                .filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
+                .collect();
+            for name in &names {
+                let is_known = of_no_vault.contains(name) || of_a_vault.iter().any(|(it, _)| it == name);
+                assert!(is_known, "{path}: decide what {name} is during a journey");
+            }
+            let is_of_a_vault = |name: &&str| of_a_vault.iter().any(|(it, _)| it == name);
+            if !names.iter().any(is_of_a_vault) {
+                continue;
+            }
+            let fill = |vault: &str| {
+                let path = of_a_vault.iter().fold(path.clone(), |path, (name, id)| {
+                    path.replace(&format!("{{{name}}}"), &id.replace("VAULT", vault))
+                });
+                path.replace("{userId}", "bob").replace("{kind}", "item")
+            };
+            for (method, operation) in operations.as_object().unwrap() {
+                let Ok(method) = method.to_uppercase().parse::<Method>() else {
+                    continue;
+                };
+                let ask = async |vault: &str| {
+                    let path = fill(vault);
+                    app.api_json(method.clone(), &path, Some(json!({})), headers.clone()).await
+                };
+                let outcome = "#/components/schemas/OperationOutcome";
+                let answer = &operation["responses"]["200"]["content"]["application/json"];
+                let takes_queued_work = answer["schema"]["$ref"] == outcome;
+                let home = ask("secret_vault_1").await;
+                let is_refused = [
+                    (StatusCode::FORBIDDEN, "Access denied to this vault"),
+                    (StatusCode::NOT_FOUND, "Not found"),
+                ]
+                .contains(&(home.status, home.body["detail"].as_str().unwrap_or_default()));
+                assert_eq!(is_refused, !takes_queued_work, "{method} {path}: {}", home.body);
+                refused += usize::from(is_refused);
+            }
+        }
+        assert!(refused > 20, "{refused}");
+        let (status, _) = get(
+            &app,
+            &headers,
+            "/api/v1/vault-key-rotation-plans/passport_vault_plan/preparation/item",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn only_the_master_password_brings_a_vault_back() {
     with_api_test_app("travel_mode_twice", |app| async move {
