@@ -4,16 +4,20 @@ import {
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 import type {
+	ItemProjection,
 	OperationProjection,
+	OperationsProjection,
 	RuntimeErrorCode,
 } from "@bittery/client-runtime/protocol";
-import { waitForOperations } from "../runtime/runtime-import-progress";
+import { waitFor } from "../runtime/runtime-import-progress";
 import {
 	arrivedOf,
 	type Batch,
 	isKnown,
 	type PartMark,
 	type SentItems,
+	thereOf,
+	withArrived,
 } from "./import-memory";
 
 /** So many Items go to Core at once. */
@@ -47,6 +51,8 @@ export interface ImportReport {
 	shortFormCount: number;
 	/** What did not come along, for each Vault of the file. */
 	failures: { name: string; count: number }[];
+	/** The same for what may have come along or not. */
+	unclear: { name: string; count: number }[];
 }
 
 /** How far an import is, for whoever goes on with it. */
@@ -57,7 +63,7 @@ export interface ImportMarks {
 
 type Runtime = Pick<
 	RuntimeClient,
-	"createVault" | "updateVault" | "importItems" | "operations"
+	"createVault" | "updateVault" | "importItems" | "operations" | "items"
 >;
 
 type RunningPart = ImportPart & PartMark;
@@ -70,8 +76,21 @@ const STOPS_ALL: readonly RuntimeErrorCode[] = [
 	"AUTHENTICATION_REQUIRED",
 	"STORAGE_UNAVAILABLE",
 ];
+/** Only after these it is open whether Core has what it got. Everything else is a clear no. */
+const LEAVES_OPEN: readonly RuntimeErrorCode[] = [
+	"RUNTIME_CLOSED",
+	"CANCELLED",
+];
 const isCode = (error: unknown, codes: readonly RuntimeErrorCode[]) =>
 	error instanceof RuntimeRequestError && codes.includes(error.code);
+
+/** What tells an Item apart. Core shows it without its secret keys. */
+const looksOf = ({ data }: ImportItemDraft["draft"] | ItemProjection["data"]) =>
+	JSON.stringify(
+		["title", "url", "username", "password", "cardNumber", "note", "notes"].map(
+			(name) => (data as unknown as Record<string, unknown>)[name] ?? "",
+		),
+	);
 
 /**
  * Saves an import Vault by Vault. Core gets all batches of a Vault at once, because it reads the whole
@@ -81,9 +100,10 @@ const isCode = (error: unknown, codes: readonly RuntimeErrorCode[]) =>
 export class ImportRun {
 	private readonly parts: RunningPart[];
 	private sent: SentItems | undefined;
-	/** Core was here when it accepted the last new Vault. */
-	private madeAt = 0n;
-	private isHeld = false;
+	/** Core was here when it accepted something from this import last. */
+	private acceptedAt = 0n;
+	/** Ends when somebody holds the import or leaves the page. Then nobody waits for the Server any more. */
+	private waiting = new AbortController();
 
 	constructor(
 		private readonly runtime: Runtime,
@@ -99,6 +119,7 @@ export class ImportRun {
 			next: 0,
 			underWay: [],
 			missing: 0,
+			unclear: 0,
 			isReady: false,
 			isTidied: part.shortForm !== undefined,
 			...part,
@@ -118,20 +139,24 @@ export class ImportRun {
 		};
 	}
 
-	/** What Core has already still arrives. */
+	/** Stops at once. What Core has already still arrives, and whoever goes on asks for it then. */
 	hold() {
-		this.isHeld = true;
+		this.waiting.abort();
 	}
 
 	/**
 	 * Answers with the report, or with nothing if it was held or cannot go on right now. Leaving through
-	 * `signal` rejects.
+	 * `left` rejects.
 	 */
 	async go(
-		signal: AbortSignal,
+		left: AbortSignal,
 		onProgress: () => void,
 	): Promise<ImportReport | null> {
-		this.isHeld = false;
+		left.throwIfAborted();
+		const waiting = new AbortController();
+		this.waiting = waiting;
+		const { signal } = waiting;
+		left.addEventListener("abort", () => waiting.abort(), { once: true });
 		try {
 			// From here on another tab with the same file knows about it.
 			this.remember();
@@ -140,47 +165,48 @@ export class ImportRun {
 			for (const step of [this.prepare, this.fill])
 				for (const part of this.parts) {
 					if (arrivedOf(part) >= part.items.length) continue;
-					if (this.isHeld) return null;
+					signal.throwIfAborted();
 					onProgress();
 					await this.orGiveUp(part, signal, () =>
 						step.call(this, part, signal, onProgress),
 					);
 				}
 		} catch (error) {
-			if (signal.aborted || !isCode(error, STOPS_ALL)) throw error;
+			if (left.aborted || !(signal.aborted || isCode(error, STOPS_ALL)))
+				throw error;
+			if (signal.aborted) await this.countArrived(left);
 			return null;
 		}
-		if (this.isHeld && this.progress.done < this.progress.total) return null;
 		onProgress();
 		return this.report;
 	}
 
 	private get report(): ImportReport {
-		const counts = this.parts.map(({ name, items, missing, isTidied }) => ({
-			name,
-			count: missing,
-			isTidied,
-			imported: items.length - missing,
-		}));
-		const filled = counts.filter(({ imported }) => imported > 0);
+		const filled = this.parts.filter((part) => thereOf(part) > 0);
+		const vaultsOf = (parts: readonly RunningPart[]) =>
+			new Set(parts.map(({ vaultId }) => vaultId)).size;
+		const countsOf = (what: "missing" | "unclear") =>
+			this.parts
+				.filter((part) => part[what] > 0)
+				.map((part) => ({ name: part.name, count: part[what] }));
 		return {
-			importedCount: filled.reduce((sum, { imported }) => sum + imported, 0),
-			vaultCount: filled.length,
-			shortFormCount: filled.filter(({ isTidied }) => isTidied).length,
-			failures: counts
-				.filter(({ count }) => count > 0)
-				.map(({ name, count }) => ({ name, count })),
+			importedCount: filled.reduce((sum, part) => sum + thereOf(part), 0),
+			vaultCount: vaultsOf(filled),
+			shortFormCount: vaultsOf(filled.filter(({ isTidied }) => isTidied)),
+			failures: countsOf("missing"),
+			unclear: countsOf("unclear"),
 		};
 	}
 
 	private remember() {
 		this.onMarks({
 			parts: this.parts.map(
-				({ vaultId, next, underWay, missing, isTidied, isReady }) => ({
+				({ vaultId, next, underWay, missing, unclear, isTidied, isReady }) => ({
 					vaultId,
 					next,
 					underWay,
 					missing,
+					unclear,
 					isTidied,
 					isReady,
 				}),
@@ -201,39 +227,68 @@ export class ImportRun {
 			if (signal.aborted || isCode(error, STOPS_ALL)) throw error;
 			part.missing += part.items.length - part.next;
 			part.next = part.items.length;
-			this.sent = undefined;
 			this.remember();
 		}
 	}
 
-	/** The page may have closed before Core could say that it has a batch. */
+	/** Looks at the Operations, not before everything is among them that Core has accepted here. */
+	private look<Answer>(
+		signal: AbortSignal,
+		find: (now: OperationsProjection) => Answer | undefined,
+	) {
+		return waitFor(this.runtime.operations(this.accountId), signal, (now) =>
+			BigInt(now.replicaRevision) < this.acceptedAt ? undefined : find(now),
+		);
+	}
+
+	/** What has arrived so far counts. Core brings the rest, and whoever goes on asks for it then. */
+	private async countArrived(left: AbortSignal) {
+		const operations = await this.look(left, (now) => now.operations).catch(
+			() => null,
+		);
+		if (!operations) return;
+		for (const part of this.parts)
+			part.underWay = withArrived(part, operations).underWay;
+		this.remember();
+	}
+
+	/**
+	 * The page has closed before Core could say whether it has a batch, and its imports do not tell it any
+	 * more. Core takes a batch as a whole, so the Items in the Vault do. If only some of them are there,
+	 * somebody has changed the others since, or it never came. Then nothing is sent again.
+	 */
 	private async findSent(signal: AbortSignal) {
 		const { sent } = this;
 		const part = sent && this.parts[sent.part];
 		if (!part) return;
-		const importIds = await this.importIds(signal);
-		const operationId = importIds.find((id) => !sent.knownIds.includes(id));
-		if (operationId !== undefined) this.handOver(part, sent.count, operationId);
+		const items = part.items.slice(part.next, part.next + sent.count);
+		const come = (await this.countAlike(part, items, signal)) - sent.alike;
+		if (come > 0) part.next += sent.count;
+		if (come > 0 && come < sent.count) part.unclear += sent.count;
 		this.sent = undefined;
 		this.remember();
 	}
 
-	private importIds(signal: AbortSignal): Promise<string[]> {
-		return waitForOperations(
-			this.runtime,
-			this.accountId,
+	/** How many Items in the Vault look like one of these. */
+	private countAlike(
+		{ vaultId }: RunningPart,
+		items: readonly ImportItemDraft[],
+		signal: AbortSignal,
+	): Promise<number> {
+		const looks = new Set(items.map(({ draft }) => looksOf(draft)));
+		return waitFor(
+			this.runtime.items(this.accountId),
 			signal,
-			({ operations }) =>
-				operations
-					.filter(({ kind }) => kind === "importItems")
-					.map(({ operationId }) => operationId),
+			(shown) =>
+				shown.items.filter(
+					(item) => item.vaultId === vaultId && looks.has(looksOf(item.data)),
+				).length,
 		);
 	}
 
 	/** Gives the Vault and its short form to Core. */
-	private async prepare(part: RunningPart, signal: AbortSignal) {
+	private async prepare(part: RunningPart) {
 		if (part.isReady) return;
-		signal.throwIfAborted();
 		const { accountId } = this;
 		const { name, vaultId, shortForm } = part;
 		if (vaultId === null) {
@@ -245,7 +300,7 @@ export class ImportRun {
 				shortForm: shortForm ?? null,
 			});
 			part.vaultId = made.vaultId;
-			this.madeAt = BigInt(made.replicaRevision);
+			this.acceptedAt = BigInt(made.replicaRevision);
 		} else if (shortForm)
 			await this.runtime.updateVault({
 				accountId,
@@ -266,30 +321,33 @@ export class ImportRun {
 	) {
 		// The ones from before the break are under way already.
 		const arrivals: Promise<void>[] = [];
-		const follow = (batch: Batch, acceptedAt: bigint) => {
-			const arrival = this.arrive(part, batch, acceptedAt, signal, onProgress);
+		const follow = (batch: Batch) => {
+			const arrival = this.arrive(part, batch, signal, onProgress);
 			// Somebody asks for the answer below, once all batches are handed over.
 			arrival.catch(() => {});
 			arrivals.push(arrival);
 		};
-		for (const batch of part.underWay) follow(batch, 0n);
+		for (const batch of part.underWay) follow(batch);
 		try {
 			await this.vaultsArrive(signal);
 			let size = BATCH;
-			while (part.next < part.items.length && !this.isHeld) {
+			while (part.next < part.items.length) {
 				const items = part.items.slice(part.next, part.next + size);
-				const importIds = await this.importIds(signal);
+				const knownIds = await this.look(signal, ({ operations }) =>
+					operations
+						.filter(({ kind }) => kind === "importItems")
+						.map(({ operationId }) => operationId),
+				);
+				const alike = await this.countAlike(part, items, signal);
+				signal.throwIfAborted();
 				this.sent = {
 					part: this.parts.indexOf(part),
 					count: items.length,
-					// Core may show the last ones only a moment later.
-					knownIds: [
-						...importIds,
-						...part.underWay.map(({ operationId }) => operationId),
-					],
+					knownIds,
+					alike,
 				};
 				this.remember();
-				signal.throwIfAborted();
+				let refusal: unknown;
 				try {
 					const { operationId, replicaRevision } =
 						await this.runtime.importItems({
@@ -297,40 +355,33 @@ export class ImportRun {
 							vaultId: part.vaultId ?? "",
 							items,
 						});
+					this.acceptedAt = BigInt(replicaRevision);
 					// Before the answer of the Server, because Core sends what it has accepted, whatever happens here.
-					const batch = this.handOver(part, items.length, operationId);
-					follow(batch, BigInt(replicaRevision));
+					const batch = { operationId, count: items.length };
+					part.next += batch.count;
+					part.underWay = [...part.underWay, batch];
+					follow(batch);
 				} catch (error) {
-					if (!isCode(error, ["SIZE_REJECTED"])) throw error;
-					// Only Core knows how large a batch gets. An Item that is too large alone stays behind.
-					if (items.length > 1) {
-						size = Math.floor(items.length / 2);
-						continue;
-					}
+					if (isCode(error, LEAVES_OPEN)) throw error;
+					refusal = error;
+				}
+				// Only Core knows how large a batch gets. An Item that is too large alone stays behind.
+				const isTooLarge = isCode(refusal, ["SIZE_REJECTED"]);
+				if (isTooLarge && items.length === 1) {
 					part.missing += 1;
 					part.next += 1;
 				}
 				this.sent = undefined;
 				this.remember();
+				if (refusal && !isTooLarge) throw refusal;
 				onProgress();
-				size = BATCH;
+				size = isTooLarge ? Math.ceil(items.length / 2) : BATCH;
 			}
 		} finally {
 			// Each of them counts for itself, also if another one or the next batch goes wrong.
 			await Promise.allSettled(arrivals);
 		}
 		await Promise.all(arrivals);
-	}
-
-	private handOver(
-		part: RunningPart,
-		count: number,
-		operationId: string,
-	): Batch {
-		const batch = { operationId, count };
-		part.next += count;
-		part.underWay = [...part.underWay, batch];
-		return batch;
 	}
 
 	/**
@@ -340,27 +391,20 @@ export class ImportRun {
 	private async arrive(
 		part: RunningPart,
 		batch: Batch,
-		acceptedAt: bigint,
 		signal: AbortSignal,
 		onProgress: () => void,
 	) {
 		const { operationId, count } = batch;
 		const waitUntil = (isEnough: (it: OperationProjection) => boolean) =>
-			waitForOperations(
-				this.runtime,
-				this.accountId,
-				signal,
-				({ operations, replicaRevision }) => {
-					const found = operations.find((it) => it.operationId === operationId);
-					// Core keeps what was refused, and of the others only the last hundred.
-					if (!found)
-						return BigInt(replicaRevision) < acceptedAt ? undefined : count;
-					if (!isEnough(found)) return undefined;
-					return found.resolution === "rejected"
-						? 0
-						: (found.importedCount ?? count);
-				},
-			);
+			this.look(signal, ({ operations }) => {
+				const found = operations.find((it) => it.operationId === operationId);
+				// Core keeps what was refused, and of the others only the last hundred.
+				if (!found) return count;
+				if (!isEnough(found)) return undefined;
+				return found.resolution === "rejected"
+					? 0
+					: (found.importedCount ?? count);
+			});
 		const imported = await waitUntil(isKnown);
 		part.missing += count - imported;
 		part.underWay = part.underWay.filter((each) => each !== batch);
@@ -371,18 +415,13 @@ export class ImportRun {
 
 	/** Core puts Items only into a Vault that the Server knows. */
 	private vaultsArrive(signal: AbortSignal) {
-		return waitForOperations(
-			this.runtime,
-			this.accountId,
-			signal,
-			({ operations, replicaRevision }) =>
-				BigInt(replicaRevision) < this.madeAt ||
-				operations.some(
-					({ kind, resolution }) =>
-						kind === "createVault" && resolution === "pending",
-				)
-					? undefined
-					: true,
+		return this.look(signal, ({ operations }) =>
+			operations.some(
+				({ kind, resolution }) =>
+					kind === "createVault" && resolution === "pending",
+			)
+				? undefined
+				: true,
 		);
 	}
 }

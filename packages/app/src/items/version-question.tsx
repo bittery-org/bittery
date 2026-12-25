@@ -149,9 +149,7 @@ function Version({
 					className="phone:row-start-2 phone:self-start"
 				/>
 				<span className="flex items-center phone:row-span-2 phone:row-start-1 phone:col-start-2">
-					{only.isSecret && (
-						<CopyVersion item={item} field={only} keep={keep} version={name} />
-					)}
+					<CopyVersion item={item} field={only} keep={keep} version={name} />
 					{take}
 				</span>
 			</div>
@@ -172,14 +170,12 @@ function Version({
 							<FieldValue field={field} keep={keep} isShown={isShown} />
 						</dd>
 						<dd className="min-h-8">
-							{field.isSecret && (
-								<CopyVersion
-									item={item}
-									field={field}
-									keep={keep}
-									version={name}
-								/>
-							)}
+							<CopyVersion
+								item={item}
+								field={field}
+								keep={keep}
+								version={name}
+							/>
 						</dd>
 					</div>
 				))}
@@ -199,6 +195,7 @@ function FieldValue({
 	isShown: boolean;
 	className?: string;
 }) {
+	const { m } = useI18n();
 	const value = field[keep];
 	return (
 		<span
@@ -207,7 +204,9 @@ function FieldValue({
 				className,
 			)}
 		>
-			{!field.isSecret ? (
+			{value === null ? (
+				m.version_nothing()
+			) : !field.isSecret ? (
 				value
 			) : isShown ? (
 				<Secret className="text-row">{value}</Secret>
@@ -218,6 +217,7 @@ function FieldValue({
 	);
 }
 
+/** For what is hidden. Everything else can be marked. */
 function CopyVersion({
 	item,
 	field,
@@ -231,13 +231,15 @@ function CopyVersion({
 }) {
 	const { m } = useI18n();
 	const { copyValue } = useCopy();
+	const value = field[keep];
+	if (!field.isSecret || value === null) return null;
 	return (
 		<IconButton
 			label={m.version_copy({ field: field.label, version })}
 			onClick={() =>
 				void copyValue(
 					item,
-					field[keep],
+					value,
 					field.label,
 					placeOf(item, `version-${keep}-${field.name}`),
 					true,

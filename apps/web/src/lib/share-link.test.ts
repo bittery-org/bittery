@@ -11,9 +11,12 @@ afterEach(() => {
 });
 
 test("the key of a share link stands behind the #", () => {
-	expect(readShareKey("https://bittery.test/share/token#a+b/c=")).toBe(
-		"a+b/c=",
-	);
+	const key = "a+b/c".padEnd(43, "A").concat("=");
+	const link = `https://bittery.test/share/token#${key}`;
+	expect(readShareKey(link)).toBe(key);
+	// A chat has cut off the end. Such a link opens nothing, and trying would use it up.
+	for (const length of [1, 2, 20])
+		expect(readShareKey(link.slice(0, -length))).toBeNull();
 	expect(readShareKey("https://bittery.test/share/token#")).toBeNull();
 	expect(readShareKey("https://bittery.test/share/token")).toBeNull();
 });

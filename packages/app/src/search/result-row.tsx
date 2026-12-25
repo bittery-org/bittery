@@ -38,7 +38,7 @@ export function ResultRow({
 	const { m } = useI18n();
 	const { tagColor } = useItems();
 	if (entry.kind === "item") {
-		const { item, reason } = entry.hit;
+		const { item, reason } = entry;
 		return (
 			<ItemRow
 				item={item}

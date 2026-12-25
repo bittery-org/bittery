@@ -1,6 +1,6 @@
 import type { CustomField, DecryptedItemData } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
-import { buildCustomFieldId, normalizeUrl } from "../normalize";
+import { buildCustomFieldId, filled, normalizeUrl } from "../normalize";
 import type {
 	ImportDecryptedItem,
 	ImportPreview,
@@ -114,7 +114,7 @@ function parseCsvExport(text: string): ImportPreview {
 		const itemId = `firefox-row-${rowNumber}`;
 
 		const rawUrl = readCsvColumn(row, columns, "url").trim();
-		const username = readCsvColumn(row, columns, "username").trim();
+		const username = filled(readCsvColumn(row, columns, "username"));
 		const password = readCsvColumn(row, columns, "password");
 
 		// Resolved before any per-item warning, so a row that never reaches the

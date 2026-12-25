@@ -184,3 +184,26 @@ async fn new_credentials_wait_until_every_vault_is_back() {
     let refused = device.request(change).await.unwrap_err();
     assert_eq!(refused.code, RuntimeErrorCode::TravelModeOn);
 }
+
+/// The Server takes what was changed before the journey, and says nothing more about its Vault.
+#[tokio::test]
+async fn an_edit_that_arrives_on_a_journey_is_saved() {
+    let device = device().await;
+    device.server.state().offline = true;
+    device.accept(device.edit("wiki", "Wiki, mine")).await;
+    device.settle().await;
+    device.server.state().offline = false;
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+    assert!(device.server.contents()["wiki"].contains("Wiki, mine"));
+    assert_eq!(titles(&device), ["Bank"]);
+
+    // Somebody else goes on with it.
+    let theirs = login("Wiki, mine and theirs");
+    device.server.edit_item("wiki", &theirs);
+    device.server.hide_vaults(&[]);
+    device.wait_a_while().await;
+
+    assert!(titles(&device).contains(&"Wiki, mine and theirs".into()));
+    assert!(device.unsaved().is_empty());
+}

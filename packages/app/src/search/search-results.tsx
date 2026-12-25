@@ -76,13 +76,13 @@ export function SearchResults({
 
 	const activate = (entry: Entry) => {
 		if (entry.kind === "item")
-			return entry.hit.item.id === openId ? close() : open(entry.hit.item.id);
+			return entry.id === openId ? close() : open(entry.id);
 		if (entry.kind === "elsewhere") return widen();
 		run(entry);
 	};
 	const copy = (entry: Entry) => {
 		if (entry.kind !== "item") return;
-		const { item } = entry.hit;
+		const { item } = entry;
 		const steps = stepsOf(item);
 		const step = steps.find(({ name }) => name === "password") ?? steps[0];
 		if (step) void copyStep(item, step);
@@ -118,6 +118,16 @@ export function SearchResults({
 					: m.search_found({ count }),
 		);
 	}, [query, hits, found, m]);
+	// Somebody has made a new Item from here and given it another name. It opens on the page.
+	const leaveIfNoHit = useEffectEvent((itemId: string) => {
+		if (!entries.some(({ id }) => id === itemId)) onLeave();
+	});
+	/** The card that was open when the search began only closes a moment later. */
+	const wasOpen = useRef(openId);
+	useEffect(() => {
+		if (openId !== null && openId !== wasOpen.current) leaveIfNoHit(openId);
+		wasOpen.current = openId;
+	}, [openId]);
 	const markedId = openId === null && selected ? hitId(selected.id) : null;
 	useEffect(() => {
 		const input = field.current;
@@ -179,7 +189,7 @@ export function SearchResults({
 									query={entry.kind === "item" ? marked : query}
 									isSelected={entry === selected && openId === null}
 									isBest={entry === entries[0] && query !== "" && !isGuess}
-									card={entry.kind === "item" ? cardOf(entry.hit.item) : null}
+									card={entry.kind === "item" ? cardOf(entry.item) : null}
 									onOpenItem={open}
 									onActivate={() => activate(entry)}
 								/>

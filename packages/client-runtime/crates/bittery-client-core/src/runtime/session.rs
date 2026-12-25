@@ -318,6 +318,7 @@ impl Access {
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
         self.setup = None;
+        self.asked_accounts = None;
         self.sign_in.end()
     }
 

@@ -38,7 +38,10 @@ export function CreatedLinksList({
 				isSecret: true,
 				announcement: m.item_copied_secret({ label: name }),
 			});
-			markCopied(some.map(({ email }) => email));
+			markCopied(
+				item,
+				some.map(({ email }) => email),
+			);
 		} catch {
 			toast.error(m.copy_failed());
 		}
