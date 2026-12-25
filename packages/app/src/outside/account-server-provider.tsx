@@ -95,7 +95,14 @@ export function AccountServerProvider({
 					setIsClosed(false);
 					setFound(next);
 				}}
-				onBack={onBack}
+				onBack={
+					onBack &&
+					(() => {
+						// It was closed for the Account that somebody leaves here.
+						setIsClosed(false);
+						onBack();
+					})
+				}
 			/>
 		);
 	return (

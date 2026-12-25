@@ -16,6 +16,7 @@ import {
 	expectAllSent,
 	gotoRoute,
 	itemRow,
+	openNewItem,
 	openSetting,
 	openVault,
 	settingsPage,
@@ -221,6 +222,40 @@ test("two tabs edit side by side, count as one device and lock together", async 
 	});
 	await onLockScreen(first);
 	await nobodyHasTheTurn(second);
+});
+
+test("what somebody was writing stands there again after a lock, and nowhere else", async ({
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const first = await signedInTab(context);
+	const second = await openTab(context);
+	const form = await openNewItem(second, "secure-note");
+	await form.locator("#title").fill("A thought");
+	await form.locator("#note").fill("not yet finished");
+	// Core gets it once somebody has paused.
+	await second.waitForTimeout(1_500);
+
+	await lockInMenu(first);
+	await Promise.all([onLockScreen(first), onLockScreen(second)]);
+	await expect(form).toHaveCount(0);
+	await unlock(second, user.password);
+	await expect(form).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(form.locator("#title")).toHaveValue("A thought");
+	await expect(form.locator("#note")).toHaveValue("not yet finished");
+	await form.getByTestId("item-form-submit-button").click();
+	await expect(itemRow(second, "A thought")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+
+	// It is saved, so nothing waits any more.
+	await lockInMenu(second);
+	await onLockScreen(second);
+	await unlock(second, user.password);
+	await expect(itemRow(second, "A thought")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(form).toHaveCount(0);
 });
 
 test("a duplicated tab gets a Session of its own", async ({ context }) => {

@@ -15,6 +15,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import type { Item } from "../items-provider";
 import {
 	type Draft,
 	type FileChanges,
@@ -27,6 +28,7 @@ import {
 	withCategory,
 	withCodeSetup,
 } from "./draft";
+import { useKeptOverLock } from "./kept-draft";
 import { Writing } from "./writing";
 
 interface FormStart {
@@ -38,6 +40,8 @@ interface FormStart {
 	known?: readonly TextName[];
 	/** Where somebody holds what is written, for a form that may be taken down and drawn again. */
 	kept?: { current: Writing | null };
+	/** The Item that the form is for, or `null` for a new one. Without it a Lock ends what is written. */
+	outlivesLock?: Item | null;
 }
 
 type Guess = Partial<Record<TextName, string>>;
@@ -49,6 +53,7 @@ export function useEntryForm({
 	before,
 	known,
 	kept,
+	outlivesLock,
 }: FormStart) {
 	const runtime = useRuntimeClient();
 	const [writing] = useState(() => {
@@ -60,6 +65,7 @@ export function useEntryForm({
 		writing.subscribe,
 		writing.now,
 	);
+	useKeptOverLock(writing, accountId, outlivesLock);
 	const [usernames, setUsernames] = useState<readonly string[]>([]);
 	/** The last question to Core. The answer to an older one does not count any more. */
 	const asked = useRef<Promise<unknown>>(undefined);
@@ -180,6 +186,8 @@ export function useEntryForm({
 		isNew,
 		/** Something that somebody wrote for another kind has no place in this one. */
 		isMissingSome,
+		/** Until somebody chooses one again. */
+		hasLostFiles: writing.hasLostFiles && !draft.files.some(({ file }) => file),
 		/** The addresses that somebody signs in with most. */
 		usernames,
 		/** The line that somebody has just added or brought back. It takes the focus. */
