@@ -5,7 +5,7 @@
 use super::passkeys::{bytes_of, party_of, user_of, ClientDataOf, Making};
 use super::*;
 use crate::{
-    protocol::{NewPasskey, NewPhonePasskey, PasskeyCaller, PhonePasskeyUse},
+    protocol::{NewPasskey, NewPhonePasskey, PasskeyCaller, PhoneApp, PhonePasskeyUse},
     websites::RelyingParty,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL, Engine as _};
@@ -64,8 +64,11 @@ impl Runtime {
                 package_name,
                 certificates,
             } => {
-                self.is_app_of(&party.id, package_name, certificates, cancellation)
-                    .await
+                let app = PhoneApp {
+                    package_name: package_name.clone(),
+                    certificates: certificates.clone(),
+                };
+                self.is_app_of(&party.id, &app, cancellation).await
             }
             PasskeyCaller::Browser { .. } | PasskeyCaller::System => true,
         };

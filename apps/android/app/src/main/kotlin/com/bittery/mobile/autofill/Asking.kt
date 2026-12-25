@@ -1,0 +1,89 @@
+package com.bittery.mobile.autofill
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.PackageManager.NameNotFoundException
+import android.content.pm.SigningInfo
+import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.PhoneApp
+import java.security.MessageDigest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** Who wants a login. Android says it, never the page or the app itself. */
+@Serializable
+sealed interface Asking {
+	/** A page in a browser that is on the list. [address] is its scheme and host. */
+	@Serializable
+	data class Website(val address: String) : Asking
+
+	/** Every other app, also a browser that nobody knows. Without certificates nobody can tell it from another one. */
+	@Serializable
+	data class App(val app: PhoneApp, val label: String) : Asking
+}
+
+/** What Android has said about a screen: which app it is, and the address if that shows a page. */
+@Serializable
+data class Screen(val packageName: String, val address: String?)
+
+/** The browsers whose word about the open page counts: the name of the package, and the certificates of each. */
+fun browsersIn(list: String): Map<String, Set<String>> =
+	Json.parseToJsonElement(list).jsonObject.getValue("apps").jsonArray.associate { app ->
+		val info = app.jsonObject.getValue("info").jsonObject
+		val certificates = info.getValue("signatures").jsonArray.map { it.jsonObject.getValue("cert_fingerprint_sha256").jsonPrimitive.content }
+		info.getValue("package_name").jsonPrimitive.content to certificates.map { it.replace(":", "").lowercase() }.toSet()
+	}
+
+/** [address] is what the app says that it shows. */
+fun askingOf(app: PhoneApp, label: String, address: String?, browsers: Map<String, Set<String>>): Asking {
+	val known = browsers[app.packageName].orEmpty()
+	val isBrowser = app.certificates.any(known::contains)
+	return if (isBrowser && address != null) Asking.Website(address) else Asking.App(app, label)
+}
+
+/** Looks at the apps of this phone. */
+class Callers(private val context: Context) {
+	private val packages = context.packageManager
+
+	/** For the passkeys, AndroidX reads the same list. */
+	val browserList by lazy { context.resources.openRawResource(R.raw.browsers).bufferedReader().use { it.readText() } }
+	private val browsers by lazy { browsersIn(browserList) }
+
+	/**
+	 * Android shows Bittery the browsers, and another app only after it has opened a page of Bittery. Until then
+	 * there is no certificate, and so nothing belongs to it.
+	 */
+	fun asking(screen: Screen): Asking = askingOf(appOf(screen.packageName), labelOf(screen.packageName), screen.address, browsers)
+
+	private fun appOf(packageName: String) = PhoneApp(certificates = certificatesOf(packageName), packageName = packageName)
+
+	private fun certificatesOf(packageName: String): List<String> {
+		// This one may not see every app.
+		val signing =
+			try {
+				packages.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+			} catch (_: NameNotFoundException) {
+				null
+			}
+		return signing?.let(::certificatesOf).orEmpty()
+	}
+
+	/** The one of today first. Nothing when several have signed it together. */
+	fun certificatesOf(signing: SigningInfo): List<String> {
+		if (signing.hasMultipleSigners()) return emptyList()
+		return listOf(signing.apkContentsSigners, signing.signingCertificateHistory).flatMap { it.orEmpty().toList() }.map { sha256(it.toByteArray()) }.distinct()
+	}
+
+	private fun labelOf(packageName: String) =
+		try {
+			packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString()
+		} catch (_: NameNotFoundException) {
+			packageName
+		}
+}
+
+@OptIn(ExperimentalStdlibApi::class)
+fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()

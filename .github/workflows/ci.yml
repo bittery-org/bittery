@@ -240,6 +240,73 @@ jobs:
       - name: Desktop check (Windows)
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
 
+  # Building the native app takes long, so it runs only when the app or something it is made from has
+  # changed. Started by hand it always runs.
+  android-changes:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.compare.outputs.found }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ github.event_name }}" in
+            pull_request) git fetch --no-tags origin "$GITHUB_BASE_REF"; before="origin/$GITHUB_BASE_REF" ;;
+            push) before="HEAD^" ;;
+            *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if git diff --quiet "$before...HEAD" -- \
+            apps/android packages/client-runtime packages/crypto/core \
+            packages/i18n/messages packages/ui/src packages/ui/package.json \
+            scripts/generate-mobile-resources.mjs scripts/check-android-page-size.mjs \
+            .cargo rust-toolchain.toml .github/workflows/ci.yml
+          then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: android-changes
+    if: needs.android-changes.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CARGO_NDK_VERSION: "4.1.2"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - run: rustup toolchain install && rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/client-runtime
+          key: android
+
+      - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      - name: Tests, lint and a release that nobody has signed
+        working-directory: apps/android
+        run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: The libraries fit phones with large memory pages
+        run: node scripts/check-android-page-size.mjs apps/android/app/build/outputs/apk/release/*.apk
+
   js-static:
     if: github.event_name != 'schedule'
     needs: crypto-bindings

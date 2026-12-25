@@ -117,6 +117,14 @@ data class Address(
 }
 
 @Serializable
+data class AppOfLogin(
+	val name: String,
+	val packageName: String,
+) {
+	override fun toString() = "AppOfLogin"
+}
+
+@Serializable
 data class AttachmentProjection(
 	val accountId: String,
 	val attachmentId: String,
@@ -242,6 +250,18 @@ enum class CreateVaultType {
 	Personal,
 	@SerialName("shared")
 	Shared,
+}
+
+@Serializable
+data class CreatedPasskey(
+	val attestationObject: String,
+	val authenticatorData: String,
+	val clientDataJson: String,
+	val credentialId: String,
+	val publicKey: String,
+	val transports: List<String>,
+) {
+	override fun toString() = "CreatedPasskey"
 }
 
 @Serializable
@@ -538,6 +558,14 @@ enum class ErrorCode {
 	RecentSignInRequired,
 	@SerialName("ACCOUNT_LOCKED")
 	AccountLocked,
+}
+
+@Serializable
+data class FilledValue(
+	val text: String,
+	val value: PageValue,
+) {
+	override fun toString() = "FilledValue"
 }
 
 @Serializable
@@ -956,6 +984,31 @@ data class LocalDataAccount(
 }
 
 @Serializable
+data class LoginForPage(
+	val accountId: String,
+	val address: String,
+	val canAddAddress: Boolean,
+	val isExact: Boolean,
+	val itemId: String,
+	val losesEncryption: Boolean,
+	val otherPeople: Long,
+	val title: String,
+	val userName: String,
+	val vaultId: String,
+	val vaultName: String,
+) {
+	override fun toString() = "LoginForPage"
+}
+
+@Serializable
+data class LoginsForPage(
+	val logins: List<LoginForPage>,
+	val similar: SimilarLogin? = null,
+) {
+	override fun toString() = "LoginsForPage"
+}
+
+@Serializable
 data class MadePassword(
 	val password: String,
 	val usedAt: String,
@@ -1011,6 +1064,23 @@ enum class NewPasswordStrength {
 	Fair,
 	@SerialName("strong")
 	Strong,
+}
+
+@Serializable
+data class NewPhonePasskey(
+	val caller: PasskeyCaller,
+	val challenge: String,
+	val clientDataHash: String?,
+	val excluded: List<String>,
+	val needsPerson: Boolean,
+	val place: PasskeyPlace,
+	val rpId: String?,
+	val rpName: String,
+	val userDisplayName: String,
+	val userId: String,
+	val userName: String,
+) {
+	override fun toString() = "NewPhonePasskey"
 }
 
 @Serializable
@@ -1089,6 +1159,7 @@ data class OpenItemProjection(
 
 @Serializable
 data class OpenedItem(
+	val apps: List<AppOfLogin> = emptyList(),
 	val content: ItemProjection,
 	val listed: ListedItem,
 ) {
@@ -1139,6 +1210,113 @@ data class OwnVersion(
 	val operationId: String,
 ) {
 	override fun toString() = "OwnVersion"
+}
+
+@Serializable
+enum class PageValue {
+	@SerialName("userName")
+	UserName,
+	@SerialName("password")
+	Password,
+	@SerialName("oneTimeCode")
+	OneTimeCode,
+	@SerialName("cardNumber")
+	CardNumber,
+	@SerialName("cardName")
+	CardName,
+	@SerialName("cardCvv")
+	CardCvv,
+	@SerialName("name")
+	Name,
+	@SerialName("firstName")
+	FirstName,
+	@SerialName("lastName")
+	LastName,
+	@SerialName("email")
+	Email,
+	@SerialName("phone")
+	Phone,
+	@SerialName("street")
+	Street,
+	@SerialName("city")
+	City,
+	@SerialName("state")
+	State,
+	@SerialName("postalCode")
+	PostalCode,
+	@SerialName("country")
+	Country,
+	@SerialName("dateOfBirth")
+	DateOfBirth,
+	@SerialName("cardExpiry")
+	CardExpiry,
+}
+
+@Serializable
+data class PasskeyAssertion(
+	val authenticatorData: String,
+	val clientDataJson: String,
+	val credentialId: String,
+	val signature: String,
+	val userHandle: String,
+) {
+	override fun toString() = "PasskeyAssertion"
+}
+
+@Serializable
+sealed interface PasskeyCaller {
+	@Serializable
+	@SerialName("browser")
+	data class Browser(
+		val origin: String,
+	) : PasskeyCaller {
+		override fun toString() = "Browser"
+	}
+
+	@Serializable
+	@SerialName("app")
+	data class App(
+		val certificates: List<String>,
+		val packageName: String,
+	) : PasskeyCaller {
+		override fun toString() = "App"
+	}
+
+	@Serializable
+	@SerialName("system")
+	data object System : PasskeyCaller
+}
+
+@Serializable
+data class PasskeyChoice(
+	val accountId: String,
+	val credentialId: String? = null,
+	val itemId: String? = null,
+	val title: String,
+	val userName: String,
+	val vaultId: String,
+	val vaultName: String,
+) {
+	override fun toString() = "PasskeyChoice"
+}
+
+@Serializable
+sealed interface PasskeyPlace {
+	@Serializable
+	@SerialName("login")
+	data class Login(
+		val itemId: String,
+	) : PasskeyPlace {
+		override fun toString() = "Login"
+	}
+
+	@Serializable
+	@SerialName("newLogin")
+	data class NewLogin(
+		val vaultId: String,
+	) : PasskeyPlace {
+		override fun toString() = "NewLogin"
+	}
 }
 
 @Serializable
@@ -1225,12 +1403,33 @@ data class PasswordReportProjection(
 }
 
 @Serializable
+data class PhoneApp(
+	val certificates: List<String>,
+	val packageName: String,
+) {
+	override fun toString() = "PhoneApp"
+}
+
+@Serializable
 data class PhoneNumber(
 	val id: String,
 	val label: String,
 	val number: String,
 ) {
 	override fun toString() = "PhoneNumber"
+}
+
+@Serializable
+data class PhonePasskeyUse(
+	val caller: PasskeyCaller,
+	val challenge: String,
+	val clientDataHash: String?,
+	val credentialId: String,
+	val itemId: String,
+	val needsPerson: Boolean,
+	val rpId: String?,
+) {
+	override fun toString() = "PhonePasskeyUse"
 }
 
 @Serializable
@@ -2229,6 +2428,48 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("findLogins")
+	data class FindLogins(
+		val address: String,
+	) : RuntimeRequest {
+		override fun toString() = "FindLogins"
+	}
+
+	@Serializable
+	@SerialName("fillIn")
+	data class FillIn(
+		val accountId: String,
+		val address: String,
+		val isForeign: Boolean,
+		val itemId: String,
+		val place: String?,
+		val wanted: List<PageValue>,
+	) : RuntimeRequest {
+		override fun toString() = "FillIn"
+	}
+
+	@Serializable
+	@SerialName("setLoginAddress")
+	data class SetLoginAddress(
+		val accountId: String,
+		val address: String,
+		val belongs: Boolean,
+		val itemId: String,
+	) : RuntimeRequest {
+		override fun toString() = "SetLoginAddress"
+	}
+
+	@Serializable
+	@SerialName("findWhatToSave")
+	data class FindWhatToSave(
+		val accountId: String?,
+		val page: String,
+		val typed: TypedLogin,
+	) : RuntimeRequest {
+		override fun toString() = "FindWhatToSave"
+	}
+
+	@Serializable
 	@SerialName("setLoginPassword")
 	data class SetLoginPassword(
 		val accountId: String,
@@ -2236,6 +2477,96 @@ sealed interface RuntimeRequest {
 		val password: String,
 	) : RuntimeRequest {
 		override fun toString() = "SetLoginPassword"
+	}
+
+	@Serializable
+	@SerialName("findLoginsForApp")
+	data class FindLoginsForApp(
+		val app: PhoneApp,
+	) : RuntimeRequest {
+		override fun toString() = "FindLoginsForApp"
+	}
+
+	@Serializable
+	@SerialName("fillInApp")
+	data class FillInApp(
+		val accountId: String,
+		val app: PhoneApp,
+		val isForeign: Boolean,
+		val itemId: String,
+		val wanted: List<PageValue>,
+	) : RuntimeRequest {
+		override fun toString() = "FillInApp"
+	}
+
+	@Serializable
+	@SerialName("findWhatToSaveForApp")
+	data class FindWhatToSaveForApp(
+		val accountId: String?,
+		val app: PhoneApp,
+		val password: String,
+		val userName: String,
+	) : RuntimeRequest {
+		override fun toString() = "FindWhatToSaveForApp"
+	}
+
+	@Serializable
+	@SerialName("rememberLoginApp")
+	data class RememberLoginApp(
+		val accountId: String,
+		val app: PhoneApp,
+		val itemId: String,
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "RememberLoginApp"
+	}
+
+	@Serializable
+	@SerialName("forgetLoginApp")
+	data class ForgetLoginApp(
+		val accountId: String,
+		val itemId: String,
+		val packageName: String,
+	) : RuntimeRequest {
+		override fun toString() = "ForgetLoginApp"
+	}
+
+	@Serializable
+	@SerialName("findPhonePasskeys")
+	data class FindPhonePasskeys(
+		val allowed: List<String>,
+		val caller: PasskeyCaller,
+		val rpId: String?,
+	) : RuntimeRequest {
+		override fun toString() = "FindPhonePasskeys"
+	}
+
+	@Serializable
+	@SerialName("findPhonePasskeyPlaces")
+	data class FindPhonePasskeyPlaces(
+		val caller: PasskeyCaller,
+		val rpId: String?,
+		val userName: String,
+	) : RuntimeRequest {
+		override fun toString() = "FindPhonePasskeyPlaces"
+	}
+
+	@Serializable
+	@SerialName("usePhonePasskey")
+	data class UsePhonePasskey(
+		val accountId: String,
+		val passkey: PhonePasskeyUse,
+	) : RuntimeRequest {
+		override fun toString() = "UsePhonePasskey"
+	}
+
+	@Serializable
+	@SerialName("createPhonePasskey")
+	data class CreatePhonePasskey(
+		val accountId: String,
+		val passkey: NewPhonePasskey,
+	) : RuntimeRequest {
+		override fun toString() = "CreatePhonePasskey"
 	}
 
 	@Serializable
@@ -3203,6 +3534,15 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("filledIn")
+	data class FilledIn(
+		val hasMore: Boolean,
+		val values: List<FilledValue>,
+	) : RuntimeResponse {
+		override fun toString() = "FilledIn"
+	}
+
+	@Serializable
 	@SerialName("itemsFound")
 	data class ItemsFound(
 		val found: ItemSearchResult,
@@ -3257,6 +3597,54 @@ sealed interface RuntimeResponse {
 	) : RuntimeResponse {
 		override fun toString() = "TotpLinkRead"
 	}
+
+	@Serializable
+	@SerialName("loginsFound")
+	data class LoginsFound(
+		val logins: LoginsForPage,
+	) : RuntimeResponse {
+		override fun toString() = "LoginsFound"
+	}
+
+	@Serializable
+	@SerialName("whatToSave")
+	data class WhatToSaveAnswer(
+		val answer: WhatToSave,
+	) : RuntimeResponse {
+		override fun toString() = "WhatToSaveAnswer"
+	}
+
+	@Serializable
+	@SerialName("passkeyChoices")
+	data class PasskeyChoices(
+		val choices: List<PasskeyChoice>,
+	) : RuntimeResponse {
+		override fun toString() = "PasskeyChoices"
+	}
+
+	@Serializable
+	@SerialName("personRequired")
+	data object PersonRequired : RuntimeResponse
+
+	@Serializable
+	@SerialName("passkeyUsed")
+	data class PasskeyUsed(
+		val assertion: PasskeyAssertion,
+	) : RuntimeResponse {
+		override fun toString() = "PasskeyUsed"
+	}
+
+	@Serializable
+	@SerialName("passkeyCreated")
+	data class PasskeyCreated(
+		val created: CreatedPasskey,
+	) : RuntimeResponse {
+		override fun toString() = "PasskeyCreated"
+	}
+
+	@Serializable
+	@SerialName("passkeyExists")
+	data object PasskeyExists : RuntimeResponse
 
 	@Serializable
 	@SerialName("ownShareLinks")
@@ -3474,6 +3862,14 @@ data class SharedItemName(
 	val vaultName: String,
 ) {
 	override fun toString() = "SharedItemName"
+}
+
+@Serializable
+data class SimilarLogin(
+	val isSuspicious: Boolean,
+	val login: LoginForPage,
+) {
+	override fun toString() = "SimilarLogin"
 }
 
 @Serializable
@@ -3737,6 +4133,15 @@ data class TravelModeProjection(
 }
 
 @Serializable
+data class TypedLogin(
+	val address: String,
+	val password: String,
+	val userName: String,
+) {
+	override fun toString() = "TypedLogin"
+}
+
+@Serializable
 enum class UnconfirmedKeyReason {
 	@SerialName("replaced")
 	Replaced,
@@ -3898,6 +4303,38 @@ enum class VersionToKeep {
 	Own,
 	@SerialName("theirs")
 	Theirs,
+}
+
+@Serializable
+sealed interface WhatToSave {
+	@Serializable
+	@SerialName("nothing")
+	data object Nothing : WhatToSave
+
+	@Serializable
+	@SerialName("elsewhere")
+	data object Elsewhere : WhatToSave
+
+	@Serializable
+	@SerialName("locked")
+	data object Locked : WhatToSave
+
+	@Serializable
+	@SerialName("new")
+	data class New(
+		val accountId: String,
+		val vaultId: String,
+	) : WhatToSave {
+		override fun toString() = "New"
+	}
+
+	@Serializable
+	@SerialName("changed")
+	data class Changed(
+		val logins: List<LoginForPage>,
+	) : WhatToSave {
+		override fun toString() = "Changed"
+	}
 }
 
 @Serializable

@@ -45,7 +45,11 @@ import kotlinx.coroutines.flow.map
  * are there again afterwards.
  */
 @Composable
-fun RootScreen(graph: AppGraph) {
+fun RootScreen(
+	graph: AppGraph,
+	/** Something else that needs an open Account, in place of the app. */
+	instead: (@Composable (Root.Main) -> Unit)? = null,
+) {
 	val model = viewModel { RootViewModel(graph.core, graph.settings) }
 	val root by model.root.collectAsStateWithLifecycle()
 	val isCovered by graph.presence.isCovered.collectAsStateWithLifecycle()
@@ -128,14 +132,14 @@ fun RootScreen(graph: AppGraph) {
 							graph.core,
 							shown.account,
 							asksAtOnce = !model.isLockedByHand,
-							onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) },
+							onOpen = { password -> password?.let { graph.otherAccounts.open(shown.account.accountId, shown.all, it) } },
 							onRefused = model::noteRefusal,
 							onOtherAccount,
 							onForgotten = model::startRecovery,
 						)
 					}
 				is Root.Main -> // Two of them are there at once while one goes and the other comes.
-					behind.SaveableStateProvider(shown.account.accountId) { MainScreen(graph, model, shown, places) }
+					behind.SaveableStateProvider(shown.account.accountId) { if (instead != null) instead(shown) else MainScreen(graph, model, shown, places) }
 			}
 		}
 		// In the moment of coming back, before Core has looked at the clock.

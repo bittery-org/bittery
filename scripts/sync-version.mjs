@@ -106,6 +106,12 @@ function main() {
 		);
 	}
 
+	replace(
+		"apps/android/app/build.gradle.kts",
+		/^val bitteryVersion = "([^"]+)"/m,
+		`val bitteryVersion = "${version}"`,
+	);
+
 	const status = checkOnly
 		? "All release surfaces are synced at"
 		: "Synced release surfaces to";

@@ -158,6 +158,33 @@ pub(crate) fn is_named(page: &Url, vault: &str) -> bool {
         && host.is_some_and(|host| has_word(&written(&as_words(host)), &first))
 }
 
+/// Who could say that this app belongs to the saved website: its domain, but only if its name is in the
+/// name of the package, like `leine-bank.de` in `de.leinebank.app`. So nobody else is asked about it.
+#[cfg(feature = "mobile")]
+pub(crate) fn hosts_of_app(address: &str, package_name: &str) -> Vec<String> {
+    let letters = |text: &str| {
+        let letters = text.chars().filter(|sign| sign.is_alphanumeric());
+        letters.collect::<String>().to_lowercase()
+    };
+    let address = address.trim();
+    let address = match address.contains("://") {
+        true => address.to_owned(),
+        false => format!("https://{address}"),
+    };
+    let hosts = || {
+        let page = page(&address)?;
+        let host = domain_of(&page)?;
+        let (domain, name) = (registrable(host)?, letters(&name_of(host)?));
+        let is_in = package_name.split('.').any(|part| letters(part) == name);
+        let mut hosts = vec![domain.to_owned(), format!("www.{domain}")];
+        if !hosts.iter().any(|it| it == host) {
+            hosts.push(host.to_owned());
+        }
+        is_in.then_some(hosts)
+    };
+    hosts().unwrap_or_default()
+}
+
 /// `leine-bank-de` of `leine-bank.de`, in the letters that a person sees.
 fn as_words(host: &str) -> String {
     let (host, _) = idna::domain_to_unicode(host);

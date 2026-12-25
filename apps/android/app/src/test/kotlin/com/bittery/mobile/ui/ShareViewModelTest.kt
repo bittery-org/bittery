@@ -139,7 +139,7 @@ class ShareViewModelTest {
 		val core = Links()
 		val listed = ListedItem(category = ItemCategory.SecureNote, favorite = false, itemId = "item", status = ItemProjectionStatus.Authoritative, steps = emptyList(), title = "Safe", vaultId = "home")
 		core.item.value = OpenedItem(
-				ItemProjection(
+				content = ItemProjection(
 					accountId = "lena",
 					changedBy = ItemAuthor.You,
 					createdAt = "",
@@ -150,7 +150,7 @@ class ShareViewModelTest {
 					updatedAt = "",
 					vaultId = "home",
 				),
-				listed,
+				listed = listed,
 			)
 		val model = open(core)
 		model.create()
