@@ -26,6 +26,11 @@ What crosses over is only the Master Unlock Key of an Account that the extension
 and no password does. Core in the extension opens the Account with it as after biometrics: the key counts once it opens the
 stored private key, and the extension keeps its own Session.
 
+A browser forgets a Session when it ends, and the key alone cannot sign in again. So while the app has an Account, Core
+also keeps the Session of the extension on the computer, sealed under that same Master Unlock Key. It is of use only to whoever
+unlocks the Account, it goes with a sign-out, and after seven days without the browser the Server does not take it any more.
+Then the person types the password once.
+
 Chrome lets only the service worker talk to a native program, and that program stands in between as well. So Core seals for
 Core. The extension makes a new P-256 key pair for each request. The app derives a key with HKDF-SHA256 and seals with
 AES-256-GCM. The Secret Key of the Account goes into the derivation: both sides have it, also while locked, and it never
