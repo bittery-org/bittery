@@ -1,7 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, expect, mock, test } from "bun:test";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	renderHook,
+	screen,
+} from "@testing-library/react";
 import { useRef } from "react";
-import { login, openAccounts, vault } from "../testing/open-account";
+import { login, openAccounts, page, vault } from "../testing/open-account";
 
 const { ItemsProvider } = await import("../items/items-provider");
 const { ItemActionsProvider } = await import("../items/item-actions");
@@ -12,7 +18,14 @@ const { FrameContext } = await import("../frame/frame-context");
 const { PlatformProvider } = await import("../platform");
 const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
 
-afterEach(cleanup);
+const { useQuery } = await import("./use-query");
+
+const left = mock(() => {});
+afterEach(() => {
+	cleanup();
+	left.mockClear();
+	page.search = {};
+});
 
 function Search() {
 	const input = useRef<HTMLInputElement>(null);
@@ -32,21 +45,15 @@ function Search() {
 				vaultId={undefined}
 				keys={keys}
 				field={input}
-				onLeave={() => {}}
+				onLeave={left}
 				onLeaveTop={() => {}}
 			/>
 		</>
 	);
 }
 
-test("a screen reader hears how many there are, and which one is marked", async () => {
-	const account = await openAccounts("mine");
-	await account.show(
-		[vault("Home")],
-		Array.from({ length: 1200 }, (_, index) =>
-			login(`Bakery ${index}`, "Home"),
-		),
-	);
+type Account = Awaited<ReturnType<typeof openAccounts>>;
+const show = (account: Account) =>
 	account.render(
 		<PlatformProvider platform={{} as never}>
 			<ItemsProvider>
@@ -64,6 +71,16 @@ test("a screen reader hears how many there are, and which one is marked", async 
 			</ItemsProvider>
 		</PlatformProvider>,
 	);
+
+test("a screen reader hears how many there are, and which one is marked", async () => {
+	const account = await openAccounts("mine");
+	await account.show(
+		[vault("Home")],
+		Array.from({ length: 1200 }, (_, index) =>
+			login(`Bakery ${index}`, "Home"),
+		),
+	);
+	show(account);
 	await act(() => new Promise((done) => setTimeout(done, 80)));
 	expect(document.querySelector("[aria-live]")?.textContent).toBe(
 		"1,200 items found, the first 60 are shown",
@@ -83,4 +100,52 @@ test("a screen reader hears how many there are, and which one is marked", async 
 	expect(marked()?.getAttribute("aria-selected")).toBe("true");
 	expect(marked()?.textContent).not.toBe(first);
 	await account.runtime.close();
+});
+
+test("nothing out of the Trash of a Vault that somebody only reads is offered to them", async () => {
+	const account = await openAccounts("mine");
+	const trashed = (id: string, vaultId: string) => ({
+		...login(id, vaultId),
+		deletedAt: "2026-01-02",
+	});
+	await account.show(
+		[vault("Home"), vault("Office", { role: "read-only" })],
+		[trashed("Old bakery", "Home"), trashed("Other bakery", "Office")],
+	);
+	show(account);
+	await account.settled();
+	expect(screen.getAllByText("Restore")).toHaveLength(1);
+	expect(document.body.textContent).toContain("Old bakery");
+	expect(document.body.textContent).not.toContain("Other bakery");
+	await account.runtime.close();
+});
+
+test("a new Item is in sight, whatever somebody was looking for when they made it", async () => {
+	const account = await openAccounts("mine");
+	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
+	await account.show([vault("Home")], items);
+	show(account);
+	await account.settled();
+	for (const [itemId, times] of [
+		["Bakery", 0],
+		["Cinema", 1],
+	] as const) {
+		page.search = { itemId };
+		// The address has changed, and the page looks at it again.
+		await account.show([vault("Home")], items);
+		expect(left).toHaveBeenCalledTimes(times);
+	}
+	await account.runtime.close();
+});
+
+test("a search ends with its page, and does not come back with it", () => {
+	const { result, rerender } = renderHook(useQuery, {
+		initialProps: "/vaults",
+	});
+	act(() => result.current[1]("bakery"));
+	expect(result.current[0]).toBe("bakery");
+	for (const pathname of ["/team", "/vaults"]) {
+		rerender(pathname);
+		expect(result.current[0]).toBeNull();
+	}
 });

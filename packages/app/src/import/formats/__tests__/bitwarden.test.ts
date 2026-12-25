@@ -143,13 +143,13 @@ describe("Bitwarden import provider", () => {
 					id: "bitwarden-folder-1-row-2-custom-1",
 					label: "API Key",
 					value: "abc123",
-					type: "text",
+					type: "password",
 				},
 				{
 					id: "bitwarden-folder-1-row-2-custom-2",
 					label: "Env",
 					value: "prod",
-					type: "text",
+					type: "password",
 				},
 			]);
 		});
@@ -184,7 +184,7 @@ describe("Bitwarden import provider", () => {
 					"reprompt-not-supported",
 					"missing-title",
 					"category-fallback",
-					"totp-secret-missing",
+					"totp-kept-in-field",
 				]),
 			);
 			expect(itemByTitle(preview, "Amex").category).toBe("login");
@@ -1006,8 +1006,8 @@ describe("Bitwarden import provider", () => {
 				const figma = itemByTitle(preview, "Figma");
 
 				expect(figma.favorite).toBe(true);
-				// CSV cannot express field types, so the hidden/boolean/linked
-				// distinction the JSON export carries is flattened to text here.
+				// CSV cannot express field types, so nobody knows which ones were
+				// hidden, and all of them are.
 				// `link: undefined` is exactly what Bitwarden writes for a linked
 				// field; it is imported verbatim rather than guessed away.
 				expect(figma.data.customFields).toEqual([
@@ -1015,19 +1015,19 @@ describe("Bitwarden import provider", () => {
 						id: "bitwarden-folder-1-row-2-custom-1",
 						label: "Test",
 						value: "t123",
-						type: "text",
+						type: "password",
 					},
 					{
 						id: "bitwarden-folder-1-row-2-custom-2",
 						label: "Bool",
 						value: "true",
-						type: "text",
+						type: "password",
 					},
 					{
 						id: "bitwarden-folder-1-row-2-custom-3",
 						label: "link",
 						value: "undefined",
-						type: "text",
+						type: "password",
 					},
 				]);
 			});

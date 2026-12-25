@@ -47,9 +47,9 @@ const items = [
 ];
 
 /** "Cinema" is open, and this button of it was pressed. */
-async function openForm(button = "item-edit-button") {
+async function openForm(button = "item-edit-button", shown = items) {
 	const account = await openAccounts("mine");
-	await account.show([vault("Home"), vault("Office")], items);
+	await account.show([vault("Home"), vault("Office")], shown);
 	page.search = { itemId: "Cinema" };
 	account.render(
 		<PlatformProvider
@@ -237,5 +237,39 @@ test("what somebody writes for a link stays when the list gets another order", a
 				.getAttribute("aria-checked"),
 		).toBe("true");
 	}
+	await account.runtime.close();
+});
+
+test("the field for the state stays while somebody empties it to write it anew", async () => {
+	const address = (id: string, state: string) => ({
+		id,
+		street: "Road 1",
+		zip: "12345",
+		city: "Springfield",
+		state,
+		country: "",
+	});
+	const person = {
+		...login("Cinema", "Home"),
+		data: {
+			category: "identity",
+			data: {
+				title: "Cinema",
+				addresses: [address("one", "Bavaria"), address("two", "")],
+			},
+		},
+	} as unknown as ReturnType<typeof login>;
+	const account = await openForm("item-edit-button", [person]);
+	const states = () => screen.queryAllByLabelText<HTMLInputElement>("State");
+	expect(states().map(({ value }) => value)).toEqual(["Bavaria"]);
+	for (const value of ["", "Hesse"]) {
+		fireEvent.change(states()[0] as HTMLInputElement, { target: { value } });
+		expect(states().map((field) => field.value)).toEqual([value]);
+	}
+	await save(account);
+	expect(account.sent("updateItem")[0].draft.data.addresses).toEqual([
+		address("one", "Hesse"),
+		address("two", ""),
+	]);
 	await account.runtime.close();
 });

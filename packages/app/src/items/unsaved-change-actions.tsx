@@ -3,10 +3,7 @@ import {
 	errorText,
 	isCancelled,
 } from "@bittery/client-runtime/presentation";
-import {
-	useRuntimeClient,
-	useRuntimeItemsView,
-} from "@bittery/client-runtime/react";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -18,6 +15,7 @@ import {
 } from "@bittery/ui";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
+import { useItems } from "./items-provider";
 
 interface UnsavedChangeActionsProps {
 	accountId: string;
@@ -35,7 +33,7 @@ export function UnsavedChangeActions({
 	const { m } = useI18n();
 	const toast = useToast();
 	const client = useRuntimeClient();
-	const vaults = creatableVaults(useRuntimeItemsView().vaults);
+	const vaults = creatableVaults(useItems().vaults);
 	const [isBusy, setIsBusy] = useState(false);
 
 	// The change leaves the page before the answer arrives, and these buttons with it. The request

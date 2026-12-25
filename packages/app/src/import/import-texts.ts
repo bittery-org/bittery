@@ -89,6 +89,10 @@ export function warningText(warning: ImportWarning, m: Messages): string {
 			return m.vaults_import_warning_totp_secret_missing({
 				title: text(warning.params, "title"),
 			});
+		case "totp-kept-in-field":
+			return m.vaults_import_warning_totp_kept_in_field({
+				title: text(warning.params, "title"),
+			});
 		case "reprompt-not-supported":
 			return m.vaults_import_warning_reprompt_not_supported({
 				title: text(warning.params, "title"),

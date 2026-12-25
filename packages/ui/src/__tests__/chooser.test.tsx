@@ -188,3 +188,26 @@ test("what is not there yet is made by typing it, and the list stays open for mo
 	press("Escape");
 	await waitFor(() => expect(applied).toEqual([["vault-3", "Garden", "Boat"]]));
 });
+
+test("one new tag with a comma in it is something else than two tags", async () => {
+	const applied: string[][] = [];
+	const tags = ["Garden", "Boat"].map((name) => ({ value: name, label: name }));
+	show(
+		<ManyChooser
+			title="Tags"
+			ask="Find a tag"
+			options={tags}
+			values={["Garden", "Boat"]}
+			applyLabel="Add"
+			createLabel={(name) => `New: ${name}`}
+			onApply={(values) => applied.push(values)}
+			trigger={<button type="button">Vaults</button>}
+		/>,
+	);
+	const input = await open();
+	fireEvent.click(screen.getByRole("button", { name: "None" }));
+	fireEvent.change(input, { target: { value: "Garden,Boat" } });
+	fireEvent.click(screen.getByRole("button", { name: "New: Garden,Boat" }));
+	fireEvent.click(screen.getByRole("button", { name: "Add" }));
+	expect(applied).toEqual([["Garden,Boat"]]);
+});

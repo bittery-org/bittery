@@ -26,6 +26,7 @@ type ImportWarningCode =
 	| "attachments-skipped"
 	| "category-fallback"
 	| "totp-secret-missing"
+	| "totp-kept-in-field"
 	| "totp-settings-unsupported"
 	| "reprompt-not-supported"
 	| "unsupported-item-type"

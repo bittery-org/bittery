@@ -29,7 +29,7 @@ test("only what differs is shown, in the order of an open Item", () => {
 	]);
 	expect(fields[0]).toMatchObject({ own: "von Lena", theirs: "von Jonas" });
 	expect(fields[1]?.theirs).toBe("neu");
-	expect(fields[1]?.own).not.toBe("");
+	expect(fields[1]?.own).toBeNull();
 });
 
 test("two different keys of one-time codes are told apart, without a word of them", () => {

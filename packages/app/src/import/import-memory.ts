@@ -14,6 +14,10 @@ export const arrivedOf = ({
 }: Pick<PartMark, "next" | "underWay">): number =>
 	underWay.reduce((sum, { count }) => sum - count, next);
 
+/** So many Items of a Vault did come along, for certain. */
+export const thereOf = (part: PartMark): number =>
+	arrivedOf(part) - part.missing - part.unclear;
+
 /** Whether the Server has said how much of a batch it has, or that it has nothing. */
 export const isKnown = ({
 	resolution,
@@ -22,23 +26,50 @@ export const isKnown = ({
 	resolution !== "pending" || importedCount !== null;
 
 /** Core goes on without the page, so what it says now counts more than what was noted then. */
-export const withArrived = (
-	begun: BegunImport,
+export const withArrived = <Part extends Pick<PartMark, "underWay">>(
+	part: Part,
 	operations: readonly OperationProjection[],
-): BegunImport => {
+): Part => ({
+	...part,
 	// Of what has arrived Core keeps only the last answers. What waits or was refused is always there.
-	const isOpen = ({ operationId }: Batch) =>
+	underWay: part.underWay.filter(({ operationId }) =>
 		operations.some(
 			(it) =>
 				it.operationId === operationId &&
 				(!isKnown(it) || it.resolution === "rejected"),
-		);
+		),
+	),
+});
+
+/**
+ * What became of the Items that were on their way when a page closed, as far as the imports of Core tell
+ * it. One more than before is certain only until the next import begins, so somebody asks before that.
+ */
+export const withSent = (
+	begun: BegunImport,
+	operations: readonly OperationProjection[],
+): BegunImport => {
+	const { sent, parts } = begun;
+	if (!sent?.knownIds) return begun;
+	const { part, count, knownIds } = sent;
+	const batch = operations.find(
+		({ kind, operationId }) =>
+			kind === "importItems" && !knownIds.includes(operationId),
+	);
+	if (!batch) return { ...begun, sent: { ...sent, knownIds: null } };
+	const underWay = { operationId: batch.operationId, count };
 	return {
 		...begun,
-		parts: begun.parts.map((part) => ({
-			...part,
-			underWay: part.underWay.filter(isOpen),
-		})),
+		sent: undefined,
+		parts: parts.map((each, index) =>
+			index !== part
+				? each
+				: {
+						...each,
+						next: each.next + count,
+						underWay: [...each.underWay, underWay],
+					},
+		),
 	};
 };
 
@@ -55,6 +86,8 @@ export interface PartMark {
 	underWay: readonly Batch[];
 	/** So many of these did not come along. */
 	missing: number;
+	/** Of so many others nobody can say whether they did. They are not sent again. */
+	unclear: number;
 	/** The short form goes from its titles to the Vault. */
 	isTidied: boolean;
 	/** Core knows the Vault and its short form. */
@@ -66,8 +99,13 @@ export interface SentItems {
 	/** Which part they belong to. */
 	part: number;
 	count: number;
-	/** The imports that Core knew before. One more means that it has these too. */
-	knownIds: readonly string[];
+	/**
+	 * The imports that Core knew before. One more means that it has these too. `null` once Core has shown
+	 * none, because the next one can be of another file.
+	 */
+	knownIds: readonly string[] | null;
+	/** So many Items that look like these were in the Vault before. */
+	alike: number;
 }
 
 /** An import that is not done yet. */
