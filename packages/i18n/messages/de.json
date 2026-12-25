@@ -1172,6 +1172,8 @@
 	"account_deleted": "Dein Konto ist gelöscht",
 	"account_left_title": "Auf diesem Gerät liegt noch etwas",
 	"account_left_text": "Beim Server ist dein Konto gelöscht. Hier konnte Bittery noch nicht alles entfernen:",
+	"app_is_old": "Dein Server ist neuer als diese App.",
+	"app_get_new": "Neue Version holen",
 	"about_license": "Freie Software unter der AGPL",
 	"about_source": "Quellcode",
 	"about_report": "Fehler melden",

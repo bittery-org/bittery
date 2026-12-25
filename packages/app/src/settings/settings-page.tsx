@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { CardList } from "@bittery/ui";
 import type { ReactNode } from "react";
 import { useFrame } from "../frame/frame-context";
+import { NewerAppLink, useNewerApp } from "../frame/old-app-notice";
 import { useImport } from "../import/use-import";
 import { usePlatform } from "../platform";
 import { DeleteSetting } from "./delete-setting";
@@ -88,6 +89,7 @@ const SOURCE = "https://github.com/bittery-org/bittery";
 function About() {
 	const { m } = useI18n();
 	const { version } = usePlatform();
+	const newerApp = useNewerApp();
 	const link =
 		"rounded-in underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink";
 	return (
@@ -96,6 +98,7 @@ function About() {
 			className="steps-back flex flex-wrap gap-x-4 gap-y-1 px-inset py-4 text-ink-quiet text-small"
 		>
 			<span>{version ? `Bittery ${version}` : "Bittery"}</span>
+			{newerApp && <NewerAppLink url={newerApp} />}
 			<span>{m.about_license()}</span>
 			<a
 				href={SOURCE}

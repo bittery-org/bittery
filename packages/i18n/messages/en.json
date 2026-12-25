@@ -1172,6 +1172,8 @@
 	"account_deleted": "Your account is deleted",
 	"account_left_title": "Something is still on this device",
 	"account_left_text": "Your account is deleted at the server. Bittery could not remove everything here yet:",
+	"app_is_old": "Your server is newer than this app.",
+	"app_get_new": "Get the new version",
 	"about_license": "Free software under the AGPL",
 	"about_source": "Source code",
 	"about_report": "Report a problem",
