@@ -149,6 +149,12 @@ final class VaultDeeds {
 			if trashed > 0 { return .vaultDeleteWithTrash(count: "\(count)", trashed: "\(trashed)") }
 			return count == 1 ? .vaultDeleteOne : .vaultDeleteMany(count: "\(count)")
 		}
+
+		/// Nobody loses anything with an empty Vault, so it does not matter how many see it.
+		func sentence(for people: Int) -> String {
+			let what = String(localized: words)
+			return people > 1 && items + trashed > 0 ? String(localized: .vaultDeleteForAll(what: what, count: "\(people)")) : "\(what)."
+		}
 	}
 
 	func goesWith(_ vault: VaultProjection) async -> Goes? {
