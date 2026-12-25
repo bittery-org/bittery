@@ -3,6 +3,7 @@ import {
 	type Draft,
 	hasLeftover,
 	isChanged,
+	newDraft,
 	type Problem,
 	type TextName,
 } from "./draft";
@@ -58,6 +59,39 @@ export class Writing {
 	get isChanged() {
 		const { draft, start } = this.written;
 		return this.isMissingSome || isChanged(draft, start, this.before);
+	}
+
+	/** Everything but the files, which nobody can write down. */
+	toText(): string {
+		const { start, draft } = this.written;
+		const files = draft.files.filter(({ file }) => !file);
+		return JSON.stringify({
+			before: this.before,
+			own: this.own,
+			made: this.made,
+			start,
+			draft: { ...draft, files },
+		});
+	}
+
+	/** Throws for a text that is none of these. */
+	static fromText(text: string): Writing {
+		const { before, own, made, start, draft } = JSON.parse(text);
+		const writing = new Writing(start, before, own);
+		writing.made = made;
+		writing.set({ draft });
+		return writing;
+	}
+
+	/** For an Item that is not there any more: the same words as a new one. */
+	asNew(vaultId: string): Writing {
+		const { draft } = this.written;
+		const writing = new Writing(newDraft(draft.category, vaultId), undefined);
+		writing.own = this.own;
+		writing.made = this.made;
+		// A passkey belongs to the Item that is gone.
+		writing.set({ draft: { ...draft, vaultId, files: [], passkeys: [] } });
+		return writing;
 	}
 
 	readonly now = () => this.written;

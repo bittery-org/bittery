@@ -31,6 +31,9 @@ mod failure;
 mod fill_steps;
 mod find_server;
 mod foreground_server;
+mod form_drafts;
+#[cfg(test)]
+mod form_drafts_tests;
 mod former_members;
 mod freshness;
 mod give_access;
@@ -998,6 +1001,14 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            Request::KeepDraft {
+                place,
+                vault_id,
+                content,
+                ..
+            } => self.keep_draft(session, place, vault_id, &content),
+            Request::ReadDraft { .. } => self.read_draft(session),
+            Request::DropDraft { .. } => Ok(self.drop_draft(session)),
             #[cfg(feature = "mobile")]
             Request::ReadLoginSuggestions { .. } => Ok(suggestions::suggestions(session)),
             Request::SetQuietWebsite {
