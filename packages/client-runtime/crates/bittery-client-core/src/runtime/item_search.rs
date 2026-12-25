@@ -6,7 +6,10 @@ use super::logins::is_here;
 use super::shown_items::ShownItems;
 use super::*;
 use crate::{
-    found_text::{by_name, fits, letters_apart, plain, query_words, words_of},
+    found_text::{
+        by_name, fits, has_no_spaces, is_enough, letters_apart, plain, query_words, words_in,
+        words_of,
+    },
     protocol::{HitReason, ItemHit, ItemSearchResult, ListedItem, PublicItemDraft, VaultHit},
     CustomField, CustomFieldKind, ItemCategory, VaultProjection,
 };
@@ -55,10 +58,7 @@ impl Entry<'_> {
         let is_here =
             |part: &str| begins(&self.name_words, part) || begins(&self.other_words, part);
         // Whoever types a whole address means all of its words.
-        let missing = words.iter().filter(|word| {
-            let mut parts = word.split(|sign: char| !sign.is_ascii_alphanumeric());
-            !parts.all(|part| part.is_empty() || is_here(part))
-        });
+        let missing = words.iter().filter(|word| !words_in(word).all(is_here));
         let missing: Vec<_> = missing.collect();
         if missing.is_empty() {
             return if words.len() > 1 { 200 + in_name } else { 100 };
@@ -248,7 +248,7 @@ fn find<'a, 'b>(
     query: &str,
     in_vaults: Option<&HashSet<&str>>,
 ) -> Vec<(&'b Entry<'a>, u32)> {
-    let has_word = |word: &String| word.chars().any(|sign| sign.is_ascii_alphanumeric());
+    let has_word = |word: &String| words_in(word).next().is_some();
     let words: Vec<_> = query_words(query).into_iter().filter(has_word).collect();
     if words.is_empty() && in_vaults.is_none() {
         return Vec::new();
@@ -372,19 +372,20 @@ fn readable_text(data: &PublicItemDraft) -> Zeroizing<String> {
     text
 }
 
-/// Where a word of at least three letters begins with this, counted in letters.
+/// Where a word begins with this, counted in letters.
 fn place_in(text: &str, part: &str) -> Option<usize> {
-    let part: Vec<char> = part.chars().collect();
-    if part.len() < 3 {
+    if !is_enough(part) {
         return None;
     }
+    let part: Vec<char> = part.chars().collect();
     let small = Zeroizing::new(plain(text));
     let small: Vec<char> = small.chars().collect();
     // A letter that became two would put every mark in the wrong place.
     if small.len() != text.chars().count() {
         return None;
     }
-    let is_begin = |at: usize| at == 0 || !small[at - 1].is_ascii_alphanumeric();
+    let is_begin =
+        |at: usize| at == 0 || has_no_spaces(small[at]) || !small[at - 1].is_alphanumeric();
     (0..small.len()).find(|at| is_begin(*at) && small[*at..].starts_with(&part))
 }
 

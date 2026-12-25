@@ -93,7 +93,10 @@ export function arrange(items: readonly Item[], order: Order): Arrangement {
 export const latestFirst = (a: string | null, b: string | null): number =>
 	(b ?? "").localeCompare(a ?? "");
 
+const TWO_LETTERS: Record<string, string> = { æ: "a", œ: "o", ß: "s" };
+
 export function letterOf(item: Item): string {
-	const first = plain(item.title.trim()).charAt(0);
-	return /[a-z]/.test(first) ? first.toUpperCase() : "#";
+	const [first = ""] = plain(item.title.trim());
+	if (!/\p{Alphabetic}/u.test(first)) return "#";
+	return (TWO_LETTERS[first] ?? first).toUpperCase();
 }
