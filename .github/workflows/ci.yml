@@ -321,6 +321,9 @@ jobs:
       - name: The libraries fit phones with large memory pages
         run: node scripts/check-android-page-size.mjs apps/android/app/build/outputs/apk/release/*.apk
 
+      - name: The app does not say where it was built
+        run: node apps/android/scripts/check-plain-paths.mjs apps/android/app/build/outputs/apk/release/*.apk
+
   # The same for iOS. A macOS runner is slow and scarce.
   ios-changes:
     if: github.event_name != 'schedule'
