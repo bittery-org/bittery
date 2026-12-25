@@ -11,6 +11,8 @@ final class EntryModel {
 	private(set) var left: FilesLeft?
 	/// The addresses that somebody signs in with most.
 	private(set) var usernames: [String] = []
+	/// How many Items in this Vault have the name of the new one already.
+	private(set) var twins = 0
 	/// The line that somebody has just added or brought back. It takes the focus.
 	private(set) var fresh: String?
 	private var start: EntryDraft
@@ -65,6 +67,14 @@ final class EntryModel {
 
 	func open() async {
 		if isNew, let found = await suggestions(nil) { usernames = found.usernames }
+	}
+
+	func countTwins() async {
+		if !isNew { return }
+		let request = RuntimeRequest.countTwins(accountId: accountId, category: draft.category, title: draft[.title], vaultId: draft.vaultId)
+		let answer = await core.request(request)
+		if Task.isCancelled { return }
+		if case .succeeded(.twinsCounted(let count)) = answer { twins = count } else { twins = 0 }
 	}
 
 	/// How strong a password is that somebody typed. Nothing for the one that was there already.

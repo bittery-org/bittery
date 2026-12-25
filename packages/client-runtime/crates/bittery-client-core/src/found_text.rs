@@ -2,6 +2,7 @@
 //! their value. "müller word" and "mueller word" both find "WordPress, Müller GmbH".
 use std::cmp::Ordering;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+use zeroize::Zeroizing;
 
 /// Small letters without their dots and accents.
 pub(crate) fn plain(text: &str) -> String {
@@ -59,8 +60,33 @@ pub(crate) fn letters_apart(one: &str, other: &str) -> usize {
 
 /// The order of names in a list. Equal ones are only told apart by their exact spelling.
 pub(crate) fn by_name(one: &str, other: &str) -> Ordering {
-    let (one_plain, other_plain) = (plain(one), plain(other));
-    natural(&one_plain, &other_plain).then_with(|| one.cmp(other))
+    Name::of(one).cmp(&Name::of(other))
+}
+
+/// A name in that order. Whoever sorts thousands makes each of them once.
+#[derive(PartialEq, Eq)]
+pub(crate) struct Name<'a> {
+    plain: Zeroizing<String>,
+    spelled: &'a str,
+}
+
+impl<'a> Name<'a> {
+    pub(crate) fn of(spelled: &'a str) -> Self {
+        let plain = Zeroizing::new(plain(spelled));
+        Self { plain, spelled }
+    }
+}
+
+impl Ord for Name<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        natural(&self.plain, &other.plain).then_with(|| self.spelled.cmp(other.spelled))
+    }
+}
+
+impl PartialOrd for Name<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 fn natural(one: &str, other: &str) -> Ordering {
