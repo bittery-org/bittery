@@ -128,8 +128,11 @@ export function SearchResults({
 	const leaveIfNoHit = useEffectEvent((itemId: string) => {
 		if (!entries.some(({ id }) => id === itemId)) onLeave();
 	});
+	/** The card that was open when the search began only closes a moment later. */
+	const wasOpen = useRef(openId);
 	useEffect(() => {
-		if (openId !== null) leaveIfNoHit(openId);
+		if (openId !== null && openId !== wasOpen.current) leaveIfNoHit(openId);
+		wasOpen.current = openId;
 	}, [openId]);
 	const markedId = openId === null && selected ? hitId(selected.id) : null;
 	useEffect(() => {
