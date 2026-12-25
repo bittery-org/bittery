@@ -896,6 +896,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1145,6 +1155,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3505,7 +3525,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3626,7 +3646,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4429,6 +4449,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8482,6 +8512,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15100,6 +15140,7 @@
           "UNAUTHORIZED",
           "DEVICE_SIGNED_OUT",
           "REMOVED_FROM_TEAM",
+          "ACCOUNT_DELETED",
           "SERVER_CLOSED",
           "CONFLICT",
           "RATE_LIMITED",

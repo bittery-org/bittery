@@ -20,10 +20,7 @@ use super::{
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType, VaultKeyRotationManifestKind as RecordKind},
-        events::{
-            generate_resource_id, insert_sync_event, insert_vault_audit_event,
-            lock_sync_event_order,
-        },
+        events::{insert_sync_event, insert_vault_audit_event, lock_sync_event_order},
     },
     error::AppError,
     http::limits::ITEM_CIPHERTEXT_BYTES,

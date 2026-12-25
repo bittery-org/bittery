@@ -92,6 +92,7 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case reauthenticationRequired
 	case deviceSignedOut
 	case removedFromTeam
+	case accountDeleted
 	case serverClosed
 }
 
@@ -432,6 +433,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case unauthorized = "UNAUTHORIZED"
 	case deviceSignedOut = "DEVICE_SIGNED_OUT"
 	case removedFromTeam = "REMOVED_FROM_TEAM"
+	case accountDeleted = "ACCOUNT_DELETED"
 	case serverClosed = "SERVER_CLOSED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
@@ -2071,6 +2073,7 @@ struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var ipAddress: String?
 	var success: Bool
+	var tries: Int
 	var userAgent: String?
 }
 

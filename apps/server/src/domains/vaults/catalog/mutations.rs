@@ -1,6 +1,9 @@
 //! Legacy and retained routes share the same locked Vault metadata effect.
 use super::*;
-use crate::domains::stored_objects::{self, Picture};
+use crate::domains::{
+    operations::reject_operation,
+    stored_objects::{self, Picture},
+};
 
 pub(crate) struct UpdateVaultOperationInput {
     pub(crate) operation_id: String,

@@ -1136,7 +1136,7 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
     with_api_test_app("vault_create_audit_atomicity", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         install_required_audit_failure_trigger(&app.pool, "vault_created").await;
-        let session = app.issue_session(&fixture.solo_user_id).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
         let vault_id = "vault_rejected_audit";
 		let operation_id = "vault-create-audit-rollback";
 
@@ -1177,7 +1177,7 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
             "vault sync event must roll back with its audit"
         );
 		assert_eq!(
-			retained_outcome_count(&app.pool, &fixture.solo_user_id, operation_id).await,
+			retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
 			0,
 			"failed audit must roll back the retained outcome"
 		);
@@ -1203,7 +1203,7 @@ async fn item_create_audit_failure_rolls_back_mutation() {
                 Method::PUT,
                 &format!(
                     "/api/v1/vaults/{}/items/{item_id}",
-                    fixture.owner_personal_vault_id
+                    fixture.main_vault_id
                 ),
                 Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
@@ -5144,7 +5144,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
     with_api_test_app("import_items_nonempty_batch", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
-        let vault_id = fixture.owner_personal_vault_id.clone();
+        let vault_id = fixture.main_vault_id.clone();
         let operation_id = "import-nonempty-batch";
         // One Item per category, because the executor encodes the category as text into a
         // `text[]` and casts it back to `item_category`. A login-only batch cannot see a
@@ -5311,14 +5311,14 @@ async fn import_items_rejections_are_terminal_and_replayable() {
             (
                 "no-access",
                 outsider.token.clone(),
-                fixture.owner_personal_vault_id.clone(),
+                fixture.main_vault_id.clone(),
                 json!([import_item("import_reject_outsider", "login", false, "enc")]),
                 "vault_access_denied",
             ),
             (
                 "existing-identity",
                 owner.token.clone(),
-                fixture.owner_personal_vault_id.clone(),
+                fixture.main_vault_id.clone(),
                 json!([
                     import_item("import_reject_fresh", "login", false, "enc"),
                     import_item(&fixture.active_item_id, "login", false, "enc"),
@@ -5328,7 +5328,7 @@ async fn import_items_rejections_are_terminal_and_replayable() {
             (
                 "duplicate-identity",
                 owner.token.clone(),
-                fixture.owner_personal_vault_id.clone(),
+                fixture.main_vault_id.clone(),
                 json!([
                     import_item("import_reject_duplicate", "login", false, "enc-a"),
                     import_item("import_reject_duplicate", "login", false, "enc-b"),
@@ -5338,7 +5338,7 @@ async fn import_items_rejections_are_terminal_and_replayable() {
             (
                 "oversized-ciphertext",
                 owner.token.clone(),
-                fixture.owner_personal_vault_id.clone(),
+                fixture.main_vault_id.clone(),
                 json!([import_item("import_reject_oversized", "login", false, &oversized)]),
                 "invalid_ciphertext",
             ),
@@ -5490,7 +5490,7 @@ fn import_resolution_value(
 async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
     with_api_test_app("import_executor_write_faults", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let vault_id = &fixture.owner_personal_vault_id;
+        let vault_id = &fixture.main_vault_id;
         query("CREATE SEQUENCE import_fault_hit")
             .execute(&app.pool)
             .await
@@ -5559,7 +5559,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
 async fn import_executor_empty_and_rejected_decisions_roll_back_at_every_write_boundary() {
     with_api_test_app("import_executor_terminal_faults", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let vault_id = &fixture.owner_personal_vault_id;
+        let vault_id = &fixture.main_vault_id;
         query("CREATE SEQUENCE import_fault_hit").execute(&app.pool).await.unwrap();
         query("CREATE FUNCTION fail_import_terminal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('import_fault_hit'); RAISE EXCEPTION 'injected Import terminal write failure'; END $$")
             .execute(&app.pool).await.unwrap();
@@ -5615,7 +5615,7 @@ async fn import_executor_concurrent_duplicate_and_conflicting_batches_resolve_at
     for duplicate in [true, false] {
         with_api_test_app(if duplicate {"import_executor_duplicate"} else {"import_executor_conflict"}, move |app| async move {
             let fixture = build_vault_router_fixture(&app.pool).await;
-            let vault_id = fixture.owner_personal_vault_id.clone();
+            let vault_id = fixture.main_vault_id.clone();
             query("CREATE FUNCTION hold_import_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('test-hold-import-insert')); RETURN NEW; END $$")
                 .execute(&app.pool).await.unwrap();
             query("CREATE TRIGGER hold_import_insert BEFORE INSERT ON item FOR EACH ROW WHEN (NEW.id = 'import-race-shared') EXECUTE FUNCTION hold_import_insert()")

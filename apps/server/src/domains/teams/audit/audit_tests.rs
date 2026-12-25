@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
@@ -799,17 +799,17 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
 
         send(
             Method::PUT,
-            "vaults/diary",
+            "vaults/diary_vault",
             json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }),
         )
         .await;
         send(
             Method::PUT,
-            "vaults/diary/items/page",
+            "vaults/diary_vault/items/diary_page",
             json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1", "vaultKeyVersion": 1 }),
         )
         .await;
-        seed_share_link(&app.pool, "diary_link", "page", member).await;
+        seed_share_link(&app.pool, "diary_link", "diary_page", member).await;
         seed_share_access_event(
             &app.pool,
             "diary_opened",
@@ -830,14 +830,14 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
 
         // The Team reads when it comes and when it goes.
         for (kind, entries) in [("team", 1), ("personal", 2)] {
-            let path = "vaults/diary/type-conversions";
+            let path = "vaults/diary_vault/type-conversions";
             send(Method::POST, path, json!({ "targetType": kind })).await;
             let log = read(&log).await;
             let vault_changes = log["events"].as_array().unwrap().iter();
             let vault_changes = vault_changes.filter(|event| event["action"] == "vault_updated");
             assert_eq!(vault_changes.count(), entries, "{log}");
         }
-        send(Method::POST, "vaults/diary/deletions", json!({})).await;
+        send(Method::POST, "vaults/diary_vault/deletions", json!({})).await;
         let logged: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
             .fetch_all(&app.pool)
             .await
@@ -946,7 +946,7 @@ async fn seed_share_link(pool: &PgPool, share_link_id: &str, item_id: &str, user
 		.bind(share_link_id)
 		.bind(item_id)
 		.bind(user_id)
-		.bind(hash_token("audit-share-token"))
+		.bind(hash_token(share_link_id))
 		.bind("encrypted-item-data")
 		.bind("item-iv")
 		.bind(datetime!(2030-01-01 0:00 UTC))

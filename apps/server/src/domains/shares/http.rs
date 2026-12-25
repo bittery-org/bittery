@@ -418,7 +418,7 @@ async fn public_info(
     ))
 }
 
-#[utoipa::path(post, path = "/public/share-links/{token}/accesses", operation_id = "accessPublicShare", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses))]
+#[utoipa::path(post, path = "/public/share-links/{token}/accesses", operation_id = "accessPublicShare", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses, (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn access_public(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -453,7 +453,7 @@ async fn request_email_verification(
     Ok((axum::http::StatusCode::ACCEPTED, Json(response.into())))
 }
 
-#[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses))]
+#[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses, (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn verify_email_and_access(
     State(state): State<AppState>,
     request: PublicRequest,

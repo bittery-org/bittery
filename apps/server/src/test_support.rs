@@ -1243,7 +1243,9 @@ impl LiveTab {
             ..Default::default()
         };
         let sessions = &app.state.sessions;
-        let session = sessions.create_session(user_id, &verifier, &request).await;
+        let session = sessions
+            .create_session(user_id, &verifier, &request, None)
+            .await;
         Self::with_token(app, session.unwrap().token).await
     }
 

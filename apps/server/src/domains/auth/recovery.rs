@@ -214,7 +214,6 @@ pub(crate) async fn reset_password(
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     let new_proof_hash = recovery_key_proof_hash(&input.recovery_key_proof)?;
     let current_proof_hash = recovery_key_proof_hash(&input.current_recovery_key_proof)?;
-    let pool = &app_state.db_pool;
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
         rate_limit::SCOPE_GENERIC_IP,
