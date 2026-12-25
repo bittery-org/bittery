@@ -95,6 +95,9 @@ services:
   # Built-in PostgreSQL — activate with: docker compose --profile builtin-db up -d
   postgres:
     image: postgres:18-alpine
+    # A health check that takes too long leaves its last process behind. Postgres would take that for one of
+    # its own that has crashed, and start anew. So something else is the first process here.
+    init: true
     restart: unless-stopped
     profiles:
       - builtin-db

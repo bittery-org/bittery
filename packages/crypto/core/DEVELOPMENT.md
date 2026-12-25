@@ -7,7 +7,7 @@ bindings. Do not implement cryptographic behavior in an adapter or generated fil
 ## Internal algorithm changes
 
 Change code and tests under `crates/bittery-crypto-core`. The server links this crate directly;
-client bindings reach it through `bittery-crypto-api`.
+clients reach it through the Runtime, which links it as well.
 
 From `packages/crypto/core`, run:
 
@@ -98,7 +98,7 @@ pnpm biome check --write <changed-files>
 ```
 
 Do not format generated sources by hand. CI independently tests the Rust workspace and format
-vectors, lints and builds WASM, runs CryptoPort conformance, and runs web E2E.
+vectors, and lints and builds WASM. Web E2E runs on release pull requests, every Monday and by hand.
 
 For any persisted-format change, also prove old-build/new-build compatibility in both directions
 for item encryption, rotated vault keys, and share links. Platform changes additionally require
