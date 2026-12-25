@@ -28,6 +28,7 @@ Object.assign(globalThis, {
 	CSS: { escape: (text: string) => text },
 });
 window.matchMedia = globalThis.matchMedia;
+window.Element.prototype.scrollIntoView = () => {};
 document.createRange().constructor.prototype.getBoundingClientRect = () =>
 	document.body.getBoundingClientRect();
 
