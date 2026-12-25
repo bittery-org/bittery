@@ -39,7 +39,7 @@ import {
 } from "../runtime/use-runtime-item-mutations";
 import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
-import { readKept } from "./entry/kept-draft";
+import { readKept, useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
@@ -123,18 +123,10 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		mutationFn: (input: DuplicateItemInput, signal) =>
 			runtime.duplicateItem(input, { signal }),
 	});
-	/** Whoever closes a form has seen the question, so nothing of it comes back. */
-	const dropDraft = () => {
-		if (accountId !== null) runtime.dropDraft(accountId).catch(() => {});
-	};
-	const closeNew = () => {
-		setNewItem(null);
-		dropDraft();
-	};
-	const { editor, shared, view, show, turnBack, closeView } = useCardView(
-		accountId,
-		dropDraft,
-	);
+	const closeNew = () => setNewItem(null);
+	const dropDraft = useDropDraft(accountId);
+	const { editor, shared, view, show, turnBack, closeView } =
+		useCardView(accountId);
 	const leave = useLeave();
 
 	/** Nothing is saved with a key that nobody has confirmed. Once it is cleared up, the work goes on. */
@@ -316,8 +308,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 
 	/** Bittery locked while somebody was writing. The form stands there again as it was. */
 	const goOn = useEffectEvent(({ place, vaultId, content }: FormDraft) => {
+		if (view !== undefined || newItem) return;
 		const kept = readKept(content);
-		if (!kept || view !== undefined || newItem) return;
 		const now =
 			place.type === "item" && items.find(({ id }) => id === place.itemId);
 		if (kept.item && now && actions.canWrite(now)) {
@@ -362,6 +354,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 						category,
 						data,
 					});
+					// It may have been kept as another kind.
+					dropDraft();
 					const title = data.title.trim();
 					return { accountId, vaultId: targetVaultId, itemId, title };
 				}}
@@ -370,13 +364,18 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 					void openNew(created.vaultId, created.itemId);
 					toast(m.item_saved({ title: created.title }));
 				}}
+				onRefused={() => {
+					closeNew();
+					toast.error(m.unsaved_status(), { description: m.form_kept_files() });
+				}}
 			/>
 		</ActionsContext.Provider>
 	);
 }
 
 /** Which side of the card is up. It belongs to the open Item and ends with it. */
-function useCardView(accountId: string | null, onFormClosed: () => void) {
+function useCardView(accountId: string | null) {
+	const dropDraft = useDropDraft(accountId);
 	const { openId } = useOpenItem();
 	const { m } = useI18n();
 	const leave = useLeave();
@@ -388,6 +387,7 @@ function useCardView(accountId: string | null, onFormClosed: () => void) {
 					text: m.form_leave_text({ title: editor.item.title }),
 					leave: m.form_leave(),
 					stay: m.form_stay(),
+					onLeave: dropDraft,
 				}
 			: null,
 	);
@@ -404,7 +404,6 @@ function useCardView(accountId: string | null, onFormClosed: () => void) {
 				? "edit"
 				: turned?.view;
 	const turnBack = () => {
-		if (editor.item) onFormClosed();
 		editor.close();
 		setTurned(null);
 	};
