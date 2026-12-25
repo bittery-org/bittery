@@ -1,4 +1,8 @@
-import type { ItemDraftField, TotpSetup } from "@bittery/client-runtime/client";
+import type {
+	ItemDraftField,
+	PublicPasskey,
+	TotpSetup,
+} from "@bittery/client-runtime/client";
 import {
 	detectCardBrand,
 	formatCardNumber,
@@ -68,6 +72,11 @@ export interface FileDraft {
 	file?: File;
 }
 
+export type PasskeyDraft = { id: string } & Pick<
+	PublicPasskey,
+	"rpId" | "rpName" | "userName"
+>;
+
 /** What stands in the form. Numbers and addresses are as somebody reads them, not as they are stored. */
 export interface Draft {
 	category: ItemCategory;
@@ -78,6 +87,8 @@ export interface Draft {
 	phones: PhoneNumber[];
 	addresses: Address[];
 	fields: CustomField[];
+	/** They come from their websites. Here somebody can only take one away. */
+	passkeys: PasskeyDraft[];
 	files: FileDraft[];
 	tags: string[];
 	lines: readonly OptionalLine[];
@@ -176,6 +187,14 @@ export function draftOf(
 				? [newAddress()]
 				: (data.addresses ?? []),
 		fields: data.customFields ?? [],
+		passkeys: (data.passkeys ?? []).map(
+			({ credentialId, rpId, rpName, userName }) => ({
+				id: credentialId,
+				rpId,
+				rpName,
+				userName,
+			}),
+		),
 		files: files.map(({ id, name = "", fileSize }) => ({
 			id,
 			name,
@@ -216,7 +235,8 @@ export function withCategory(draft: Draft, category: ItemCategory): Draft {
 }
 
 /** The lists of a form in which each entry can be added and taken away. */
-export type ListName = "websites" | "phones" | "addresses" | "fields" | "files";
+export type ListName =
+	"websites" | "phones" | "addresses" | "fields" | "passkeys" | "files";
 
 const isEmpty: {
 	[Name in ListName]: (entry: Draft[Name][number]) => boolean;
@@ -225,6 +245,7 @@ const isEmpty: {
 	phones: ({ number }) => number.trim() === "",
 	addresses: ({ id: _, ...parts }) => Object.values(parts).every((p) => !p),
 	fields: ({ label, value }) => !label.trim() && value === "",
+	passkeys: () => false,
 	files: () => false,
 };
 
@@ -437,6 +458,10 @@ export function fileChangesOf(draft: Draft, start: Draft): FileChanges {
 	};
 }
 
+/** The passkeys that go when the form is saved. */
+export const removedPasskeysOf = ({ passkeys, removed }: Draft): string[] =>
+	passkeys.map(({ id }) => id).filter((id) => removed.includes(id));
+
 /** Whether the Item itself is another one now. Its files and its Vault are not in it. */
 export function isContentChanged(
 	draft: Draft,
@@ -444,7 +469,7 @@ export function isContentChanged(
 	before: ItemData = {},
 ): boolean {
 	/** An empty line that somebody has only opened is nothing yet. */
-	const filled = <Name extends Exclude<ListName, "files">>(
+	const filled = <Name extends Exclude<ListName, "files" | "passkeys">>(
 		name: Name,
 	): Draft[Name] => {
 		const known = new Set(
@@ -464,8 +489,9 @@ export function isContentChanged(
 		fields: filled("fields"),
 	};
 	return (
+		removedPasskeysOf(draft).length > 0 ||
 		JSON.stringify(itemDataOf(written, before)) !==
-		JSON.stringify(itemDataOf(start, before))
+			JSON.stringify(itemDataOf(start, before))
 	);
 }
 

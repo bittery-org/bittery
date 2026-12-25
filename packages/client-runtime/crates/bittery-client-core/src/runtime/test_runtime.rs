@@ -1129,6 +1129,7 @@ impl TestRuntime {
             item_id: item_id.into(),
             guard: shown.edit_guard.expect("the Item can be edited"),
             draft,
+            removed_passkeys: Vec::new(),
         }
     }
 }

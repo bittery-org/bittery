@@ -1141,20 +1141,16 @@ accountId: string
 draft: EditableItemDraft
 guard: ItemEditGuard
 itemId: string
+/**
+ * The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
+ */
+removedPasskeys?: string[]
 type: "updateItem"
 } | {
 accountId: string
 draft: EditableItemDraft
 guard: ItemEditGuard
 type: "checkItemDraft"
-} | {
-accountId: string
-credentialId: string
-guard: ItemEditGuard
-itemId: string
-publicKeyFingerprint: string
-rpId: string
-type: "removePasskey"
 } | {
 address: string
 type: "findLogins"
@@ -2458,10 +2454,6 @@ createdAt: string
 credentialId: string
 lastUsedAt?: (string | null)
 publicKey: string
-/**
- * Stale-selection evidence over the exact persisted public-key String, not a trust root.
- */
-publicKeyFingerprint: string
 rpId: string
 rpName: string
 signCount: number

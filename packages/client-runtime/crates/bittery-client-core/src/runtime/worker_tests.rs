@@ -972,6 +972,7 @@ async fn passwords_that_were_replaced_offline_stay_in_the_history() {
             item_id,
             guard,
             draft: crate::ItemDraft::Login(mut draft),
+            ..
         } = device.edit("mail", "Mail")
         else {
             unreachable!("an edit of a Login");
@@ -983,6 +984,7 @@ async fn passwords_that_were_replaced_offline_stay_in_the_history() {
             item_id,
             guard,
             draft,
+            removed_passkeys: Vec::new(),
         };
         device.accept(edit).await;
     }

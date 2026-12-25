@@ -727,14 +727,9 @@ describe("Runtime client requests", () => {
 		await Promise.all(mutations);
 	});
 
-	test("forwards semantic credential removal and private Item duplication with selection guards", async () => {
+	test("forwards the duplication of an Item with its guard", async () => {
 		const transport = createFakeRuntimeTransport();
 		const client = createRuntimeClient({ transport });
-		const editGuard = {
-			itemId: "item-1",
-			vaultId: "vault-1",
-			contentId: "content-1",
-		};
 		const duplicateGuard = {
 			accountId: "account-1",
 			incarnationId: "incarnation-1",
@@ -744,14 +739,6 @@ describe("Runtime client requests", () => {
 			replicaRevision: "8",
 			source: { type: "authoritative" as const, itemVersion: 2 },
 		};
-		const removing = client.removePasskey({
-			accountId: "account-1",
-			itemId: "item-1",
-			guard: editGuard,
-			rpId: "example.test",
-			credentialId: "credential-1",
-			publicKeyFingerprint: "a".repeat(64),
-		});
 		const duplicating = client.duplicateItem({
 			accountId: "account-1",
 			sourceItemId: "item-1",
@@ -761,15 +748,6 @@ describe("Runtime client requests", () => {
 		await transport.settled();
 		expect(transport.pendingRequests().map(({ request }) => request)).toEqual([
 			{
-				type: "removePasskey",
-				accountId: "account-1",
-				itemId: "item-1",
-				guard: editGuard,
-				rpId: "example.test",
-				credentialId: "credential-1",
-				publicKeyFingerprint: "a".repeat(64),
-			},
-			{
 				type: "duplicateItem",
 				accountId: "account-1",
 				sourceItemId: "item-1",
@@ -777,18 +755,15 @@ describe("Runtime client requests", () => {
 				title: "Copy",
 			},
 		]);
-		for (const itemId of ["item-1", "item-copy"]) {
-			transport.answer({
-				type: "succeeded",
-				value: {
-					type: "accepted",
-					operationId: `operation-${itemId}`,
-					itemId,
-					replicaRevision: "9",
-				},
-			});
-		}
-		expect((await removing).itemId).toBe("item-1");
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "accepted",
+				operationId: "operation-1",
+				itemId: "item-copy",
+				replicaRevision: "9",
+			},
+		});
 		expect((await duplicating).itemId).toBe("item-copy");
 	});
 

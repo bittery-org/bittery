@@ -21,6 +21,7 @@ import {
 	isContentChanged,
 	itemDataOf,
 	type Problem,
+	removedPasskeysOf,
 	type TextName,
 	withCodeSetup,
 } from "./draft";
@@ -230,6 +231,7 @@ export function useEntryForm({
 				isNew || isContentChanged(finished, start, before)
 					? itemDataOf(finished, before)
 					: null,
+			removedPasskeys: removedPasskeysOf(finished),
 			files: fileChangesOf(finished, start),
 			vaultId: finished.vaultId,
 		}),
@@ -240,6 +242,8 @@ export function useEntryForm({
 export interface ItemChange {
 	/** Nothing if only the files or the Vault of one that was there are others now. */
 	data: DecryptedItemData | null;
+	/** By their credential IDs. */
+	removedPasskeys: string[];
 	files: FileChanges;
 	vaultId: string;
 }

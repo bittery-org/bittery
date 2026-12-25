@@ -1024,7 +1024,6 @@ struct PublicPasskey: Decodable, Hashable, Sendable, Unprinted {
 	var credentialId: String
 	var lastUsedAt: String? = nil
 	var publicKey: String
-	var publicKeyFingerprint: String
 	var rpId: String
 	var rpName: String
 	var signCount: Int
@@ -1153,7 +1152,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case lock(accountId: String)
 	case removeAccount(accountId: String)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
-	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String)
+	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [])
 	case setLoginPassword(accountId: String, itemId: String, password: String)
 	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
@@ -1277,12 +1276,13 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .updateItem(accountId, draft, `guard`, itemId):
+		case let .updateItem(accountId, draft, `guard`, itemId, removedPasskeys):
 			try fields.encode("updateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(removedPasskeys, forKey: .removedPasskeys)
 		case let .setLoginPassword(accountId, itemId, password):
 			try fields.encode("setLoginPassword", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1411,7 +1411,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, isOn, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, waitsFor, written
+		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, isOn, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, removedPasskeys, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, waitsFor, written
 	}
 }
 
