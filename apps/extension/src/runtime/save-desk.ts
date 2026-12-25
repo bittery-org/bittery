@@ -55,7 +55,7 @@ export interface Question {
 }
 
 /** What the frame shows, and what an answer to it does. */
-interface Card {
+export interface Card {
 	content: SaveContent;
 	act(answer: SaveAnswer): Promise<Card | null>;
 	/** Saves it without a question, if nobody has to say anything about it. */
@@ -66,6 +66,8 @@ export interface SaveDesk {
 	serveWebsite(port: Port, website: Website): void;
 	/** What to ask in this tab. */
 	questionFor(tabId: number): Question | undefined;
+	/** Says in this tab what was saved, with the way back. */
+	tell(tabId: number, card: Card): void;
 }
 
 export function createSaveDesk(
@@ -194,6 +196,15 @@ export function createSaveDesk(
 			});
 		},
 		questionFor: (tabId) => typedIn.get(tabId)?.question,
+		tell(tabId, card) {
+			forget(tabId);
+			const now = Date.now();
+			const said = { origin: "", userName: "", password: "" };
+			const typed: Typed = { ...said, since: now, savedAt: now };
+			typedIn.set(tabId, typed);
+			putQuestion(tabId, typed, card);
+			watch(tabId, typed);
+		},
 	};
 }
 
@@ -238,15 +249,7 @@ async function ask(
 					const login =
 						chosen.type === "change" ? answer.logins[chosen.login] : undefined;
 					if (login === undefined) throw nothingChosen();
-					const { accountId, itemId, vaultName } = login;
-					const before = await passwordOf(client, accountId, itemId);
-					await client.setLoginPassword({ accountId, itemId, password });
-					if (!before) return saved(vaultName, null);
-					return saved(vaultName, "undo", async () => {
-						const old = { accountId, itemId, password: before };
-						await client.setLoginPassword(old);
-						return null;
-					});
+					return changePassword(client, login, password);
 				},
 			};
 		}
@@ -271,9 +274,7 @@ async function ask(
 					const place =
 						chosen.type === "save" ? places[chosen.place] : undefined;
 					if (place === undefined) throw nothingChosen();
-					const { name } = place;
-					const itemId = await create(client, login, place);
-					return saved(name, "undo", undoNew(client, place, itemId));
+					return saveLogin(client, login, place);
 				},
 				byItself: async () => {
 					// Where other people would see it, somebody has to say so.
@@ -305,8 +306,37 @@ const saved = (
 	},
 });
 
+/** The old password stays in the history, and comes back when somebody undoes it. */
+export async function changePassword(
+	client: Pick<Client, "items" | "setLoginPassword">,
+	{
+		accountId,
+		itemId,
+		vaultName,
+	}: { accountId: string; itemId: string; vaultName: string },
+	password: string,
+): Promise<Card> {
+	const before = await passwordOf(client, accountId, itemId);
+	await client.setLoginPassword({ accountId, itemId, password });
+	if (!before) return saved(vaultName, null);
+	return saved(vaultName, "undo", async () => {
+		const old = { accountId, itemId, password: before };
+		await client.setLoginPassword(old);
+		return null;
+	});
+}
+
+export async function saveLogin(
+	client: Pick<Client, "suggestItemValues" | "createItem" | "trashItem">,
+	login: { origin: string } & SentLogin,
+	place: PlaceToSave,
+): Promise<Card> {
+	const itemId = await create(client, login, place);
+	return saved(place.name, "undo", undoNew(client, place, itemId));
+}
+
 async function create(
-	client: Client,
+	client: Pick<Client, "suggestItemValues" | "createItem">,
 	{ origin, userName, password }: { origin: string } & SentLogin,
 	{ accountId, vaultId }: PlaceToSave,
 ): Promise<string> {
@@ -335,7 +365,11 @@ async function create(
 }
 
 const undoNew =
-	(client: Client, { accountId }: PlaceToSave, itemId: string) =>
+	(
+		client: Pick<Client, "trashItem">,
+		{ accountId }: PlaceToSave,
+		itemId: string,
+	) =>
 	async () => {
 		await client.trashItem({ accountId, itemId });
 		return null;
@@ -366,7 +400,7 @@ const askWhere = (
 });
 
 async function passwordOf(
-	client: Client,
+	client: Pick<Client, "items">,
 	accountId: string,
 	itemId: string,
 ): Promise<string | undefined> {
@@ -377,13 +411,13 @@ async function passwordOf(
 		: undefined;
 }
 
-const itemsOf = (client: Client, accountId: string) =>
+const itemsOf = (client: Pick<Client, "items">, accountId: string) =>
 	ready(client.items(accountId), (it) =>
 		it.state === "ready" ? it.value : it.state === "failed" ? null : undefined,
 	);
 
-async function placesIn(
-	client: Client,
+export async function placesIn(
+	client: Pick<Client, "items">,
 	accountId: string,
 ): Promise<PlaceToSave[]> {
 	const items = await itemsOf(client, accountId);

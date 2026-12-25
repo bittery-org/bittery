@@ -1,7 +1,6 @@
 # 156 — The small window, the keys and the right mouse button
 
 Status: ready-for-agent
-Blocked by: 155
 
 What the Extension needs around filling in. Most of the window is the page itself and needs no ticket.
 

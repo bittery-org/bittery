@@ -26,6 +26,7 @@ import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
+import { createServerDesk } from "./server-desk";
 import { createShownDesk } from "./shown-desk";
 import {
 	APP_PORT,
@@ -157,4 +158,10 @@ serveCallers(chrome.runtime.onConnect, {
 	}),
 	clipboard: createClipboardDesk(),
 	app,
+	servers: createServerDesk(client, {
+		openWindow,
+		tell: save.tell,
+		noteUse: app.noteUse,
+		activeAccount: () => activeAccount.read(),
+	}),
 });

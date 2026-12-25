@@ -27,6 +27,7 @@ import { AppProvider, tellApp, useApp, useAppState } from "./app";
 import { copyInRuntime } from "./copy";
 import { Inside } from "./inside";
 import { Locked } from "./locked";
+import { type OpenServerQuestion, ServerQuestionPage } from "./server-question";
 import { Start } from "./start";
 
 /** Core needs no more than this to tell use from no use. */
@@ -36,6 +37,7 @@ export function showWindow(
 	root: HTMLElement,
 	client: RuntimeClient,
 	question: OpenQuestion | null,
+	server: OpenServerQuestion | null,
 ): void {
 	const close = () => window.close();
 	reportActivity(client);
@@ -52,6 +54,8 @@ export function showWindow(
 								question={question}
 								onCancel={close}
 							/>
+						) : server ? (
+							<ServerQuestionPage {...server} />
 						) : (
 							<Pages />
 						)}

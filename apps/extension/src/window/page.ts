@@ -14,6 +14,11 @@ import {
 	type PointAtFields,
 	type ToFillWindow,
 } from "../runtime/fill-messages";
+import {
+	type FromServerWindow,
+	SERVER_WINDOW_PORT,
+	type ToServerWindow,
+} from "../runtime/server-messages";
 import { connectToRuntime, FILL_WINDOW_PORT } from "../runtime/wake";
 
 /** The page below the window, with the Logins that belong to it. */
@@ -27,6 +32,8 @@ export interface PageBelow {
 	takesNew: boolean;
 	/** Without it Bittery suggests nothing. What stays on this computer needs none. */
 	hasEncryption: boolean;
+	/** The browser asks for the login of a server in a window of its own. Bittery can answer instead. */
+	serverWaits: boolean;
 	/** With its port, as the address bar shows it. */
 	host: string;
 	found: LoginsForPage;
@@ -68,6 +75,7 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			const found = await runtime.findLogins(address);
 			const { host } = new URL(address);
 			const hasEncryption = ENCRYPTED.test(address);
+			const serverWaits = await waitsForServer(tabId, address);
 			// The page may still load, or show its form later.
 			let before: string | undefined;
 			while (isCurrent) {
@@ -76,7 +84,15 @@ export function usePageBelow(items: unknown): PageBelow | null {
 				const isThere = fields.kinds.length > 0 || fields.takesNew;
 				const now = JSON.stringify(fields);
 				if (isCurrent && now !== before)
-					setPage({ tabId, address, host, found, ...fields, hasEncryption });
+					setPage({
+						tabId,
+						address,
+						host,
+						found,
+						...fields,
+						hasEncryption,
+						serverWaits,
+					});
 				if (isThere) return;
 				before = now;
 				await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
@@ -116,6 +132,43 @@ export async function fillIn(wish: FillWish | MadeWish): Promise<boolean> {
 		port.onDisconnect.addListener(() => resolve(false));
 		port.postMessage(wish);
 	});
+}
+
+/** Says one thing to the document of the Runtime, and waits for what it answers. */
+async function askServers(message: FromServerWindow): Promise<ToServerWindow> {
+	const port = await connectToRuntime(SERVER_WINDOW_PORT);
+	try {
+		return await new Promise<ToServerWindow>((resolve, reject) => {
+			port.onMessage.addListener(resolve);
+			port.onDisconnect.addListener(() => reject(new Error("Nobody answers.")));
+			port.postMessage(message);
+		});
+	} finally {
+		port.disconnect();
+	}
+}
+
+async function waitsForServer(
+	tabId: number,
+	address: string,
+): Promise<boolean> {
+	const answer = await askServers({ type: "look" });
+	const { origin } = new URL(address);
+	return (
+		answer.type === "waiting" &&
+		answer.tabs.some((it) => it.tabId === tabId && it.origin === origin)
+	);
+}
+
+/** Loads the page again. The server then asks again, and gets this Login. */
+export async function signInAtServer(
+	{ tabId, address }: PageBelow,
+	{ accountId, id: itemId }: Item,
+): Promise<void> {
+	const { origin } = new URL(address);
+	await askServers({ type: "expect", tabId, origin, accountId, itemId });
+	await chrome.tabs.update(tabId, { url: address });
+	window.close();
 }
 
 /** Somebody shows the fields for this Login, and then it goes into them. The window closes meanwhile. */
