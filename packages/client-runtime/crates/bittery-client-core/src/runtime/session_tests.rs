@@ -578,6 +578,16 @@ async fn nothing_stays_visible_after_the_computer_slept() {
     assert_closed(&device, "after the time is over");
 }
 
+/// Nobody opens it again by setting the clock back to when the computer fell asleep.
+#[tokio::test]
+async fn the_time_that_a_computer_slept_counts_also_when_its_clock_is_set_back() {
+    let device = device().await;
+    device.sleep(TEN_MINUTES);
+    device.set_clock_back(TEN_MINUTES);
+    device.advance(1_000).await;
+    assert_closed(&device, "after the time is over");
+}
+
 /// Somebody corrects the clock, and the ten minutes stay ten minutes.
 #[tokio::test]
 async fn the_time_runs_on_when_the_clock_is_set_back() {
