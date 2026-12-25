@@ -16,6 +16,16 @@ const WIKI: &str = "https://wiki.example";
 
 /// Signed in with everything that the next unlock needs, and open.
 async fn app() -> TestRuntime {
+    signed_in(TestRuntime::start(&server()).await).await
+}
+
+async fn signed_in(app: TestRuntime) -> TestRuntime {
+    app.enter_password(PASSWORD).await.unwrap();
+    app.settle().await;
+    app
+}
+
+fn server() -> Arc<TestServer> {
     let server = TestServer::new();
     for (vault_id, item_id, address) in [(HOME, "shop", SHOP), (WORK, "wiki", WIKI)] {
         server.add_vault(vault_id, Holds::AsOwner);
@@ -26,10 +36,7 @@ async fn app() -> TestRuntime {
         }
         server.add_item(vault_id, item_id, &draft);
     }
-    let app = TestRuntime::start(&server).await;
-    app.enter_password(PASSWORD).await.unwrap();
-    app.settle().await;
-    app
+    server
 }
 
 async fn found(device: &TestRuntime, address: &str) -> Vec<String> {
@@ -236,4 +243,45 @@ async fn the_app_sends_the_passkey_that_was_made_beside_it() {
     let contents = app.server.contents();
     assert!(contents["shop"].contains("shop.example"));
     assert!(contents["shop"].contains("credentialId"));
+}
+
+#[tokio::test]
+async fn a_password_typed_beside_the_app_counts_for_the_next_face() {
+    const HOUR: u64 = 60 * 60 * 1_000;
+    let app = app().await;
+    let entered = || async {
+        let state = app.runtime.replica.snapshot(&account()).unwrap();
+        let storage = &app.runtime.platform_storage;
+        let stored = storage
+            .load_quick_unlock(&state.account_id, &state.incarnation)
+            .await;
+        stored.unwrap().unwrap().last_master_password_entry_ms
+    };
+    let before = entered().await.unwrap();
+    let beside = app.answering_beside().await;
+    app.advance(HOUR).await;
+    assert!(beside.enter_password("not this one").await.is_err());
+    assert_eq!(entered().await, Some(before));
+    beside.enter_password(PASSWORD).await.unwrap();
+    assert!(entered().await.unwrap() >= before + HOUR);
+}
+
+#[tokio::test]
+async fn what_is_open_beside_the_app_closes_by_itself_and_leaves_the_app_open() {
+    const MINUTE: u64 = 60 * 1_000;
+    // Tabs of a browser share when somebody was there. These two do not.
+    let app = signed_in(TestRuntime::on_a_phone(&server()).await).await;
+    let beside = app.answering_beside().await;
+    beside.enter_password(PASSWORD).await.unwrap();
+    let is_open = |device: &TestRuntime| !device.runtime.unlocked_accounts().is_empty();
+    for _ in 0..6 {
+        let account_id = account();
+        let kind = crate::ActivityKind::Interaction;
+        let used = RuntimeRequest::RecordActivity { account_id, kind };
+        app.request(used).await.unwrap();
+        app.advance(2 * MINUTE).await;
+    }
+    beside.settle().await;
+    assert!(!is_open(&beside) && is_open(&app));
+    assert_eq!(found(&app, SHOP).await, ["shop"]);
 }

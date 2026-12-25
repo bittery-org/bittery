@@ -10,6 +10,8 @@ struct Field: View {
 	var error: LocalizedStringResource?
 	var isSecret = false
 	var writing: Writing = .row
+	/// Somebody records the screen. What is written stays there, and nobody sees it.
+	var isHidden = false
 	@FocusState private var isFocused: Bool
 	@Environment(\.look) private var look
 
@@ -23,6 +25,8 @@ struct Field: View {
 					else { TextField(text: $text, prompt: prompt) { Text(label) } }
 				}
 				.writing(writing)
+				.opacity(isHidden ? 0 : 1)
+				.overlay(alignment: .leading) { if isHidden { Text(verbatim: "••••••••").writing(writing).accessibilityHidden(true) } }
 				.focused($isFocused)
 				.accessibilityLabel(Text(label))
 			}

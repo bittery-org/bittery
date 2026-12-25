@@ -120,7 +120,7 @@ struct RootModelTests {
 		await watching(FakeCore(accounts: [open])) { model in
 			await shows(.main(open), model)
 			model.startRecovery(who)
-			#expect(model.root == .recover(who) && model.root.hasSecrets)
+			#expect(model.root == .recover(who) && model.root.hasSecrets && Root.addAccount.hasSecrets && Root.signIn(nil).hasSecrets)
 			model.recovered("lena")
 			#expect(model.root == .main(open))
 			#expect(model.messages.shown?.text.key == LocalizedStringResource.recoverDone.key)
