@@ -35,4 +35,5 @@ In `chrome://extensions`, switch on "Developer mode" and load `apps/extension/di
 | `nativeMessaging` | The connection to the desktop app |
 | `clipboardWrite` | Copying, and clearing a password after 30 seconds |
 | `unlimitedStorage` | The browser must not throw away changes that wait for the Server |
+| `webRequest`, `webRequestAuthProvider` | Servers that ask for a login before they show a page |
 | all websites | Filling in, saving, passkeys, and the address of the page below the window |
