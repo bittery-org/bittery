@@ -132,7 +132,7 @@ struct MainView: View {
 
 	private func head(_ vault: VaultProjection) -> VaultHead {
 		VaultHead(
-			vault: vault, itemCount: items.count, isClosed: items.count == 0 && (items.list?.unreadable ?? 0) > 0, me: account.displayName,
+			vault: vault, isClosed: items.count == 0 && (items.list?.unreadable ?? 0) > 0, me: account.displayName,
 			deeds: deeds, onEdit: { ofVault = .edit(vault.vaultId) }, onMembers: { ofVault = .members(vault.vaultId) },
 			onLeave: { places.show(.everything) })
 	}
