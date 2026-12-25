@@ -71,17 +71,72 @@ apps/ios/
 
 ## 5. AutoFill extension
 
-The extension is a process of its own that lives for one answer. This is the plan; part 4 begins with a proof of it.
+A process of its own that lives for one answer: a password, a one-time code or a passkey. Not built yet. Part 4 begins with a
+proof of the points at the end.
 
-- **It never gets a key from the app.** It opens its own Core, which starts locked, and asks for Face ID, Touch ID or the master
-  password each time. So nothing has to carry a lock from the app to it, and a lock of the app cannot be missed.
-- **Both use one folder in the App Group.** Core already lets several processes use its databases, and SQLite orders their
-  writes. What lies there is sealed or encrypted. The keys for it are in a Keychain group that only these two can read.
-- **A sleeping app must not hold a lock on a shared file**, or iOS ends it. Core holds one for its whole life, to keep a reset
-  away from others. It has to let go in the background and take it again on return, together with the signals C6 of Android.
-  Until then the folder is in the app alone.
-- **`ASCredentialIdentityStore`** gets addresses and user names only after the person turned that on, and loses them with
-  Sign out, Remove, Travel mode and when it is turned off. Never a password, a code or a title.
+**Who holds what, and how long**
+
+| | App | Extension |
+| --- | --- | --- |
+| Session and keys | In the memory of its Core until a Lock | In the memory of a Core of its own, from the prompt to the answer. Then `shutdown`, and iOS ends the process |
+| What it gets from the other one | Nothing | Nothing. Neither a key nor "it is unlocked" |
+| Network | Sync | Only the question that Core asks at every unlock: is this Device still signed in, and is Travel mode on. No Sync |
+
+- **It always begins locked** and asks for Face ID, Touch ID or the master password for each answer, also if the app beside it is
+  open. iOS first asks for an answer without showing anything. The extension always says that it needs the person.
+- **A Lock in the app** therefore has nothing to carry over. The extension has no open Session that could outlive it.
+- **While it is locked** its page shows the avatar and the prompt, as the app does. Not how many logins fit, and no names.
+- **The app does not have to run.** Both open the same databases in the folder of the App Group. Core has a lease for that:
+  shared for everybody who works, alone for a reset. The app lets go of it in the background (`sleep`), because iOS ends a
+  sleeping app that holds a lock on a shared file. The extension lets go before it answers.
+- **Something new**, a passkey or an address that now belongs to a login, is written like every other change and waits to be
+  sent. The website gets its answer once it is stored. The app sends it when it is next opened.
+- **Signed out elsewhere** or Travel mode turned on: the question at the unlock finds out, and nothing is filled in. Without a
+  connection the last known answer counts, as in the app.
+
+**What lies in the shared folder.** The same three databases as today, excluded from backups and with file protection
+`complete`. Titles, user names, addresses of logins and everything secret are encrypted. Readable are the Accounts with their
+Server, the names of Vaults and of the people in them with their emails, the kind of each Item, IDs and times. The extension adds nothing to it. The key of the Device and the biometric keys move
+into a Keychain group that only these two targets have, with the same protection as now.
+
+**What iOS gets for its suggestions.** `ASCredentialIdentityStore` belongs to iOS and shows its entries above the keyboard, also
+while Bittery is locked. It takes the website, the user name and an ID.
+
+- It is off until somebody turns it on in Bittery, and the page says: "iOS then knows on which websites you have a login and with
+  which user name, and shows it above the keyboard without Face ID." Without it the key above the keyboard opens Bittery's list.
+- Never a password, a code, a title, a note or the name of a Vault. The ID means nothing outside of Bittery.
+- It is emptied with Sign out, Remove, Travel mode and when it is turned off. A Lock leaves it: otherwise it would be empty
+  whenever somebody needs it. After a sign-out from elsewhere it stays until the app or the extension runs again.
+
+**What Core decides.** `FindLogins` and `FillIn` with the address that iOS names, never with something from the app that asks.
+iOS answers for an app only with the websites that this app has proved to be its own. For an app without one the person looks for
+the login and sees both names, as with a foreign page in the browser.
+
+**Passkeys.** iOS hands over a finished hash of the client data, so Core signs what it did not write. It needs a shape only for
+`mobile`:
+
+| | iOS gives | Core answers |
+| --- | --- | --- |
+| Create | RP ID, user name, user handle, hash of 32 bytes, algorithms, excluded credential IDs, whether the person must be verified. No name of the website and no display name | Credential ID, attestation object with `none` |
+| Use | RP ID, hash, allowed credential IDs or the one that was chosen, whether the person must be verified. No algorithms | Credential ID, user handle, authenticator data, signature |
+
+- **Algorithm:** ES256 alone, as today. If the list for a new passkey is without it, Core refuses.
+- **RP ID:** only from iOS, which has checked it for the app or lets a browser vouch for it. There is no origin, and nothing says
+  who asks. A public suffix is refused all the same.
+- **The person is verified** each time, because each answer needs a prompt. Core should know that by itself from the unlock in this
+  process a moment ago, and not from a host that says so.
+- **Excluded:** a passkey that is here already needs an answer of its own, because iOS has a code for it.
+- Not for now: signing in large blobs or PRF, and passkeys that iOS wants to create without asking (they would change an Item without
+  the person).
+
+**To be proved first, on a simulator and then on an iPhone**
+
+1. App Group and Keychain group without a team in the repository.
+2. Memory and time of the extension: opening Core, the key from the master password, 1,500 Items.
+3. Both write at the same time, and the app shows after `wake` what the extension wrote.
+4. The app sleeps while the extension writes, and iOS ends neither of them.
+5. Whether iOS offers passkeys when it knows none of them from `ASCredentialIdentityStore`.
+6. The keyboard: the master password in the extension must not reach a keyboard of another app.
 
 ## 6. Tests
 
