@@ -6092,6 +6092,32 @@
           ]
         },
         {
+          "description": "Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "type": "boolean"
+            },
+            "serverUrl": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "sendRecoveryCode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl",
+            "email",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
           "description": "Proves the email address of a recovery with the emailed code.",
           "type": "object",
           "properties": {
@@ -9119,6 +9145,19 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recoveryCodeSent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {

@@ -306,6 +306,8 @@ type: "signupPrepared"
 accountId: (string | null)
 type: "signupCompleted"
 } | {
+type: "recoveryCodeSent"
+} | {
 accepted: boolean
 type: "recoveryCodeChecked"
 } | {
@@ -963,6 +965,11 @@ type: "completeSignup"
  * What the first Vault is called, in the language of the person.
  */
 vaultName: string
+} | {
+email: string
+insecureTransportConfirmed: boolean
+serverUrl: string
+type: "sendRecoveryCode"
 } | {
 code: string
 email: string

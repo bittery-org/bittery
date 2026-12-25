@@ -405,6 +405,7 @@ impl SetupServer {
                     }),
                 )
             }
+            "auth/recovery-verifications" => (202, json!({ "success": true })),
             "auth/recovery-verifications/verify" => {
                 if text("code") != CODE {
                     return (200, json!({ "success": false }));
@@ -899,6 +900,35 @@ async fn a_lost_signup_reply_is_settled_by_signing_in() {
             }
         );
     }
+}
+
+#[tokio::test]
+async fn a_recovery_code_is_sent_without_a_word_about_the_account() {
+    let server = SetupServer::new();
+    let device = Device::new(&server).await;
+    let send = || {
+        device.request(RuntimeRequest::SendRecoveryCode {
+            server_url: "https://vault.example.com".into(),
+            email: " Alice@Example.com ".into(),
+            insecure_transport_confirmed: false,
+        })
+    };
+    // Nobody has an Account here.
+    assert_eq!(send().await.unwrap(), RuntimeResponse::RecoveryCodeSent);
+    assert_eq!(
+        server.sent("auth/recovery-verifications"),
+        [json!({ "email": EMAIL })]
+    );
+    server.state.lock().unwrap().too_often = Some("recovery-verifications");
+    assert_eq!(
+        send().await.unwrap_err().code,
+        RuntimeErrorCode::RateLimited
+    );
+    server.set_offline(true);
+    assert_eq!(
+        send().await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
 }
 
 #[tokio::test]

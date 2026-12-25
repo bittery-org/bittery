@@ -67,6 +67,17 @@ impl Runtime {
             request @ RuntimeRequest::CompleteSignup { .. } => {
                 self.complete_signup(alive, request, cancellation).await
             }
+            RuntimeRequest::SendRecoveryCode {
+                server_url,
+                email,
+                insecure_transport_confirmed,
+            } => {
+                let email = normalize_email(&email);
+                let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
+                let sent = http.send_recovery_code(&email, cancellation.clone());
+                alive.run(&cancellation, sent).await?;
+                Ok(RuntimeResponse::RecoveryCodeSent)
+            }
             RuntimeRequest::VerifyRecovery {
                 server_url,
                 email,

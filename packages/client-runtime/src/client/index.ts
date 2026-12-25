@@ -184,6 +184,10 @@ export type RuntimeSignupCompleted = Omit<
 	Extract<RuntimeResponse, { type: "signupCompleted" }>,
 	"type"
 >;
+export type SendRecoveryCodeInput = Omit<
+	Extract<RuntimeRequest, { type: "sendRecoveryCode" }>,
+	"type"
+>;
 export type VerifyRecoveryInput = Omit<
 	Extract<RuntimeRequest, { type: "verifyRecovery" }>,
 	"type"
@@ -777,6 +781,11 @@ export interface RuntimeClient {
 		input: CompleteSignupInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeSignupCompleted>;
+	/** Sends the code of a recovery. Nobody learns from it whether there is an Account. */
+	sendRecoveryCode(
+		input: SendRecoveryCodeInput,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Whether the emailed code was right. */
 	verifyRecovery(
 		input: VerifyRecoveryInput,
@@ -1528,6 +1537,13 @@ export function createRuntimeClient(
 			);
 			if (accountId !== null) session.select(accountId);
 			return { accountId };
+		},
+		async sendRecoveryCode(input, callOptions) {
+			await call(
+				{ type: "sendRecoveryCode", ...input },
+				"recoveryCodeSent",
+				callOptions,
+			);
 		},
 		async verifyRecovery(input, callOptions) {
 			const { accepted } = await call(

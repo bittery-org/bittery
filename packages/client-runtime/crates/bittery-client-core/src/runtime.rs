@@ -499,6 +499,7 @@ impl Runtime {
             request @ Request::SignIn { .. } => self.sign_in(request, cancelled()).await,
             request @ (Request::PrepareSignup
             | Request::CompleteSignup { .. }
+            | Request::SendRecoveryCode { .. }
             | Request::VerifyRecovery { .. }
             | Request::RecoverAccount { .. }
             | Request::DiscardAccountSetup) => {

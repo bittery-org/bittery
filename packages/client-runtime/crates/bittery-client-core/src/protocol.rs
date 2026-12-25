@@ -444,6 +444,12 @@ pub enum RuntimeRequest {
         invitation_token: Option<InvitationToken>,
         insecure_transport_confirmed: bool,
     },
+    /// Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.
+    SendRecoveryCode {
+        server_url: String,
+        email: String,
+        insecure_transport_confirmed: bool,
+    },
     /// Proves the email address of a recovery with the emailed code.
     VerifyRecovery {
         server_url: String,
@@ -1144,6 +1150,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::PrepareSignup => formatter.write_str("PrepareSignup"),
             Self::CompleteSignup { .. } => formatter.write_str("CompleteSignup([redacted])"),
+            Self::SendRecoveryCode { .. } => formatter.write_str("SendRecoveryCode([redacted])"),
             Self::VerifyRecovery { .. } => formatter.write_str("VerifyRecovery([redacted])"),
             Self::RecoverAccount { .. } => formatter.write_str("RecoverAccount([redacted])"),
             Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
@@ -1516,6 +1523,7 @@ impl RuntimeRequest {
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
+            | Self::SendRecoveryCode { .. }
             | Self::VerifyRecovery { .. }
             | Self::RecoverAccount { .. }
             | Self::DiscardAccountSetup
@@ -2824,6 +2832,7 @@ pub enum RuntimeResponse {
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
+    RecoveryCodeSent,
     RecoveryCodeChecked {
         accepted: bool,
     },
