@@ -74,16 +74,19 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const me = useRuntimeAccountIdentity();
-	const { accountId, items, sortedVaults } = useItems();
+	const { accountId, items, trashedItems, unreadable, sortedVaults } =
+		useItems();
 	const { close, open } = useSettings();
 	const [masterPassword, setMasterPassword] = useState("");
 	const [error, setError] = useState<string>();
 	const deleting = useAttempt();
 
 	const mine = sortedVaults.filter(isMine);
-	const count = items.filter(({ vaultId }) =>
-		mine.some(({ id }) => id === vaultId),
-	).length;
+	const isGoing = ({ vaultId }: { vaultId: string }) =>
+		mine.some(({ id }) => id === vaultId);
+	const trashed = trashedItems.filter(isGoing).length;
+	// Also what does not open here.
+	const count = [...items, ...unreadable].filter(isGoing).length + trashed;
 	const names = new Intl.ListFormat(getLocale(), { type: "conjunction" });
 	const vaults = names.format(
 		mine.length > 3
@@ -134,6 +137,7 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 							: m.account_delete_items({ count, vaults })}
 					</b>
 				)}{" "}
+				{trashed > 0 && `${m.account_delete_trash()} `}
 				{mine.length < sortedVaults.length && `${m.account_delete_shared()} `}
 				{m.account_delete_final()}
 			</SettingText>

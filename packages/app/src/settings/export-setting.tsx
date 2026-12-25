@@ -2,7 +2,7 @@ import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { formatNumber } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
+import { Button, Still } from "@bittery/ui";
 import { IconDownload, IconFileDown } from "@bittery/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -94,22 +94,24 @@ function ExportForm() {
 				{m.vault_download_is()} <b>{m.vault_download_plain()}</b>
 				{m.vault_download_plain_text()}
 			</SettingText>
-			<VaultsField
-				label={m.vaults()}
-				title={m.export_choose()}
-				vaultIds={vaultIds}
-				onChange={(next) => setVaultIds(next.length > 0 ? next : null)}
-			/>
-			<MasterPasswordField
-				id="export-password"
-				isFirst
-				value={masterPassword}
-				onChange={(next) => {
-					setError(undefined);
-					setMasterPassword(next);
-				}}
-				error={error}
-			/>
+			<Still isStill={progress !== null}>
+				<VaultsField
+					label={m.vaults()}
+					title={m.export_choose()}
+					vaultIds={vaultIds}
+					onChange={(next) => setVaultIds(next.length > 0 ? next : null)}
+				/>
+				<MasterPasswordField
+					id="export-password"
+					isFirst
+					value={masterPassword}
+					onChange={(next) => {
+						setError(undefined);
+						setMasterPassword(next);
+					}}
+					error={error}
+				/>
+			</Still>
 			{progress && progress.totalAttachments > 0 && (
 				<p role="status" className="text-ink-quiet text-small tabular-nums">
 					{m.vault_download_files({
