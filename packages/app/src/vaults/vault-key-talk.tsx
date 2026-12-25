@@ -9,7 +9,7 @@ import {
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Conversation, QuestionPoints } from "@bittery/ui";
-import { IconMessage, IconPasskey } from "@bittery/ui/icons";
+import { IconMessage, IconPasskey, IconVault } from "@bittery/ui/icons";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { useToast } from "../frame/messages";
 import { firstNameOf, hostOf } from "./people";
@@ -82,6 +82,7 @@ function KeyConversation({
 	const [isConfirming, setIsConfirming] = useState(false);
 	const name = host && firstNameOf(host);
 	const vaultName = vault.name;
+	const isOwn = vault.isKeyNotMadeByYou;
 
 	const confirm = async () => {
 		setIsConfirming(true);
@@ -122,19 +123,27 @@ function KeyConversation({
 					</Button>
 				}
 			>
-				{m.key_talk_refused_text({ vault: vaultName })}
+				{isOwn
+					? m.key_own_refused_text()
+					: m.key_talk_refused_text({ vault: vaultName })}
 				<div className="mt-3.5 text-ink">
 					<QuestionPoints
 						points={[
-							{
-								sign: <IconMessage />,
-								title: name
-									? m.key_talk_tell({ name })
-									: m.key_talk_tell_somebody(),
-								text: name
-									? m.key_talk_tell_text({ name })
-									: m.key_talk_tell_text_somebody(),
-							},
+							isOwn
+								? {
+										sign: <IconVault />,
+										title: m.key_own_new_vault(),
+										text: m.key_own_new_vault_text(),
+									}
+								: {
+										sign: <IconMessage />,
+										title: name
+											? m.key_talk_tell({ name })
+											: m.key_talk_tell_somebody(),
+										text: name
+											? m.key_talk_tell_text({ name })
+											: m.key_talk_tell_text_somebody(),
+									},
 						]}
 					/>
 				</div>
@@ -144,15 +153,29 @@ function KeyConversation({
 		<Conversation
 			{...shared}
 			sign={<IconPasskey />}
-			title={name ? m.key_talk_title({ name }) : m.key_talk_title_somebody()}
+			title={
+				isOwn
+					? m.key_own_title({ vault: vaultName })
+					: name
+						? m.key_talk_title({ name })
+						: m.key_talk_title_somebody()
+			}
 			answers={[
 				{
 					value: "yes",
-					label: name ? m.key_talk_yes({ name }) : m.key_talk_yes_somebody(),
+					label: isOwn
+						? m.key_own_yes()
+						: name
+							? m.key_talk_yes({ name })
+							: m.key_talk_yes_somebody(),
 				},
 				{
 					value: "no",
-					label: name ? m.key_talk_no({ name }) : m.key_talk_no_somebody(),
+					label: isOwn
+						? m.key_own_no()
+						: name
+							? m.key_talk_no({ name })
+							: m.key_talk_no_somebody(),
 				},
 			]}
 			onAnswer={(answer) => {
@@ -163,9 +186,11 @@ function KeyConversation({
 			}}
 			end={<Button onClick={close}>{m.later()}</Button>}
 		>
-			{name
-				? m.key_talk_text({ vault: vaultName, name })
-				: m.key_talk_text_somebody({ vault: vaultName })}
+			{isOwn
+				? m.key_own_text({ vault: vaultName })
+				: name
+					? m.key_talk_text({ vault: vaultName, name })
+					: m.key_talk_text_somebody({ vault: vaultName })}
 		</Conversation>
 	);
 }

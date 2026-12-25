@@ -87,6 +87,10 @@ lives in one slot in memory. After a submission Core always signs in with the ne
 answered and a lost reply take the same installation path as Sign-in. `account_keys.rs` creates keys and
 seals existing ones for new credentials.
 
+A recovery replaces the master password and both keys. `PrepareRecovery` checks the Recovery Key and answers
+with the two new ones, the person saves them, and `RecoverAccount` makes them count. The old ones open
+nothing from then on, so one of the two sheets always opens the Account.
+
 Changing the master password, the email, the Secret Key or the Recovery Key runs in
 `runtime/credential_change.rs`. A sign-in with the current credentials proves the master password and
 delivers the keys to seal again, and the new credentials are signed in with afterwards, so the Account

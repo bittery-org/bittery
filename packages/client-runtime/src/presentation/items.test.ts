@@ -599,6 +599,15 @@ describe("the Vaults a create can use", () => {
 			"key-2",
 		]);
 		expect(vaults.some((vault) => vault.needsNewKey)).toBe(false);
+		expect(vaults.some((vault) => vault.isKeyNotMadeByYou)).toBe(false);
+		const [own] = mapRuntimeVaults({
+			...ONE_ITEM,
+			vaults: unconfirmed.map((vault) => ({
+				...vault,
+				unconfirmedKeyReason: "notMadeByYou" as const,
+			})),
+		});
+		expect(own?.isKeyNotMadeByYou).toBe(true);
 	});
 
 	test("a Vault says who may write and whether it needs a new key", () => {

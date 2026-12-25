@@ -6,6 +6,9 @@
 //! Items this Device already had, to the same content. A refresh compares them, because only then
 //! both are here. Without that proof the person decides.
 //!
+//! The person's own Vault has a key that they wrapped themselves. Another one needs their word or the same
+//! proof, also when it is the first (`AuthorityVaultRecord::has_a_foreign_key`).
+//!
 //! `vault_key::sealing_key` is the one place that asks for the result.
 use super::item_content::{open_sealed_item, SealedItem};
 use super::vault_key::{outdated_here, unwrap_vault_key, VaultKeyMaterial};
@@ -126,7 +129,7 @@ impl Runtime {
         self.change_account(&session.scope, |state| {
             let vault = state.vault(&vault_id).cloned();
             let vault = vault.filter(|vault| vault.key_id() == key_id);
-            state.trust_key(&vault.ok_or_else(outdated_here)?);
+            state.confirm_key(&vault.ok_or_else(outdated_here)?);
             self.seal_waiting_work_again(state, Some(&session.keys));
             Ok(())
         })

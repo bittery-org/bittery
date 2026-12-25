@@ -186,7 +186,11 @@ private fun Resources.whoWillSee(names: List<String>) =
 fun PeopleSheet(title: String, people: List<TeamPageMember>, chosen: List<String>, onApply: (List<String>) -> Unit, onLeave: () -> Unit) =
 	ManyChoiceSheet(
 		title,
-		people.map { person -> Choice(person.userId, person.name) { SmallAvatar(person.name) } },
+		people.map { person ->
+			// Two with the same name are told apart by their address.
+			val note = person.email.takeIf { people.any { it.userId != person.userId && it.name == person.name } }
+			Choice(person.userId, person.name, note) { SmallAvatar(person.name) }
+		},
 		chosen,
 		onApply,
 		onLeave,

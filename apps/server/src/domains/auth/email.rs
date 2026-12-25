@@ -60,16 +60,36 @@ pub(crate) fn deliver_email_changed_notice(config: &Config, old_email: &str, lan
             "Diese Adresse gehört nicht mehr zu deinem Bittery-Konto. Das Konto nutzt jetzt eine andere.\n\nWarst du das nicht? Dann wende dich an die Person, die euren Bittery-Server betreibt.\n",
         ),
     };
-    if !deliver(config, KIND, old_email, subject, body.to_owned()) && config.auth.dev_stubs_enabled
-    {
-        info!(email = %old_email, "[auth-email] The email address of the account was changed");
-        append_to_dev_outbox(
-            config.auth.dev_mail_outbox.as_deref(),
-            KIND,
-            old_email,
-            None,
-            json!({}),
-        );
+    deliver_notice(config, KIND, old_email, subject, body);
+}
+
+/// Tells the person that somebody got into the Account with the Recovery Key.
+pub(crate) fn deliver_recovered_notice(config: &Config, email: &str, language: Language) {
+    const KIND: &str = "account_recovered_notice";
+    let (subject, body) = match language {
+        Language::En => (
+            "Your Bittery account was recovered",
+            "Somebody used your Recovery Key and set a new master password. Your old Emergency Kit no longer works, and all your devices are signed out.\n\nIf that was not you, contact whoever runs your Bittery server at once.\n",
+        ),
+        Language::De => (
+            "Dein Bittery-Konto wurde wiederhergestellt",
+            "Jemand hat mit deinem Recovery Key ein neues Master-Passwort gesetzt. Dein altes Notfall-Kit gilt nicht mehr, und alle deine Geräte sind abgemeldet.\n\nWarst du das nicht? Dann wende dich sofort an die Person, die euren Bittery-Server betreibt.\n",
+        ),
+    };
+    deliver_notice(config, KIND, email, subject, body);
+}
+
+fn deliver_notice(
+    config: &Config,
+    kind: &'static str,
+    to: &str,
+    subject: &'static str,
+    body: &str,
+) {
+    if !deliver(config, kind, to, subject, body.to_owned()) && config.auth.dev_stubs_enabled {
+        info!(email = %to, kind, "[auth-email] Notice");
+        let outbox = config.auth.dev_mail_outbox.as_deref();
+        append_to_dev_outbox(outbox, kind, to, None, json!({}));
     }
 }
 

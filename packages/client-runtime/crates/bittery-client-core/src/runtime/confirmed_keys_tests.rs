@@ -511,3 +511,121 @@ async fn a_key_that_is_replaced_while_the_account_is_locked_is_compared_after_th
 
     assert!(is_confirmed(&device, HOME).await);
 }
+
+/// Makes the Vault the person's own, with a key that anybody can wrap for them.
+fn name_a_foreign_key(state: &mut ServerState, vault_id: &str) {
+    let vault = state.vault_mut(vault_id);
+    (vault.role, vault.shared) = ("owner", false);
+    vault.others.clear();
+    let version = vault.key_version;
+    name_key(state, vault_id, OTHER_KEY, version);
+}
+
+/// Nothing that this person writes is sealed under this key, or wrapped for anybody.
+async fn takes_nothing(device: &TestRuntime, vault_id: &str) {
+    let writes = device.server.writes().len();
+    assert!(!is_confirmed(device, vault_id).await);
+    for request in [import(vault_id, &["Imported"]), move_item("wiki", vault_id)] {
+        let error = device.try_accept(request).await.unwrap_err();
+        assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+    }
+    device.settle().await;
+    assert_eq!(device.server.writes().len(), writes);
+    let reason = crate::UnconfirmedKeyReason::NotMadeByYou;
+    assert_eq!(
+        device.shown_vault(vault_id).unconfirmed_key_reason,
+        Some(reason)
+    );
+}
+
+#[tokio::test]
+async fn an_own_vault_with_a_key_of_somebody_else_takes_nothing_on_a_new_device() {
+    for named_as_shared in [false, true] {
+        let server = server(Holds::AsMember);
+        server.change(|state| {
+            name_a_foreign_key(state, HOME);
+            if named_as_shared {
+                let vault = state.vault_mut(HOME);
+                vault.shared = true;
+                vault.others.push(ServerMember {
+                    id: "user-invented".into(),
+                    name: "Invented".into(),
+                    role: "admin",
+                });
+            }
+        });
+        let device = TestRuntime::start(&server).await;
+        takes_nothing(&device, HOME).await;
+        // Somebody else owns this one, so its key can only come from them.
+        assert!(is_confirmed(&device, WORK).await);
+    }
+}
+
+#[tokio::test]
+async fn a_vault_that_appears_later_with_a_key_of_somebody_else_takes_nothing() {
+    let device = member().await;
+    device.server.add_vault("vault-new", Holds::AsMember);
+    device
+        .server
+        .change(|state| name_a_foreign_key(state, "vault-new"));
+    device.settle().await;
+
+    takes_nothing(&device, "vault-new").await;
+}
+
+/// The Server says for a moment that the Vault belongs to somebody else.
+#[tokio::test]
+async fn a_key_that_was_seen_before_does_not_count_in_an_own_vault() {
+    let device = member().await;
+    assert!(is_confirmed(&device, HOME).await);
+    device.deliver().await;
+    device.server.change(|state| {
+        let vault = state.vault_mut(HOME);
+        (vault.role, vault.shared) = ("owner", false);
+        vault.others.clear();
+        state.event("vault_updated", "vault", HOME, Some(HOME));
+    });
+    device.settle().await;
+
+    takes_nothing(&device, HOME).await;
+}
+
+/// Whoever manages the Vault with its owner may replace the key, and wraps it for them.
+#[tokio::test]
+async fn an_owner_is_not_asked_about_a_key_that_opens_the_same_items() {
+    let server = server(Holds::AsOwner);
+    let device = TestRuntime::start(&server).await;
+    device.server.change(|state| {
+        state.reseal_items(HOME, &NEW_KEY, |item| login(&item.id));
+        name_key(state, HOME, NEW_KEY, 2);
+    });
+    device.settle().await;
+    assert!(is_confirmed(&device, HOME).await);
+}
+
+/// The honest case: the owner left, and this person has the Vault now.
+#[tokio::test]
+async fn somebody_who_took_a_vault_over_is_asked_once() {
+    let device = member().await;
+    device.server.change(|state| {
+        let vault = state.vault_mut(HOME);
+        vault.role = "owner";
+        vault.others.clear();
+        state.event("vault_updated", "vault", HOME, Some(HOME));
+    });
+    device.settle().await;
+    confirm_shown(&device, HOME).await;
+    assert!(is_confirmed(&device, HOME).await);
+
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    device.settle().await;
+    assert!(is_confirmed(&device, HOME).await);
+
+    // A yes is about one key.
+    device
+        .server
+        .change(|state| name_a_foreign_key(state, HOME));
+    device.settle().await;
+    assert!(!is_confirmed(&device, HOME).await);
+}

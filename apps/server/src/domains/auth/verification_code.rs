@@ -248,6 +248,19 @@ impl<'a> VerificationCodeService<'a> {
         Ok(used.rows_affected() == 1)
     }
 
+    /// After as many of them as wrong codes the recovery is over, and the person needs a new code.
+    pub(crate) async fn count_wrong_recovery_key(
+        &self,
+        verification_id: &str,
+    ) -> Result<(), AppError> {
+        query("UPDATE verification_code SET attempts = attempts + 1 WHERE id = $1 AND purpose = 'recovery' AND attempts < max_attempts")
+            .bind(verification_id)
+            .execute(self.pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to count a wrong Recovery Key"))?;
+        Ok(())
+    }
+
     pub(crate) async fn consume_recovery_session(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
