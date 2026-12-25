@@ -1418,6 +1418,28 @@ async fn a_change_in_a_hidden_vault_cannot_be_discarded() {
     assert_eq!(device.unsaved()[0].operation_id, work.operation_id);
 }
 
+/// Nothing tells the Device that the Server is there again. Only its own next look does.
+#[tokio::test]
+async fn after_an_outage_everything_is_here_within_a_minute_and_a_half() {
+    for minutes in [2, 10, 30] {
+        let device = device().await;
+        device.server.state().offline = true;
+        for _ in 0..minutes * 2 {
+            device.use_the_page().await;
+            device.advance(30_000).await;
+        }
+        device.server.edit_item("mail", &login("Mail, changed"));
+        device.server.change(|state| state.offline = false);
+        let mut seconds = 0;
+        while device.titles()[0].0 != "Mail, changed" {
+            device.use_the_page().await;
+            device.advance(1_000).await;
+            seconds += 1;
+            assert!(seconds <= 90, "after {minutes} minutes");
+        }
+    }
+}
+
 // ------------------------------------------------------------------ how much is fetched
 
 /// How often this Device asked for a page of the Items, and for the Vaults.
