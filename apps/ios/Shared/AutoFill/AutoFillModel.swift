@@ -17,6 +17,8 @@ struct Offer: Identifiable, Hashable {
 	var savedFor: String?
 	/// Nobody knows whether it belongs here, so somebody says it each time.
 	var isUncertain = false
+	/// Saved for an encrypted page, and this one is not.
+	var losesEncryption = false
 
 	var id: String { "\(accountId)/\(itemId ?? vaultId)/\(kind)" }
 	/// A new passkey can come to a Login that is here, or into a Vault.
@@ -51,8 +53,12 @@ final class AutoFillModel {
 	var query = "" { didSet { if query.isEmpty { found = [] } } }
 	private(set) var found: [Offer] = []
 	/// A Login that does not belong to the page. Somebody sees both addresses first.
-	var foreign: Offer?
-	private(set) var joining: Joining?
+	var foreign: Offer? { didSet { if foreign != nil { askedAt = .now } } }
+	/// It fits, but whoever listens on the way could read it.
+	var readable: Offer? { didSet { if readable != nil { askedAt = .now } } }
+	/// Nothing fits, and the page has an address that looks like the one of this Login.
+	private(set) var similar: SimilarLogin?
+	private(set) var joining: Joining? { didSet { if joining != nil { askedAt = .now } } }
 	/// Somebody types the master password now, and wants a face or a finger to do it from the next time on.
 	var wantsBiometrics = false
 	private(set) var isWorking = false
@@ -64,11 +70,23 @@ final class AutoFillModel {
 	let asked: Asked
 	let core: any CoreClient
 	private let suggested: Suggested?
+	/// What iOS shows above the keyboard must not outlive what this process finds out.
+	private let suggestions: Suggestions?
+	private var following: Task<Void, Never>?
+	/// One question can take the place of another below a finger that taps twice. So a new one hears no yes yet.
+	private var askedAt = ContinuousClock.now
+	private let patience: Duration
+	/// Counts up when the page has to look at the Accounts anew.
+	private(set) var rounds = 0
 	private let activeId: String?
 	private let onAnswer: (Answer) -> Void
 
-	init(core: any CoreClient, asked: Asked, suggested: Suggested? = nil, activeId: String?, onAnswer: @escaping (Answer) -> Void) {
-		(self.core, self.asked, self.suggested, self.activeId, self.onAnswer) = (core, asked, suggested, activeId, onAnswer)
+	init(
+		core: any CoreClient, asked: Asked, suggested: Suggested? = nil, suggestions: Suggestions? = nil, patience: Duration = .milliseconds(500),
+		activeId: String?, onAnswer: @escaping (Answer) -> Void
+	) {
+		(self.core, self.asked, self.suggested, self.suggestions) = (core, asked, suggested, suggestions)
+		(self.patience, self.activeId, self.onAnswer) = (patience, activeId, onAnswer)
 	}
 
 	/// What is open in the page or app, as somebody reads it.
@@ -80,13 +98,47 @@ final class AutoFillModel {
 		}
 	}
 
+	/// Whoever is in the same network can read what goes to this page.
+	var isPageReadable: Bool {
+		guard let address = websites.first, address.hasPrefix("http://") else { return false }
+		return !["localhost", "127.0.0.1", "[::1]"].contains(hostOf(address).split(separator: ":").first.map(String.init) ?? "")
+	}
+
 	var accounts: [AccountStatus] = []
+
+	private var hearsYes: Bool { ContinuousClock.now - askedAt >= patience }
+
+	/// What is open here closes after the same time as in the app, and then somebody unlocks again.
+	func watch() async {
+		await open()
+		var openIds: Set<String> = []
+		do {
+			for try await projection in core.observe(.runtimeStatus(accountId: nil)) {
+				guard case .runtimeStatus(let status)? = projection else { continue }
+				let before = openIds
+				openIds = Set(status.accounts.filter { $0.access == .unlocked }.map(\.accountId))
+				guard case .open(let account) = stage, before.contains(account.accountId), !openIds.contains(account.accountId),
+					let now = status.accounts.first(where: { $0.accountId == account.accountId })
+				else { continue }
+				close(now)
+			}
+		} catch {}
+	}
+
+	private func close(_ account: AccountStatus) {
+		(offers, found, similar, foreign, readable, joining, query, problem) = ([], [], nil, nil, nil, nil, "", nil)
+		stage = account.access == .signedOut ? .nobody : .locked(account)
+	}
+
+	/// iOS stops this process with the answer.
+	func finish() async { await following?.value }
 
 	func open() async {
 		do {
 			for try await projection in core.observe(.runtimeStatus(accountId: nil)) {
 				guard case .runtimeStatus(let status)? = projection else { continue }
 				accounts = status.accounts.filter { $0.access != .signedOut }
+				follow { [accounts] in await $0.forget(allBut: Set(accounts.map(\.accountId))) }
 				guard let account = accounts.active(suggested?.accountId ?? activeId) else { stage = .nobody; break }
 				if account.access == .unlocked, !asksAgain { break }
 				stage = .locked(account)
@@ -103,9 +155,24 @@ final class AutoFillModel {
 		// That is for the next time. If the system makes no key, this answer comes all the same.
 		if wantsBiometrics { _ = await core.request(.setBiometricEnabled(accountId: account.accountId, enabled: true)) }
 		await find()
+		follow { [core] in await $0.follow(account.accountId, core) }
 		guard let suggested else { return }
 		// Somebody has chosen above the keyboard already.
-		if let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) { return await choose(offer) }
+		if let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) { await pick(offer) }
+	}
+
+	private func follow(_ change: @escaping @Sendable (Suggestions) async -> Void) {
+		guard let suggestions else { return }
+		let before = following
+		following = Task {
+			await before?.value
+			await change(suggestions)
+		}
+	}
+
+	/// Somebody has touched it. What speaks against it comes first.
+	func pick(_ offer: Offer) async {
+		if offer.isUncertain { foreign = offer } else if offer.losesEncryption { readable = offer } else { await choose(offer) }
 	}
 
 	private func find() async {
@@ -124,12 +191,13 @@ final class AutoFillModel {
 		for website in websites {
 			guard case .succeeded(.loginsFound(let logins)) = await core.request(.findLogins(address: website)) else { continue }
 			isPortOpen = isPortOpen || logins.isPortOpen
+			similar = similar ?? logins.similar
 			for login in logins.logins + logins.sameHost where !found.contains(where: { $0.itemId == login.itemId && $0.accountId == login.accountId }) {
 				found.append(
 					Offer(
 						kind: .login(address: website), accountId: login.accountId, itemId: login.itemId, title: login.title, userName: login.userName,
 						vaultId: login.vaultId, vaultName: login.vaultName, savedFor: login.isExact ? nil : hostOf(login.address),
-						isUncertain: logins.sameHost.contains(login)))
+						isUncertain: logins.sameHost.contains(login), losesEncryption: login.losesEncryption))
 			}
 		}
 		return found
@@ -176,9 +244,16 @@ final class AutoFillModel {
 		}
 	}
 
+	/// Somebody knows that others can read it, and wants it all the same.
+	func chooseReadable() async {
+		guard let offer = readable, hearsYes else { return }
+		await choose(offer)
+		readable = nil
+	}
+
 	/// Somebody has seen both addresses, and wants it all the same.
 	func chooseForeign() async {
-		guard let offer = foreign else { return }
+		guard let offer = foreign, hearsYes else { return }
 		await choose(offer, isForeign: true)
 		foreign = nil
 	}
@@ -231,7 +306,7 @@ final class AutoFillModel {
 
 	/// The page gets its answer either way, also if the address could not be kept.
 	func join(_ belongs: Bool) async {
-		guard let joining, !isWorking else { return }
+		guard let joining, !isWorking, !belongs || hearsYes else { return }
 		isWorking = true
 		defer { isWorking = false }
 		if belongs, let itemId = joining.offer.itemId {
@@ -279,13 +354,17 @@ final class AutoFillModel {
 		// A new Core begins locked.
 		await core.shutdown()
 		await open()
+		rounds += 1
 	}
 
 	private func answer(to request: RuntimeRequest) async -> RuntimeResponse? {
 		switch await core.request(request) {
 		case .succeeded(let answer): return answer
 		case .failed(let error):
-			problem = error.code.text
+			if error.code == .accountLocked, case .open(var account) = stage {
+				account.access = .locked
+				close(account)
+			} else { problem = error.code.text }
 			return nil
 		}
 	}

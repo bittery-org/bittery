@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UIKit
 @testable import Bittery
@@ -11,15 +12,25 @@ struct AutoFillTests {
 		private(set) var shutdowns = 0
 		private let needsPerson: Bool
 		private let isKnown: Bool
+		/// It was locked after the list had come.
+		private let isClosed: Bool
 
-		init(needsPerson: Bool = false, isKnown: Bool = true) { (self.needsPerson, self.isKnown) = (needsPerson, isKnown) }
+		init(needsPerson: Bool = false, isKnown: Bool = true, isClosed: Bool = false) {
+			(self.needsPerson, self.isKnown, self.isClosed) = (needsPerson, isKnown, isClosed)
+		}
 
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
 			case .findLogins(let address) where address.contains("nas.home"):
 				.succeeded(.loginsFound(logins: LoginsForPage(isPortOpen: true, logins: [], sameHost: ["a", "b"].map(Self.atHome))))
+			case .findLogins(let address) where address.hasPrefix("http://shop"):
+				.succeeded(.loginsFound(logins: LoginsForPage(logins: [Self.saved(isReadable: true)])))
+			case .findLogins(let address) where address.contains("sh0p"):
+				.succeeded(.loginsFound(logins: LoginsForPage(logins: [], similar: SimilarLogin(isSuspicious: true, login: Self.login))))
+			case .readLoginSuggestions: .succeeded(.loginSuggestions(suggestions: [.password(itemId: "shop", userName: "lena", website: "shop.example")]))
 			case .findLogins(let address): .succeeded(.loginsFound(logins: LoginsForPage(logins: address.contains("shop.example") ? [Self.login] : [])))
+			case .fillIn where isClosed: .failed(RuntimeError(code: .accountLocked, message: ""))
 			case .fillIn(_, _, _, _, _, let wanted):
 				.succeeded(
 					.filledIn(
@@ -72,9 +83,13 @@ struct AutoFillTests {
 				otherPeople: 0, title: "Photos", userName: "lena", vaultId: "v", vaultName: "Private")
 		}
 
-		private static let login = LoginForPage(
-			accountId: "a", address: "https://www.shop.example", canAddAddress: true, isExact: true, itemId: "shop", losesEncryption: false, otherPeople: 0,
-			title: "Shop", userName: "lena", vaultId: "v", vaultName: "Private")
+		private static let login = saved(isReadable: false)
+
+		private static func saved(isReadable: Bool) -> LoginForPage {
+			LoginForPage(
+				accountId: "a", address: "https://www.shop.example", canAddAddress: true, isExact: true, itemId: "shop", losesEncryption: isReadable,
+				otherPeople: 0, title: "Shop", userName: "lena", vaultId: "v", vaultName: "Private")
+		}
 	}
 
 	private nonisolated static var lena: AccountStatus {
@@ -85,8 +100,8 @@ struct AutoFillTests {
 
 	private final class Given { var answers: [Answer] = [] }
 
-	private func opened(_ asked: Asked, _ core: FillCore = FillCore(), suggested: Suggested? = nil, _ given: Given = Given()) async -> AutoFillModel {
-		let model = AutoFillModel(core: core, asked: asked, suggested: suggested, activeId: nil) { given.answers.append($0) }
+	private func opened(_ asked: Asked, _ core: FillCore = FillCore(), suggested: Suggested? = nil, patience: Duration = .zero, _ given: Given = Given()) async -> AutoFillModel {
+		let model = AutoFillModel(core: core, asked: asked, suggested: suggested, patience: patience, activeId: nil) { given.answers.append($0) }
 		await model.open()
 		await model.opened(Self.lena)
 		return model
@@ -144,6 +159,36 @@ struct AutoFillTests {
 		#expect(given.answers == [.password(userName: "lena", password: "secret")])
 	}
 
+	/// The same for a Login that somebody has chosen above the keyboard.
+	@Test(arguments: [nil, Suggested(record: "a/shop")])
+	func whatOthersCouldReadNeedsAYes(suggested: Suggested?) async throws {
+		let given = Given()
+		let model = await opened(.password(websites: ["http://shop.example"]), FillCore(), suggested: suggested, given)
+		if suggested == nil { await model.pick(try #require(model.offers.first)) }
+		#expect(given.answers.isEmpty && model.readable?.itemId == "shop" && model.isPageReadable)
+		await model.chooseReadable()
+		#expect(given.answers.count == 1 && model.readable == nil)
+	}
+
+	@Test func aPageThatMayBeAFakeIsNamed() async {
+		let model = await opened(.password(websites: ["https://sh0p.example"]))
+		#expect(model.offers.isEmpty && model.similar?.isSuspicious == true)
+		#expect(difference(of: "sh0p.example", to: "shop.example") == ("sh", "0", "p.example"))
+		#expect(difference(of: "shop.example", to: "shop.example") == ("shop.example", "", ""))
+	}
+
+	@Test func theExtensionTakesAwayWhatHasGone() async {
+		let shelf = Shelf([Self.one("a/gone"), Self.one("b/signed-out")])
+		let model = AutoFillModel(
+			core: FillCore(), asked: .password(websites: []), suggestions: await Self.suggestions(shelf), activeId: nil) { _ in }
+		await model.open()
+		await model.finish()
+		#expect(await shelf.shown == [Self.one("a/gone")])
+		await model.opened(Self.lena)
+		await model.finish()
+		#expect(await shelf.shown.map(\.record) == ["a/shop"])
+	}
+
 	@Test func aServiceAtHomeIsAskedAboutAndItsAddressIsNeverKept() async {
 		let (core, given) = (FillCore(), Given())
 		let model = await opened(.password(websites: ["http://nas.home"]), core, given)
@@ -163,6 +208,29 @@ struct AutoFillTests {
 		model.foreign = model.found.first
 		await model.chooseForeign()
 		#expect(given.answers == [.code("123456")] && model.joining == nil)
+	}
+
+	/// The second of two quick taps lands on the question that has just come.
+	@Test func aSecondTapIsNoYes() async {
+		let (core, given) = (FillCore(), Given())
+		let model = await opened(.password(websites: ["https://other.example"]), core, patience: .milliseconds(300), given)
+		model.query = "bank"
+		await model.search()
+		model.foreign = model.found.first
+		await model.chooseForeign()
+		#expect(model.joining == nil && model.foreign != nil)
+		try? await Task.sleep(for: .milliseconds(350))
+		await model.chooseForeign()
+		await model.join(true)
+		#expect(model.joining != nil && given.answers.isEmpty)
+		#expect(await !core.requests.contains { if case .setLoginAddress = $0 { true } else { false } })
+	}
+
+	@Test func whatClosedMeanwhileIsUnlockedAgain() async throws {
+		let given = Given()
+		let model = await opened(.password(websites: ["https://shop.example"]), FillCore(isClosed: true), given)
+		await model.choose(try #require(model.offers.first))
+		#expect(model.stage == .locked(Self.lena) && model.offers.isEmpty && given.answers.isEmpty && model.problem == nil)
 	}
 
 	@Test func aNoKeepsNothingAndStillFillsIn() async {
@@ -248,28 +316,52 @@ struct AutoFillTests {
 		#expect(smallImage(Data([1, 2, 3])) == nil)
 	}
 
+	private final class Memory: SuggestionMemory {
+		private let given: Mutex<SuggestedBefore>
+		init(_ given: SuggestedBefore = SuggestedBefore()) { self.given = Mutex(given) }
+		func read() -> SuggestedBefore { given.withLock { $0 } }
+		func write(_ new: SuggestedBefore) { given.withLock { $0 = new } }
+	}
+
+	/// iOS with what it has got, and Bittery knows of it.
+	private static func suggestions(_ shelf: Shelf, pause: Duration = .milliseconds(200), isWanted: Bool = true) async -> Suggestions {
+		Suggestions(store: shelf, memory: Memory(SuggestedBefore(suggestions: await shelf.shown)), pause: pause) { isWanted }
+	}
+
 	private actor Shelf: SuggestionStore {
+		private struct Busy: Error {}
 		private(set) var shown: Set<Suggestion>
-		init(_ shown: Set<Suggestion> = []) { self.shown = shown }
-		func isOn() -> Bool { true }
-		func known() -> Set<Suggestion> { shown }
-		func add(_ suggestions: Set<Suggestion>) { shown.formUnion(suggestions) }
-		func remove(_ suggestions: Set<Suggestion>) { shown.subtract(suggestions) }
-		func empty() { shown = [] }
+		private var refusals: Int
+		private let isSlow: Bool
+		init(_ shown: Set<Suggestion> = [], refusals: Int = 0, isSlow: Bool = false) {
+			(self.shown, self.refusals, self.isSlow) = (shown, refusals, isSlow)
+		}
+		private var isTurnedOn = true
+		func isOn() -> Bool { isTurnedOn }
+		func turnOff() { (isTurnedOn, shown) = (false, []) }
+		func turnOn() { isTurnedOn = true }
+		func replace(with suggestions: Set<Suggestion>) async throws {
+			if isSlow { try? await Task.sleep(for: .milliseconds(2)) }
+			if refusals > 0 { refusals -= 1; throw Busy() }
+			shown = suggestions
+		}
 	}
 
 	private actor SuggestingCore: CoreClient {
 		static let locked = RuntimeOutcome.failed(RuntimeError(code: .accountLocked, message: ""))
 		private let answer: RuntimeOutcome
-		init(_ answer: RuntimeOutcome) { self.answer = answer }
+		private let isTravelling: Bool
+		init(_ answer: RuntimeOutcome, isTravelling: Bool = false) { (self.answer, self.isTravelling) = (answer, isTravelling) }
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome { request == .readLoginSuggestions(accountId: "a") ? answer : Self.locked }
 		func request(_ request: RuntimeRequest, file _: Int32) -> RuntimeOutcome { self.request(request) }
-		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			AsyncThrowingStream { $0.yield(.travelMode(TravelModeProjection(accountId: "a", isOn: isTravelling, revision: "1"))); $0.finish() }
+		}
 	}
 
 	@Test func iosGetsWhatCoreNamesAndKeepsItWhenCoreIsLocked() async {
 		let shelf = Shelf()
-		let suggestions = Suggestions(store: shelf) { true }
+		let suggestions = await Self.suggestions(shelf)
 		let named: [LoginSuggestion] = [
 			.password(itemId: "shop", userName: "lena", website: "shop.example"), .oneTimeCode(itemId: "shop", userName: "lena", website: "shop.example"),
 			.passkey(credentialId: "AQ", itemId: "shop", rpId: "shop.example", userHandle: "BA", userName: "lena"),
@@ -283,16 +375,94 @@ struct AutoFillTests {
 		#expect(await shelf.shown == expected)
 	}
 
+	private static func one(_ record: String, _ website: String = "shop.example") -> Suggestion {
+		Suggestion(kind: .password, website: website, userName: "", record: record)
+	}
+
+	private static func naming(_ items: String..., isTravelling: Bool = false) -> SuggestingCore {
+		SuggestingCore(.succeeded(.loginSuggestions(suggestions: items.map { .password(itemId: $0, userName: "", website: "shop.example") })), isTravelling: isTravelling)
+	}
+
 	@Test func eachAccountKeepsItsOwnSuggestionsAndTakesThemAlong() async {
-		func one(_ record: String, _ website: String = "shop.example") -> Suggestion { Suggestion(kind: .password, website: website, userName: "", record: record) }
-		let shelf = Shelf([one("a/gone"), one("a/stays"), one("b/other")])
-		let suggestions = Suggestions(store: shelf) { true }
-		await suggestions.show([one("a/stays"), one("a/new")], of: "a")
-		#expect(await shelf.shown == [one("a/stays"), one("a/new"), one("b/other")])
+		let shelf = Shelf([Self.one("a/gone"), Self.one("a/stays"), Self.one("b/other")])
+		let suggestions = await Self.suggestions(shelf)
+		await suggestions.follow("a", Self.naming("stays", "new"))
+		#expect(await shelf.shown == [Self.one("a/stays"), Self.one("a/new"), Self.one("b/other")])
 		await suggestions.forget(allBut: ["b"])
-		#expect(await shelf.shown == [one("b/other")])
+		#expect(await shelf.shown == [Self.one("b/other")])
 		// Somebody has said no.
-		await Suggestions(store: shelf) { false }.show([one("b/other")], of: "b")
+		await Self.suggestions(shelf, isWanted: false).follow("a", Self.naming("new"))
 		#expect(await shelf.shown.isEmpty)
+	}
+
+	/// Answers only when the test says so.
+	private actor WaitingCore: CoreClient {
+		private var waiting: CheckedContinuation<Void, Never>?
+		var isAsked: Bool { waiting != nil }
+		func answer() { waiting?.resume() }
+		func request(_: RuntimeRequest) async -> RuntimeOutcome {
+			await withCheckedContinuation { waiting = $0 }
+			return .succeeded(.loginSuggestions(suggestions: [.password(itemId: "shop", userName: "", website: "shop.example")]))
+		}
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
+	}
+
+	@Test func whatWasToldLastCountsHoweverSlowIosIs() async {
+		let (shelf, core) = (Shelf(isSlow: true), WaitingCore())
+		let suggestions = await Self.suggestions(shelf)
+		let first = Task { await suggestions.follow("a", core) }
+		while await !core.isAsked { await Task.yield() }
+		// Somebody signs out while the list is still on its way.
+		let second = Task { await suggestions.empty() }
+		try? await Task.sleep(for: .milliseconds(20))
+		await core.answer()
+		await first.value
+		await second.value
+		#expect(await shelf.shown.isEmpty)
+	}
+
+	/// Somebody has turned Bittery off in iOS and on again. The same list goes there once more.
+	@Test func iosGetsThemAgainAfterItHasForgotten() async {
+		let shelf = Shelf()
+		let suggestions = await Self.suggestions(shelf)
+		await suggestions.follow("a", Self.naming("shop"))
+		await shelf.turnOff()
+		await suggestions.follow("a", Self.naming("shop"))
+		await shelf.turnOn()
+		await suggestions.follow("a", Self.naming("shop"))
+		#expect(await shelf.shown == [Self.one("a/shop")])
+	}
+
+	@Test func whatIosHasGotIsKeptSealed() throws {
+		let keys = AppleDeviceKeys(owner: "test.\(UUID())")
+		defer { try? keys.forgetEverything() }
+		let file = URL.temporaryDirectory.appending(path: "suggestions-\(UUID())")
+		let memory = SealedSuggestions(keys: keys, file: file)
+		#expect(memory.read() == SuggestedBefore())
+		let given = SuggestedBefore(
+			suggestions: [Self.one("a/shop"), Suggestion(kind: .passkey(credentialId: Data([1]), userHandle: Data([4])), website: "shop.example", userName: "lena", record: "a/shop")],
+			travelling: ["a"])
+		memory.write(given)
+		#expect(memory.read() == given)
+		#expect(try Data(contentsOf: file).range(of: Data("shop.example".utf8)) == nil)
+		memory.write(SuggestedBefore())
+		#expect(!FileManager.default.fileExists(atPath: file.path))
+	}
+
+	@Test func aBusyIosIsAskedAgain() async {
+		let shelf = Shelf([Self.one("a/shop")], refusals: 3)
+		await Self.suggestions(shelf, pause: .zero).forget(allBut: [])
+		#expect(await shelf.shown.isEmpty)
+	}
+
+	@Test func aJourneyThatBeginsWhileTheAccountIsLockedTakesItsSuggestions() async {
+		let shelf = Shelf([Self.one("a/home"), Self.one("b/other")])
+		let suggestions = await Self.suggestions(shelf)
+		await suggestions.noteTravelWhileLocked("a")
+		#expect(await shelf.shown == [Self.one("b/other")])
+		// After the next unlock only what travels is there, and a Lock leaves it.
+		await suggestions.follow("a", Self.naming("bag", isTravelling: true))
+		await suggestions.noteTravelWhileLocked("a")
+		#expect(await shelf.shown == [Self.one("a/bag"), Self.one("b/other")])
 	}
 }

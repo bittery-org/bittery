@@ -5,6 +5,7 @@ import SwiftUI
 final class CredentialProvider: ASCredentialProviderViewController {
 	/// Opens with the first question, and closes before the answer.
 	private let core: any CoreClient = CoreAtHome.open(onlyAnswers: true)
+	private var model: AutoFillModel?
 
 	override func prepareCredentialList(for services: [ASCredentialServiceIdentifier]) { ask(Asked(passwordsFor: services)) }
 
@@ -31,13 +32,19 @@ final class CredentialProvider: ASCredentialProviderViewController {
 
 	/// Somebody has just turned it on in the settings of iOS.
 	override func prepareInterfaceForExtensionConfiguration() {
-		show(SuggestionsQuestion { [weak self] in self?.extensionContext.completeExtensionConfigurationRequest() })
+		show(SuggestionsQuestion { [weak self] in
+			Task {
+				if Home.suggests != true { await Suggestions.beside.empty() }
+				self?.extensionContext.completeExtensionConfigurationRequest()
+			}
+		})
 	}
 
 	private func ask(_ asked: Asked, _ suggested: Suggested? = nil) {
-		let model = AutoFillModel(core: core, asked: asked, suggested: suggested, activeId: StoredActiveAccount().id) { [weak self] answer in
+		let model = AutoFillModel(core: core, asked: asked, suggested: suggested, suggestions: .beside, activeId: StoredActiveAccount().id) { [weak self] answer in
 			self?.give(answer, asked)
 		}
+		self.model = model
 		show(AutoFillView(model: model))
 	}
 
@@ -53,6 +60,7 @@ final class CredentialProvider: ASCredentialProviderViewController {
 	private func give(_ answer: Answer, _ asked: Asked) {
 		Task {
 			// iOS can stop the process with the answer, and nothing may be open or locked by then.
+			await model?.finish()
 			await core.shutdown()
 			switch (answer, asked) {
 			case (.password(let userName, let password), _):

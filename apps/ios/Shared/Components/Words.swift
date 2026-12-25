@@ -37,9 +37,19 @@ func moment(_ text: String) -> Date? {
 
 /// The Server as people read it. What stands behind the address opens it, so no page shows that.
 func hostOf(_ serverUrl: String) -> String {
-	guard let url = URLComponents(string: serverUrl), let host = url.host else { return "" }
+	// As it is written. Letters of another alphabet can look like the usual ones.
+	let address = serverUrl.contains("://") || serverUrl.isEmpty ? serverUrl : "https://\(serverUrl)"
+	guard let url = URLComponents(string: address), let host = url.encodedHost else { return "" }
 	let usual = ["http": 80, "https": 443][url.scheme ?? ""]
 	return url.port.flatMap { $0 == usual ? nil : "\(host):\($0)" } ?? host
+}
+
+/// What the page has where the saved address has something else.
+func difference(of shown: String, to saved: String) -> (before: String, other: String, after: String) {
+	let before = shown.commonPrefix(with: saved, options: .literal)
+	let (rest, savedRest) = (shown.dropFirst(before.count), saved.dropFirst(before.count))
+	let after = zip(rest.reversed(), savedRest.reversed()).prefix { $0 == $1 }.count
+	return (before, String(rest.dropLast(after)), String(rest.suffix(after)))
 }
 
 extension AccountStatus {
