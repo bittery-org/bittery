@@ -159,8 +159,8 @@ The per-endpoint limits can be tuned via optional environment variables (the tim
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RATE_LIMIT_LOGIN_IP` | `20` | Login attempts per 15 minutes per IP |
-| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Login attempts per 15 minutes per email |
+| `RATE_LIMIT_LOGIN_IP` | `20` | Refused sign-ins per 15 minutes per IP. Ten times as many may be started |
+| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Refused sign-ins per 15 minutes for one email from one IP |
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Signups per hour per IP |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Signups per hour per email |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour |

@@ -387,7 +387,7 @@ mod recovery;
 mod registration;
 mod request_context;
 pub(crate) mod shape;
-mod sign_in_log;
+pub(crate) mod sign_in_log;
 pub(crate) mod verification_code;
 
 pub(crate) use account_deletion::{delete_server_account, AccountDeletionOutcome};
@@ -420,11 +420,7 @@ pub use request_context::request_context_middleware;
 use request_context::{header_value, parse_bearer_token};
 
 fn request_ip_key(request: &RequestMetadata) -> String {
-    request
-        .ip_address
-        .clone()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| rate_limit::UNKNOWN_IP_KEY.to_string())
+    rate_limit::address_key(request.ip_address.as_deref())
 }
 
 pub(crate) async fn enforce_window_limit(

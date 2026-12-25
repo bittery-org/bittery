@@ -26,6 +26,8 @@ export interface ApiClientMetadata {
 	id: string;
 	platform: ApiClientPlatform;
 	version: string;
+	/** What the page speaks. Without it the Server hears the language of the browser. */
+	language?: string;
 }
 
 export type ApiRequestOrigin =
@@ -326,6 +328,7 @@ export function createApiTransport(options: ApiTransportOptions): ApiTransport {
 			"Bittery-Client-Version",
 			nonEmptyHeaderValue(metadata.version, "Client version"),
 		);
+		if (metadata.language) headers.set("Accept-Language", metadata.language);
 	}
 
 	client.use({

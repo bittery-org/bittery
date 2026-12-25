@@ -16,7 +16,7 @@ use super::sql::{
 };
 use crate::domains::stored_objects::delete_unused;
 use crate::domains::vaults::{
-    fetch_and_store_favicon, list_domains_to_refresh,
+    renew_old_favicons,
     rotation::{cleanup_rotation_plans, MAX_CLEANUP_BATCH},
 };
 use crate::integrations::{favicon::RemoteDocumentFetcher, storage::ObjectStorage};
@@ -70,9 +70,6 @@ const fn daily_at(hour: i64, minute: i64) -> Schedule {
         offset: hour * HOUR + minute * MINUTE,
     }
 }
-
-const FAVICON_REFRESH_STALE_AFTER_DAYS: i64 = 30;
-const FAVICON_REFRESH_BATCH_SIZE: i64 = 200;
 
 pub struct JobRunner {
     shutdown_tx: watch::Sender<bool>,
@@ -405,27 +402,12 @@ fn run_rotation_plan_cleanup(context: JobContext) -> JobFuture {
 }
 
 fn run_favicon_refresh(context: JobContext) -> JobFuture {
-    let pool = context.pool;
     Box::pin(async move {
-        let stale_before =
-            OffsetDateTime::now_utc() - time::Duration::days(FAVICON_REFRESH_STALE_AFTER_DAYS);
-        let domains =
-            list_domains_to_refresh(&pool, FAVICON_REFRESH_BATCH_SIZE, stale_before).await?;
-
-        let mut refreshed = 0_u64;
-        for domain in &domains {
-            if fetch_and_store_favicon(&pool, context.remote_documents.as_ref(), domain).await? {
-                refreshed += 1;
-            }
+        let fetcher = context.remote_documents.as_ref();
+        let (processed, refreshed) = renew_old_favicons(&context.pool, fetcher).await?;
+        if processed > 0 {
+            info!(processed, refreshed, "favicon-refresh completed");
         }
-
-        if !domains.is_empty() {
-            info!(
-                processed = domains.len(),
-                refreshed, "favicon-refresh completed"
-            );
-        }
-
         Ok(())
     })
 }
