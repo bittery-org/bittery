@@ -14,7 +14,8 @@ use crate::{
     auth_http::SubmissionAnswer,
     authentication::try_authenticate,
     server_contract::{
-        KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest, SignupRequest,
+        EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
+        SignupRequest,
     },
     AccountKeyKind, SecretString,
 };
@@ -223,7 +224,7 @@ impl Runtime {
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
             user_id: Some(user_id.clone()),
-            vault_id: Some(vault_id),
+            vault_id: Some(vault_id.clone()),
             email: email.clone(),
             invitation_token: invitation_token.map(|token| token.expose_for_delivery().to_owned()),
             name,
@@ -257,7 +258,12 @@ impl Runtime {
         let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
-        );
+        )
+        .with_own_keys(vec![EncryptedVaultKeyRequest {
+            vault_id,
+            encrypted_vault_key: std::mem::take(&mut request.encrypted_vault_key),
+            vault_key_version: 1,
+        }]);
         Ok(RuntimeResponse::SignupCompleted {
             account_id: self.open_account(alive, verified, evidence).await,
         })
@@ -364,7 +370,8 @@ impl Runtime {
         let evidence = AuthenticationInstallationEvidence::new(
             keys.new_secret_key.to_string(),
             recovery.insecure_transport_confirmed,
-        );
+        )
+        .with_own_keys(std::mem::take(&mut request.encrypted_vault_keys));
         Ok(RuntimeResponse::AccountRecovered {
             account_id: self.open_account(alive, verified?, evidence).await,
         })

@@ -1395,7 +1395,15 @@ impl TestServer {
                 key: TEST_VAULT_KEY,
                 key_version: 1,
                 wrapped_key: wrapped_vault_key(holds, vault_id, &TEST_VAULT_KEY, 1),
-                others: Vec::new(),
+                others: match holds {
+                    Holds::AsOwner => Vec::new(),
+                    // Whoever made it and gave this person access.
+                    Holds::AsMember => vec![ServerMember {
+                        id: "user-vera".into(),
+                        name: "Vera".into(),
+                        role: "owner",
+                    }],
+                },
                 former: Vec::new(),
             });
             state.event("vault_created", "vault", vault_id, Some(vault_id));

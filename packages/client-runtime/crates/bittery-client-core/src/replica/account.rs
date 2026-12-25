@@ -181,8 +181,22 @@ impl AuthorityVaultRecord {
 
     /// Tells one wrapped key from another. It opens nothing.
     pub(crate) fn key_id(&self) -> String {
-        hex::encode(Sha256::digest(&self.encrypted_vault_key))
+        key_id(&self.encrypted_vault_key)
     }
+
+    /// Whether this is the person's own Vault with a key that somebody else has wrapped. What the person
+    /// makes is wrapped under their own master unlock key. So this is right only if they took the Vault over
+    /// from an owner who left, or if somebody who manages it with them replaced the key.
+    pub(crate) fn has_a_foreign_key(&self, user_id: &str) -> bool {
+        let mut members = self.members.iter();
+        let belongs_to_another = self.vault_type == AuthorityVaultType::Team
+            && members.any(|it| it.user_id != user_id && it.role == AuthorityVaultRole::Owner);
+        !belongs_to_another && !is_owner_vault_key(&self.encrypted_vault_key)
+    }
+}
+
+fn key_id(encrypted_vault_key: &str) -> String {
+    hex::encode(Sha256::digest(encrypted_vault_key))
 }
 
 /// The first key this Device got for a Vault, or the last replacement that it confirmed.
@@ -191,6 +205,10 @@ impl AuthorityVaultRecord {
 pub(crate) struct KnownKey {
     pub key_version: i32,
     pub key_id: String,
+    /// The trust does not rest on the Server alone: the person made this key, said yes to it, or it opened
+    /// the same Items as such a key.
+    #[serde(default)]
+    pub is_vouched_for: bool,
     /// The most Items the Vault had here since this key is trusted, or since it came back from Travel
     /// mode. Items that went away still count when a replacement is compared.
     pub item_count: usize,
@@ -469,11 +487,17 @@ impl AccountState {
     /// Whether something may be sealed or shared under the key of this Vault: it is the one this
     /// Device trusts, or a wrapped key of the person's own. Nobody else can make one of those, and it
     /// names its version, so opening it is the rest of the proof.
+    ///
+    /// In the person's own Vault it is not enough that a key was the first one: whose Vault it is, is only
+    /// what the Server says at that moment.
     pub(crate) fn is_key_confirmed(&self, vault: &AuthorityVaultRecord) -> bool {
         self.known_keys.get(&vault.id).is_some_and(|known| {
-            known.key_id == vault.key_id()
-                || (is_owner_vault_key(&vault.encrypted_vault_key)
-                    && vault.key_version >= known.key_version)
+            if known.key_id == vault.key_id() {
+                known.is_vouched_for || !vault.has_a_foreign_key(&self.user_id)
+            } else {
+                is_owner_vault_key(&vault.encrypted_vault_key)
+                    && vault.key_version >= known.key_version
+            }
         })
     }
 
@@ -496,15 +520,45 @@ impl AccountState {
     }
 
     /// Which key this Device trusts for each Vault, without what changes with every new Item.
-    pub(crate) fn trusted_keys(&self) -> impl Iterator<Item = (&String, i32, &String)> {
+    pub(crate) fn trusted_keys(&self) -> impl Iterator<Item = (&String, i32, &String, bool)> {
         let known = self.known_keys.iter();
-        known.map(|(vault_id, known)| (vault_id, known.key_version, &known.key_id))
+        known.map(|(vault_id, known)| {
+            let is_vouched_for = known.is_vouched_for;
+            (vault_id, known.key_version, &known.key_id, is_vouched_for)
+        })
     }
 
-    /// From now on this is the key that this Device trusts for the Vault.
+    /// From now on this is the key that this Device trusts for the Vault, as much as the one before.
     pub(crate) fn trust_key(&mut self, vault: &AuthorityVaultRecord) {
-        self.known_keys.remove(&vault.id);
+        let before = self.known_keys.remove(&vault.id);
         self.remember(vault);
+        if before.is_some_and(|before| before.is_vouched_for) {
+            self.vouch_for_key(&vault.id);
+        }
+    }
+
+    fn vouch_for_key(&mut self, vault_id: &str) {
+        if let Some(known) = self.known_keys.get_mut(vault_id) {
+            known.is_vouched_for = true;
+        }
+    }
+
+    /// The person was asked about this key and said yes.
+    pub(crate) fn confirm_key(&mut self, vault: &AuthorityVaultRecord) {
+        self.trust_key(vault);
+        self.vouch_for_key(&vault.id);
+    }
+
+    /// A key that this person made or just opened with their own master unlock key. The Server cannot
+    /// name another one for this Vault after that.
+    pub(crate) fn remember_own_key(&mut self, vault_id: &str, key_version: i32, wrapped: &str) {
+        let known = self.known_keys.entry(vault_id.to_owned());
+        known.or_insert_with(|| KnownKey {
+            key_version,
+            key_id: key_id(wrapped),
+            is_vouched_for: true,
+            item_count: 0,
+        });
     }
 
     /// Trusts the first key of a Vault, and counts its Items.
@@ -515,6 +569,7 @@ impl AccountState {
         let known = known.or_insert_with(|| KnownKey {
             key_version: vault.key_version,
             key_id: vault.key_id(),
+            is_vouched_for: is_owner_vault_key(&vault.encrypted_vault_key),
             item_count,
         });
         known.item_count = known.item_count.max(item_count);

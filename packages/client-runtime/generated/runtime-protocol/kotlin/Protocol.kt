@@ -3732,6 +3732,14 @@ data class TravelModeProjection(
 }
 
 @Serializable
+enum class UnconfirmedKeyReason {
+	@SerialName("replaced")
+	Replaced,
+	@SerialName("notMadeByYou")
+	NotMadeByYou,
+}
+
+@Serializable
 data class UnsavedChange(
 	val acceptedAt: String,
 	val hasContent: Boolean,
@@ -3821,6 +3829,7 @@ data class VaultProjection(
 	val role: VaultProjectionRole,
 	val shortForm: String? = null,
 	val unconfirmedKeyId: String? = null,
+	val unconfirmedKeyReason: UnconfirmedKeyReason? = null,
 	val vaultId: String,
 	val vaultType: VaultProjectionType,
 ) {

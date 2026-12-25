@@ -11556,6 +11556,20 @@
         "password"
       ]
     },
+    "UnconfirmedKeyReason": {
+      "oneOf": [
+        {
+          "description": "Somebody who manages the Vault may have replaced its key. The person can ask them.",
+          "type": "string",
+          "const": "replaced"
+        },
+        {
+          "description": "The Vault belongs to the person, and still somebody else made its key. That is right only if they\ntook it over from somebody who left, or if somebody who manages it with them replaced the key. There\nmay be nobody to ask but themselves.",
+          "type": "string",
+          "const": "notMadeByYou"
+        }
+      ]
+    },
     "UnlockKeyRequest": {
       "description": "The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).\nWhoever passes this on learns nothing from it.",
       "type": "object",
@@ -11878,10 +11892,21 @@
           ]
         },
         "unconfirmedKeyId": {
-          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
+          "description": "Set while the Vault has a key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
           "type": [
             "string",
             "null"
+          ]
+        },
+        "unconfirmedKeyReason": {
+          "description": "Why the person is asked about that key. The request is the same for both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnconfirmedKeyReason"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "vaultId": {
