@@ -242,15 +242,6 @@ export function mapRuntimeItemsProjection(projection: ItemsProjection) {
 				}
 			: null,
 		deletedAt: item.deletedAt ?? null,
-		version: 1,
-		lastModifiedBy: "",
-		encryptionVersion: 1,
-		encryptedByUserId: "",
-		_encrypted: {
-			data: "",
-			iv: "",
-			algorithm: "",
-		},
 		attachments: item.attachments?.map((attachment) => ({
 			id: attachment.attachmentId,
 			accountId: attachment.accountId,

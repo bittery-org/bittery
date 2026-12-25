@@ -1,4 +1,11 @@
 import type {
+	MoveItemInput,
+	PermanentlyDeleteItemInput,
+	RestoreItemInput,
+	SetItemFavoriteInput,
+	TrashItemInput,
+} from "@bittery/client-runtime/client";
+import type {
 	EditableItemDraft,
 	ItemProjection,
 } from "@bittery/client-runtime/protocol";
@@ -16,25 +23,6 @@ export interface UpdateItemInput {
 	removedPasskeys?: string[];
 	/** Where the Item goes with this edit, if it does not stay. */
 	targetVaultId?: string;
-}
-
-interface ToggleFavoriteInput {
-	itemId: string;
-	vaultId: string;
-	accountId: string;
-	favorite: boolean;
-}
-
-interface ItemAddressInput {
-	itemId: string;
-	vaultId: string;
-	accountId: string;
-}
-
-export interface MoveItemInput {
-	itemId: string;
-	targetVaultId: string;
-	accountId: string;
 }
 
 export function mergeRuntimeItemDraft(
@@ -105,61 +93,36 @@ export function useCheckItem() {
 export function useToggleFavorite() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
-		accountId: (input: ToggleFavoriteInput) => input.accountId,
-		mutationFn: (input: ToggleFavoriteInput, signal) =>
-			runtime.setItemFavorite(
-				{
-					accountId: input.accountId,
-					itemId: input.itemId,
-					favorite: input.favorite,
-				},
-				{ signal },
-			),
+		accountId: (input: SetItemFavoriteInput) => input.accountId,
+		mutationFn: (input: SetItemFavoriteInput, signal) =>
+			runtime.setItemFavorite(input, { signal }),
 	});
 }
 
 export function useDeleteItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
-		accountId: (input: ItemAddressInput) => input.accountId,
-		mutationFn: (input: ItemAddressInput, signal) =>
-			runtime.trashItem(
-				{
-					accountId: input.accountId,
-					itemId: input.itemId,
-				},
-				{ signal },
-			),
+		accountId: (input: TrashItemInput) => input.accountId,
+		mutationFn: (input: TrashItemInput, signal) =>
+			runtime.trashItem(input, { signal }),
 	});
 }
 
 export function useRestoreItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
-		accountId: (input: ItemAddressInput) => input.accountId,
-		mutationFn: (input: ItemAddressInput, signal) =>
-			runtime.restoreItem(
-				{
-					accountId: input.accountId,
-					itemId: input.itemId,
-				},
-				{ signal },
-			),
+		accountId: (input: RestoreItemInput) => input.accountId,
+		mutationFn: (input: RestoreItemInput, signal) =>
+			runtime.restoreItem(input, { signal }),
 	});
 }
 
 export function usePermanentDeleteItem() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
-		accountId: (input: ItemAddressInput) => input.accountId,
-		mutationFn: (input: ItemAddressInput, signal) =>
-			runtime.permanentlyDeleteItem(
-				{
-					accountId: input.accountId,
-					itemId: input.itemId,
-				},
-				{ signal },
-			),
+		accountId: (input: PermanentlyDeleteItemInput) => input.accountId,
+		mutationFn: (input: PermanentlyDeleteItemInput, signal) =>
+			runtime.permanentlyDeleteItem(input, { signal }),
 	});
 }
 

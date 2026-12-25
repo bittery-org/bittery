@@ -48,21 +48,23 @@ const TEXTS = [
 ] as const;
 export type TextName = (typeof TEXTS)[number];
 
-/** A line that only stands in the form if somebody wants it. */
-export type OptionalLine =
-	| "notes"
-	| "totpSecret"
-	| "totpIssuer"
-	| "codeSettings"
-	| "tags"
-	| "billingAddress"
-	| "middleName"
-	| "email"
-	| "dateOfBirth"
-	| "ssn"
-	| "passportNumber"
-	| "driversLicense"
-	| "identityCardNumber";
+/** The lines that only stand in the form if somebody wants them. */
+const OPTIONAL = [
+	"notes",
+	"totpSecret",
+	"totpIssuer",
+	"codeSettings",
+	"tags",
+	"billingAddress",
+	"middleName",
+	"email",
+	"dateOfBirth",
+	"ssn",
+	"passportNumber",
+	"driversLicense",
+	"identityCardNumber",
+] as const;
+export type OptionalLine = (typeof OPTIONAL)[number];
 
 export interface FileDraft {
 	id: string;
@@ -183,22 +185,6 @@ export function draftOf(
 		removed: [],
 	};
 }
-
-const OPTIONAL: OptionalLine[] = [
-	"notes",
-	"totpSecret",
-	"totpIssuer",
-	"codeSettings",
-	"tags",
-	"billingAddress",
-	"middleName",
-	"email",
-	"dateOfBirth",
-	"ssn",
-	"passportNumber",
-	"driversLicense",
-	"identityCardNumber",
-];
 
 const filledLines = ({
 	category,

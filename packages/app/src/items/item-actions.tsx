@@ -145,7 +145,6 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	};
 	const address = (item: Item) => ({
 		itemId: item.id,
-		vaultId: item.vaultId,
 		accountId: item.accountId,
 	});
 	const openInVault = (targetVaultId: string, itemId: string) =>
