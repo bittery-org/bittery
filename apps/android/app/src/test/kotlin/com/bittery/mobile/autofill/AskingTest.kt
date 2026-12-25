@@ -38,9 +38,17 @@ class AskingTest {
 	}
 
 	@Test
+	fun `a name in other letters is no address, because there is more than one way to write it`() {
+		for (name in listOf("fa\u00DF.example", "sh\u043Ep.example", "shop\u200D.example", "\u212Aiosk.example", "shop\u3002example")) {
+			assertEquals(name, "", addressOf("https", name))
+			assertEquals(Asking.Page(null, CHROME, "An app"), asking(chrome, Screen(CHROME, addressOf("https", name), isOwnAddress = true)))
+		}
+	}
+
+	@Test
 	fun `an address is written so that nobody can take it for another one`() {
 		assertEquals("https://shop.example", addressOf("https", "Shop.example"))
-		assertEquals("https://xn--shp-ted.example", addressOf("https", "sh\u043Ep.example"))
+		assertEquals("https://xn--shp-ted.example", addressOf("https", "xn--shp-ted.example"))
 		assertEquals("http://nas", addressOf(null, "nas"))
 		assertEquals("http://[2001:db8::7]", addressOf("http", "[2001:db8::7]"))
 		for (odd in listOf("", "a b", "\u202e:::[x", "x/y", "a..b", "shop.example@evil.example")) assertEquals(odd, "", addressOf("https", odd))
