@@ -1,14 +1,14 @@
 package com.bittery.mobile.ui.items
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,6 +33,8 @@ import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
+import com.bittery.mobile.ui.components.Chosen
+import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.VaultSign
 import com.bittery.mobile.ui.theme.Shapes
@@ -50,7 +52,7 @@ private enum class Choosing { Vault, Tag }
 
 /** The ways into the list: all of it, the favourites, one Vault, one tag. */
 @Composable
-fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -> Unit, modifier: Modifier = Modifier) {
+fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -> Unit, onNewVault: () -> Unit, modifier: Modifier = Modifier) {
 	var choosing by remember { mutableStateOf<Choosing?>(null) }
 	val vault = (place as? ItemPlace.Vault)?.let { here -> places?.vaults?.find { it.vaultId == here.vaultId } }
 	val tag = (place as? ItemPlace.Tag)?.let { here -> places?.tags?.find { it.name == here.tag } }
@@ -61,7 +63,7 @@ fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -
 		Filter(stringResource(R.string.all), place == ItemPlace.Everything) { onGo(ItemPlace.Everything) }
 		Filter(stringResource(R.string.favorites), place == ItemPlace.Favorites) { onGo(ItemPlace.Favorites) }
 		Filter(
-			vault?.name ?: stringResource(R.string.vault),
+			stringResource(R.string.vault),
 			isChosen = vault != null,
 			opens = true,
 			sign = vault?.let { { VaultSign(it) } },
@@ -69,7 +71,7 @@ fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -
 			choosing = Choosing.Vault
 		}
 		Filter(
-			tag?.name ?: stringResource(R.string.tag),
+			stringResource(R.string.tag),
 			isChosen = tag != null,
 			opens = true,
 			isEnabled = places?.tags?.isNotEmpty() == true,
@@ -78,16 +80,20 @@ fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -
 			choosing = Choosing.Tag
 		}
 	}
+	if (tag != null) {
+		val name = stringResource(R.string.tag_named, tag.name)
+		Chosen(name, stringResource(R.string.filter_remove, name), { onGo(ItemPlace.Everything) }, Modifier.padding(start = 28.dp, top = 4.dp, bottom = 4.dp)) { TagDot(tag.color.toInt()) }
+	}
 	if (places != null)
 		when (choosing) {
-			Choosing.Vault -> VaultSheet(places, vault, onGo) { choosing = null }
+			Choosing.Vault -> VaultSheet(places, vault, onGo, onNewVault) { choosing = null }
 			Choosing.Tag -> TagSheet(places, tag?.name, onGo) { choosing = null }
 			null -> Unit
 		}
 }
 
 @Composable
-private fun VaultSheet(places: ItemPlacesProjection, chosen: VaultProjection?, onGo: (ItemPlace) -> Unit, onLeave: () -> Unit) {
+private fun VaultSheet(places: ItemPlacesProjection, chosen: VaultProjection?, onGo: (ItemPlace) -> Unit, onNew: () -> Unit, onLeave: () -> Unit) {
 	fun choice(vault: VaultProjection) =
 		Choice(vault.vaultId, vault.name, alias = vault.shortForm, sign = { VaultSign(vault, size = 18.dp) })
 	ChoiceSheet(
@@ -99,7 +105,12 @@ private fun VaultSheet(places: ItemPlacesProjection, chosen: VaultProjection?, o
 		ask = stringResource(R.string.vault_find),
 		usual = places.recentVaultIds.take(MOST_RECENT).mapNotNull { id -> places.vaults.find { it.vaultId == id }?.let(::choice) },
 		usualTitle = stringResource(R.string.ui_choice_recent),
-	)
+	) {
+		SheetEntry(R.drawable.lucide_plus, R.string.vault_new, {
+			onLeave()
+			onNew()
+		})
+	}
 }
 
 @Composable

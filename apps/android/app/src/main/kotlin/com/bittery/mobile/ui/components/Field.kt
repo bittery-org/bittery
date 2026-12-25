@@ -30,8 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.error
@@ -218,5 +218,14 @@ fun Problem(text: String, modifier: Modifier = Modifier) {
 	) {
 		Sign(R.drawable.lucide_circle_alert, Modifier.padding(top = 2.dp), 14.dp, look.dangerInk)
 		Text(text, color = look.dangerInk, style = Type.tiny)
+	}
+}
+
+/** For what has no room for its name inside, like tags or several lines. */
+@Composable
+fun NameAbove(name: String, content: @Composable () -> Unit) {
+	Column {
+		Text(name, Modifier.padding(top = 4.dp, bottom = 6.dp), look.inkQuiet, style = Type.small)
+		content()
 	}
 }

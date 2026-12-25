@@ -207,6 +207,14 @@ data class CreateShareDraft(
 }
 
 @Serializable
+enum class CreateVaultType {
+	@SerialName("personal")
+	Personal,
+	@SerialName("shared")
+	Shared,
+}
+
+@Serializable
 data class CreatedShareLink(
 	val expiresAt: String,
 	val shareLinkId: String,
@@ -437,6 +445,15 @@ enum class ErrorCode {
 }
 
 @Serializable
+data class GivenAccess(
+	val refused: RuntimeErrorCode?,
+	val userId: String,
+	val vaultId: String,
+) {
+	override fun toString() = "GivenAccess"
+}
+
+@Serializable
 data class HitReason(
 	val after: String,
 	val before: String,
@@ -470,6 +487,18 @@ data class IdentityItemData(
 	val totpSecret: String? = null,
 ) {
 	override fun toString() = "IdentityItemData"
+}
+
+@Serializable
+enum class InvitationStatus {
+	@SerialName("pending")
+	Pending,
+	@SerialName("accepted")
+	Accepted,
+	@SerialName("declined")
+	Declined,
+	@SerialName("expired")
+	Expired,
 }
 
 @Serializable
@@ -792,6 +821,15 @@ data class LocalDataAccount(
 	val unsentChanges: Long?,
 ) {
 	override fun toString() = "LocalDataAccount"
+}
+
+@Serializable
+data class NamedVaultAccess(
+	val name: String,
+	val role: VaultRole,
+	val vaultId: String,
+) {
+	override fun toString() = "NamedVaultAccess"
 }
 
 @Serializable
@@ -1214,6 +1252,54 @@ sealed interface RuntimeProjection {
 @Serializable
 sealed interface RuntimeRequest {
 	@Serializable
+	@SerialName("giveAccess")
+	data class GiveAccess(
+		val accountId: String,
+		val userIds: List<String>,
+		val vaults: List<VaultAccess>,
+	) : RuntimeRequest {
+		override fun toString() = "GiveAccess"
+	}
+
+	@Serializable
+	@SerialName("removeVaultMember")
+	data class RemoveVaultMember(
+		val accountId: String,
+		val userId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "RemoveVaultMember"
+	}
+
+	@Serializable
+	@SerialName("replaceVaultKey")
+	data class ReplaceVaultKey(
+		val acceptedUnreadable: Long,
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReplaceVaultKey"
+	}
+
+	@Serializable
+	@SerialName("confirmVaultKey")
+	data class ConfirmVaultKey(
+		val accountId: String,
+		val keyId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ConfirmVaultKey"
+	}
+
+	@Serializable
+	@SerialName("readTeamPage")
+	data class ReadTeamPage(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadTeamPage"
+	}
+
+	@Serializable
 	@SerialName("makePassword")
 	data class MakePassword(
 		val recipe: PasswordRecipe,
@@ -1235,6 +1321,46 @@ sealed interface RuntimeRequest {
 		val text: String,
 	) : RuntimeRequest {
 		override fun toString() = "ReadEmergencyKit"
+	}
+
+	@Serializable
+	@SerialName("updateVaultMemberRole")
+	data class UpdateVaultMemberRole(
+		val accountId: String,
+		val role: VaultRole,
+		val userId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "UpdateVaultMemberRole"
+	}
+
+	@Serializable
+	@SerialName("setVaultImage")
+	data class SetVaultImage(
+		val accountId: String,
+		val image: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "SetVaultImage"
+	}
+
+	@Serializable
+	@SerialName("removeVaultImage")
+	data class RemoveVaultImage(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "RemoveVaultImage"
+	}
+
+	@Serializable
+	@SerialName("convertVaultType")
+	data class ConvertVaultType(
+		val accountId: String,
+		val vaultId: String,
+		val vaultType: CreateVaultType,
+	) : RuntimeRequest {
+		override fun toString() = "ConvertVaultType"
 	}
 
 	@Serializable
@@ -1273,6 +1399,14 @@ sealed interface RuntimeRequest {
 		val operationId: String,
 	) : RuntimeRequest {
 		override fun toString() = "ChooseVersion"
+	}
+
+	@Serializable
+	@SerialName("suggestVaultIcon")
+	data class SuggestVaultIcon(
+		val name: String,
+	) : RuntimeRequest {
+		override fun toString() = "SuggestVaultIcon"
 	}
 
 	@Serializable
@@ -1417,6 +1551,41 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("deleteVault")
+	data class DeleteVault(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DeleteVault"
+	}
+
+	@Serializable
+	@SerialName("updateVault")
+	data class UpdateVault(
+		val accountId: String,
+		val color: VaultColor? = null,
+		val icon: VaultTextPatch,
+		val name: String?,
+		val shortForm: VaultTextPatch? = null,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "UpdateVault"
+	}
+
+	@Serializable
+	@SerialName("createVault")
+	data class CreateVault(
+		val accountId: String,
+		val color: VaultColor? = null,
+		val icon: String,
+		val name: String,
+		val shortForm: String? = null,
+		val vaultType: CreateVaultType,
+	) : RuntimeRequest {
+		override fun toString() = "CreateVault"
+	}
+
+	@Serializable
 	@SerialName("createItem")
 	data class CreateItem(
 		val accountId: String,
@@ -1487,6 +1656,15 @@ sealed interface RuntimeRequest {
 		val vaultId: String,
 	) : RuntimeRequest {
 		override fun toString() = "CountTwins"
+	}
+
+	@Serializable
+	@SerialName("countPasswordsSeen")
+	data class CountPasswordsSeen(
+		val accountId: String,
+		val vaultIds: List<String>,
+	) : RuntimeRequest {
+		override fun toString() = "CountPasswordsSeen"
 	}
 
 	@Serializable
@@ -1682,6 +1860,58 @@ sealed interface RuntimeRequest {
 @Serializable
 sealed interface RuntimeResponse {
 	@Serializable
+	@SerialName("accessGiven")
+	data class AccessGiven(
+		val results: List<GivenAccess>,
+	) : RuntimeResponse {
+		override fun toString() = "AccessGiven"
+	}
+
+	@Serializable
+	@SerialName("memberRemoved")
+	data class MemberRemoved(
+		val membersChanged: Boolean,
+		val vaultIdsDue: List<String>,
+		val vaultsDueForOthers: Long,
+	) : RuntimeResponse {
+		override fun toString() = "MemberRemoved"
+	}
+
+	@Serializable
+	@SerialName("vaultKeyReplaced")
+	data class VaultKeyReplaced(
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultKeyReplaced"
+	}
+
+	@Serializable
+	@SerialName("vaultKeyConfirmed")
+	data class VaultKeyConfirmed(
+		val accountId: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultKeyConfirmed"
+	}
+
+	@Serializable
+	@SerialName("vaultKeyLeavesUnreadable")
+	data class VaultKeyLeavesUnreadable(
+		val count: Long,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultKeyLeavesUnreadable"
+	}
+
+	@Serializable
+	@SerialName("teamPage")
+	data class TeamPage(
+		val page: TeamPageData,
+	) : RuntimeResponse {
+		override fun toString() = "TeamPage"
+	}
+
+	@Serializable
 	@SerialName("passwordMade")
 	data class PasswordMade(
 		val made: NewPassword,
@@ -1728,6 +1958,24 @@ sealed interface RuntimeResponse {
 		val kit: EmergencyKit?,
 	) : RuntimeResponse {
 		override fun toString() = "EmergencyKitRead"
+	}
+
+	@Serializable
+	@SerialName("vaultChanged")
+	data class VaultChanged(
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultChanged"
+	}
+
+	@Serializable
+	@SerialName("vaultMemberRoleUpdated")
+	data class VaultMemberRoleUpdated(
+		val role: VaultRole,
+		val userId: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultMemberRoleUpdated"
 	}
 
 	@Serializable
@@ -1863,6 +2111,36 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
+	@SerialName("vaultDeletionAccepted")
+	data class VaultDeletionAccepted(
+		val operationId: String,
+		val replicaRevision: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultDeletionAccepted"
+	}
+
+	@Serializable
+	@SerialName("vaultUpdateAccepted")
+	data class VaultUpdateAccepted(
+		val operationId: String,
+		val replicaRevision: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultUpdateAccepted"
+	}
+
+	@Serializable
+	@SerialName("vaultCreationAccepted")
+	data class VaultCreationAccepted(
+		val operationId: String,
+		val replicaRevision: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultCreationAccepted"
+	}
+
+	@Serializable
 	@SerialName("accepted")
 	data class Accepted(
 		val itemId: String,
@@ -1955,6 +2233,22 @@ sealed interface RuntimeResponse {
 		val suggestions: ItemSuggestions,
 	) : RuntimeResponse {
 		override fun toString() = "ItemValuesSuggested"
+	}
+
+	@Serializable
+	@SerialName("vaultIconSuggested")
+	data class VaultIconSuggested(
+		val icon: String,
+	) : RuntimeResponse {
+		override fun toString() = "VaultIconSuggested"
+	}
+
+	@Serializable
+	@SerialName("passwordsSeenCounted")
+	data class PasswordsSeenCounted(
+		val count: Long,
+	) : RuntimeResponse {
+		override fun toString() = "PasswordsSeenCounted"
 	}
 
 	@Serializable
@@ -2191,11 +2485,77 @@ data class TagLook(
 }
 
 @Serializable
+data class TeamPageData(
+	val invitations: List<TeamPageInvitation>,
+	val lockedAccounts: List<TeamPageLockedAccount>,
+	val members: List<TeamPageMember>,
+	val team: TeamPageDetails?,
+	val user: TeamPageUser,
+) {
+	override fun toString() = "TeamPageData"
+}
+
+@Serializable
+data class TeamPageDetails(
+	val createdAt: String,
+	val id: String,
+	val imageUrl: String?,
+	val invitedBy: String?,
+	val memberCount: String,
+	val name: String,
+	val ownerId: String,
+	val ownerName: String,
+	val updatedAt: String,
+	val userRole: TeamPageRole,
+	val waitingVaultCount: Long,
+) {
+	override fun toString() = "TeamPageDetails"
+}
+
+@Serializable
 data class TeamPageFieldError(
 	val code: String,
 	val pointer: String,
 ) {
 	override fun toString() = "TeamPageFieldError"
+}
+
+@Serializable
+data class TeamPageInvitation(
+	val createdAt: String,
+	val email: String,
+	val expiresAt: String,
+	val id: String,
+	val invitedBy: String,
+	val role: TeamPageRole,
+	val status: InvitationStatus,
+	val vaults: List<NamedVaultAccess>,
+) {
+	override fun toString() = "TeamPageInvitation"
+}
+
+@Serializable
+data class TeamPageLockedAccount(
+	val email: String,
+	val lockedAt: String,
+	val lockedBy: String,
+	val name: String,
+	val userId: String,
+) {
+	override fun toString() = "TeamPageLockedAccount"
+}
+
+@Serializable
+data class TeamPageMember(
+	val canBeLocked: Boolean,
+	val email: String,
+	val joinedAt: String,
+	val name: String,
+	val role: TeamPageRole,
+	val userId: String,
+	val waitingVaults: List<NamedVaultAccess>,
+) {
+	override fun toString() = "TeamPageMember"
 }
 
 @Serializable
@@ -2209,6 +2569,25 @@ data class TeamPageProblem(
 	val status: Long,
 ) {
 	override fun toString() = "TeamPageProblem"
+}
+
+@Serializable
+enum class TeamPageRole {
+	@SerialName("owner")
+	Owner,
+	@SerialName("admin")
+	Admin,
+	@SerialName("member")
+	Member,
+}
+
+@Serializable
+data class TeamPageUser(
+	val email: String,
+	val id: String,
+	val name: String,
+) {
+	override fun toString() = "TeamPageUser"
 }
 
 @Serializable
@@ -2296,6 +2675,14 @@ data class UnsavedMark(
 }
 
 @Serializable
+data class VaultAccess(
+	val role: VaultRole,
+	val vaultId: String,
+) {
+	override fun toString() = "VaultAccess"
+}
+
+@Serializable
 enum class VaultColor {
 	@SerialName("teal")
 	Teal,
@@ -2370,6 +2757,37 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@Serializable
+enum class VaultRole {
+	@SerialName("owner")
+	Owner,
+	@SerialName("admin")
+	Admin,
+	@SerialName("member")
+	Member,
+	@SerialName("read-only")
+	ReadOnly,
+}
+
+@Serializable
+sealed interface VaultTextPatch {
+	@Serializable
+	@SerialName("unchanged")
+	data object Unchanged : VaultTextPatch
+
+	@Serializable
+	@SerialName("clear")
+	data object Clear : VaultTextPatch
+
+	@Serializable
+	@SerialName("set")
+	data class Set(
+		val value: String,
+	) : VaultTextPatch {
+		override fun toString() = "Set"
+	}
 }
 
 @Serializable

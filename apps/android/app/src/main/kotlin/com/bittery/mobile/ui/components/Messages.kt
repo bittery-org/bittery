@@ -2,6 +2,7 @@ package com.bittery.mobile.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -42,6 +43,8 @@ class Message(
 	@StringRes val action: Int? = null,
 	/** Until something else is said, for work that takes its time. */
 	val stays: Boolean = false,
+	/** The Accounts whose Items or Vaults it names. It is only there as long as all of them are open. */
+	val about: Set<String> = emptySet(),
 	val onAction: () -> Unit = {},
 )
 
@@ -50,8 +53,16 @@ class Messages {
 	var shown by mutableStateOf<Message?>(null)
 		private set
 
+	/** The open Accounts, as long as somebody is behind the gate. */
+	var open: Set<String> = emptySet()
+		set(accounts) {
+			field = accounts
+			if (shown?.about?.all(accounts::contains) == false) shown = null
+		}
+
+	/** An answer may come after the Lock, and then it says nothing any more. */
 	fun say(message: Message) {
-		shown = message
+		if (message.about.all(open::contains)) shown = message
 	}
 
 	fun forget() {
@@ -75,7 +86,7 @@ fun MessageLine(messages: Messages, modifier: Modifier = Modifier) {
 	AnimatedContent(
 		message,
 		modifier,
-		transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith fadeOut() },
+		transitionSpec = { (fadeIn() + slideInVertically { it / 2 }) togetherWith fadeOut() using SizeTransform(clip = false) },
 		contentAlignment = Alignment.BottomCenter,
 		label = "message",
 	) { shown ->
