@@ -48,7 +48,8 @@ export interface FieldDescription {
 	/** Not set is -1, as in the DOM. */
 	maxLength: number;
 	/** Whether a person can see the field and type into it. */
-	isVisible: boolean;
+	/** Takes a browser by far the most time, so nobody asks before it matters. */
+	isVisible: () => boolean;
 }
 
 export interface FormDescription {
@@ -215,7 +216,7 @@ interface Field extends FieldDescription {
 	/** The page named it with `autocomplete`. */
 	isNamed: boolean;
 	/** It may be a user name without saying so. */
-	isUnclear: boolean;
+	isUnclear: () => boolean;
 	/** The page asks for a new one, so what an Item holds does not belong here. */
 	isNew: boolean;
 }
@@ -228,10 +229,12 @@ function read(description: FieldDescription): Field {
 		words,
 		value: null,
 		isNamed: false,
-		isUnclear: false,
+		isUnclear: () => false,
 		isNew: NEW_WORD.test(words),
 	};
-	if (!isVisible || type === "search" || TRAP.test(words)) return field;
+	if (type === "search" || TRAP.test(words)) return field;
+	const known = (found: Partial<Field>): Field =>
+		isVisible() ? { ...field, ...found } : field;
 
 	const tokens = autocomplete.toLowerCase().split(/\s+/);
 	const named = tokens.map((token) => AUTOCOMPLETE[token]).find(Boolean);
@@ -240,26 +243,27 @@ function read(description: FieldDescription): Field {
 	const isBelievable = named?.endsWith("Password")
 		? isPassword || /\b(pass\w*|kennwort)\b/.test(words)
 		: !isPassword || named === "code" || named === "cardCvv";
-	if (named && isBelievable) return { ...field, value: named, isNamed: true };
+	if (named && isBelievable) return known({ value: named, isNamed: true });
 	if (tokens.some((token) => NOTHING_FOR_IT.test(token))) return field;
 
 	const guess = NAMES.find(([, pattern]) => pattern.test(words))?.[0];
 	if (isPassword) {
 		const isOther = guess === "code" || guess === "cardCvv";
-		return { ...field, value: isOther ? guess : "password" };
+		return known({ value: isOther ? guess : "password" });
 	}
-	if (type === "email") return { ...field, value: "email" };
+	if (type === "email") return known({ value: "email" });
 	if (NO_VALUE.test(words)) return field;
-	if (guess) return { ...field, value: guess };
-	if (type === "tel" && !words) return { ...field, value: "phone" };
-	return { ...field, isUnclear: ["text", "tel", "number"].includes(type) };
+	if (guess) return known({ value: guess });
+	if (type === "tel" && !words) return known({ value: "phone" });
+	if (!["text", "tel", "number"].includes(type)) return field;
+	return { ...field, isUnclear: isVisible };
 }
 
 /** Whether somebody could sign in with this field, although the page does not say so. */
 export function mayBeLogin(description: FieldDescription): boolean {
 	const { value, isUnclear } = read(description);
 	return (
-		isUnclear ||
+		isUnclear() ||
 		value === "username" ||
 		value === "email" ||
 		value === "phone" ||
@@ -272,7 +276,7 @@ export function mayBeLogin(description: FieldDescription): boolean {
 function findSplitCode(fields: Field[]): void {
 	let row: Field[] = [];
 	for (const field of [...fields, null]) {
-		if (field?.isVisible && field.maxLength === 1) {
+		if (field?.maxLength === 1 && field.isVisible()) {
 			row.push(field);
 			continue;
 		}
@@ -318,7 +322,7 @@ function findUserName(fields: Field[], passwords: Field[]): Field | undefined {
 		before.find(({ value }) => value === "username") ??
 		before.find(({ value }) => value === "email") ??
 		before.find(({ value }) => value === "phone") ??
-		(first && before.find(({ isUnclear }) => isUnclear))
+		(first && before.find(({ isUnclear }) => isUnclear()))
 	);
 }
 
@@ -382,7 +386,7 @@ export function fieldPurposes(form: FormDescription): (FieldMeaning | null)[] {
 	else if (userName) {
 		const isAlone = fields.every(
 			({ value, isUnclear }) =>
-				!isUnclear && (!value || value === userName.value),
+				(!value || value === userName.value) && !isUnclear(),
 		);
 		if (PASSWORD_LOST.test(words)) account = "changePassword";
 		else if (isSignUp) account = "signUp";

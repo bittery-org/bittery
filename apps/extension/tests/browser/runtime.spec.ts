@@ -333,34 +333,6 @@ test("a website creates a passkey and signs in with it", async () => {
 	});
 });
 
-test("a click on a page with hundreds of fields goes on at once", async () => {
-	const page = await browser.newPage();
-	const { port } = new URL(website.url);
-	await page.goto(`http://fields.localhost:${port}/fields`);
-	await page.waitForTimeout(500);
-	const times: number[] = [];
-	for (const [field, count] of [
-		["button", 6],
-		["p", 6],
-		["[name=f250]", 1],
-		["[name=f251]", 1],
-		["[name=f252]", 1],
-	] as const)
-		for (let n = 0; n < count; n++) {
-			await page.click(field);
-			times.push(
-				await page.evaluate(
-					() => (window as unknown as { clicked: number }).clicked,
-				),
-			);
-		}
-	const longest = Math.max(...times);
-	console.log(`clicks: ${times.map((it) => it.toFixed(1)).join(" ")} ms`);
-	// Nobody notices this much, also when the computer has a lot to do.
-	expect(longest).toBeLessThan(60);
-	await page.close();
-});
-
 test("the person or the website changes its mind", async () => {
 	await withWindow(async ({ page, visit, click, text, answer }) => {
 		await visit();
@@ -1910,5 +1882,33 @@ test("without its document everything is locked", async () => {
 	await expect.poll(() => session(page)).toBe("locked");
 	await unlock(page);
 	await expect.poll(() => session(page)).toBe("unlocked");
+	await page.close();
+});
+
+test("a click on a page with hundreds of fields goes on at once", async () => {
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	await page.goto(`http://fields.localhost:${port}/fields`);
+	await page.waitForTimeout(500);
+	const times: number[] = [];
+	for (const [field, count] of [
+		["button", 6],
+		["p", 6],
+		["[name=f250]", 1],
+		["[name=f251]", 1],
+		["[name=f252]", 1],
+	] as const)
+		for (let n = 0; n < count; n++) {
+			await page.click(field);
+			times.push(
+				await page.evaluate(
+					() => (window as unknown as { clicked: number }).clicked,
+				),
+			);
+		}
+	const longest = Math.max(...times);
+	console.log(`clicks: ${times.map((it) => it.toFixed(1)).join(" ")} ms`);
+	// Nobody notices this much, also when the computer has a lot to do.
+	expect(longest).toBeLessThan(30);
 	await page.close();
 });
