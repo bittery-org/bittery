@@ -68,6 +68,9 @@ val Asking.name
 		is Asking.Page -> address?.let(::nameOfServer) ?: label
 	}
 
+/** Host and port of a saved address. Somebody has typed it, so it can be anything. */
+private fun placeOf(address: String) = address.substringAfter("://").substringBefore('/')
+
 /** All Logins, for a field of another app. */
 @Composable
 fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: Set<FieldUse>, onFill: (Map<FieldUse, String>) -> Unit, onLeave: () -> Unit) {
@@ -92,17 +95,19 @@ fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: 
 			val ask = stringResource(R.string.search_ask)
 			Field(list.query, ask, Modifier.padding(bottom = 8.dp), placeholder = ask, hasNameInside = false)
 			LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-				val fitting = model.fitting.orEmpty()
-				if (result == null && fitting.isNotEmpty()) {
-					items(fitting, key = { "fits ${it.itemId}" }) { login ->
-						if (login !== fitting.first()) RowLine()
-						val item = logins.find { it.itemId == login.itemId }
-						LoginRow(login.title, "", listOf(login.userName, login.vaultName), { if (item != null) ItemTile(item) else Tile(login.title) }) { model.pick(login) }
+				val first = model.fitting.orEmpty().ifEmpty { model.sameHost }
+				if (result == null && first.isNotEmpty()) {
+					items(first, key = { "first ${it.accountId} ${it.itemId}" }) { login ->
+						if (login !== first.first()) RowLine()
+						val item = logins.find { login.accountId == account.accountId && it.itemId == login.itemId }
+						// Several services of one machine differ only in their address.
+						val below = listOfNotNull(login.userName, login.address.takeIf { model.isPortOpen }?.let(::placeOf), login.vaultName)
+						LoginRow(login.title, "", below, { if (item != null) ItemTile(item) else Tile(login.title) }) { model.pick(login) }
 					}
 					item { GroupWord(stringResource(R.string.list_other)) }
 				}
 				if (result != null && logins.isEmpty()) item { QuietPlace(R.drawable.lucide_search, title = stringResource(R.string.search_nothing, result.query)) }
-				val others = if (result == null) logins.filter { item -> fitting.none { it.itemId == item.itemId } } else logins
+				val others = if (result == null) logins.filter { item -> first.none { it.accountId == account.accountId && it.itemId == item.itemId } } else logins
 				items(others, key = { it.itemId }) { item ->
 					if (item !== others.first()) RowLine()
 					val vault = places?.vaults?.find { it.vaultId == item.vaultId }
@@ -139,6 +144,7 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 			stringResource(
 				when {
 					asking is Asking.Page -> R.string.mobile_fill_page_title
+					model.isPortOpen -> R.string.mobile_fill_port_title
 					!isForeign -> R.string.window_http_title
 					asking is Asking.App -> R.string.mobile_fill_foreign_app_title
 					else -> R.string.window_foreign_title
@@ -148,6 +154,7 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 			stringResource(
 				when {
 					asking is Asking.Page -> R.string.mobile_fill_page_text
+					model.isPortOpen -> R.string.mobile_fill_port_text
 					model.isReadable -> R.string.window_http_text
 					asking is Asking.App -> R.string.mobile_fill_foreign_app_text
 					else -> R.string.window_foreign_text
@@ -160,7 +167,7 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 		busy = if (model.isWorking) stringResource(R.string.window_fill) else null,
 	) {
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(12.dp)) {
-			Fact(stringResource(R.string.window_saved_for), login.website?.substringAfter("://")?.substringBefore('/') ?: login.title.ifEmpty { stringResource(R.string.untitled) })
+			Fact(stringResource(R.string.window_saved_for), login.website?.let(::placeOf) ?: login.title.ifEmpty { stringResource(R.string.untitled) })
 			WhoAsks(asking)
 
 		}

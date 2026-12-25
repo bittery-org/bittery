@@ -28,7 +28,7 @@ fun askedPage(structure: AssistStructure, focused: AutofillId): AskedPage? {
 	val words = StringBuilder()
 	val packageName = structure.activityComponent.packageName
 	fun look(node: ViewNode, around: String?) {
-		val own = node.webDomain?.let { "${node.webScheme ?: "http"}://$it" }
+		val own = node.webDomain?.let { addressOf(node.webScheme, it) }
 		val address = own ?: around
 		val id = node.autofillId
 		if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT && node.visibility == View.VISIBLE) found += Found(node, id, Screen(packageName, address, isOwnAddress = own != null))
