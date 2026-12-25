@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 
 /** Asks where a login goes that somebody typed somewhere else, and what is new about it. */
 class SaveActivity : PrivateActivity() {
+	override val isOpenedByOthers = true
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val typed = graph.typed.waiting.value ?: return finish()

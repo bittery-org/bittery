@@ -165,6 +165,7 @@ private fun ForeignQuestion(model: ChooseViewModel, login: Picked) {
 		onConfirm = { model.fill(login) },
 		onLeave = model::drop,
 		busy = if (model.isWorking) stringResource(R.string.window_fill) else null,
+		isCautious = true,
 	) {
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(12.dp)) {
 			Fact(stringResource(R.string.window_saved_for), login.website?.let(::placeOf) ?: login.title.ifEmpty { stringResource(R.string.untitled) })
