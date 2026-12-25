@@ -78,7 +78,6 @@ export class Writing {
 		});
 	}
 
-	/** Throws for a text that is none of these. */
 	static fromText(text: string): Writing {
 		const { before, own, made, hasLostFiles, start, draft } = JSON.parse(text);
 		const writing = new Writing(start, before, own);

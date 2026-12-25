@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { useState } from "react";
 import {
 	login,
 	navigate,
@@ -11,7 +12,7 @@ import {
 const { ItemsProvider, useItems } = await import("./items-provider");
 const { ItemActionsProvider, useItemActions } = await import("./item-actions");
 const { ItemList } = await import("./item-list");
-const { LeavingProvider } = await import("../frame/leaving");
+const { LeavingProvider, useLeave } = await import("../frame/leaving");
 const { FrameContext } = await import("../frame/frame-context");
 const { PlatformProvider } = await import("../platform");
 const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
@@ -26,8 +27,14 @@ afterEach(() => {
 function Page() {
 	const { listedItems } = useItems();
 	const { create } = useItemActions();
+	const leave = useLeave();
+	const [isHere, setIsHere] = useState(true);
+	if (!isHere) return null;
 	return (
 		<>
+			<button type="button" onClick={() => leave(() => setIsHere(false))}>
+				Another account
+			</button>
 			<button type="button" onClick={() => create()}>
 				Something new
 			</button>
@@ -174,12 +181,53 @@ test("an edit whose Item is in another Vault by now goes on where the form can b
 	await after.runtime.close();
 });
 
-test("the file of a new Item names the Vault that it is for", async () => {
+test("whoever gives an edit up on the way out finds nothing of it later, and a lock is no answer", async () => {
+	page.search = { itemId: "Cinema" };
 	const account = await open(null);
-	const noHelp = {
-		type: "failed" as const,
-		value: { code: "ACCOUNT_LOCKED" as const, message: "" },
-	};
+	fireEvent.click(screen.getByTestId("item-edit-button"));
+	await account.settled();
+	write("title", "Cinema at the park");
+	await kept(account);
+	fireEvent.click(screen.getByText("Another account"));
+	await account.settled();
+	expect(account.sent("dropDraft")).toEqual([]);
+	fireEvent.click(screen.getByText("Discard"));
+	await account.settled();
+	expect(account.sent("dropDraft")).toHaveLength(1);
+	cleanup();
+	await account.runtime.close();
+
+	const locked = await open(null);
+	fireEvent.click(screen.getByTestId("item-edit-button"));
+	await locked.settled();
+	write("title", "Cinema at the park");
+	await kept(locked);
+	cleanup();
+	await locked.settled();
+	expect(locked.sent("dropDraft")).toEqual([]);
+	await locked.runtime.close();
+});
+
+test("a form that is as it was in the beginning keeps nothing, also not for a moment", async () => {
+	page.search = { itemId: "Cinema" };
+	const account = await open(null);
+	fireEvent.click(screen.getByTestId("item-edit-button"));
+	await account.settled();
+	write("title", "Cinema at the park");
+	await kept(account);
+	write("title", "Cinema");
+	await account.settled();
+	expect(account.sent("dropDraft")).toHaveLength(1);
+	await account.runtime.close();
+});
+
+const noHelp = {
+	type: "failed" as const,
+	value: { code: "ACCOUNT_LOCKED" as const, message: "" },
+};
+/** Core has taken "Bakery", and its file is on the way. */
+async function sendNew() {
+	const account = await open(null);
 	fireEvent.click(screen.getByText("Something new"));
 	await account.settled();
 	write("title", "Bakery");
@@ -199,8 +247,36 @@ test("the file of a new Item names the Vault that it is for", async () => {
 			replicaRevision: "2",
 		},
 	});
+	// It lets go of what it has kept, and then the file is next.
+	await account.answer(noHelp);
+	return account;
+}
+
+test("nothing is kept of a new Item that is saved, and its file names the Vault that it is for", async () => {
+	const account = await sendNew();
+	expect(account.sent("dropDraft")).toHaveLength(1);
 	expect(account.sent("uploadAttachment")).toMatchObject([
 		{ itemId: "bakery", vaultId: "Home" },
 	]);
 	await account.runtime.close();
+});
+
+test("a new Item that the Server refuses closes the form, and nothing says that it is saved", async () => {
+	for (const code of ["NOT_APPLIED", "AUTHORITY_MISSING"] as const) {
+		const account = await sendNew();
+		const refused = { type: "failed" as const, value: { code, message: "" } };
+		await account.answer({
+			...refused,
+			value: { code: "CONNECTION_REQUIRED", message: "" },
+		});
+		screen.getByTestId("files-left");
+		fireEvent.click(screen.getByText("Send again"));
+		await account.settled();
+		await account.answer(refused);
+		await account.settled();
+		expect(screen.queryByTestId("files-left")).toBeNull();
+		expect(screen.queryByTestId("new-item-form")).toBeNull();
+		cleanup();
+		await account.runtime.close();
+	}
 });

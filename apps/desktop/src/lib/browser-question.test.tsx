@@ -88,6 +88,7 @@ test("it says who asks and what that means, and the yes waits for the person", a
 	// Only what is open goes over, and the one that the app shows comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
+	expect(question.textContent).toContain("sees everything in these 2 accounts");
 	expect(document.activeElement === button("Connect")).toBe(false);
 
 	const field = screen.getByLabelText("Master password");

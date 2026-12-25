@@ -18,28 +18,31 @@ export function useKeptOverLock(
 	const runtime = useRuntimeClient();
 	useEffect(() => {
 		if (item === undefined) return;
-		let isKept = false;
+		// It only helps. The form works without it.
+		const failed = () => {};
+		let isKept = writing.isChanged;
 		let pause: ReturnType<typeof setTimeout> | undefined;
 		const keep = () => {
 			const { draft, isSaving } = writing.now();
 			if (isSaving) return;
-			// It only helps. The form works without it.
-			const failed = () => {};
-			if (writing.isChanged)
-				runtime
-					.keepDraft({
-						accountId,
-						place: placeOf(item, draft.category),
-						vaultId: draft.vaultId,
-						content: JSON.stringify({ item, writing: writing.toText() }),
-					})
-					.catch(failed);
-			else if (isKept) runtime.dropDraft(accountId).catch(failed);
-			isKept = writing.isChanged;
+			isKept = true;
+			runtime
+				.keepDraft({
+					accountId,
+					place: placeOf(item, draft.category),
+					vaultId: draft.vaultId,
+					content: JSON.stringify({ item, writing: writing.toText() }),
+				})
+				.catch(failed);
 		};
 		const keepSoon = () => {
 			clearTimeout(pause);
-			pause = setTimeout(keep, PAUSE_MS);
+			if (writing.isChanged) pause = setTimeout(keep, PAUSE_MS);
+			else if (isKept) {
+				// Nobody is asked before a form like this closes.
+				isKept = false;
+				runtime.dropDraft(accountId).catch(failed);
+			}
 		};
 		if (writing.isChanged) keepSoon();
 		const release = writing.subscribe(keepSoon);
@@ -50,6 +53,14 @@ export function useKeptOverLock(
 	}, [runtime, writing, accountId, item]);
 }
 
+/** For somebody who has given up what they wrote, or saved it. */
+export function useDropDraft(accountId: string | null) {
+	const runtime = useRuntimeClient();
+	return () => {
+		if (accountId !== null) runtime.dropDraft(accountId).catch(() => {});
+	};
+}
+
 const placeOf = (item: Item | null, category: Item["category"]): DraftPlace =>
 	item
 		? { type: "item", itemId: item.id }
@@ -58,14 +69,11 @@ const placeOf = (item: Item | null, category: Item["category"]): DraftPlace =>
 				category: category === "totp" ? "authenticator" : category,
 			};
 
-/** The form as it was, or nothing if an older app has kept it in another way. */
-export function readKept(
-	content: string,
-): { item: Item | null; writing: Writing } | null {
-	try {
-		const { item, writing } = JSON.parse(content);
-		return { item, writing: Writing.fromText(writing) };
-	} catch {
-		return null;
-	}
+/** The form as it was. */
+export function readKept(content: string): {
+	item: Item | null;
+	writing: Writing;
+} {
+	const { item, writing } = JSON.parse(content);
+	return { item, writing: Writing.fromText(writing) };
 }
