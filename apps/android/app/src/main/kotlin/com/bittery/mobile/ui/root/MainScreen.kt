@@ -615,9 +615,13 @@ private fun Form(
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
-		if (saved !is Saved.Problem) places.removeLastOrNull()
+		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))
+			is Saved.FilesMissing -> {
+				val what = if (saved.count == 1) words.getString(R.string.files_left_title, saved.title) else words.getString(R.string.files_left_title_many, saved.title, saved.count.toString())
+				messages.say(Message("$what. ${words.getString(saved.text)}", isProblem = true, about = setOf(account.accountId)))
+			}
 			is Saved.NotSaved -> messages.say(Message(words.getString(R.string.unsaved_status), isProblem = true))
 			is Saved.Done -> {
 				if (itemId == null) {

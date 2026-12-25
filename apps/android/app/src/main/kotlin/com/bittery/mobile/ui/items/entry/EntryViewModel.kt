@@ -59,6 +59,9 @@ sealed interface Saved {
 	/** Somebody else changed the Item meanwhile. Core keeps what was written, and the person decides. */
 	class NotSaved(val itemId: String) : Saved
 
+	/** The Item is where somebody has put it, and [count] of its files are not. The form stays for them. */
+	class FilesMissing(val title: String, val count: Int, @StringRes val text: Int) : Saved
+
 	/** Nothing is saved, and the form stays with everything in it. */
 	class Problem(@StringRes val text: Int) : Saved
 }
@@ -91,6 +94,9 @@ class EntryViewModel(
 	private var first by mutableStateOf(form.draft(start, dates))
 	private var firstVaultId by mutableStateOf(vaultId)
 
+	/** Where the Item went with this form, when only its files are missing there. */
+	private var movedTo: String? = null
+
 	val listed: ListedItem? get() = before?.listed
 
 	/** `false` until the Item is there. */
@@ -111,7 +117,9 @@ class EntryViewModel(
 		private set
 
 	private val areFilesChanged
-		get() = form.files.any { it.new != null || it in form.removed || it.name.text.toString() != namesBefore[it.id] }
+		get() = form.files.any(::isFileChanged)
+
+	private fun isFileChanged(file: AttachedFile) = file.new != null || file in form.removed || file.name.text.toString() != namesBefore[file.id]
 
 	private val removedPasskeys get() = form.passkeys.filter { it in form.removed }.map { it.credentialId }
 
@@ -150,11 +158,7 @@ class EntryViewModel(
 	}
 
 	private suspend fun open(itemId: String) {
-		val opened =
-			core.observeOpen(ObservationRequest.OpenItem(accountId, itemId))
-				.map { (it as RuntimeProjection.OpenItem?)?.value?.item }
-				.filterNotNull()
-				.first()
+		val opened = read(itemId) { true }
 		val key = if (opened.content.hasTotp) answerTo(RuntimeRequest.ItemTotpKey(accountId, itemId)) as? RuntimeResponse.ItemTotpKey else null
 		start = opened.content.data.editable(key?.key)
 		form.vaultId = opened.content.vaultId
@@ -166,6 +170,9 @@ class EntryViewModel(
 			form.passkeys += KnownPasskey(passkey.credentialId, passkey.rpName.ifEmpty { passkey.rpId }, passkey.userName)
 		before = opened
 	}
+
+	private suspend fun read(itemId: String, isMeant: (OpenedItem) -> Boolean) =
+		core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).map { (it as RuntimeProjection.OpenItem?)?.value?.item }.filterNotNull().first(isMeant)
 
 	private fun beginWith(draft: EditableItemDraft) {
 		form.turnInto(draft.kind, isNew = false)
@@ -278,7 +285,8 @@ class EntryViewModel(
 		try {
 			val draft = form.draft(start, dates)
 			val opened = before
-			if (opened != null && areFilesChanged) {
+			val isMoving = opened != null && vaultId != firstVaultId
+			if (opened != null && !isMoving && areFilesChanged) {
 				// A file that is gone does not come back when Core refuses a line.
 				if (draft != first) {
 					val fits = core.request(RuntimeRequest.CheckItemDraft(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone))
@@ -294,8 +302,18 @@ class EntryViewModel(
 			val outcome =
 				when {
 					opened == null -> core.request(RuntimeRequest.CreateItem(accountId, draft, vaultId))
-					draft == first && removedPasskeys.isEmpty() -> null
-					else -> core.request(RuntimeRequest.UpdateItem(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone, opened.content.itemId, removedPasskeys))
+					draft == first && removedPasskeys.isEmpty() -> if (isMoving) core.request(RuntimeRequest.MoveItem(accountId, opened.content.itemId, vaultId)) else null
+					else ->
+						core.request(
+							RuntimeRequest.UpdateItem(
+								accountId = accountId,
+								draft = draft.withoutKnownKey(first),
+								guard = opened.guard ?: return gone,
+								itemId = opened.content.itemId,
+								removedPasskeys = removedPasskeys,
+								targetVaultId = vaultId.takeIf { isMoving },
+							),
+						)
 				}
 			val answer = (outcome as? RuntimeOutcome.Succeeded)?.value
 			val title = form.text(Line.Title).text.trim().toString()
@@ -308,12 +326,16 @@ class EntryViewModel(
 				}
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
 				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
-				vaultId == firstVaultId -> Saved.Done(opened.content.itemId, title)
+				!isMoving || !areFilesChanged -> Saved.Done(opened.content.itemId, title)
 				else -> {
-					// Whatever becomes of the move, the rest is saved and is not sent again.
-					first = draft
+					// It is there with all that somebody wrote, and that is not sent again. Its files follow, so nobody
+					// in the Vault that it has left gets to see them.
 					form.passkeys.removeAll { it in form.removed }
-					move(opened.content.itemId, vaultId) ?: Saved.Done(opened.content.itemId, title)
+					first = draft
+					firstVaultId = vaultId
+					movedTo = vaultId
+					before = read(opened.content.itemId) { it.content.vaultId == vaultId }
+					changeFiles(opened.content.itemId)?.let { Saved.FilesMissing(title, form.files.count(::isFileChanged), it.text) } ?: Saved.Done(opened.content.itemId, title)
 				}
 			}
 		} finally {
@@ -323,7 +345,7 @@ class EntryViewModel(
 
 	/**
 	 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits to
-	 * be sent. So they go first. The form knows what is done already, whatever becomes of the rest.
+	 * be sent. So they go first, unless the Item goes to another Vault. The form knows what is done already, whatever becomes of the rest.
 	 */
 	private suspend fun changeFiles(itemId: String): RuntimeErrorCode? {
 		for (file in form.files.toList()) {
@@ -331,7 +353,7 @@ class EntryViewModel(
 			val before = namesBefore[file.id]
 			when {
 				file in form.removed -> {
-					codeOf(core.request(RuntimeRequest.DeleteAttachment(accountId, file.id)))?.let { return it }
+					codeOf(core.request(RuntimeRequest.DeleteAttachment(accountId = accountId, attachmentId = file.id, vaultId = movedTo)))?.let { return it }
 					form.removed -= file
 					form.files -= file
 				}
@@ -343,7 +365,7 @@ class EntryViewModel(
 					form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
 				}
 				name.isNotEmpty() && name != before -> {
-					codeOf(core.request(RuntimeRequest.RenameAttachment(accountId, file.id, name)))?.let { return it }
+					codeOf(core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)))?.let { return it }
 					namesBefore = namesBefore + (file.id to name)
 				}
 			}
@@ -371,15 +393,12 @@ class EntryViewModel(
 	private suspend fun upload(itemId: String, file: AttachedFile): RuntimeOutcome {
 		val new = checkNotNull(file.new)
 		val opened = new.open() ?: return unreadable
-		return core.request(RuntimeRequest.UploadAttachment(accountId, new.type, new.size.toString(), itemId, file.shownName), opened)
+		return core.request(RuntimeRequest.UploadAttachment(accountId = accountId, contentType = new.type, fileSize = new.size.toString(), itemId = itemId, name = file.shownName, vaultId = movedTo), opened)
 	}
 
 	private val AttachedFile.shownName get() = name.text.trim().toString().ifEmpty { new?.name.orEmpty() }
 
 	private fun codeOf(outcome: RuntimeOutcome) = (outcome as? RuntimeOutcome.Failed)?.value?.code
-
-	private suspend fun move(itemId: String, vaultId: String): Saved? =
-		(core.request(RuntimeRequest.MoveItem(accountId, itemId, vaultId)) as? RuntimeOutcome.Failed)?.let { Saved.Problem(it.value.code.text) }
 
 	private suspend fun answerTo(request: RuntimeRequest): RuntimeResponse? =
 		(core.request(request) as? RuntimeOutcome.Succeeded)?.value

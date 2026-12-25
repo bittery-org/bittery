@@ -46,8 +46,8 @@ import com.bittery.mobile.ui.items.entry.editable
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -73,7 +73,11 @@ class EntryViewModelTest {
 	private class Notebook(private val stored: PublicItemDraft? = null, private val hasTotp: Boolean = false) : CoreClient {
 		val saved = mutableListOf<RuntimeRequest>()
 
-		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> {
+		private val vault = MutableStateFlow("private")
+
+		override fun observe(observation: ObservationRequest) = vault.map(::item)
+
+		private fun item(vaultId: String): RuntimeProjection {
 			val data = checkNotNull(stored)
 			val content =
 				ItemProjection(
@@ -81,29 +85,30 @@ class EntryViewModelTest {
 					changedBy = ItemAuthor.You,
 					createdAt = "2026-12-01T10:00:00Z",
 					data = data,
-					editGuard = ItemEditGuard("content", "item", "private"),
+					editGuard = ItemEditGuard("content", "item", vaultId),
 					favorite = false,
 					hasTotp = hasTotp,
 					itemId = "item",
 					status = ItemProjectionStatus.Authoritative,
 					updatedAt = "2026-12-01T10:00:00Z",
-					vaultId = "private",
+					vaultId = vaultId,
 				)
-			val listed = ListedItem(category = ItemCategory.Login, favorite = false, itemId = "item", status = content.status, steps = emptyList(), title = "", vaultId = "private")
-			return flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content = content, listed = listed))))
+			val listed = ListedItem(category = ItemCategory.Login, favorite = false, itemId = "item", status = content.status, steps = emptyList(), title = "", vaultId = vaultId)
+			return RuntimeProjection.OpenItem(OpenItemProjection("lena", OpenedItem(content = content, listed = listed)))
 		}
 
 		var isOnline = true
-		var takesMoves = true
+		/** The Server hears about a file only when the Item is where it should be. */
+		val placesOfFiles = mutableListOf<String?>()
 
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
 			saved += request
+			placesOfFiles += (request as RuntimeRequest.UploadAttachment).vaultId
 			return RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded("file-$file", "3"))
 		}
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
-			if (request is RuntimeRequest.MoveItem && !takesMoves) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AuthorityMissing, ""))
 			val answer =
 				when (request) {
 					is RuntimeRequest.SuggestItemValues -> RuntimeResponse.ItemValuesSuggested(suggest(request.written))
@@ -115,6 +120,7 @@ class EntryViewModelTest {
 					is RuntimeRequest.MakePassword -> RuntimeResponse.PasswordMade(NewPassword("made-by-core", request.recipe, NewPasswordStrength.Strong))
 					is RuntimeRequest.CreateItem, is RuntimeRequest.UpdateItem, is RuntimeRequest.MoveItem -> {
 						saved += request
+						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { vault.value = it }
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
@@ -369,16 +375,37 @@ class EntryViewModelTest {
 	}
 
 	@Test
-	fun `a move that failed is tried again without sending the rest once more`() = runTest {
+	fun `what somebody writes and where they put it is one change, and the files follow`() = runTest {
 		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
 		val model = open(core, "item")
 		model.write(Line.Title, "Laden")
 		model.form.vaultId = "team"
-		core.takesMoves = false
-		assertTrue(model.save(listOf("private", "team")) is Saved.Problem)
-		core.takesMoves = true
+		model.form.add(picked("one.pdf"))
+		core.isOnline = false
+		assertEquals("the rest is saved, and the form says so", 1, (model.save(listOf("private", "team")) as Saved.FilesMissing).count)
+		val sent = core.saved.single() as RuntimeRequest.UpdateItem
+		assertEquals("the old Vault sees nothing of it", "team", sent.targetVaultId)
+		core.isOnline = true
 		assertTrue(model.save(listOf("private", "team")) is Saved.Done)
-		assertEquals(1, core.saved.filterIsInstance<RuntimeRequest.UpdateItem>().size)
+		assertEquals("the rest is not sent again", listOf(true, false), core.saved.map { it is RuntimeRequest.UpdateItem })
+		assertEquals(listOf<String?>("team"), core.placesOfFiles)
+		assertFalse(model.isChanged)
+	}
+
+	@Test
+	fun `whoever goes on writing after a move does it where the Item is`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+		val model = open(core, "item")
+		model.form.vaultId = "team"
+		model.form.add(picked("one.pdf"))
+		core.isOnline = false
+		model.save(listOf("private", "team"))
+		core.isOnline = true
+		model.write(Line.Title, "Laden")
+		assertTrue(model.save(listOf("private", "team")) is Saved.Done)
+		val edit = core.saved.filterIsInstance<RuntimeRequest.UpdateItem>().single()
+		assertEquals("team", edit.guard.vaultId)
+		assertNull(edit.targetVaultId)
 	}
 
 	@Test
