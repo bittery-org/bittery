@@ -17,15 +17,15 @@ enum Root: Equatable {
 }
 
 extension Root {
-	/// The new keys after a recovery are as good as what lies behind the gate.
+	/// The keys that somebody types or gets there are as good as what lies behind the gate.
 	var hasSecrets: Bool {
 		switch self {
-		case .main, .recover: true
+		case .main, .recover, .signIn, .addAccount: true
 		default: false
 		}
 	}
 
-	fileprivate var openAccount: String? { if case .main(let account) = self { account.accountId } else { nil } }
+	var openAccount: String? { if case .main(let account) = self { account.accountId } else { nil } }
 }
 
 @MainActor @Observable
@@ -66,6 +66,8 @@ final class RootModel {
 
 	var active: AccountStatus? { accounts.active(activeAccount.id) }
 	var others: [AccountStatus] { accounts.filter { $0.accountId != active?.accountId } }
+
+	var lockedIds: [String] { accounts.filter { $0.access == .locked }.map(\.accountId).sorted() }
 
 	func retry() { tries += 1 }
 
