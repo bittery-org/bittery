@@ -33,7 +33,9 @@ mod team_admin;
 mod team_page;
 mod unlock_handover;
 pub use current_user::{CurrentUserData, EmergencyKit};
-pub use desktop_app::{AppColors, DesktopAppAccount, FromDesktopApp, ToDesktopApp};
+pub use desktop_app::{
+    AccountsRequest, AppColors, DesktopAppAccount, FromDesktopApp, SealedAccounts, ToDesktopApp,
+};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
@@ -554,6 +556,13 @@ pub enum RuntimeRequest {
     /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
     /// `AuthenticationRequired` that this Device needs the password.
     UnlockWithKey { answer: SealedUnlockKey },
+    /// In a browser extension without an Account, after a click of the person: asks the desktop app for
+    /// its Accounts. The answer is `AccountsRequested`, and what the app answers goes into
+    /// `TakeAccounts` within 90 seconds.
+    RequestAccounts { asker: String, user_agent: String },
+    /// Answers `AccountsTaken` with those that were not here yet. `AccessDenied` means that nothing was
+    /// stored.
+    TakeAccounts { answer: SealedAccounts },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -1338,6 +1347,8 @@ impl fmt::Debug for RuntimeRequest {
                 formatter.write_str("RequestUnlockKey([redacted scope])")
             }
             Self::UnlockWithKey { .. } => formatter.write_str("UnlockWithKey([redacted scope])"),
+            Self::RequestAccounts { .. } => formatter.write_str("RequestAccounts([redacted])"),
+            Self::TakeAccounts { .. } => formatter.write_str("TakeAccounts([redacted])"),
             Self::SetMasterPasswordReentryPeriod { period_ms } => formatter
                 .debug_struct("SetMasterPasswordReentryPeriod")
                 .field("period_ms", period_ms)
@@ -1725,6 +1736,8 @@ impl RuntimeRequest {
             | Self::BiometricUnlockAccounts { .. }
             | Self::FollowDesktopApp { .. }
             | Self::UnlockWithKey { .. }
+            | Self::RequestAccounts { .. }
+            | Self::TakeAccounts { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
             | Self::BiometricUnlock { account_id, .. }
@@ -2958,6 +2971,13 @@ pub enum RuntimeResponse {
     /// The host passes these on to the desktop app.
     UnlockKeysRequested {
         requests: Vec<UnlockKeyRequest>,
+    },
+    AccountsRequested {
+        request: AccountsRequest,
+    },
+    AccountsTaken {
+        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
+        account_ids: Vec<AccountId>,
     },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]

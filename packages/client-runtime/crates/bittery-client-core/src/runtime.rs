@@ -1,4 +1,5 @@
 mod account_deletion;
+mod account_handover;
 mod account_setup;
 #[cfg(feature = "mobile")]
 mod app_links;
@@ -83,6 +84,8 @@ mod vault_mutation;
 mod versions;
 mod worker;
 
+#[cfg(test)]
+mod account_handover_tests;
 #[cfg(test)]
 mod account_page_tests;
 #[cfg(test)]
@@ -204,6 +207,7 @@ mod versions_tests;
 #[cfg(test)]
 mod worker_tests;
 
+pub use account_handover::{HandedAccounts, PersonProof};
 pub use attachment::{
     FileSource, FileTarget, ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome,
     RequestFile, TransferFailed,
@@ -568,6 +572,10 @@ impl Runtime {
                 self.request_unlock_key(&account_id, &asker).await
             }
             Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
+            Request::RequestAccounts { asker, user_agent } => {
+                self.request_accounts(asker, user_agent)
+            }
+            Request::TakeAccounts { answer } => self.take_accounts(answer).await,
             Request::Lock { account_id } => {
                 self.note_locked_by_hand(&account_id);
                 let access = self.lock(&account_id).await;

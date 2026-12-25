@@ -284,6 +284,15 @@ pub struct CreateAttachmentResponse {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct CreateExtensionSessionRequest {
+    #[serde(rename = "clientId")]
+    pub client_id: String,
+    #[serde(rename = "userAgent")]
+    pub user_agent: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreateItemBody {
     pub category: ItemCategory,
     #[serde(rename = "encryptedData")]

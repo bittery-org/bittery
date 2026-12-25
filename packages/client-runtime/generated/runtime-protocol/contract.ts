@@ -15,6 +15,12 @@ type: "state"
 } | {
 answer: SealedUnlockKey
 type: "unlockKey"
+} | {
+answer: SealedAccounts
+type: "accounts"
+} | {
+requestId: string
+type: "accountsRefused"
 })
 export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AppColors = ("light" | "dark" | "system")
@@ -289,6 +295,12 @@ type: "biometricUnlock"
 } | {
 requests: UnlockKeyRequest[]
 type: "unlockKeysRequested"
+} | {
+request: AccountsRequest
+type: "accountsRequested"
+} | {
+accountIds: string[]
+type: "accountsTaken"
 } | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
@@ -1070,6 +1082,13 @@ type: "requestUnlockKey"
 answer: SealedUnlockKey
 type: "unlockWithKey"
 } | {
+asker: string
+type: "requestAccounts"
+userAgent: string
+} | {
+answer: SealedAccounts
+type: "takeAccounts"
+} | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
 } | {
@@ -1528,6 +1547,12 @@ withBiometrics: boolean
 request: UnlockKeyRequest
 type: "requestUnlockKey"
 } | {
+request: AccountsRequest
+type: "requestAccounts"
+} | {
+requestId: string
+type: "accountsTaken"
+} | {
 type: "lock"
 } | {
 type: "noteUse"
@@ -1559,6 +1584,14 @@ kind: (BiometricKind | null)
  * The answer. It opens once, for the one that asked and only for a short time.
  */
 export interface SealedUnlockKey {
+publicKey: string
+requestId: string
+sealed: string
+}
+/**
+ * Address, Secret Key and a Session of each Account, sealed for the extension.
+ */
+export interface SealedAccounts {
 publicKey: string
 requestId: string
 sealed: string
@@ -2053,6 +2086,21 @@ publicKey: string
 requestId: string
 serverUrl: string
 userId: string
+}
+/**
+ * Whom the Accounts are for. Nothing in it proves who asks.
+ */
+export interface AccountsRequest {
+/**
+ * What the Server will know the extension as, and the browser that it is in.
+ */
+clientId: string
+/**
+ * The answer can only be opened with the other half of this.
+ */
+publicKey: string
+requestId: string
+userAgent: string
 }
 /**
  * One Account as "Reset local data" names it.

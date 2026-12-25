@@ -6,6 +6,7 @@
  */
 
 import type {
+	AccountsRequest,
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
@@ -27,6 +28,7 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	SealedAccounts,
 	SealedUnlockKey,
 	ServerLogins,
 	ServerSignIn,
@@ -59,6 +61,7 @@ import {
 } from "./transport";
 
 export type {
+	AccountsRequest,
 	Address,
 	AuthenticatorItemData,
 	BiometricHardware,
@@ -98,6 +101,7 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
+	SealedAccounts,
 	SealedUnlockKey,
 	SecureNoteItemData,
 	ServerLogins,
@@ -947,6 +951,12 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<readonly UnlockKeyRequest[]>;
 	/** Opens an Account with what the desktop app has answered. */
+	/** At the first start. The answer of the app goes into `takeAccounts`, once. */
+	requestAccounts(
+		input: Omit<Extract<RuntimeRequest, { type: "requestAccounts" }>, "type">,
+	): Promise<AccountsRequest>;
+	/** Those that were not here yet. They stay locked until the app opens them. */
+	takeAccounts(answer: SealedAccounts): Promise<readonly string[]>;
 	unlockWithKey(
 		answer: SealedUnlockKey,
 		options?: RuntimeCallOptions,
@@ -1815,6 +1825,22 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return requests;
+		},
+		async requestAccounts(input) {
+			const { request } = await call(
+				{ type: "requestAccounts", ...input },
+				"accountsRequested",
+				undefined,
+			);
+			return request;
+		},
+		async takeAccounts(answer) {
+			const { accountIds } = await call(
+				{ type: "takeAccounts", answer },
+				"accountsTaken",
+				undefined,
+			);
+			return accountIds;
 		},
 		async unlockWithKey(answer, callOptions) {
 			await call(
