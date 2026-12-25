@@ -8,6 +8,7 @@ struct ItemsPage: View {
 	let offline: OfflineStatus?
 	let unsaved: UnsavedNotice?
 	let waiting: WaitingNotice?
+	let team: TeamNotices
 	let head: (VaultProjection) -> VaultHead
 	let onNewVault: () -> Void
 
@@ -31,6 +32,7 @@ struct ItemsPage: View {
 	@ViewBuilder private var above: some View {
 		if let waiting { waiting.padding(.bottom, 4) }
 		if let unsaved { unsaved.padding(.bottom, 4) }
+		if case .everything = model.place { team.padding(.bottom, 4) }
 		if let offline { OfflineLine(offline: offline).padding(.bottom, 4) }
 		Filters(place: model.place, ways: model.places, onChoose: { places.show($0) }, onNewVault: onNewVault)
 		if let vault { head(vault) }

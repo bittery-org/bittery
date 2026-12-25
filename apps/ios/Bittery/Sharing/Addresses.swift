@@ -12,7 +12,7 @@ func takeAddresses(in text: String) -> (addresses: [String], rest: [String]) {
 		var others: [String] = []
 		for word in words {
 			let address = word.replacing(/^mailto:/.ignoresCase(), with: "").lowercased()
-			if address.wholeMatch(of: /[^\s@]+@[^\s@]+\.[^\s@.]+/) == nil { others.append(word) }
+			if !isEmail(address) { others.append(word) }
 			else if !found.contains(address) { found.append(address) }
 		}
 		if !others.isEmpty { rest.append(others.joined(separator: " ")) }

@@ -173,21 +173,7 @@ struct MembersView: View {
 				}
 			}
 		) {
-			point(.lucideLogOut, .membersRemoveAtOnce, .membersRemoveAtOnceText(name: name))
-			if leaving.seen > 0 {
-				point(
-					.lucideEye, leaving.seen == 1 ? .membersCouldSeeOne(name: name) : .membersCouldSee(name: name, count: "\(leaving.seen)"), .membersCouldSeeText)
-			}
-		}
-	}
-
-	private func point(_ sign: ImageResource, _ title: LocalizedStringResource, _ text: LocalizedStringResource) -> some View {
-		HStack(alignment: .top, spacing: 12) {
-			Sign(sign).foregroundStyle(look.inkQuiet).padding(.top, 2)
-			VStack(alignment: .leading, spacing: 0) {
-				Text(title).writing(.row.medium)
-				Text(text).writing(.small).foregroundStyle(look.inkSoft)
-			}
+			WhatLeavingMeans(name: name, access: .membersRemoveAtOnceText(name: name), seen: leaving.seen)
 		}
 	}
 

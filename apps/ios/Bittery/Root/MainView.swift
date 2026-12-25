@@ -18,8 +18,11 @@ struct MainView: View {
 	@State private var isLeaving = false
 	@State private var security: SecurityModel
 	@State private var deeds: VaultDeeds
+	@State private var team: TeamModel
 	@State private var ofVault: OfVault?
 	@State private var isWriting = false
+	/// Some Vaults stay at home, and nothing says which.
+	@State private var isTravelling = false
 	@State private var isSigningIn = false
 	@Namespace private var rows
 	@Environment(\.look) private var look
@@ -35,7 +38,9 @@ struct MainView: View {
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
 		_security = State(initialValue: SecurityModel(core: core, accountId: id, messages: messages))
-		_deeds = State(initialValue: VaultDeeds(core: core, accountId: id, messages: messages))
+		let memory = VaultMemory(accountId: id)
+		_deeds = State(initialValue: VaultDeeds(core: core, accountId: id, messages: messages, memory: memory))
+		_team = State(initialValue: TeamModel(core: core, accountId: id, messages: messages, memory: memory))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
@@ -80,6 +85,11 @@ struct MainView: View {
 		.environment(\.pictures, pictures)
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task { await security.watch() }
+		.task { await core.watch(.travelMode(accountId: account.accountId)) { if case .travelMode(let mode)? = $0 { isTravelling = mode.isOn } } }
+		// Nothing tells this Device that somebody has joined or invited this person.
+		.task(id: root.visits) { await team.read() }
+		// Somebody has deleted it, or this person does not see it any more.
+		.onChange(of: vault == nil) { _, isGone in if isGone, case .vault = items.place, items.places != nil { places.show(.everything) } }
 		.task(id: ObjectIdentifier(items)) { await items.noteOpened() }
 		.task(id: Order(model: ObjectIdentifier(items), sorting: items.sorting)) { await items.watchList() }
 	}
@@ -101,7 +111,7 @@ struct MainView: View {
 		VaultForm(
 			model: VaultFormModel(
 				core: core, accountId: account.accountId, deeds: deeds, vault: vault, nextColor: items.places?.nextVaultColor ?? .teal),
-			vaults: { items.places?.vaults ?? [] }, messages: messages, onSaved: { if vault == nil { places.show(.vault(vaultId: $0)) } })
+			vaults: { vaults }, onSaved: { if vault == nil { places.show(.vault(vaultId: $0)) } })
 	}
 
 	private func head(_ vault: VaultProjection) -> VaultHead {
@@ -148,6 +158,8 @@ struct MainView: View {
 		}
 	}
 
+	private var vaults: [VaultProjection] { items.places?.vaults ?? [] }
+
 	private var notice: UnsavedNotice? {
 		guard let ways = items.places, !ways.unsaved.isEmpty else { return nil }
 		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved) { places.open(.item($0)) }
@@ -155,7 +167,7 @@ struct MainView: View {
 
 	/// The Vault that somebody looks at, or the first one that takes something new.
 	private var newVaultId: String? {
-		let writable = (items.places?.vaults ?? []).filter(\.canWrite)
+		let writable = (vaults).filter(\.canWrite)
 		return (writable.first { $0.vaultId == vault?.vaultId } ?? writable.first)?.vaultId
 	}
 
@@ -182,10 +194,13 @@ struct MainView: View {
 	@ViewBuilder private func first(_ main: MainPlace) -> some View {
 		switch main {
 		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
-			waiting: waiting, head: head, onNewVault: { ofVault = .new })
+			waiting: waiting, team: TeamNotices(model: team, deeds: deeds, vaults: vaults) { places.main = .team }, head: head, onNewVault: { ofVault = .new })
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
-		case .security: SecurityPage(model: security, vaults: items.places?.vaults ?? []) { places.open(.newPassword($0)) }
-		case .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
+		case .security: SecurityPage(model: security, vaults: vaults) { places.open(.newPassword($0)) }
+		case .team:
+			TeamPage(
+				model: team, deeds: deeds, vaults: vaults, formerMembers: security.report?.formerMembers ?? [], onPerson: { places.open(.person($0)) },
+				onFormer: { places.open(.former($0)) })
 		}
 	}
 
@@ -210,12 +225,21 @@ struct MainView: View {
 			SettingsView(core: core, account: account, messages: messages) { isLeaving = true }
 				.background { AppGround().ignoresSafeArea() }
 		case .trash:
-			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: items.places?.vaults ?? [])
+			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: vaults)
 				.background { AppGround().ignoresSafeArea() }
 		case .links: OwnLinksView(core: core, accountId: account.accountId, messages: messages).background { AppGround().ignoresSafeArea() }
+		case .person(let id):
+			PersonPage(
+				core: core, accountId: account.accountId, userId: id, model: team, deeds: deeds, vaults: vaults,
+				onGone: { places[main].removeAll { $0 == place } })
+				.background { AppGround().ignoresSafeArea() }
+		case .former(let id):
+			FormerPage(
+				userId: id, security: security, model: team, vaults: vaults, onChange: { places.open(.newPassword($0)) }, onTeam: { places.main = .team })
+				.background { AppGround().ignoresSafeArea() }
 		case .newPassword(let id):
 			ChangePasswordPage(
-				core: core, accountId: account.accountId, itemId: id, security: security, vaults: items.places?.vaults ?? [], messages: messages,
+				core: core, accountId: account.accountId, itemId: id, security: security, vaults: vaults, messages: messages,
 				onDone: { places[main].removeAll { $0 == place } })
 		case .item(let id): item(id, in: main).navigationTransition(.zoom(sourceID: id, in: rows))
 		}
@@ -223,7 +247,7 @@ struct MainView: View {
 
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
-			core: core, account: account, itemId: itemId, messages: messages, ways: items.places, security: security,
+			core: core, account: account, itemId: itemId, messages: messages, ways: items.places, security: security, isTravelling: isTravelling,
 			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
 			onNewPassword: { places.open(.newPassword(itemId)) }, onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}

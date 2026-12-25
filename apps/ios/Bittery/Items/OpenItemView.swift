@@ -11,6 +11,7 @@ struct OpenItemView: View {
 	let onOpen: (String) -> Void
 	let account: AccountStatus
 	let security: SecurityModel
+	let isTravelling: Bool
 	let onNewPassword: () -> Void
 	private let core: any CoreClient
 	private let accountId: String
@@ -27,13 +28,14 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?, security: SecurityModel,
+		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?, security: SecurityModel, isTravelling: Bool,
 		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onNewPassword: @escaping () -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
 		let accountId = account.accountId
 		(self.account, self.accountId, self.security, self.onNewPassword) = (account, accountId, security, onNewPassword)
+		self.isTravelling = isTravelling
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -93,10 +95,13 @@ struct OpenItemView: View {
 		}
 		.task { await model.watch() }
 		.onChange(of: model.isGone) { leaveIfGone() }
+		.onChange(of: isTravelling) { leaveIfGone() }
 	}
 
 	private enum Above: Identifiable {
 		case form(ItemProjection), link(ItemProjection), links(ItemProjection)
+
+		var item: ItemProjection { switch self { case .form(let item), .link(let item), .links(let item): item } }
 
 		var id: Int {
 			switch self {
@@ -114,7 +119,11 @@ struct OpenItemView: View {
 	}
 
 	/// What somebody writes, and a link that stands here only once, stay until they are done with it.
-	private func leaveIfGone() { if model.isGone, above == nil { onGone() } }
+	/// Only a journey takes them away, together with the Vault that stays at home.
+	private func leaveIfGone() {
+		if !model.isGone { return }
+		if above == nil { onGone() } else if isTravelling, !vaults.contains(where: { $0.vaultId == above?.item.vaultId }) { above = nil }
+	}
 
 	/// Whoever has Bittery gets the Item in a Vault, and sees every change.
 	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {

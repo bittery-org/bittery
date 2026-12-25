@@ -72,6 +72,7 @@ private struct ShownMessages: ViewModifier {
 					}
 				}
 				.padding(.horizontal, 16)
+				.padding(.vertical, 8)
 				.frame(minHeight: 40)
 				.floating(.rect(cornerRadius: 20))
 				.padding(.horizontal, 16)

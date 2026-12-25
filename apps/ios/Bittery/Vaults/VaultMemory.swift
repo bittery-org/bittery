@@ -8,6 +8,8 @@ final class VaultMemory {
 		var refusedKeys: Set<String> = []
 		/// Who was in a Vault when somebody decided to replace its key.
 		var known: [String: Set<String>] = [:]
+		/// Which person waits for which Vault, where somebody does not want to be reminded.
+		var hiddenWishes: Set<String> = []
 	}
 
 	private var kept: Kept { didSet { store.set(try? JSONEncoder().encode(kept), forKey: key) } }
@@ -33,6 +35,9 @@ final class VaultMemory {
 	func refuse(_ keyId: String, _ isRefused: Bool = true) {
 		if isRefused { kept.refusedKeys.insert(keyId) } else { kept.refusedKeys.remove(keyId) }
 	}
+
+	func isHidden(_ wish: String) -> Bool { kept.hiddenWishes.contains(wish) }
+	func hide(_ wishes: [String]) { kept.hiddenWishes.formUnion(wishes) }
 
 	/// Whoever came into the Vault while its key was to be replaced. The new key would go to them as well, so whoever
 	/// replaces it has to see them first. Only a Vault that still needs its new key can have some.

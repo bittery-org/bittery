@@ -101,15 +101,14 @@ struct VaultForm: View {
 	@State private var isChoosing = false
 	/// Another one can have the same short form, and then the search shows both.
 	let vaults: () -> [VaultProjection]
-	let messages: Messages
 	let onSaved: (String) -> Void
 	@FocusState private var isNaming: Bool
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.look) private var look
 
-	init(model: VaultFormModel, vaults: @escaping () -> [VaultProjection], messages: Messages, onSaved: @escaping (String) -> Void) {
+	init(model: VaultFormModel, vaults: @escaping () -> [VaultProjection], onSaved: @escaping (String) -> Void) {
 		(_model, _isLookOpen) = (State(initialValue: model), State(initialValue: model.vault != nil))
-		(self.vaults, self.messages, self.onSaved) = (vaults, messages, onSaved)
+		(self.vaults, self.onSaved) = (vaults, onSaved)
 	}
 
 	private var isNew: Bool { model.vault == nil }
@@ -119,7 +118,7 @@ struct VaultForm: View {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 14) {
 					name
-					if isLookOpen { VaultLookChoice(model: model, messages: messages) }
+					if isLookOpen { VaultLookChoice(model: model) }
 					shortForm
 					if isNew, !model.team.all.isEmpty { access }
 				}
@@ -233,8 +232,6 @@ struct VaultForm: View {
 
 private struct VaultLookChoice: View {
 	@Bindable var model: VaultFormModel
-	let messages: Messages
-	@State private var picked: PhotosPickerItem?
 	@Environment(\.look) private var look
 
 	var body: some View {
@@ -267,8 +264,23 @@ private struct VaultLookChoice: View {
 					.accessibilityAddTraits(isChosen ? .isSelected : [])
 				}
 			}
-			if model.hasPicture {
-				Button { model.removePicture() } label: { Label { Text(.pictureRemove) } icon: { Sign(.lucideImagePlus, size: 16) } }.bitteryButton()
+			PictureButton(hasPicture: model.hasPicture, onRemove: model.removePicture) { model.newPicture = $0 }
+		}
+	}
+}
+
+/// Takes an own picture, or the one that is there away.
+struct PictureButton: View {
+	let hasPicture: Bool
+	let onRemove: () -> Void
+	let onChoose: (OwnPicture) -> Void
+	@State private var picked: PhotosPickerItem?
+	@Environment(\.messages) private var messages
+
+	var body: some View {
+		Group {
+			if hasPicture {
+				Button(action: onRemove) { Label { Text(.pictureRemove) } icon: { Sign(.lucideImagePlus, size: 16) } }.bitteryButton()
 			} else {
 				PhotosPicker(selection: $picked, matching: .images) { OwnPictureLabel() }.bitteryButton()
 			}
@@ -277,8 +289,8 @@ private struct VaultLookChoice: View {
 			guard let picked else { return }
 			self.picked = nil
 			Task {
-				if let data = try? await picked.loadTransferable(type: Data.self), let picture = OwnPicture(data) { model.newPicture = picture }
-				else { messages.problem(.pictureWrongKind) }
+				if let data = try? await picked.loadTransferable(type: Data.self), let picture = OwnPicture(data) { onChoose(picture) }
+				else { messages?.problem(.pictureWrongKind) }
 			}
 		}
 	}
@@ -292,36 +304,74 @@ private struct OwnPictureLabel: View {
 struct PeopleChooser: View {
 	let title: LocalizedStringResource
 	let people: [TeamPageMember]
+	let chosen: Set<String>
 	let onApply: (Set<String>) -> Void
+
+	var body: some View {
+		ManyChooser(
+			title: title, ask: .membersFind, choices: people.map { Choice(id: $0.userId, label: $0.name, alias: $0.email) }, chosen: chosen, onApply: onApply
+		) { id in Avatar(name: people.first { $0.userId == id }?.name ?? "", size: 28, writing: .tiny.strong) }
+	}
+}
+
+/// Several Vaults at once.
+struct VaultsChooser: View {
+	let title: LocalizedStringResource
+	let vaults: [VaultProjection]
+	let chosen: Set<String>
+	let onApply: (Set<String>) -> Void
+
+	var body: some View {
+		ManyChooser(
+			title: title, ask: .vaultFind, choices: vaults.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm) }, chosen: chosen,
+			onApply: onApply
+		) { id in if let vault = vaults.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
+	}
+}
+
+struct ManyChooser<ChoiceSign: View>: View {
+	let title: LocalizedStringResource
+	let ask: LocalizedStringResource
+	let choices: [Choice]
+	let onApply: (Set<String>) -> Void
+	let sign: (String) -> ChoiceSign
 	@State private var chosen: Set<String>
 	@State private var query = ""
 	@Environment(\.dismiss) private var dismiss
-	@Environment(\.look) private var look
 
-	init(title: LocalizedStringResource, people: [TeamPageMember], chosen: Set<String>, onApply: @escaping (Set<String>) -> Void) {
-		(self.title, self.people, self.onApply, _chosen) = (title, people, onApply, State(initialValue: chosen))
+	init(
+		title: LocalizedStringResource, ask: LocalizedStringResource, choices: [Choice], chosen: Set<String>,
+		onApply: @escaping (Set<String>) -> Void, @ViewBuilder sign: @escaping (String) -> ChoiceSign
+	) {
+		(self.title, self.ask, self.choices, self.onApply, self.sign) = (title, ask, choices, onApply, sign)
+		_chosen = State(initialValue: chosen)
 	}
 
 	var body: some View {
 		NavigationStack {
-			List(people.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.email.localizedStandardContains(query) }, id: \.userId) { person in
-				let isIn = chosen.contains(person.userId)
-				Button { if isIn { chosen.remove(person.userId) } else { chosen.insert(person.userId) } } label: {
+			List(choices.filter { query.isEmpty || $0.label.localizedStandardContains(query) || $0.alias?.localizedStandardContains(query) == true }) { choice in
+				let isIn = chosen.contains(choice.id)
+				Button { if isIn { chosen.remove(choice.id) } else { chosen.insert(choice.id) } } label: {
 					HStack(spacing: 10) {
-						Avatar(name: person.name, size: 28, writing: .tiny.strong)
-						Text(verbatim: person.name).writing(.row.quiet)
+						sign(choice.id)
+						Text(verbatim: choice.label).writing(.row.quiet)
 						Spacer()
 						if isIn { Sign(.lucideCheck, size: 16) }
 					}
-					.frame(minHeight: 48).contentShape(.rect)
+					.frame(minHeight: 48)
+					.contentShape(.rect)
 				}
 				.buttonStyle(PressedStyle())
 				.accessibilityAddTraits(isIn ? .isSelected : [])
-				.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
+				.listRowBackground(Color.clear)
+				.listRowSeparator(.hidden)
+				.listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
 			}
-			.listStyle(.plain).scrollContentBackground(.hidden)
-			.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(.membersFind))
-			.navigationTitle(Text(title)).navigationBarTitleDisplayMode(.inline)
+			.listStyle(.plain)
+			.scrollContentBackground(.hidden)
+			.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(ask))
+			.navigationTitle(Text(title))
+			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
 					Button {

@@ -47,6 +47,6 @@ struct VaultTile: View {
 				Ground(top: theme.page.mix(with: color, by: 0.26), bottom: theme.page.mix(with: color, by: 0.18)), theme.shadowTile)
 		}
 		.accessibilityHidden(true)
-		.task(id: imageUrl) { loaded = if let imageUrl { await pictures?.vault(imageUrl) } else { nil } }
+		.task(id: imageUrl) { loaded = if let imageUrl { await pictures?.own(imageUrl) } else { nil } }
 	}
 }

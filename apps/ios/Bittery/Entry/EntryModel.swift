@@ -137,7 +137,19 @@ final class EntryModel {
 		let request: RuntimeRequest
 		if let edits, let asShown = edits.editGuard {
 			// Files need the Server and the rest does not, and Core changes no file while an edit of the Item
-			// waits to be sent. So they go first, and the form knows what is done already.
+			// waits to be sent. So they go first, and the form knows what is done already. A file that is gone does not come
+			// back when Core refuses the rest, so that is asked before.
+			if areFilesChanged, draft.written != start.written {
+				switch await core.request(.checkItemDraft(accountId: accountId, draft: draft.written, guard: asShown)) {
+				case .succeeded(.itemDraftRefused(let field)):
+					wrong = field.name
+					return nil
+				case .failed(let error):
+					messages.problem(error.code.text)
+					return nil
+				case .succeeded: break
+				}
+			}
 			if let problem = await changeFiles(of: edits.itemId) {
 				messages.problem(problem.text)
 				return nil

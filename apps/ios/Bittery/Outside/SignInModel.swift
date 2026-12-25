@@ -133,8 +133,7 @@ final class SignInModel {
 	}
 
 	private func takeEmail() async {
-		// Enough to notice a slip. The Server decides.
-		guard writtenEmail.wholeMatch(of: /[^\s@]+@[^\s@]+\.[^\s@.]+/) != nil else { return problem = .signInEmailInvalid }
+		guard isEmail(writtenEmail) else { return problem = .signInEmailInvalid }
 		steps.append(.secretKey)
 		keyBegins = nil
 		// It only helps. The page works without it.

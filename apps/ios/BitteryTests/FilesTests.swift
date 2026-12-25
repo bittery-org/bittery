@@ -10,11 +10,14 @@ struct FilesTests {
 		private(set) var received: [Data] = []
 		private var failsAt: Int?
 
-		init(failsAt: Int? = nil) { self.failsAt = failsAt }
+		private let refuses: Bool
+
+		init(failsAt: Int? = nil, refuses: Bool = false) { (self.failsAt, self.refuses) = (failsAt, refuses) }
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
+			case .checkItemDraft: .succeeded(refuses ? .itemDraftRefused(field: .title) : .itemDraftFits)
 			case .deleteAttachment(_, let id): .succeeded(.attachmentDeleted(accountId: "lena", attachmentId: id))
 			case .renameAttachment(_, let id, _): .succeeded(.attachmentRenamed(accountId: "lena", attachmentId: id))
 			default: .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
@@ -78,6 +81,16 @@ struct FilesTests {
 			.uploadAttachment(accountId: "lena", contentType: "text/plain", fileSize: "5", itemId: "shop", name: "c.txt"),
 		])
 		#expect(await core.received == [Data("hello".utf8)])
+	}
+
+	@Test func aLineThatCoreRefusesLeavesTheFilesAsTheyAre() async {
+		let core = FileCore(refuses: true)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "a.txt")]))
+		model.write(.title, " ")
+		model.remove(model.draft.files[0], from: \.files, isEmpty: false)
+		#expect(await model.save() == nil)
+		#expect(model.wrong == .title)
+		#expect(await core.requests.count == 1)
 	}
 
 	@Test func whatWasDoneIsNotDoneAgainAfterAFailure() async throws {

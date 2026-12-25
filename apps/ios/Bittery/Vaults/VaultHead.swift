@@ -145,7 +145,7 @@ struct VaultHead: View {
 struct VaultNotice<Actions: View>: View {
 	let sign: ImageResource
 	let title: LocalizedStringResource
-	let text: LocalizedStringResource
+	let text: LocalizedStringResource?
 	@ViewBuilder let actions: () -> Actions
 	@Environment(\.look) private var look
 
@@ -155,7 +155,7 @@ struct VaultNotice<Actions: View>: View {
 				Sign(sign).foregroundStyle(look.inkSoft).padding(.top, 2)
 				VStack(alignment: .leading, spacing: 2) {
 					Text(title).writing(.row.medium).accessibilityAddTraits(.isHeader)
-					Text(text).writing(.small).foregroundStyle(look.inkSoft)
+					if let text { Text(text).writing(.small).foregroundStyle(look.inkSoft) }
 				}
 			}
 			actions()

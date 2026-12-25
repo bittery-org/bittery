@@ -102,7 +102,7 @@ final class Pictures {
 	private let serverUrl: String
 	private var known: [String: Picture?] = [:]
 	private var loading: [String: Task<Picture?, Never>] = [:]
-	private var ofVaults: [String: UIImage] = [:]
+	private var chosen: [String: UIImage] = [:]
 	private let core: any CoreClient
 
 	init(core: any CoreClient, serverUrl: String) {
@@ -121,11 +121,11 @@ final class Pictures {
 		return picture
 	}
 
-	/// The own picture of a Vault. Its address changes with it.
-	func vault(_ url: String) async -> UIImage? {
-		if let picture = ofVaults[url] { return picture }
+	/// The own picture of a Vault or a Team. Its address changes with it.
+	func own(_ url: String) async -> UIImage? {
+		if let picture = chosen[url] { return picture }
 		let picture = await core.picture(url).flatMap(UIImage.init(data:))
-		if let picture { ofVaults[url] = picture }
+		if let picture { chosen[url] = picture }
 		return picture
 	}
 
