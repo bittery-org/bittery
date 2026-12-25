@@ -1156,8 +1156,10 @@ pub(crate) struct PlatformStorage {
     session_survives_restart: bool,
 }
 
+#[cfg(any(test, feature = "binding-test-harness"))]
 struct UnavailablePlatformStorageExecutor;
 
+#[cfg(any(test, feature = "binding-test-harness"))]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl SerializedPlatformStorageExecutor for UnavailablePlatformStorageExecutor {
@@ -1172,6 +1174,7 @@ impl SerializedPlatformStorageExecutor for UnavailablePlatformStorageExecutor {
 }
 
 impl PlatformStorage {
+    #[cfg(any(test, feature = "binding-test-harness"))]
     pub(crate) fn new(executor: Arc<dyn SerializedPlatformStorageExecutor>) -> Self {
         Self {
             executor,
@@ -1194,6 +1197,7 @@ impl PlatformStorage {
         }
     }
 
+    #[cfg(any(test, feature = "binding-test-harness"))]
     pub(crate) fn unavailable() -> Self {
         Self::new(Arc::new(UnavailablePlatformStorageExecutor))
     }

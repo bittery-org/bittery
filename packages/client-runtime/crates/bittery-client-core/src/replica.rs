@@ -15,6 +15,7 @@ use std::{
 mod account;
 #[cfg(test)]
 mod adapter_tests;
+#[cfg(any(test, feature = "binding-test-harness"))]
 mod memory;
 mod rows;
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,6 +27,7 @@ pub(crate) use account::{
     AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
     FormerMemberRecord, SyncCursor, TravelPolicy, VaultMember,
 };
+#[cfg(any(test, feature = "binding-test-harness"))]
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]
 #[doc(hidden)]

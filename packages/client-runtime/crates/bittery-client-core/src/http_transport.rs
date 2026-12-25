@@ -283,8 +283,10 @@ impl Drop for HttpDispatchLease {
     }
 }
 
+#[cfg(any(test, feature = "binding-test-harness"))]
 struct UnavailableHttpExecutor;
 
+#[cfg(any(test, feature = "binding-test-harness"))]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl SerializedHttpExecutor for UnavailableHttpExecutor {
@@ -324,6 +326,7 @@ impl HttpTransport {
         &*self.timer
     }
 
+    #[cfg(any(test, feature = "binding-test-harness"))]
     pub(crate) fn unavailable() -> Self {
         Self::new(Arc::new(UnavailableHttpExecutor))
     }

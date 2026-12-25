@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 async fn unlocked_runtime() -> (Arc<Runtime>, AccountId, Incarnation) {
     let runtime = Runtime::with_persistence(
-        Arc::new(InMemoryReplica::default()),
+        Arc::new(crate::replica::InMemoryReplica::default()),
         Arc::new(PlatformStorage::new(
             operation_fixtures::MemoryPlatform::new(),
         )),
