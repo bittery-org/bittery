@@ -1,3 +1,4 @@
+export { useBiometrics, wayOf } from "./account/biometrics";
 export { AdminPage } from "./admin/admin-page";
 export { knockAt } from "./door/knock";
 export type { VaultExportPayload } from "./export/archive-format";

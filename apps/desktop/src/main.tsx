@@ -16,6 +16,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserAsks } from "./lib/browser-question";
 import { TellBrowsers } from "./lib/browsers";
 import { copyToClipboard, listenAway, saveFile } from "./lib/native";
 import { connectDesktopRuntime } from "./lib/runtime-transport";
@@ -63,6 +64,7 @@ async function start() {
 			>
 				<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
 					<TellBrowsers />
+					<BrowserAsks />
 					<RouterProvider router={createDesktopRouter(runtimeClient)} />
 				</AppProviders>
 				<Toaster />

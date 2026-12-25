@@ -1,0 +1,139 @@
+import { afterEach, expect, mock, test } from "bun:test";
+import { I18nProvider } from "@bittery/i18n/react/browser";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
+import type {
+	AnswerBrowserArgs,
+	BrowserQuestion,
+	BrowserRefusal,
+} from "../generated/tauri-commands";
+
+const person = (accountId: string, access = "unlocked") => ({
+	accountId,
+	access,
+	displayIdentity: { email: `${accountId}@brandt.example` },
+});
+const session = {
+	accountId: "lena",
+	accounts: [person("work"), person("lena"), person("old", "locked")],
+};
+const app = {
+	question: null as BrowserQuestion | null,
+	hasFinger: false,
+	refusal: null as BrowserRefusal | null,
+	answers: [] as AnswerBrowserArgs[],
+	changed: () => {},
+};
+mock.module("./native", () => ({
+	browserQuestion: async () => app.question,
+	listenBrowserAsks: async (listener: () => void) => {
+		app.changed = listener;
+		return () => {};
+	},
+	answerBrowser: async (answer: AnswerBrowserArgs) => {
+		app.answers.push(answer);
+		if (app.refusal) throw app.refusal;
+	},
+}));
+mock.module("@bittery/client-runtime/react", () => ({
+	useRuntimeSession: () => session,
+	useRuntimeClient: () => ({}),
+}));
+mock.module("@bittery/app", () => ({
+	useBiometrics: () => ({
+		data: {
+			hardware: { kind: "touchId" },
+			accounts: [{ accountId: "lena", enabled: app.hasFinger, failure: null }],
+		},
+	}),
+	wayOf: () => "Touch ID",
+}));
+const { BrowserAsks } = await import("./browser-question");
+
+afterEach(() => {
+	cleanup();
+	Object.assign(app, { question: null, hasFinger: false, refusal: null });
+	app.answers.length = 0;
+});
+
+async function show(browser: string | null = "Google Chrome") {
+	app.question = { id: "1", browser };
+	render(
+		<I18nProvider>
+			<QueryClientProvider client={new QueryClient()}>
+				<BrowserAsks />
+			</QueryClientProvider>
+		</I18nProvider>,
+	);
+	return screen.findByTestId("browser-question");
+}
+const button = (name: string) =>
+	screen.getByRole<HTMLButtonElement>("button", { name });
+const NO = { id: "1", masterPassword: null, promptMessage: null };
+const OPEN = ["lena", "work"];
+
+test("it says who asks and what that means, and the yes waits for the person", async () => {
+	const question = await show();
+	expect(question.textContent).toContain("Connect Google Chrome");
+	expect(question.textContent).toContain("If that was not you, say no");
+	// Only what is open goes over, and the one that the app shows comes first.
+	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
+	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
+	expect(document.activeElement).not.toBe(button("Connect"));
+
+	const field = screen.getByLabelText("Master password");
+	fireEvent.input(field, { target: { value: "right" } });
+	expect(button("Connect").disabled).toBe(true);
+	fireEvent.click(button("Connect"));
+	expect(app.answers).toEqual([]);
+	await waitFor(() => expect(button("Connect").disabled).toBe(false));
+	fireEvent.click(button("Connect"));
+	expect(app.answers).toEqual([
+		{ ...NO, accountIds: OPEN, masterPassword: "right" },
+	]);
+});
+
+test("a no hands nothing over, and neither does a yes without the password", async () => {
+	await show(null);
+	await new Promise((resolve) => setTimeout(resolve, 800));
+	expect(button("Connect").disabled).toBe(true);
+	fireEvent.click(button("No"));
+	await waitFor(() =>
+		expect(app.answers).toEqual([{ ...NO, accountIds: OPEN }]),
+	);
+});
+
+test("a finger is enough, and when it fails the password takes its place", async () => {
+	app.hasFinger = true;
+	app.refusal = "noFinger";
+	await show();
+	expect(screen.queryByLabelText("Master password")).toBeNull();
+	const yes = button("Connect with Touch ID");
+	await waitFor(() => expect(yes.disabled).toBe(false));
+	fireEvent.click(yes);
+	const field = await screen.findByLabelText("Master password");
+	expect(app.answers[0]?.promptMessage).toContain("connect your browser");
+	expect(app.answers[0]?.masterPassword).toBeNull();
+
+	app.refusal = "wrongPassword";
+	fireEvent.input(field, { target: { value: "wrong" } });
+	fireEvent.click(button("Connect"));
+	await waitFor(() => expect(app.answers).toHaveLength(2));
+	expect(app.answers[1]?.masterPassword).toBe("wrong");
+	expect(screen.getByTestId("browser-question")).toBeTruthy();
+});
+
+test("the question goes when nobody waits for it any more", async () => {
+	await show();
+	app.question = null;
+	app.changed();
+	await waitFor(() =>
+		expect(screen.queryByTestId("browser-question")).toBeNull(),
+	);
+});

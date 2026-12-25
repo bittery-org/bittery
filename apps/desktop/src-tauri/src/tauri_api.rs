@@ -139,6 +139,43 @@ pub struct ConnectBrowsersArgs {
     pub is_on: bool,
 }
 
+/// A browser wants the Accounts of the app. Only one asks at a time.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct BrowserQuestion {
+    pub id: String,
+    /// `None` for one that nobody knows.
+    pub browser: Option<String>,
+}
+
+/// `answer_browser(answer)`. Without a password and without a message for the finger it is a "no".
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct AnswerBrowserArgs {
+    pub id: String,
+    /// Those that the person sees in the question. The password is the one of the first.
+    pub account_ids: Vec<String>,
+    pub master_password: Option<String>,
+    pub prompt_message: Option<String>,
+}
+
+/// Why a "yes" did not count.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub enum BrowserRefusal {
+    /// The browser does not wait any more.
+    Over,
+    WrongPassword,
+    TooManyTries,
+    Cancelled,
+    /// The master password is needed.
+    NoFinger,
+    Failed,
+}
+
 /// `tell_browsers(colors, promptMessage)`
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]

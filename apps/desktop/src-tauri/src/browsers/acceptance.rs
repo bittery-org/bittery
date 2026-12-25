@@ -89,6 +89,27 @@ fn the_app_for_the_browser_test() {
                 "off" => browsers.turn(false).await.unwrap(),
                 "on" => browsers.turn(true).await.unwrap(),
                 "look" => {}
+                "settings" => {
+                    browsers.link();
+                }
+                "no" | "yes" => {
+                    let question = loop {
+                        if let Some(question) = browsers.question() {
+                            break question;
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    };
+                    assert_eq!(question.browser.as_deref(), Some("Google Chrome"));
+                    tokio::time::sleep(question::READABLE_AFTER).await;
+                    let password = (order == "yes").then(|| person.master_password.clone());
+                    let answer = AnswerBrowserArgs {
+                        id: question.id,
+                        account_ids: vec![account_id.as_str().into()],
+                        master_password: password,
+                        prompt_message: None,
+                    };
+                    browsers.answer(answer).await.unwrap();
+                }
                 other => panic!("nobody knows {other}"),
             }
             let is_open = core.accounts_for_extension().unwrap()[0].is_open;
