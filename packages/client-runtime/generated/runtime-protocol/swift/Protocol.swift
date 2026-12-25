@@ -1499,6 +1499,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case resetLocalData
 	case saveUnsavedChange(accountId: String, operationId: String, vaultId: String)
 	case dismissUnsavedChange(accountId: String, operationId: String)
+	case saveNewerItems(accountId: String, vaultId: String? = nil)
 	case chooseVersion(accountId: String, guard: ItemEditGuard, keep: VersionToKeep, operationId: String)
 	case suggestVaultIcon(name: String)
 	case findServer(address: String, insecureTransportConfirmed: Bool)
@@ -1764,6 +1765,10 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("dismissUnsavedChange", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(operationId, forKey: .operationId)
+		case let .saveNewerItems(accountId, vaultId):
+			try fields.encode("saveNewerItems", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
 		case let .chooseVersion(accountId, `guard`, keep, operationId):
 			try fields.encode("chooseVersion", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2146,6 +2151,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case localDataReset
 	case versionChosen(itemId: String)
 	case unsavedChangeDismissed(accountId: String, operationId: String)
+	case newerItemsSaved(left: Int, saved: Int)
 	case serverSearched(answer: ServerSearch)
 	case secretKeyHintRead(hint: String?)
 	case signedIn(accountId: String, userId: String)
@@ -2255,6 +2261,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "localDataReset": self = .localDataReset
 		case "versionChosen": self = try .versionChosen(itemId: fields.decode(String.self, forKey: .itemId))
 		case "unsavedChangeDismissed": self = try .unsavedChangeDismissed(accountId: fields.decode(String.self, forKey: .accountId), operationId: fields.decode(String.self, forKey: .operationId))
+		case "newerItemsSaved": self = try .newerItemsSaved(left: fields.decode(Int.self, forKey: .left), saved: fields.decode(Int.self, forKey: .saved))
 		case "serverSearched": self = try .serverSearched(answer: fields.decode(ServerSearch.self, forKey: .answer))
 		case "secretKeyHintRead": self = try .secretKeyHintRead(hint: fields.decodeIfPresent(String.self, forKey: .hint))
 		case "signedIn": self = try .signedIn(accountId: fields.decode(String.self, forKey: .accountId), userId: fields.decode(String.self, forKey: .userId))
@@ -2310,7 +2317,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 
