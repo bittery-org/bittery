@@ -24,7 +24,7 @@ use bittery_client_core::{
     RuntimeResponse,
 };
 use link::State;
-use question::{Questions, Refused};
+use question::{Questions, Refused, What};
 use std::{
     future::Future,
     io,
@@ -284,9 +284,16 @@ impl<R: tauri::Runtime> Browsers<R> {
     }
 
     pub(crate) fn question(&self) -> Option<BrowserQuestion> {
-        self.questions.shown().map(|shown| BrowserQuestion {
-            id: shown.id,
-            browser: shown.browser.map(Into::into),
+        self.questions.shown().map(|shown| {
+            let (browser, two_asked) = match shown.what {
+                What::Asks(browser) => (browser, false),
+                What::TwoAsked => (None, true),
+            };
+            BrowserQuestion {
+                id: shown.id,
+                browser: browser.map(Into::into),
+                two_asked,
+            }
         })
     }
 

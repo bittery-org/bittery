@@ -1,62 +1,90 @@
 //! The first start of the extension: a browser asks for the Accounts of the app, and the person answers in
 //! its window (ADR 0004). Only their "yes", with a finger or the master password, hands something over.
 //!
-//! Nothing proves that the extension asks and not another program of this person. So there is one
-//! question at a time, it is there for a minute, and after a "no" this browser does not ask again until
-//! somebody looks into the settings.
+//! Nothing proves that the extension asks and not another program of this person. So there is one question
+//! at a time, and it is there for a minute. A second one meanwhile ends both, and the app says so. After
+//! any end but a "yes" no browser asks again until the person does something in the app: they look into
+//! the settings, or they have read that two have asked.
 
-use bittery_client_core::{AccountsRequest, HandedAccounts, RuntimeError};
+use bittery_client_core::{elapsed_ms, AccountsRequest, HandedAccounts, RuntimeError};
 use std::{
-    collections::HashSet,
     future::Future,
     sync::{Arc, Mutex, MutexGuard},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tokio::sync::oneshot;
 
 pub(super) const OPEN_FOR: Duration = Duration::from_secs(60);
 /// What comes earlier was meant for something else.
 pub(super) const READABLE_AFTER: Duration = Duration::from_millis(500);
+/// No timer counts the time a computer slept, so somebody looks at the clock.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// What the window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Shown {
+    /// Bittery counts by itself. Whoever asks cannot choose it.
     pub(crate) id: String,
-    /// `None` for one that nobody knows.
-    pub(crate) browser: Option<&'static str>,
+    pub(crate) what: What,
 }
 
-struct Open {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum What {
+    /// `None` for a browser that nobody knows.
+    Asks(Option<&'static str>),
+    TwoAsked,
+}
+
+struct Now {
     shown: Shown,
+    since_ms: u64,
+    /// Whoever asks waits for it. Nobody does once two have asked.
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
     request: AccountsRequest,
-    since: Instant,
     answer: oneshot::Sender<HandedAccounts>,
 }
 
 #[derive(Default)]
 struct State {
-    open: Option<Open>,
-    refused: HashSet<Option<&'static str>>,
+    now: Option<Now>,
+    count: u64,
+    /// Nobody asks until the person has done something in the app.
+    is_quiet: bool,
+}
+
+impl State {
+    fn show(&mut self, what: What, waiting: Option<Waiting>) -> String {
+        self.count += 1;
+        let id = self.count.to_string();
+        self.now = Some(Now {
+            shown: Shown {
+                id: id.clone(),
+                what,
+            },
+            since_ms: elapsed_ms(),
+            waiting,
+        });
+        id
+    }
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Questions(Arc<Mutex<State>>);
 
-/// Whoever stops to wait takes the question back.
-struct Waiting<'a, Changed: Fn()> {
+/// However the question ends, the window looks again. Whoever stops to wait has got no "yes".
+struct Asking<'a, Changed: Fn()> {
     questions: &'a Questions,
     id: String,
     changed: &'a Changed,
 }
 
-impl<Changed: Fn()> Drop for Waiting<'_, Changed> {
+impl<Changed: Fn()> Drop for Asking<'_, Changed> {
     fn drop(&mut self) {
-        let mut state = self.questions.state();
-        let open = &mut state.open;
-        if open.take_if(|open| open.shown.id == self.id).is_some() {
-            drop(state);
-            (self.changed)();
-        }
+        self.questions.refuse(&self.id);
+        (self.changed)();
     }
 }
 
@@ -66,7 +94,7 @@ impl Questions {
     }
 
     pub(super) fn shown(&self) -> Option<Shown> {
-        self.state().open.as_ref().map(|open| open.shown.clone())
+        self.state().now.as_ref().map(|now| now.shown.clone())
     }
 
     /// Waits for the person. `changed` tells the window to look again. `None` is a "no", and so is no
@@ -78,47 +106,50 @@ impl Questions {
         changed: impl Fn(),
         open_for: Duration,
     ) -> Option<HandedAccounts> {
-        let (answer, answered) = oneshot::channel();
-        let id = request.request_id.clone();
-        {
+        let (answer, mut answered) = oneshot::channel();
+        let id = {
             let mut state = self.state();
-            if state.open.is_some() || state.refused.contains(&browser) {
+            if state.is_quiet {
                 return None;
             }
-            let shown = Shown {
-                id: id.clone(),
-                browser,
-            };
-            state.open = Some(Open {
-                shown,
-                request,
-                since: Instant::now(),
-                answer,
-            });
-        }
-        let _waiting = Waiting {
+            if state.now.is_some() {
+                // Nobody can tell which of the two is the browser of the person.
+                state.is_quiet = true;
+                state.show(What::TwoAsked, None);
+                drop(state);
+                changed();
+                return None;
+            }
+            state.show(What::Asks(browser), Some(Waiting { request, answer }))
+        };
+        let _asking = Asking {
             questions: self,
             id,
             changed: &changed,
         };
         changed();
-        let answer = tokio::time::timeout(open_for, answered).await;
-        let answer = answer.ok().and_then(Result::ok);
-        if answer.is_none() {
-            self.state().refused.insert(browser);
+        let since = elapsed_ms();
+        loop {
+            let waited = Duration::from_millis(elapsed_ms() - since);
+            let left = open_for.checked_sub(waited).filter(|it| !it.is_zero())?;
+            if let Ok(answer) = tokio::time::timeout(left.min(LOOK), &mut answered).await {
+                return answer.ok();
+            }
         }
-        answer
     }
 
+    /// A "no", or somebody has read that two have asked. Then they may try again.
     pub(super) fn refuse(&self, id: &str) {
         let mut state = self.state();
         // Without its sender whoever waits hears a "no".
-        state.open.take_if(|open| open.shown.id == id);
+        if let Some(now) = state.now.take_if(|now| now.shown.id == id) {
+            state.is_quiet = now.waiting.is_some();
+        }
     }
 
     /// Somebody looks into the settings, so they know about the connection.
     pub(super) fn allow_again(&self) {
-        self.state().refused.clear();
+        self.state().is_quiet = false;
     }
 
     /// `hand_over` asks for the finger or checks the password, and can fail. Then the question stays.
@@ -133,17 +164,18 @@ impl Questions {
     {
         let request = {
             let state = self.state();
-            let open = state.open.as_ref().filter(|open| open.shown.id == id);
-            let open = open.ok_or(Refused::Over)?;
-            if open.since.elapsed() < READABLE_AFTER {
+            let now = state.now.as_ref().filter(|now| now.shown.id == id);
+            let now = now.ok_or(Refused::Over)?;
+            let waiting = now.waiting.as_ref().ok_or(Refused::Over)?;
+            if Duration::from_millis(elapsed_ms() - now.since_ms) < READABLE_AFTER {
                 return Err(Refused::TooEarly);
             }
-            open.request.clone()
+            waiting.request.clone()
         };
         let handed = hand_over(request).await.map_err(Refused::Core)?;
-        let open = self.state().open.take_if(|open| open.shown.id == id);
-        Ok(match open {
-            Some(open) => open.answer.send(handed).err(),
+        let now = self.state().now.take_if(|now| now.shown.id == id);
+        Ok(match now.and_then(|now| now.waiting) {
+            Some(waiting) => waiting.answer.send(handed).err(),
             None => Some(handed),
         })
     }
@@ -183,54 +215,119 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
-    async fn there_is_one_question_and_after_a_no_the_browser_waits_for_the_settings() {
-        let questions = Questions::default();
-        let changes = AtomicUsize::new(0);
-        let changed = || {
+    fn counting(changes: &AtomicUsize) -> impl Fn() + Copy + '_ {
+        || {
             changes.fetch_add(1, Ordering::SeqCst);
-        };
-        let ask = |id: &str, browser| questions.ask(browser, request(id), changed, OPEN_FOR);
-        let person = async {
-            let shown = questions.shown().unwrap();
-            assert_eq!((shown.id.as_str(), shown.browser), ("1", CHROME));
-            assert!(ask("2", Some("Brave")).await.is_none());
-            assert_eq!(questions.shown().unwrap().id, "1");
-            questions.refuse("2");
-            assert!(questions.shown().is_some());
-            questions.refuse("1");
-        };
-        let (answer, ()) = tokio::join!(ask("1", CHROME), person);
-        assert!(answer.is_none());
-        assert_eq!(changes.load(Ordering::SeqCst), 1);
-        assert!(ask("3", CHROME).await.is_none());
-        assert_eq!(changes.load(Ordering::SeqCst), 1, "nobody sees that one");
-        questions.allow_again();
-        let person = async {
-            assert_eq!(questions.shown().unwrap().id, "4");
-            questions.refuse("4");
-        };
-        tokio::join!(ask("4", CHROME), person);
+        }
     }
 
     #[tokio::test]
-    async fn no_answer_is_a_no_and_the_end_of_the_connection_takes_the_question_away() {
+    async fn after_a_no_nobody_asks_until_somebody_looks_into_the_settings() {
         let questions = Questions::default();
         let changes = AtomicUsize::new(0);
-        let changed = || {
-            changes.fetch_add(1, Ordering::SeqCst);
+        let changed = counting(&changes);
+        let ask = |browser| questions.ask(browser, request("r"), changed, OPEN_FOR);
+        let person = async {
+            let shown = questions.shown().unwrap();
+            assert_eq!(shown.what, What::Asks(CHROME));
+            questions.refuse("another one");
+            assert!(questions.shown().is_some());
+            questions.refuse(&shown.id);
         };
-        let short = Duration::from_millis(5);
-        let gone = questions.ask(CHROME, request("1"), changed, OPEN_FOR);
-        assert!(tokio::time::timeout(short, gone).await.is_err());
-        assert!(questions.shown().is_none());
+        let (answer, ()) = tokio::join!(ask(CHROME), person);
+        assert!(answer.is_none());
+        // It has come and gone, and the window knows both.
         assert_eq!(changes.load(Ordering::SeqCst), 2);
-        let late = questions.ask(CHROME, request("2"), changed, short).await;
-        assert!(late.is_none() && questions.shown().is_none());
-        assert_eq!(changes.load(Ordering::SeqCst), 4);
-        let again = questions.ask(CHROME, request("3"), changed, short).await;
-        assert!(again.is_none());
-        assert_eq!(changes.load(Ordering::SeqCst), 4);
+        for browser in [CHROME, Some("Brave"), None] {
+            assert!(ask(browser).await.is_none());
+        }
+        assert_eq!(changes.load(Ordering::SeqCst), 2);
+        questions.allow_again();
+        let person = async { assert!(questions.shown().is_some()) };
+        tokio::select! {
+            biased;
+            _ = ask(CHROME) => panic!("nobody has answered"),
+            () = person => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn no_answer_and_the_end_of_the_connection_are_a_no() {
+        let short = Duration::from_millis(5);
+        let questions = Questions::default();
+        let changes = AtomicUsize::new(0);
+        let changed = counting(&changes);
+        for number in 1..=2 {
+            let ask = |open_for| questions.ask(CHROME, request("r"), changed, open_for);
+            if number == 1 {
+                let gone = tokio::time::timeout(short, ask(OPEN_FOR));
+                assert!(gone.await.is_err());
+            } else {
+                assert!(ask(short).await.is_none());
+            }
+            assert!(questions.shown().is_none());
+            assert_eq!(changes.load(Ordering::SeqCst), number * 2);
+            assert!(ask(OPEN_FOR).await.is_none(), "nobody sees that one");
+            assert_eq!(changes.load(Ordering::SeqCst), number * 2);
+            questions.allow_again();
+        }
+    }
+
+    #[tokio::test]
+    async fn two_at_once_both_hear_a_no_and_somebody_who_has_read_that_can_try_again() {
+        let questions = Questions::default();
+        let never = |_: AccountsRequest| async { panic!("nothing may be handed over") };
+        let ask = |browser| questions.ask(browser, request("the same"), || {}, OPEN_FOR);
+        let person = async {
+            let first = questions.shown().unwrap();
+            assert!(ask(Some("Brave")).await.is_none());
+            let both = questions.shown().unwrap();
+            assert_eq!(both.what, What::TwoAsked);
+            // What was meant for the question before changes nothing.
+            questions.refuse(&first.id);
+            tokio::time::sleep(READABLE_AFTER).await;
+            for id in [&first.id, &both.id] {
+                let yes = questions.agree(id, never).await;
+                assert!(matches!(yes, Err(Refused::Over)));
+            }
+            assert!(ask(CHROME).await.is_none());
+            assert_eq!(questions.shown().unwrap(), both);
+            both
+        };
+        let (answer, both) = tokio::join!(ask(CHROME), person);
+        assert!(answer.is_none());
+        assert_eq!(
+            questions.shown().unwrap(),
+            both,
+            "it stays until it is read"
+        );
+        questions.refuse(&both.id);
+        let person = async {
+            let shown = questions.shown().unwrap();
+            assert_eq!(shown.what, What::Asks(CHROME));
+            questions.refuse(&shown.id);
+        };
+        tokio::join!(ask(CHROME), person);
+    }
+
+    /// The person may be about to say yes to the first one.
+    #[tokio::test]
+    async fn a_second_question_ends_a_yes_that_is_on_its_way() {
+        let questions = Questions::default();
+        let person = async {
+            let first = questions.shown().unwrap();
+            tokio::time::sleep(READABLE_AFTER).await;
+            let slow = |given: AccountsRequest| async {
+                let second = questions.ask(None, given, || {}, OPEN_FOR);
+                assert!(second.await.is_none());
+                refused(request("r")).await
+            };
+            let yes = questions.agree(&first.id, slow).await;
+            assert!(matches!(yes, Err(Refused::Core(_))));
+            assert_eq!(questions.shown().unwrap().what, What::TwoAsked);
+        };
+        let asking = questions.ask(CHROME, request("r"), || {}, OPEN_FOR);
+        assert!(tokio::join!(asking, person).0.is_none());
     }
 
     #[tokio::test]
