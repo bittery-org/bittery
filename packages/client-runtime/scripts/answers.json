@@ -89,6 +89,7 @@
 	"readEmergencyKit": ["emergencyKitRead"],
 	"readItemValue": ["itemValueRead"],
 	"readKeyWords": ["keyWordsRead"],
+	"readLoginSuggestions": ["loginSuggestions"],
 	"readMadePasswords": ["madePasswords"],
 	"readQuietWebsites": ["quietWebsites"],
 	"readSecretKeyHint": ["secretKeyHintRead"],

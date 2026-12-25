@@ -71,6 +71,10 @@ mod sealed_notes;
 mod session;
 mod share_management;
 mod shown_items;
+#[cfg(feature = "mobile")]
+mod suggestions;
+#[cfg(all(test, feature = "mobile"))]
+mod suggestions_tests;
 mod sync;
 mod team_admin;
 mod team_page;
@@ -942,6 +946,8 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            #[cfg(feature = "mobile")]
+            Request::ReadLoginSuggestions { .. } => Ok(suggestions::suggestions(session)),
             Request::SetQuietWebsite {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
