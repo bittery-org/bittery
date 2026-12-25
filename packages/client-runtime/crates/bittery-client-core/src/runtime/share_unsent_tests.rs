@@ -106,6 +106,23 @@ async fn an_edit_that_was_answered_while_locked_is_shared_after_the_unlock() {
     assert_eq!(title_behind(&device, answer), "Now");
 }
 
+/// An edit waits longer after each failure. Whoever shares the Item does not wait with it.
+#[tokio::test]
+async fn sharing_works_as_soon_as_the_server_is_there_again() {
+    for fails_often in [false, true] {
+        let device = device().await;
+        device.server.state().writes_fail = true;
+        device.accept(device.edit("bank", "Now")).await;
+        device.settle().await;
+        if fails_often {
+            device.wait_a_while().await;
+        }
+        device.server.state().writes_fail = false;
+        let answer = device.request(share("bank")).await;
+        assert_eq!(title_behind(&device, answer), "Now", "{fails_often}");
+    }
+}
+
 #[tokio::test]
 async fn without_a_connection_nothing_old_is_shared() {
     let device = device().await;
