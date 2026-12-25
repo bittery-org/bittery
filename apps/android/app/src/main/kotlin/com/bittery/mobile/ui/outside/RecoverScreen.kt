@@ -19,6 +19,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.EmergencyKit
 import com.bittery.mobile.ui.account.CODE_LENGTH
 import com.bittery.mobile.ui.account.CodeField
 import com.bittery.mobile.ui.account.KitKeys
@@ -63,18 +64,18 @@ fun RecoverScreen(core: CoreClient, scope: CoroutineScope, who: Forgotten, onLea
 				entry(RecoverStep.Code) { CodeStep(model, who.serverUrl) }
 				entry(RecoverStep.RecoveryKey) {
 					Step(RecoverStep.RecoveryKey, who.serverUrl, R.string.recover_key_title, stringResource(R.string.recover_key_text), sheet = { KitPicture(null, asked = PrintedKey.Recovery) }) {
-						KeyForm(model.recoveryKey, onDone = model::takeKey, onBack = model::back)
+						KeyForm(model.recoveryKey, onDone = model::checkKey, onBack = model::back, busy = if (model.isWorking) stringResource(R.string.recover_key_busy) else null)
 					}
 				}
 				entry(RecoverStep.Password) { PasswordStep(model, who.serverUrl) }
-				entry(RecoverStep.Kit) { model.recovered?.let { KitStep(model, it, rememberSaver(core, model, it)) } }
-				entry(RecoverStep.Check) { model.recovered?.let { CheckStep(model, rememberSaver(core, model, it)) } }
+				entry(RecoverStep.Kit) { model.kit?.let { KitStep(model, it, rememberSaver(core, model, it)) } }
+				entry(RecoverStep.Check) { model.kit?.let { CheckStep(model, rememberSaver(core, model, it)) } }
 			},
 	)
 }
 
 @Composable
-private fun rememberSaver(core: CoreClient, model: RecoverViewModel, now: Recovered) = rememberKitSaver(now.kit, now.name, core::codeOf, model::noteSaved)
+private fun rememberSaver(core: CoreClient, model: RecoverViewModel, kit: EmergencyKit) = rememberKitSaver(kit, kit.email, core::codeOf, model::noteSaved)
 
 @Composable
 private fun Step(
@@ -139,29 +140,30 @@ private fun PasswordStep(model: RecoverViewModel, serverUrl: String) =
 			if (model.isNotTheSame) stringResource(R.string.password_not_the_same) else null,
 			Modifier.padding(top = 12.dp),
 			stringResource(R.string.password_again),
-			onDone = model::recover,
+			onDone = model::takePassword,
 		)
-		MainButton(R.string.recover_password_action, model::recover, model.isWorking, R.string.recover_password_busy)
-		QuietLinks { QuietLink(stringResource(R.string.ui_back), model::back, isEnabled = !model.isWorking) }
+		Button(stringResource(R.string.outside_continue), model::takePassword, Modifier.padding(top = 12.dp), ButtonKind.Main, ButtonSize.Wide)
+		QuietLinks { QuietLink(stringResource(R.string.ui_back), model::back) }
 	}
 
 /** The only time that the new keys are shown. */
 @Composable
-private fun KitStep(model: RecoverViewModel, now: Recovered, onSave: () -> Unit) =
-	Step(RecoverStep.Kit, null, R.string.kit_title_new, stringResource(if (now.accountId == null) R.string.recover_done_sign_in else R.string.kit_text_new)) {
-		KitKeys(now.kit)
+private fun KitStep(model: RecoverViewModel, kit: EmergencyKit, onSave: () -> Unit) =
+	Step(RecoverStep.Kit, null, R.string.kit_title_new, stringResource(R.string.kit_text_new)) {
+		KitKeys(kit)
 		model.problem?.let { Problem(stringResource(it)) }
 		Button(stringResource(R.string.kit_download), onSave, Modifier.padding(top = 16.dp), ButtonKind.Main, ButtonSize.Wide, R.drawable.lucide_download)
 		Text(stringResource(R.string.kit_note), Modifier.padding(top = 12.dp), color = look.inkQuiet, style = Type.small)
+		QuietLinks { QuietLink(stringResource(R.string.ui_back), model::back) }
 	}
 
 @Composable
 private fun CheckStep(model: RecoverViewModel, onSaveAgain: () -> Unit) =
 	Step(RecoverStep.Check, null, R.string.kit_check_title, stringResource(R.string.kit_check_text)) {
 		LastCharactersField(model.lastCharacters, model.problem, model::check)
-		Button(stringResource(R.string.kit_open), model::check, Modifier.padding(top = 12.dp), ButtonKind.Main, ButtonSize.Wide)
+		MainButton(R.string.kit_open, model::check, model.isWorking, R.string.recover_password_busy)
 		QuietLinks {
-			QuietLink(stringResource(R.string.kit_download_again), onSaveAgain)
-			QuietLink(stringResource(R.string.later), model::finish)
+			QuietLink(stringResource(R.string.kit_download_again), onSaveAgain, isEnabled = !model.isWorking)
+			QuietLink(stringResource(R.string.later), model::checkLater, isEnabled = !model.isWorking)
 		}
 	}

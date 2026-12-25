@@ -14,10 +14,8 @@ import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.EmergencyKit
-import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
-import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
@@ -32,8 +30,6 @@ import com.bittery.mobile.ui.sharing.EMAIL
 import com.bittery.mobile.ui.text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -49,16 +45,19 @@ class Forgotten(
 
 enum class RecoverStep(val number: Int) { Email(1), Code(2), RecoveryKey(3), Password(4), Kit(5), Check(5) }
 
-/** How the last try ended without new credentials that this page could show. */
+/** How the last try ended without new credentials that this page knows of. */
 enum class NotRecovered(@StringRes val title: Int, @StringRes val text: Int) {
 	NotChanged(R.string.recover_not_changed_title, R.string.recover_not_changed_text),
 	Unknown(R.string.recover_unknown_title, R.string.recover_unknown_text),
 }
 
-/** The new kit. Without [accountId] this phone could not open the Account. */
-class Recovered(val kit: EmergencyKit, val name: String, val accountId: String?)
+/** The Server has changed nothing, and the same step can be tried again with the same keys. */
+private val MAY_TRY_AGAIN = setOf(RuntimeErrorCode.RateLimited, RuntimeErrorCode.ConnectionRequired, RuntimeErrorCode.RetryableTransport)
 
-/** Email, code, Recovery Key, a new password, a new kit. The keys live only here. */
+/**
+ * Email, code, Recovery Key, a new password, a new kit. The keys live only here. Nothing changes before the
+ * new kit is saved, so one of the two sheets always opens the Account.
+ */
 class RecoverViewModel(
 	private val core: CoreClient,
 	private val who: Forgotten,
@@ -88,8 +87,13 @@ class RecoverViewModel(
 		private set
 	var ended by mutableStateOf<NotRecovered?>(null)
 		private set
-	var recovered by mutableStateOf<Recovered?>(null)
+
+	/** The new sheet. It counts once the Account is recovered. */
+	var kit by mutableStateOf<EmergencyKit?>(null)
 		private set
+
+	/** The old key that [kit] takes the place of. */
+	private var replacedKey: String? = null
 
 	init {
 		viewModelScope.launch {
@@ -98,11 +102,13 @@ class RecoverViewModel(
 				isNotTheSame = false
 			}
 		}
-		if (who.sendsMail == null)
-			viewModelScope.launch {
-				val answer = core.request(RuntimeRequest.FindServer(who.serverUrl, who.allowsPlainHttp)) as? RuntimeOutcome.Succeeded
-				((answer?.value as? RuntimeResponse.ServerSearched)?.answer as? ServerSearch.Found)?.let { sendsMail = it.sendsMail }
-			}
+		if (who.sendsMail == null) viewModelScope.launch { findServer()?.let { sendsMail = it.sendsMail } }
+	}
+
+	/** With its whole address, which the new sheet needs. */
+	private suspend fun findServer(): ServerSearch.Found? {
+		val outcome = core.request(RuntimeRequest.FindServer(who.serverUrl, who.allowsPlainHttp)) as? RuntimeOutcome.Succeeded
+		return (outcome?.value as? RuntimeResponse.ServerSearched)?.answer as? ServerSearch.Found
 	}
 
 	fun address() = email.text.trim().toString().lowercase()
@@ -112,8 +118,6 @@ class RecoverViewModel(
 		problem = null
 		when (steps.last()) {
 			RecoverStep.Email -> onLeave()
-			// The old kit is worth nothing any more, so nobody leaves the new one by accident.
-			RecoverStep.Kit -> Unit
 			else -> steps.removeAt(steps.lastIndex)
 		}
 	}
@@ -145,63 +149,51 @@ class RecoverViewModel(
 		when (val outcome = core.request(request)) {
 			is RuntimeOutcome.Failed -> fail(outcome.value.code.text)
 			is RuntimeOutcome.Succeeded ->
-				if ((outcome.value as RuntimeResponse.RecoveryCodeChecked).accepted) steps += RecoverStep.RecoveryKey else fail(R.string.recover_code_wrong)
+				if ((outcome.value as RuntimeResponse.RecoveryCodeChecked).accepted) {
+					kit = null
+					steps += RecoverStep.RecoveryKey
+				} else fail(R.string.recover_code_wrong)
 		}
 	}
 
-	fun takeKey() {
-		if (recoveryKey.isRight()) steps += RecoverStep.Password
+	/** Core checks the old key and makes the two of the new sheet. Nothing has changed yet. */
+	fun checkKey() = work {
+		if (!recoveryKey.isRight()) return@work
+		// Whoever comes back with the same key may have saved the new sheet already, so it stays the same.
+		val key = recoveryKey.text.text.toString()
+		if (kit == null || key != replacedKey) kit = prepare(key)
+		replacedKey = key
+		if (kit != null) steps += RecoverStep.Password
 	}
 
-	fun recover() = work {
-		val new = password.text.text.toString()
-		if (password.isTooShort) return@work fail(R.string.master_password_too_short)
-		if (new != again.text.toString()) {
-			isNotTheSame = true
-			return@work
+	private suspend fun prepare(key: String): EmergencyKit? {
+		val serverUrl = findServer()?.serverUrl
+		if (serverUrl == null) {
+			recoveryKey.problem = R.string.recover_password_no_connection
+			return null
 		}
-		when (val outcome = core.request(RuntimeRequest.RecoverAccount(newMasterPassword = new, recoveryKey = recoveryKey.text.text.toString()))) {
+		when (val outcome = core.request(RuntimeRequest.PrepareRecovery(key))) {
 			is RuntimeOutcome.Succeeded ->
 				when (val answer = outcome.value) {
-					is RuntimeResponse.AccountRecovered -> show(answer)
-					else -> {
-						steps.removeAt(steps.lastIndex)
-						recoveryKey.problem = R.string.recover_key_rejected
-					}
+					is RuntimeResponse.RecoveryPrepared ->
+						return EmergencyKit(email = address(), recoveryKey = answer.recoveryKey, secretKey = answer.secretKey, serverUrl = serverUrl)
+					else -> recoveryKey.problem = R.string.recover_key_rejected
 				}
-			is RuntimeOutcome.Failed ->
-				when (val code = outcome.value.code) {
-					// The code still counts, so the person stays here and tries again later.
-					RuntimeErrorCode.RateLimited -> fail(code.text)
-					RuntimeErrorCode.ConnectionRequired, RuntimeErrorCode.RetryableTransport -> fail(R.string.recover_password_no_connection)
-					else -> begin(if (code in MAYBE_APPLIED) NotRecovered.Unknown else NotRecovered.NotChanged)
-				}
+			is RuntimeOutcome.Failed -> {
+				val code = outcome.value.code
+				if (code in MAY_TRY_AGAIN) recoveryKey.problem = code.text else begin(NotRecovered.NotChanged)
+			}
 		}
+		return null
 	}
 
-	private suspend fun show(answer: RuntimeResponse.AccountRecovered) {
-		val accountId = answer.accountId
-		val whole = accountId?.let { core.request(RuntimeRequest.ReadServerAddress(it)) as? RuntimeOutcome.Succeeded }
-		val kit =
-			EmergencyKit(
-				email = address(),
-				recoveryKey = recoveryKey.text.text.toString(),
-				secretKey = answer.secretKey,
-				// The keys are shown only now, so a missing address does not hold them back.
-				serverUrl = (whole?.value as? RuntimeResponse.ServerAddress)?.address ?: who.serverUrl,
-			)
-		val status = core.observe(ObservationRequest.RuntimeStatus(accountId = null)).filterNotNull().first() as RuntimeProjection.RuntimeStatus
-		val name = status.value.accounts.find { it.accountId == accountId }?.displayIdentity?.name.orEmpty()
-		recovered = Recovered(kit, name.ifEmpty(::address), accountId)
-		steps += RecoverStep.Kit
-		steps.removeRange(0, steps.lastIndex)
-		forgetWords()
-	}
-
-	private fun begin(why: NotRecovered) {
-		ended = why
-		steps.removeRange(1, steps.size)
-		forgetWords()
+	fun takePassword() {
+		problem = null
+		when {
+			password.isTooShort -> fail(R.string.master_password_too_short)
+			!password.text.text.contentEquals(again.text) -> isNotTheSame = true
+			else -> steps += RecoverStep.Kit
+		}
 	}
 
 	fun noteSaved(isSaved: Boolean) {
@@ -212,13 +204,34 @@ class RecoverViewModel(
 	/** Whoever has looked at the sheet can write its end. The settings say that from now on. */
 	fun check() {
 		val typed = lastCharacters.text.toString()
-		val now = recovered ?: return
-		if (typed.length != LAST_CHARACTERS || now.kit.secretKey?.endsWith(typed) != true) return fail(R.string.kit_check_wrong)
-		if (now.accountId != null) scope.launch { core.request(RuntimeRequest.CheckEmergencyKit(accountId = now.accountId, lastCharacters = typed)) }
-		finish()
+		if (typed.length != LAST_CHARACTERS || kit?.secretKey?.endsWith(typed) != true) return fail(R.string.kit_check_wrong)
+		recover(typed)
 	}
 
-	fun finish() = onDone(recovered?.accountId)
+	fun checkLater() = recover(null)
+
+	/** Only now the new sheet counts, and the old one does not any more. */
+	private fun recover(lastCharacters: String?) = work {
+		when (val outcome = core.request(RuntimeRequest.RecoverAccount(newMasterPassword = password.text.text.toString()))) {
+			is RuntimeOutcome.Succeeded -> {
+				val accountId = (outcome.value as RuntimeResponse.AccountRecovered).accountId
+				if (accountId != null && lastCharacters != null) scope.launch { core.request(RuntimeRequest.CheckEmergencyKit(accountId = accountId, lastCharacters = lastCharacters)) }
+				onDone(accountId)
+			}
+			is RuntimeOutcome.Failed ->
+				when (val code = outcome.value.code) {
+					RuntimeErrorCode.RateLimited -> fail(code.text)
+					in MAY_TRY_AGAIN -> fail(R.string.recover_password_no_connection)
+					else -> begin(if (code in MAYBE_APPLIED) NotRecovered.Unknown else NotRecovered.NotChanged)
+				}
+		}
+	}
+
+	private fun begin(why: NotRecovered) {
+		ended = why
+		steps.removeRange(1, steps.size)
+		forgetWords()
+	}
 
 	private fun fail(@StringRes text: Int) {
 		problem = text
@@ -237,11 +250,14 @@ class RecoverViewModel(
 		}
 	}
 
-	private fun forgetWords() = listOf(code, recoveryKey.text, password.text, again).forEach(TextFieldState::clearText)
+	private fun forgetWords() {
+		listOf(code, recoveryKey.text, password.text, again, lastCharacters).forEach(TextFieldState::clearText)
+		kit = null
+		replacedKey = null
+	}
 
 	override fun onCleared() {
 		forgetWords()
-		recovered = null
 		// Core keeps the proof of the address until then.
 		scope.launch { core.request(RuntimeRequest.DiscardAccountSetup) }
 	}
