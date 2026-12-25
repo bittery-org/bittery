@@ -4006,6 +4006,9 @@ pub enum AccountWaitingReason {
     DeviceSignedOut,
     /// The person is not in the Team any more, so nothing of the Account is left here.
     RemovedFromTeam,
+    /// The person deleted the Account on another Device, so nothing of it is left here. Nobody can sign in
+    /// to it again.
+    AccountDeleted,
     /// The Server wants the secret part of its address, which is a new one now. Everything here stays,
     /// and a sign-in with the whole address goes on.
     ServerClosed,

@@ -1,5 +1,6 @@
 //! What a device hears whose Session is over, through the routes.
 use axum::http::{Method, StatusCode};
+use serde_json::json;
 use sqlx::query;
 
 use crate::{
@@ -108,6 +109,41 @@ async fn a_removal_from_the_team_is_said_and_leaving_is_not() {
 
         assert_eq!(hears(&app, &bob.token).await, "REMOVED_FROM_TEAM");
         assert_eq!(hears(&app, &carol.token).await, "UNAUTHORIZED");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn every_device_hears_that_the_account_was_deleted() {
+    with_api_test_app("signed_out_deleted", |app| async move {
+        seed(&app).await;
+        seed_user(&app.pool, "dora", "dora", "dora@example.com").await;
+        let here = app.issue_session("dora").await;
+        let away = app.issue_session("dora").await;
+        let bob = app.issue_session("bob").await;
+
+        let mut headers = authenticated_json_headers(&here.token);
+        let request = "018f05c4-7b6a-4a89-9237-2e612fa96e01";
+        headers.insert("idempotency-key", request.parse().unwrap());
+        let confirmed = Some(json!({ "confirmEmail": "dora@example.com" }));
+        let answer = app
+            .api_json(Method::DELETE, "/api/v1/users/me", confirmed, headers)
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+
+        for token in [&here.token, &away.token] {
+            assert_eq!(hears(&app, token).await, "ACCOUNT_DELETED");
+        }
+        let bobs = authenticated_json_headers(&bob.token);
+        let bobs = app.api_json(Method::GET, "/api/v1/sync/changes", None, bobs);
+        assert_eq!(bobs.await.status, StatusCode::OK);
+        let kept: Vec<String> =
+            sqlx::query_scalar("SELECT row_to_json(ended_session)::text FROM ended_session")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(kept.len(), 2);
+        assert!(!kept.concat().contains("dora"), "{kept:?}");
     })
     .await;
 }

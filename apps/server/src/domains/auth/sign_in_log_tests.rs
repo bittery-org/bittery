@@ -325,14 +325,7 @@ async fn a_sign_in_or_a_recovery_code_that_cannot_be_logged_did_not_happen() {
         let sent = post(&app, "recovery-verifications", request, HOME).await;
         assert_eq!(sent.status, StatusCode::OK, "{}", sent.body);
         let code = json!({ "email": BOB, "code": latest_recovery_code(&app.pool, BOB).await });
-        let recover = || {
-            post(
-                &app,
-                "recovery-verifications/verify",
-                code.clone(),
-                HOME,
-            )
-        };
+        let recover = || post(&app, "recovery-verifications/verify", code.clone(), HOME);
 
         accept_log_entries(&app, "audit_log", false).await;
         let refused = sign_in(&app, BOB, HOME, Some(&bob)).await;
