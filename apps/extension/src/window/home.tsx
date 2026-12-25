@@ -380,6 +380,9 @@ function useStart(
 	const people = fitting("identity");
 	const cards = fitting("credit-card");
 	const isAnyHere = here.length + people.length + cards.length > 0;
+	/** Other services of the same computer at home. None of them is meant here. */
+	const sameHost = page?.found.sameHost ?? [];
+	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	const recent = usedLast
 		.filter(
 			(item) =>
@@ -388,9 +391,6 @@ function useStart(
 		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
-	/** Other services of the same computer at home. None of them is meant here. */
-	const sameHost = page?.found.sameHost ?? [];
-	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	/** Core looks into every open Account, and the window shows one. */
 	const elsewhere = accounts.filter(
 		(it) =>
