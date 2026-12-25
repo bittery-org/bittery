@@ -104,6 +104,38 @@ struct EntryTests {
 		#expect(login(model.draft).totpSecret == "")
 	}
 
+	@Test func aPasskeyGoesWithTheFormAndNotBefore() async throws {
+		let core = FormCore(saved: .accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
+		var login = PublicLoginItemData(title: "Shop")
+		login.passkeys = ["first", "second"].map {
+			PublicPasskey(
+				algorithm: -7, createdAt: "", credentialId: $0, publicKey: "", rpId: "shop.example", rpName: "Shop", signCount: 0, transports: [],
+				userDisplayName: "", userHandle: "", userName: "lena")
+		}
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop(data: .login(data: login), hasTotp: false))
+		model.remove(login.passkeys[0])
+		#expect(model.isChanged)
+		model.bringBack("first")
+		#expect(!model.isChanged)
+		model.remove(login.passkeys[1])
+		#expect(await model.save() == "shop")
+		let sent = await core.requests.compactMap { if case .updateItem(_, _, _, _, let removed) = $0 { removed } else { nil } }
+		#expect(sent == [["second"]])
+	}
+
+	@Test func onlyAPasswordThatBitteryMadeIsNotedWhenItIsSaved() async {
+		for (isMade, count) in [(true, 1), (false, 0)] {
+			let core = FormCore()
+			let model = new(.login, core)
+			model.write(.title, "Shop")
+			model.use(made: "made")
+			if !isMade { model.write(.password, "mine") }
+			#expect(await model.save() == "new")
+			let noted = await core.requests.filter { if case .noteMadePassword(_, _, "made", nil) = $0 { true } else { false } }
+			#expect(noted.count == count)
+		}
+	}
+
 	/// Whoever changes only the name must find everything else as it was, also what the form does not show.
 	@Test func aFormThatNobodyTouchesSaysWhatTheItemSaid() throws {
 		let fields = [CustomField(id: "f", label: "Number", type: .text, value: "4711")]

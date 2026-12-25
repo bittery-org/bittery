@@ -157,9 +157,11 @@ export function UnlockPage({
 				if (code !== "CREDENTIALS_REJECTED") return refuse(errorText(error));
 				tries.current += 1;
 				refuse(
-					tries.current < STUBBORN_TRIES
-						? m.unlock_wrong()
-						: m.unlock_wrong_again(),
+					waitingReason === "reauthenticationRequired"
+						? m.unlock_wrong_ended()
+						: tries.current < STUBBORN_TRIES
+							? m.unlock_wrong()
+							: m.unlock_wrong_again(),
 				);
 			}
 		});
