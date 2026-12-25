@@ -20,6 +20,15 @@ for release in 1 2; do
 done
 
 prepare 90.0.1
+# While Postgres makes a new database, it already answers inside its container, and then ends once more. On a
+# small computer that takes a while, and nobody may take it for ready.
+mkdir slow
+echo 'SELECT pg_sleep(12);' > slow/slow.sql
+chmod -R a+rX slow
+cat >> docker-compose.override.yml <<'OVERRIDE'
+  postgres:
+    volumes: ["./slow:/docker-entrypoint-initdb.d:ro"]
+OVERRIDE
 
 sql() { docker compose exec -T postgres psql -U bittery -d bittery -qtAc "$1"; }
 history() { sql "SELECT id FROM sync_history"; }
@@ -28,7 +37,7 @@ same() { [[ "$1" == "$2" ]] || { echo "expected: $2"; echo "got:      $1"; exit 
 refused() { if "$@" > "$place/said" 2>&1; then echo "this should not work: $*"; exit 1; fi; }
 
 step="the start"
-docker compose up -d --quiet-pull 2>/dev/null
+docker compose up -d --quiet-pull 2> "$place/said" || { cat "$place/said"; docker compose logs --tail 5 server; exit 1; }
 ./bittery check-new
 sql "INSERT INTO person VALUES ('Lena')"
 sql "INSERT INTO session VALUES ('of a phone')"
