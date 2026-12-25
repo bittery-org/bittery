@@ -400,7 +400,8 @@ pub(crate) use credentials::{
     request_email_change_code, store_recovery_key, update_email,
 };
 pub(crate) use devices::{
-    do_refresh_session, end_session, get_me, list_devices, rename_device, revoke_device,
+    create_extension_session, do_refresh_session, end_session, get_me, list_devices, rename_device,
+    revoke_device,
 };
 #[cfg(test)]
 use login::validate_login_attempt_id;

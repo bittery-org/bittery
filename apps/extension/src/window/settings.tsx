@@ -3,11 +3,13 @@ import {
 	LanguageLine,
 	LockLine,
 	SettingLine,
+	useItems,
 	usePlatform,
 } from "@bittery/app/for-extension";
-import { Button } from "@bittery/ui";
-import { IconArrowUpRight } from "@bittery/ui/icons";
-import { useState } from "react";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { Button, IconButton } from "@bittery/ui";
+import { IconArrowUpRight, IconX } from "@bittery/ui/icons";
+import { useCallback, useEffect, useState } from "react";
 import {
 	chooseTheme,
 	readStoredThemePreference,
@@ -15,8 +17,9 @@ import {
 } from "@/lib/theme";
 import { useI18n } from "@/providers/i18n-provider";
 import { useIsInApp } from "./app";
-import { Page, Sheet } from "./frame";
-import { openWebsite } from "./page";
+import { attempt } from "./attempt";
+import { Heading, Page, Sheet } from "./frame";
+import { hostOf, openWebsite } from "./page";
 
 /** What belongs to this browser. Everything else is in Bittery itself. */
 export function Settings({ onBack }: { onBack: () => void }) {
@@ -54,6 +57,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
 				)}
 				<LanguageLine />
 			</Sheet>
+			<QuietWebsites />
 			<Button
 				variant="quiet"
 				onClick={() => openWebsite(`${serverUrl}/settings`)}
@@ -63,5 +67,45 @@ export function Settings({ onBack }: { onBack: () => void }) {
 				{m.window_all_settings()}
 			</Button>
 		</Page>
+	);
+}
+
+/** Where somebody said that they never want to be asked. */
+function QuietWebsites() {
+	const { m } = useI18n();
+	const { accountId } = useItems();
+	const runtime = useRuntimeClient();
+	const [websites, setWebsites] = useState<readonly string[]>([]);
+	const look = useCallback(async () => {
+		if (accountId === null) return;
+		setWebsites(await runtime.quietWebsites(accountId).catch(() => []));
+	}, [runtime, accountId]);
+	useEffect(() => void look(), [look]);
+	if (accountId === null || websites.length === 0) return null;
+	const askAgain = (address: string) =>
+		attempt(async () => {
+			await runtime.setQuietWebsite({ accountId, address, isQuiet: false });
+			await look();
+		});
+	return (
+		<>
+			<Heading>{m.window_quiet()}</Heading>
+			<Sheet>
+				{websites.map((address) => (
+					<li
+						key={address}
+						className="flex min-h-11 items-center gap-2 pr-1.5 pl-3 not-first:border-t"
+					>
+						<span className="min-w-0 flex-1 truncate">{hostOf(address)}</span>
+						<IconButton
+							label={m.window_quiet_end({ website: hostOf(address) })}
+							onClick={() => void askAgain(address)}
+						>
+							<IconX />
+						</IconButton>
+					</li>
+				))}
+			</Sheet>
+		</>
 	);
 }

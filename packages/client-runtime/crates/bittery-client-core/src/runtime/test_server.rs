@@ -174,6 +174,9 @@ pub(super) struct ServerState {
     /// The service that knows leaked passwords: whole hashes, and how often each was found.
     pub(super) leaks: Vec<(String, u64)>,
     pub(super) asked_about_leaks: Vec<Received>,
+    /// The Digital Asset Links of a website, with their status. Nobody answers for the others.
+    pub(super) asset_links: HashMap<String, (u16, String)>,
+    pub(super) asked_for_links: Vec<Value>,
     /// Something else that comes back from there. `None` is no answer.
     pub(super) leak_service: Option<Option<Value>>,
     /// Asks for this many instead of what the Account has.
@@ -1315,6 +1318,8 @@ impl TestServer {
                 issued_tokens: 0,
                 leaks: Vec::new(),
                 asked_about_leaks: Vec::new(),
+                asset_links: HashMap::new(),
+                asked_for_links: Vec::new(),
                 leak_service: None,
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
@@ -1395,7 +1400,15 @@ impl TestServer {
                 key: TEST_VAULT_KEY,
                 key_version: 1,
                 wrapped_key: wrapped_vault_key(holds, vault_id, &TEST_VAULT_KEY, 1),
-                others: Vec::new(),
+                others: match holds {
+                    Holds::AsOwner => Vec::new(),
+                    // Whoever made it and gave this person access.
+                    Holds::AsMember => vec![ServerMember {
+                        id: "user-vera".into(),
+                        name: "Vera".into(),
+                        role: "owner",
+                    }],
+                },
                 former: Vec::new(),
             });
             state.event("vault_created", "vault", vault_id, Some(vault_id));
@@ -1725,6 +1738,14 @@ impl SerializedHttpExecutor for TestServer {
         }
         for secret in [DOOR, NEIGHBOUR_DOOR] {
             assert!(!url.contains(secret), "the secret is in {url}");
+        }
+        if let Some(website) = url.strip_suffix("/.well-known/assetlinks.json") {
+            let mut state = self.state();
+            state.asked_for_links.push(request.clone());
+            let answer = state.asset_links.get(website).map(|(status, body)| {
+                json!({ "type": "completed", "status": status, "headers": [], "body": body.as_bytes() })
+            });
+            return Ok(answer.unwrap_or_else(network_failure).to_string());
         }
         if url.starts_with("https://api.pwnedpasswords.com/") {
             return Ok(self.state().known_leaks(received(&request)).to_string());

@@ -53,10 +53,13 @@ const vault = (keyId: string) =>
 		],
 	}) as unknown as RuntimeVaultOption;
 
-const show = (keyId: string) =>
+const show = (keyId: string, more: Partial<RuntimeVaultOption> = {}) =>
 	render(
 		<VaultKeyTalkProvider>
-			<UnconfirmedKeyNotice vault={vault(keyId)} keyId={keyId} />
+			<UnconfirmedKeyNotice
+				vault={{ ...vault(keyId), ...more }}
+				keyId={keyId}
+			/>
 		</VaultKeyTalkProvider>,
 	);
 const click = async (name: string) => {
@@ -98,4 +101,19 @@ test("when the key has changed again meanwhile, the person reads it and can answ
 	await waitFor(() => expect(failed).toHaveBeenCalledWith(errorText(replaced)));
 	await click("key_talk_yes");
 	await waitFor(() => expect(said).toHaveBeenCalledWith("key_talk_confirmed"));
+});
+
+test("in an own vault nobody has to be called, and the person says whom it comes from", async () => {
+	const own = { isKeyNotMadeByYou: true, members: [] };
+	show("key-5", own);
+	expect(screen.getByText("key_own_notice")).toBeTruthy();
+	await click("key_notice_ask");
+	expect(await screen.findByText("key_own_title")).toBeTruthy();
+	await click("key_own_no");
+	expect(await screen.findByText("key_own_new_vault")).toBeTruthy();
+	expect(confirmVaultKey).not.toHaveBeenCalled();
+	await click("understood");
+	await click("key_notice_ask_again");
+	await click("key_own_yes");
+	await waitFor(() => expect(confirmVaultKey).toHaveBeenCalledTimes(1));
 });

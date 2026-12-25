@@ -18,7 +18,7 @@ We appreciate responsible disclosure and will credit reporters (with permission)
 
 ## Security Model Overview
 
-Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not cover somebody who controls the running server and hands out a false public key when a vault is shared for the first time. Vaults that nobody shares are not affected.
+Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not cover somebody who controls the running server and hands out a false public key when a vault is shared for the first time. Vaults that nobody shares are not affected: your device takes no key for them that somebody else has made, unless you say yes to it.
 
 ### What the Server Stores
 
@@ -193,9 +193,7 @@ What this cannot do:
 
 ### Travel Mode
 
-For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
-
-The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and an ID and the checksum of an encrypted key for each vault the device has had. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
+For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
 
 ### Login Rate Limiting
 
@@ -251,7 +249,7 @@ An invitation carries no keys. It can name vaults, and after the person has join
 
 **What the first key means.** The key pair of a user is made with the account and never changes. Your device remembers the first key it uses for an account and refuses every other one, when you share and when a vault key is replaced. This is stored locally for your own account and server. It survives locking, restarting the app, and signing out and in again. It says nothing about who is behind an account: somebody with a new account, or an account that only looks like theirs, has a new key, and your device takes it for a new person. A new device, or an account that is removed and added again, starts from what the server says then.
 
-**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected. The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
+**What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-the-web-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
 
 **Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a versioned, domain-separated canonical public-key encoding, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
@@ -284,11 +282,13 @@ For a shared vault the server hands out your wrapped copy of the key. The web ap
 - it opens items your device already had, with the same content. At least two items and at least half of all that the vault had on this device have to agree, and none may differ, or
 - you confirm it yourself, after asking the person who manages the vault.
 
-Until then you can read the vault. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made. A vault that disappears and comes back is compared with the key it had.
+**In a vault of your own, the first key does not count by itself.** You wrap the key of a vault that you make with your own Master Unlock Key, which nobody else can do. If the server names another kind of key for a vault that belongs to you, the app asks whether you know who it comes from. That is right if you took the vault over after its owner left, or if an admin of the vault replaced the key. Otherwise say no.
+
+Until then you can read the vault. New changes are refused, and changes you made before wait on your device. A vault you created starts with the key your device made, also the first one of a new account. A vault that disappears and comes back is compared with the key it had.
 
 This does not cover everything:
 
-- **The first key.** A device that gets a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it.
+- **The first key of a vault that somebody else owns.** A device that gets such a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it. Whose vault it is comes from the server too. So on a new device, a server under somebody else's control could show a vault of yours as one that another person owns. You would see that person as its owner.
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.

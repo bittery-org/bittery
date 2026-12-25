@@ -394,6 +394,11 @@ impl Runtime {
             };
             accounts[target.index].failure = unless_locked(target, released);
         }
+        #[cfg(feature = "mobile")]
+        {
+            let opened = accounts.iter().filter(|it| it.failure.is_none());
+            self.note_person(&opened.map(|it| it.account_id.clone()).collect::<Vec<_>>());
+        }
         Ok(RuntimeResponse::BiometricUnlock { accounts })
     }
 

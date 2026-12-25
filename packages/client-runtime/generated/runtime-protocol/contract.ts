@@ -415,6 +415,13 @@ type: "noted"
 passwords: MadePassword[]
 type: "madePasswords"
 } | {
+type: "quietWebsites"
+websites: string[]
+} | {
+/**
+ * Something of the Login is still to come, see `FillInNext`.
+ */
+hasMore: boolean
 type: "filledIn"
 /**
  * Only what was asked for and what the Item has.
@@ -552,6 +559,7 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
  * translation table between the two.
  */
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
+export type UnconfirmedKeyReason = ("replaced" | "notMadeByYou")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
 /**
@@ -1172,7 +1180,18 @@ accountId: string
 address: string
 isForeign: boolean
 itemId: string
+/**
+ * Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages
+ * after this one, through `FillInNext`.
+ */
+place: (string | null)
 type: "fillIn"
+wanted: PageValue[]
+} | {
+address: string
+place: string
+type: "fillInNext"
+userName: (string | null)
 wanted: PageValue[]
 } | {
 accountId: string
@@ -1276,6 +1295,14 @@ waitsFor: (string | null)
 } | {
 accountId: string
 type: "readMadePasswords"
+} | {
+accountId: string
+address: string
+isQuiet: boolean
+type: "setQuietWebsite"
+} | {
+accountId: string
+type: "readQuietWebsites"
 } | {
 accountId: string
 isOn: boolean
@@ -1943,10 +1970,14 @@ role: ("owner" | "admin" | "member" | "read-only")
  */
 shortForm?: (string | null)
 /**
- * Set while the Vault has a new key that Core could not check. The Vault can be read, and
+ * Set while the Vault has a key that Core could not check. The Vault can be read, and
  * nothing is saved or shared in it until `ConfirmVaultKey` names this key.
  */
 unconfirmedKeyId?: (string | null)
+/**
+ * Why the person is asked about that key. The request is the same for both.
+ */
+unconfirmedKeyReason?: (UnconfirmedKeyReason | null)
 vaultId: string
 vaultType: VaultProjectionType
 }

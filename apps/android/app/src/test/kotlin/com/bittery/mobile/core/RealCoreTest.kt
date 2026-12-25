@@ -42,7 +42,6 @@ import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.Words
-import com.bittery.mobile.ui.components.Secret
 import com.bittery.mobile.ui.items.OpenItem
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Line
@@ -341,7 +340,7 @@ class RealCoreTest {
 					val form = EntryViewModel(core, accountId, item.itemId, "", null, "", Locale.GERMAN)
 					while (!form.isOpen) delay(20)
 					form.form.text(Line.Title).setTextAndPlaceCursorAtEnd("New")
-					form.save()
+					form.save(emptyList())
 				}
 			assertTrue("${item.category}: $saved", saved is Saved.Done)
 			val (after, keyAfter) = read(item.itemId)
@@ -362,7 +361,7 @@ class RealCoreTest {
 				core.answer(RuntimeRequest.PermanentlyDeleteItem(accountId, itemId))
 				core.observe(ObservationRequest.OpenItem(accountId, itemId)).first { (it as RuntimeProjection.OpenItem?)?.value?.item == null }
 				assertTrue(form.isChanged)
-				form.save()
+				form.save(emptyList())
 			}
 		assertTrue("$saved", saved is Saved.NotSaved)
 		val places = core.observe(ObservationRequest.ItemPlaces(accountId)).first { it != null && it.places.unsaved.isNotEmpty() }.places

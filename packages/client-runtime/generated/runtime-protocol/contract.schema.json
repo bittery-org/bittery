@@ -7108,6 +7108,14 @@
             "itemId": {
               "type": "string"
             },
+            "place": {
+              "description": "Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages\nafter this one, through `FillInNext`.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
             "type": {
               "type": "string",
               "const": "fillIn"
@@ -7126,7 +7134,45 @@
             "itemId",
             "address",
             "wanted",
-            "isForeign"
+            "isForeign",
+            "place"
+          ]
+        },
+        {
+          "description": "The page that is there now after a `FillIn` with this `place`. Core hands out the password and the\none-time code once each, for three minutes, until the next Lock and only to a page that fits the\nLogin like the first one. `address` comes from the browser, and `user_name` is the one that the page\nshows. Without `has_more` in the answer it is over.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "place": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "fillInNext"
+            },
+            "userName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PageValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "place",
+            "address",
+            "userName",
+            "wanted"
           ]
         },
         {
@@ -7631,6 +7677,50 @@
             "type": {
               "type": "string",
               "const": "readMadePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "isQuiet": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setQuietWebsite"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "isQuiet"
+          ]
+        },
+        {
+          "description": "Answers `QuietWebsites`, the last one first.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readQuietWebsites"
             }
           },
           "additionalProperties": false,
@@ -9942,6 +10032,30 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "quietWebsites"
+            },
+            "websites": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "websites"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hasMore": {
+              "description": "Something of the Login is still to come, see `FillInNext`.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
               "const": "filledIn"
             },
             "values": {
@@ -9955,7 +10069,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "values"
+            "values",
+            "hasMore"
           ]
         },
         {
@@ -11556,6 +11671,20 @@
         "password"
       ]
     },
+    "UnconfirmedKeyReason": {
+      "oneOf": [
+        {
+          "description": "Somebody who manages the Vault may have replaced its key. The person can ask them.",
+          "type": "string",
+          "const": "replaced"
+        },
+        {
+          "description": "The Vault belongs to the person, and still somebody else made its key. That is right only if they\ntook it over from somebody who left, or if somebody who manages it with them replaced the key. There\nmay be nobody to ask but themselves.",
+          "type": "string",
+          "const": "notMadeByYou"
+        }
+      ]
+    },
     "UnlockKeyRequest": {
       "description": "The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).\nWhoever passes this on learns nothing from it.",
       "type": "object",
@@ -11878,10 +12007,21 @@
           ]
         },
         "unconfirmedKeyId": {
-          "description": "Set while the Vault has a new key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
+          "description": "Set while the Vault has a key that Core could not check. The Vault can be read, and\nnothing is saved or shared in it until `ConfirmVaultKey` names this key.",
           "type": [
             "string",
             "null"
+          ]
+        },
+        "unconfirmedKeyReason": {
+          "description": "Why the person is asked about that key. The request is the same for both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnconfirmedKeyReason"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "vaultId": {

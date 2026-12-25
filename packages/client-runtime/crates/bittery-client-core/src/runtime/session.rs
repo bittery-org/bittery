@@ -141,6 +141,7 @@ pub(super) struct Session {
     ratings: Mutex<Ratings>,
     /// Files on their way and exports. They end as soon as one Vault disappears.
     transfers: Mutex<Lifetime>,
+    pub(super) steps: super::fill_steps::FillSteps,
     /// The last field, so that the keys are gone before the end of the lifetime is known.
     pub(super) alive: Alive,
 }
@@ -154,6 +155,7 @@ impl Session {
             #[cfg(feature = "mobile")]
             ratings: Mutex::default(),
             transfers: Mutex::default(),
+            steps: Default::default(),
             alive,
         }
     }
@@ -275,6 +277,12 @@ pub(super) struct Access {
     sign_in: Lifetime,
     /// What waits for the next request of a signup, a recovery or a new key.
     pub(super) setup: Option<AccountSetup>,
+    /// The person was here a moment ago.
+    #[cfg(feature = "mobile")]
+    pub(super) person: Option<super::phone_passkeys::Person>,
+    /// Apps that a website has named as its own, until the next Lock.
+    #[cfg(feature = "mobile")]
+    pub(super) app_links: std::collections::HashSet<super::app_links::AppLink>,
     observers: BTreeMap<u64, Observer>,
     next_observer: u64,
     /// Counts what hosts can see besides the Items and the accepted work.
@@ -317,6 +325,11 @@ impl Access {
         account_id: &AccountId,
         closed_as: Option<AccountAccessState>,
     ) -> Ended {
+        #[cfg(feature = "mobile")]
+        {
+            self.person = None;
+            self.app_links.clear();
+        }
         let account = self.account(account_id);
         account.session = None;
         account.asked_unlock = None;

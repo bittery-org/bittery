@@ -15,8 +15,8 @@ mod credential_change;
 use async_trait::async_trait;
 use bittery_crypto_core::{
     current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,
-    derive_keys_from_master_key, derive_master_key, encrypt_vault_key_with_muk, encrypt_with_aad,
-    generate_encryption_key,
+    derive_keys_from_master_key, derive_master_key, encrypt_vault_key_for_member,
+    encrypt_vault_key_with_muk, encrypt_with_aad, generate_encryption_key,
     srp6a::{HashAlgorithm, PrimeGroup},
     AadContext, EncryptedData, SrpServer, VaultKeyWrapContext, WrappedVaultKeyData,
 };
@@ -100,6 +100,8 @@ struct SetupState {
     too_often: Option<&'static str>,
     /// Sign-ins are answered, and what follows them is not.
     no_refresh: bool,
+    /// The Vaults come with a key that the Server made, and as if they belonged to somebody else.
+    names_its_own_key: bool,
     /// The tokens that still open a Session.
     sessions: Vec<String>,
     items: Vec<Value>,
@@ -179,12 +181,22 @@ impl SetupServer {
                 .iter()
                 .filter(|(id, ..)| id != SHARED_VAULT)
                 .map(|(id, key, version)| {
-                    json!({
+                    let mut vault = json!({
                         "id": id, "name": "Personal", "vaultType": "personal", "icon": null,
                         "imageUrl": null, "role": "owner", "encryptedVaultKey": key,
                         "keyVersion": version,
                         "keyRotationDue": false, "members": [], "formerMembers": []
-                    })
+                    });
+                    if state.names_its_own_key {
+                        vault["encryptedVaultKey"] = json!(key_of_the_server(&state.users[&email]));
+                        vault["vaultType"] = json!("team");
+                        vault["role"] = json!("admin");
+                        vault["members"] = json!([{
+                            "userId": "invented", "name": "Invented", "role": "owner",
+                            "email": "invented@example.com"
+                        }]);
+                    }
+                    vault
                 })
                 .collect();
             let (phase, rows) = if query.contains("phase=vaults") {
@@ -1276,4 +1288,51 @@ async fn a_vault_that_the_server_already_has_is_not_created_again() {
     assert_eq!(waiting.operation_id, creation.operation_id);
     assert_eq!(waiting.request, creation.request);
     open_as_the_person(&server.user(), NEW_PASSWORD, &new);
+}
+
+/// Anybody can wrap a key for a public key, also the Server.
+fn key_of_the_server(user: &StoredUser) -> String {
+    let key = generate_encryption_key();
+    encrypt_vault_key_for_member(&key, &user.public_key).unwrap()
+}
+
+async fn saves(device: &Device, account_id: &AccountId) -> Result<RuntimeResponse, RuntimeError> {
+    let snapshot = device.runtime.replica.snapshot(account_id).unwrap();
+    let vault_id = snapshot.vaults.keys().next().unwrap().clone();
+    device
+        .request(RuntimeRequest::CreateItem {
+            account_id: account_id.clone(),
+            vault_id,
+            draft: super::test_runtime::login("Secret"),
+        })
+        .await
+}
+
+#[tokio::test]
+async fn the_first_vault_keeps_the_key_that_was_made_at_the_signup() {
+    let server = SetupServer::new();
+    server.state.lock().unwrap().names_its_own_key = true;
+    let (device, _, account_id) = Device::signed_up(&server).await;
+
+    let error = saves(&device, &account_id).await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+
+    let server = SetupServer::new();
+    let (device, _, account_id) = Device::signed_up(&server).await;
+    saves(&device, &account_id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_recovery_keeps_the_keys_that_it_opened() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    server.state.lock().unwrap().names_its_own_key = true;
+    let device = Device::new(&server).await;
+    device.change_the_password(&kit).await;
+
+    let account_id = runtime_status(&device.runtime).accounts[0]
+        .account_id
+        .clone();
+    let error = saves(&device, &account_id).await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed);
 }

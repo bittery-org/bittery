@@ -24,6 +24,8 @@ mod my_invitations;
 mod passkeys;
 #[cfg(feature = "mobile")]
 mod password_report;
+#[cfg(feature = "mobile")]
+mod phone_passkeys;
 mod server_search;
 mod team_admin;
 mod team_page;
@@ -52,6 +54,8 @@ pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
     ReportedPassword,
 };
+#[cfg(feature = "mobile")]
+pub use phone_passkeys::{NewPhonePasskey, PasskeyCaller, PhonePasskeyUse};
 pub use server_search::ServerSearch;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
@@ -715,6 +719,21 @@ pub enum RuntimeRequest {
         address: String,
         wanted: Vec<PageValue>,
         is_foreign: bool,
+        /// Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages
+        /// after this one, through `FillInNext`.
+        #[serde(default)]
+        place: Option<String>,
+    },
+    /// The page that is there now after a `FillIn` with this `place`. Core hands out the password and the
+    /// one-time code once each, for three minutes, until the next Lock and only to a page that fits the
+    /// Login like the first one. `address` comes from the browser, and `user_name` is the one that the page
+    /// shows. Without `has_more` in the answer it is over.
+    FillInNext {
+        place: String,
+        address: String,
+        #[serde(default)]
+        user_name: Option<String>,
+        wanted: Vec<PageValue>,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
@@ -768,6 +787,39 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         passkey: NewPasskey,
+    },
+    /// `FindPasskeys` for whatever asks a phone.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindPhonePasskeys {
+        caller: PasskeyCaller,
+        #[serde(default)]
+        rp_id: Option<String>,
+        allowed: Vec<String>,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindPhonePasskeyPlaces {
+        caller: PasskeyCaller,
+        #[serde(default)]
+        rp_id: Option<String>,
+        user_name: String,
+    },
+    /// Answers `PersonRequired` when the website wants to know that the person is there and Core has
+    /// seen no proof within the last minute. An unlock is one, and it counts once.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    UsePhonePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: PhonePasskeyUse,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    CreatePhonePasskey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        passkey: NewPhonePasskey,
     },
     DuplicateItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -853,6 +905,18 @@ pub enum RuntimeRequest {
     },
     /// Answers `MadePasswords`, the last one first.
     ReadMadePasswords {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
+    /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
+    SetQuietWebsite {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        is_quiet: bool,
+    },
+    /// Answers `QuietWebsites`, the last one first.
+    ReadQuietWebsites {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
@@ -1353,9 +1417,15 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::FindLogins { .. }
             | Self::FillIn { .. }
+            | Self::FillInNext { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
+            #[cfg(feature = "mobile")]
+            Self::FindPhonePasskeys { .. }
+            | Self::FindPhonePasskeyPlaces { .. }
+            | Self::UsePhonePasskey { .. }
+            | Self::CreatePhonePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::UsePasskey { .. }
@@ -1364,6 +1434,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
+            Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
                 .debug_struct("SetLeakCheck")
                 .field("is_on", is_on)
@@ -1567,7 +1639,12 @@ impl RuntimeRequest {
             | Self::PrepareEmailChange { account_id, .. }
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             #[cfg(feature = "mobile")]
-            Self::RatePassword { .. } => None,
+            Self::RatePassword { .. }
+            | Self::FindPhonePasskeys { .. }
+            | Self::FindPhonePasskeyPlaces { .. } => None,
+            #[cfg(feature = "mobile")]
+            Self::UsePhonePasskey { account_id, .. }
+            | Self::CreatePhonePasskey { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::FindServer { .. }
             | Self::ReadSecretKeyHint { .. }
@@ -1590,6 +1667,7 @@ impl RuntimeRequest {
             | Self::FindLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
+            | Self::FillInNext { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
@@ -1626,6 +1704,8 @@ impl RuntimeRequest {
             | Self::NoteVaultOpened { account_id, .. }
             | Self::NoteMadePassword { account_id, .. }
             | Self::ReadMadePasswords { account_id }
+            | Self::SetQuietWebsite { account_id, .. }
+            | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
@@ -3004,9 +3084,14 @@ pub enum RuntimeResponse {
     MadePasswords {
         passwords: Vec<MadePassword>,
     },
+    QuietWebsites {
+        websites: Vec<String>,
+    },
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,
+        /// Something of the Login is still to come, see `FillInNext`.
+        has_more: bool,
     },
     ItemsFound {
         found: ItemSearchResult,
@@ -3042,6 +3127,9 @@ pub enum RuntimeResponse {
     PasskeyChoices {
         choices: Vec<PasskeyChoice>,
     },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    PersonRequired,
     PasskeyUsed {
         assertion: PasskeyAssertion,
     },
@@ -3580,13 +3668,28 @@ pub struct VaultProjection {
     pub role: VaultProjectionRole,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
-    /// Set while the Vault has a new key that Core could not check. The Vault can be read, and
+    /// Set while the Vault has a key that Core could not check. The Vault can be read, and
     /// nothing is saved or shared in it until `ConfirmVaultKey` names this key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unconfirmed_key_id: Option<String>,
+    /// Why the person is asked about that key. The request is the same for both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed_key_reason: Option<UnconfirmedKeyReason>,
     /// Everybody who can open the Vault, in the order they joined. It is empty for a moment after
     /// this person made the Vault.
     pub members: Vec<VaultMemberProjection>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum UnconfirmedKeyReason {
+    /// Somebody who manages the Vault may have replaced its key. The person can ask them.
+    Replaced,
+    /// The Vault belongs to the person, and still somebody else made its key. That is right only if they
+    /// took it over from somebody who left, or if somebody who manages it with them replaced the key. There
+    /// may be nobody to ask but themselves.
+    NotMadeByYou,
 }
 
 /// Somebody who can open a Vault.

@@ -54,8 +54,9 @@ pub(crate) async fn remove_team_member(
         .await?
         .filter(|actor| actor.team_id.as_deref() == Some(&team_id))
         .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
+    // Held from here on, so that every Session made at this moment ends below with the others.
     let (name, role, team_type): (String, TeamRole, TeamType) = query_as(
-        "SELECT u.name, u.role, t.type FROM \"user\" u JOIN team t ON t.id = u.team_id WHERE u.id = $1 AND t.id = $2",
+        "SELECT u.name, u.role, t.type FROM \"user\" u JOIN team t ON t.id = u.team_id WHERE u.id = $1 AND t.id = $2 FOR UPDATE OF u",
     )
     .bind(&user_id)
     .bind(&team_id)
