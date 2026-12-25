@@ -4290,7 +4290,9 @@ pub struct AccountStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub unsent_changes: u32,
-    /// Set while the Server does not answer.
+    /// Set while the Server does not answer. On a Device that never had anything of the Account also while the
+    /// Server cannot give it. Until one of the two is clear, its Items are not shown as empty: no answer about
+    /// them comes at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline: Option<OfflineStatus>,
     /// Set in the browser extension while the desktop app has this Account and can be reached. Then the

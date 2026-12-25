@@ -31,6 +31,8 @@ mod export;
 mod failure;
 mod fill_steps;
 mod find_server;
+#[cfg(test)]
+mod first_load_tests;
 mod foreground_server;
 mod form_drafts;
 #[cfg(test)]

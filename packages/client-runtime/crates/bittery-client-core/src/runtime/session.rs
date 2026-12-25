@@ -340,6 +340,7 @@ impl Access {
         account.closed_as = closed_as.unwrap_or(account.closed_as);
         if closed_as == Some(AccountAccessState::SignedOut) {
             account.draft = None;
+            account.contact.failed_loads = 0;
         }
         let ended = account.until_lock.end();
         self.show_items_again(account_id);
@@ -629,6 +630,10 @@ impl Runtime {
         }
         let mut observers = std::mem::take(&mut access.observers);
         for observer in observers.values_mut() {
+            let shows = observer.request.shows_items_of();
+            if shows.is_some_and(|account_id| self.is_first_load(access, account_id)) {
+                continue;
+            }
             let revision = self.revision_of(access, &observer.request);
             if observer.seen.is_some_and(|seen| Some(seen) >= revision) {
                 continue;
@@ -702,9 +707,16 @@ impl Runtime {
         self.ensure_open()?;
         let mut access = self.access();
         require_staying(&access, request.account_id())?;
-        let seen = self.revision_of(&access, &request);
+        let mut seen = self.revision_of(&access, &request);
         let mut parts = SeenParts::default();
-        sink.publish(self.projection(&access, &request, &mut parts)?);
+        let first = self.projection(&access, &request, &mut parts)?;
+        let shows = request.shows_items_of();
+        if shows.is_some_and(|account_id| self.is_first_load(&access, account_id)) {
+            // The first answer comes with the Items, or once it is clear that there is none.
+            (seen, parts) = (None, SeenParts::default());
+        } else {
+            sink.publish(first);
+        }
         access.next_observer += 1;
         let id = access.next_observer;
         let observer = Observer {
