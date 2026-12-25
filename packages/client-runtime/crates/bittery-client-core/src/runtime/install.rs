@@ -10,11 +10,25 @@ use crate::{
     authentication_installation::{
         keys_on_server, prepare_authenticated_installation, PreparedAuthenticatedInstallation,
     },
-    platform_storage::{AccountMetadataDocument, PendingAccountInstallIntent},
+    platform_storage::{
+        AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
+        PendingAccountInstallIntent, QuickUnlockDocument,
+    },
+    replica::TravelPolicy,
     server_contract::EncryptedVaultKeyRequest,
     Incarnation,
 };
 use bittery_crypto_core::{generate_uuid, normalize_email, validate_secret_key, KdfProfile};
+
+/// What is stored of a new sign-in.
+pub(super) struct Installation {
+    /// `None` until the Server has said it.
+    pub(super) travel_policy: Option<TravelPolicy>,
+    pub(super) metadata: AccountMetadataDocument,
+    pub(super) quick_unlock: QuickUnlockDocument,
+    pub(super) biometric_unlock: Option<BiometricUnlockDocument>,
+    pub(super) current_session: CurrentSessionDocument,
+}
 
 impl Runtime {
     pub(super) async fn sign_in(
@@ -78,7 +92,8 @@ impl Runtime {
             let _catalog = self.catalog().await;
             self.ensure_open()?;
             let catalog = self.installed_accounts().await?;
-            let previous = self.installed_before(catalog.as_ref(), &verified).await?;
+            let who = (&*verified.normalized_server_url, &*verified.user.id);
+            let previous = self.installed_before(catalog.as_ref(), who).await?;
             let previous_metadata = previous.as_ref().map(|(_, metadata)| metadata);
             let account_id = previous.as_ref().map(|(state, _)| state.account_id.clone());
             let account_id = account_id.unwrap_or_else(|| AccountId::from(generate_uuid()));
@@ -108,6 +123,21 @@ impl Runtime {
                 matches!(biometric_unlock, Ok(Some(_))),
                 &*self.clock,
             )?;
+            let PreparedAuthenticatedInstallation {
+                travel_policy,
+                metadata,
+                quick_unlock,
+                biometric_unlock,
+                current_session,
+                master_unlock_key,
+            } = prepared;
+            let prepared = Installation {
+                travel_policy: Some(travel_policy.clone()),
+                metadata,
+                quick_unlock,
+                biometric_unlock,
+                current_session,
+            };
             let installed = self
                 .store_installation(
                     catalog.as_ref(),
@@ -116,27 +146,12 @@ impl Runtime {
                     &own_keys,
                 )
                 .await;
-            let state = match installed {
-                Ok(state) => state,
-                Err(error) => {
-                    self.access().account(&account_id).closed_as = AccountAccessState::SignedOut;
-                    self.publish_change();
-                    return Err(error);
-                }
-            };
-            self.replica.cache(state.clone());
-            {
-                let mut access = self.access();
-                let account = access.account(&account_id);
-                account.closed_as = AccountAccessState::Locked;
-                account.describe(&prepared.metadata);
-                access.touch();
-            }
+            let state = self.show_installed(installed, &prepared.metadata)?;
             let keys = VaultKeyMaterial::new(
-                prepared.master_unlock_key,
+                master_unlock_key,
                 prepared.current_session.encrypted_private_key.clone(),
             );
-            let (scope, policy) = (AccountScope::from(&state), &prepared.travel_policy);
+            let (scope, policy) = (AccountScope::from(&state), &travel_policy);
             let adopted = self.adopt_sign_in(&scope, &keys, &keys_on_server, policy);
             adopted.await?;
             let state = self.require_snapshot(&account_id)?;
@@ -156,16 +171,83 @@ impl Runtime {
         Ok(account_id)
     }
 
+    fn show_installed(
+        &self,
+        installed: Result<Arc<AccountState>, RuntimeError>,
+        metadata: &AccountMetadataDocument,
+    ) -> Result<Arc<AccountState>, RuntimeError> {
+        let account_id = &metadata.account_id;
+        let state = match installed {
+            Ok(state) => state,
+            Err(error) => {
+                self.access().account(account_id).closed_as = AccountAccessState::SignedOut;
+                self.publish_change();
+                return Err(error);
+            }
+        };
+        self.replica.cache(state.clone());
+        let mut access = self.access();
+        let account = access.account(account_id);
+        account.closed_as = AccountAccessState::Locked;
+        account.describe(metadata);
+        access.touch();
+        drop(access);
+        Ok(state)
+    }
+
+    /// Stores a sign-in that somebody else has made, and leaves the Account locked. `None` for one that is
+    /// here already.
+    pub(super) async fn install_locked(
+        &self,
+        mut installation: Installation,
+    ) -> Result<Option<AccountId>, RuntimeError> {
+        let sign_in = self.until_any_lock()?;
+        let _catalog = self.catalog().await;
+        self.ensure_open()?;
+        let catalog = self.installed_accounts().await?;
+        let metadata = &installation.metadata;
+        let who = (&*metadata.normalized_server_url, &*metadata.user_id);
+        let previous = self.installed_before(catalog.as_ref(), who).await?;
+        if let Some((state, before)) = &previous {
+            let access = self.access().account(&state.account_id).state();
+            // Changes that were not sent yet belong to a sign-in with the password.
+            let is_over =
+                access == AccountAccessState::SignedOut && state.waiting().next().is_none();
+            if !is_over || before.pinned_kdf_profile != metadata.pinned_kdf_profile {
+                return Ok(None);
+            }
+            installation.metadata.account_id = state.account_id.clone();
+            installation.quick_unlock.account_id = state.account_id.clone();
+            installation.current_session.account_id = state.account_id.clone();
+        }
+        let metadata = &installation.metadata;
+        let account_id = metadata.account_id.clone();
+        let (_alive, ended) = self.sign_in_to(sign_in, &account_id)?;
+        ended.gone().await;
+        let _sign_in = self.sign_in_of(&account_id).await?;
+        let installed = self
+            .store_installation(
+                catalog.as_ref(),
+                previous.as_ref().map(|it| &*it.0),
+                &installation,
+                &[],
+            )
+            .await;
+        self.show_installed(installed, metadata)?;
+        self.access().account(&account_id).desktop_app.begin_anew();
+        Ok(Some(account_id))
+    }
+
     /// The Account on this Device that the sign-in is for.
     async fn installed_before(
         &self,
         catalog: Option<&DeviceCatalogDocument>,
-        verified: &VerifiedAuthentication,
+        (normalized_server_url, user_id): (&str, &str),
     ) -> Result<Option<(Arc<AccountState>, AccountMetadataDocument)>, RuntimeError> {
         for account in catalog.iter().flat_map(|catalog| &catalog.accounts) {
             let metadata = self.metadata_of(account).await?;
-            if metadata.normalized_server_url == verified.normalized_server_url
-                && metadata.user_id == verified.user.id
+            if metadata.normalized_server_url == normalized_server_url
+                && metadata.user_id == user_id
             {
                 let state = self.require_snapshot(&account.account_id)?;
                 if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
@@ -198,7 +280,7 @@ impl Runtime {
         &self,
         original: Option<&DeviceCatalogDocument>,
         before: Option<&AccountState>,
-        prepared: &PreparedAuthenticatedInstallation,
+        prepared: &Installation,
         own_keys: &[EncryptedVaultKeyRequest],
     ) -> Result<Arc<AccountState>, RuntimeError> {
         let storage = &self.platform_storage;
@@ -229,13 +311,14 @@ impl Runtime {
                 self.keep_biometric_unlock(biometric_unlock).await?;
             }
             self.ensure_not_closed()?;
-            let (user_id, policy) = (metadata.user_id.clone(), &prepared.travel_policy);
+            let user_id = metadata.user_id.clone();
+            let policy = prepared.travel_policy.as_ref();
             self.replica
                 .install(
                     account_id.clone(),
                     user_id,
                     incarnation.clone(),
-                    Some(policy),
+                    policy,
                     own_keys,
                 )
                 .await

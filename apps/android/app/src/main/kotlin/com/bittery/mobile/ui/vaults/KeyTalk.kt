@@ -96,11 +96,13 @@ fun KeyNotice(vault: VaultProjection, keyId: String, accountId: String, me: Stri
 			size = ButtonSize.Wide,
 		)
 	}
-	askedKey?.let { asked -> KeyTalk(vault, texts, asked, accountId, me, deeds) { askedKey = null } }
+	askedKey?.let { asked -> KeyTalk(vault, asked, accountId, me, deeds) { askedKey = null } }
 }
 
+/** Asks whether the key [keyId] of [vault] is fine. */
 @Composable
-private fun KeyTalk(vault: VaultProjection, texts: KeyTexts, keyId: String, accountId: String, me: String, deeds: VaultDeeds, onLeave: () -> Unit) {
+fun KeyTalk(vault: VaultProjection, keyId: String, accountId: String, me: String, deeds: VaultDeeds, onConfirmed: () -> Unit = {}, onLeave: () -> Unit) {
+	val texts = keyTextsOf(vault)
 	var hasRefused by remember { mutableStateOf(false) }
 	val people = me to (vault.host ?: "?")
 	if (hasRefused)
@@ -110,7 +112,12 @@ private fun KeyTalk(vault: VaultProjection, texts: KeyTexts, keyId: String, acco
 		}
 	val busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.form_saving) else null
 	Conversation(people, texts.title, texts.text, onLeave, R.drawable.lucide_key_round, isBusy = busy != null) {
-		Button(texts.yes, { deeds.confirmKey(accountId, vault, keyId, onLeave) }, size = ButtonSize.Wide, busy = busy)
+		Button(texts.yes, {
+				deeds.confirmKey(accountId, vault, keyId) {
+					onLeave()
+					onConfirmed()
+				}
+			}, size = ButtonSize.Wide, busy = busy)
 		Button(
 			texts.no,
 			{

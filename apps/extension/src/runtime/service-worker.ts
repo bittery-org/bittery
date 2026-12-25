@@ -4,6 +4,7 @@
  * the desktop app is reached through here, and what it has opened closes then until it is back.
  */
 
+import { answerServers } from "./ask-server";
 import {
 	APP_PORT,
 	type AskTab,
@@ -44,6 +45,13 @@ async function open(): Promise<void> {
 	}
 }
 
+const wake = () => {
+	opening ??= open().finally(() => {
+		opening = undefined;
+	});
+	return opening;
+};
+
 /** The small window at the sign of Bittery. A website can neither cover nor move it. */
 async function openWindow({ tabId }: OpenWindow): Promise<void> {
 	const { active, windowId } = await chrome.tabs.get(tabId);
@@ -79,12 +87,7 @@ function workFor(
 	message: unknown,
 	sender: chrome.runtime.MessageSender,
 ): Promise<unknown> | undefined {
-	if (message === WAKE) {
-		opening ??= open().finally(() => {
-			opening = undefined;
-		});
-		return opening;
-	}
+	if (message === WAKE) return wake();
 	const { type } = Object(message) as Partial<OpenWindow | AskTab | OpenApp>;
 	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
 	if (type === "bittery:open-window" && isFromRuntime)
@@ -103,3 +106,5 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
 	);
 	return work !== undefined;
 });
+
+answerServers(wake);

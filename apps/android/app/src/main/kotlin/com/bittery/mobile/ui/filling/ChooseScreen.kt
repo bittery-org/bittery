@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,8 +130,10 @@ private fun LoginRow(title: String, query: String, below: List<String>, tile: @C
 		tile()
 		Column(Modifier.weight(1f)) {
 			Text(foundText(title.ifEmpty { stringResource(R.string.untitled) }, query), overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.row.medium)
-			val said = below.filter(String::isNotEmpty).joinToString("  ·  ")
-			if (said.isNotEmpty()) Text(said, color = look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+			// What does not fit goes below, because the Vault tells two logins with the same name apart.
+			FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+				for (part in below.filter(String::isNotEmpty)) Text(part, color = look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+			}
 		}
 	}
 

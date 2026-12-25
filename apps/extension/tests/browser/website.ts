@@ -100,6 +100,8 @@ interface Known {
 
 export interface Website {
 	url: string;
+	/** What came to the pages behind a login of the server: the host, and who it was. */
+	knocks: string[];
 	close(): void;
 }
 
@@ -109,6 +111,7 @@ const sha256 = (data: Buffer) => createHash("sha256").update(data).digest();
 export async function openWebsite(): Promise<Website> {
 	const known = new Map<string, Known>();
 	let challenge = "";
+	const knocks: string[] = [];
 	let count = 0;
 	const origin = () =>
 		`http://localhost:${(server.address() as AddressInfo).port}`;
@@ -193,13 +196,31 @@ export async function openWebsite(): Promise<Website> {
 				return answer({ refused: String(error) });
 			}
 		}
+		// A server that asks before it shows a page. Another area asks again.
+		if (pathname.startsWith("/staff")) {
+			const [, given = ""] = (request.headers.authorization ?? "").split(" ");
+			const who = Buffer.from(given, "base64").toString();
+			const host = (request.headers.host ?? "").split(":")[0];
+			knocks.push(`${host} ${who}`);
+			const isKnown = pathname.endsWith("again")
+				? who === "agency:right" && knocks.at(-2) === knocks.at(-1)
+				: who === "agency:right";
+			if (!isKnown) {
+				response.statusCode = 401;
+				response.setHeader("www-authenticate", `Basic realm="${pathname}"`);
+				return response.end("Who are you?");
+			}
+			response.setHeader("content-type", "text/html");
+			return response.end("<!doctype html><h1>Only for staff</h1>");
+		}
 		// A strict policy must not get in the way of the Extension.
 		response.setHeader(
 			"content-security-policy",
-			"default-src 'none'; script-src 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self'; frame-src 'self'",
+			"default-src 'none'; script-src 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src 'self'; frame-src 'self'; img-src *",
 		);
 		response.setHeader("content-type", "text/html");
 		const pages: Record<string, string> = {
+			"/picture": `<h1>A page</h1><img src="http://late.localhost:${(server.address() as AddressInfo).port}/staff/picture">`,
 			"/around": `<iframe src="/" width="400"></iframe>`,
 			"/login": LOGIN,
 			"/late-login": `<div id="here"></div><template>${LOGIN}</template><script>setTimeout(() => {
@@ -212,5 +233,5 @@ export async function openWebsite(): Promise<Website> {
 		response.end(pages[pathname] ?? PAGE);
 	}).listen(0, "localhost");
 	await new Promise((resolve) => server.once("listening", resolve));
-	return { url: `${origin()}/`, close: () => server.close() };
+	return { url: `${origin()}/`, knocks, close: () => server.close() };
 }

@@ -38,7 +38,9 @@ pub fn run() {
         .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            answer_browser,
             ask_server::ask_server,
+            browser_question,
             browsers_connected,
             clipboard::copy_to_clipboard,
             connect_browsers,
@@ -161,6 +163,19 @@ async fn connect_browsers(
     let _shape = tauri_api::ConnectBrowsersArgs { is_on };
     let turned = browsers.turn(is_on).await;
     turned.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn browser_question(app: tauri::AppHandle) -> Option<tauri_api::BrowserQuestion> {
+    app.try_state::<Arc<Browsers>>()?.question()
+}
+
+#[tauri::command]
+async fn answer_browser(
+    browsers: tauri::State<'_, Arc<Browsers>>,
+    answer: tauri_api::AnswerBrowserArgs,
+) -> Result<(), tauri_api::BrowserRefusal> {
+    browsers.answer(answer).await
 }
 
 #[tauri::command]

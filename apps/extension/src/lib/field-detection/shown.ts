@@ -1,5 +1,6 @@
 /** Fields that a page does not explain. Somebody shows them once, and Bittery finds them again. */
 
+import type { ShownForm } from "@bittery/client-runtime/client";
 import { mayBeLogin } from "./purpose";
 import {
 	type Control,
@@ -14,22 +15,13 @@ import {
 /** What somebody can show. */
 export type ShownValue = "userName" | "password";
 
-/** One form on one page. Only places, never what was in them. */
-export interface ShownForm {
-	/** What the form looked like. When it looks different, the places mean nothing any more. */
-	form: string;
-	/** Which field it is, counted from the top. */
-	userName: number | null;
-	password: number | null;
-}
-
 export interface ShownField {
 	input: HTMLInputElement;
 	part: Element;
 	value: ShownValue;
 }
 
-export const LONGEST_FORM = 4_000;
+const LONGEST_FORM = 4_000;
 
 /** Also those inside the building blocks of a page, where `querySelectorAll` does not look. */
 function controlsIn(root: ParentNode): Control[] {

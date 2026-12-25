@@ -41,15 +41,15 @@ class TrashViewModel(private val core: CoreClient, private val accountId: String
 
 	val isDeleting = MutableStateFlow(false)
 
-	/** Nobody can take this back. The first that fails ends it. */
+	/** Nobody can take this back. One that fails keeps none of the others. */
 	fun deleteForGood(items: List<ListedItem>, onEnd: (RuntimeErrorCode?) -> Unit) {
 		isDeleting.value = true
 		viewModelScope.launch {
-			val failed = items.firstNotNullOfOrNull {
+			val failed = items.mapNotNull {
 				(core.request(RuntimeRequest.PermanentlyDeleteItem(accountId, it.itemId)) as? RuntimeOutcome.Failed)?.value?.code
 			}
 			isDeleting.value = false
-			onEnd(failed)
+			onEnd(failed.firstOrNull())
 		}
 	}
 }

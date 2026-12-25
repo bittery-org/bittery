@@ -25,6 +25,7 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
 import com.bittery.mobile.core.protocol.ShareAccessMode
+import com.bittery.mobile.core.protocol.ShareExpiration
 import com.bittery.mobile.core.protocol.ShareRefusal
 import com.bittery.mobile.ui.text
 import java.time.OffsetDateTime
@@ -51,6 +52,9 @@ data class MadeLink(
 	@StringRes val problem: Int? = null,
 	val isCopied: Boolean = false,
 )
+
+/** What holds for all links of one go. The Server got exactly this, whatever somebody changes later. */
+class ShareTerms(val expiresIn: ShareExpiration, val hasCode: Boolean, val isOnce: Boolean, val isNamed: Boolean)
 
 /** Hands an Item to somebody without Bittery. The links go with the page, because nobody shows them again. */
 class ShareViewModel(private val core: CoreClient, private val accountId: String, private val itemId: String, serverUrl: String) : ViewModel() {
@@ -89,12 +93,20 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	var isCreating by mutableStateOf(false)
 		private set
 
+	/** Whom the links are for that are being made. */
+	var asked by mutableStateOf(emptyList<String?>())
+		private set
+
 	@get:StringRes
 	var problem by mutableStateOf<Int?>(null)
 		private set
 
 	/** Empty until there is one. */
 	val links = mutableStateListOf<MadeLink>()
+
+	/** Of the links on this page. */
+	var terms by mutableStateOf<ShareTerms?>(null)
+		private set
 
 	/** Without an answer both are there, and whatever needs mail says itself that it does not work. */
 	var sendsMail by mutableStateOf(true)
@@ -136,13 +148,16 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 			return
 		}
 		val people = if (isForPeople) addresses.toList() else listOf(null)
+		val terms = ShareTerms(time.expires, hasCode, isOnce, isNamed)
+		this.terms = terms
+		asked = people
 		isCreating = true
 		problem = null
 		viewModelScope.launch {
 			val made = mutableListOf<MadeLink>()
 			var stop: Int? = null
 			for (email in people) {
-				val link = stop?.let { MadeLink(email, problem = it) } ?: make(email).also { (made, isFinal) -> if (isFinal) stop = made.problem }.first
+				val link = stop?.let { MadeLink(email, problem = it) } ?: make(email, terms).also { (made, isFinal) -> if (isFinal) stop = made.problem }.first
 				made += link
 			}
 			if (made.none { it.url != null }) problem = made.first().problem else links += made
@@ -151,10 +166,13 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	}
 
 	/** Tries the one that did not work again. */
-	fun retry(email: String?) = viewModelScope.launch {
-		change(email) { MadeLink(email) }
-		val link = make(email).first
-		change(email) { link }
+	fun retry(email: String?) {
+		val terms = terms ?: return
+		viewModelScope.launch {
+			change(email) { MadeLink(email) }
+			val link = make(email, terms).first
+			change(email) { link }
+		}
 	}
 
 	fun markCopied(emails: List<String?>) = emails.forEach { email -> change(email) { it.copy(isCopied = true) } }
@@ -165,15 +183,15 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	}
 
 	/** Also says whether the others would fail for the same reason. */
-	private suspend fun make(email: String?): Pair<MadeLink, Boolean> {
+	private suspend fun make(email: String?, terms: ShareTerms): Pair<MadeLink, Boolean> {
 		val draft =
 			CreateShareDraft(
 				accessMode = if (email == null) ShareAccessMode.Anyone else ShareAccessMode.EmailRestricted,
 				allowedEmail = email,
-				expiresIn = time.expires,
-				includeOneTimeSecret = hasCode,
-				isOneTimeUse = isOnce,
-				showSenderName = isNamed,
+				expiresIn = terms.expiresIn,
+				includeOneTimeSecret = terms.hasCode,
+				isOneTimeUse = terms.isOnce,
+				showSenderName = terms.isNamed,
 			)
 		fun not(@StringRes why: Int, isFinal: Boolean = true) = MadeLink(email, problem = why) to isFinal
 		return when (val outcome = core.request(RuntimeRequest.CreateShare(accountId, draft, itemId))) {
