@@ -14,6 +14,9 @@ export function nameOfDevice({
 }: Pick<Device, "deviceName" | "browserName" | "osName">): string {
 	if (browser && system && deviceName === `${browser} on ${system}`)
 		return m.device_software({ browser, system });
+	const [, phone] =
+		deviceName?.match(/^Bittery on ((?:Android|iOS|iPadOS).*)$/) ?? [];
+	if (phone) return m.device_software({ browser: "Bittery", system: phone });
 	return deviceName || m.device_unnamed();
 }
 

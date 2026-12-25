@@ -53,10 +53,19 @@ import kotlinx.coroutines.launch
 
 private const val LONGEST_NAME = 100
 
+/** What the Server calls a phone. */
+private val PHONE = Regex("Bittery on ((?:Android|iOS|iPadOS).*)")
+
 /** The name somebody gave it. Until then the Server calls it "Firefox on Windows", in English only. */
-fun Resources.nameOf(name: String?, browser: String?, system: String?): String =
-	if (browser != null && system != null && name == "$browser on $system") getString(R.string.device_software, browser, system)
-	else name?.ifEmpty { null } ?: getString(R.string.device_unnamed)
+fun Resources.nameOf(name: String?, browser: String?, system: String?): String {
+	val phone = name?.let(PHONE::matchEntire)?.groupValues?.get(1)
+	return when {
+		phone != null -> getString(R.string.device_software, "Bittery", phone)
+		browser != null && system != null && name == "$browser on $system" -> getString(R.string.device_software, browser, system)
+		name.isNullOrEmpty() -> getString(R.string.device_unnamed)
+		else -> name
+	}
+}
 
 fun Resources.nameOf(device: DeviceSession) = nameOf(device.deviceName, device.browserName, device.osName)
 

@@ -171,6 +171,8 @@ pub struct AuthClientConfig {
     pub(crate) version: String,
     /// The Server writes its emails in it. Without one a browser says its own.
     pub(crate) language: Option<WordLanguage>,
+    /// The system of a phone. The Server names the Device after it. A browser says it by itself.
+    system: Option<String>,
 }
 
 impl AuthClientConfig {
@@ -186,6 +188,7 @@ impl AuthClientConfig {
             platform,
             version,
             language: None,
+            system: None,
         };
         validate_config(&config)?;
         Ok(config)
@@ -193,6 +196,13 @@ impl AuthClientConfig {
 
     pub fn with_tab(mut self, tab: String) -> Result<Self, RuntimeError> {
         self.client_tab = Some(tab);
+        validate_config(&self)?;
+        Ok(self)
+    }
+
+    /// Like "Android 16".
+    pub fn with_system(mut self, system: String) -> Result<Self, RuntimeError> {
+        self.system = Some(system);
         validate_config(&self)?;
         Ok(self)
     }
@@ -1441,6 +1451,12 @@ impl<'transport> AuthHttpClient<'transport> {
                 value: door.shown(),
             });
         }
+        if let Some(system) = &self.config.system {
+            headers.push(HttpHeader {
+                name: "User-Agent".to_owned(),
+                value: format!("Bittery/{} ({system})", self.config.version),
+            });
+        }
         if let Some(language) = self.config.language {
             headers.push(HttpHeader {
                 name: "Accept-Language".to_owned(),
@@ -1776,6 +1792,7 @@ fn validate_config(config: &AuthClientConfig) -> Result<(), RuntimeError> {
     for value in [&config.client_id, &config.version]
         .into_iter()
         .chain(&config.client_tab)
+        .chain(&config.system)
     {
         if value.is_empty()
             || value
@@ -1985,6 +2002,24 @@ mod tests {
 
     fn metadata() -> AuthClientConfig {
         AuthClientConfig::new("client-7".into(), ClientPlatform::Web, "0.5.2".into()).unwrap()
+    }
+
+    #[test]
+    fn a_phone_says_which_system_it_runs_on() {
+        let transport = HttpTransport::new(Arc::new(ScriptedExecutor::new(Vec::new())));
+        let sent = |config| {
+            let client = AuthHttpClient::new(&transport, "https://server.test", false, config);
+            let headers = client.unwrap().headers(None).unwrap();
+            let own = headers.into_iter().find(|it| it.name == "User-Agent");
+            own.map(|it| it.value)
+        };
+        // A browser says it by itself.
+        assert_eq!(sent(metadata()), None);
+        assert_eq!(
+            sent(metadata().with_system("Android 16".into()).unwrap()).as_deref(),
+            Some("Bittery/0.5.2 (Android 16)")
+        );
+        assert!(metadata().with_system("16\r\nHost: x".into()).is_err());
     }
 
     #[tokio::test]

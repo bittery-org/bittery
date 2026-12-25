@@ -63,6 +63,7 @@ fn config(directory: &std::path::Path) -> CoreConfig {
     CoreConfig {
         data_dir: directory.to_str().unwrap().into(),
         app_version: "1.0.0".into(),
+        system: Some("Android 16".into()),
     }
 }
 

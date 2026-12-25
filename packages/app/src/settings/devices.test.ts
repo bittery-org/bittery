@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { overwriteGetLocale } from "@bittery/i18n/paraglide/runtime";
 import {
 	type Device,
 	deviceNames,
@@ -22,6 +23,17 @@ const device = (deviceName: string | null, minutesAgo = 0): Device => ({
 	isCurrentSession: false,
 	createdAt: "2026-12-01T10:00:00Z",
 	lastActiveAt: new Date(Date.now() - minutesAgo * MINUTE).toISOString(),
+});
+
+test("a phone has a name in the language of the page", () => {
+	overwriteGetLocale(() => "de");
+	const name = nameOfDevice({
+		deviceName: "Bittery on Android 16",
+		browserName: null,
+		osName: "Android",
+	});
+	overwriteGetLocale(() => "en");
+	expect(name).toBe("Bittery auf Android 16");
 });
 
 test("the closed row names two devices, or one and how many more", () => {
