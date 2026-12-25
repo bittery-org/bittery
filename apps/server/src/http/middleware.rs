@@ -75,7 +75,8 @@ fn response_for_panic(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 fn make_http_trace_span(request: &Request<Body>) -> Span {
     let trace_context = trace_context(request.headers());
-    tracing::debug_span!(
+    // At `info`, so that an error says which request it belongs to. By itself it writes nothing.
+    tracing::info_span!(
         "request",
         method = %request.method(),
         path = %trace_path_label(request),
@@ -505,7 +506,10 @@ fn assert_valid_origin(value: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
 
     use axum::{
         body::{to_bytes, Body},
@@ -523,11 +527,12 @@ mod tests {
         Router,
     };
     use tower::util::ServiceExt;
+    use tracing_subscriber::util::SubscriberInitExt;
 
     use super::{
         apply_cors_headers, apply_public_asset_cors, apply_security_headers, catch_panic_layer,
-        parse_cors_origins, request_timeout_from_value, trace_context, trace_path_label,
-        EdgeHttpConfig,
+        http_trace_layer, parse_cors_origins, request_timeout_from_value, trace_context,
+        trace_path_label, EdgeHttpConfig,
     };
 
     async fn assert_matched_trace_path(request: Request<Body>, next: Next) -> Response {
@@ -802,6 +807,46 @@ mod tests {
             parse_cors_origins(Some("http://example.com")).unwrap_err(),
             "CORS_ORIGIN must use https outside localhost development: http://example.com"
         );
+    }
+
+    /// What somebody reads who runs a Server: nothing about a request that worked, and for an error which one
+    /// it was.
+    #[tokio::test]
+    async fn the_log_names_only_requests_that_failed() {
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let log = Log::default();
+        let writer = log.clone();
+        let _guard = tracing_subscriber::fmt()
+            .with_env_filter("info")
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .set_default();
+        let router = Router::new()
+            .route("/healthz", get(|| async { "OK" }))
+            .route(
+                "/files/{id}",
+                get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            )
+            .layer(http_trace_layer());
+        for path in ["/healthz", "/files/secret"] {
+            let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+            router.clone().oneshot(request).await.unwrap();
+        }
+
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.contains("method=GET path=/files/{id}"), "{log}");
+        assert!(!log.contains("secret"), "{log}");
     }
 
     /// A panicking handler — e.g. `rand` 0.10's `ThreadRng` failing to reseed —

@@ -24,11 +24,11 @@ It installs the newest release and asks for:
 At the end it shows the whole address of your server. Its last part is secret, see
 [Who Gets In](/docs/self-hosting/address). Open it: the first person becomes the administrator.
 
-If something does not work, the installer says what. Remove the cause, then look again:
+If something does not work, the installer says what. Remove the cause, then start it and look again:
 
 ```bash
 cd ~/bittery
-./bittery check
+docker compose up -d && ./bittery check
 ```
 
 Most often the domain does not lead to this computer yet. It needs an A record with its public IP address, and the ports
@@ -74,8 +74,8 @@ COMPOSE_PROFILES=builtin-db
 EOF
 ```
 
-For a database of your own, write `DATABASE_URL=postgresql://user:pass@host:5432/bittery` instead of `DB_PASSWORD`, and
-leave `COMPOSE_PROFILES` empty.
+For a database of your own, write `DATABASE_URL='postgresql://user:pass@host:5432/bittery'` instead of `DB_PASSWORD`, and
+leave `COMPOSE_PROFILES` empty. Single quotes keep a `$` in the password as it is.
 </Step>
 <Step title="Start it">
 ```bash
@@ -194,10 +194,10 @@ your master password and your Secret Key.
 To make one every night, add this line with `crontab -e`:
 
 ```text
-0 3 * * * $HOME/bittery/bittery backup
+0 3 * * * cd $HOME/bittery && ./bittery backup && find backups -name 'bittery-*.tar' -mtime +30 -delete
 ```
 
-Delete the ones that you no longer need. If your files lie with an S3 provider, they are not in the backup, so look for
+After each new backup it deletes those in this folder that are older than 30 days. If a backup fails, it deletes nothing. If your files lie with an S3 provider, they are not in the backup, so look for
 backups there.
 
 You can also back up the database in any other way, with `pg_dump` or as a snapshot of the disk. Keep a copy of `.env` with

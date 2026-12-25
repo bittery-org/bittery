@@ -47,4 +47,5 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 bittery-crypto-core = { path = "../../packages/crypto/core/crates/bittery-crypto-core" }
 
 [dev-dependencies]
+tokio = { version = "1.44", features = ["test-util"] }
 futures-util = "0.3"
