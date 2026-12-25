@@ -9,7 +9,6 @@ import {
 } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
-	useRuntimeClient,
 	useRuntimeItemsView,
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
@@ -21,6 +20,7 @@ import {
 	useMoveItem,
 	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
+import { useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import type { Item } from "./items-provider";
@@ -54,7 +54,7 @@ export function useIsLeftBehind() {
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
 	const toast = useToast();
-	const runtime = useRuntimeClient();
+	const dropDraft = useDropDraft(accountId);
 	const { items } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
 	const moveItem = useMoveItem();
@@ -121,9 +121,8 @@ export function useItemEditor(accountId: string | null) {
 				// Somebody may have gone on to another form meanwhile.
 				if (readOpened()?.item !== item) return;
 				setOpened(null);
-				runtime.dropDraft(item.accountId).catch(() => {});
+				dropDraft();
 			};
-			/** Core has what somebody wrote among what is not saved. Nobody but them has the files. */
 			const giveUp = () => {
 				const isWithoutFiles = changes.added.length > 0;
 				toast.error(m.unsaved_status(), {
@@ -172,10 +171,10 @@ export function useItemEditor(accountId: string | null) {
 					await changeFiles();
 				} catch (error) {
 					if (isCancelled(error)) return false;
-					// The Item is not there: the Server has refused the move, now or a moment ago.
+					// The Server has refused the move. Core has what somebody wrote, and nobody but them the files.
 					if (
 						error instanceof RuntimeRequestError &&
-						["NOT_APPLIED", "AUTHORITY_MISSING"].includes(error.code)
+						error.code === "NOT_APPLIED"
 					)
 						return giveUp();
 					const title = data?.title.trim() ?? item.title;

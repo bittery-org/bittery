@@ -232,25 +232,35 @@ test("a file that does not follow keeps the form open for the next try", async (
 });
 
 test("a move that the Server refuses ends the form, and its file goes nowhere", async () => {
-	for (const code of ["NOT_APPLIED", "AUTHORITY_MISSING"] as const) {
-		for (const spy of [failed, upload, dropDraft]) spy.mockClear();
-		upload.mockImplementationOnce(async () => {
-			throw new RuntimeRequestError(code, "refused");
-		});
-		const form = openedForm();
-		const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
-		const change = { ...typed, files: { ...files, added }, vaultId: "other" };
-		await act(async () => {
-			expect(await form.result.current.submit(change, done)).toBe(false);
-		});
-		expect(failed.mock.calls).toEqual([
-			["unsaved_status", { description: "form_kept_files" }],
-		]);
-		expect(upload).toHaveBeenCalledTimes(1);
-		expect(form.result.current.item).toBeNull();
-		expect(dropDraft.mock.calls).toEqual([["account"]]);
-		form.unmount();
-	}
+	upload.mockImplementationOnce(async () => {
+		throw new RuntimeRequestError("NOT_APPLIED", "refused");
+	});
+	const form = openedForm();
+	const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
+	const change = { ...typed, files: { ...files, added }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls).toEqual([
+		["unsaved_status", { description: "form_kept_files" }],
+	]);
+	expect(upload).toHaveBeenCalledTimes(1);
+	expect(form.result.current.item).toBeNull();
+	expect(dropDraft.mock.calls).toEqual([["account"]]);
+});
+
+test("a file that somebody else has deleted meanwhile says nothing about the rest", async () => {
+	rename.mockImplementationOnce(async () => {
+		throw new RuntimeRequestError("AUTHORITY_MISSING", "gone");
+	});
+	const form = openedForm();
+	const renamed = [{ id: "b", name: "b.txt" }];
+	const change = { ...typed, files: { ...files, renamed }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
+	expect(form.result.current.item).toBe(shown);
 });
 
 test("after a move that was refused later, nothing goes to the Vault that the Item is in", async () => {

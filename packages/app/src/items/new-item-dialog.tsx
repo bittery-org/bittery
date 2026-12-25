@@ -34,6 +34,7 @@ import { useLeave, useLoss } from "../frame/leaving";
 import { useUploadFile } from "../runtime/use-runtime-item-attachments";
 import { type Draft, type FileChanges, newDraft } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
+import { useDropDraft } from "./entry/kept-draft";
 import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import { kindName } from "./item-kind";
@@ -60,6 +61,8 @@ interface NewItemProps {
 	) => Promise<CreatedItem | null>;
 	/** The Item is there, with every file that somebody still wants. */
 	onDone: (created: CreatedItem) => void;
+	/** The Server has refused the Item, so its files have no place either. */
+	onRefused: () => void;
 }
 
 /** For an Item that has no row yet. */
@@ -88,11 +91,13 @@ function NewItem({
 	written,
 	onCreate,
 	onDone,
+	onRefused,
 	onCancel,
 }: NewItemProps & { onCancel: () => void }) {
 	const { m } = useI18n();
 	const me = useRuntimeAccountIdentity();
 	const { accountId } = useItems();
+	const dropDraft = useDropDraft(accountId);
 	const [start] = useState((): Draft => {
 		const draft = newDraft("login", vaultId, title);
 		const cardholderName = me?.name ?? "";
@@ -119,6 +124,7 @@ function NewItem({
 					text: m.form_new_leave_text(),
 					leave: m.form_leave(),
 					stay: m.form_stay(),
+					onLeave: dropDraft,
 				}
 			: null,
 	);
@@ -132,6 +138,7 @@ function NewItem({
 				await uploadFile.mutateAsync(upload);
 			} catch (error) {
 				if (isCancelled(error)) return;
+				if (isRefused(error)) return onRefused();
 				const problem = isUnreachable(error)
 					? m.files_left_offline()
 					: errorText(error);
@@ -188,6 +195,11 @@ const isUnreachable = (error: unknown) =>
 	isConnectionRequired(error) ||
 	(error instanceof RuntimeRequestError &&
 		error.code === "RETRYABLE_TRANSPORT");
+
+/** The Server has refused the Item, now or since the last try. */
+const isRefused = (error: unknown) =>
+	error instanceof RuntimeRequestError &&
+	["NOT_APPLIED", "AUTHORITY_MISSING"].includes(error.code);
 
 /** The Item is saved, and a file of it is not. Nobody should find that out later. */
 function FilesLeft({
