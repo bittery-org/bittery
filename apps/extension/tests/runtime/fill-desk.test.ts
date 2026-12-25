@@ -42,16 +42,31 @@ function port<Received>() {
 	};
 }
 
-function setUp(answer: () => Promise<unknown> = async () => values) {
+function setUp(
+	answer: () => Promise<unknown> = async () => values,
+	hasMore = false,
+) {
 	const asked: unknown[] = [];
+	const next: unknown[] = [];
+	/** What Core says to the pages after the first one, and where the tab is. */
+	const later = { values: [] as unknown[], hasMore: true };
+	const tab = { address: `${bank.origin}/login`, looks: 0 };
 	const desk = createFillDesk(
 		{
 			fillIn: async (input: unknown) => {
 				asked.push(input);
-				return (await answer()) as never;
+				return { values: await answer(), hasMore } as never;
+			},
+			fillInNext: async (input: unknown) => {
+				next.push(input);
+				return { ...later } as never;
 			},
 		},
-		30,
+		async () => {
+			tab.looks += 1;
+			return tab;
+		},
+		{ pageAnswersMs: 30, lookEveryMs: 5, stepsForMs: 200 },
 	);
 	const window = port<ToFillWindow>();
 	desk.serveWindow(window.port);
@@ -60,7 +75,7 @@ function setUp(answer: () => Promise<unknown> = async () => values) {
 		desk.serveWebsite(end.port, website);
 		return end;
 	};
-	return { asked, window, page };
+	return { asked, next, later, tab, window, page, desk };
 }
 
 test("the page that was chosen gets the values, for the address of its Port", async () => {
@@ -76,6 +91,7 @@ test("the page that was chosen gets the values, for the address of its Port", as
 			isForeign: false,
 			address: bank.origin,
 			wanted: ["userName", "password"],
+			place: "7",
 		},
 	]);
 	expect(tab.received).toEqual([values]);
@@ -137,4 +153,108 @@ test("a choice ends with its window and after a short time", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 40));
 	expect(late.window.received).toEqual(["ready", "nothing"]);
 	expect(late.page().end.isClosed).toBe(true);
+});
+
+const step = (userName: string | null = null) => ({
+	type: "next",
+	values: ["password", "cardNumber", 1],
+	userName,
+});
+
+test("after a choice the next page gets what Core gives it, until that is all", async () => {
+	const { next, later, tab, window, page } = setUp(undefined, true);
+	expect(page().end.isClosed).toBe(true);
+	await window.say(wish);
+	const first = page();
+	await first.say(wanted);
+	await first.say({ type: "done" });
+	await settle();
+	later.values = values;
+	later.hasMore = false;
+	const second = page();
+	await second.say({ ...step("mira"), address: "https://other.example" });
+	expect(next).toEqual([
+		{
+			place: "7",
+			address: bank.origin,
+			wanted: ["password", "cardNumber"],
+			userName: "mira",
+		},
+	]);
+	expect(second.received).toEqual([values]);
+	// Nothing is left, so nobody looks or answers any more.
+	expect(page().end.isClosed).toBe(true);
+	const { looks } = tab;
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	expect(tab.looks).toBeLessThanOrEqual(looks + 1);
+});
+
+test("Core hears of another website even when that has no field, and it can end there", async () => {
+	const { next, later, tab, window, page } = setUp(undefined, true);
+	await window.say(wish);
+	await page().say(wanted);
+	later.hasMore = false;
+	tab.address = "https://other.example/advert";
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	expect(next).toMatchObject([
+		{ address: "https://other.example", wanted: [], userName: null },
+	]);
+	expect(page().end.isClosed).toBe(true);
+});
+
+test("another tab gets no step, and after the time nobody does", async () => {
+	const { next, window, page } = setUp(undefined, true);
+	await window.say(wish);
+	await page().say(wanted);
+	expect(page({ ...bank, tabId: 8 }).end.isClosed).toBe(true);
+	await new Promise((resolve) => setTimeout(resolve, 260));
+	expect(page().end.isClosed).toBe(true);
+	expect(next).toEqual([]);
+});
+
+test("somebody shows the fields while the window closes, and only in this page", async () => {
+	const { asked, window, page, desk } = setUp();
+	await window.say({ ...wish, points: true });
+	expect(window.received).toEqual(["ready"]);
+	window.leave();
+	// Longer than a page may take that has its fields already.
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	expect(desk.pointing({ ...bank, tabId: 8 })).toBeUndefined();
+	const other = { ...bank, origin: "https://other.example" };
+	expect(desk.pointing(other)).toBeUndefined();
+	expect(desk.pointing(bank)).toBeDefined();
+	await page().say(wanted);
+	expect(asked).toHaveLength(1);
+	expect(desk.pointing(bank)).toBeUndefined();
+});
+
+test("whoever stops showing the fields has chosen nothing", async () => {
+	const { window, page, desk } = setUp();
+	await window.say({ ...wish, points: true });
+	desk.pointing(bank)?.cancel();
+	expect(page().end.isClosed).toBe(true);
+	// Without that wish nobody shows anything.
+	await window.say(wish);
+	expect(desk.pointing(bank)).toBeUndefined();
+});
+
+test("a made password goes once into the page that it is for, and nothing of an Item with it", async () => {
+	const { asked, page, desk } = setUp();
+	const made = { ...bank, made: "made just now" };
+	desk.allow(made);
+	const other = page({ ...bank, origin: "https://other.example" });
+	expect(other.end.isClosed).toBe(true);
+	desk.allow(made);
+	const tab = page();
+	await tab.say({ type: "wanted", values: ["newPassword", "password"] });
+	expect(tab.received as unknown[]).toEqual([
+		[{ value: "newPassword", text: "made just now" }],
+	]);
+	expect(asked).toEqual([]);
+	expect(page().end.isClosed).toBe(true);
+	desk.allow(made);
+	const wrong = page();
+	await wrong.say(wanted);
+	expect(wrong.received).toEqual([]);
+	expect(wrong.end.isClosed).toBe(true);
 });

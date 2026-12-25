@@ -20,6 +20,7 @@ mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
+mod fill_steps;
 mod find_server;
 mod foreground_server;
 mod former_members;
@@ -58,9 +59,11 @@ mod private_item_commands;
 mod projections;
 #[cfg(feature = "mobile")]
 mod protects;
+mod quiet_websites;
 mod renewal;
 mod reseal;
 mod rotation;
+mod sealed_notes;
 mod session;
 mod share_management;
 mod shown_items;
@@ -104,6 +107,8 @@ mod desktop_app_tests;
 mod device_notes_tests;
 #[cfg(test)]
 mod device_sessions_tests;
+#[cfg(test)]
+mod fill_steps_tests;
 #[cfg(test)]
 mod find_server_tests;
 #[cfg(test)]
@@ -746,6 +751,12 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::FillInNext {
+                place,
+                address,
+                user_name,
+                wanted,
+            } => return self.fill_in_next(&place, &address, user_name.as_deref(), &wanted),
             Request::FindWhatToSave {
                 typed,
                 page,
@@ -912,6 +923,10 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            Request::SetQuietWebsite {
+                address, is_quiet, ..
+            } => self.set_quiet_website(session, &address, is_quiet).await,
+            Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             #[cfg(feature = "mobile")]
             Request::UsePhonePasskey {

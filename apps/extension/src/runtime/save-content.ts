@@ -111,13 +111,17 @@ async function showQuestion(): Promise<void> {
 		host.remove();
 	};
 	try {
-		const frame: OpenFrame = await openFrame("question", root, {
-			height: (px) => {
-				frame.element.style.width = `${WIDTH_PX}px`;
-				frame.element.style.height = `${px}px`;
+		const frame: OpenFrame = await openFrame(
+			{ type: "open", kind: "question" },
+			root,
+			{
+				height: (px) => {
+					frame.element.style.width = `${WIDTH_PX}px`;
+					frame.element.style.height = `${px}px`;
+				},
+				closed,
 			},
-			closed,
-		});
+		);
 	} catch {
 		closed();
 	}

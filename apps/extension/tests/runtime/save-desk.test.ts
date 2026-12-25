@@ -21,6 +21,7 @@ function setUp(times = {}) {
 		hasPasswordField: false,
 		isThere: true,
 		accounts: [{ accountId: "a", access: "unlocked" }],
+		made: [] as object[],
 	};
 	let sessionChanged = () => {};
 	const client = {
@@ -33,7 +34,18 @@ function setUp(times = {}) {
 		}),
 		items: () => ({
 			subscribe: () => () => {},
-			getSnapshot: () => ({ state: "ready", value: { vaults: VAULTS } }),
+			getSnapshot: () => ({
+				state: "ready",
+				value: {
+					vaults: VAULTS,
+					items: [
+						{
+							itemId: "old",
+							data: { category: "login", data: { password: "before" } },
+						},
+					],
+				},
+			}),
 		}),
 		findWhatToSave: async (input: unknown) => {
 			asked.push(input);
@@ -43,8 +55,16 @@ function setUp(times = {}) {
 			expect(written).toEqual({ line: "website", text: "kornblume.example" });
 			return { usernames: [], title: "Kornblume" };
 		},
-		createItem: async (input: unknown) => done.push(input),
+		createItem: async (input: unknown) => {
+			done.push(input);
+			state.answer = { type: "nothing" };
+			return { itemId: "new" };
+		},
 		setLoginPassword: async (input: unknown) => done.push(input),
+		trashItem: async (input: unknown) => done.push(input),
+		moveItem: async (input: unknown) => done.push(input),
+		setQuietWebsite: async (input: unknown) => done.push(input),
+		madePasswords: async () => state.made,
 	} as unknown as RuntimeClient;
 	const desk = createSaveDesk(
 		client,
@@ -59,7 +79,13 @@ function setUp(times = {}) {
 			show: async (tabId) => shownIn.push(tabId),
 			activeAccount: () => "a",
 		},
-		{ lookEveryMs: 5, refusedAfterMs: 60, forgetAfterMs: 1_000, ...times },
+		{
+			lookEveryMs: 5,
+			refusedAfterMs: 60,
+			forgetAfterMs: 1_000,
+			undoForMs: 60,
+			...times,
+		},
 	);
 	const send = (login: unknown, from = origin, tabId = 7) => {
 		desk.serveWebsite(
@@ -110,7 +136,8 @@ test("it asks once the page has gone on, and never says the password", async () 
 	});
 	expect(JSON.stringify(question?.content)).not.toContain("secret");
 	expect(desk.questionFor(8)).toBeUndefined();
-	await question?.answer({ type: "save", place: 1 });
+	const next = await question?.answer({ type: "save", place: 1 });
+	expect(next).toEqual({ type: "saved", vaultName: "Team", next: "undo" });
 	expect(done).toMatchObject([
 		{
 			accountId: "a",
@@ -127,6 +154,77 @@ test("it asks once the page has gone on, and never says the password", async () 
 	]);
 	expect(desk.questionFor(7)).toBeUndefined();
 	expect(question?.isOver.aborted).toBe(true);
+
+	expect(await question?.answer({ type: "undo" })).toBeNull();
+	expect(done.at(-1)).toEqual({ accountId: "a", itemId: "new" });
+});
+
+test("a changed login gets its old password again", async () => {
+	const { state, desk, done, send } = setUp();
+	const login = { accountId: "a", itemId: "old", vaultName: "Private" };
+	state.answer = { type: "changed", logins: [login] };
+	send(typed);
+	await wait();
+	const question = desk.questionFor(7);
+	await question?.answer({ type: "change", login: 0 });
+	await question?.answer({ type: "undo" });
+	expect(done).toEqual([
+		{ accountId: "a", itemId: "old", password: "typed secret" },
+		{ accountId: "a", itemId: "old", password: "before" },
+	]);
+});
+
+test("where somebody never wants to be asked, only the website is noted", async () => {
+	const { desk, done, send } = setUp();
+	send(typed);
+	await wait();
+	const next = await desk.questionFor(7)?.answer({ type: "never" });
+	expect(next).toBeNull();
+	expect(done).toEqual([{ accountId: "a", address: origin, isQuiet: true }]);
+});
+
+test("a password that Bittery made here is saved by itself, and can go elsewhere", async () => {
+	const { state, desk, done, send } = setUp();
+	state.made = [{ password: "typed secret", website: origin }];
+	state.hasPasswordField = true;
+	send(typed);
+	await wait();
+	// The website has not taken it yet.
+	expect(done).toEqual([]);
+	state.hasPasswordField = false;
+	await wait();
+	expect(done).toHaveLength(1);
+	expect(done[0]).toMatchObject({ vaultId: "home" });
+	const question = desk.questionFor(7);
+	expect(question?.content).toEqual({
+		type: "saved",
+		vaultName: "Private",
+		next: "move",
+	});
+	const where = await question?.answer({ type: "move" });
+	expect(where).toMatchObject({ type: "save", isSaved: true, suggested: 0 });
+	const moved = await question?.answer({ type: "save", place: 1 });
+	expect(moved).toMatchObject({ vaultName: "Team", next: "undo" });
+	expect(done.slice(1)).toEqual([
+		{ accountId: "a", itemId: "new", targetVaultId: "team" },
+	]);
+});
+
+test("nothing is saved by itself for others to see, or when it was typed or made elsewhere", async () => {
+	for (const [vaultId, made] of [
+		["team", { password: "typed secret", website: origin }],
+		["home", { password: "typed secret", website: "https://other.example" }],
+		["home", { password: "typed secret" }],
+		["home", { password: "another", website: origin }],
+	] as const) {
+		const { state, desk, done, send } = setUp();
+		state.answer = { ...NEW, vaultId };
+		state.made = [made];
+		send(typed);
+		await wait();
+		expect(desk.questionFor(7)?.content.type).toBe("save");
+		expect(done).toEqual([]);
+	}
 });
 
 test("nothing is left after an answer, a refusal, some time or without the tab", async () => {

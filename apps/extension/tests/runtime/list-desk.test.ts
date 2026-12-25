@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
-import type { FillWish } from "../../src/runtime/fill-messages";
+import type { FillWish, MadeWish } from "../../src/runtime/fill-messages";
 import { createListDesk } from "../../src/runtime/list-desk";
 import type { ListContent, ToListPage } from "../../src/runtime/list-messages";
 import type { Question } from "../../src/runtime/save-desk";
@@ -67,13 +67,18 @@ function setUp({
 	similar = undefined as unknown,
 	question = undefined as Question | undefined,
 	appHelps = false,
+	isPointing = false,
+	canNote = true,
 } = {}) {
 	const session = store({
 		state: access,
 		accounts: [{ accountId: "a", access }],
 	});
-	const allowed: FillWish[] = [];
+	const allowed: (FillWish | MadeWish)[] = [];
+	const noted: unknown[] = [];
+	const recipes: unknown[] = [];
 	const windows: number[] = [];
+	const cancelled: number[] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -86,6 +91,14 @@ function setUp({
 					lastUsed: { items: { "Own card": "2026-12-24T10:00:00Z" } },
 				},
 			}),
+		makePassword: async (recipe: unknown) => {
+			recipes.push(recipe);
+			return { password: "made just now" };
+		},
+		noteMadePassword: async (input: unknown) => {
+			if (!canNote) throw new Error("full");
+			noted.push(input);
+		},
 		findLogins: async (origin: string) => {
 			asked.push(origin);
 			return { logins, similar };
@@ -93,8 +106,11 @@ function setUp({
 	} as unknown as RuntimeClient;
 	const desk = createListDesk(client, {
 		allow: (wish) => allowed.push(wish),
+		pointing: ({ tabId }) =>
+			isPointing ? { cancel: () => cancelled.push(tabId) } : undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
 		questionFor: () => question,
+		activeAccount: () => "a",
 		app: {
 			unlock: async () => appHelps,
 			noteUse: () => {},
@@ -103,10 +119,15 @@ function setUp({
 			settled: async () => {},
 		},
 	});
-	const open = async (kind: string, website = bank) => {
+	const open = async (kind: string, website = bank, more = {}) => {
 		const page = port<ToListPage>();
 		desk.serveWebsite(page.port, website);
-		await page.say({ type: "open", kind, origin: "https://other.example" });
+		await page.say({
+			type: "open",
+			kind,
+			origin: "https://other.example",
+			...more,
+		});
 		const [first] = page.received;
 		return { page, id: first?.type === "show" ? first.id : "" };
 	};
@@ -118,7 +139,17 @@ function setUp({
 	};
 	const change = (access: string) =>
 		session.change({ state: access, accounts: [{ accountId: "a", access }] });
-	return { allowed, windows, asked, open, frame, change };
+	return {
+		allowed,
+		noted,
+		recipes,
+		windows,
+		cancelled,
+		asked,
+		open,
+		frame,
+		change,
+	};
 }
 
 const LOGIN = {
@@ -218,6 +249,7 @@ test("what was refused is never called saved, and can be tried again", async () 
 	const over = new AbortController();
 	let isRefused = true;
 	const answers: SaveAnswer[] = [];
+	const saved = { type: "saved", vaultName: "Private", next: "undo" } as const;
 	const { page, id, frame } = await (async () => {
 		const it = setUp({
 			question: {
@@ -226,6 +258,7 @@ test("what was refused is never called saved, and can be tried again", async () 
 				answer: async (answer) => {
 					answers.push(answer);
 					if (isRefused) throw new Error("a line cannot be right");
+					return saved;
 				},
 			},
 		});
@@ -238,9 +271,13 @@ test("what was refused is never called saved, and can be tried again", async () 
 	expect(card.end.isClosed).toBe(false);
 	isRefused = false;
 	await card.say({ type: "answer", answer });
-	expect(card.received.slice(2)).toEqual([{ type: "saved" }] as never);
-	await card.say({ type: "answer", answer });
+	expect(card.received.slice(2)).toEqual([saved] as never);
 	expect(answers).toHaveLength(2);
+	// It is about nothing any more, but the way back stays as long as it is shown.
+	over.abort();
+	expect(card.end.isClosed).toBe(false);
+	await card.say({ type: "answer", answer: { type: "undo" } });
+	expect(answers.at(-1)).toEqual({ type: "undo" });
 	// The website hears nothing about it.
 	expect(page.received).toEqual([{ type: "show", id }]);
 });
@@ -264,4 +301,70 @@ test("a list that the desktop app opens shows its rows, and only then can somebo
 	await list.say({ type: "choose", row: 0 });
 	expect(allowed).toHaveLength(1);
 	expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
+});
+
+test("the frame says which field comes next, and its end is the end of it", async () => {
+	const { cancelled, open, frame } = setUp({ isPointing: true });
+	const { page, id } = await open("point");
+	const pill = await frame(id);
+	const host = "leine-bank.example";
+	expect(pill.received as unknown[]).toEqual([
+		{ type: "point", step: "userName", host },
+	]);
+	await page.say({ type: "point", step: "password", host: "other.example" });
+	expect(pill.received.at(-1) as unknown).toEqual({
+		type: "point",
+		step: "password",
+		host,
+	});
+	await pill.say({ type: "close" });
+	expect(cancelled).toEqual([bank.tabId]);
+	expect(page.received.at(-1)?.type).toBe("close");
+});
+
+test("a page alone cannot say that somebody shows it something", async () => {
+	const { page } = await setUp().open("point");
+	expect(page.received).toEqual([]);
+	expect(page.end.isClosed).toBe(true);
+});
+
+test("a strong password is noted before the page may ask for it", async () => {
+	const { allowed, noted, recipes, open, frame } = setUp();
+	const { page, id } = await open("newPassword");
+	const list = await frame(id);
+	expect(list.received as unknown[]).toEqual([
+		{ type: "newPassword", length: 16, longest: 40 },
+	]);
+	await list.say({ type: "makePassword", length: 900, symbols: false });
+	const recipe = { type: "characters", length: 40, digits: true };
+	expect(recipes).toEqual([{ ...recipe, symbols: false }]);
+	expect(noted).toMatchObject([
+		{ accountId: "a", password: "made just now", address: bank.origin },
+	]);
+	expect(allowed).toEqual([{ ...bank, made: "made just now" }]);
+	// The website only hears that it may ask.
+	expect(JSON.stringify(page.received)).not.toContain("made just now");
+
+	const full = setUp({ canNote: false });
+	const other = await full.open("newPassword");
+	const refused = await full.frame(other.id);
+	await refused.say({ type: "makePassword", length: 16, symbols: true });
+	expect(full.allowed).toEqual([]);
+});
+
+test("a new password fits into its field, and is not made without encryption", async () => {
+	const lengthOf = async (longest: unknown, website = bank) => {
+		const { open, frame } = setUp();
+		const { id } = await open("newPassword", website, { longest });
+		if (!id) return null;
+		const [content] = (await frame(id)).received;
+		return content?.type === "newPassword" ? content.length : null;
+	};
+	expect(await lengthOf(12)).toBe(12);
+	expect(await lengthOf(null)).toBe(16);
+	expect(await lengthOf("12")).toBe(16);
+	// Core makes none that is so short.
+	expect(await lengthOf(6)).toBeNull();
+	const open = { ...bank, origin: "http://leine-bank.example" };
+	expect(await lengthOf(null, open)).toBeNull();
 });

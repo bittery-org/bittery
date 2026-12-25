@@ -141,6 +141,7 @@ pub(super) struct Session {
     ratings: Mutex<Ratings>,
     /// Files on their way and exports. They end as soon as one Vault disappears.
     transfers: Mutex<Lifetime>,
+    pub(super) steps: super::fill_steps::FillSteps,
     /// The last field, so that the keys are gone before the end of the lifetime is known.
     pub(super) alive: Alive,
 }
@@ -154,6 +155,7 @@ impl Session {
             #[cfg(feature = "mobile")]
             ratings: Mutex::default(),
             transfers: Mutex::default(),
+            steps: Default::default(),
             alive,
         }
     }

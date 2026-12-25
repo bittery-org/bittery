@@ -27,6 +27,7 @@ import {
 	HiddenSecret,
 	IconButton,
 	Secret,
+	toast,
 	useCopied,
 } from "@bittery/ui";
 import {
@@ -41,9 +42,15 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { hasFieldsFor, openWebsite, type PageBelow } from "./page";
-import { AddAddress, ForeignPage, NoEncryption } from "./warnings";
+import {
+	AddAddress,
+	ForeignPage,
+	NoEncryption,
+	UnclearFields,
+} from "./warnings";
 
 type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
+type Point = (item: Item) => Promise<void>;
 
 /** An Item in a list. The open one shows its values in its own row. */
 export function Entry({
@@ -54,6 +61,7 @@ export function Entry({
 	login,
 	page,
 	onFill,
+	onPoint,
 	onEdit,
 	isOpen,
 	isChosen,
@@ -66,6 +74,7 @@ export function Entry({
 	login?: LoginForPage;
 	page: PageBelow | null;
 	onFill: Fill;
+	onPoint: Point;
 	onEdit: (item: Item) => void;
 	isOpen: boolean;
 	isChosen: boolean;
@@ -148,6 +157,7 @@ export function Entry({
 					login={login}
 					page={page}
 					onFill={onFill}
+					onPoint={onPoint}
 					onEdit={onEdit}
 				/>
 			)}
@@ -160,12 +170,14 @@ function Open({
 	login,
 	page,
 	onFill,
+	onPoint,
 	onEdit,
 }: {
 	item: Item;
 	login: LoginForPage | undefined;
 	page: PageBelow | null;
 	onFill: Fill;
+	onPoint: Point;
 	onEdit: (item: Item) => void;
 }) {
 	const { m } = useI18n();
@@ -180,6 +192,10 @@ function Open({
 	const website = login ? null : websiteOf(item);
 	const canFill = hasFieldsFor(page, item);
 	const isLogin = item.category === "login";
+	const unclear =
+		login && !canFill && (item.username || item.password)
+			? page?.unclear
+			: null;
 	const toggle = () => setIsShown(!isShown);
 	const fill = (isForeign: boolean) =>
 		attempt.run(async () => {
@@ -215,6 +231,21 @@ function Open({
 				>
 					{m.window_fill()}
 				</Button>
+			)}
+			{unclear && (
+				<UnclearFields
+					hasChanged={unclear === "changed"}
+					// Without encryption nothing is suggested.
+					isSuggested={!login?.losesEncryption}
+					isBusy={attempt.isRunning}
+					onPoint={() =>
+						void attempt.run(() =>
+							onPoint(item).catch(() => {
+								toast.error(m.window_fill_nothing());
+							}),
+						)
+					}
+				/>
 			)}
 			{website && (
 				<div className="mb-2.5 flex gap-1.5">

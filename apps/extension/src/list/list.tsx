@@ -17,13 +17,17 @@ import type {
 	FromListFrame,
 	ListContent,
 	ListRow,
+	PointContent,
 } from "@/runtime/list-messages";
-import type { SaveContent, SaveOutcome } from "@/runtime/save-messages";
+import type { SaveContent, SaveFailed } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
+import { Pointing } from "./pointing";
 import { SaveCard } from "./save-card";
-import { useSeen } from "./use-seen";
+import { StrongPassword } from "./strong-password";
+import { type Really, useSeen } from "./use-seen";
 
 type Say = (message: FromListFrame) => void;
+type Content = ListContent | SaveContent | PointContent;
 
 applyTheme();
 // The website behind it decides about the ground.
@@ -38,25 +42,23 @@ window.addEventListener("message", async ({ data, source }) => {
 	const port = await connectToRuntime(LIST_FRAME_PORT);
 	const say: Say = (message) => port.postMessage(message);
 	const page = root && createRoot(root);
-	let shown: ListContent | SaveContent | undefined;
-	port.onMessage.addListener(
-		(message: ListContent | SaveContent | SaveOutcome) => {
-			const isOutcome = message.type === "saved" || message.type === "failed";
-			if (!isOutcome) shown = message;
-			if (shown === undefined) return;
-			page?.render(
-				<I18nProvider>
-					<Frame
-						// Something else gets its own time to be seen.
-						key={shown.type}
-						content={shown}
-						outcome={isOutcome ? message : null}
-						say={say}
-					/>
-				</I18nProvider>,
-			);
-		},
-	);
+	let shown: Content | undefined;
+	port.onMessage.addListener((message: Content | SaveFailed) => {
+		const hasFailed = message.type === "failed";
+		if (message.type !== "failed") shown = message;
+		if (shown === undefined) return;
+		page?.render(
+			<I18nProvider>
+				<Frame
+					// Something else gets its own time to be seen.
+					key={shown.type}
+					content={shown}
+					hasFailed={hasFailed}
+					say={say}
+				/>
+			</I18nProvider>,
+		);
+	});
 	say({ type: "hello", id: data });
 });
 
@@ -68,11 +70,11 @@ window.addEventListener("focus", () => {
 
 function Frame({
 	content,
-	outcome,
+	hasFailed,
 	say,
 }: {
-	content: ListContent | SaveContent;
-	outcome: SaveOutcome | null;
+	content: Content;
+	hasFailed: boolean;
 	say: Say;
 }) {
 	const box = useRef<HTMLDivElement>(null);
@@ -106,10 +108,21 @@ function Frame({
 					onOpenWindow={really(openWindow)}
 					onUnlock={really(unlock)}
 				/>
+			) : content.type === "newPassword" ? (
+				<StrongPassword
+					{...content}
+					really={really}
+					onUse={(length, symbols) =>
+						say({ type: "makePassword", length, symbols })
+					}
+					onClose={() => say({ type: "close" })}
+				/>
+			) : content.type === "point" ? (
+				<Pointing content={content} onCancel={() => say({ type: "close" })} />
 			) : (
 				<SaveCard
 					content={content}
-					outcome={outcome}
+					hasFailed={hasFailed}
 					really={really}
 					onAnswer={(answer) => say({ type: "answer", answer })}
 					onUnlock={unlock}
@@ -119,8 +132,6 @@ function Frame({
 	);
 }
 
-type Really = (act: () => void) => (event: { nativeEvent: Event }) => void;
-
 function List({
 	content,
 	really,
@@ -128,7 +139,7 @@ function List({
 	onOpenWindow: openWindow,
 	onUnlock: unlock,
 }: {
-	content: ListContent;
+	content: Exclude<ListContent, { type: "newPassword" }>;
 	really: Really;
 	say: Say;
 	onOpenWindow: (event: { nativeEvent: Event }) => void;

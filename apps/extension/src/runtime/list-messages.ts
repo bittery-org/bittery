@@ -1,9 +1,20 @@
 import type { BiometricHardware } from "@bittery/client-runtime/client";
+import type { ShownValue } from "../lib/field-detection/shown";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
 
-/** From the content script: somebody went into a field of this kind, or there is a question for them. */
-export type FromListPage = { type: "open"; kind: FillKind | "question" };
+/** Which field somebody is to click next, or that they are done. */
+export type PointStep = ShownValue | "done";
+
+/** From the content script. */
+export type OpenList =
+	/** Somebody went into a field of this kind, or there is a question for them. */
+	| { type: "open"; kind: FillKind | "question" }
+	/** Into a field for a new password, which takes this many characters at most. */
+	| { type: "open"; kind: "newPassword"; longest: number | null }
+	/** They want to show the fields. */
+	| { type: "open"; kind: "point"; step: PointStep };
+export type FromListPage = OpenList | { type: "point"; step: PointStep };
 
 export type ToListPage =
 	/** There is something to show. Only the frame that knows `id` gets it. */
@@ -28,13 +39,23 @@ export type ListContent =
 	/** With the way to open it, if that works without the window. */
 	| { type: "locked"; biometrics: BiometricHardware | null }
 	/** The address looks like the one of a saved login. */
-	| { type: "similar"; isSuspicious: boolean };
+	| { type: "similar"; isSuspicious: boolean }
+	/** How long a new password can be here. */
+	| { type: "newPassword"; length: number; longest: number };
+
+export interface PointContent {
+	type: "point";
+	step: PointStep;
+	host: string;
+}
 
 export type FromListFrame =
 	| { type: "hello"; id: string }
 	| { type: "height"; height: number }
 	/** The place in `rows`. */
 	| { type: "choose"; row: number }
+	/** A new password like this. */
+	| { type: "makePassword"; length: number; symbols: boolean }
 	| { type: "openWindow" }
 	/** With the desktop app where that is possible, and else with the window. */
 	| { type: "unlock" }

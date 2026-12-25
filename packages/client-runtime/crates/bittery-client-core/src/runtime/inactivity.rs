@@ -17,7 +17,7 @@ struct Activity {
 /// So of the time that has passed since, whichever of them says more is right.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Moment {
-    clock_ms: u64,
+    pub(super) clock_ms: u64,
     timer_ms: u64,
 }
 

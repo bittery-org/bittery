@@ -43,6 +43,8 @@ pub(crate) struct AccountState {
     pub checks_leaks: bool,
     /// The passwords that Bittery made lately, sealed under the master unlock key.
     pub made_passwords: Option<String>,
+    /// Where nobody wants to be asked whether to save a login, sealed the same way.
+    pub quiet_websites: Option<String>,
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
     pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
@@ -269,6 +271,7 @@ impl AccountState {
             known_keys: BTreeMap::new(),
             checks_leaks: false,
             made_passwords: None,
+            quiet_websites: None,
             device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
             items: BTreeMap::new(),
@@ -593,6 +596,17 @@ impl AccountState {
             (Some(TravelPolicy::Only(before)), TravelPolicy::Only(now)) => !now.is_subset(before),
             _ => false,
         };
+        // Nobody can say of a made password whether it is for something that has to go. What is made on the
+        // way belongs to what stays.
+        let begins = match (&self.travel_policy, &policy) {
+            (_, TravelPolicy::Off) => false,
+            (Some(TravelPolicy::Only(before)), TravelPolicy::Only(now)) => !before.is_subset(now),
+            _ => true,
+        };
+        if begins {
+            self.made_passwords = None;
+            self.quiet_websites = None;
+        }
         self.travel_policy = Some(policy);
         if !self.is_travelling() {
             return;
@@ -641,6 +655,7 @@ impl AccountState {
     /// trusts. After the next sign-in everything is fetched again.
     pub(crate) fn forget_everything(&mut self) {
         self.made_passwords = None;
+        self.quiet_websites = None;
         self.device_notes.clear();
         self.vaults.clear();
         self.items.clear();

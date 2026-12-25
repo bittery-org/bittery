@@ -1,7 +1,7 @@
 # 156 — The small window, the keys and the right mouse button
 
 Status: ready-for-agent
-Blocked by: 151, 152, 154
+Blocked by: 155
 
 What the Extension needs around filling in. Most of the window is the page itself and needs no ticket.
 
@@ -20,7 +20,6 @@ What the Extension needs around filling in. Most of the window is the page itsel
 - **Passkeys:** done, except for the look. The question opens in the window at the icon and not as a card on the page.
 - **First start:** with the desktop app one click and Touch ID, and the Accounts come with the address of their Server.
   Without it: address, email and master password, Secret Key.
-- **Made earlier:** the last three passwords of the generator, from the notes of [154](154-extension-saves.md).
 
 **Left out:** settings that only repeat those of Bittery, and a menu that lists single logins by name.
 

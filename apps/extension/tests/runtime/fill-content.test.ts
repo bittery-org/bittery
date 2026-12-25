@@ -4,7 +4,7 @@ import type { FilledValue } from "@bittery/client-runtime/client";
 import { alphaOf } from "../../src/lib/field-detection/recognize";
 import { openPage } from "../page";
 
-const { fillFields, pageFields } = await import(
+const { fillFields, newPasswordFields, nextStep, pageFields } = await import(
 	"../../src/runtime/fill-content"
 );
 
@@ -99,4 +99,37 @@ test("how much a colour covers does not depend on how it is written", () => {
 		["transparent", 0],
 	] as const)
 		expect({ color, alpha: alphaOf(color) }).toEqual({ color, alpha });
+});
+
+test("the next page wants only what is empty, and says whose sign-in it is", () => {
+	const wanted = (name: string) => {
+		openPage(form(name));
+		const { fields, userName } = nextStep(document);
+		return { values: fields.map(({ value }) => value), userName };
+	};
+	expect(wanted("steps-1-user-name").values).toEqual([]);
+	expect(wanted("steps-2-password").values).toEqual(["password"]);
+	expect(wanted("steps-3-code").values).toEqual(["oneTimeCode"]);
+	// Neither a card nor an address comes by itself.
+	expect(wanted("card-german").values).toEqual([]);
+
+	openPage(form("steps-2-password"));
+	const [field] = nextStep(document).fields;
+	if (field) field.input.value = "typed by hand";
+	expect(nextStep(document).fields).toEqual([]);
+});
+
+test("a new password goes into its field and the one to repeat it, and never into another", () => {
+	openPage(form("change-password"));
+	const text = "made just now";
+	fillFields(newPasswordFields(document), [{ value: "newPassword", text }]);
+	const typed = (id: string) =>
+		(document.getElementById(id) as HTMLInputElement).value;
+	expect([typed("old"), typed("new"), typed("again")]).toEqual([
+		"",
+		text,
+		text,
+	]);
+	openPage(form("steps-2-password"));
+	expect(newPasswordFields(document)).toEqual([]);
 });

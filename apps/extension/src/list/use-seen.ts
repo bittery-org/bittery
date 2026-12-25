@@ -1,5 +1,10 @@
 import { type RefObject, useEffect, useRef } from "react";
 
+/** Makes something out of what a person did themselves, once they could see what it is. */
+export type Really = (
+	act: () => void,
+) => (event: { nativeEvent: Event }) => void;
+
 const SEEN_FOR_MS = 500;
 
 /** What TypeScript does not know yet. */

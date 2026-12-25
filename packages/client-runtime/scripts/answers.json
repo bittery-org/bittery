@@ -45,6 +45,7 @@
 	"enableTravelMode": ["travelMode"],
 	"exportVaults": ["vaultsExported"],
 	"fillIn": ["filledIn"],
+	"fillInNext": ["filledIn"],
 	"findLogins": ["loginsFound"],
 	"findPasskeyPlaces": ["passkeyChoices"],
 	"findPasskeys": ["passkeyChoices"],
@@ -88,6 +89,7 @@
 	"readItemValue": ["itemValueRead"],
 	"readKeyWords": ["keyWordsRead"],
 	"readMadePasswords": ["madePasswords"],
+	"readQuietWebsites": ["quietWebsites"],
 	"readSecretKeyHint": ["secretKeyHintRead"],
 	"readServerAddress": ["serverAddress"],
 	"readTeamAdmin": ["teamAdmin"],
@@ -129,6 +131,7 @@
 	"setLoginAddress": ["accepted", "itemEditNotSaved"],
 	"setLoginPassword": ["accepted", "itemEditNotSaved"],
 	"setMasterPasswordReentryPeriod": ["masterPasswordReentryPeriod"],
+	"setQuietWebsite": ["noted"],
 	"setShareLinksOpen": ["shareLinksOpenSet"],
 	"setTeamImage": ["teamUpdated"],
 	"setTeamInvitationVaults": [

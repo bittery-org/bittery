@@ -56,6 +56,12 @@ pub const MAX_BATCH_ITEMS: usize = 100;
 /// Maximum capability strings advertised by `GET /api/meta`.
 pub const MAX_CAPABILITIES: usize = 32;
 
+/// The name that a browser extension has among the devices of a User.
+pub const CLIENT_ID_MAX_BYTES: usize = 128;
+
+/// What a browser says about itself. The log of a Team keeps no more of it either.
+pub const USER_AGENT_MAX_BYTES: usize = 512;
+
 /// `GET /api/meta` advertises exactly one supported major today.
 pub const SUPPORTED_MAJORS: usize = 1;
 
