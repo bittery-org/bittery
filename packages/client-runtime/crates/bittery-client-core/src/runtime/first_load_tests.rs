@@ -176,8 +176,14 @@ async fn what_somebody_makes_before_everything_is_here_is_shown() {
     let RuntimeResponse::VaultCreationAccepted { vault_id, .. } = created else {
         panic!("the Vault is accepted")
     };
+    // It is on its way, and that still does not mean that the Account is empty.
+    assert_eq!(new.shows(), []);
+    // The first attempt to load ends without an answer, and then the Vault goes out.
+    for _ in 0..4 {
+        new.device.advance(10_000).await;
+    }
     assert_eq!(new.shows(), all(0));
-    new.device.advance(1_000).await;
+    assert_eq!(new.offline(), None);
     let create = RuntimeRequest::CreateItem {
         account_id,
         vault_id,

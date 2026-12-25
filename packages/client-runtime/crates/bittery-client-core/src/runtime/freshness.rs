@@ -41,11 +41,9 @@ impl Contact {
     }
 }
 
+/// What somebody makes needs a Vault, and a new one is here once the Server has it.
 fn has_nothing(state: &AccountState) -> bool {
-    state.cursor == SyncCursor::Cold
-        && state.vaults.is_empty()
-        && state.items.is_empty()
-        && state.operations.is_empty()
+    state.cursor == SyncCursor::Cold && state.vaults.is_empty() && state.items.is_empty()
 }
 
 impl Runtime {

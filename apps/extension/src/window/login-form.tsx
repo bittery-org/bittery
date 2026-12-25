@@ -44,12 +44,12 @@ export function NewLogin({
 	const { m } = useI18n();
 	const { accountId, sortedVaults } = useItems();
 	const { accept } = useAcceptItem();
+	const website = page?.host.replace(/^www\./, "") ?? "";
 	const [start] = useState(() => {
 		const vaults = creatableVaults(sortedVaults);
 		const vault = vaults.find(({ id }) => id === vaultId) ?? vaults[0];
 		const draft = newDraft("login", vault?.id ?? "");
-		const url = page?.host.replace(/^www\./, "") ?? "";
-		return { ...draft, text: { ...draft.text, url } };
+		return { ...draft, text: { ...draft.text, url: website } };
 	});
 	const [kept] = useState({ current: written });
 	const form = useEntryForm({
@@ -70,7 +70,7 @@ export function NewLogin({
 			category: "login",
 			hasTotp: form.draft.text.totpSecret.trim() !== "",
 		}) &&
-		form.draft.text.url === start.text.url;
+		form.draft.text.url === website;
 	/** The page has a name, so the next question is who signs in there. */
 	const hasName = form.start.text.title !== "";
 	useEffect(() => {
