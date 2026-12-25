@@ -1,4 +1,4 @@
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, PgPool};
 use time::{Duration, OffsetDateTime};
 use tracing::info;
 
@@ -71,25 +71,23 @@ pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Erro
 
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(SYNC_EVENT_RETENTION_DAYS);
-    // Always everything up to one place, which is noted in the same step.
+    // Always everything up to one place, which is noted in the same step. The last event that is old enough
+    // stays. So a Device that has read up to it can still name it, and the log is never empty again.
     let mut transaction = pool.begin().await?;
-    let through: Option<i64> =
-        query_scalar("SELECT max(seq) FROM sync_event WHERE created_at < $1")
-            .bind(cutoff)
-            .fetch_one(&mut *transaction)
-            .await?;
+    let (through, deleted): (Option<i64>, i64) = query_as(
+        "WITH pruned AS (DELETE FROM sync_event WHERE seq < (SELECT max(seq) FROM sync_event WHERE created_at < $1) RETURNING seq) SELECT max(seq), count(*) FROM pruned",
+    )
+    .bind(cutoff)
+    .fetch_one(&mut *transaction)
+    .await?;
     let Some(through) = through else {
         return Ok(0);
     };
+    let deleted = deleted.unsigned_abs();
     query("UPDATE sync_history SET pruned_through = $1")
         .bind(through)
         .execute(&mut *transaction)
         .await?;
-    let deleted = query("DELETE FROM sync_event WHERE seq <= $1")
-        .bind(through)
-        .execute(&mut *transaction)
-        .await?
-        .rows_affected();
     transaction.commit().await?;
     if deleted > 0 {
         info!(

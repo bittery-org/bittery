@@ -826,7 +826,7 @@ async fn sync_handlers_reject_malformed_request_input() {
                 (
                     "/api/v1/sync/changes?sinceId=bad!",
                     "BAD_REQUEST",
-                    "Invalid resource ID",
+                    "Invalid sync cursor",
                 ),
             ];
 
@@ -842,7 +842,7 @@ async fn sync_handlers_reject_malformed_request_input() {
 
 /// The place in the log right after this event, as every answer names it.
 async fn place_after(pool: &PgPool, event_id: &str) -> String {
-    query_scalar("SELECT history.id || '_' || event.seq FROM sync_event event, sync_history history WHERE event.id = $1")
+    query_scalar("SELECT history.id || '_' || event.seq || '_' || event.id FROM sync_event event, sync_history history WHERE event.id = $1")
         .bind(event_id)
         .fetch_one(pool)
         .await
@@ -928,7 +928,7 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
 
         let latest = place_after(&app.pool, &fixture.secondary_event_id).await;
         assert_eq!(next_page.body["cursor"]["id"], json!(latest));
-        // Nothing names a place in this history, so nobody can say what is missing.
+        // Nothing names a place in the log, so nobody can say what is missing.
         for unknown in ["another-history_1", "event_sync_hidden", "no-place-at-all"] {
             let path = format!("/api/v1/sync/changes?sinceId={unknown}");
             let full_refresh = app
@@ -937,6 +937,7 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
             full_refresh.assert_contract_status();
             assert_eq!(full_refresh.body["events"], json!([]));
             assert_eq!(full_refresh.body["requiresFullRefresh"], json!(true));
+            assert_eq!(full_refresh.body["wasRestored"], json!(false));
             assert_eq!(full_refresh.body["cursor"]["id"], json!(latest));
         }
     })
@@ -1545,7 +1546,7 @@ async fn bootstrap_rejects_a_place_that_is_not_in_this_history() {
         let headers = authenticated_json_headers(&session.token);
 
         for (sync_cursor, expected_detail) in [
-            ("bad!", "Invalid resource ID"),
+            ("bad!", "Invalid sync cursor"),
             ("another-history_1", "Invalid params"),
         ] {
             let response = app
@@ -1687,10 +1688,11 @@ async fn whoever_was_away_for_longer_than_the_log_loads_everything_again() {
         let first_load = get("/api/v1/sync/bootstrap?phase=vaults".into()).await;
         let nothing_yet = get(since(&first_load, "syncCursor")).await;
         assert_eq!(nothing_yet["requiresFullRefresh"], json!(false));
+        event("event_before_it", now - time::Duration::days(40)).await;
         event("event_long_ago", now - time::Duration::days(39)).await;
         event("event_of_today", now).await;
         let changes = get(since(&nothing_yet, "cursor")).await;
-        assert_eq!(changes["events"].as_array().map(Vec::len), Some(2));
+        assert_eq!(changes["events"].as_array().map(Vec::len), Some(3));
 
         let saw_the_first = place_after(&app.pool, "event_long_ago").await;
         crate::jobs::sql::prune_sync_events(&app.pool)
@@ -1704,13 +1706,14 @@ async fn whoever_was_away_for_longer_than_the_log_loads_everything_again() {
         ] {
             let away = get(path).await;
             assert_eq!(away["requiresFullRefresh"], json!(true));
+            assert_eq!(away["wasRestored"], json!(false));
             assert_eq!(away["events"], json!([]));
         }
         let went_on = get(format!("/api/v1/sync/changes?sinceId={saw_the_first}")).await;
         assert_eq!(went_on["requiresFullRefresh"], json!(false));
         assert_eq!(went_on["events"][0]["id"], "event_of_today");
 
-        // Also when the whole log is gone, its end is still a place to go on from.
+        // Also when nothing has happened for that long, its end is still a place to go on from.
         query("UPDATE sync_event SET created_at = now() - interval '31 days'")
             .execute(&app.pool)
             .await
@@ -1766,9 +1769,9 @@ async fn a_page_misses_nothing_while_the_log_is_shortened() {
     .await;
 }
 
-/// `./bittery restore` runs this statement at its end.
+/// Whichever way the database comes back from a backup: a place names its event, and that one is not there.
 #[tokio::test]
-async fn a_restored_server_begins_a_new_history() {
+async fn a_restored_server_says_that_it_never_had_an_event() {
     with_sync_test_app("sync_restored", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
@@ -1777,23 +1780,46 @@ async fn a_restored_server_begins_a_new_history() {
             let (app, headers) = (&app, headers.clone());
             async move { app.api_json(Method::GET, &path, None, headers).await }
         };
-        let before = get("/api/v1/sync/bootstrap?phase=vaults".into()).await.body;
+        let changes_since = |place: &str| {
+            let answer = get(format!("/api/v1/sync/changes?sinceId={place}"));
+            async move {
+                let body = answer.await.body;
+                (body["requiresFullRefresh"] == true, body["wasRestored"] == true)
+            }
+        };
+        let sql = |statement: &'static str| query(statement).execute(&app.pool);
+        let before_the_backup = place_after(&app.pool, &fixture.latest_primary_event_id).await;
+        let after_the_backup = place_after(&app.pool, &fixture.secondary_event_id).await;
+        assert_eq!(changes_since(&after_the_backup).await, (false, false));
 
-        query("UPDATE sync_history SET id = DEFAULT")
+        let lost: i64 =
+            query_scalar("DELETE FROM sync_event WHERE id = $1 RETURNING seq")
+                .bind(&fixture.secondary_event_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(changes_since(&after_the_backup).await, (true, true));
+        // Something else takes its place, and it still is not the same.
+        query("INSERT INTO sync_event (seq, id, event_type, entity_id, entity_type, user_id, version) VALUES ($1, 'event_since', 'vault_updated', 'vault', 'vault', $2, 1)")
+            .bind(lost)
+            .bind(&fixture.owner_user_id)
             .execute(&app.pool)
             .await
             .unwrap();
+        assert_eq!(changes_since(&after_the_backup).await, (true, true));
+        // Whoever stopped before the backup goes on from there.
+        assert_eq!(changes_since(&before_the_backup).await, (false, false));
 
-        let place = before["syncCursor"]["id"].as_str().unwrap();
-        let changes = get(format!("/api/v1/sync/changes?sinceId={place}"))
-            .await
-            .body;
-        assert_eq!(changes["requiresFullRefresh"], json!(true));
-        assert_ne!(changes["historyId"], before["historyId"]);
-        let next_page = format!("/api/v1/sync/bootstrap?phase=items&syncCursor={place}");
-        assert_eq!(get(next_page).await.status, StatusCode::BAD_REQUEST);
-        let after = get("/api/v1/sync/bootstrap?phase=items".into()).await.body;
-        assert_eq!(after["historyId"], changes["historyId"]);
+        // `./bittery restore` runs this statement at its end. Pages of one refresh do not go on after it.
+        let page = format!("/api/v1/sync/bootstrap?phase=items&syncCursor={before_the_backup}");
+        assert_eq!(get(page.clone()).await.status, StatusCode::OK);
+        sql("UPDATE sync_history SET id = DEFAULT").await.unwrap();
+        assert_eq!(get(page).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(changes_since(&before_the_backup).await, (false, false));
+        // With it the Server knows it even about an event that it would not keep any more.
+        crate::jobs::sql::prune_sync_events(&app.pool).await.unwrap();
+        assert_eq!(changes_since(&before_the_backup).await, (true, true));
+        assert_eq!(changes_since(&after_the_backup).await, (true, true));
     })
     .await;
 }

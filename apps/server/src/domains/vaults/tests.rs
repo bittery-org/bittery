@@ -1903,7 +1903,7 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
             .await
             .unwrap();
         let seen: String =
-            query_scalar("SELECT id || '_' || (SELECT max(seq) FROM sync_event) FROM sync_history")
+            query_scalar("SELECT history.id || '_' || event.seq || '_' || event.id FROM sync_event event, sync_history history WHERE event.id = 'event_seen'")
                 .fetch_one(&app.pool)
                 .await
                 .unwrap();

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
-import { createSaveDesk } from "../../src/runtime/save-desk";
+import { createSaveDesk, placesIn } from "../../src/runtime/save-desk";
 
 const origin = "https://kornblume.example";
 const typed = { userName: "mira", password: "typed secret" };
@@ -113,6 +113,32 @@ function setUp(times = {}) {
 		},
 	};
 }
+
+test("the vaults stand in the order in which somebody looks for them", async () => {
+	const vaults = [
+		["Office 12", "team"],
+		["Private", "personal"],
+		["office 2", "team"],
+		["Bills", "personal"],
+	].map(([name, vaultType]) => ({
+		vaultId: name,
+		name,
+		vaultType,
+		role: "owner",
+		members: [],
+	}));
+	const items = () => ({
+		subscribe: () => () => {},
+		getSnapshot: () => ({ state: "ready", value: { vaults, items: [] } }),
+	});
+	const places = await placesIn({ items } as unknown as RuntimeClient, "a");
+	expect(places.map(({ name }) => name)).toEqual([
+		"Bills",
+		"Private",
+		"office 2",
+		"Office 12",
+	]);
+});
 
 test("it asks once the page has gone on, and never says the password", async () => {
 	const { state, desk, done, shownIn, send } = setUp();

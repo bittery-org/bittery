@@ -41,6 +41,15 @@ func shortWebsite(_ url: String?) -> String? {
 	return String(match.output.1)
 }
 
+extension OpenedItem {
+	/// Where its website is, if it has one that a browser opens. A server at home has a port, and often no encryption.
+	var page: URL? {
+		guard listed.website != nil, case .login(let login) = content.data, let url = login.url?.trimmingCharacters(in: .whitespaces) else { return nil }
+		// Nobody types the beginning, and without one it is encrypted.
+		return URL(string: url.prefixMatch(of: /https?:\/\//.ignoresCase()) == nil ? "https://\(url)" : url)
+	}
+}
+
 /// A date as people write it in the language of the app. Core knows it as "1984-05-14".
 enum Birthday {
 	private static var isGerman: Bool { WordLanguage.ofApp == .de }

@@ -93,8 +93,8 @@ function joinedSyncResponse(
 				events: [],
 				cursor: { id: "history_0" },
 				hasMore: false,
-				historyId: "history",
 				requiresFullRefresh,
+				wasRestored: false,
 			},
 			{ headers },
 		);
@@ -175,8 +175,8 @@ test("joined Sync fixture holds its stream until cancellation and serves only ex
 			events: [],
 			cursor: { id: "history_0" },
 			hasMore: false,
-			historyId: "history",
 			requiresFullRefresh: false,
+			wasRestored: false,
 		});
 		expect(state.sync.changes).toBe(1);
 		for (const [path, method] of [
@@ -390,7 +390,6 @@ describe("create-Vault joined production path in actual Chromium", () => {
 						[phase]: rows.slice(start, next),
 						hasMore,
 						nextCursor: hasMore ? String(next) : null,
-						historyId: "history",
 						syncCursor: { id: watermark },
 					});
 				}

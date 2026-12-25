@@ -120,10 +120,12 @@ Vaults and Items at once, together with the Travel policy and the proof of a new
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
 
-Every answer of the Sync names the history that its events belong to. A Server that was restored from a
-backup has another one. If it misses an Item that this Device has, or has an older version of it, the
-content stays here as a change that was not saved, with the reason `server_is_older`. The same happens if
-one Item comes with a lower version in the same history, because no honest change lowers one.
+The Sync cursor names the last event that this Device has read, with its own ID. A Server that was restored
+from a backup, in whichever way, does not have that event and says so. If something is missing after a refresh,
+Core asks what happened since the cursor. An Item that no event names as deleted, or any missing one if the Server
+was restored, stays here as a change that was not saved, with the reason `server_is_older`. So does one of which
+the Server has a lower version, because no honest change lowers one. Saving all of them again keeps each ID and each
+Vault. If somebody has changed an Item since the restore, it becomes a question about two versions.
 
 `runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
 order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is

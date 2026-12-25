@@ -29,7 +29,10 @@ async fn member() -> TestRuntime {
 
 /// Somebody replaces the key of `HOME`, and too little of what this Device knows is left to check it.
 fn replace_key_after_a_cleanup(server: &TestServer) {
-    server.change(|state| state.items.retain(|item| item.id != "mail"));
+    server.change(|state| {
+        state.items.retain(|item| item.id != "mail");
+        state.event("item_permanently_deleted", "item", "mail", Some(HOME));
+    });
     server.replace_key(HOME, NEW_KEY);
 }
 

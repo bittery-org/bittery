@@ -439,13 +439,20 @@ const itemsOf = (client: Pick<Client, "items">, accountId: string) =>
 		it.state === "ready" ? it.value : it.state === "failed" ? null : undefined,
 	);
 
+/** One's own Vaults first, then the shared ones, each by name. */
 export async function placesIn(
 	client: Pick<Client, "items">,
 	accountId: string,
 ): Promise<PlaceToSave[]> {
 	const items = await itemsOf(client, accountId);
+	const { compare } = new Intl.Collator(undefined, { numeric: true });
 	return (items?.vaults ?? [])
 		.filter((it) => it.role !== "read-only" && !it.unconfirmedKeyId)
+		.sort(
+			(a, b) =>
+				Number(a.vaultType === "team") - Number(b.vaultType === "team") ||
+				compare(a.name, b.name),
+		)
 		.map(({ vaultId, name, members }) => ({
 			accountId,
 			vaultId,

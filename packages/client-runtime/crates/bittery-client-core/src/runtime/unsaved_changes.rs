@@ -5,13 +5,14 @@ use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::versions::{current_content, with_the_rest_of};
 use super::*;
 use super::{
-    create::{prepare_create, prepare_create_as, ExistingItemIntent},
-    import::prepare_import,
+    create::{prepare_create_as, ExistingItemIntent},
+    import::prepare_import_as,
 };
 use crate::{
     replica::{ItemOverlay, RejectionCode},
     ImportItemDraft, UnsavedChange, UnsavedItem,
 };
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 /// In the order in which the person made them. Nothing about a hidden Vault is among them.
 pub(super) fn unsaved_changes(
@@ -86,7 +87,8 @@ impl Runtime {
                     .cloned()
                     .ok_or_else(no_such_change)?;
                 let drafts = refused_drafts(state, material, &refused)?;
-                let new = prepare_new_items(state, material, &vault_id, &drafts, now)?;
+                let ids = ids_for(state, &refused);
+                let new = prepare_new_items(state, material, &vault_id, (&drafts[..], ids), now)?;
                 state.operations.remove(&refused.operation_id);
                 Ok(new)
             })
@@ -101,7 +103,8 @@ impl Runtime {
 
     /// Gives the Server everything back that it has lost. Each Item goes to its place and keeps its ID,
     /// so that several Devices that do this bring back one and not several. `vault_id` is for those whose
-    /// own Vault is gone or takes nothing now.
+    /// own Vault is gone or takes nothing now. If somebody has changed an Item since then, both versions
+    /// count, and it becomes a question like any other.
     pub(super) async fn save_newer_items(
         &self,
         account_id: AccountId,
@@ -117,6 +120,12 @@ impl Runtime {
             newer.sort_by_key(|operation| operation.position);
             let (mut saved, mut left) = (0, 0);
             for operation in newer {
+                if has_changed_since(state, &operation) {
+                    let known = state.operations.get_mut(&operation.operation_id);
+                    let question = Arc::make_mut(known.expect("it was listed just now"));
+                    question.rejected = Some(RejectionCode::ItemVersionConflict);
+                    continue;
+                }
                 let other = vault_id.as_deref();
                 // An Import is one change and many Items.
                 let items = overlays_of(state, &operation).len() as u32;
@@ -147,14 +156,19 @@ impl Runtime {
         for (item_id, overlay) in overlays_of(state, operation) {
             let own = decrypt_overlay(material, key, operation, &item_id, &overlay)?;
             let current = changed.current_item(&item_id).map(|(item, _)| item);
+            let since = current.as_ref().map(|item| &item.updated_at);
+            if since.is_some_and(|since| is_later(since, &overlay.updated_at)) {
+                // It is there, and only others of its Import are lost.
+                continue;
+            }
             if let Some(item) = current.filter(|item| item.deleted_at.is_none()) {
-                let theirs = current_content(&changed, material, &item_id)?;
-                let own = with_the_rest_of(own, &theirs, now);
                 if item.vault_id == operation.vault_id() {
-                    let content = (own, &theirs);
+                    let theirs = current_content(&changed, material, &item_id)?;
+                    let content = (with_the_rest_of(own, &theirs, now), &theirs);
                     self.store_content(&mut changed, material, &item_id, content, now)?;
                     continue;
                 }
+                // It leaves the other Vault and takes nothing along that somebody wrote there.
                 let change = in_its_place(operation, other_vault, |vault_id| {
                     let content = Box::new(own.clone());
                     let intent = match item.vault_id == vault_id {
@@ -201,6 +215,21 @@ fn in_its_place(
     }
 }
 
+/// Whether somebody has written something else in the Item that was lost.
+fn has_changed_since(state: &AccountState, operation: &OperationRecord) -> bool {
+    let current = || state.current_item(operation.target.item_id()?);
+    let overlay = operation.overlay.as_ref();
+    overlay
+        .zip(current())
+        .is_some_and(|(overlay, (item, _))| is_later(&item.updated_at, &overlay.updated_at))
+}
+
+/// Both are times of the Server.
+fn is_later(one: &str, other: &str) -> bool {
+    let read = |time: &str| OffsetDateTime::parse(time, &Rfc3339).ok();
+    read(one) > read(other)
+}
+
 /// The person decides about a change that waits for a key. What they did to the same Item afterwards
 /// builds on it and goes the same way.
 fn end_waiting_for_a_key(state: &mut AccountState, operation_id: &str) {
@@ -244,20 +273,36 @@ fn refused_drafts(
         .collect()
 }
 
+/// What the Server does not have any more keeps its ID. The other Devices know it by that, and one of them
+/// may bring it back as well.
+fn ids_for(state: &AccountState, refused: &OperationRecord) -> Vec<String> {
+    let is_missing = matches!(
+        refused.rejected,
+        Some(RejectionCode::ServerIsOlder | RejectionCode::ItemNotFound)
+    );
+    let overlays = overlays_of(state, refused).into_iter();
+    let ids: Vec<_> = overlays.map(|(item_id, _)| item_id).collect();
+    if is_missing && ids.iter().all(|id| state.current_item(id).is_none()) {
+        return ids;
+    }
+    let new = ids.iter().map(|_| bittery_crypto_core::generate_uuid());
+    new.collect()
+}
+
 /// One Item is in the list at once, like any other new one. Several are an Import.
 fn prepare_new_items(
     state: &AccountState,
     material: &VaultKeyMaterial,
     vault_id: &str,
-    drafts: &[ImportItemDraft],
+    (drafts, ids): (&[ImportItemDraft], Vec<String>),
     now: &str,
 ) -> Result<(OperationRecord, Vec<String>), RuntimeError> {
-    let [only] = drafts else {
-        return prepare_import(state, material, vault_id, drafts, now);
+    let ([only], [id]) = (drafts, &ids[..]) else {
+        return prepare_import_as(state, material, vault_id, (drafts, ids), now);
     };
-    let creation = prepare_create(state, material, vault_id, &only.draft, now)?;
-    let item_ids = creation.target.item_id().map(str::to_owned);
-    Ok((creation, item_ids.into_iter().collect()))
+    let place = (vault_id, id.clone());
+    let creation = prepare_create_as(state, material, place, &only.draft, now)?;
+    Ok((creation, ids))
 }
 
 fn vault_key_of(

@@ -208,7 +208,7 @@ impl SetupServer {
                 200,
                 json!({
                     "phase": phase, phase: rows, "hasMore": false, "nextCursor": null,
-                    "syncCursor": { "id": "history_0" }, "historyId": "history"
+                    "syncCursor": { "id": "history_0" }
                 }),
             ));
         }
@@ -216,8 +216,8 @@ impl SetupServer {
             return Some((
                 200,
                 json!({
-                    "events": [], "cursor": { "id": "history_0" }, "historyId": "history",
-                    "hasMore": false, "requiresFullRefresh": false
+                    "events": [], "cursor": { "id": "history_0" },
+                    "hasMore": false, "requiresFullRefresh": false, "wasRestored": false
                 }),
             ));
         }

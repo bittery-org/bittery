@@ -35,22 +35,23 @@ const importMany = (page: Page, vaultId: string) =>
 		{ module: "/src/lib/runtime.ts", vaultId, count: IMPORTED },
 	);
 
-/** Only the Items of this one Vault come from the backup, because other tests use the same Server. */
+/** Only this one Vault and its owner go back in time, because other tests use the same Server. */
 function backup(vaultId: string) {
 	const table = `backup_${vaultId.replace(/\W/g, "_")}`;
-	const inVault = `vault_id = '${sqlString(vaultId)}'`;
+	const vault = `'${sqlString(vaultId)}'`;
+	const inVault = `vault_id = ${vault}`;
+	const owner = `(SELECT user_id FROM vault_key WHERE ${inVault} AND role = 'owner')`;
 	runE2eSql(`CREATE TABLE ${table} AS SELECT * FROM item WHERE ${inVault}`);
+	runE2eSql(
+		`CREATE TABLE ${table}_log AS SELECT max(seq) AS seq FROM sync_event`,
+	);
 	return {
 		restore() {
 			runE2eSql(
-				`DELETE FROM item WHERE ${inVault}; INSERT INTO item SELECT * FROM ${table}`,
-			);
-			// The statement with which `./bittery restore` ends.
-			expect(runE2eSql("UPDATE sync_history SET id = DEFAULT")).toBe(
-				"UPDATE 1",
+				`DELETE FROM item WHERE ${inVault}; INSERT INTO item SELECT * FROM ${table}; DELETE FROM sync_event WHERE seq > (SELECT seq FROM ${table}_log) AND user_id = ${owner}`,
 			);
 		},
-		remove: () => runE2eSql(`DROP TABLE ${table}`),
+		remove: () => runE2eSql(`DROP TABLE ${table}, ${table}_log`),
 	};
 }
 

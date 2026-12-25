@@ -89,10 +89,17 @@ function setUp({
 						{
 							vaultId: "team",
 							name: "Team",
+							vaultType: "team",
 							role: "member",
 							members: [{}, {}],
 						},
-						{ vaultId: "home", name: "Private", role: "owner", members: [{}] },
+						{
+							vaultId: "home",
+							name: "Private",
+							vaultType: "personal",
+							role: "owner",
+							members: [{}],
+						},
 					],
 					items: [],
 				},
@@ -287,13 +294,13 @@ test("a new login is saved only after the server has let the person in", async (
 		{
 			question: {
 				type: "new",
-				suggested: 1,
+				suggested: 0,
 				refused: null,
-				places: [{ name: "Team", people: 2 }, { name: "Private" }],
+				places: [{ name: "Private" }, { name: "Team", people: 2 }],
 			},
 		},
 	]);
-	const wrong = { type: "new", saves: true, place: 0 } as const;
+	const wrong = { type: "new", saves: true, place: 1 } as const;
 	await window.answer({ ...wrong, username: "agency", password: "wrong" });
 	await browser.say(asked);
 	const again = it.window();
@@ -301,7 +308,7 @@ test("a new login is saved only after the server has let the person in", async (
 	expect(first).toMatchObject({
 		question: {
 			type: "new",
-			refused: { userName: "agency", saves: true, place: 0 },
+			refused: { userName: "agency", saves: true, place: 1 },
 		},
 	});
 	expect(JSON.stringify(first)).not.toContain("wrong");

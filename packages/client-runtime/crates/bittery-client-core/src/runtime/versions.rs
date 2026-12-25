@@ -204,7 +204,8 @@ impl Runtime {
         })
     }
 
-    /// Lets questions go that ask nothing. It runs with every change that brings a new version.
+    /// Lets questions go that ask nothing, and new Items that another Device has brought back under the same
+    /// ID. It runs with every change that brings a new version.
     pub(super) fn settle_equal_versions(
         &self,
         state: &mut AccountState,
@@ -213,8 +214,22 @@ impl Runtime {
         let Some(material) = material else {
             return;
         };
+        let brought_back = state.unsaved().filter_map(|operation| {
+            let item_id = operation.target.item_id()?;
+            let is_here = || {
+                let item = state.item(item_id);
+                item.is_some_and(|item| item.vault_id == operation.vault_id())
+            };
+            let is_new = match operation.rejected {
+                Some(RejectionCode::ItemIdConflict) => true,
+                Some(RejectionCode::ServerIsOlder) => operation.kind == OperationKind::CreateItem,
+                _ => false,
+            };
+            (is_new && is_here()).then_some((item_id, operation))
+        });
         let questions: Vec<_> = questions(state)
             .into_iter()
+            .chain(brought_back)
             .map(|(item_id, question)| (item_id.to_owned(), Arc::clone(question)))
             .collect();
         for (item_id, question) in questions {
