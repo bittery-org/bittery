@@ -16,6 +16,7 @@ import {
 import { build } from "vite";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
+import { startServer } from "./extension";
 import config, { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
@@ -34,9 +35,11 @@ let website: Website;
 let windowUrl: string;
 let app: DesktopApp;
 let start: () => DesktopApp;
+let stopServer: (() => Promise<void>) | undefined;
 
 test.beforeAll(async () => {
 	test.setTimeout(900_000);
+	stopServer = await startServer();
 	// The app takes only a place where nobody else can write, and that is no folder for temporary files.
 	const cache = path.dirname(BUILT_EXTENSION);
 	mkdirSync(cache, { recursive: true });
@@ -77,6 +80,7 @@ test.afterAll(async () => {
 	await app?.kill();
 	await browser?.close();
 	website?.close();
+	await stopServer?.();
 	if (home) rmSync(home, { recursive: true, force: true });
 });
 
