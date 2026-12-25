@@ -1,5 +1,9 @@
 # Server domain services own their SQL; there is no repository tier
 
+The rule holds, and the folders have moved since: `services/` is `apps/server/src/domains/`, and `repo/` is gone.
+What several domains share is in `db/`, and what belongs to one of them, such as `sync/records.rs` or
+`vaults/access.rs`, stands beside it. The test helper is `test_support::with_raw_test_db`.
+
 `5eec0c71` deleted `repo/auth.rs`, `repo/team.rs`, `repo/vault.rs` and `repo/waitlist.rs`
 and inlined their queries into `services/auth.rs`, `services/team.rs`, `services/vault.rs`
 and `services/waitlist.rs` (−1031/+701 lines). The stated reason was to put DB access next
