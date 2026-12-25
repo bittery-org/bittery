@@ -53,7 +53,8 @@ struct MainView: View {
 				Tab(value: main, role: main == .search ? .search : nil) { place(main) } label: {
 					Label { Text(main.label) } icon: { Image(main.sign) }
 				}
-				.badge(main == .security ? security.toDo : 0)
+				// On an iPad iOS paints it red, and a number is no alarm.
+				.badge(main == .security && !isWide ? security.toDo : 0)
 			}
 		}
 		.shrinkingTabBar()
