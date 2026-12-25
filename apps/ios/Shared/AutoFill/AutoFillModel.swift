@@ -125,6 +125,24 @@ final class AutoFillModel {
 		} catch {}
 	}
 
+	/// Core answers with what this Device knew last, and may hear a little later that a Vault stays at home. Then what
+	/// is in it leaves this page, too.
+	func followVaults() async {
+		guard case .open(let account) = stage else { return }
+		do {
+			for try await projection in core.observe(.itemPlaces(accountId: account.accountId)) {
+				guard case .itemPlaces? = projection, case .open = stage else { continue }
+				await find()
+				await search()
+				let ids = Set((offers + found).map(\.id))
+				if let asked = foreign ?? readable, !ids.contains(asked.id), !isWorking { (foreign, readable) = (nil, nil) }
+			}
+		} catch {}
+	}
+
+	/// The Account that is open.
+	var openId: String? { if case .open(let account) = stage { account.accountId } else { nil } }
+
 	private func close(_ account: AccountStatus) {
 		(offers, found, similar, foreign, readable, joining, query, problem) = ([], [], nil, nil, nil, nil, "", nil)
 		stage = account.access == .signedOut ? .nobody : .locked(account)
@@ -176,6 +194,7 @@ final class AutoFillModel {
 	}
 
 	private func find() async {
+		(isPortOpen, similar) = (false, nil)
 		switch asked {
 		case .password(let websites), .code(let websites): offers = await logins(for: websites)
 		case .passkey(let passkey, let websites):
