@@ -264,11 +264,12 @@ class EntryViewModel(
 		return true
 	}
 
-	/** `null` when a line is not right yet, or when it is being saved already. */
-	suspend fun save(): Saved? {
+	/** `null` when a line is not right yet, or when it is being saved already. [vaultIds] can take the Item. */
+	suspend fun save(vaultIds: List<String>): Saved? {
 		if (isSaving) return null
 		leaveTitle()
-		val vaultId = form.vaultId
+		// Somebody else may have deleted it while this form was open. The one that the Item is in says it itself.
+		val vaultId = form.vaultId?.takeIf { it in vaultIds || it == before?.content?.vaultId }
 		if (vaultId == null) {
 			form.isVaultMissing = true
 			return null
@@ -308,7 +309,12 @@ class EntryViewModel(
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
 				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
 				vaultId == firstVaultId -> Saved.Done(opened.content.itemId, title)
-				else -> move(opened.content.itemId, vaultId) ?: Saved.Done(opened.content.itemId, title)
+				else -> {
+					// Whatever becomes of the move, the rest is saved and is not sent again.
+					first = draft
+					form.passkeys.removeAll { it in form.removed }
+					move(opened.content.itemId, vaultId) ?: Saved.Done(opened.content.itemId, title)
+				}
 			}
 		} finally {
 			isSaving = false

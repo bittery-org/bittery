@@ -28,6 +28,18 @@ impl Runtime {
         master_password: &str,
         cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        self.unlock_with(account_id, master_password, true, cancellation)
+            .await
+    }
+
+    /// `is_asked` is false for an Account that only opens along with another one.
+    async fn unlock_with(
+        &self,
+        account_id: AccountId,
+        master_password: &str,
+        is_asked: bool,
+        cancellation: &RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let begun = self.until_lock(&account_id)?.cancellation();
         self.until_locks_are_stored(&account_id).await;
@@ -76,6 +88,12 @@ impl Runtime {
         opened?;
         // The worker goes on before anybody waits for it.
         drop(signing_in);
+        #[cfg(feature = "mobile")]
+        if is_asked {
+            self.note_person(std::slice::from_ref(&account_id));
+        }
+        #[cfg(not(feature = "mobile"))]
+        let _ = is_asked;
         self.after_unlock(&alive, &account_id, cancellation).await?;
         Ok(RuntimeResponse::SignedIn {
             account_id,
@@ -112,8 +130,12 @@ impl Runtime {
                 Ok(begun) if begun.is_cancelled() => Err(ended_meanwhile()),
                 Ok(_) => match self.fits_here(&account_id, master_password).await {
                     Ok(()) => {
-                        let unlock =
-                            self.quick_unlock(account_id.clone(), master_password, cancellation);
+                        let unlock = self.unlock_with(
+                            account_id.clone(),
+                            master_password,
+                            false,
+                            cancellation,
+                        );
                         let unlocked = Box::pin(unlock).await.map(|_| ());
                         let is_outdated = unlocked.as_ref().is_err_and(|error| {
                             error.code == RuntimeErrorCode::CredentialsRejected

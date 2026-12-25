@@ -1,5 +1,7 @@
 mod account_deletion;
 mod account_setup;
+#[cfg(feature = "mobile")]
+mod app_links;
 mod attachment;
 mod audit_log;
 #[cfg(feature = "binding-test-harness")]
@@ -50,6 +52,8 @@ mod passkeys;
 mod password_here;
 #[cfg(feature = "mobile")]
 mod password_report;
+#[cfg(feature = "mobile")]
+mod phone_passkeys;
 mod private_item_commands;
 mod projections;
 #[cfg(feature = "mobile")]
@@ -140,6 +144,8 @@ mod passkeys_tests;
 mod password_here_tests;
 #[cfg(all(test, feature = "mobile"))]
 mod password_report_tests;
+#[cfg(all(test, feature = "mobile"))]
+mod phone_passkeys_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]
@@ -786,6 +792,40 @@ impl Runtime {
                 item_id,
                 step,
             } => return self.read_item_value(&account_id, &item_id, step),
+            #[cfg(feature = "mobile")]
+            Request::FindPhonePasskeys { .. } | Request::FindPhonePasskeyPlaces { .. }
+                if !self.is_any_open() =>
+            {
+                Ok(RuntimeResponse::PasskeyChoices {
+                    choices: Vec::new(),
+                })
+            }
+            #[cfg(feature = "mobile")]
+            Request::FindPhonePasskeys {
+                caller,
+                rp_id,
+                allowed,
+            } => match self
+                .party_for(&caller, rp_id.as_deref(), cancellation)
+                .await
+            {
+                Ok(party) => return self.find_passkeys(&party.origin, Some(&party.id), &allowed),
+                Err(error) => Err(error),
+            },
+            #[cfg(feature = "mobile")]
+            Request::FindPhonePasskeyPlaces {
+                caller,
+                rp_id,
+                user_name,
+            } => match self
+                .party_for(&caller, rp_id.as_deref(), cancellation)
+                .await
+            {
+                Ok(party) => {
+                    return self.find_passkey_places(&party.origin, Some(&party.id), &user_name)
+                }
+                Err(error) => Err(error),
+            },
             Request::FindPasskeys {
                 origin,
                 rp_id,
@@ -833,6 +873,9 @@ impl Runtime {
                 | RuntimeRequest::ListOwnShareLinks { .. }
                 | RuntimeRequest::GiveAccess { .. }
         );
+        #[cfg(feature = "mobile")]
+        let uses_content =
+            uses_content || matches!(request, RuntimeRequest::UsePhonePasskey { .. });
         belongs_to.extend(uses_content.then(|| session.transfers()));
         let work = Box::pin(self.work_with(&session, request, file, cancellation));
         let outcome = match &belongs_to[..] {
@@ -871,6 +914,22 @@ impl Runtime {
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
+            #[cfg(feature = "mobile")]
+            Request::UsePhonePasskey {
+                account_id,
+                passkey,
+            } => {
+                self.use_phone_passkey(session, account_id, passkey, cancelled())
+                    .await
+            }
+            #[cfg(feature = "mobile")]
+            Request::CreatePhonePasskey {
+                account_id,
+                passkey,
+            } => {
+                self.create_phone_passkey(account_id, passkey, cancelled())
+                    .await
+            }
             Request::UsePasskey {
                 account_id,
                 passkey,
