@@ -40,14 +40,15 @@ struct ClientData<'a> {
 }
 
 fn client_data(kind: &str, challenge: &str, origin: &str) -> Result<Vec<u8>, RuntimeError> {
-    let challenge = bytes_of(challenge).ok_or_else(|| invalid("the challenge is not readable"))?;
+    let challenge = bytes_of(challenge)
+        .ok_or_else(|| RuntimeError::invariant("the challenge is not readable"))?;
     serde_json::to_vec(&ClientData {
         r#type: kind,
         challenge: &BASE64URL.encode(challenge),
         origin,
         cross_origin: false,
     })
-    .map_err(|_| invalid("the client data could not be written"))
+    .map_err(|_| RuntimeError::invariant("the client data could not be written"))
 }
 
 /// What the signature is about, besides the relying party.
@@ -323,7 +324,9 @@ pub(super) fn user_of(asked: &NewPasskey) -> Result<Vec<u8>, RuntimeError> {
     if !(1..=MAX_USER_ID_BYTES).contains(&user_id.len())
         || names.iter().any(|name| name.len() > MAX_NAME_BYTES)
     {
-        return Err(invalid("a passkey cannot be made for this user"));
+        return Err(RuntimeError::invariant(
+            "a passkey cannot be made for this user",
+        ));
     }
     Ok(user_id)
 }
@@ -343,7 +346,7 @@ fn sign_in(
     client_data: &ClientDataOf,
     is_verified: bool,
 ) -> Result<PasskeyAssertion, RuntimeError> {
-    let gone = || invalid("the selected passkey is not there any more");
+    let gone = || RuntimeError::invariant("the selected passkey is not there any more");
     let shown = session.shown();
     let state = shown.state.as_ref().ok_or_else(gone)?;
     let mut items = shown.items.iter().filter(|item| is_here(item));
@@ -357,11 +360,12 @@ fn sign_in(
     };
     let passkey = login.passkeys.iter().find(is_it).ok_or_else(gone)?;
 
-    let failed = |_| invalid("the passkey could not sign");
+    let failed = |_| RuntimeError::invariant("the passkey could not sign");
     let authenticator_data =
         crypto::build_authenticator_data(&party.id, flags(is_verified), 0, None).map_err(failed)?;
     let key = BASE64.decode(&passkey.private_key);
-    let key = Zeroizing::new(key.map_err(|_| invalid("the passkey is not readable"))?);
+    let key =
+        Zeroizing::new(key.map_err(|_| RuntimeError::invariant("the passkey is not readable"))?);
     let signature = crypto::sign_assertion(&key, &authenticator_data, &client_data.hash());
     Ok(PasskeyAssertion {
         credential_id: passkey.credential_id.clone(),
@@ -384,7 +388,7 @@ fn make(
         client_data,
         is_verified,
     } = making;
-    let failed = |_| invalid("the passkey could not be made");
+    let failed = |_| RuntimeError::invariant("the passkey could not be made");
     let pair = crypto::generate_passkey_keypair().map_err(failed)?;
     let credential_id = crypto::generate_credential_id();
     let authenticator_data = crypto::build_authenticator_data(
@@ -455,8 +459,4 @@ fn new_login(
         totp_digits: None,
         totp_period: None,
     }))
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

@@ -93,7 +93,7 @@ impl Runtime {
         let (command, link_key) = seal_share(&flow.expected, &flow.session.keys, &item_id, draft)?;
         let answer = send_until_answered(&flow, &command)
             .await?
-            .ok_or_else(|| invalid("the share link answer is empty"))?;
+            .ok_or_else(|| RuntimeError::invariant("the share link answer is empty"))?;
         let response = match answer {
             CreateShareOperationResult::Applied {
                 base_share_url,
@@ -168,9 +168,10 @@ fn seal_share<'a>(
     )?;
     let payload = ZeroizingJsonValue::new(
         serde_json::from_str(&Zeroizing::new(
-            item_plaintext(&item_draft).map_err(|_| invalid("the Item is invalid"))?,
+            item_plaintext(&item_draft)
+                .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
         ))
-        .map_err(|_| invalid("the Item is invalid"))?,
+        .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
     );
     let mut content = build_shared_payload(payload.as_value(), &item.category)?;
     if !draft.include_one_time_secret {
@@ -178,7 +179,8 @@ fn seal_share<'a>(
     }
     let payload = ZeroizingJsonValue::new(content);
     let payload = Zeroizing::new(
-        serde_json::to_string(payload.as_value()).map_err(|_| invalid("the Item is invalid"))?,
+        serde_json::to_string(payload.as_value())
+            .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
     );
 
     let token = Zeroizing::new(generate_share_token());
@@ -186,7 +188,7 @@ fn seal_share<'a>(
     let share_key_base64 = Zeroizing::new(BASE64.encode(share_key.as_slice()));
     let seal = |plaintext: &str| {
         encrypt(plaintext, share_key.as_slice())
-            .map_err(|_| invalid("the shared Item could not be encrypted"))
+            .map_err(|_| RuntimeError::invariant("the shared Item could not be encrypted"))
     };
     let encrypted_item = seal(&payload)?;
     require_storable_item(&encrypted_item.ciphertext)?;
@@ -200,7 +202,7 @@ fn seal_share<'a>(
         encryption_iv: encrypted_item.iv,
         show_sender_name: draft.show_sender_name,
     })
-    .map_err(|_| invalid("the share link request is invalid"))?;
+    .map_err(|_| RuntimeError::invariant("the share link request is invalid"))?;
     Ok((
         CreateShareCommand {
             item_id,
@@ -361,10 +363,6 @@ fn build_shared_payload(
         serde_json::Value::String(category.into()),
     );
     Ok(serde_json::Value::Object(shared))
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 fn authentication_required() -> RuntimeError {

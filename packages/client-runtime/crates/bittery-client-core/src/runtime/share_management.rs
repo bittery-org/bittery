@@ -56,7 +56,9 @@ impl Runtime {
                     async move { http.revoke_share_link(&token, id, cancelled).await }
                 });
                 if !revoked.await?.ok_or_else(unconfirmed)?.success {
-                    return Err(invalid_page("Share revoke did not confirm success"));
+                    return Err(RuntimeError::invariant(
+                        "Share revoke did not confirm success",
+                    ));
                 }
                 Ok(RuntimeResponse::ShareLinkRevoked {
                     account_id,
@@ -132,7 +134,7 @@ impl ForegroundServerFlow<'_> {
             logs.extend(page.items.into_iter().map(ShareAccessLog::from));
             let next = page.next_cursor.filter(|cursor| !cursor.is_empty());
             if next.as_ref().is_some_and(|next| !seen.insert(next.clone())) {
-                return Err(invalid_page(
+                return Err(RuntimeError::invariant(
                     "Share access logs returned a repeated nextCursor",
                 ));
             }
@@ -140,7 +142,7 @@ impl ForegroundServerFlow<'_> {
                 return Ok(logs);
             }
             cursor = Some(next.ok_or_else(|| {
-                invalid_page("Share access logs returned hasMore without a nextCursor")
+                RuntimeError::invariant("Share access logs returned hasMore without a nextCursor")
             })?);
         }
     }
@@ -158,10 +160,6 @@ fn authentication_required() -> RuntimeError {
         RuntimeErrorCode::AuthenticationRequired,
         "Share management requires an unlocked Account and Session",
     )
-}
-
-fn invalid_page(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {

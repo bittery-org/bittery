@@ -63,7 +63,7 @@ impl Runtime {
         waits_for: Option<String>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if password.is_empty() || password.len() > LONGEST {
-            return Err(startup_invariant("this is no made password"));
+            return Err(RuntimeError::invariant("this is no made password"));
         }
         let now = self.clock.now_ms()?;
         // The website is enough, and what stands behind it can say more than anybody wants to keep.

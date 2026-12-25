@@ -42,5 +42,5 @@ pub(super) fn seal(
         let sealed = encrypt_with_aad(&notes, key, &scope_of(state, kind)).ok()?;
         serde_json::to_string(&sealed).ok()
     };
-    seal().ok_or_else(|| startup_invariant("a note was not sealed"))
+    seal().ok_or_else(|| RuntimeError::invariant("a note was not sealed"))
 }

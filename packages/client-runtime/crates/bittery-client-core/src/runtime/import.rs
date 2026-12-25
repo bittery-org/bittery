@@ -41,10 +41,6 @@ pub(crate) use crate::wire::import::{ImportRequestBody, ImportRequestItem};
 
 pub(crate) use crate::replica::MAX_IMPORT_ITEMS;
 
-fn invalid_request(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
 impl Runtime {
     pub(super) async fn accept_import_items(
         &self,
@@ -99,14 +95,14 @@ pub(super) fn prepare_import_as(
     state.require_vault_accepting_work(vault_id)?;
     let vault = state
         .vault(vault_id)
-        .ok_or_else(|| invalid_request("the selected Vault is not visible"))?;
+        .ok_or_else(|| RuntimeError::invariant("the selected Vault is not visible"))?;
     let vault_key = sealing_key(state, vault, material)?;
     let mut items = Vec::with_capacity(drafts.len());
     for (draft, item_id) in drafts.iter().zip(&item_ids) {
-        let plaintext = Zeroizing::new(
-            super::create::item_plaintext(&draft.draft)
-                .map_err(|_| invalid_request("Import Item draft could not be serialized"))?,
-        );
+        let plaintext =
+            Zeroizing::new(super::create::item_plaintext(&draft.draft).map_err(|_| {
+                RuntimeError::invariant("Import Item draft could not be serialized")
+            })?);
         let sealed = encrypt_with_aad(
             &plaintext,
             &vault_key,
@@ -118,7 +114,7 @@ pub(super) fn prepare_import_as(
                 user_id: state.user_id.clone(),
             },
         )
-        .map_err(|_| invalid_request("Import Item draft could not be encrypted"))?;
+        .map_err(|_| RuntimeError::invariant("Import Item draft could not be encrypted"))?;
         // One oversized Item refuses the batch, so the host can split it out and keep the rest.
         super::create::require_storable_item(&sealed.ciphertext)?;
         items.push(ImportRequestItem {
@@ -134,7 +130,7 @@ pub(super) fn prepare_import_as(
         vault_key_version: vault.key_version,
         items,
     })
-    .map_err(|_| invalid_request("Import request could not be serialized"))?;
+    .map_err(|_| RuntimeError::invariant("Import request could not be serialized"))?;
     if body.len() > MAX_IMPORT_REQUEST_BYTES {
         return Err(RuntimeError::new(
             RuntimeErrorCode::SizeRejected,

@@ -38,12 +38,12 @@ impl AccountCredentials {
         let kdf_profile = current_kdf_profile();
         let master_key = account_master_key(email, master_password, secret_key, &kdf_profile)?;
         let keys = derive_keys_from_master_key(master_key.as_slice(), email)
-            .map_err(|_| failure("Account keys could not be derived"))?;
+            .map_err(|_| RuntimeError::invariant("Account keys could not be derived"))?;
         let srp = srp_client();
         let srp_salt = srp.generate_salt();
         let srp_verifier = srp_private_key(&srp, &srp_salt, &keys.auth_key)
             .and_then(|private_key| srp.derive_verifier(&private_key))
-            .map_err(|_| failure("SRP verifier could not be derived"))?;
+            .map_err(|_| RuntimeError::invariant("SRP verifier could not be derived"))?;
         Ok(Self {
             kdf_profile,
             srp_salt,
@@ -83,7 +83,7 @@ fn account_master_key(
 ) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {
     derive_master_key(master_password, secret_key, email, kdf_profile)
         .map(Zeroizing::new)
-        .map_err(|_| failure("Account keys could not be derived"))
+        .map_err(|_| RuntimeError::invariant("Account keys could not be derived"))
 }
 
 fn seal_master_key(
@@ -92,7 +92,7 @@ fn seal_master_key(
     email: &str,
 ) -> Result<String, RuntimeError> {
     let encrypted = encrypt_master_key(master_key, recovery_key, email)
-        .map_err(|_| failure("Master key could not be sealed"))?;
+        .map_err(|_| RuntimeError::invariant("Master key could not be sealed"))?;
     write_envelope(&encrypted)
 }
 
@@ -127,8 +127,9 @@ impl ResealedAccountKeys {
                     vault_id: context.vault_id,
                     encrypted_vault_key,
                     // The Server refuses a key that was replaced since it was read.
-                    vault_key_version: i32::try_from(context.key_version)
-                        .map_err(|_| failure("a Vault key names an impossible version"))?,
+                    vault_key_version: i32::try_from(context.key_version).map_err(|_| {
+                        RuntimeError::invariant("a Vault key names an impossible version")
+                    })?,
                 })
             })
             .collect::<Result<_, RuntimeError>>()?;
@@ -162,7 +163,7 @@ impl NewAccountKeys {
                 master_unlock_key,
                 &VaultKeyWrapContext::new(vault_id, user_id, 1),
             )
-            .map_err(|_| failure("Vault key could not be sealed"))?,
+            .map_err(|_| RuntimeError::invariant("Vault key could not be sealed"))?,
         })
     }
 }
@@ -170,7 +171,7 @@ impl NewAccountKeys {
 #[cfg(not(test))]
 fn new_key_pair() -> Result<bittery_crypto_core::RsaKeyPair, RuntimeError> {
     bittery_crypto_core::generate_rsa_key_pair()
-        .map_err(|_| failure("Key pair could not be created"))
+        .map_err(|_| RuntimeError::invariant("Key pair could not be created"))
 }
 
 /// Creating 4096-bit keys takes many seconds without optimisation.
@@ -192,7 +193,7 @@ pub(crate) fn open_with_recovery_key(
         return Ok(None);
     };
     let keys = derive_keys_from_master_key(master_key.as_slice(), email)
-        .map_err(|_| failure("Account keys could not be derived"))?;
+        .map_err(|_| RuntimeError::invariant("Account keys could not be derived"))?;
     Ok(Some(Zeroizing::new(keys.master_unlock_key)))
 }
 
@@ -201,7 +202,7 @@ fn seal_private_key(
     master_unlock_key: &[u8; 32],
 ) -> Result<String, RuntimeError> {
     let encrypted = encrypt(private_key, master_unlock_key)
-        .map_err(|_| failure("Private key could not be sealed"))?;
+        .map_err(|_| RuntimeError::invariant("Private key could not be sealed"))?;
     write_envelope(&encrypted)
 }
 
@@ -211,7 +212,7 @@ pub(crate) fn open_private_key(
 ) -> Result<Zeroizing<String>, RuntimeError> {
     decrypt(&read_envelope(encrypted_private_key)?, master_unlock_key)
         .map(Zeroizing::new)
-        .map_err(|_| failure("Private key could not be opened"))
+        .map_err(|_| RuntimeError::invariant("Private key could not be opened"))
 }
 
 /// An owner's Vault key is a JSON envelope. A member's is bare base64 for their public key, and does
@@ -227,10 +228,12 @@ pub(crate) fn open_owner_vault_key(
     master_unlock_key: &[u8; 32],
 ) -> Result<(Zeroizing<Vec<u8>>, VaultKeyWrapContext), RuntimeError> {
     let wrapped: WrappedVaultKeyData = serde_json::from_str(encrypted_vault_key)
-        .map_err(|_| failure("wrapped Vault key is invalid"))?;
+        .map_err(|_| RuntimeError::invariant("wrapped Vault key is invalid"))?;
     let expected = VaultKeyWrapContext::new(vault_id, user_id, wrapped.context.key_version);
     if wrapped.context != expected {
-        return Err(failure("wrapped Vault key context does not match"));
+        return Err(RuntimeError::invariant(
+            "wrapped Vault key context does not match",
+        ));
     }
     let vault_key = decrypt_vault_key_with_muk(encrypted_vault_key, master_unlock_key, &expected)
         .map_err(|_| {
@@ -258,18 +261,15 @@ fn reseal_owner_vault_key(
         old_master_unlock_key,
     )?;
     let resealed = encrypt_vault_key_with_muk(&vault_key, new_master_unlock_key, &context)
-        .map_err(|_| failure("Vault key could not be sealed"))?;
+        .map_err(|_| RuntimeError::invariant("Vault key could not be sealed"))?;
     Ok((resealed, context))
 }
 
 fn read_envelope(value: &str) -> Result<EncryptedData, RuntimeError> {
-    serde_json::from_str(value).map_err(|_| failure("Encrypted key is malformed"))
+    serde_json::from_str(value).map_err(|_| RuntimeError::invariant("Encrypted key is malformed"))
 }
 
 fn write_envelope(value: &EncryptedData) -> Result<String, RuntimeError> {
-    serde_json::to_string(value).map_err(|_| failure("Encrypted key could not be written"))
-}
-
-fn failure(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
+    serde_json::to_string(value)
+        .map_err(|_| RuntimeError::invariant("Encrypted key could not be written"))
 }

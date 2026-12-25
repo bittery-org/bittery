@@ -1044,7 +1044,6 @@ impl TestRuntime {
     pub(super) async fn use_the_page(&self) {
         let used = RuntimeRequest::RecordActivity {
             account_id: account(),
-            kind: crate::ActivityKind::Interaction,
         };
         // Nobody can use a page that is locked.
         let _ = self.request(used).await;

@@ -80,19 +80,19 @@ pub(super) fn open_sealed_item(
             entity_id: item.item_id.to_owned(),
             entity_type: "item".into(),
             version: u64::try_from(item.encryption_version)
-                .map_err(|_| invalid("Item encryption version is invalid"))?,
+                .map_err(|_| RuntimeError::invariant("Item encryption version is invalid"))?,
             user_id: item.encrypted_by_user_id.to_owned(),
         },
     )
     .map(Zeroizing::new)
-    .map_err(|_| invalid("Item ciphertext could not be decrypted"))
+    .map_err(|_| RuntimeError::invariant("Item ciphertext could not be decrypted"))
 }
 
 pub(super) fn decode_item_plaintext(
     plaintext: &str,
     category: &AuthorityItemCategory,
 ) -> Result<ItemDraft, RuntimeError> {
-    let invalid = |_| invalid("Item plaintext does not match its category");
+    let invalid = |_| RuntimeError::invariant("Item plaintext does not match its category");
     Ok(match category {
         AuthorityItemCategory::Login => {
             ItemDraft::Login(serde_json::from_str(plaintext).map_err(invalid)?)
@@ -180,10 +180,6 @@ pub(super) fn decrypt_attachment_projections(
             })
         })
         .collect()
-}
-
-fn invalid(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 #[cfg(test)]

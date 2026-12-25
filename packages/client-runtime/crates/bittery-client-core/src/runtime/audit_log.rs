@@ -4,7 +4,7 @@
 //! filter, builds the Server query itself and walks the Server's opaque cursors, refusing a
 //! repeated, oversized or endless cursor. Cursors never cross the Runtime boundary.
 use super::foreground_server::ForegroundServerFlow;
-use super::team_admin::{invalid_answer, invalid_input, require_identifier};
+use super::team_admin::{invalid_answer, require_identifier};
 use super::*;
 use crate::{
     auth_http::{AuditEventsFilter, TeamPageHttpRoute},
@@ -52,7 +52,7 @@ impl AuditLogRequest {
 
 pub(super) fn audit_log_request(query: &AuditLogQuery) -> Result<AuditLogRequest, RuntimeError> {
     if query.limit == 0 || query.limit > MAX_AUDIT_LOG_EVENTS {
-        return Err(invalid_input("Audit log limit is out of range"));
+        return Err(RuntimeError::invariant("Audit log limit is out of range"));
     }
     if let Some(actor) = &query.actor_user_id {
         require_identifier(actor)?;
@@ -66,13 +66,15 @@ pub(super) fn audit_log_request(query: &AuditLogQuery) -> Result<AuditLogRequest
     if search.is_some_and(|search| {
         search.len() > MAX_AUDIT_SEARCH_BYTES || search.chars().any(char::is_control)
     }) {
-        return Err(invalid_input("Audit log search is invalid"));
+        return Err(RuntimeError::invariant("Audit log search is invalid"));
     }
     let from = query.from.as_deref().map(instant).transpose()?;
     let to = query.to.as_deref().map(instant).transpose()?;
     if let (Some(from), Some(to)) = (from, to) {
         if from > to {
-            return Err(invalid_input("Audit log range ends before it starts"));
+            return Err(RuntimeError::invariant(
+                "Audit log range ends before it starts",
+            ));
         }
     }
     Ok(AuditLogRequest {
@@ -103,16 +105,16 @@ fn utc(instant: OffsetDateTime) -> Result<String, RuntimeError> {
     instant
         .to_offset(time::UtcOffset::UTC)
         .format(&Rfc3339)
-        .map_err(|_| invalid_input("Audit log instant is invalid"))
+        .map_err(|_| RuntimeError::invariant("Audit log instant is invalid"))
 }
 
 /// An RFC 3339 instant, as the Server parses it.
 fn instant(value: &str) -> Result<OffsetDateTime, RuntimeError> {
     if value.len() > 64 {
-        return Err(invalid_input("Audit log instant is invalid"));
+        return Err(RuntimeError::invariant("Audit log instant is invalid"));
     }
     OffsetDateTime::parse(value, &Rfc3339)
-        .map_err(|_| invalid_input("Audit log instant is invalid"))
+        .map_err(|_| RuntimeError::invariant("Audit log instant is invalid"))
 }
 
 pub(super) async fn read_audit_log(

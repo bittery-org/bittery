@@ -322,8 +322,7 @@ async fn what_is_open_beside_the_app_closes_by_itself_and_leaves_the_app_open() 
     let is_open = |device: &TestRuntime| !device.runtime.unlocked_accounts().is_empty();
     for _ in 0..6 {
         let account_id = account();
-        let kind = crate::ActivityKind::Interaction;
-        let used = RuntimeRequest::RecordActivity { account_id, kind };
+        let used = RuntimeRequest::RecordActivity { account_id };
         app.request(used).await.unwrap();
         app.advance(2 * MINUTE).await;
     }

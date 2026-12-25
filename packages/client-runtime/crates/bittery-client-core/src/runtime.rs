@@ -645,7 +645,7 @@ impl Runtime {
             }),
             Request::MakePassword { recipe } => match crate::new_password::make(recipe) {
                 Some(made) => Ok(RuntimeResponse::PasswordMade { made }),
-                None => Err(startup_invariant("no password is made like this")),
+                None => Err(RuntimeError::invariant("no password is made like this")),
             },
             #[cfg(feature = "mobile")]
             Request::RatePassword { password } => Ok(RuntimeResponse::PasswordRated {
@@ -655,7 +655,7 @@ impl Runtime {
                 Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
                     text: text.as_str().into(),
                 }),
-                None => Err(startup_invariant("this is no Emergency Kit")),
+                None => Err(RuntimeError::invariant("this is no Emergency Kit")),
             },
             Request::ReadEmergencyKit { text } => Ok(RuntimeResponse::EmergencyKitRead {
                 kit: crate::emergency_kit::read(&text),
@@ -1247,7 +1247,7 @@ impl Runtime {
     fn ensure_open(&self) -> Result<(), RuntimeError> {
         self.ensure_not_closed()?;
         if !self.ready.load(Ordering::SeqCst) {
-            return Err(startup_invariant(
+            return Err(RuntimeError::invariant(
                 "Runtime must finish opening before it accepts work",
             ));
         }
@@ -1296,8 +1296,4 @@ fn account_presentation(
         picture_key,
         secret_key_hint: metadata.secret_key_hint.clone(),
     }
-}
-
-fn startup_invariant(message: impl Into<String>) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

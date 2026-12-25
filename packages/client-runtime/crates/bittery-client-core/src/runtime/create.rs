@@ -101,9 +101,9 @@ pub(super) fn edit_conflict(
     if item.deleted_at.is_some() {
         return Ok(Some(RejectionCode::ItemTrashed));
     }
-    let vault = state
-        .vault(&item.vault_id)
-        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    let vault = state.vault(&item.vault_id).ok_or_else(|| {
+        RuntimeError::invariant("the selected Vault is not visible in this Replica")
+    })?;
     if vault.role == AuthorityVaultRole::ReadOnly {
         return Ok(Some(RejectionCode::VaultReadOnly));
     }
@@ -328,7 +328,7 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
-            return Err(invalid(
+            return Err(RuntimeError::invariant(
                 "ordinary Item creation cannot submit private credentials",
             ));
         }
@@ -444,10 +444,13 @@ impl Runtime {
             .map_err(|_| operation_serialization_error())?;
         let work = self.accept_work(&account_id, &cancellation, |state, _, now| {
             let current = state.current_item(&item_id);
-            let (item, _) =
-                current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
+            let (item, _) = current.ok_or_else(|| {
+                RuntimeError::invariant("the selected Item is not there any more")
+            })?;
             if state.vault(&item.vault_id).is_none() {
-                return Err(invalid("the selected Vault is not visible in this Replica"));
+                return Err(RuntimeError::invariant(
+                    "the selected Vault is not visible in this Replica",
+                ));
             }
             let operation = OperationRecord {
                 operation_id: bittery_crypto_core::generate_uuid(),
@@ -501,7 +504,9 @@ impl Runtime {
                 target_vault_id,
             } => {
                 if guard.item_id != item_id {
-                    return Err(invalid("the edit guard belongs to another Item"));
+                    return Err(RuntimeError::invariant(
+                        "the edit guard belongs to another Item",
+                    ));
                 }
                 // Not even encrypted: a key of this Device would open it on the way.
                 let place = target_vault_id.as_ref().unwrap_or(&guard.vault_id);
@@ -554,8 +559,8 @@ impl Runtime {
             }
             intent => intent,
         };
-        let (item, sealed_under) =
-            current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
+        let (item, sealed_under) = current
+            .ok_or_else(|| RuntimeError::invariant("the selected Item is not there any more"))?;
         let current = (&item, sealed_under.as_ref());
         self.prepare_change_of(state, material, current, intent, accepted_at)
     }
@@ -572,7 +577,7 @@ impl Runtime {
     ) -> Result<OperationRecord, RuntimeError> {
         let item_id = item.id.as_str();
         if item.version <= 0 {
-            return Err(invalid(
+            return Err(RuntimeError::invariant(
                 "the selected Item cannot use the Item operation contract",
             ));
         }
@@ -584,17 +589,22 @@ impl Runtime {
                     date_history(&mut login, item);
                     Ok(login)
                 }
-                _ => Err(invalid("only a Login Item can hold a credential")),
+                _ => Err(RuntimeError::invariant(
+                    "only a Login Item can hold a credential",
+                )),
             }
         };
         let intent = match intent {
             ExistingItemIntent::SetAddress { address, belongs } => {
                 // Without a port it would count for every service at this host.
                 if belongs && self.leaves_port_open(&address) {
-                    return Err(invalid("nobody knows which service this address means"));
+                    return Err(RuntimeError::invariant(
+                        "nobody knows which service this address means",
+                    ));
                 }
                 let page = crate::websites::page(&address);
-                let page = page.ok_or_else(|| invalid("this address is no website"))?;
+                let page =
+                    page.ok_or_else(|| RuntimeError::invariant("this address is no website"))?;
                 let website = crate::websites::website(&page);
                 let mut login = open_login()?;
                 login.urls.retain(|saved| *saved != website);
@@ -617,10 +627,13 @@ impl Runtime {
             }
             ExistingItemIntent::SetCode { link } => {
                 let setup = super::totp_link::read(&link);
-                let setup = setup.ok_or_else(|| invalid("this sets up no one-time codes"))?;
+                let setup = setup
+                    .ok_or_else(|| RuntimeError::invariant("this sets up no one-time codes"))?;
                 let mut login = open_login()?;
                 if login.totp_secret.is_some() {
-                    return Err(invalid("this Login makes one-time codes already"));
+                    return Err(RuntimeError::invariant(
+                        "this Login makes one-time codes already",
+                    ));
                 }
                 login.totp_secret = Some(setup.secret);
                 login.totp_issuer = setup.issuer;
@@ -920,7 +933,9 @@ fn require_same_category(
     item: &AuthorityItemRecord,
 ) -> Result<(), RuntimeError> {
     if authority_item_category(draft.category()) != item.category {
-        return Err(invalid("an Item update cannot change its category"));
+        return Err(RuntimeError::invariant(
+            "an Item update cannot change its category",
+        ));
     }
     Ok(())
 }
@@ -935,7 +950,7 @@ fn complete_form(
 ) -> Result<(), RuntimeError> {
     require_same_category(draft, item)?;
     if matches!(&*draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
-        return Err(invalid(
+        return Err(RuntimeError::invariant(
             "ordinary Item edits cannot submit private credentials",
         ));
     }
@@ -981,7 +996,7 @@ fn keep_refused_form(
     };
     let (key, sealed_under) = of_the_vault
         .or_else(of_its_own)
-        .ok_or_else(|| invalid("the changed Item could not be kept"))?;
+        .ok_or_else(|| RuntimeError::invariant("the changed Item could not be kept"))?;
     let plaintext =
         Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
     let context = AadContext {
@@ -992,7 +1007,7 @@ fn keep_refused_form(
         user_id: state.user_id.clone(),
     };
     let sealed = encrypt_with_aad(&plaintext, &key, &context)
-        .map_err(|_| invalid("the changed Item could not be encrypted"))?;
+        .map_err(|_| RuntimeError::invariant("the changed Item could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
     // A Move is no question about two versions: it can only be saved as a new Item over there.
     let (kind, came_from) = match vault_id == guard.vault_id {
@@ -1063,12 +1078,12 @@ pub(super) fn writable_vault<'a>(
     state: &'a AccountState,
     vault_id: &str,
 ) -> Result<&'a AuthorityVaultRecord, RuntimeError> {
-    let vault = state
-        .vault(vault_id)
-        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    let vault = state.vault(vault_id).ok_or_else(|| {
+        RuntimeError::invariant("the selected Vault is not visible in this Replica")
+    })?;
     state.require_vault_accepting_work(vault_id)?;
     if vault.role == AuthorityVaultRole::ReadOnly {
-        return Err(invalid("the selected Vault is read only"));
+        return Err(RuntimeError::invariant("the selected Vault is read only"));
     }
     Ok(vault)
 }
@@ -1096,7 +1111,8 @@ pub(super) fn prepare_create_as(
     let vault = writable_vault(state, vault_id)?;
     let vault_key = sealing_key(state, vault, material)?;
     let plaintext = Zeroizing::new(
-        item_plaintext(draft).map_err(|_| invalid("the Item draft could not be serialized"))?,
+        item_plaintext(draft)
+            .map_err(|_| RuntimeError::invariant("the Item draft could not be serialized"))?,
     );
     let sealed = encrypt_with_aad(
         &plaintext,
@@ -1109,7 +1125,7 @@ pub(super) fn prepare_create_as(
             user_id: state.user_id.clone(),
         },
     )
-    .map_err(|_| invalid("the Item draft could not be encrypted"))?;
+    .map_err(|_| RuntimeError::invariant("the Item draft could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
     let body = serde_json::to_vec(&CreateItemBody {
         vault_key_version: vault.key_version,
@@ -1156,10 +1172,6 @@ pub(super) fn prepare_create_as(
         rejected: None,
         position: 0,
     })
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 /// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.

@@ -2,7 +2,7 @@
 //!
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
-use super::account::{invariant, AccountState, KnownKey, SyncCursor, TravelPolicy};
+use super::account::{AccountState, KnownKey, SyncCursor, TravelPolicy};
 use super::work::AppliedOperation;
 use crate::{protocol::Incarnation, wire::decimal_u64, AccountId, RuntimeError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -214,7 +214,7 @@ fn compare<T: PartialEq + Serialize>(
 }
 
 fn encode(row: &impl Serialize) -> Result<String, RuntimeError> {
-    serde_json::to_string(row).map_err(|_| invariant("a row could not be encoded"))
+    serde_json::to_string(row).map_err(|_| RuntimeError::invariant("a row could not be encoded"))
 }
 
 /// `None` when the head says something that Core cannot read.

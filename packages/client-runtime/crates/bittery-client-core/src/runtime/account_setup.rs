@@ -500,12 +500,12 @@ pub(super) fn outcome_unknown() -> RuntimeError {
 pub(super) fn recovery_key_proof(recovery_key: &str) -> Result<String, RuntimeError> {
     derive_recovery_key_proof(recovery_key)
         .map(|proof| proof.to_string())
-        .map_err(|_| startup_invariant("The Recovery Key gives no proof"))
+        .map_err(|_| RuntimeError::invariant("The Recovery Key gives no proof"))
 }
 
 pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {
     let number = |value: u32| {
-        i32::try_from(value).map_err(|_| startup_invariant("KDF profile is out of range"))
+        i32::try_from(value).map_err(|_| RuntimeError::invariant("KDF profile is out of range"))
     };
     Ok(KdfParamsRequest {
         algorithm: profile.algorithm.clone(),

@@ -1940,7 +1940,7 @@ export function createRuntimeClient(
 		},
 		async recordActivity(accountId, callOptions) {
 			await call(
-				{ type: "recordActivity", accountId, kind: "interaction" },
+				{ type: "recordActivity", accountId },
 				"activityRecorded",
 				callOptions,
 			);

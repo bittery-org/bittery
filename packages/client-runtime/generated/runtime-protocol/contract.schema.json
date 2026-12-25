@@ -300,14 +300,6 @@
         "userAgent"
       ]
     },
-    "ActivityKind": {
-      "type": "string",
-      "enum": [
-        "interaction",
-        "focus",
-        "blur"
-      ]
-    },
     "Address": {
       "type": "object",
       "properties": {
@@ -4758,7 +4750,6 @@
             "RUNTIME_CLOSED",
             "CANCELLED",
             "ACCOUNT_MISSING",
-            "ACCOUNT_ALREADY_INSTALLED",
             "AUTHENTICATION_REQUIRED",
             "AUTHENTICATION_UNAVAILABLE",
             "CREDENTIAL_UNAVAILABLE",
@@ -4768,7 +4759,6 @@
             "AUTHORITY_MISSING",
             "ACCESS_DENIED",
             "READ_ONLY",
-            "QUOTA_EXCEEDED",
             "SIZE_REJECTED",
             "SOURCE_FAILURE",
             "SINK_FAILURE",
@@ -6798,9 +6788,6 @@
             "accountId": {
               "type": "string"
             },
-            "kind": {
-              "$ref": "#/$defs/ActivityKind"
-            },
             "type": {
               "type": "string",
               "const": "recordActivity"
@@ -6809,8 +6796,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId",
-            "kind"
+            "accountId"
           ]
         },
         {

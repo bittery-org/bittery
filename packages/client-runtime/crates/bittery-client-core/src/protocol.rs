@@ -551,7 +551,6 @@ pub enum RuntimeRequest {
     },
     RecordActivity {
         account_id: AccountId,
-        kind: ActivityKind,
     },
     /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
     /// another tab changed what both of them share.
@@ -3758,7 +3757,6 @@ pub enum RuntimeErrorCode {
     RuntimeClosed,
     Cancelled,
     AccountMissing,
-    AccountAlreadyInstalled,
     AuthenticationRequired,
     AuthenticationUnavailable,
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
@@ -3797,7 +3795,6 @@ pub enum RuntimeErrorCode {
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
-    QuotaExceeded,
     SizeRejected,
     SourceFailure,
     SinkFailure,
@@ -3819,6 +3816,11 @@ pub struct RuntimeError {
 }
 
 impl RuntimeError {
+    /// Something that cannot be, unless this program or its host is wrong.
+    pub(crate) fn invariant(message: impl Into<String>) -> Self {
+        Self::new(RuntimeErrorCode::InvariantViolation, message)
+    }
+
     pub(crate) fn new(code: RuntimeErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -4018,15 +4020,6 @@ fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::
 #[cfg(feature = "generators")]
 fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum ActivityKind {
-    Interaction,
-    Focus,
-    Blur,
 }
 
 #[cfg(test)]

@@ -116,7 +116,7 @@ impl Runtime {
     fn object_storage(&self) -> Result<Arc<dyn ObjectStorage>, RuntimeError> {
         let storage = self.object_storage.lock();
         let storage = storage.expect("object storage lock poisoned").clone();
-        storage.ok_or_else(|| invariant("this host has no storage for files"))
+        storage.ok_or_else(|| RuntimeError::invariant("this host has no storage for files"))
     }
 
     /// Reads the content twice: it is checked as a whole before the first byte of it is opened.
@@ -134,7 +134,7 @@ impl Runtime {
         let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
         let (source, vault) = attachment_and_vault(&flow.expected, &attachment_id)?;
         let key = unwrap_vault_key(&vault, &flow.expected.user_id, &flow.session.keys)
-            .map_err(|error| invariant(&error.message))?;
+            .map_err(|error| RuntimeError::invariant(&error.message))?;
         let key = open_attachment_key(&key, &source)?;
         let url = download_address(&flow, &source).await?;
         let most = attachment_response_bound(source.file_size)?;
@@ -155,7 +155,7 @@ impl Runtime {
             source.uploaded_by.clone(),
         );
         let mut decryptor = AttachmentBlobDecryptor::new(scan, *key, scope)
-            .map_err(|_| invariant("Attachment decryptor could not be created"))?;
+            .map_err(|_| RuntimeError::invariant("Attachment decryptor could not be created"))?;
         let mut opened = OpenedFile {
             target: &mut **target,
             bytes: 0,
@@ -244,7 +244,9 @@ impl Runtime {
             }
         };
         if grant.attachment_id.is_empty() || grant.key.is_empty() || grant.upload_url.is_empty() {
-            return Err(invariant("Attachment Upload grant is malformed"));
+            return Err(RuntimeError::invariant(
+                "Attachment Upload grant is malformed",
+            ));
         }
 
         let user_id = &flow.expected.user_id;
@@ -254,8 +256,10 @@ impl Runtime {
             grant.attachment_id.clone(),
             user_id.clone(),
         );
-        let mut encryptor = AttachmentBlobEncryptor::new(*target.attachment_key, scope)
-            .map_err(|_| invariant("Attachment blob encryptor could not be created"))?;
+        let mut encryptor =
+            AttachmentBlobEncryptor::new(*target.attachment_key, scope).map_err(|_| {
+                RuntimeError::invariant("Attachment blob encryptor could not be created")
+            })?;
         let failed = |TransferFailed| retryable("Attachment binary upload failed");
         let sending = storage.upload(&grant.upload_url).await;
         let mut sending = sending.map_err(failed)?;
@@ -271,7 +275,7 @@ impl Runtime {
             }
             let encrypted = encryptor
                 .push(&chunk)
-                .map_err(|_| invariant("Attachment blob encryption failed"))?;
+                .map_err(|_| RuntimeError::invariant("Attachment blob encryption failed"))?;
             if !encrypted.is_empty() {
                 sending.write(&encrypted).await.map_err(failed)?;
             }
@@ -283,9 +287,11 @@ impl Runtime {
         }
         let finish = encryptor
             .finish()
-            .map_err(|_| invariant("Attachment blob encryption failed"))?;
+            .map_err(|_| RuntimeError::invariant("Attachment blob encryption failed"))?;
         if finish.byte_length != envelope_bytes || finish.plaintext_length != upload.file_size {
-            return Err(invariant("Attachment encrypted size is inconsistent"));
+            return Err(RuntimeError::invariant(
+                "Attachment encrypted size is inconsistent",
+            ));
         }
         sending.write(&finish.final_chunk).await.map_err(failed)?;
         let finished = within(
@@ -323,7 +329,9 @@ impl Runtime {
             Some(AttachmentMetadataCreateAnswer::Created(created))
                 if created.attachment_id != grant.attachment_id =>
             {
-                return Err(invariant("Attachment metadata returned a foreign identity"));
+                return Err(RuntimeError::invariant(
+                    "Attachment metadata returned a foreign identity",
+                ));
             }
             Some(AttachmentMetadataCreateAnswer::AccessDenied) => {
                 return Err(denied("Attachment metadata creation was denied"));
@@ -638,7 +646,7 @@ impl UploadTarget {
                 user_id: user_id.to_owned(),
             };
             encrypt_with_aad(plaintext, key, &scope)
-                .map_err(|_| invariant("Attachment metadata could not be sealed"))
+                .map_err(|_| RuntimeError::invariant("Attachment metadata could not be sealed"))
         };
         let file_key = self.attachment_key.as_slice();
         let encoded_key = Zeroizing::new(BASE64.encode(file_key));
@@ -706,7 +714,7 @@ pub(super) fn item_and_vault(
     })?;
     let vault = state
         .vault(&item.vault_id)
-        .ok_or_else(|| invariant("Item Vault authority is missing"))?;
+        .ok_or_else(|| RuntimeError::invariant("Item Vault authority is missing"))?;
     Ok((item.clone(), vault.clone()))
 }
 
@@ -771,7 +779,7 @@ async fn fetch_item(
     });
     let files = match files.await {
         Err(error) if error.code == RuntimeErrorCode::AuthenticationUnavailable => {
-            return Err(invariant(
+            return Err(RuntimeError::invariant(
                 "Attachment authority response violated the protocol",
             ));
         }
@@ -779,7 +787,9 @@ async fn fetch_item(
     };
     let files = files.ok_or_else(|| retryable("Attachment authority could not be fetched"))?;
     if item.id != item_id {
-        return Err(invariant("Item authority returned a foreign identity"));
+        return Err(RuntimeError::invariant(
+            "Item authority returned a foreign identity",
+        ));
     }
     if files
         .iter()
@@ -849,7 +859,7 @@ fn attachment_and_vault(
         })?;
     let vault = state
         .vault(&attachment.vault_id)
-        .ok_or_else(|| invariant("Attachment Vault authority is missing"))?;
+        .ok_or_else(|| RuntimeError::invariant("Attachment Vault authority is missing"))?;
     Ok((attachment.clone(), vault.clone()))
 }
 
@@ -867,7 +877,7 @@ fn encrypt_attachment_name(
         &attachment_key[..],
         &attachment_scope(attachment, "attachment_name", 1),
     )
-    .map_err(|_| invariant("Attachment name could not be encrypted"))?;
+    .map_err(|_| RuntimeError::invariant("Attachment name could not be encrypted"))?;
     Ok(UpdateAttachmentBody {
         vault_id: attachment.vault_id.clone(),
         vault_key_version: vault.key_version,
@@ -909,14 +919,16 @@ fn open_attachment_key(
         ),
     )
     .map(Zeroizing::new)
-    .map_err(|_| invariant("Attachment key could not be opened"))?;
+    .map_err(|_| RuntimeError::invariant("Attachment key could not be opened"))?;
     let decoded = Zeroizing::new(
         BASE64
             .decode(encoded_key.as_bytes())
-            .map_err(|_| invariant("Attachment key is malformed"))?,
+            .map_err(|_| RuntimeError::invariant("Attachment key is malformed"))?,
     );
     if decoded.len() != 32 {
-        return Err(invariant("Attachment key has an invalid length"));
+        return Err(RuntimeError::invariant(
+            "Attachment key has an invalid length",
+        ));
     }
     let mut key = Zeroizing::new([0_u8; 32]);
     key.copy_from_slice(&decoded);
@@ -937,7 +949,7 @@ pub(super) fn reseal_attachment(
     moved.envelope_version = source
         .envelope_version
         .checked_add(1)
-        .ok_or_else(|| invariant("Attachment envelope version overflowed"))?;
+        .ok_or_else(|| RuntimeError::invariant("Attachment envelope version overflowed"))?;
     let reseal = |ciphertext: &str, iv: &str, entity_type: &str| {
         let plaintext = Zeroizing::new(
             decrypt_with_aad(
@@ -949,14 +961,14 @@ pub(super) fn reseal_attachment(
                 &attachment_key[..],
                 &attachment_scope(source, entity_type, 1),
             )
-            .map_err(|_| invariant("Attachment metadata could not be opened"))?,
+            .map_err(|_| RuntimeError::invariant("Attachment metadata could not be opened"))?,
         );
         encrypt_with_aad(
             &plaintext,
             &attachment_key[..],
             &attachment_scope(&moved, entity_type, 1),
         )
-        .map_err(|_| invariant("Attachment metadata could not be encrypted"))
+        .map_err(|_| RuntimeError::invariant("Attachment metadata could not be encrypted"))
     };
     let name = reseal(
         &source.encrypted_name,
@@ -973,7 +985,7 @@ pub(super) fn reseal_attachment(
         target_vault_key,
         &attachment_scope(&moved, "attachment_key", moved.envelope_version as u64),
     )
-    .map_err(|_| invariant("Attachment key could not be wrapped"))?;
+    .map_err(|_| RuntimeError::invariant("Attachment key could not be wrapped"))?;
     moved.encrypted_name = name.ciphertext;
     moved.encryption_iv = name.iv;
     moved.encryption_algorithm = name.algorithm;
@@ -1021,9 +1033,11 @@ fn validate_download_grant(
         return Err(retryable("Attachment download grant authority is stale"));
     }
     let url = url::Url::parse(&grant.download_url)
-        .map_err(|_| invariant("Attachment download grant URL is invalid"))?;
+        .map_err(|_| RuntimeError::invariant("Attachment download grant URL is invalid"))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(invariant("Attachment download grant URL is invalid"));
+        return Err(RuntimeError::invariant(
+            "Attachment download grant URL is invalid",
+        ));
     }
     Ok(grant)
 }
@@ -1102,10 +1116,6 @@ fn validate_name(name: &str) -> Result<(), RuntimeError> {
 
 fn is_outdated(error: &RuntimeError) -> bool {
     error.code == RuntimeErrorCode::VaultKeySuperseded
-}
-
-fn invariant(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 fn size_rejected(message: &str) -> RuntimeError {

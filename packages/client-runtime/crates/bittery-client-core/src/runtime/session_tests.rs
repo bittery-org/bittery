@@ -616,7 +616,6 @@ async fn the_time_follows_the_setting_of_the_account_in_use() {
 
     let elsewhere = RuntimeRequest::RecordActivity {
         account_id: other_account(),
-        kind: crate::ActivityKind::Interaction,
     };
     device.request(elsewhere).await.unwrap();
     device.advance(60_000).await;

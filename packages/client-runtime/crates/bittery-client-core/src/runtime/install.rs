@@ -251,7 +251,7 @@ impl Runtime {
             {
                 let state = self.require_snapshot(&account.account_id)?;
                 if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
-                    return Err(startup_invariant(
+                    return Err(RuntimeError::invariant(
                         "the list of Accounts and the stored Account disagree",
                     ));
                 }
@@ -266,12 +266,13 @@ impl Runtime {
         account: &DeviceCatalogAccount,
     ) -> Result<AccountMetadataDocument, RuntimeError> {
         let active = account.active_incarnation.as_ref();
-        let active = active.ok_or_else(|| startup_invariant("a listed Account has no sign-in"))?;
+        let active =
+            active.ok_or_else(|| RuntimeError::invariant("a listed Account has no sign-in"))?;
         let metadata = self
             .platform_storage
             .load_account_metadata(&account.account_id, active);
         let metadata = metadata.await?;
-        metadata.ok_or_else(|| startup_invariant("an installed Account has no metadata"))
+        metadata.ok_or_else(|| RuntimeError::invariant("an installed Account has no metadata"))
     }
 
     /// Until the Replica has the new incarnation, a failure takes everything back. Afterwards the next

@@ -170,7 +170,7 @@ struct RootModelTests {
 		await watching(core, "jonas") { model in
 			await shows(.main(jonas), model)
 			await model.noteActivity()
-			#expect(await core.requests == [.recordActivity(accountId: "jonas", kind: .interaction)])
+			#expect(await core.requests == [.recordActivity(accountId: "jonas")])
 			_ = await core.request(.lock(accountId: "jonas"))
 			while model.active?.access != .locked, !Task.isCancelled { await Task.yield() }
 			await model.noteActivity()

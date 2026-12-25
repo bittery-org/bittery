@@ -315,7 +315,7 @@ fn runtime_namespace_prefix() -> String {
 
 fn require_account_id(account_id: &AccountId) -> Result<(), RuntimeError> {
     if account_id.as_str().is_empty() {
-        return Err(platform_storage_invariant(
+        return Err(RuntimeError::invariant(
             "platform storage Account identity is empty",
         ));
     }
@@ -324,7 +324,7 @@ fn require_account_id(account_id: &AccountId) -> Result<(), RuntimeError> {
 
 fn require_incarnation(incarnation: &Incarnation) -> Result<(), RuntimeError> {
     if incarnation.as_str().is_empty() {
-        return Err(platform_storage_invariant(
+        return Err(RuntimeError::invariant(
             "platform storage Account incarnation is empty",
         ));
     }
@@ -398,7 +398,7 @@ impl DeviceCatalogDocument {
         for account in &self.accounts {
             require_account_id(&account.account_id)?;
             if !identities.insert(account.account_id.as_str()) {
-                return Err(platform_storage_invariant(
+                return Err(RuntimeError::invariant(
                     "Device catalog contains a duplicate Account identity",
                 ));
             }
@@ -408,25 +408,25 @@ impl DeviceCatalogDocument {
             if account.removal_pending
                 && (account.active_incarnation.is_none() || account.pending_install.is_some())
             {
-                return Err(platform_storage_invariant(
+                return Err(RuntimeError::invariant(
                     "only an installed Account can be removed",
                 ));
             }
             if let Some(pending) = &account.pending_install {
                 require_incarnation(&pending.incarnation)?;
                 if pending.expected_active_incarnation != account.active_incarnation {
-                    return Err(platform_storage_invariant(
+                    return Err(RuntimeError::invariant(
                         "pending Account installation expects another active incarnation",
                     ));
                 }
                 if account.active_incarnation.as_ref() == Some(&pending.incarnation) {
-                    return Err(platform_storage_invariant(
+                    return Err(RuntimeError::invariant(
                         "pending Account installation must use a new incarnation",
                     ));
                 }
             }
             if account.active_incarnation.is_none() && account.pending_install.is_none() {
-                return Err(platform_storage_invariant(
+                return Err(RuntimeError::invariant(
                     "Device catalog Account has no active or pending incarnation",
                 ));
             }
@@ -569,7 +569,7 @@ impl AccountMetadataDocument {
         require_non_empty(&self.user_id, "Account metadata User identity")?;
         require_non_empty(&self.normalized_server_url, "Account metadata Server URL")?;
         bittery_crypto_core::validate_kdf_profile(&self.pinned_kdf_profile, None).map_err(
-            |_| platform_storage_invariant("pinned KDF profile is outside the supported policy"),
+            |_| RuntimeError::invariant("pinned KDF profile is outside the supported policy"),
         )?;
         Ok(())
     }
@@ -630,8 +630,8 @@ impl BiometricUnlockDocument {
                 .ok()
                 .filter(|sealed| !sealed.is_empty())
                 .map(StoredDeviceKey::Sealed)
-                .ok_or_else(|| platform_storage_invariant("sealed Device key is invalid")),
-            _ => Err(platform_storage_invariant(
+                .ok_or_else(|| RuntimeError::invariant("sealed Device key is invalid")),
+            _ => Err(RuntimeError::invariant(
                 "biometric unlock needs exactly one Device key",
             )),
         }
@@ -658,7 +658,7 @@ impl BiometricUnlockDocument {
             "encrypted master unlock key IV",
         )?;
         if self.encrypted_master_unlock_key.algorithm != "AES-GCM-AAD-V1" {
-            return Err(platform_storage_invariant(
+            return Err(RuntimeError::invariant(
                 "encrypted master unlock key algorithm is unsupported",
             ));
         }
@@ -708,7 +708,7 @@ impl QuickUnlockDocument {
         require_account_id(&self.account_id)?;
         require_incarnation(&self.incarnation)?;
         if !bittery_crypto_core::validate_secret_key(&self.secret_key) {
-            return Err(platform_storage_invariant("stored Secret Key is invalid"));
+            return Err(RuntimeError::invariant("stored Secret Key is invalid"));
         }
         Ok(())
     }
@@ -842,7 +842,7 @@ impl CurrentSessionDocument {
 
 fn require_version(version: u32, document: &str) -> Result<(), RuntimeError> {
     if version != DOCUMENT_VERSION {
-        return Err(platform_storage_invariant(format!(
+        return Err(RuntimeError::invariant(format!(
             "{document} document version is unsupported"
         )));
     }
@@ -851,7 +851,7 @@ fn require_version(version: u32, document: &str) -> Result<(), RuntimeError> {
 
 fn require_non_empty(value: &str, field: &str) -> Result<(), RuntimeError> {
     if value.is_empty() {
-        return Err(platform_storage_invariant(format!("{field} is empty")));
+        return Err(RuntimeError::invariant(format!("{field} is empty")));
     }
     Ok(())
 }
@@ -865,11 +865,11 @@ where
 {
     let mut bytes = Zeroizing::new(Vec::new());
     serde_json::to_writer(&mut *bytes, value)
-        .map_err(|_| platform_storage_invariant(failure_message))?;
+        .map_err(|_| RuntimeError::invariant(failure_message))?;
     String::from_utf8(std::mem::take(&mut *bytes)).map_err(|error| {
         let mut bytes = error.into_bytes();
         bytes.zeroize();
-        platform_storage_invariant(failure_message)
+        RuntimeError::invariant(failure_message)
     })
 }
 
@@ -1165,7 +1165,7 @@ impl SerializedPlatformStorageExecutor for UnavailablePlatformStorageExecutor {
         &self,
         _request_json: Zeroizing<String>,
     ) -> Result<Zeroizing<String>, RuntimeError> {
-        Err(platform_storage_invariant(
+        Err(RuntimeError::invariant(
             "this Runtime has no production platform storage executor",
         ))
     }
@@ -1714,7 +1714,7 @@ impl PlatformStorage {
             return Ok(None);
         };
         let Object(document): Object<T> = serde_json::from_str(&serialized)
-            .map_err(|_| platform_storage_invariant("platform storage document is invalid"))?;
+            .map_err(|_| RuntimeError::invariant("platform storage document is invalid"))?;
         validate(&document)?;
         Ok(Some(document))
     }
@@ -1774,7 +1774,7 @@ impl PlatformStorage {
             PlatformStorageResponse::Value { value } => {
                 Ok(value.take().map(SecretString::into_zeroizing))
             }
-            PlatformStorageResponse::Done => Err(platform_storage_invariant(
+            PlatformStorageResponse::Done => Err(RuntimeError::invariant(
                 "platform storage returned Done for Get",
             )),
         }
@@ -1791,7 +1791,7 @@ impl PlatformStorage {
     async fn expect_done(&self, request: PlatformStorageRequest) -> Result<(), RuntimeError> {
         match self.invoke(request).await? {
             PlatformStorageResponse::Done => Ok(()),
-            PlatformStorageResponse::Value { .. } => Err(platform_storage_invariant(
+            PlatformStorageResponse::Value { .. } => Err(RuntimeError::invariant(
                 "platform storage returned Value for a write",
             )),
         }
@@ -1806,9 +1806,8 @@ impl PlatformStorage {
             "platform storage request could not be serialized",
         )?);
         let response_json = self.executor.invoke(request_json).await?;
-        serde_json::from_str(&response_json).map_err(|_| {
-            platform_storage_invariant("platform storage returned an invalid response")
-        })
+        serde_json::from_str(&response_json)
+            .map_err(|_| RuntimeError::invariant("platform storage returned an invalid response"))
     }
 }
 
@@ -1818,7 +1817,7 @@ fn require_matching_account(
     document: &str,
 ) -> Result<(), RuntimeError> {
     if requested != stored {
-        return Err(platform_storage_invariant(format!(
+        return Err(RuntimeError::invariant(format!(
             "{document} belongs to another Account"
         )));
     }
@@ -1831,15 +1830,11 @@ fn require_matching_incarnation(
     document: &str,
 ) -> Result<(), RuntimeError> {
     if requested != stored {
-        return Err(platform_storage_invariant(format!(
+        return Err(RuntimeError::invariant(format!(
             "{document} belongs to another Account incarnation"
         )));
     }
     Ok(())
-}
-
-fn platform_storage_invariant(message: impl Into<String>) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 fn unavailable_quick_unlock_material() -> RuntimeError {
@@ -1909,7 +1904,7 @@ mod tests {
                 request_json.contains("session-token");
             match self.behavior {
                 FailingWireBehavior::ExecutorError => {
-                    Err(platform_storage_invariant("injected executor failure"))
+                    Err(RuntimeError::invariant("injected executor failure"))
                 }
                 FailingWireBehavior::MalformedResponse => Ok(Zeroizing::new(
                     r#"{"type":"value","value":"session-token"#.into(),
@@ -1932,7 +1927,7 @@ mod tests {
             request_json: Zeroizing<String>,
         ) -> Result<Zeroizing<String>, RuntimeError> {
             let request = serde_json::from_str(&request_json)
-                .map_err(|_| platform_storage_invariant("test request was invalid"))?;
+                .map_err(|_| RuntimeError::invariant("test request was invalid"))?;
             self.requests
                 .lock()
                 .expect("requests lock poisoned")
@@ -1944,7 +1939,7 @@ mod tests {
                 .remove(0);
             serde_json::to_string(&response)
                 .map(Zeroizing::new)
-                .map_err(|_| platform_storage_invariant("test response could not serialize"))
+                .map_err(|_| RuntimeError::invariant("test response could not serialize"))
         }
     }
 
@@ -1955,7 +1950,7 @@ mod tests {
             request_json: Zeroizing<String>,
         ) -> Result<Zeroizing<String>, RuntimeError> {
             let request: PlatformStorageRequest = serde_json::from_str(&request_json)
-                .map_err(|_| platform_storage_invariant("test request was invalid"))?;
+                .map_err(|_| RuntimeError::invariant("test request was invalid"))?;
             if let PlatformStorageRequest::Get { area, key } = &request {
                 let value = self
                     .values
@@ -1977,16 +1972,14 @@ mod tests {
                 return Ok(Zeroizing::new(r#"{"type":"done"}"#.into()));
             }
             let PlatformStorageRequest::DeletePrefix { area, prefix } = &request else {
-                return Err(platform_storage_invariant(
+                return Err(RuntimeError::invariant(
                     "test executor accepts get, set and prefix deletion",
                 ));
             };
             let mut fail_once = self.fail_once_in.lock().expect("failure lock poisoned");
             if *fail_once == Some(*area) {
                 *fail_once = None;
-                return Err(platform_storage_invariant(
-                    "platform storage primitive failed",
-                ));
+                return Err(RuntimeError::invariant("platform storage primitive failed"));
             }
             drop(fail_once);
             self.values

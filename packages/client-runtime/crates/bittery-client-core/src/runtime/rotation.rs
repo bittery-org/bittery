@@ -9,7 +9,7 @@
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
-use super::team_admin::{invalid_answer, invalid_input, require_identifier};
+use super::team_admin::{invalid_answer, require_identifier};
 use super::*;
 use crate::{
     auth_http::RotationRoute,
@@ -142,7 +142,9 @@ impl Runtime {
                 require_identifier(&team_id)?;
                 require_identifier(&member_id)?;
                 if member_id == user_id {
-                    return Err(invalid_input("Leaving a Team is a request of its own"));
+                    return Err(RuntimeError::invariant(
+                        "Leaving a Team is a request of its own",
+                    ));
                 }
                 let affected = send::<RemoveTeamMemberResponse>(
                     &mut flow,

@@ -20,7 +20,7 @@ impl Runtime {
         is_quiet: bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let page = websites::page(address);
-        let page = page.ok_or_else(|| startup_invariant("this is no website"))?;
+        let page = page.ok_or_else(|| RuntimeError::invariant("this is no website"))?;
         let website = websites::website(&page);
         self.change_account(&session.scope, |state| {
             let mut websites = open(state, &session.keys);

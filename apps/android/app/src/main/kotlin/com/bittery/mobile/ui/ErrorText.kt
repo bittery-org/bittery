@@ -15,7 +15,6 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.RuntimeClosed -> R.string.mobile_error_stopped
 			RuntimeErrorCode.Cancelled -> R.string.error_interrupted
 			RuntimeErrorCode.AccountMissing -> R.string.mobile_error_account_unavailable
-			RuntimeErrorCode.AccountAlreadyInstalled -> R.string.error_account_already_here
 			RuntimeErrorCode.AuthenticationRequired -> R.string.error_unlock_again
 			RuntimeErrorCode.AuthenticationUnavailable -> R.string.mobile_error_unexpected
 			RuntimeErrorCode.CredentialUnavailable -> R.string.error_secret_key_needed
@@ -27,7 +26,6 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.ServerClosed -> R.string.error_server_closed
 			RuntimeErrorCode.AccountLocked -> R.string.error_account_locked
 			RuntimeErrorCode.ReadOnly -> R.string.error_read_only
-			RuntimeErrorCode.QuotaExceeded -> R.string.error_limit_reached
 			RuntimeErrorCode.SizeRejected -> R.string.error_too_large
 			RuntimeErrorCode.SourceFailure -> R.string.error_file_unreadable
 			RuntimeErrorCode.SinkFailure -> R.string.error_file_not_saved

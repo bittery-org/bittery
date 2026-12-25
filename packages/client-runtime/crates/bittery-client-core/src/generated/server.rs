@@ -1682,15 +1682,6 @@ pub enum TeamType {
     Organization,
 }
 
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TeamVaultResponse {
-    #[serde(rename = "encryptedVaultKey")]
-    pub encrypted_vault_key: Option<String>,
-    pub id: String,
-    pub name: String,
-}
-
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TestMailOutcome {
@@ -1815,42 +1806,12 @@ pub enum VaultColor {
 
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct VaultDetailsResponseDto {
-    #[serde(rename = "createdAt")]
-    pub created_at: String,
-    pub icon: Option<String>,
-    pub id: String,
-    #[serde(rename = "imageUrl")]
-    pub image_url: Option<String>,
-    #[serde(rename = "itemCount")]
-    pub item_count: DecimalString,
-    #[serde(rename = "memberCount")]
-    pub member_count: DecimalString,
-    pub name: String,
-    #[serde(rename = "userRole")]
-    pub user_role: VaultRole,
-    #[serde(rename = "vaultType")]
-    pub vault_type: VaultType,
-}
-
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct VaultMemberResponse {
     pub email: String,
     pub name: String,
     pub role: VaultRole,
     #[serde(rename = "userId")]
     pub user_id: String,
-}
-
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct VaultMetadataUpdateBody {
-    pub color: Option<VaultColor>,
-    pub icon: Option<String>,
-    pub name: Option<String>,
-    #[serde(rename = "shortForm")]
-    pub short_form: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]

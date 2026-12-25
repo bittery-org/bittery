@@ -811,7 +811,3 @@ fn shared<T: PartialEq>(
     };
     rows.into_iter().map(keep).collect()
 }
-
-pub(super) fn invariant(message: impl Into<String>) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}

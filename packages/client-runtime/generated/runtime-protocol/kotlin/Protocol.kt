@@ -95,16 +95,6 @@ enum class AccountWaitingReason {
 }
 
 @Serializable
-enum class ActivityKind {
-	@SerialName("interaction")
-	Interaction,
-	@SerialName("focus")
-	Focus,
-	@SerialName("blur")
-	Blur,
-}
-
-@Serializable
 data class Address(
 	val city: String,
 	val country: String,
@@ -1599,8 +1589,6 @@ enum class RuntimeErrorCode {
 	Cancelled,
 	@SerialName("ACCOUNT_MISSING")
 	AccountMissing,
-	@SerialName("ACCOUNT_ALREADY_INSTALLED")
-	AccountAlreadyInstalled,
 	@SerialName("AUTHENTICATION_REQUIRED")
 	AuthenticationRequired,
 	@SerialName("AUTHENTICATION_UNAVAILABLE")
@@ -1619,8 +1607,6 @@ enum class RuntimeErrorCode {
 	AccessDenied,
 	@SerialName("READ_ONLY")
 	ReadOnly,
-	@SerialName("QUOTA_EXCEEDED")
-	QuotaExceeded,
 	@SerialName("SIZE_REJECTED")
 	SizeRejected,
 	@SerialName("SOURCE_FAILURE")
@@ -2318,7 +2304,6 @@ sealed interface RuntimeRequest {
 	@SerialName("recordActivity")
 	data class RecordActivity(
 		val accountId: String,
-		val kind: ActivityKind,
 	) : RuntimeRequest {
 		override fun toString() = "RecordActivity"
 	}

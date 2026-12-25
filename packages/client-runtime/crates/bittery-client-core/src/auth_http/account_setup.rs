@@ -343,7 +343,7 @@ impl AuthHttpClient<'_> {
         request: &Request,
     ) -> Result<HttpDispatch, RuntimeError> {
         let body = serde_json::to_vec(request)
-            .map_err(|_| invariant("Account request could not be serialized"))?;
+            .map_err(|_| RuntimeError::invariant("Account request could not be serialized"))?;
         let mut headers = self.headers(token)?;
         headers.push(HttpHeader {
             name: "Content-Type".to_owned(),

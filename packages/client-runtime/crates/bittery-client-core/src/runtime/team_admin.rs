@@ -95,7 +95,9 @@ impl Runtime {
                 require_identifier(&vault_id)?;
                 require_identifier(&user_id)?;
                 if matches!(role, server_contract::VaultRole::Owner) {
-                    return Err(invalid_input("A Vault member cannot be made its owner"));
+                    return Err(RuntimeError::invariant(
+                        "A Vault member cannot be made its owner",
+                    ));
                 }
                 // The Server refuses it too; Core never sends a change to the caller's own role.
                 if user_id == flow.expected.user_id {
@@ -125,7 +127,7 @@ impl Runtime {
                 require_identifier(&team_id)?;
                 require_identifier(&user_id)?;
                 if matches!(role, server_contract::TeamRole::Owner) {
-                    return Err(invalid_input("A Team keeps its owner"));
+                    return Err(RuntimeError::invariant("A Team keeps its owner"));
                 }
                 // The Server refuses it too; Core never sends a change to the caller's own role.
                 if user_id == flow.expected.user_id {
@@ -267,7 +269,7 @@ fn picture(base64: &str) -> Result<Vec<u8>, RuntimeError> {
         .decode(base64)
         .ok()
         .filter(|bytes| !bytes.is_empty())
-        .ok_or_else(|| invalid_input("Picture is empty or not base64"))
+        .ok_or_else(|| RuntimeError::invariant("Picture is empty or not base64"))
 }
 
 /// The current Team with its members, reusing the Team page's routes and bounded pagination.
@@ -434,7 +436,9 @@ pub(super) fn require_identifier(value: &str) -> Result<(), RuntimeError> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
-        return Err(invalid_input("Team administration identifier is invalid"));
+        return Err(RuntimeError::invariant(
+            "Team administration identifier is invalid",
+        ));
     }
     Ok(())
 }
@@ -447,7 +451,7 @@ fn team_name(name: &str) -> Result<&str, RuntimeError> {
         || name.chars().count() > MAX_TEAM_NAME_CHARS
         || name.chars().any(char::is_control)
     {
-        return Err(invalid_input("Team name is invalid"));
+        return Err(RuntimeError::invariant("Team name is invalid"));
     }
     Ok(name)
 }
@@ -455,10 +459,6 @@ fn team_name(name: &str) -> Result<&str, RuntimeError> {
 fn count(value: i32) -> Result<u32, RuntimeError> {
     u32::try_from(value)
         .map_err(|_| invalid_answer("Team administration response has a negative count"))
-}
-
-pub(super) fn invalid_input(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 pub(super) fn invalid_answer(message: &'static str) -> RuntimeError {

@@ -382,9 +382,9 @@ impl<'transport> AuthHttpClient<'transport> {
         cancellation: RequestCancellation,
     ) -> impl std::future::Future<Output = Result<TravelModeResponse, RuntimeError>> + '_ {
         let prepared = (|| {
-            let body = zeroize::Zeroizing::new(
-                body.map_err(|_| invariant("Travel settings request could not be serialized"))?,
-            );
+            let body = zeroize::Zeroizing::new(body.map_err(|_| {
+                RuntimeError::invariant("Travel settings request could not be serialized")
+            })?);
             let mut headers = self.headers(Some(token))?;
             headers.insert(
                 0,
@@ -663,8 +663,9 @@ impl<'transport> AuthHttpClient<'transport> {
     ) -> Result<AuthenticatedOutcome<AttachmentUploadGrantAnswer>, RuntimeError> {
         validate_bearer(token)?;
         validate_identifier(item_id, "Item")?;
-        let body = serde_json::to_vec(body)
-            .map_err(|_| invariant("Attachment Upload grant could not be serialized"))?;
+        let body = serde_json::to_vec(body).map_err(|_| {
+            RuntimeError::invariant("Attachment Upload grant could not be serialized")
+        })?;
         let mut headers = self.headers(Some(token))?;
         headers.insert(
             0,
@@ -738,7 +739,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 ));
             }
             HttpResponse::Completed { .. } => {
-                return Err(invariant(
+                return Err(RuntimeError::invariant(
                     "Attachment Upload grant returned an unexpected status",
                 ));
             }
@@ -755,7 +756,7 @@ impl<'transport> AuthHttpClient<'transport> {
         validate_bearer(token)?;
         validate_identifier(item_id, "Item")?;
         let body = serde_json::to_vec(body)
-            .map_err(|_| invariant("Attachment metadata could not be serialized"))?;
+            .map_err(|_| RuntimeError::invariant("Attachment metadata could not be serialized"))?;
         let mut headers = self.headers(Some(token))?;
         headers.insert(
             0,
@@ -834,7 +835,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 ));
             }
             HttpResponse::Completed { .. } => {
-                return Err(invariant(
+                return Err(RuntimeError::invariant(
                     "Attachment metadata returned an unexpected status",
                 ));
             }
@@ -850,8 +851,9 @@ impl<'transport> AuthHttpClient<'transport> {
     ) -> Result<AuthenticatedOutcome<AttachmentRenameAnswer>, RuntimeError> {
         validate_bearer(token)?;
         validate_identifier(attachment_id, "Attachment")?;
-        let body = serde_json::to_vec(body)
-            .map_err(|_| invariant("Attachment Rename request could not be serialized"))?;
+        let body = serde_json::to_vec(body).map_err(|_| {
+            RuntimeError::invariant("Attachment Rename request could not be serialized")
+        })?;
         let mut headers = self.headers(Some(token))?;
         headers.insert(
             0,
@@ -906,7 +908,9 @@ impl<'transport> AuthHttpClient<'transport> {
                 ));
             }
             HttpResponse::Completed { .. } => {
-                return Err(invariant("Attachment Rename returned an unexpected status"));
+                return Err(RuntimeError::invariant(
+                    "Attachment Rename returned an unexpected status",
+                ));
             }
         })
     }
@@ -960,7 +964,9 @@ impl<'transport> AuthHttpClient<'transport> {
                 ));
             }
             HttpResponse::Completed { .. } => {
-                return Err(invariant("Attachment Delete returned an unexpected status"));
+                return Err(RuntimeError::invariant(
+                    "Attachment Delete returned an unexpected status",
+                ));
             }
         })
     }
@@ -1062,10 +1068,10 @@ impl<'transport> AuthHttpClient<'transport> {
                 std::mem::replace(&mut fetch.authority, AttachmentAuthorityAccumulator::new())
                     .into_items(),
             ))),
-            (false, Some(_)) => Err(invariant(
+            (false, Some(_)) => Err(RuntimeError::invariant(
                 "Attachment authority final page retained a continuation",
             )),
-            (true, _) if fetch.authority.last_page_was_empty() => Err(invariant(
+            (true, _) if fetch.authority.last_page_was_empty() => Err(RuntimeError::invariant(
                 "Attachment authority continuation made no progress",
             )),
             (true, Some(next)) if !next.is_empty() => {
@@ -1073,7 +1079,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 fetch.cursor = Some(next);
                 Ok(AuthenticatedOutcome::Ok(None))
             }
-            (true, _) => Err(invariant(
+            (true, _) => Err(RuntimeError::invariant(
                 "Attachment authority page omitted its continuation",
             )),
         }
@@ -1164,8 +1170,9 @@ impl<'transport> AuthHttpClient<'transport> {
                 body,
             } => {
                 require_json_content_type(&headers)?;
-                let value = serde_json::from_slice(&body)
-                    .map_err(|_| invariant("Share management returned invalid JSON"))?;
+                let value = serde_json::from_slice(&body).map_err(|_| {
+                    RuntimeError::invariant("Share management returned invalid JSON")
+                })?;
                 Ok(AuthenticatedOutcome::Ok(value))
             }
             HttpResponse::Completed { status: 401, .. } => {
@@ -1338,8 +1345,9 @@ impl<'transport> AuthHttpClient<'transport> {
         Request: Serialize,
         Response: DeserializeOwned,
     {
-        let body = serde_json::to_vec(request)
-            .map_err(|_| invariant("Authentication request could not be serialized"))?;
+        let body = serde_json::to_vec(request).map_err(|_| {
+            RuntimeError::invariant("Authentication request could not be serialized")
+        })?;
         let mut headers = self.headers(bearer)?;
         headers.insert(
             0,
@@ -1489,17 +1497,19 @@ impl<'transport> AuthHttpClient<'transport> {
     /// any path prefix the normalized Server URL carries.
     fn route(&self, path: &str) -> Result<Url, RuntimeError> {
         if !path.starts_with('/') {
-            return Err(invariant("Operation route path is not absolute"));
+            return Err(RuntimeError::invariant(
+                "Operation route path is not absolute",
+            ));
         }
         let base = self.base_url.as_str().trim_end_matches('/');
         Url::parse(&format!("{base}{path}"))
-            .map_err(|_| invariant("Operation route path is invalid"))
+            .map_err(|_| RuntimeError::invariant("Operation route path is invalid"))
     }
 
     fn endpoint(&self, segments: &[&str]) -> Result<Url, RuntimeError> {
         let mut url = self.base_url.clone();
         url.path_segments_mut()
-            .map_err(|_| invariant("Normalized Server URL cannot own path segments"))?
+            .map_err(|_| RuntimeError::invariant("Normalized Server URL cannot own path segments"))?
             .extend(segments);
         Ok(url)
     }
@@ -1584,7 +1594,9 @@ impl AttachmentAuthorityAccumulator {
 
     fn begin_page(&mut self) -> Result<(), RuntimeError> {
         if self.pages >= MAX_ATTACHMENT_AUTHORITY_PAGES {
-            return Err(invariant("Attachment authority exceeded the page bound"));
+            return Err(RuntimeError::invariant(
+                "Attachment authority exceeded the page bound",
+            ));
         }
         self.pages += 1;
         Ok(())
@@ -1595,7 +1607,7 @@ impl AttachmentAuthorityAccumulator {
         incoming: Vec<crate::server_contract::VaultAttachmentResponse>,
     ) -> Result<(), RuntimeError> {
         if incoming.len() > 500 {
-            return Err(invariant(
+            return Err(RuntimeError::invariant(
                 "Attachment authority page exceeded its item bound",
             ));
         }
@@ -1604,15 +1616,19 @@ impl AttachmentAuthorityAccumulator {
             .items
             .len()
             .checked_add(incoming.len())
-            .ok_or_else(|| invariant("Attachment authority item count overflowed"))?;
+            .ok_or_else(|| RuntimeError::invariant("Attachment authority item count overflowed"))?;
         if new_count > MAX_ATTACHMENT_AUTHORITY_ITEMS {
-            return Err(invariant("Attachment authority exceeded its item bound"));
+            return Err(RuntimeError::invariant(
+                "Attachment authority exceeded its item bound",
+            ));
         }
 
         let mut new_ids = HashSet::new();
         for item in &incoming {
             if self.attachment_ids.contains(&item.id) || !new_ids.insert(item.id.clone()) {
-                return Err(invariant("Attachment authority duplicated an Attachment"));
+                return Err(RuntimeError::invariant(
+                    "Attachment authority duplicated an Attachment",
+                ));
             }
         }
 
@@ -1625,9 +1641,11 @@ impl AttachmentAuthorityAccumulator {
         let raw_body_bytes = self
             .raw_body_bytes
             .checked_add(body_bytes)
-            .ok_or_else(|| invariant("Attachment authority byte count overflowed"))?;
+            .ok_or_else(|| RuntimeError::invariant("Attachment authority byte count overflowed"))?;
         if raw_body_bytes > MAX_ATTACHMENT_AUTHORITY_BYTES {
-            return Err(invariant("Attachment authority exceeded its byte bound"));
+            return Err(RuntimeError::invariant(
+                "Attachment authority exceeded its byte bound",
+            ));
         }
         self.raw_body_bytes = raw_body_bytes;
         Ok(())
@@ -1639,17 +1657,20 @@ impl AttachmentAuthorityAccumulator {
 
     fn record_cursor(&mut self, cursor: &str) -> Result<(), RuntimeError> {
         if self.cursors.contains(cursor) {
-            return Err(invariant("Attachment authority cursor repeated"));
+            return Err(RuntimeError::invariant(
+                "Attachment authority cursor repeated",
+            ));
         }
         if self.cursors.len() >= MAX_ATTACHMENT_AUTHORITY_PAGES - 1 {
-            return Err(invariant("Attachment authority exhausted its cursor bound"));
+            return Err(RuntimeError::invariant(
+                "Attachment authority exhausted its cursor bound",
+            ));
         }
-        let cursor_bytes = self
-            .cursor_bytes
-            .checked_add(cursor.len())
-            .ok_or_else(|| invariant("Attachment authority cursor bytes overflowed"))?;
+        let cursor_bytes = self.cursor_bytes.checked_add(cursor.len()).ok_or_else(|| {
+            RuntimeError::invariant("Attachment authority cursor bytes overflowed")
+        })?;
         if cursor_bytes > MAX_ATTACHMENT_AUTHORITY_BYTES {
-            return Err(invariant(
+            return Err(RuntimeError::invariant(
                 "Attachment authority exceeded its cursor byte bound",
             ));
         }
@@ -1695,7 +1716,7 @@ impl VaultKeyAccumulator {
         let mut additional_bytes = 0usize;
         for (index, item) in incoming.iter().enumerate() {
             let item_bytes = serde_json::to_vec(item)
-                .map_err(|_| invariant("Vault key could not be measured"))?
+                .map_err(|_| RuntimeError::invariant("Vault key could not be measured"))?
                 .len();
             let separator = usize::from(!self.items.is_empty() || index > 0);
             additional_bytes = additional_bytes
@@ -1816,7 +1837,7 @@ fn validate_config(config: &AuthClientConfig) -> Result<(), RuntimeError> {
 
 fn validate_identifier(value: &str, label: &str) -> Result<(), RuntimeError> {
     if value.is_empty() {
-        Err(invariant("Sync identifier is empty"))
+        Err(RuntimeError::invariant("Sync identifier is empty"))
     } else {
         let _ = label;
         Ok(())
@@ -1830,7 +1851,9 @@ fn validate_bearer(token: &str) -> Result<(), RuntimeError> {
             .iter()
             .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
     {
-        return Err(invariant("Authentication bearer token is invalid"));
+        return Err(RuntimeError::invariant(
+            "Authentication bearer token is invalid",
+        ));
     }
     Ok(())
 }
@@ -1843,7 +1866,9 @@ fn validate_operation_id(value: &str) -> Result<(), RuntimeError> {
         || value.len() > 255
         || !value.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
     {
-        return Err(invariant("Operation identity is not a usable wire value"));
+        return Err(RuntimeError::invariant(
+            "Operation identity is not a usable wire value",
+        ));
     }
     Ok(())
 }
@@ -1927,10 +1952,6 @@ fn next_cursor(
         )),
         (false, _, _) => Ok(None),
     }
-}
-
-fn invariant(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 fn unexpected_authentication_status() -> RuntimeError {

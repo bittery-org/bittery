@@ -109,20 +109,22 @@ impl HttpDispatch {
 impl HttpRequest {
     pub fn validate(&self) -> Result<(), RuntimeError> {
         if self.dispatch_id.is_empty() {
-            return Err(transport_invariant("HTTP dispatch identity is empty"));
+            return Err(RuntimeError::invariant("HTTP dispatch identity is empty"));
         }
         if !is_absolute_url(&self.url) {
-            return Err(transport_invariant("HTTP request URL is not absolute"));
+            return Err(RuntimeError::invariant("HTTP request URL is not absolute"));
         }
         if matches!(self.method, HttpMethod::Get | HttpMethod::Head) && !self.body.is_empty() {
-            return Err(transport_invariant(
+            return Err(RuntimeError::invariant(
                 "HTTP GET and HEAD requests cannot carry a body",
             ));
         }
         let mut names = HashSet::with_capacity(self.headers.len());
         for header in &self.headers {
             if !is_http_token(&header.name) {
-                return Err(transport_invariant("HTTP request header name is invalid"));
+                return Err(RuntimeError::invariant(
+                    "HTTP request header name is invalid",
+                ));
             }
             if header
                 .value
@@ -135,12 +137,12 @@ impl HttpRequest {
                     .last()
                     .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
             {
-                return Err(transport_invariant(
+                return Err(RuntimeError::invariant(
                     "HTTP request header value requires host normalization",
                 ));
             }
             if !names.insert(header.name.to_ascii_lowercase()) {
-                return Err(transport_invariant(
+                return Err(RuntimeError::invariant(
                     "HTTP request header name is duplicated",
                 ));
             }
@@ -213,12 +215,12 @@ impl HttpResponse {
     fn validate(&self, max_response_bytes: u32) -> Result<(), RuntimeError> {
         if let Self::Completed { status, body, .. } = self {
             if *status != 0 && !(100..=599).contains(status) {
-                return Err(transport_invariant(
+                return Err(RuntimeError::invariant(
                     "HTTP executor returned an invalid response status",
                 ));
             }
             if u64::try_from(body.len()).unwrap_or(u64::MAX) > u64::from(max_response_bytes) {
-                return Err(transport_invariant(
+                return Err(RuntimeError::invariant(
                     "HTTP executor returned a body beyond the requested maximum",
                 ));
             }
@@ -290,7 +292,7 @@ impl SerializedHttpExecutor for UnavailableHttpExecutor {
         &self,
         _request_json: zeroize::Zeroizing<String>,
     ) -> Result<String, RuntimeError> {
-        Err(transport_invariant(
+        Err(RuntimeError::invariant(
             "this Runtime has no production HTTP executor",
         ))
     }
@@ -350,7 +352,7 @@ impl HttpTransport {
 
         let request_json = Zeroizing::new(
             serde_json::to_string(&request)
-                .map_err(|_| transport_invariant("HTTP request could not be serialized"))?,
+                .map_err(|_| RuntimeError::invariant("HTTP request could not be serialized"))?,
         );
         let dispatch_id = request.dispatch_id.clone();
         let max_response_bytes = request.max_response_bytes;
@@ -374,19 +376,15 @@ impl HttpTransport {
                     return Ok(HttpResponse::NetworkFailure);
                 };
                 let response_json = result.map_err(|_| {
-                    transport_invariant("HTTP executor invocation failed")
+                    RuntimeError::invariant("HTTP executor invocation failed")
                 })?;
                 let response: HttpResponse = serde_json::from_str(&response_json)
-                    .map_err(|_| transport_invariant("HTTP executor response is invalid"))?;
+                    .map_err(|_| RuntimeError::invariant("HTTP executor response is invalid"))?;
                 response.validate(max_response_bytes)?;
                 Ok(response)
             }
         }
     }
-}
-
-fn transport_invariant(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 #[cfg(test)]

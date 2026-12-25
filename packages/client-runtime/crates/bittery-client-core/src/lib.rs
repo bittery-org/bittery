@@ -70,8 +70,8 @@ pub use platform_storage::{
 };
 pub use protocol::{
     AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
-    AccountStatus, AccountUnlockResult, AccountWaitingReason, AccountsRequest, ActivityKind,
-    Address, AppColors, AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
+    AccountStatus, AccountUnlockResult, AccountWaitingReason, AccountsRequest, Address, AppColors,
+    AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
     BiometricAccountUnlock, BiometricFailure, BiometricHardware, BiometricKind, CreateShareDraft,
     CreateVaultType, CreatedShareLink, CredentialChange, CreditCardItemData, CustomField,
     CustomFieldKind, DesktopAppAccount, DuplicateSourceGuard, EditableItemDraft,

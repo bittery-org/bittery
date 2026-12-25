@@ -202,7 +202,8 @@ impl Runtime {
                 let sealed = encrypt_with_aad(&session, key, &sealed_as(&state)).ok()?;
                 serde_json::to_string(&sealed).ok()
             });
-            let sealed = sealed.ok_or_else(|| startup_invariant("a Session was not sealed"))?;
+            let sealed =
+                sealed.ok_or_else(|| RuntimeError::invariant("a Session was not sealed"))?;
             let kept = KeptSessionDocument::new(account_id.clone(), incarnation.clone(), sealed);
             self.platform_storage.store_kept_session(&kept).await
         };

@@ -48,7 +48,7 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if request.account_id == request.target_account_id {
-            return Err(invalid("this is a Move within one Account"));
+            return Err(RuntimeError::invariant("this is a Move within one Account"));
         }
         let target = self.session(&request.target_account_id)?;
         let mut copy = None;
@@ -94,7 +94,7 @@ impl Runtime {
             ..
         } = created
         else {
-            return Err(invalid("a new Item is accepted work"));
+            return Err(RuntimeError::invariant("a new Item is accepted work"));
         };
         let copy = made.insert(Copy {
             item_id,
@@ -362,8 +362,4 @@ fn changed_meanwhile() -> RuntimeError {
         RuntimeErrorCode::NotApplied,
         "the Item is not the one any more that was to be moved",
     )
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

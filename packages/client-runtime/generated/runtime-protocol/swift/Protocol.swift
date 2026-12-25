@@ -96,12 +96,6 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case serverClosed
 }
 
-enum ActivityKind: String, Encodable, Hashable, Sendable {
-	case interaction
-	case focus
-	case blur
-}
-
 struct Address: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var city: String
 	var country: String
@@ -1416,7 +1410,6 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case runtimeClosed = "RUNTIME_CLOSED"
 	case cancelled = "CANCELLED"
 	case accountMissing = "ACCOUNT_MISSING"
-	case accountAlreadyInstalled = "ACCOUNT_ALREADY_INSTALLED"
 	case authenticationRequired = "AUTHENTICATION_REQUIRED"
 	case authenticationUnavailable = "AUTHENTICATION_UNAVAILABLE"
 	case credentialUnavailable = "CREDENTIAL_UNAVAILABLE"
@@ -1426,7 +1419,6 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case authorityMissing = "AUTHORITY_MISSING"
 	case accessDenied = "ACCESS_DENIED"
 	case readOnly = "READ_ONLY"
-	case quotaExceeded = "QUOTA_EXCEEDED"
 	case sizeRejected = "SIZE_REJECTED"
 	case sourceFailure = "SOURCE_FAILURE"
 	case sinkFailure = "SINK_FAILURE"
@@ -1554,7 +1546,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case setMasterPasswordReentryPeriod(periodMs: String)
 	case localSecuritySettings(accountId: String)
 	case setInactivityTimeout(accountId: String, timeoutMs: String)
-	case recordActivity(accountId: String, kind: ActivityKind)
+	case recordActivity(accountId: String)
 	case recheckDevice
 	case networkReturned
 	case setLanguage(language: WordLanguage)
@@ -1885,10 +1877,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("setInactivityTimeout", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(timeoutMs, forKey: .timeoutMs)
-		case let .recordActivity(accountId, kind):
+		case let .recordActivity(accountId):
 			try fields.encode("recordActivity", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
-			try fields.encode(kind, forKey: .kind)
 		case .recheckDevice:
 			try fields.encode("recheckDevice", forKey: .type)
 		case .networkReturned:
