@@ -548,6 +548,9 @@ pub enum RuntimeRequest {
     RecheckDevice,
     /// The Device is online again. Whatever waits for its next attempt goes at once.
     NetworkReturned,
+    /// The language of the app, which can be another one than that of the Device or browser. Every
+    /// request to a Server names it from now on. A host says it at its start and after each change.
+    SetLanguage { language: crate::WordLanguage },
     DeviceSetup {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1188,6 +1191,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::RecordActivity { .. } => formatter.write_str("RecordActivity([redacted])"),
             Self::RecheckDevice => formatter.write_str("RecheckDevice"),
             Self::NetworkReturned => formatter.write_str("NetworkReturned"),
+            Self::SetLanguage { language } => formatter
+                .debug_struct("SetLanguage")
+                .field("language", language)
+                .finish(),
             Self::DeviceSetup { .. } => formatter.write_str("DeviceSetup([redacted])"),
             Self::QuickUnlockAccounts { .. } => {
                 formatter.write_str("QuickUnlockAccounts([redacted])")
@@ -1531,6 +1538,7 @@ impl RuntimeRequest {
             | Self::ResetLocalData
             | Self::RecheckDevice
             | Self::NetworkReturned
+            | Self::SetLanguage { .. }
             | Self::FindLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
@@ -2734,6 +2742,7 @@ pub enum RuntimeResponse {
     },
     ActivityRecorded,
     NetworkReturnNoted,
+    LanguageSet,
     DeviceRechecked {
         /// An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
         /// holds its keys, and only a new one can show what is stored now.

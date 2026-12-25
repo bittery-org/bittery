@@ -30,6 +30,7 @@ import type {
 	VaultAccess,
 	VaultExport,
 	WhatToSave,
+	WordLanguage,
 	WritableVaultCatalogProjection,
 } from "../../generated/runtime-protocol/contract";
 import {
@@ -98,6 +99,7 @@ export type {
 	VaultExportItem,
 	VaultMemberProjection,
 	WhatToSave,
+	WordLanguage,
 	WritableVaultCatalogProjection,
 	WritableVaultProjection,
 } from "../../generated/runtime-protocol/contract";
@@ -935,6 +937,11 @@ export interface RuntimeClient {
 	recheckDevice(options?: RuntimeCallOptions): Promise<RuntimeDeviceRecheck>;
 	/** The browser is online again, so whatever waits for its next attempt goes at once. */
 	networkReturned(options?: RuntimeCallOptions): Promise<void>;
+	/** What this page speaks. The Server writes its emails in the language that a request names. */
+	setLanguage(
+		language: WordLanguage,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Destroys every Account and all Runtime state on this Device. Irreversible. */
 	wipe(options?: RuntimeCallOptions): Promise<RuntimeTeardown>;
 	/** What each Account would lose in a reset. Works while local data cannot be read. */
@@ -1783,6 +1790,9 @@ export function createRuntimeClient(
 				"networkReturnNoted",
 				callOptions,
 			);
+		},
+		async setLanguage(language, callOptions) {
+			await call({ type: "setLanguage", language }, "languageSet", callOptions);
 		},
 		async wipe(callOptions) {
 			return teardownOutcome(

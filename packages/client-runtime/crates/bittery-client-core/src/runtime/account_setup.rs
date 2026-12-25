@@ -141,12 +141,13 @@ impl Runtime {
         server_url: &str,
         insecure_transport_confirmed: bool,
     ) -> Result<AuthHttpClient<'_>, RuntimeError> {
-        let config = self.auth_client_config.clone().ok_or_else(|| {
+        let mut config = self.auth_client_config.clone().ok_or_else(|| {
             RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
                 "authentication is not configured for this Runtime",
             )
         })?;
+        config.language = *self.language.lock().expect("language lock poisoned");
         AuthHttpClient::new(
             &self.http_transport,
             &self.known_address(server_url),

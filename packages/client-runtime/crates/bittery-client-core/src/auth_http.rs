@@ -10,7 +10,7 @@ use crate::{
         FinishLoginResponse, LoginAttemptResponse, ProblemDetails, StartLoginRequest,
         TravelModeResponse,
     },
-    RequestCancellation, RuntimeError, RuntimeErrorCode,
+    RequestCancellation, RuntimeError, RuntimeErrorCode, WordLanguage,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashSet;
@@ -169,6 +169,8 @@ pub struct AuthClientConfig {
     client_tab: Option<String>,
     pub(crate) platform: ClientPlatform,
     pub(crate) version: String,
+    /// The Server writes its emails in it. Without one a browser says its own.
+    pub(crate) language: Option<WordLanguage>,
 }
 
 impl AuthClientConfig {
@@ -183,6 +185,7 @@ impl AuthClientConfig {
             client_tab: None,
             platform,
             version,
+            language: None,
         };
         validate_config(&config)?;
         Ok(config)
@@ -1436,6 +1439,12 @@ impl<'transport> AuthHttpClient<'transport> {
             headers.push(HttpHeader {
                 name: DOOR_HEADER.to_owned(),
                 value: door.shown(),
+            });
+        }
+        if let Some(language) = self.config.language {
+            headers.push(HttpHeader {
+                name: "Accept-Language".to_owned(),
+                value: language.tag().to_owned(),
             });
         }
         if let Some(tab) = &self.config.client_tab {

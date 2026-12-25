@@ -6454,6 +6454,24 @@
           ]
         },
         {
+          "description": "The language of the app, which can be another one than that of the Device or browser. Every\nrequest to a Server names it from now on. A host says it at its start and after each change.",
+          "type": "object",
+          "properties": {
+            "language": {
+              "$ref": "#/$defs/WordLanguage"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLanguage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "language"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -8762,6 +8780,19 @@
             "type": {
               "type": "string",
               "const": "networkReturnNoted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "languageSet"
             }
           },
           "additionalProperties": false,

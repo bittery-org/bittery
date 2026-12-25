@@ -235,6 +235,8 @@ type: "activityRecorded"
 } | {
 type: "networkReturnNoted"
 } | {
+type: "languageSet"
+} | {
 /**
  * An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
  * holds its keys, and only a new one can show what is stored now.
@@ -1030,6 +1032,9 @@ type: "recordActivity"
 type: "recheckDevice"
 } | {
 type: "networkReturned"
+} | {
+language: WordLanguage
+type: "setLanguage"
 } | {
 accountId: string
 type: "deviceSetup"
