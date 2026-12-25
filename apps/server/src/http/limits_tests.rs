@@ -72,6 +72,7 @@ fn registered_bounds() -> BTreeSet<u64> {
         NAME_MIN_CHARS as u64,
         NAME_MAX_CHARS as u64,
         ICON_MAX_CHARS as u64,
+        SHORT_FORM_MIN_CHARS as u64,
         SHORT_FORM_MAX_CHARS as u64,
         MAX_BATCH_ITEMS as u64,
         MAX_CAPABILITIES as u64,
