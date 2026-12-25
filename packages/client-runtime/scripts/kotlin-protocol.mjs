@@ -102,7 +102,9 @@ export const ROOTS = [
 export const pascal = (text) =>
 	(text === text.toUpperCase() ? text.toLowerCase() : text)
 		.replace(/(?:^|[-_ ])(\w)/g, (_, letter) => letter.toUpperCase())
-		.replace(/[^\w]/g, "");
+		.replace(/[^\w]/g, "")
+		// No name begins with a digit.
+		.replace(/^(?=\d)/, "_");
 
 export const constants = (schema) =>
 	schema.enum ??

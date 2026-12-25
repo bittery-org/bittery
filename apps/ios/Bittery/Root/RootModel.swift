@@ -20,7 +20,17 @@ extension Root {
 
 @MainActor @Observable
 final class RootModel {
-	private(set) var root = Root.loading { didSet { if root.openAccount != oldValue.openAccount { onLeave() } } }
+	private(set) var root = Root.loading {
+		didSet {
+			if root.openAccount == oldValue.openAccount { return }
+			onLeave()
+			if oldValue.openAccount == nil { return }
+			messages.end()
+			messages = Messages()
+		}
+	}
+	/// Those of the Account that is open end with it.
+	private(set) var messages = Messages()
 	/// Comes with every Lock and whenever another Account opens. No page can miss it, whatever lies above it.
 	var onLeave: () -> Void = {}
 	private(set) var accounts: [AccountStatus] = []

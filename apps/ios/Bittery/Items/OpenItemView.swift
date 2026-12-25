@@ -9,11 +9,13 @@ struct OpenItemView: View {
 	/// The other places of this Account, for the form.
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
+	let isOffline: Bool
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
 	@State private var isEditing = false
 	@State private var isMoving = false
+	@State private var sharing: Sharing?
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
 	@State private var unsaved: UnsavedModel
@@ -21,11 +23,12 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, accountId: String, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
+		core: any CoreClient, accountId: String, itemId: String, messages: Messages, ways: ItemPlacesProjection?, isOffline: Bool,
 		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.accountId, self.messages) = (onTag, onOpen, onGone, core, accountId, messages)
+		self.isOffline = isOffline
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -74,8 +77,33 @@ struct OpenItemView: View {
 				) { id in if let vault = targets.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
 			}
 		}
+		.sheet(item: $sharing) { page in
+			if let item = model.item?.content {
+				switch page {
+				case .link:
+					ShareView(
+						core: core, item: item, sendsMail: true, isOffline: isOffline, messages: messages, onTeam: teamWay(item),
+						onAllLinks: { sharing = .links })
+				case .links: ItemLinksView(core: core, item: item, messages: messages) { sharing = .link }
+				}
+			}
+		}
 		.task { await model.watch() }
 		.onChange(of: model.isGone) { _, isGone in if isGone { onGone() } }
+	}
+
+	private enum Sharing: Identifiable {
+		case link, links
+		var id: Self { self }
+	}
+
+	/// Whoever has Bittery gets the Item in a Vault, and sees every change.
+	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {
+		guard canWrite(item), targets(item).contains(where: { $0.vaultType == .team }) else { return nil }
+		return {
+			sharing = nil
+			isMoving = true
+		}
 	}
 
 	/// While somebody records the screen or shows it elsewhere, secrets stay hidden.
@@ -92,7 +120,12 @@ struct OpenItemView: View {
 				.sensoryFeedback(.selection, trigger: isFavorite)
 				if canWrite(item.content) {
 					Button { isEditing = true } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
-					Menu {
+				}
+				Menu {
+					Button { sharing = .link } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
+					Button { sharing = .links } label: { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
+					if canWrite(item.content) {
+						Divider()
 						Button { Task { if let copy = await model.duplicate() { onOpen(copy) } } } label: {
 							Label { Text(.itemDuplicate) } icon: { Image(.lucideCopy) }
 						}
@@ -102,9 +135,9 @@ struct OpenItemView: View {
 						Button(role: .destructive) { Task { await model.trash() } } label: {
 							Label { Text(.unsavedKindTrash) } icon: { Image(.lucideTrash2) }
 						}
-					} label: { Image(.lucideEllipsis) }
-					.accessibilityLabel(Text(.itemMore))
-				}
+					}
+				} label: { Image(.lucideEllipsis) }
+				.accessibilityLabel(Text(.itemMore))
 			}
 		}
 	}

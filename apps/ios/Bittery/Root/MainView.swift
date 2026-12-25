@@ -147,7 +147,8 @@ struct MainView: View {
 		BarGap()
 		ToolbarItem(placement: .topBarTrailing) {
 			PersonMenu(
-				account: account, model: root, onSettings: { places.open(.settings) }, onTrash: { places.open(.trash) },
+				account: account, model: root, onSettings: { places.open(.settings) }, onLinks: { places.open(.links) },
+				onTrash: { places.open(.trash) },
 				onLogOut: { isLeaving = true })
 		}
 		.grows("person", in: rows)
@@ -161,6 +162,7 @@ struct MainView: View {
 		case .trash:
 			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: items.places?.vaults ?? [])
 				.background { AppGround().ignoresSafeArea() }
+		case .links: OwnLinksView(core: core, accountId: account.accountId, messages: messages).background { AppGround().ignoresSafeArea() }
 		case .item(let id): item(id, in: main).navigationTransition(.zoom(sourceID: id, in: rows))
 		}
 	}
@@ -168,7 +170,7 @@ struct MainView: View {
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
 			core: core, accountId: account.accountId, itemId: itemId, messages: messages, ways: items.places,
-			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
+			isOffline: account.offline != nil, onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
 			onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}
 }

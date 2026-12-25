@@ -7,7 +7,6 @@ struct RootView: View {
 	let life: Life
 	@State private var model: RootModel
 	@State private var places = PlacesOfAccounts()
-	@State private var messages = Messages()
 	@State private var opened: OpenedFiles
 	@AppStorage(Colors.key) private var colors = Colors.system
 	@Environment(\.scenePhase) private var scenePhase
@@ -40,13 +39,13 @@ struct RootView: View {
 					.id(account.accountId)
 					.transition(.opacity)
 			case .main(let account):
-				MainView(core: core, account: account, root: model, places: places[account.accountId], messages: messages, opened: opened)
+				MainView(core: core, account: account, root: model, places: places[account.accountId], messages: model.messages, opened: opened)
 					.id(account.accountId)
 					.transition(.opacity)
 			}
 		}
 		.animation(.easeOut(duration: Sizes.durationSlow), value: model.root)
-		.showing(messages)
+		.showing(model.messages)
 		.modifier(Signals(core: core, onTouch: model.noteActivity))
 		.preferredColorScheme(colors.scheme)
 		.onChange(of: scenePhase) { _, phase in model.note(phase) }
@@ -69,7 +68,7 @@ struct RootView: View {
 				model.others.filter { $0.access == .locked }
 			}
 			if locked.isEmpty { return }
-			messages.say(.accountsStillLocked(names: locked.map(model.label).joined(separator: ", ")))
+			model.messages.say(.accountsStillLocked(names: locked.map(model.label).joined(separator: ", ")))
 		}
 	}
 }

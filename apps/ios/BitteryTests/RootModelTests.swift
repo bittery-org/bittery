@@ -53,6 +53,21 @@ struct RootModelTests {
 		}
 	}
 
+	@Test(.timeLimit(.minutes(1))) func anAnswerAfterTheLockNamesNothingOnTheLockPage() async {
+		let core = FakeCore()
+		await watching(core) { model in
+			_ = await core.request(.quickUnlock(accountId: "lena", masterPassword: "richtig"))
+			await shows(.main(open), model)
+			let messages = model.messages
+			messages.say(.itemSaved(title: "Shop"))
+			#expect(model.messages.shown != nil)
+			_ = await core.request(.lock(accountId: "lena"))
+			await shows(.unlock(.lena), model)
+			messages.say(.itemTrashed(title: "Shop"))
+			#expect(model.messages.shown == nil && messages.shown == nil)
+		}
+	}
+
 	@Test(.timeLimit(.minutes(1))) func withoutAnAccountSomebodySignsIn() async {
 		await watching(FakeCore(accounts: [])) { await shows(.signIn(nil), $0) }
 	}

@@ -27,6 +27,8 @@ enum MainPlace: CaseIterable, Hashable {
 enum Place: Hashable {
 	case settings
 	case trash
+	/// Every link that this person has made.
+	case links
 	case item(String)
 }
 
