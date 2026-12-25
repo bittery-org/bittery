@@ -38,7 +38,7 @@ import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
-import { type CreatedItem, NewItemDialog } from "./new-item-dialog";
+import { NewItemDialog } from "./new-item-dialog";
 import { useOpenItem } from "./open-item";
 import { useItemEditor } from "./use-item-editor";
 
@@ -214,7 +214,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			const target = vaultById.get(change.vaultId);
 			if (isSaved && item && target && target.id !== item.vaultId)
 				await move(
-					{ ...item, title: change.data?.title ?? item.title },
+					{ ...item, title: change.data?.title.trim() ?? item.title },
 					target,
 				);
 		},
@@ -295,20 +295,16 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 				vaultId={newVaultId ?? ""}
 				onClose={() => setNewTitle(null)}
 				onCreate={async (category, { data, vaultId: targetVaultId }) => {
-					let created: CreatedItem | null = null;
-					await attempt(async () => {
-						if (!data || accountId === null) return;
-						await askAboutKeys(targetVaultId);
-						const { itemId } = await acceptItem.accept({
-							accountId,
-							vaultId: targetVaultId,
-							category,
-							data,
-						});
-						const { title } = data;
-						created = { accountId, vaultId: targetVaultId, itemId, title };
+					if (!data || accountId === null) return null;
+					await askAboutKeys(targetVaultId);
+					const { itemId } = await acceptItem.accept({
+						accountId,
+						vaultId: targetVaultId,
+						category,
+						data,
 					});
-					return created;
+					const title = data.title.trim();
+					return { accountId, vaultId: targetVaultId, itemId, title };
 				}}
 				onDone={(created) => {
 					setNewTitle(null);

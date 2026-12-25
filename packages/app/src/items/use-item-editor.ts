@@ -7,7 +7,10 @@ import {
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
-import { useUpdateItem } from "../runtime/use-runtime-item-mutations";
+import {
+	useCheckItem,
+	useUpdateItem,
+} from "../runtime/use-runtime-item-mutations";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Item } from "./items-provider";
 
@@ -31,6 +34,7 @@ export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
 	const { vaults } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
+	const checkItem = useCheckItem();
 	const [opened, setOpened] = useAccountPresentationState<Item>(accountId);
 	const isVisible = vaults.some((vault) => vault.id === opened?.vaultId);
 	const item = isVisible ? opened : null;
@@ -50,6 +54,10 @@ export function useItemEditor(accountId: string | null) {
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
+			const hasFileChanges = Object.values(changes).some((it) => it.length > 0);
+			// A file that is gone does not come back when Core refuses the rest.
+			if (data && hasFileChanges)
+				await checkItem.mutateAsync({ item: item.projection, data });
 			for (const { id, name, file } of changes.added) {
 				const { attachmentId } = await files.upload.mutateAsync({
 					accountId: item.accountId,

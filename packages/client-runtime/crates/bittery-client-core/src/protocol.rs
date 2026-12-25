@@ -643,6 +643,16 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
     },
+    /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
+    /// because a file that is gone does not come back with the form.
+    CheckItemDraft {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        guard: ItemEditGuard,
+        #[serde(deserialize_with = "deserialize_editable_item_draft")]
+        #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
+        draft: ItemDraft,
+    },
     RemovePasskey {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -1290,6 +1300,7 @@ impl fmt::Debug for RuntimeRequest {
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
+            Self::CheckItemDraft { .. } => formatter.write_str("CheckItemDraft([redacted])"),
             Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
@@ -1520,6 +1531,7 @@ impl RuntimeRequest {
             | Self::CreateItem { account_id, .. }
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
+            | Self::CheckItemDraft { account_id, .. }
             | Self::RemovePasskey { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
@@ -2884,6 +2896,8 @@ pub enum RuntimeResponse {
     ItemDraftRefused {
         field: ItemDraftField,
     },
+    /// Every line can be saved like this.
+    ItemDraftFits,
     ImportBatchAccepted {
         operation_id: String,
         vault_id: String,

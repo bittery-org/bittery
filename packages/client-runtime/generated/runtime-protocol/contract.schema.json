@@ -6783,6 +6783,32 @@
           ]
         },
         {
+          "description": "Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,\nbecause a file that is gone does not come back with the form.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "draft": {
+              "$ref": "#/$defs/EditableItemDraft"
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "checkItemDraft"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "guard",
+            "draft"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -9378,6 +9404,20 @@
           "required": [
             "type",
             "field"
+          ]
+        },
+        {
+          "description": "Every line can be saved like this.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemDraftFits"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {

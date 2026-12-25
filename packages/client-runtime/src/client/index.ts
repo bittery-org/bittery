@@ -10,6 +10,8 @@ import type {
 	CreatedPasskey,
 	CreateShareDraft,
 	FilledValue,
+	ItemDraftField,
+	ItemSuggestions,
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
@@ -23,6 +25,7 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	TotpSetup,
 	TravelModeProjection,
 	VaultAccess,
 	VaultExport,
@@ -41,7 +44,11 @@ import {
 	type RuntimeSessionSnapshot,
 } from "./session";
 import type { RuntimeStore, Subscribable } from "./store";
-import { RuntimeRequestError, type RuntimeTransport } from "./transport";
+import {
+	ItemDraftRefused,
+	RuntimeRequestError,
+	type RuntimeTransport,
+} from "./transport";
 
 export type {
 	Address,
@@ -57,9 +64,11 @@ export type {
 	ImportItemDraft,
 	ItemAuthor,
 	ItemDraft,
+	ItemDraftField,
 	ItemDuplicateGuard,
 	ItemEditGuard,
 	ItemProjection,
+	ItemSuggestions,
 	LocalDataAccount,
 	LoginForPage,
 	LoginItemData,
@@ -82,6 +91,7 @@ export type {
 	ShareLinkSummary,
 	TotpAlgorithm,
 	TotpDigits,
+	TotpSetup,
 	VaultAccess,
 	VaultColor,
 	VaultExport,
@@ -113,6 +123,7 @@ export {
 	type Subscribable,
 } from "./store";
 export {
+	ItemDraftRefused,
 	RuntimeRequestError,
 	type RuntimeTransport,
 	transportErrorCode,
@@ -939,6 +950,7 @@ export interface RuntimeClient {
 		input: DeleteVaultInput,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
+	/** Throws `ItemDraftRefused` for a line that cannot be right, as `updateItem` does. */
 	createItem(
 		input: CreateItemInput,
 		options?: RuntimeCallOptions,
@@ -947,6 +959,23 @@ export interface RuntimeClient {
 		input: UpdateItemInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeItemEdit>;
+	/** Throws what `updateItem` would, and saves nothing. Ask before the files of an Item change. */
+	checkItemDraft(
+		input: Omit<UpdateItemInput, "itemId">,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
+	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */
+	suggestItemValues(
+		input: Omit<Extract<RuntimeRequest, { type: "suggestItemValues" }>, "type">,
+	): Promise<ItemSuggestions>;
+	/** How many Items of this kind in this Vault have that name already. */
+	countTwins(
+		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
+	): Promise<number>;
+	/** What a link for an authenticator says, or nothing if the text is none. */
+	readTotpLink(link: string): Promise<TotpSetup | null>;
+	/** The sign that suits a new Vault with this name. */
+	suggestVaultIcon(name: string): Promise<string>;
 	removePasskey(
 		input: RemovePasskeyInput,
 		options?: RuntimeCallOptions,
@@ -1778,19 +1807,64 @@ export function createRuntimeClient(
 			);
 		},
 		async createItem(input, callOptions) {
-			const { operationId, itemId, replicaRevision } = await call(
-				{ type: "createItem", ...input },
-				"accepted",
-				callOptions,
+			const { operationId, itemId, replicaRevision } = fitting(
+				await call(
+					{ type: "createItem", ...input },
+					["accepted", "itemDraftRefused"],
+					callOptions,
+				),
 			);
 			return { operationId, itemId, replicaRevision };
 		},
-		updateItem(input, callOptions) {
-			return call(
-				{ type: "updateItem", ...input },
-				["accepted", "itemEditNotSaved"],
-				callOptions,
+		async updateItem(input, callOptions) {
+			return fitting(
+				await call(
+					{ type: "updateItem", ...input },
+					["accepted", "itemEditNotSaved", "itemDraftRefused"],
+					callOptions,
+				),
 			);
+		},
+		async checkItemDraft(input, callOptions) {
+			fitting(
+				await call(
+					{ type: "checkItemDraft", ...input },
+					["itemDraftFits", "itemDraftRefused"],
+					callOptions,
+				),
+			);
+		},
+		async suggestItemValues(input) {
+			const { suggestions } = await call(
+				{ type: "suggestItemValues", ...input },
+				"itemValuesSuggested",
+				undefined,
+			);
+			return suggestions;
+		},
+		async countTwins(input) {
+			const { count } = await call(
+				{ type: "countTwins", ...input },
+				"twinsCounted",
+				undefined,
+			);
+			return count;
+		},
+		async readTotpLink(link) {
+			const { setup } = await call(
+				{ type: "readTotpLink", link },
+				"totpLinkRead",
+				undefined,
+			);
+			return setup;
+		},
+		async suggestVaultIcon(name) {
+			const { icon } = await call(
+				{ type: "suggestVaultIcon", name },
+				"vaultIconSuggested",
+				undefined,
+			);
+			return icon;
 		},
 		async removePasskey(input, callOptions) {
 			return accepted(
@@ -2111,6 +2185,16 @@ function accepted(
 ): RuntimeAccepted {
 	const { operationId, itemId, replicaRevision } = answer;
 	return { operationId, itemId, replicaRevision };
+}
+
+/** What Core answered to a form, unless a line of it is wrong. */
+function fitting<Answer extends { type: string }>(
+	answer: Answer,
+): Exclude<Answer, { type: "itemDraftRefused" }> {
+	const refused = answer as { type: string; field?: ItemDraftField };
+	if (refused.type === "itemDraftRefused" && refused.field)
+		throw new ItemDraftRefused(refused.field);
+	return answer as Exclude<Answer, { type: "itemDraftRefused" }>;
 }
 
 /**

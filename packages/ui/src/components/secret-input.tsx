@@ -42,27 +42,41 @@ export function SecretInput({
 	const { m } = useI18n();
 	const [isUncovered, setIsUncovered] = useState(false);
 	const isShown = isOpen || isUncovered;
-	const hasDots = !isShown && value !== "" && value.length <= DOTS_UP_TO;
+	// An import can bring a secret with several lines. A field of one line would drop their ends.
+	const hasLines = /[\r\n]/.test(value);
+	const hasDots =
+		!isShown && !hasLines && value !== "" && value.length <= DOTS_UP_TO;
 	return (
 		<span className="relative grid min-w-0 flex-1">
-			{isShown ? (
+			{isShown || hasLines ? (
 				<>
 					<SilentInput
 						render={<textarea rows={1} />}
 						value={value}
-						// It has several lines only to show them. A secret is one line.
+						// It has several lines only to show them. A new secret is one line.
 						onValueChange={(next, details) =>
-							onValueChange?.(next.replace(/[\r\n]+/g, ""), details)
+							onValueChange?.(
+								hasLines ? next : next.replace(/[\r\n]+/g, ""),
+								details,
+							)
 						}
 						onKeyDown={sendForm}
 						className={cn(
 							wrapping,
 							"h-full resize-none overflow-hidden text-transparent caret-ink placeholder:font-sans placeholder:text-row phone:h-full phone:group-data-word-inside/field:h-full group-data-tall/field:h-full",
+							!isShown && "text-ink-soft [-webkit-text-security:disc]",
 							className,
 						)}
 						{...props}
 					/>
-					<span aria-hidden className={cn(wrapping, "pointer-events-none z-1")}>
+					<span
+						aria-hidden
+						className={cn(
+							wrapping,
+							"pointer-events-none z-1",
+							!isShown && "invisible",
+						)}
+					>
 						<ColoredSecret>{value}</ColoredSecret>
 					</span>
 				</>

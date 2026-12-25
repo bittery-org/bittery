@@ -2,12 +2,12 @@
 //!
 //! Only a form that somebody saves comes through here. What an import brought along stays as it came.
 //! Whatever somebody did not touch stays as it is too, even if nobody could write it like that today.
-use super::create::{content_id, ExistingItemIntent};
+use super::create::content_id;
 use super::naming::is_website;
 use super::versions::current_content;
 use super::*;
 use crate::{
-    protocol::{ItemDraftField, LoginItemData},
+    protocol::{ItemDraftField, ItemEditGuard, LoginItemData},
     ItemDraft,
 };
 
@@ -389,11 +389,9 @@ impl Runtime {
     pub(super) fn read_changed_form(
         &self,
         account_id: &AccountId,
-        intent: &mut ExistingItemIntent,
+        draft: &mut ItemDraft,
+        guard: &ItemEditGuard,
     ) -> Result<Option<ItemDraftField>, RuntimeError> {
-        let ExistingItemIntent::Update { draft, guard } = intent else {
-            return Ok(None);
-        };
         let session = self.session(account_id)?;
         let state = self.require_snapshot(account_id)?;
         let before = current_content(&state, &session.keys, &guard.item_id).ok();

@@ -8,6 +8,7 @@ const updateItem = mock(
 		type: "accepted",
 	}),
 );
+const checkItem = mock(async (_input: object) => {});
 const success = mock((_message: string) => {});
 const failed = mock((_message: string, _options: object) => {});
 let vaults = [{ id: "vault" }];
@@ -23,6 +24,7 @@ mock.module("@bittery/client-runtime/react", () => ({
 }));
 mock.module("../runtime/use-runtime-item-mutations", () => ({
 	useUpdateItem: () => ({ mutateAsync: updateItem, isPending: false }),
+	useCheckItem: () => ({ mutateAsync: checkItem }),
 }));
 const upload = mock(async ({ name }: { name: string }) => ({
 	attachmentId: name,
@@ -48,6 +50,7 @@ afterEach(() => {
 	vaults = [{ id: "vault" }];
 	for (const spy of [
 		updateItem,
+		checkItem,
 		success,
 		failed,
 		upload,
@@ -188,4 +191,15 @@ test("whoever only changed files does not send an edit of the Item", async () =>
 	});
 	expect(updateItem).not.toHaveBeenCalled();
 	expect(success.mock.calls).toEqual([["item_changes_saved"]]);
+});
+
+test("no file is touched when Core refuses the rest of the form", async () => {
+	checkItem.mockImplementationOnce(async () => {
+		throw new Error("refused");
+	});
+	const form = openedForm();
+	const change = { ...typed, files: { ...files, removed: ["old"] } };
+	await expect(form.result.current.submit(change, done)).rejects.toThrow();
+	expect(remove).not.toHaveBeenCalled();
+	expect(form.result.current.item).not.toBeNull();
 });

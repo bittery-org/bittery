@@ -363,8 +363,10 @@ impl Runtime {
             mut intent,
         } = change;
         let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
-        if let Some(field) = self.read_changed_form(&account_id, &mut intent)? {
-            return Ok(RuntimeResponse::ItemDraftRefused { field });
+        if let ExistingItemIntent::Update { draft, guard } = &mut intent {
+            if let Some(field) = self.read_changed_form(&account_id, draft, guard)? {
+                return Ok(RuntimeResponse::ItemDraftRefused { field });
+            }
         }
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {

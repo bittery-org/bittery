@@ -1,3 +1,4 @@
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -10,11 +11,11 @@ import {
 	type SignColor,
 } from "@bittery/ui";
 import { IconImage, IconPencil } from "@bittery/ui/icons";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isPictureFine, type Picture, usePictureUrl } from "./picture";
 import { ShortFormLine } from "./short-form";
 import { isShortFormFine } from "./short-form-text";
-import { iconFor, vaultIcons } from "./vault-icons";
+import { vaultIcons } from "./vault-icons";
 import { VaultSign } from "./vault-look";
 
 export interface VaultDraft {
@@ -47,6 +48,7 @@ export function VaultForm({
 	children?: ReactNode;
 }) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
 	const isNew = vaultId === undefined;
 	const [draft, setDraft] = useState(start);
 	const [isIconOwn, setIsIconOwn] = useState(!isNew);
@@ -57,6 +59,18 @@ export function VaultForm({
 	const change = (part: Partial<VaultDraft>) =>
 		setDraft((now) => ({ ...now, ...part }));
 	const pictureUrl = usePictureUrl(draft.picture);
+	/** The sign that a name suggests, until somebody chooses one. */
+	useEffect(() => {
+		if (isIconOwn) return;
+		let isAsked = true;
+		runtime.suggestVaultIcon(draft.name).then(
+			(icon) => isAsked && setDraft((now) => ({ ...now, icon })),
+			() => {},
+		);
+		return () => {
+			isAsked = false;
+		};
+	}, [runtime, draft.name, isIconOwn]);
 
 	const choosePicture = (file: File | undefined) => {
 		if (file && isPictureFine(file)) change({ picture: file });
@@ -70,7 +84,12 @@ export function VaultForm({
 		}
 		setIsSaving(true);
 		try {
-			await onSave({ ...draft, name: draft.name.trim() });
+			const name = draft.name.trim();
+			// Whoever is faster than the suggestion gets the one for the whole name too.
+			const icon = isIconOwn
+				? draft.icon
+				: await runtime.suggestVaultIcon(name).catch(() => draft.icon);
+			await onSave({ ...draft, name, icon });
 		} finally {
 			setIsSaving(false);
 		}
@@ -92,9 +111,7 @@ export function VaultForm({
 				label={m.item_value_name()}
 				placeholder={m.vault_name_ask()}
 				value={draft.name}
-				onValueChange={(name) =>
-					change(isIconOwn ? { name } : { name, icon: iconFor(name) })
-				}
+				onValueChange={(name) => change({ name })}
 				picture={
 					<button
 						type="button"

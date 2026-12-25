@@ -7,7 +7,6 @@ import { useI18n } from "@bittery/i18n/react";
 import { type SignColor, toast } from "@bittery/ui";
 import { useItems } from "../items/items-provider";
 import { finishVaultCreation } from "../runtime/vault-creation";
-import { iconFor } from "./vault-icons";
 
 export interface NewVault {
 	name: string;
@@ -38,7 +37,7 @@ export function useMakeVault() {
 			const vault = await createVault.mutateAsync({
 				accountId,
 				name: name.trim(),
-				icon: icon ?? iconFor(name),
+				icon: icon ?? (await runtime.suggestVaultIcon(name)),
 				color,
 				shortForm: shortForm || null,
 				vaultType: isShared ? "shared" : "personal",

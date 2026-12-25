@@ -336,6 +336,107 @@ async fn a_form_that_comes_too_late_is_kept_even_if_a_line_is_wrong() {
 }
 
 #[tokio::test]
+async fn a_form_can_be_checked_without_saving_it() {
+    let device = device(&[("mail", login("Mail"))]).await;
+    let guard = device.item("mail").unwrap().edit_guard.unwrap();
+    let check = |key: &str| RuntimeRequest::CheckItemDraft {
+        account_id: account(),
+        guard: guard.clone(),
+        draft: draft("login", json!({ "title": "Mail", "totpSecret": key })),
+    };
+    assert_eq!(
+        refused(&device, check("0189")).await,
+        ItemDraftField::TotpSecret
+    );
+    let answer = device.request(check(KEY)).await.unwrap();
+    assert!(matches!(answer, RuntimeResponse::ItemDraftFits));
+    assert!(!device.has_pending_work());
+    assert_eq!(stored_key(&device, "mail").await, None);
+}
+
+/// One Item of each kind with everything in it, partly in a way that nobody could write today.
+#[tokio::test]
+async fn whoever_changes_only_the_name_finds_everything_else_as_it_was() {
+    let field = |label: &str, value: &str, kind: &str| json!({ "id": format!("{label}-{kind}"), "label": label, "value": value, "type": kind });
+    let own = json!([
+        field("", "", "text"),
+        field("Shop", "https://shop.example", "url"),
+        field("Key", "one\ntwo\r\nthree", "password"),
+    ]);
+    let codes = |mut item: Value| {
+        item["totpSecret"] = json!(KEY);
+        item["totpIssuer"] = json!("Other");
+        item["totpAccountName"] = json!("lena");
+        item["totpAlgorithm"] = json!("SHA512");
+        item["totpDigits"] = json!(8);
+        item["totpPeriod"] = json!(90);
+        item
+    };
+    let everything = [
+        (
+            "login",
+            codes(json!({
+                "url": "HTTP://Old.example/ ", "urls": ["https://one.example/", "two.example", ""],
+                "username": " lena ", "password": "two\nlines", "note": "older",
+                "passwordHistory": [{ "password": "before", "changedAt": "2024-01-01" }],
+                "passkeys": [{
+                    "credentialId": "credential", "rpId": "old.example", "rpName": "Old",
+                    "userHandle": "handle", "userName": "user", "userDisplayName": "User",
+                    "privateKey": "private", "publicKey": "public", "algorithm": -7, "signCount": 3,
+                    "transports": ["internal"], "createdAt": "2026-01-01T00:00:00Z"
+                }],
+            })),
+        ),
+        (
+            "credit-card",
+            codes(json!({
+                "cardNumber": "ends in 4242", "expiryDate": "someday", "cvv": "12345",
+                "pin": "12345678", "cardholderName": "Lena", "billingAddress": "one\ntwo",
+            })),
+        ),
+        (
+            "identity",
+            codes(json!({
+                "firstName": "Lena", "middleName": "Maria", "lastName": "Brandt", "email": "lena",
+                "dateOfBirth": "14.05.1984", "ssn": "1", "passportNumber": "2",
+                "driversLicense": "3", "identityCardNumber": "4",
+                "phoneNumbers": [{ "id": "p", "label": "Fax", "number": "" }],
+                "addresses": [{ "id": "a", "street": "", "city": "", "state": "", "zip": "", "country": "" }],
+            })),
+        ),
+        ("authenticator", codes(json!({ "linkedItemId": "other" }))),
+        ("secure-note", json!({ "note": " one\n\ntwo " })),
+    ];
+    for (category, mut item) in everything {
+        item["title"] = json!(" Old ");
+        item["notes"] = json!("one\ntwo");
+        item["tags"] = json!(["Travel"]);
+        item["customFields"] = own.clone();
+        let device = device(&[("it", draft(category, item.clone()))]).await;
+        device.server.add_file("it");
+        device.settle().await;
+        let files = device.item("it").unwrap().attachments;
+        // What a form gets to see, without what it cannot send.
+        let mut form = content(&device, "it");
+        form["title"] = json!("New");
+        form.as_object_mut().unwrap().remove("passkeys");
+        form.as_object_mut().unwrap().remove("passwordHistory");
+        if category == "authenticator" {
+            form["totpSecret"] = json!("");
+        }
+        device
+            .accept(device.edit_to("it", draft(category, form)))
+            .await;
+        device.deliver().await;
+        let stored: Value = serde_json::from_str(&device.server.contents()["it"]).unwrap();
+        item["title"] = json!("New");
+        assert_eq!(stored, item, "{category}");
+        assert_eq!(files.len(), 1);
+        assert_eq!(device.item("it").unwrap().attachments, files);
+    }
+}
+
+#[tokio::test]
 async fn an_import_brings_its_items_as_they_are() {
     let device = device(&[]).await;
     let card = json!({ "title": "", "cardNumber": "4111 1111", "customFields": [] });

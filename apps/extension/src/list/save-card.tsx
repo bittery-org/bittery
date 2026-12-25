@@ -1,4 +1,3 @@
-import { Naming } from "@bittery/app/for-extension";
 import { Button, cn } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
@@ -92,13 +91,7 @@ export function SaveCard({
 					<Button
 						variant="main"
 						size="big"
-						onClick={really(() =>
-							onAnswer({
-								type: "save",
-								place,
-								title: new Naming().nameFor(host),
-							}),
-						)}
+						onClick={really(() => onAnswer({ type: "save", place }))}
 					>
 						{m.save()}
 					</Button>

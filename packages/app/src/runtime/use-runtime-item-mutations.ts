@@ -73,6 +73,26 @@ export function useUpdateItem() {
 	});
 }
 
+/** Fails as `useUpdateItem` would if Core refuses a line, and saves nothing. */
+export function useCheckItem() {
+	const runtime = useRuntimeClient();
+	return useRuntimeMutation({
+		accountId: ({ item }: UpdateItemInput) => item.accountId,
+		mutationFn: async ({ item, data }: UpdateItemInput, signal) => {
+			if (!item.editGuard)
+				throw new Error("Runtime Item edit authority is unavailable");
+			return runtime.checkItemDraft(
+				{
+					accountId: item.accountId,
+					guard: item.editGuard,
+					draft: mergeRuntimeItemDraft(item, data),
+				},
+				{ signal },
+			);
+		},
+	});
+}
+
 export function useToggleFavorite() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
