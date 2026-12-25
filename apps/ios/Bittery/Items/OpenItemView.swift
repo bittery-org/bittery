@@ -38,7 +38,7 @@ struct OpenItemView: View {
 					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
 					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
 					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
-					ItemValues(item: item, model: model, isShown: isShown).padding(.top, 12)
+					ItemValues(item: item, model: model, isShown: isShown, messages: messages).padding(.top, 12)
 					foot(item.content)
 				}
 				.padding(.horizontal, 20)

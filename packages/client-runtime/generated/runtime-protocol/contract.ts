@@ -418,6 +418,12 @@ value: string
 suggestions: ItemSuggestions
 type: "itemValuesSuggested"
 } | {
+icon: string
+type: "vaultIconSuggested"
+} | {
+count: number
+type: "twinsCounted"
+} | {
 /**
  * Nothing if the text sets up no codes.
  */
@@ -537,6 +543,10 @@ export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | 
  * What is at an address that somebody typed.
  */
 export type ServerSearch = ({
+/**
+ * Without mail nobody gets a code, neither for a link nor for a new master password.
+ */
+sendsMail: boolean
 serverUrl: string
 type: "found"
 } | {
@@ -932,6 +942,9 @@ keep: VersionToKeep
 operationId: string
 type: "chooseVersion"
 } | {
+name: string
+type: "suggestVaultIcon"
+} | {
 address: string
 /**
  * The person allows plain HTTP to another computer.
@@ -1200,6 +1213,12 @@ vaultId: string
  */
 written: (WrittenLine | null)
 } | {
+accountId: string
+category: ItemCategory
+title: string
+type: "countTwins"
+vaultId: string
+} | {
 link: string
 type: "readTotpLink"
 } | {
@@ -1349,7 +1368,8 @@ type: "set"
 value: string
 })
 /**
- * A normal Create or Update cannot submit a credential, even if the caller forges JSON.
+ * A normal Create or Update cannot submit a credential or the Password history, even if the caller
+ * forges JSON. Core keeps both with the Item.
  */
 export type EditableItemDraft = ({
 category: "login"
@@ -2350,7 +2370,8 @@ updatedAt: string
 vaultId: string
 }
 /**
- * Ordinary callers can edit the Login fields shown in the UI, never its credential array.
+ * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+ * passwords.
  */
 export interface PublicLoginItemData {
 customFields?: CustomField[]
@@ -2736,14 +2757,14 @@ search: (string | null)
 to: (string | null)
 }
 /**
- * Ordinary callers can edit the Login fields shown in the UI, never its credential array.
+ * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+ * passwords.
  */
 export interface EditableLoginItemData {
 customFields?: CustomField[]
 note?: (string | null)
 notes?: (string | null)
 password?: (string | null)
-passwordHistory?: PasswordHistoryEntry[]
 tags?: string[]
 title: string
 totpAccountName?: (string | null)

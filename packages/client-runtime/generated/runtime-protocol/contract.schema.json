@@ -1342,7 +1342,7 @@
       ]
     },
     "EditableItemDraft": {
-      "description": "A normal Create or Update cannot submit a credential, even if the caller forges JSON.",
+      "description": "A normal Create or Update cannot submit a credential or the Password history, even if the caller\nforges JSON. Core keeps both with the Item.",
       "oneOf": [
         {
           "type": "object",
@@ -1432,7 +1432,7 @@
       ]
     },
     "EditableLoginItemData": {
-      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credential array.",
+      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier\npasswords.",
       "type": "object",
       "properties": {
         "customFields": {
@@ -1458,12 +1458,6 @@
             "string",
             "null"
           ]
-        },
-        "passwordHistory": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PasswordHistoryEntry"
-          }
         },
         "tags": {
           "type": "array",
@@ -4383,7 +4377,7 @@
       ]
     },
     "PublicLoginItemData": {
-      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credential array.",
+      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier\npasswords.",
       "type": "object",
       "properties": {
         "customFields": {
@@ -6045,6 +6039,24 @@
           ]
         },
         {
+          "description": "The sign that suits a new Vault with this name. Needs no Account.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "suggestVaultIcon"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
           "description": "Looks whether a Bittery answers at what somebody typed as its address.\n\nEvery `server_url` of a request may be the whole address with its secret part, and has to be when\nthe Server is closed without it.",
           "type": "object",
           "properties": {
@@ -7346,6 +7358,36 @@
             "accountId",
             "vaultId",
             "written"
+          ]
+        },
+        {
+          "description": "How many Items of this kind in this Vault have that name already. They are hard to tell apart later.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "category": {
+              "$ref": "#/$defs/ItemCategory"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "countTwins"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId",
+            "category",
+            "title"
           ]
         },
         {
@@ -9731,6 +9773,42 @@
         {
           "type": "object",
           "properties": {
+            "icon": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultIconSuggested"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "icon"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "twinsCounted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "setup": {
               "description": "Nothing if the text sets up no codes.",
               "anyOf": [
@@ -10151,6 +10229,10 @@
           "description": "Everything about the Account goes to this address. It has the secret part, so a page shows only\nits host.",
           "type": "object",
           "properties": {
+            "sendsMail": {
+              "description": "Without mail nobody gets a code, neither for a link nor for a new master password.",
+              "type": "boolean"
+            },
             "serverUrl": {
               "type": "string"
             },
@@ -10162,7 +10244,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "serverUrl"
+            "serverUrl",
+            "sendsMail"
           ]
         },
         {

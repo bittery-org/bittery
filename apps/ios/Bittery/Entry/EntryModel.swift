@@ -7,6 +7,8 @@ final class EntryModel {
 	/// The line that cannot be saved like this.
 	private(set) var wrong: TextName?
 	private(set) var isSaving = false
+	/// The Item is saved, and these files of it are not.
+	private(set) var left: FilesLeft?
 	/// The addresses that somebody signs in with most.
 	private(set) var usernames: [String] = []
 	/// The line that somebody has just added or brought back. It takes the focus.
@@ -36,7 +38,9 @@ final class EntryModel {
 	var startTitle: String { start[.title] }
 
 	/// Whether somebody would lose something.
-	var isChanged: Bool { draft.written != start.written || draft.vaultId != start.vaultId }
+	var isChanged: Bool { left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged) }
+
+	private var areFilesChanged: Bool { draft.files != start.files || draft.files.contains { draft.removed.contains($0.id) } }
 
 	var canSave: Bool { !isNew || !draft[.title].isEmpty || !draft[.cardNumber].isEmpty }
 
@@ -61,6 +65,14 @@ final class EntryModel {
 
 	func open() async {
 		if isNew, let found = await suggestions(nil) { usernames = found.usernames }
+	}
+
+	/// How strong a password is that somebody typed. Nothing for the one that was there already.
+	func rating() async -> NewPasswordStrength? {
+		let password = draft[.password]
+		if password.isEmpty || password == start[.password] { return nil }
+		guard case .succeeded(.passwordRated(let strength)) = await core.request(.ratePassword(password: password)) else { return nil }
+		return strength
 	}
 
 	func startOver(as category: ItemCategory, holder: String) {
@@ -114,6 +126,12 @@ final class EntryModel {
 		await finishName()
 		let request: RuntimeRequest
 		if let edits, let asShown = edits.editGuard {
+			// Files need the Server and the rest does not, and Core changes no file while an edit of the Item
+			// waits to be sent. So they go first, and the form knows what is done already.
+			if let problem = await changeFiles(of: edits.itemId) {
+				messages.problem(problem.text)
+				return nil
+			}
 			if draft.written == start.written { return await moved(edits.itemId) }
 			request = .updateItem(accountId: accountId, draft: draft.written, guard: asShown, itemId: edits.itemId)
 		} else {
@@ -122,8 +140,7 @@ final class EntryModel {
 		switch await core.request(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			if !isNew { return await moved(itemId) }
-			messages.say(.itemSaved(title: draft[.title]))
-			return itemId
+			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
 		case .succeeded(.itemEditNotSaved):
 			// Nothing is lost: it waits as a change that was not saved.
@@ -147,6 +164,63 @@ final class EntryModel {
 		}
 		messages.say(.itemChangesSaved)
 		return itemId
+	}
+
+	/// Sends again what did not arrive.
+	func sendLeft() async -> String? {
+		guard let left, !isSaving else { return nil }
+		isSaving = true
+		defer { isSaving = false }
+		return await send(left.files, of: left.itemId)
+	}
+
+	/// A new Item does not wait for its files. Whatever does not arrive stays here for another try.
+	private func send(_ files: [EntryFile], of itemId: String) async -> String? {
+		for (index, file) in files.enumerated() {
+			if case .failed(let error) = await upload(file, to: itemId) {
+				let isUnreachable = error.code == .connectionRequired || error.code == .retryableTransport
+				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: isUnreachable ? .filesLeftOffline : error.code.text)
+				return nil
+			}
+		}
+		left = nil
+		messages.say(.itemSaved(title: draft[.title]))
+		return itemId
+	}
+
+	private func changeFiles(of itemId: String) async -> RuntimeErrorCode? {
+		for file in draft.files {
+			let index = { [self] in draft.files.firstIndex { $0.id == file.id } }
+			if draft.removed.contains(file.id) {
+				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id)) { return error.code }
+				if let index = index() { draft.files.remove(at: index) }
+				draft.removed.remove(file.id)
+				start.files.removeAll { $0.id == file.id }
+			} else if file.chosen != nil {
+				switch await upload(file, to: itemId) {
+				case .failed(let error): return error.code
+				case .succeeded(.attachmentUploaded(let id, _)):
+					let stored = EntryFile(id: id, name: file.shownName, size: file.size)
+					if let index = index() { draft.files[index] = stored }
+					start.files.append(stored)
+				case .succeeded: return .invariantViolation
+				}
+			} else if let before = start.files.first(where: { $0.id == file.id }), !file.shownName.isEmpty, before.name != file.shownName {
+				let request = RuntimeRequest.renameAttachment(accountId: accountId, attachmentId: file.id, name: file.shownName)
+				if case .failed(let error) = await core.request(request) { return error.code }
+				if let index = start.files.firstIndex(where: { $0.id == file.id }) { start.files[index].name = file.name }
+			}
+		}
+		return nil
+	}
+
+	private func upload(_ file: EntryFile, to itemId: String) async -> RuntimeOutcome {
+		guard let chosen = file.chosen, let descriptor = chosen.descriptor() else {
+			return .failed(RuntimeError(code: .sourceFailure, message: ""))
+		}
+		let request = RuntimeRequest.uploadAttachment(
+			accountId: accountId, contentType: chosen.type, fileSize: "\(chosen.size)", itemId: itemId, name: file.shownName)
+		return await core.request(request, file: descriptor)
 	}
 
 	private func line(for name: TextName) -> WrittenLine? {
@@ -191,6 +265,20 @@ final class EntryModel {
 			else { return }
 			draft.take(setup)
 		}
+	}
+}
+
+struct FilesLeft {
+	let itemId: String
+	let files: [EntryFile]
+	let problem: LocalizedStringResource
+}
+
+extension EntryFile {
+	/// Whoever leaves the name empty keeps the one that the file had.
+	fileprivate var shownName: String {
+		let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+		return name.isEmpty ? chosen?.name ?? "" : name
 	}
 }
 

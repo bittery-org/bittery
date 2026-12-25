@@ -214,7 +214,11 @@ tasks.withType<Test>().configureEach {
 	inputs.dir(library)
 	jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Djna.library.path=${library.get().asFile}") }
 	// The address of a real Server. Without one, the tests that need it are skipped.
-	providers.environmentVariable("BITTERY_TEST_SERVER").orNull?.let { environment("BITTERY_TEST_SERVER", it) }
+	providers.environmentVariable("BITTERY_TEST_SERVER").orNull?.let {
+		environment("BITTERY_TEST_SERVER", it)
+		// Gradle does not know what the Server does, so an old result says nothing.
+		outputs.upToDateWhen { false }
+	}
 }
 
 androidComponents.onVariants { variant ->

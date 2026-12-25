@@ -1814,7 +1814,7 @@
 	"desktop_link_connect": "Connect",
 	"error_account_locked": "This account is locked. Ask whoever manages your team.",
 	"account_lock": "Also lock the account on this server",
-	"account_lock_text": "{name} can no longer sign in, not even to their own private entries. Nothing is deleted, and you can undo it.",
+	"account_lock_text": "{name} can no longer sign in, not even to their own private items. Nothing is deleted, and you can undo it.",
 	"person_removed_locked": "{name} is no longer in the team and can no longer sign in",
 	"accounts_locked": "Locked accounts",
 	"account_locked_by": "Locked by {person} on {date}",

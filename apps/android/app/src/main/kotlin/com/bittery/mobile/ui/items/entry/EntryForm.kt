@@ -3,12 +3,14 @@ package com.bittery.mobile.ui.items.entry
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.CustomFieldKind
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.TotpAlgorithm
 import java.util.UUID
@@ -46,8 +48,11 @@ enum class Line(@StringRes val label: Int) : Part {
 	Tags(R.string.tags),
 }
 
-class AnotherWebsite(address: String = "") : Part {
-	val address = TextFieldState(address)
+class AnotherWebsite(private val stored: String = "", private val shown: String = stored) : Part {
+	val address = TextFieldState(shown)
+
+	/** As it was, if nobody has touched it. */
+	val written get() = address.text.toString().let { if (it == shown) stored else it }
 }
 
 class Phone(val id: String = newId(), kind: String = "Mobile", number: String = "") : Part {
@@ -76,7 +81,8 @@ class PostalAddress(
 }
 
 /** A field that somebody names themselves. */
-class OwnField(val isSecret: Boolean, val id: String = newId(), label: String = "", value: String = "") : Part {
+class OwnField(val kind: CustomFieldKind, val id: String = newId(), label: String = "", value: String = "") : Part {
+	val isSecret get() = kind == CustomFieldKind.Password
 	val label = TextFieldState(label)
 	val value = TextFieldState(value)
 }
@@ -142,14 +148,31 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 
 	fun text(line: Line) = texts.getValue(line)
 
+	/** How a line is shown, and how it is stored, for the ones where that is not the same. */
+	private val known = mutableMapOf<Line, Pair<String, String>>()
+
+	/** Fills [line] with what is [stored]. */
+	fun show(line: Line, stored: String, shown: String = stored) {
+		text(line).setTextAndPlaceCursorAtEnd(shown)
+		known[line] = shown to stored
+	}
+
+	/** What stands in [line], as it was if nobody has touched it. [store] turns anything else into its stored form. */
+	fun read(line: Line, store: (String) -> String = { it }): String? {
+		if (line in removed) return null
+		val text = text(line).text.toString()
+		return known[line]?.takeIf { it.first == text }?.second ?: store(text)
+	}
+
 	fun has(line: Line) = line in lines
 
 	val hasCode get() = category == ItemCategory.Authenticator || text(Line.CodeKey).text.isNotEmpty()
 
 	/** Another kind of Item. What every kind has goes along. */
-	fun startOver(category: ItemCategory) {
+	fun startOver(category: ItemCategory, isNew: Boolean = true) {
 		this.category = category
 		removed.clear()
+		known.clear()
 		for (line in Line.entries) if (line != Line.Title && line != Line.Note) text(line).clearText()
 		lines.retainAll(setOf(Line.Note, Line.Tags))
 		websites.clear()
@@ -158,7 +181,7 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 		code = CodeSettings()
 		problem = null
 		fresh = null
-		addWhatIsAsked()
+		if (isNew) addWhatIsAsked()
 	}
 
 	/** What the form of a new identity asks for. Everything else can be added. */
@@ -181,8 +204,8 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 		fresh = part
 	}
 
-	/** Without what goes, and without what somebody opened and left empty. */
-	fun <T : Part> left(parts: List<T>): List<T> = parts.filter { it !in removed && !isEmpty(it) }
+	/** Without what goes, and without what somebody added and left empty. */
+	fun <T : Part> left(parts: List<T>): List<T> = parts.filter { it !in removed && (it in stored || !isEmpty(it)) }
 
 	/** With something in it, it only goes when the form is saved. Something empty is gone at once. */
 	fun remove(part: Part) {
@@ -230,6 +253,9 @@ class EntryForm(category: ItemCategory, vaultId: String?) {
 		stored = buildSet {
 			addAll(Line.entries.filter { text(it).text.isNotEmpty() })
 			addAll(fields)
+			addAll(websites)
+			addAll(phones)
+			addAll(addresses.filter { address -> address.parts.any { it.text.isNotEmpty() } })
 		}
 	}
 

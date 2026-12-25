@@ -7,6 +7,7 @@ struct MainView: View {
 	let root: RootModel
 	@Bindable var places: Places
 	let messages: Messages
+	let opened: OpenedFiles
 	@State private var items: ItemsModel
 	/// What the search shows before somebody writes.
 	@State private var lately: ItemsModel
@@ -20,8 +21,10 @@ struct MainView: View {
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
 
-	init(core: any CoreClient, account: AccountStatus, root: RootModel, places: Places, messages: Messages) {
-		(self.core, self.account, self.root, self.places, self.messages) = (core, account, root, places, messages)
+	init(
+		core: any CoreClient, account: AccountStatus, root: RootModel, places: Places, messages: Messages, opened: OpenedFiles
+	) {
+		(self.core, self.account, self.root, self.places, self.messages, self.opened) = (core, account, root, places, messages, opened)
 		let id = account.accountId
 		_items = State(initialValue: ItemsModel(core: core, accountId: id, place: places.items))
 		_lately = State(initialValue: ItemsModel(core: core, accountId: id, place: .everything, sorting: .byUse))
@@ -59,6 +62,7 @@ struct MainView: View {
 			let before = items.places
 			items = ItemsModel(core: core, accountId: account.accountId, place: place, places: before)
 		}
+		.showing(opened)
 		// Sheets need them, too.
 		.environment(copier)
 		.environment(\.pictures, pictures)

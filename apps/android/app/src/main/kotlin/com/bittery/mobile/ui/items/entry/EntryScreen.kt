@@ -213,11 +213,29 @@ private fun NewName(model: EntryViewModel) {
 						ItemCategory.Authenticator -> R.string.form_name_ask_authenticator
 					},
 				),
+			hint = twinHint(form, model.twins),
 			error = form.problemOf(Line.Title),
 			keyboard = asName,
 			writing = Type.lead,
 		)
 	}
+}
+
+/** Two Items with the same name in one Vault are hard to tell apart later. */
+@Composable
+private fun twinHint(form: EntryForm, twins: Int): String? {
+	if (twins == 0) return null
+	val better =
+		stringResource(
+			when (form.category) {
+				ItemCategory.Login, ItemCategory.Authenticator -> R.string.form_twin_login
+				ItemCategory.CreditCard -> R.string.form_twin_card
+				ItemCategory.SecureNote -> R.string.form_twin_note
+				ItemCategory.Identity -> R.string.form_twin_identity
+			},
+			form.text(Line.Title).text.trim(),
+		)
+	return if (twins == 1) stringResource(R.string.form_twin, better) else stringResource(R.string.form_twins, twins, better)
 }
 
 /** The picture that the Item will have in the list, as far as it is known by now. */

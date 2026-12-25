@@ -121,7 +121,7 @@ final class SignInModel {
 		let answer = await core.request(.findServer(address: addressOfKit ?? address, insecureTransportConfirmed: allowsPlainHttp))
 		switch answer {
 		case .failed(let error): problem = error.code.text
-		case .succeeded(.serverSearched(.found(let url))):
+		case .succeeded(.serverSearched(.found(let url, _))):
 			serverUrl = url
 			steps.append(.email)
 		case .succeeded(.serverSearched(.notEncrypted)): needsConsent = true

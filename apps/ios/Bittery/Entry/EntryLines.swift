@@ -105,19 +105,25 @@ struct WritingField: View {
 	var isLong = false
 	var isMono = false
 	var takesFocus = false
+	/// An import can bring several lines where a form has one. A field for one line would run them together.
+	@State private var hadLines: Bool?
 	@State private var isShown = false
 	@FocusState private var isFocused: Bool
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	var body: some View {
+		let isLong = isLong || (hadLines ?? text.contains("\n"))
 		HStack(spacing: 0) {
 			Group {
-				if isSecret, !isShown || isCaptured {
+				if isSecret, isLong, !isShown || isCaptured {
+					// Nobody writes into several lines that they cannot see.
+					HStack { HiddenSecret(); Spacer(minLength: 0) }
+				} else if isSecret, !isShown || isCaptured {
 					SecureField(text: $text, prompt: prompt) { Text(label) }.masterPassword()
 				} else {
 					TextField(text: $text, prompt: prompt, axis: isLong ? .vertical : .horizontal) { Text(label) }
-						.lineLimit(isLong ? 3...12 : 1...1)
+						.lineLimit(isLong ? (self.isLong ? 3 : 1)...12 : 1...1)
 				}
 			}
 			// Only what somebody has written is a secret. What to write is a sentence.
@@ -136,7 +142,10 @@ struct WritingField: View {
 				.accessibilityLabel(Text(isShown ? .uiHide : .uiShow))
 			}
 		}
-		.onAppear { if takesFocus { isFocused = true } }
+		.onAppear {
+			if hadLines == nil { hadLines = text.contains("\n") }
+			if takesFocus { isFocused = true }
+		}
 	}
 
 	private var prompt: Text { placeholder.map { Text($0).foregroundStyle(look.inkQuiet) } ?? Text(verbatim: "") }

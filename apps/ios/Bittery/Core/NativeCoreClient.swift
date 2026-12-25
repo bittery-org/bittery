@@ -11,11 +11,25 @@ actor NativeCoreClient: CoreClient {
 	}
 
 	func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+		await answer(request) { core, question in try await core.request(requestJson: question) }
+	}
+
+	func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
+		// Until Rust has it, nobody else closes it.
+		var isOurs = true
+		defer { if isOurs { close(file) } }
+		return await answer(request) { core, question in
+			isOurs = false
+			return try await core.requestWithFile(requestJson: question, file: file)
+		}
+	}
+
+	private func answer(_ request: RuntimeRequest, _ ask: (BitteryCore, String) async throws -> String) async -> RuntimeOutcome {
 		do {
 			let core = try await core()
 			let question = try spelled(request)
 			// It throws if Rust stops in the middle of it. What it says about that is not for a person.
-			let answer = try await core.request(requestJson: question)
+			let answer = try await ask(core, question)
 			let outcome = try JSONDecoder().decode(RuntimeOutcome.self, from: Data(answer.utf8))
 			if case .succeeded(.localDataReset) = outcome { leave(core) }
 			return outcome

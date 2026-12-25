@@ -1,0 +1,140 @@
+{
+	"about": "What the template on Railway has to look like. Railway cannot read this file: the template is made by hand from it, see README.md. X.Y.Z is the release, the same for Server and Web.",
+	"services": [
+		{
+			"name": "Caddy",
+			"image": "caddy:2-alpine",
+			"public": true,
+			"healthcheck": "/healthz",
+			"start": "/bin/sh -c 'export STORAGE=\"https://$BUCKET.${ENDPOINT#https://}\"; printf \"%s\" \"$CADDYFILE\" | exec caddy run --adapter caddyfile --config -'",
+			"variables": {
+				"PORT": {
+					"value": "8080",
+					"description": "Railway sends visitors here."
+				},
+				"CADDYFILE": {
+					"value": "<the content of deploy/railway/Caddyfile>",
+					"description": "Leads each address to the server or the web app."
+				},
+				"SERVER": {
+					"value": "${{Server.RAILWAY_PRIVATE_DOMAIN}}:${{Server.PORT}}",
+					"description": "The server in the private network."
+				},
+				"WEB": {
+					"value": "${{Web.RAILWAY_PRIVATE_DOMAIN}}:${{Web.PORT}}",
+					"description": "The web app in the private network."
+				},
+				"BUCKET": {
+					"value": "${{Bucket.BUCKET}}",
+					"description": "The web app may connect to this bucket."
+				},
+				"ENDPOINT": {
+					"value": "${{Bucket.ENDPOINT}}",
+					"description": "Where the bucket is."
+				}
+			}
+		},
+		{
+			"name": "Server",
+			"image": "ghcr.io/bittery-org/bittery-server:X.Y.Z",
+			"public": false,
+			"healthcheck": "/healthz",
+			"variables": {
+				"BITTERY_ADDRESS": {
+					"value": "https://${{Caddy.RAILWAY_PUBLIC_DOMAIN}}/open#${{BITTERY_DOOR_KEY}}",
+					"description": "The whole address of your Bittery. Open it once in the browser. The last part is secret."
+				},
+				"BITTERY_DOOR_KEY": {
+					"value": "${{secret(20, \"23456789abcdefghjkmnpqrstuvwxyz\")}}",
+					"description": "The secret part of the address."
+				},
+				"JWT_SECRET": {
+					"value": "${{secret(64, \"abcdef0123456789\")}}",
+					"description": "Signs short-lived tokens."
+				},
+				"WEB_APP_URL": {
+					"value": "https://${{Caddy.RAILWAY_PUBLIC_DOMAIN}}",
+					"description": "Where people open Bittery. It follows your own domain."
+				},
+				"CORS_ORIGIN": {
+					"value": "https://${{Caddy.RAILWAY_PUBLIC_DOMAIN}}",
+					"description": "The same address."
+				},
+				"DATABASE_URL": {
+					"value": "${{Postgres.DATABASE_URL}}",
+					"description": "The database, in the private network."
+				},
+				"DATABASE_MAX_CONNECTIONS": {
+					"value": "5",
+					"description": "How many connections to the database are open at once."
+				},
+				"REDIS_URL": {
+					"value": "redis://${{Valkey.RAILWAY_PRIVATE_DOMAIN}}:6379",
+					"description": "Tells devices about changes and counts sign-ins."
+				},
+				"TRUST_PROXY_MODE": {
+					"value": "forwarded",
+					"description": "Limits count for each visitor, whose address Caddy passes on."
+				},
+				"BITTERY_STORAGE_ENDPOINT": {
+					"value": "${{Bucket.ENDPOINT}}",
+					"description": "Where files are stored, encrypted."
+				},
+				"BITTERY_STORAGE_BUCKET": {
+					"value": "${{Bucket.BUCKET}}",
+					"description": "The bucket for files."
+				},
+				"BITTERY_STORAGE_REGION": {
+					"value": "${{Bucket.REGION}}",
+					"description": "The region of the bucket."
+				},
+				"BITTERY_STORAGE_ACCESS_KEY_ID": {
+					"value": "${{Bucket.ACCESS_KEY_ID}}",
+					"description": "Opens the bucket."
+				},
+				"BITTERY_STORAGE_SECRET_ACCESS_KEY": {
+					"value": "${{Bucket.SECRET_ACCESS_KEY}}",
+					"description": "Opens the bucket."
+				},
+				"BITTERY_STORAGE_URL_STYLE": {
+					"value": "virtual",
+					"description": "Railway has the bucket as a subdomain."
+				},
+				"BITTERY_STORAGE_CDN_URL": {
+					"value": "https://${{Caddy.RAILWAY_PUBLIC_DOMAIN}}/cdn",
+					"description": "Pictures of teams and vaults come from the server."
+				},
+				"PORT": {
+					"value": "3000",
+					"description": "The server listens here."
+				}
+			}
+		},
+		{
+			"name": "Web",
+			"image": "ghcr.io/bittery-org/bittery-web:X.Y.Z",
+			"public": false,
+			"healthcheck": "/nginx-health",
+			"variables": {
+				"PORT": {
+					"value": "8080",
+					"description": "The web app listens here."
+				}
+			}
+		},
+		{
+			"name": "Valkey",
+			"image": "valkey/valkey:9-alpine",
+			"public": false,
+			"start": "docker-entrypoint.sh valkey-server --save \"\" --appendonly no",
+			"variables": {}
+		},
+		{
+			"name": "Postgres",
+			"database": "PostgreSQL of Railway, with its volume",
+			"public": false,
+			"variables": {}
+		}
+	],
+	"buckets": ["Bucket"]
+}

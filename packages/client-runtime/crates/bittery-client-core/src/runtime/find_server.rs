@@ -24,12 +24,14 @@ impl Runtime {
         let has_secret = http.door().is_some();
         let found = async {
             // Everybody may ask this one, so it says whether a Bittery is there.
-            http.server_metadata(cancellation.clone()).await?;
-            http.registration_status(cancellation).await
+            let metadata = http.server_metadata(cancellation.clone()).await?;
+            http.registration_status(cancellation).await?;
+            Ok::<_, RuntimeError>(metadata)
         };
         match found.await {
-            Ok(()) => answer(ServerSearch::Found {
+            Ok(metadata) => answer(ServerSearch::Found {
                 server_url: http.whole_address(),
+                sends_mail: metadata.capabilities.iter().any(|it| it == "mail"),
             }),
             Err(error) => match error.code {
                 RuntimeErrorCode::Cancelled | RuntimeErrorCode::RateLimited => Err(error),

@@ -53,13 +53,16 @@ fun RootScreen(graph: AppGraph) {
 	fun forget() {
 		places.clear()
 		places.add(Place.Items)
-		behind.removeState(BEHIND)
+		opened?.let(behind::removeState)
 	}
 	LaunchedEffect(here) {
 		if (here is Root.SignIn && !here.isOneMore) forget()
 		if (accountId != null && opened != null && opened != accountId) forget()
 		if (accountId != null) opened = accountId
-		if (here !is Root.Main) graph.pictures.forget()
+		if (here !is Root.Main) {
+			graph.pictures.forget()
+			graph.messages.forget()
+		}
 	}
 	CompositionLocalProvider(LocalPictures provides graph.pictures) {
 		AnimatedContent(
@@ -86,7 +89,7 @@ fun RootScreen(graph: AppGraph) {
 								shown.account,
 								onSignedIn = model::choose,
 								onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
-								onOtherAccount = onOtherAccount.takeIf { shown.account != null },
+								onOtherAccount = onOtherAccount.takeIf { shown.account != null && !shown.isOneMore },
 							)
 						}
 					}
@@ -100,7 +103,8 @@ fun RootScreen(graph: AppGraph) {
 							onOtherAccount,
 						)
 					}
-				is Root.Main -> behind.SaveableStateProvider(BEHIND) { MainScreen(graph, model, shown, places) }
+				is Root.Main -> // Two of them are there at once while one goes and the other comes.
+					behind.SaveableStateProvider(shown.account.accountId) { MainScreen(graph, model, shown, places) }
 			}
 		}
 		// In the moment of coming back, before Core has looked at the clock.
@@ -132,5 +136,3 @@ private fun WithOtherAccounts(
 		)
 	if (isLeaving) SignOutQuestion(graph.core, account) { isLeaving = false }
 }
-
-private const val BEHIND = "main"

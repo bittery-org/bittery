@@ -5,6 +5,7 @@ struct ItemValues: View {
 	let item: OpenedItem
 	let model: OpenItemModel
 	let isShown: Bool
+	let messages: Messages
 	@State private var showsEarlier = false
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
@@ -35,14 +36,7 @@ struct ItemValues: View {
 				}
 			}
 			if !item.content.attachments.isEmpty {
-				line(item.content.attachments.count == 1 ? .itemValueFile : .itemValueFiles) {
-					ForEach(item.content.attachments, id: \.attachmentId) { file in
-						HStack(spacing: 8) {
-							Text(verbatim: file.name).writing(.value)
-							Text(verbatim: Int64(file.fileSize).formatted(.byteCount(style: .memory))).writing(.small).foregroundStyle(look.inkQuiet)
-						}
-					}
-				}
+				FileValues(files: item.content.attachments, messages: messages)
 			}
 			if case .login(let login) = item.content.data, !login.passwordHistory.isEmpty { earlier(login.passwordHistory) }
 		}

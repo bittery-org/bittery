@@ -26,4 +26,13 @@ struct PlacesTests {
 		#expect(places[.items].isEmpty)
 		#expect(places[.search] == [.item("mail")])
 	}
+
+	@Test func everyAccountHasPlacesOfItsOwnUntilItIsGone() {
+		let places = PlacesOfAccounts()
+		places["lena"].show(.vault(vaultId: "familie"))
+		#expect(places["jonas"].items == .everything)
+		#expect(places["lena"].items == .vault(vaultId: "familie"))
+		places.forget(allBut: ["jonas"])
+		#expect(places["lena"].items == .everything)
+	}
 }

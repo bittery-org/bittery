@@ -1,7 +1,10 @@
 package com.bittery.mobile.ui
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.ViewModelStore
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.FakeCore
 import com.bittery.mobile.core.protocol.BiometricAccountAvailability
 import com.bittery.mobile.core.protocol.BiometricAccountUnlock
 import com.bittery.mobile.core.protocol.BiometricFailure
@@ -19,13 +22,13 @@ import com.bittery.mobile.core.protocol.TeamPageProblem
 import com.bittery.mobile.ui.outside.Biometrics
 import com.bittery.mobile.ui.outside.Unlock
 import com.bittery.mobile.ui.outside.UnlockViewModel
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -67,6 +70,20 @@ class UnlockViewModelTest {
 		model.attempt()
 		model.attempt()
 		assertEquals(Unlock.Refused(R.string.unlock_wrong_again, 3), model.unlock.value)
+	}
+
+	@Test
+	fun `the other Accounts get their turn, also when the page is gone before Core has answered`() = runTest(dispatcher) {
+		val core = FakeCore()
+		var others: String? = null
+		val model = UnlockViewModel(core, "lena", "", asksAtOnce = false, onOpen = { others = it }) { 0 }
+		val page = ViewModelStore().apply { put("page", model) }
+		advanceUntilIdle()
+		model.masterPassword.setTextAndPlaceCursorAtEnd("correct horse")
+		model.unlock()
+		page.clear()
+		advanceUntilIdle()
+		assertEquals("correct horse", others)
 	}
 
 	@Test

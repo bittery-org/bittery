@@ -14,9 +14,15 @@ enum Root: Equatable {
 	case main(AccountStatus)
 }
 
+extension Root {
+	fileprivate var openAccount: String? { if case .main(let account) = self { account.accountId } else { nil } }
+}
+
 @MainActor @Observable
 final class RootModel {
-	private(set) var root = Root.loading
+	private(set) var root = Root.loading { didSet { if root.openAccount != oldValue.openAccount { onLeave() } } }
+	/// Comes with every Lock and whenever another Account opens. No page can miss it, whatever lies above it.
+	var onLeave: () -> Void = {}
 	private(set) var accounts: [AccountStatus] = []
 	/// Changes when somebody wants to try again, and then the storage is opened anew.
 	private(set) var tries = 0

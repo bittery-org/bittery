@@ -19,6 +19,32 @@ struct EntryForm: View {
 
 	var body: some View {
 		NavigationStack {
+			if let left = model.left {
+				FilesLeftPage(left: left, title: model.draft[.title], isSending: model.isSaving, onSend: { finish { await model.sendLeft() } }) {
+					onSaved(left.itemId, model.draft.vaultId)
+					dismiss()
+				}
+				.background { look.sheet.ignoresSafeArea() }
+			} else {
+				form
+			}
+		}
+		.presentationDetents([.large])
+		.presentationBackground { look.sheet }
+		// Swiping the form away must not lose what somebody wrote.
+		.interactiveDismissDisabled(model.isChanged || model.isSaving || model.left != nil)
+		.confirmationDialog(leaveTitle, isPresented: $asksToLeave, titleVisibility: .visible) {
+			Button(role: .destructive) { dismiss() } label: { Text(.formLeave) }
+			Button(role: .cancel) {} label: { Text(.formStay) }
+		} message: {
+			model.isNew ? Text(.formNewLeaveText) : Text(.formLeaveText(title: model.startTitle))
+		}
+		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
+		.task { await model.open() }
+		.bitteryLook()
+	}
+
+	private var form: some View {
 			ScrollViewReader { scroll in
 				ScrollView {
 					VStack(spacing: 10) {
@@ -28,6 +54,7 @@ struct EntryForm: View {
 							TextLine(model: model, name: .notes, label: .itemValueNote, isOptional: true, isLong: true)
 						}
 						OwnFields(model: model)
+						FileLines(model: model)
 						TagsLine(model: model, known: ways?.tags ?? [])
 						VaultLine(model: model, ways: ways)
 						MoreLines(model: model)
@@ -59,20 +86,6 @@ struct EntryForm: View {
 						.accessibilityLabel(Text(model.isSaving ? .formSaving : .save))
 				}
 			}
-		}
-		.presentationDetents([.large])
-		.presentationBackground { look.sheet }
-		// Swiping the form away must not lose what somebody wrote.
-		.interactiveDismissDisabled(model.isChanged || model.isSaving)
-		.confirmationDialog(leaveTitle, isPresented: $asksToLeave, titleVisibility: .visible) {
-			Button(role: .destructive) { dismiss() } label: { Text(.formLeave) }
-			Button(role: .cancel) {} label: { Text(.formStay) }
-		} message: {
-			model.isNew ? Text(.formNewLeaveText) : Text(.formLeaveText(title: model.startTitle))
-		}
-		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
-		.task { await model.open() }
-		.bitteryLook()
 	}
 
 	/// Which kind of Item it becomes. What somebody has written so far goes along as far as it fits.
@@ -86,9 +99,11 @@ struct EntryForm: View {
 
 	private var leaveTitle: Text { Text(model.isNew ? .formNewLeaveTitle : .formLeaveTitle) }
 
-	private func save() {
+	private func save() { finish { await model.save() } }
+
+	private func finish(_ work: @escaping () async -> String?) {
 		Task {
-			guard let itemId = await model.save() else { return }
+			guard let itemId = await work() else { return }
 			onSaved(itemId, model.draft.vaultId)
 			dismiss()
 		}

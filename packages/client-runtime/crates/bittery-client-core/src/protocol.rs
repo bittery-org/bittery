@@ -400,6 +400,8 @@ pub enum RuntimeRequest {
         keep: VersionToKeep,
         guard: ItemEditGuard,
     },
+    /// The sign that suits a new Vault with this name. Needs no Account.
+    SuggestVaultIcon { name: String },
     /// Looks whether a Bittery answers at what somebody typed as its address.
     ///
     /// Every `server_url` of a request may be the whole address with its secret part, and has to be when
@@ -767,6 +769,14 @@ pub enum RuntimeRequest {
         vault_id: String,
         /// The line that somebody writes in. Nothing for a form that has just opened.
         written: Option<WrittenLine>,
+    },
+    /// How many Items of this kind in this Vault have that name already. They are hard to tell apart later.
+    CountTwins {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        category: ItemCategory,
+        title: String,
     },
     /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
     ReadTotpLink { link: String },
@@ -1307,6 +1317,8 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
+            Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
+            Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
             Self::TrashItem {
@@ -1501,6 +1513,7 @@ impl RuntimeRequest {
             | Self::ReadSecretKeyHint { .. }
             | Self::PrepareSignup
             | Self::MakePassword { .. }
+            | Self::SuggestVaultIcon { .. }
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
@@ -1553,6 +1566,7 @@ impl RuntimeRequest {
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
+            | Self::CountTwins { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -1793,7 +1807,8 @@ pub enum PublicItemDraft {
     Authenticator(AuthenticatorItemData),
 }
 
-/// A normal Create or Update cannot submit a credential, even if the caller forges JSON.
+/// A normal Create or Update cannot submit a credential or the Password history, even if the caller
+/// forges JSON. Core keeps both with the Item.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(tag = "category", content = "data", deny_unknown_fields)]
@@ -1811,9 +1826,9 @@ pub enum EditableItemDraft {
 }
 
 impl EditableItemDraft {
-    pub fn into_private(self, passkeys: Vec<Passkey>) -> ItemDraft {
+    pub fn into_private(self) -> ItemDraft {
         match self {
-            Self::Login(value) => ItemDraft::Login(value.into_private(passkeys)),
+            Self::Login(value) => ItemDraft::Login(value.into_private()),
             Self::SecureNote(value) => ItemDraft::SecureNote(value),
             Self::CreditCard(value) => ItemDraft::CreditCard(value),
             Self::Identity(value) => ItemDraft::Identity(value),
@@ -1826,7 +1841,7 @@ fn deserialize_editable_item_draft<'de, D>(deserializer: D) -> Result<ItemDraft,
 where
     D: Deserializer<'de>,
 {
-    Ok(EditableItemDraft::deserialize(deserializer)?.into_private(Vec::new()))
+    Ok(EditableItemDraft::deserialize(deserializer)?.into_private())
 }
 
 impl From<&ItemDraft> for PublicItemDraft {
@@ -1889,7 +1904,8 @@ impl fmt::Debug for PublicItemDraft {
     }
 }
 
-/// Ordinary callers can edit the Login fields shown in the UI, never its credential array.
+/// Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+/// passwords.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1903,8 +1919,6 @@ pub struct EditableLoginItemData {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub password_history: Vec<PasswordHistoryEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1941,7 +1955,6 @@ impl From<&LoginItemData> for EditableLoginItemData {
             urls: value.urls.clone(),
             username: value.username.clone(),
             password: value.password.clone(),
-            password_history: value.password_history.clone(),
             notes: value.notes.clone(),
             note: value.note.clone(),
             custom_fields: value.custom_fields.clone(),
@@ -1957,15 +1970,15 @@ impl From<&LoginItemData> for EditableLoginItemData {
 }
 
 impl EditableLoginItemData {
-    pub fn into_private(self, passkeys: Vec<Passkey>) -> LoginItemData {
+    pub fn into_private(self) -> LoginItemData {
         LoginItemData {
             title: self.title,
             url: self.url,
             urls: self.urls,
             username: self.username,
             password: self.password,
-            password_history: self.password_history,
-            passkeys,
+            password_history: Vec::new(),
+            passkeys: Vec::new(),
             notes: self.notes,
             note: self.note,
             custom_fields: self.custom_fields,
@@ -1987,6 +2000,8 @@ pub struct PublicLoginItemData {
     #[serde(flatten)]
     pub editable: EditableLoginItemData,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub password_history: Vec<PasswordHistoryEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passkeys: Vec<PublicPasskey>,
 }
 
@@ -1994,6 +2009,7 @@ impl From<&LoginItemData> for PublicLoginItemData {
     fn from(value: &LoginItemData) -> Self {
         Self {
             editable: EditableLoginItemData::from(value),
+            password_history: value.password_history.clone(),
             passkeys: value.passkeys.iter().map(PublicPasskey::from).collect(),
         }
     }
@@ -2078,9 +2094,14 @@ impl ItemDraft {
         })
     }
 
-    /// An edit that does not name the key of the codes keeps the stored one, because no list shows it.
-    /// An empty one takes it away.
-    pub(crate) fn settle_totp_key(&mut self, stored: &Self) {
+    /// The earlier passwords belong to the Item, whatever the form says about them. An edit that does
+    /// not name the key of the codes keeps the stored one, because no list shows it. An empty one takes
+    /// it away.
+    pub(crate) fn keep_what_no_form_decides(&mut self, stored: &Self) {
+        if let (Self::Login(login), Self::Login(stored)) = (&mut *self, stored) {
+            login.password_history.zeroize();
+            login.password_history = stored.password_history.clone();
+        }
         let stored = stored.totp().map(|totp| totp.key.to_owned());
         let key = match self {
             Self::Login(value) => &mut value.totp_secret,
@@ -2941,6 +2962,13 @@ pub enum RuntimeResponse {
     },
     ItemValuesSuggested {
         suggestions: ItemSuggestions,
+    },
+    VaultIconSuggested {
+        icon: String,
+    },
+    TwinsCounted {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
     },
     TotpLinkRead {
         /// Nothing if the text sets up no codes.
