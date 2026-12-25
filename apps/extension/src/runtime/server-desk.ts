@@ -7,7 +7,7 @@ import type {
 	LoginForPage,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
-import { hasEncryption } from "./list-desk";
+import { hasEncryption } from "../lib/address";
 import { type Card, changePassword, placesIn, saveLogin } from "./save-desk";
 import type {
 	Credentials,

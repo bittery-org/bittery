@@ -2,6 +2,7 @@ import type { Item } from "@bittery/app/for-extension";
 import type { LoginsForPage, PageValue } from "@bittery/client-runtime/client";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useEffect, useState } from "react";
+import { hasEncryption } from "../lib/address";
 import {
 	FILL_IN,
 	FILL_NEW,
@@ -42,7 +43,6 @@ export interface PageBelow {
 }
 
 const LOOK_AGAIN_MS = 400;
-const ENCRYPTED = /^https:|^http:\/\/([^/]+\.)?localhost[:/]/;
 
 /** The Items that something can be filled in from, and what for. */
 const KINDS: Partial<Record<Item["category"], FillKind>> = {
@@ -94,7 +94,6 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			if (!tabId || !address || !/^https?:/.test(address)) return;
 			const found = await runtime.findLogins(address);
 			const { host } = new URL(address);
-			const hasEncryption = ENCRYPTED.test(address);
 			const serverWaits = await waitsForServer(tabId, address);
 			// The page may still load, or show its form later.
 			let before: string | undefined;
@@ -115,7 +114,7 @@ export function usePageBelow(items: unknown): PageBelow | null {
 						host,
 						found,
 						...fields,
-						hasEncryption,
+						hasEncryption: hasEncryption(address),
 						serverWaits,
 					});
 				if (isThere) return;

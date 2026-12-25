@@ -7,7 +7,7 @@ import {
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, toast } from "@bittery/ui";
 import { IconCircleAlert, IconTriangleAlert } from "@bittery/ui/icons";
-import { hostOf } from "@/lib/host-of";
+import { hostOf } from "@/lib/address";
 import { useI18n } from "@/providers/i18n-provider";
 import { differenceOf } from "./difference";
 import { openWebsite, type PageBelow } from "./page";

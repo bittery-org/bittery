@@ -10,7 +10,7 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, IconButton } from "@bittery/ui";
 import { IconArrowUpRight, IconX } from "@bittery/ui/icons";
 import { useCallback, useEffect, useState } from "react";
-import { hostOf } from "@/lib/host-of";
+import { hostOf } from "@/lib/address";
 import {
 	chooseTheme,
 	readStoredThemePreference,

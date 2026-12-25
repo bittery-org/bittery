@@ -4,9 +4,9 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { hasEncryption } from "../lib/address";
 import { targetsFor, withCodes } from "./code-desk";
 import type { FillWish } from "./fill-messages";
-import { hasEncryption } from "./list-desk";
 import {
 	AT_FIELD,
 	type AtField,

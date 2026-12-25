@@ -11,7 +11,7 @@ import type {
 	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
-import { hostOf } from "../lib/host-of";
+import { hasEncryption, hostOf } from "../lib/address";
 import type { AppLink } from "./app-link";
 import { type CodeTarget, readCode, targetsFor, withCodes } from "./code-desk";
 import { type FillDesk, wantedOf } from "./fill-desk";
@@ -727,14 +727,5 @@ async function find(
 		kind,
 		gives,
 		entries.sort((a, b) => b.usedAt.localeCompare(a.usedAt)),
-	);
-}
-
-export function hasEncryption(origin: string): boolean {
-	const { protocol, hostname } = new URL(origin);
-	return (
-		protocol === "https:" ||
-		hostname === "localhost" ||
-		hostname.endsWith(".localhost")
 	);
 }
