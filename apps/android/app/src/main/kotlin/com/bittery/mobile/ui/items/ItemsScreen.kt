@@ -104,7 +104,7 @@ fun ItemsScreen(
 	onNew: (title: String) -> Unit,
 	onNewVault: () -> Unit,
 	/** Which Vault this is, above what lies in it. */
-	vaultHead: @Composable (vault: VaultProjection, itemCount: Int, isClosed: Boolean) -> Unit,
+	vaultHead: @Composable (vault: VaultProjection, isClosed: Boolean) -> Unit,
 	/** What waits for somebody, above all Items. */
 	today: @Composable () -> Unit,
 ) {
@@ -127,7 +127,7 @@ fun ItemsScreen(
 			val count = shown.sections.sumOf { it.items.size }
 			// Not one Item of it opens, so it is the key that is missing here.
 			val isClosed = vault != null && count == 0 && shown.unreadable > 0
-			val head: (@Composable () -> Unit)? = if (place == ItemPlace.Everything) today else vault?.let { { vaultHead(it, count, isClosed) } }
+			val head: (@Composable () -> Unit)? = if (place == ItemPlace.Everything) today else vault?.let { { vaultHead(it, isClosed) } }
 			if (count == 0 && (isClosed || shown.unreadable == 0L))
 				Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(aboveDock)) {
 					head?.invoke()

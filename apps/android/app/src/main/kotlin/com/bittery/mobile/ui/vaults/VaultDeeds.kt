@@ -184,6 +184,25 @@ class VaultDeeds(
 			onDone()
 		}
 
+	/**
+	 * What nobody sees in the list goes too: what lies in the Trash, and what does not open here. Nothing when Core
+	 * does not know, and then nobody is asked.
+	 */
+	suspend fun whatGoesWith(accountId: String, vault: VaultProjection): String? {
+		val counted = answerTo(accountId, RuntimeRequest.CountVaultItems(accountId = accountId, vaultId = vault.vaultId)) as? RuntimeResponse.VaultItemsCounted ?: return null
+		val (items, trashed) = counted.items to counted.trashed
+		val count = items + trashed
+		val what =
+			when {
+				count == 0L -> words.get(R.string.vault_delete_empty)
+				items == 0L -> if (trashed == 1L) words.get(R.string.vault_delete_only_trash_one) else words.get(R.string.vault_delete_only_trash, trashed)
+				trashed > 0L -> words.get(R.string.vault_delete_with_trash, count, trashed)
+				count == 1L -> words.get(R.string.vault_delete_one)
+				else -> words.get(R.string.vault_delete_many, count)
+			}
+		return if (count > 0 && vault.peopleCount > 1) words.get(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what."
+	}
+
 	fun delete(accountId: String, vault: VaultProjection, onDone: () -> Unit) =
 		run(listOf(vault.vaultId)) {
 			answerTo(accountId, RuntimeRequest.DeleteVault(accountId = accountId, vaultId = vault.vaultId)) ?: return@run
