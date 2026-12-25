@@ -46,7 +46,7 @@ export type OfferedValues = Partial<Record<FillKind, PageValue[]>>;
 export interface PageFields {
 	/** All that it has fields for. */
 	kinds: FillKind[];
-	/** What it has fields for, of a card or of a person. */
+	/** Which values of each kind it takes. */
 	values: OfferedValues;
 	/** It has a field for a new password. */
 	takesNew: boolean;

@@ -286,10 +286,12 @@ export const offeredValues = (kind: FillKind, from?: Control): PageValue[] =>
 
 async function lookForFields(): Promise<PageFields> {
 	await learnFields().catch(() => {});
-	const kinds = [...new Set(pageFields(document).map(({ kind }) => kind))];
+	const fields = pageFields(document);
+	const kinds = [...new Set(fields.map(({ kind }) => kind))];
 	const values = {
-		card: offeredValues("card"),
-		person: offeredValues("person"),
+		login: valuesOf(fields, "login"),
+		card: valuesOf(fields, "card"),
+		person: valuesOf(fields, "person"),
 	};
 	const isUnclear = !kinds.includes("login") && hasUnclearField();
 	return {

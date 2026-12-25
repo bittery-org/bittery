@@ -996,7 +996,7 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 });
 
 test("a login gets its one-time codes from the QR code of the page", async () => {
-	await withWindow(async ({ page, helper }) => {
+	await withWindow(async ({ page, helper, text, click }) => {
 		const { port } = new URL(website.url);
 		const own = `http://cloud.localhost:${port}`;
 		await expectItems(helper);
@@ -1004,14 +1004,17 @@ test("a login gets its one-time codes from the QR code of the page", async () =>
 			async ({ accountId, url }) => {
 				const items = window.client.items(accountId).getSnapshot();
 				if (items.state !== "ready") throw new Error("nothing is here");
-				for (const username of ["karla@example.com", "mira@example.com"])
+				for (const [title, username] of [
+					["Cloud work", "karla@example.com"],
+					["Cloud", "mira@example.com"],
+				] as const)
 					await window.client.createItem({
 						accountId,
 						vaultId: items.value.vaults[0]?.vaultId ?? "",
 						draft: {
 							category: "login",
 							data: {
-								title: "Cloud",
+								title,
 								url,
 								username,
 								password: "never-shown",
@@ -1077,6 +1080,16 @@ test("a login gets its one-time codes from the QR code of the page", async () =>
 		await code.click();
 		await expect.poll(words).toContain("mira@example.com");
 		expect(await words()).not.toContain(setUp);
+
+		await page.keyboard.press("Escape");
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Cloud");
+		await expect.poll(text).toContain("Fill in");
+		await click("Cloud work");
+		await expect.poll(text).not.toContain("Fill in");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
 	});
 });
 
