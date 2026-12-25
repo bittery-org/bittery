@@ -10,6 +10,7 @@ import {
 	fillPage,
 	hasLoginFields,
 	newPasswordFields,
+	offeredValues,
 	pageFields,
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
@@ -250,7 +251,9 @@ function fillFrom({ kind, only, field }: Place): Promise<void> {
 }
 
 function whatFor({ kind, field }: Place): OpenList {
-	if (kind !== "newPassword") return { type: "open", kind };
+	if (kind === "login") return { type: "open", kind };
+	if (kind !== "newPassword")
+		return { type: "open", kind, values: offeredValues(kind) };
 	const { maxLength = -1 } = field as HTMLInputElement;
 	return { type: "open", kind, longest: maxLength > 0 ? maxLength : null };
 }

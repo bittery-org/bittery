@@ -1557,6 +1557,9 @@ test("a card and an address go into a checkout", async () => {
 		await page.bringToFront();
 		await helper.evaluate(() => chrome.action.openPopup());
 		await click("Mira at home");
+		const named =
+			"Goes into the page: Name, Street and number, Postcode, Country";
+		await expect.poll(text).toContain(named);
 		await click("Fill in");
 		await expect.poll(text).toBe("");
 		const filled = () =>
@@ -1569,9 +1572,29 @@ test("a card and an address go into a checkout", async () => {
 							: [],
 					),
 				);
-		await expect
-			.poll(filled)
-			.toEqual(["shown-name", "shown-street", "shown-zip"]);
+		// The country has a field in the colour of the page, so its name is what somebody can see.
+		const given = ["shown-name", "shown-street", "shown-zip", "painted"];
+		await expect.poll(filled).toEqual(given);
+
+		// The same in the list, also when the page wants more meanwhile.
+		await visit("greedy");
+		await page.click("[name=shown-zip]");
+		const row = () =>
+			page
+				.frames()
+				.find((it) => it.url().endsWith("/list.html"))
+				?.getByRole("menuitem");
+		await expect.poll(() => row()?.textContent()).toContain(named);
+		await page.evaluate(() => {
+			const more = document.createElement("input");
+			more.name = "later";
+			more.autocomplete = "address-level2";
+			document.querySelector("form")?.append(more);
+		});
+		await row()?.hover();
+		await page.waitForTimeout(800);
+		await row()?.click();
+		await expect.poll(filled).toEqual(given);
 	});
 });
 

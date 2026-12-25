@@ -8,11 +8,17 @@
 
 import type {
 	BiometricHardware,
+	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
-import type { FillDesk } from "./fill-desk";
-import type { FillKind, FillWish, MadeWish } from "./fill-messages";
+import { type FillDesk, wantedOf } from "./fill-desk";
+import {
+	type FillKind,
+	type FillWish,
+	KIND_OF,
+	type MadeWish,
+} from "./fill-messages";
 import type {
 	FromListFrame,
 	FromListPage,
@@ -101,6 +107,7 @@ export function createListDesk(
 		id: string;
 		kind?: ListKind;
 		longest: number;
+		values: PageValue[];
 		website: Website;
 		page: Port;
 		frame?: Port;
@@ -159,7 +166,13 @@ export function createListDesk(
 				app.noteUse();
 				if (isLocked()) await app.settled();
 				if (!lists.has(list.id)) return;
-				allow({ ...choice, tabId, origin, isForeign: false });
+				// A login says it all by itself. Of a card or a person only what the row says goes over.
+				const { content } = list;
+				const only =
+					content.type === "rows" && content.kind !== "login"
+						? content.gives
+						: undefined;
+				allow({ ...choice, tabId, origin, isForeign: false, only });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
@@ -251,9 +264,9 @@ export function createListDesk(
 		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
-			const { kind, website } = list;
+			const { kind, website, longest, values } = list;
 			list.kind = undefined;
-			void find(client, kind, website.origin, null, list.longest).then(
+			void find(client, kind, website.origin, null, longest, values).then(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
@@ -297,6 +310,7 @@ export function createListDesk(
 						? "newPassword"
 						: KINDS.find((it) => it === asked);
 				const longest = longestFrom(message);
+				const values = wantedOf(message);
 				const question = questionFor(tabId);
 				const shows = asked === "point" ? pointing(website) : undefined;
 				const found: Found | null = shows
@@ -318,6 +332,7 @@ export function createListDesk(
 									origin,
 									app.biometrics(),
 									longest,
+									values,
 								).catch(() => null)
 							: null;
 				if (isGone) return;
@@ -326,6 +341,7 @@ export function createListDesk(
 					...found,
 					kind,
 					longest,
+					values,
 					id: crypto.randomUUID(),
 					website,
 					page: port,
@@ -383,6 +399,7 @@ async function find(
 	origin: string,
 	biometrics: BiometricHardware | null,
 	longest: number,
+	values: PageValue[],
 ): Promise<Found | null> {
 	// Whoever makes one there would send it for everybody to read.
 	if (kind === "newPassword" && !hasEncryption(origin)) return null;
@@ -460,6 +477,7 @@ async function find(
 			content: {
 				type: "rows",
 				kind,
+				gives: [],
 				rows: first.map((it) =>
 					rowOf(
 						it.accountId,
@@ -474,6 +492,8 @@ async function find(
 	}
 	// Core refuses them there, whoever chooses.
 	if (!hasEncryption(origin)) return null;
+	const gives = values.filter((it) => KIND_OF[it] === kind);
+	if (gives.length === 0) return null;
 	const category = kind === "card" ? "credit-card" : "identity";
 	const rows = [...shown].flatMap(([accountId, items]) =>
 		(items?.items ?? [])
@@ -503,7 +523,7 @@ async function find(
 		.slice(0, MOST_ROWS);
 	return {
 		choices: first.map(({ choice }) => choice),
-		content: { type: "rows", kind, rows: first.map(({ row }) => row) },
+		content: { type: "rows", kind, gives, rows: first.map(({ row }) => row) },
 	};
 }
 

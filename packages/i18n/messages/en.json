@@ -1774,6 +1774,7 @@
 	"list_look": "Look",
 	"list_locked": "Bittery is locked",
 	"list_no_encryption": "Not encrypted. Click again to fill in.",
+	"list_gives": "Goes into the page: {values}",
 	"list_strong": "Use a strong password",
 	"list_strong_note": "{count} characters, Bittery remembers it",
 	"list_strong_options": "Length and symbols",

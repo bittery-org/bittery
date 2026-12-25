@@ -41,8 +41,10 @@ import {
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { namesOf } from "@/lib/value-names";
 import { useI18n } from "@/providers/i18n-provider";
 import {
+	givesTo,
 	hasFieldsFor,
 	openWebsite,
 	type PageBelow,
@@ -204,6 +206,7 @@ function Open({
 	const website = login ? null : websiteOf(item);
 	const canFill = hasFieldsFor(page, item);
 	const isLogin = item.category === "login";
+	const gives = givesTo(page, item);
 	const unclear =
 		login && !canFill && (item.username || item.password)
 			? page?.unclear
@@ -243,6 +246,11 @@ function Open({
 				>
 					{m.window_fill()}
 				</Button>
+			)}
+			{canFill && gives && (
+				<p className="-mt-1 mb-2.5 px-1 text-pretty text-small">
+					{m.list_gives({ values: namesOf(gives, m) })}
+				</p>
 			)}
 			{login?.isExact && page?.serverWaits && (
 				<Button

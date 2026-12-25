@@ -54,6 +54,7 @@ import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
 import {
 	fillIn,
+	givesTo,
 	hasFieldsFor,
 	hostOf,
 	openWebsite,
@@ -140,11 +141,13 @@ export function Home({
 	};
 	const wishFor = (
 		{ tabId, address }: PageBelow,
-		{ accountId, id: itemId }: Item,
+		item: Item,
 		isForeign: boolean,
 	) => {
 		const { origin } = new URL(address);
-		return { tabId, origin, accountId, itemId, isForeign };
+		const { accountId, id: itemId } = item;
+		const only = givesTo(page, item);
+		return { tabId, origin, accountId, itemId, isForeign, only };
 	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
@@ -179,8 +182,9 @@ export function Home({
 			const row = rows[Math.max(0, chosen)];
 			const item = listedItems.find(({ id }) => id === row);
 			const login = item && start.loginOf(item);
-			// Whoever searched, or whose page has no encryption, sees first what it is.
-			const isClear = !isSearching && !login?.losesEncryption;
+			// Whoever searched, or whose page has no encryption, sees first what it is. Of a card or a person
+			// they read what goes over.
+			const isClear = !isSearching && login && !login.losesEncryption;
 			const isMeant = login !== undefined || item?.category !== "login";
 			if (
 				item &&

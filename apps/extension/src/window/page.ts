@@ -1,5 +1,5 @@
 import type { Item } from "@bittery/app/for-extension";
-import type { LoginsForPage } from "@bittery/client-runtime/client";
+import type { LoginsForPage, PageValue } from "@bittery/client-runtime/client";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useEffect, useState } from "react";
 import {
@@ -9,6 +9,7 @@ import {
 	type FillWish,
 	LOOK_FOR_FIELDS,
 	type MadeWish,
+	type OfferedValues,
 	type PageFields,
 	POINT_AT_FIELDS,
 	type PointAtFields,
@@ -27,6 +28,7 @@ export interface PageBelow {
 	address: string;
 	/** What there are fields for. */
 	kinds: readonly FillKind[];
+	values: OfferedValues;
 	/** It has none for a login, but one that somebody can show. */
 	unclear: PageFields["unclear"];
 	takesNew: boolean;
@@ -58,6 +60,16 @@ export function hasFieldsFor(page: PageBelow | null, item: Item): boolean {
 	return kind === "login" || page.hasEncryption;
 }
 
+/** What of a card or a person goes into the page. A login needs no words for that. */
+export function givesTo(
+	page: PageBelow | null,
+	item: Item,
+): readonly PageValue[] | undefined {
+	const kind = KINDS[item.category];
+	if (kind === undefined || kind === "login") return undefined;
+	return page?.values[kind] ?? [];
+}
+
 /** `null` over a page that is no website, and until Core has answered. */
 export function usePageBelow(items: unknown): PageBelow | null {
 	const runtime = useRuntimeClient();
@@ -80,7 +92,12 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			let before: string | undefined;
 			while (isCurrent) {
 				const answer = await askPage<PageFields>(tabId, LOOK_FOR_FIELDS);
-				const fields = answer ?? { kinds: [], takesNew: false, unclear: null };
+				const fields = answer ?? {
+					kinds: [],
+					values: {},
+					takesNew: false,
+					unclear: null,
+				};
 				const isThere = fields.kinds.length > 0 || fields.takesNew;
 				const now = JSON.stringify(fields);
 				if (isCurrent && now !== before)

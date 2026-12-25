@@ -78,6 +78,22 @@ function setUp(
 	return { asked, next, later, tab, window, page, desk };
 }
 
+test("of a card or a person the page gets only what somebody has read", async () => {
+	const { asked, desk, page } = setUp();
+	desk.allow({ ...wish, only: ["name", "postalCode"] });
+	const values = ["postalCode", "phone", "name", "dateOfBirth"];
+	await page().say({ type: "wanted", values });
+	expect(asked).toMatchObject([{ wanted: ["name", "postalCode"] }]);
+	// Nothing of it is left when the page wants something else altogether.
+	desk.allow({ ...wish, only: ["name"] });
+	const other = page();
+	await other.say({ type: "wanted", values: ["phone"] });
+	desk.allow(wish);
+	await page().say({ type: "wanted", values: ["name", "cardNumber"] });
+	expect(asked).toHaveLength(1);
+	expect(other.end.isClosed).toBe(true);
+});
+
 test("the page that was chosen gets the values, for the address of its Port", async () => {
 	const { asked, window, page } = setUp();
 	await window.say(wish);

@@ -1774,6 +1774,7 @@
 	"list_look": "Ansehen",
 	"list_locked": "Bittery ist gesperrt",
 	"list_no_encryption": "Nicht verschlüsselt. Noch ein Klick füllt aus.",
+	"list_gives": "Kommt auf die Seite: {values}",
 	"list_strong": "Starkes Passwort benutzen",
 	"list_strong_note": "{count} Zeichen, Bittery merkt es sich",
 	"list_strong_options": "Länge und Zeichen",
