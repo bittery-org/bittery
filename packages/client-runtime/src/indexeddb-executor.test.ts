@@ -8,14 +8,17 @@ import {
 	REPLICA_DATABASE_VERSION,
 } from "./indexeddb-executor.ts";
 
-const put = IDBObjectStore.prototype.put;
+const realPut = IDBObjectStore.prototype.put;
 
 function emptyBrowser() {
-	Object.assign(globalThis, { indexedDB: new IDBFactory(), IDBKeyRange });
+	const give = (name: string, value: unknown) =>
+		Object.defineProperty(globalThis, name, { value, configurable: true });
+	give("indexedDB", new IDBFactory());
+	give("IDBKeyRange", IDBKeyRange);
 }
 beforeEach(emptyBrowser);
 afterEach(() => {
-	IDBObjectStore.prototype.put = put;
+	IDBObjectStore.prototype.put = realPut;
 	Reflect.deleteProperty(globalThis, "indexedDB");
 	Reflect.deleteProperty(globalThis, "IDBKeyRange");
 });
@@ -73,7 +76,7 @@ test("a write that fails halfway leaves everything as it was", async () => {
 		IDBObjectStore.prototype.put = function (...value) {
 			writes += 1;
 			if (writes === failing) throw new Error("the disk is full");
-			return put.apply(this, value);
+			return realPut.apply(this, value);
 		};
 		const change = commit("1", "2", [row("kept", "new"), row("more", "new")]);
 		await expect(invoke(change)).rejects.toThrow("the disk is full");
