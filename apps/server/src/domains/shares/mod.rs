@@ -12,9 +12,13 @@ use crate::{
         enums::{ShareLinkAccessMode, ShareLinkStatus},
         models::*,
     },
-    domains::auth::verification_code::{
-        LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+    domains::auth::{
+        enforce_window_limit,
+        verification_code::{
+            LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+        },
     },
+    domains::sessions::service::RequestMetadata,
     domains::shares::records::{
         load_own_open_share_links, load_public_share_link_by_token, load_share_access_logs,
         load_share_links_for_item, log_share_access, open_share_link,
@@ -27,8 +31,6 @@ use crate::{
     shared::{language::Language, rate_limit, transaction::database_error},
     AppState,
 };
-
-const MAX_VERIFICATION_CODES_PER_EMAIL: i64 = 5;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,9 +228,24 @@ pub(crate) async fn get_share_access_logs(
             user_agent: log.user_agent,
             success: log.success,
             failure_reason: log.failure_reason,
+            tries: log.tries,
             accessed_at: format_timestamp(log.accessed_at),
         })
         .collect())
+}
+
+/// Everything that somebody does with a link without an Account counts together, for their address.
+pub(crate) async fn enforce_visitor_limit(
+    app_state: &AppState,
+    request: &RequestMetadata,
+) -> Result<(), AppError> {
+    enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        rate_limit::SCOPE_SHARE_LINK_IP,
+        &rate_limit::address_key(request.ip_address.as_deref()),
+        rate_limit::SHARE_LINK_LIMIT,
+    )
+    .await
 }
 
 pub(crate) async fn get_public_info(
@@ -317,7 +334,6 @@ pub(crate) async fn request_email_verification(
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
-    let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
         return Err(AppError::forbidden(
@@ -325,28 +341,8 @@ pub(crate) async fn request_email_verification(
         ));
     }
 
-    let codes = VerificationCodeService::new(pool, &app_state.config);
-    let purpose = VerificationPurpose::ShareEmail {
-        share_link_id: &link.id,
-    };
-    if codes.count_codes(purpose, &normalized_email).await? >= MAX_VERIFICATION_CODES_PER_EMAIL {
-        return Err(AppError::too_many_requests(
-            "Too many verification attempts for this email. Contact the link creator.",
-            None,
-        ));
-    }
-    let newest = codes.newest_active_code(purpose, &normalized_email, None);
-    let next_at = newest
-        .await?
-        .map(|code| code.created_at + time::Duration::minutes(1));
-    if let Some(next_at) = next_at.filter(|next_at| *next_at > now) {
-        return Err(AppError::too_many_requests(
-            "Please wait before requesting another code",
-            (next_at - now).try_into().ok(),
-        ));
-    }
-    codes
-        .issue_and_deliver(purpose, &normalized_email, language)
+    VerificationCodeService::new(pool, &app_state.config)
+        .issue_for_share_link(&link.id, &normalized_email, language)
         .await?;
 
     Ok(RequestEmailVerificationResponse {
@@ -413,20 +409,6 @@ pub(crate) async fn verify_email_and_access(
         .await?
     {
         LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
-        LockoutVerificationCodeOutcome::Exhausted => {
-            log_share_access(
-                pool,
-                &link.id,
-                Some(&input.email),
-                false,
-                Some("Max verification attempts exceeded"),
-            )
-            .await?;
-            return Err(AppError::too_many_requests(
-                "Maximum verification attempts exceeded. Please request a new code.",
-                None,
-            ));
-        }
         LockoutVerificationCodeOutcome::Locked { again_in }
         | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
             log_share_access(

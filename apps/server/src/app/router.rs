@@ -322,6 +322,10 @@ mod tests {
             panic!("rate limiter panic")
         }
 
+        async fn take_back(&self, _scope: &str, _key: &str) -> Result<(), AppError> {
+            unreachable!("the test request only checks a windowed limit")
+        }
+
         async fn record_failure(
             &self,
             _scope: &str,

@@ -722,6 +722,24 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -14142,6 +14160,7 @@
               "required": [
                 "id",
                 "success",
+                "tries",
                 "accessedAt"
               ],
               "properties": {
@@ -14171,6 +14190,11 @@
                 },
                 "success": {
                   "type": "boolean"
+                },
+                "tries": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Refusals for the same reason with less than an hour between them are one entry."
                 },
                 "userAgent": {
                   "type": [
@@ -16933,6 +16957,7 @@
         "required": [
           "id",
           "success",
+          "tries",
           "accessedAt"
         ],
         "properties": {
@@ -16962,6 +16987,11 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Refusals for the same reason with less than an hour between them are one entry."
           },
           "userAgent": {
             "type": [

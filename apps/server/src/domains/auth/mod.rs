@@ -419,11 +419,7 @@ pub use request_context::request_context_middleware;
 use request_context::{header_value, parse_bearer_token};
 
 fn request_ip_key(request: &RequestMetadata) -> String {
-    request
-        .ip_address
-        .clone()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| rate_limit::UNKNOWN_IP_KEY.to_string())
+    rate_limit::address_key(request.ip_address.as_deref())
 }
 
 pub(crate) async fn enforce_window_limit(

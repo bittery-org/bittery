@@ -212,6 +212,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
         user_agent: Some("Mozilla/5.0 Firefox/124.0".to_string()),
         success: false,
         failure_reason: Some("expired".to_string()),
+        tries: 3,
         accessed_at: datetime!(2025-05-02 12:45 UTC),
     };
 
@@ -236,6 +237,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
         event.metadata,
         Some(json!({
             "failureReason": "expired",
+            "tries": 3,
             "createdByUserId": "user_1",
             "createdByName": "Alice",
             "createdByEmail": "alice@example.com"

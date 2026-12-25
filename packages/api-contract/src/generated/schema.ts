@@ -1759,6 +1759,11 @@ export interface components {
                 readonly id: string;
                 readonly ipAddress?: string | null;
                 readonly success: boolean;
+                /**
+                 * Format: int32
+                 * @description Refusals for the same reason with less than an hour between them are one entry.
+                 */
+                readonly tries: number;
                 readonly userAgent?: string | null;
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
@@ -2450,6 +2455,11 @@ export interface components {
             readonly id: string;
             readonly ipAddress?: string | null;
             readonly success: boolean;
+            /**
+             * Format: int32
+             * @description Refusals for the same reason with less than an hour between them are one entry.
+             */
+            readonly tries: number;
             readonly userAgent?: string | null;
         };
         /** @enum {string} */
@@ -3344,6 +3354,17 @@ export interface operations {
             /** @description Bad Request */
             readonly 400: {
                 headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
                     readonly [name: string]: unknown;
                 };
                 content: {

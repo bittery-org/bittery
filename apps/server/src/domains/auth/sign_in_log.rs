@@ -1,12 +1,12 @@
 //! The sign-ins that the administrators of a Team read in its log, with address and browser.
 use serde_json::{json, Value};
-use sqlx::{query, PgPool, Postgres};
+use sqlx::{query, query_as, PgPool, Postgres};
 
 use crate::{
     db::events::generate_resource_id,
     domains::{sessions::service::RequestMetadata, teams::audit::mask_ip},
     error::AppError,
-    shared::transaction::database_error,
+    shared::{rate_limit::address_key, transaction::database_error},
     AppState,
 };
 
@@ -53,7 +53,7 @@ pub(super) fn record_failure(
     });
 }
 
-/// Tries from one address with less than an hour between them are one event with their number and the
+/// Tries from one address, or from one IPv6 network, with less than an hour between them are one event with their number and the
 /// time of the last one. So nobody can fill the log from outside.
 async fn count_failure(
     pool: &PgPool,
@@ -69,15 +69,23 @@ async fn count_failure(
         .execute(&mut *transaction)
         .await
         .map_err(failed)?;
-    let counted = query("UPDATE audit_log SET metadata = jsonb_build_object('tries', (metadata::jsonb->>'tries')::bigint + 1)::text, user_agent = left($4, 512), created_at = clock_timestamp() WHERE id = (SELECT id FROM audit_log WHERE user_id = $1 AND action = $2 AND ip_address IS NOT DISTINCT FROM $3 AND created_at > now() - interval '1 hour' ORDER BY created_at DESC LIMIT 1)")
+    let events: Vec<(String, Option<String>)> = query_as("SELECT id, ip_address FROM audit_log WHERE user_id = $1 AND action = $2 AND created_at > now() - interval '1 hour' ORDER BY created_at DESC")
         .bind(user_id)
         .bind(action)
-        .bind(&request.ip_address)
-        .bind(&request.user_agent)
-        .execute(&mut *transaction)
+        .fetch_all(&mut *transaction)
         .await
         .map_err(failed)?;
-    if counted.rows_affected() == 0 {
+    let from = address_key(request.ip_address.as_deref());
+    let same = |(_, address): &&(String, Option<String>)| address_key(address.as_deref()) == from;
+    if let Some((event, _)) = events.iter().find(same) {
+        query("UPDATE audit_log SET metadata = jsonb_build_object('tries', (metadata::jsonb->>'tries')::bigint + 1)::text, ip_address = $2, user_agent = left($3, 512), created_at = clock_timestamp() WHERE id = $1")
+            .bind(event)
+            .bind(&request.ip_address)
+            .bind(&request.user_agent)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed)?;
+    } else {
         let first = Some(json!({ "tries": 1 }));
         record(&mut *transaction, request, user_id, action, first).await?;
     }

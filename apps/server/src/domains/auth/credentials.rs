@@ -193,9 +193,7 @@ async fn check_email_change_code(
         .await?;
     match outcome {
         LockoutVerificationCodeOutcome::Valid { verification_id } => Ok(verification_id),
-        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => {
-            Err(wrong_email_change_code())
-        }
+        LockoutVerificationCodeOutcome::Invalid => Err(wrong_email_change_code()),
         LockoutVerificationCodeOutcome::Locked { again_in }
         | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
             Err(rate_limited_error(again_in))

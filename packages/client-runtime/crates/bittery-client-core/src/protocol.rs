@@ -1749,6 +1749,9 @@ pub struct ShareAccessLog {
     pub user_agent: Option<String>,
     pub success: bool,
     pub failure_reason: Option<String>,
+    /// Refusals for the same reason within an hour are one entry. This says how many they were.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
+    pub tries: i32,
     pub accessed_at: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

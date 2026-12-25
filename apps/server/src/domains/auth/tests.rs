@@ -2572,7 +2572,7 @@ fn fake_hint_is_case_insensitive() {
 
     assert_eq!(lower, upper);
     assert!(lower.starts_with("A3-"));
-    assert_eq!(lower.len(), 11);
+    assert_eq!(lower.len(), "A3-ABCDEF".len());
 }
 
 /// Answers the token of a recovery whose code was right.
@@ -2994,17 +2994,6 @@ pub(super) fn headers_with_ip(ip: &str) -> HeaderMap {
     headers
 }
 
-fn object_keys(value: &serde_json::Value) -> Vec<String> {
-    let mut keys: Vec<String> = value
-        .as_object()
-        .expect("expected an object")
-        .keys()
-        .cloned()
-        .collect();
-    keys.sort();
-    keys
-}
-
 #[tokio::test]
 async fn verify_recovery_code_locks_out_after_repeated_failures() {
     with_rate_limit_test_app(
@@ -3110,156 +3099,201 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
     .await;
 }
 
+/// Starts a sign-in and answers with this proof, or stops at what refuses it.
+async fn try_sign_in(app: &ApiTestApp, email: &str, from: &str, proof: &str) -> StatusCode {
+    let ephemeral = build_login_ephemeral_fixture();
+    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key });
+    let start = app.api_json(
+        Method::POST,
+        "/api/v1/auth/login-attempts",
+        Some(start),
+        headers_with_ip(from),
+    );
+    let start = start.await;
+    if start.status != StatusCode::CREATED {
+        return start.status;
+    }
+    let path = format!(
+        "/api/v1/auth/login-attempts/{}/finish",
+        start.body["attemptId"].as_str().unwrap()
+    );
+    let finish = json!({ "clientPublicKey": ephemeral.public_key, "clientProof": proof });
+    let finish = app.api_json(Method::POST, &path, Some(finish), headers_with_ip(from));
+    let finish = finish.await;
+    finish.assert_contract_status();
+    finish.status
+}
+
+async fn sign_in_with(
+    app: &ApiTestApp,
+    email: &str,
+    from: &str,
+    crypto: &AuthCryptoFixture,
+) -> StatusCode {
+    let ephemeral = build_login_ephemeral_fixture();
+    let start = json!({ "email": email, "clientPublicKey": ephemeral.public_key });
+    let start = app.api_json(
+        Method::POST,
+        "/api/v1/auth/login-attempts",
+        Some(start),
+        headers_with_ip(from),
+    );
+    let start = start.await;
+    let server_key = start.body["serverPublicKey"].as_str().unwrap();
+    let proof = derive_login_proof(
+        &ephemeral,
+        &crypto.srp_salt,
+        server_key,
+        &crypto.auth_password,
+        TEST_SRP_ITERATIONS,
+    );
+    let path = format!(
+        "/api/v1/auth/login-attempts/{}/finish",
+        start.body["attemptId"].as_str().unwrap()
+    );
+    let finish = json!({ "clientPublicKey": ephemeral.public_key, "clientProof": proof });
+    let finish = app.api_json(Method::POST, &path, Some(finish), headers_with_ip(from));
+    finish.await.status
+}
+
+async fn seed_sign_in(app: &ApiTestApp, label: &str) -> (AuthAccountFixture, AuthCryptoFixture) {
+    let fixture = build_seeded_auth_account_fixture(&app.pool, label).await;
+    let crypto = build_auth_crypto_fixture(label, "right-password-123");
+    query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2 WHERE id = $3")
+        .bind(&crypto.srp_salt)
+        .bind(&crypto.srp_verifier)
+        .bind(&fixture.user_id)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    (fixture, crypto)
+}
+
+const WRONG_PROOF: &str = "abababababababababababababababababababababababababababababababab";
+
 #[tokio::test]
-async fn start_login_is_rate_limited_per_ip() {
+async fn refused_sign_ins_stop_only_whoever_made_them() {
     with_rate_limit_test_app(
-        "rate_limit_start_login_ip",
+        "rate_limit_sign_in",
         &[
-            ("RATE_LIMIT_LOGIN_IP", "3"),
-            ("RATE_LIMIT_LOGIN_EMAIL", "50"),
+            ("RATE_LIMIT_LOGIN_IP", "5"),
+            ("RATE_LIMIT_LOGIN_EMAIL", "3"),
         ],
         |app| async move {
-            let ephemeral = build_login_ephemeral_fixture();
-            let email = "rl-login-ip@example.com";
-
-            for _ in 0..3 {
-                let response = app
-                    .api_json(
-                        Method::POST,
-                        "/api/v1/auth/login-attempts",
-                        Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
-                        headers_with_ip("203.0.113.10"),
-                    )
-                    .await;
-                assert!(response.body.is_object());
+            let (person, crypto) = seed_sign_in(&app, "sign_in_limit").await;
+            let (stranger, home) = ("203.0.113.10", "198.51.100.7");
+            // Sign-ins that are only started, and right ones, count for nobody.
+            for _ in 0..8 {
+                let ephemeral = build_login_ephemeral_fixture();
+                let start =
+                    json!({ "email": person.email, "clientPublicKey": ephemeral.public_key });
+                let path = "/api/v1/auth/login-attempts";
+                let start = app.api_json(Method::POST, path, Some(start), headers_with_ip(home));
+                assert_eq!(start.await.status, StatusCode::CREATED);
+                let signed_in = sign_in_with(&app, &person.email, home, &crypto).await;
+                assert_eq!(signed_in, StatusCode::OK);
             }
 
-            let blocked = app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/auth/login-attempts",
-                    Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
-                    headers_with_ip("203.0.113.10"),
-                )
-                .await;
-            assert_handler_error(
-                &blocked.body,
-                RATE_LIMITED_CODE,
-                crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
-            );
+            // For an email without an Account it is the same.
+            for email in [&*person.email, "nobody@example.com"] {
+                let mut answers = Vec::new();
+                for _ in 0..4 {
+                    let from = if email == person.email {
+                        stranger
+                    } else {
+                        "192.0.2.1"
+                    };
+                    answers.push(try_sign_in(&app, email, from, WRONG_PROOF).await);
+                }
+                let (refused, stopped) = (StatusCode::UNAUTHORIZED, StatusCode::TOO_MANY_REQUESTS);
+                assert_eq!(answers, [refused, refused, refused, stopped], "{email}");
+            }
+            // The person is not stopped by what somebody else does.
+            let signed_in = sign_in_with(&app, &person.email, home, &crypto).await;
+            assert_eq!(signed_in, StatusCode::OK);
 
-            // A different IP is unaffected.
-            let other_ip = app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/auth/login-attempts",
-                    Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
-                    headers_with_ip("203.0.113.99"),
-                )
-                .await;
-            assert!(other_ip.body.is_object());
+            // The caller has a number of their own over all emails.
+            let mut answers = Vec::new();
+            for index in 0..4 {
+                let email = format!("somebody-{index}@example.com");
+                answers.push(try_sign_in(&app, &email, stranger, WRONG_PROOF).await);
+            }
+            assert_eq!(answers[0], StatusCode::UNAUTHORIZED);
+            assert_eq!(answers[3], StatusCode::TOO_MANY_REQUESTS);
         },
     )
     .await;
 }
 
-/// Without `TRUST_PROXY_MODE`, `x-forwarded-for` is caller-controlled: if the
-/// limiter keyed on it, rotating the header would mint a fresh per-IP budget on
-/// every request. All spoofed values must collapse onto the same key instead.
 #[tokio::test]
-async fn start_login_ignores_forwarded_for_when_proxy_is_not_trusted() {
+async fn many_refused_sign_ins_at_once_are_no_more_than_one_after_the_other() {
+    with_rate_limit_test_app(
+        "rate_limit_sign_in_at_once",
+        &[
+            ("RATE_LIMIT_LOGIN_IP", "50"),
+            ("RATE_LIMIT_LOGIN_EMAIL", "3"),
+        ],
+        |app| async move {
+            let email = "at-once@example.com";
+            let tries = (0..12).map(|_| try_sign_in(&app, email, "203.0.113.10", WRONG_PROOF));
+            let answers = futures_util::future::join_all(tries).await;
+            let looked_at = answers.iter().filter(|it| **it == StatusCode::UNAUTHORIZED);
+            assert_eq!(looked_at.count(), 3, "{answers:?}");
+        },
+    )
+    .await;
+}
+
+/// Without `TRUST_PROXY_MODE` everybody can write what they like into `x-forwarded-for`.
+#[tokio::test]
+async fn a_forwarded_address_counts_only_behind_a_proxy() {
     with_configured_auth_test_app(
-        "rate_limit_start_login_spoofed_ip",
+        "rate_limit_sign_in_forwarded",
         &[
             ("TRUST_PROXY_MODE", "none"),
             ("RATE_LIMIT_LOGIN_IP", "3"),
             ("RATE_LIMIT_LOGIN_EMAIL", "50"),
         ],
         |app| async move {
-            let ephemeral = build_login_ephemeral_fixture();
-            let email = "rl-login-spoof@example.com";
-
-            for index in 0..3 {
-                let response = app
-                    .api_json(
-                        Method::POST,
-                        "/api/v1/auth/login-attempts",
-                        Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
-                        headers_with_ip(&format!("203.0.113.{index}")),
-                    )
-                    .await;
-                assert!(response.body.is_object());
+            let mut last = StatusCode::OK;
+            for index in 0..4 {
+                let from = format!("203.0.113.{index}");
+                last = try_sign_in(&app, "forwarded@example.com", &from, WRONG_PROOF).await;
             }
-
-            // A fourth forged address does not escape the per-IP window.
-            let blocked = app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/auth/login-attempts",
-                    Some(json!({ "email": email, "clientPublicKey": ephemeral.public_key })),
-                    headers_with_ip("203.0.113.250"),
-                )
-                .await;
-            assert_handler_error(
-                &blocked.body,
-                RATE_LIMITED_CODE,
-                crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
-            );
+            assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
         },
     )
     .await;
 }
 
 #[tokio::test]
-async fn start_login_is_rate_limited_per_email_across_ips_without_enumeration() {
+async fn the_hint_of_a_secret_key_can_be_asked_for_only_so_often() {
     with_rate_limit_test_app(
-        "rate_limit_start_login_email",
-        &[
-            ("RATE_LIMIT_LOGIN_IP", "50"),
-            ("RATE_LIMIT_LOGIN_EMAIL", "3"),
-        ],
+        "rate_limit_email_check",
+        &[("RATE_LIMIT_AUTH_IP", "3")],
         |app| async move {
-        let ephemeral = build_login_ephemeral_fixture();
-        let unregistered = "rl-login-missing@example.com";
-
-        // The per-email counter increments even for an account that does not exist,
-        // across different IPs.
-        for index in 0..3 {
-            let response = app
-                .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": unregistered, "clientPublicKey": ephemeral.public_key })), headers_with_ip(&format!("198.51.100.{index}")))
-                .await;
-            assert!(response.body.is_object());
-        }
-        let blocked = app
-            .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": unregistered, "clientPublicKey": ephemeral.public_key })), headers_with_ip("198.51.100.200"))
-            .await;
-        assert_handler_error(
-            &blocked.body,
-            RATE_LIMITED_CODE,
-            crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
-        );
-
-        // Enumeration safety: registered and unregistered emails yield the same
-        // response shape.
-        let fixture = build_seeded_auth_account_fixture(&app.pool, "rl_login_enum").await;
-        let registered_crypto = build_auth_crypto_fixture("rl-login-enum", "enum-password-123");
-        query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2 WHERE id = $3")
-            .bind(&registered_crypto.srp_salt)
-            .bind(&registered_crypto.srp_verifier)
-            .bind(&fixture.user_id)
-            .execute(&app.pool)
-            .await
-            .expect("registered account SRP fixture should update");
-        let registered = app
-            .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": fixture.email, "clientPublicKey": ephemeral.public_key })), headers_with_ip("198.51.100.240"))
-            .await;
-        let fresh_missing = app
-            .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": "rl-login-fresh-missing@example.com", "clientPublicKey": ephemeral.public_key })), headers_with_ip("198.51.100.241"))
-            .await;
-        assert_eq!(
-            object_keys(&registered.body),
-            object_keys(&fresh_missing.body),
-        );
+            let ask = async |from: &str| {
+                let body = json!({ "email": "somebody@example.com" });
+                let path = "/api/v1/auth/email-checks";
+                let answer = app.api_json(Method::POST, path, Some(body), headers_with_ip(from));
+                let answer = answer.await;
+                answer.assert_contract_status();
+                answer
+            };
+            let first = ask("2001:db8:1:2::1").await.body["secretKeyHint"].clone();
+            let hint = first.as_str().unwrap().strip_prefix("A3-").unwrap();
+            assert_eq!(hint.len(), 6);
+            assert!(hint
+                .bytes()
+                .all(|it| b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".contains(&it)));
+            // The same network, with another address each time.
+            for host in 2..4 {
+                let again = ask(&format!("2001:db8:1:2::{host}")).await;
+                assert_eq!(again.body["secretKeyHint"], first);
+            }
+            let stopped = ask("2001:db8:1:2:ffff::9").await;
+            assert_eq!(stopped.status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(ask("2001:db8:1:3::1").await.status, StatusCode::OK);
         },
     )
     .await;

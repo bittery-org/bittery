@@ -126,7 +126,7 @@ pub(crate) async fn verify_recovery_code(
     let user_id = load_user_id_by_email(pool, &normalized_email).await?;
     let verification_id = match outcome {
         LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
-        LockoutVerificationCodeOutcome::Invalid | LockoutVerificationCodeOutcome::Exhausted => {
+        LockoutVerificationCodeOutcome::Invalid => {
             record_failure(app_state, request, user_id, "recovery_code_failed");
             return Ok(VerifyRecoveryCodeResponse {
                 success: false,

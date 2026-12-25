@@ -5,7 +5,7 @@ use crate::db::models::{
     DbPublicShareLinkRow, DbShareAccessLogRow, DbShareLinkContentRow, DbShareLinkRow,
 };
 use crate::error::AppError;
-use crate::shared::transaction::database_error;
+use crate::shared::transaction::{acquire_advisory_lock, database_error};
 
 const MAX_LINKS_OF_AN_ITEM: i64 = 100;
 
@@ -61,6 +61,8 @@ pub async fn load_public_share_link_by_token(
 	.map_err(|error| database_error(error, "Failed to load public share link"))
 }
 
+/// A refusal for the same reason with less than an hour between them is one entry with its number and the
+/// time of the last one. So nobody can fill the log from outside.
 pub async fn log_share_access(
     pool: &PgPool,
     share_link_id: &str,
@@ -68,6 +70,24 @@ pub async fn log_share_access(
     success: bool,
     failure_reason: Option<&str>,
 ) -> Result<(), AppError> {
+    const FAILED: &str = "Failed to record share access log";
+    let failed = |error| database_error(error, FAILED);
+    let mut transaction = pool.begin().await.map_err(failed)?;
+    if !success {
+        // Two refusals at once would both find no entry to count on.
+        let key = format!("share-refusal:{share_link_id}");
+        acquire_advisory_lock(&mut *transaction, &key, FAILED).await?;
+        let counted = query("UPDATE share_access_log SET tries = tries + 1, accessed_by_email = $3, accessed_at = clock_timestamp() WHERE id = (SELECT id FROM share_access_log WHERE share_link_id = $1 AND NOT success AND failure_reason IS NOT DISTINCT FROM $2 AND accessed_at > now() - interval '1 hour' ORDER BY accessed_at DESC LIMIT 1)")
+            .bind(share_link_id)
+            .bind(failure_reason)
+            .bind(email)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed)?;
+        if counted.rows_affected() > 0 {
+            return transaction.commit().await.map_err(failed);
+        }
+    }
     query(
 		"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)",
 	)
@@ -77,11 +97,10 @@ pub async fn log_share_access(
 	.bind(success)
 	.bind(failure_reason)
 	.bind(time::OffsetDateTime::now_utc())
-	.execute(pool)
+	.execute(&mut *transaction)
 	.await
-	.map_err(|error| database_error(error, "Failed to record share access log"))?;
-
-    Ok(())
+	.map_err(failed)?;
+    transaction.commit().await.map_err(failed)
 }
 
 /// Counts one access and answers the content, unless the link has ended. The last access that a link
@@ -122,7 +141,7 @@ pub async fn load_share_access_logs(
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
     query_as::<_, DbShareAccessLogRow>(
-		"SELECT id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at FROM share_access_log WHERE share_link_id = $1 AND ($2::timestamptz IS NULL OR (accessed_at, id) < ($2, $3)) ORDER BY accessed_at DESC, id DESC LIMIT $4",
+		"SELECT id, accessed_by_email, ip_address, user_agent, success, failure_reason, tries, accessed_at FROM share_access_log WHERE share_link_id = $1 AND ($2::timestamptz IS NULL OR (accessed_at, id) < ($2, $3)) ORDER BY accessed_at DESC, id DESC LIMIT $4",
 	)
 	.bind(share_link_id)
 	.bind(cursor_timestamp)

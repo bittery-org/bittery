@@ -917,6 +917,7 @@
 	"share_accesses_none": "Nobody has opened it yet.",
 	"share_access_ok": "Opened",
 	"share_access_no": "Refused",
+	"share_access_no_often": "Refused {count} times, last",
 	"share_revoke": "Revoke",
 	"share_revoking": "Revoking",
 	"share_revoked": "The link opens nothing any more",

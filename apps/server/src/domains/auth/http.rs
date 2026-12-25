@@ -310,12 +310,14 @@ fn encrypted_vault_keys(
         .collect()
 }
 
-#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
 async fn check_email(
     State(state): State<AppState>,
+    request: PublicRequest,
     ApiJson(input): ApiJson<EmailCheckRequest>,
 ) -> Result<Json<EmailCheckResponse>, ApiError> {
-    let response = auth::check_email(&state, auth::CheckEmailInput { email: input.email }).await?;
+    let input = auth::CheckEmailInput { email: input.email };
+    let response = auth::check_email(&state, &request.metadata, input).await?;
     Ok(Json(EmailCheckResponse {
         exists: response.exists,
         secret_key_hint: response.secret_key_hint,

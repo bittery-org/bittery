@@ -199,9 +199,19 @@ The app does not show that something is missing. Somebody who reads the files of
 
 ### Login Rate Limiting
 
-- **5 free attempts** per email + IP combination
-- **Exponential backoff** after the 5th attempt: lockout duration doubles each attempt (capped at 30 minutes)
-- Rate limit state is tracked via SHA-256 hash of email + IP address
+Only refused sign-ins count, so nobody runs into a limit by signing in. The numbers for one address can be changed in the settings of the server:
+
+- **One email from one address**: 10 refused sign-ins in 15 minutes
+- **One address**: 20 refused sign-ins in 15 minutes, for all emails together, and 200 that are only started
+- **One email from everywhere**: 100 refused sign-ins in an hour
+
+The last number is high on purpose. Everybody who knows your email address can use it up, and until the hour is over the server refuses you too. A device that is signed in already is not affected. Guessing gains nothing from it, because every try needs the Secret Key as well.
+
+A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is.
+
+**Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
+
+**Whether an email address has an account** is not told. The first segment of the Secret Key, which a sign-in shows as a hint, exists for every address: where there is no account, the server makes one up that looks real and stays the same.
 
 ## Encryption Layers
 
@@ -306,7 +316,7 @@ Items can be shared via encrypted links:
 4. The link holds the token and, behind the `#`, the share key. Browsers do not send that part to the server, so the key is only in the link
 
 **Access controls**:
-- **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, max 5 attempts)
+- **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, five tries for each)
 - **Expiration**: Configurable from 1 hour to 30 days
 - **One-time use**: Optional single-access limit
 - **Audit logging**: Every access attempt is logged with email, IP, user agent, and success/failure

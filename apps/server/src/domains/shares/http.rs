@@ -266,6 +266,7 @@ async fn create_share_link(
         }
     }
     let client_id = request.effective_client_id();
+    let user_id = request.session.user_id.clone();
     let resolution = crate::domains::operations::execute_create_share_operation(
         &state.db_pool,
         crate::domains::operations::CreateShareOperationInput {
@@ -285,7 +286,20 @@ async fn create_share_link(
             base_share_url: share::base_share_url(&state.config.server),
         },
     )
-    .await?;
+    .await;
+    // One Operation counts once, however often it is sent, and one without a decision not at all.
+    let is_new = matches!(
+        resolution,
+        Ok(crate::domains::operations::OperationResolution::Outcome {
+            newly_committed: true,
+            ..
+        })
+    );
+    if !already_decided && !is_new {
+        let scope = crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY;
+        state.rate_limiter.take_back(scope, &user_id).await?;
+    }
+    let resolution = resolution?;
     crate::domains::operations::http::answer(&state, resolution)
 }
 
@@ -393,8 +407,10 @@ async fn access_logs(
 #[utoipa::path(get, path = "/public/share-links/{token}", operation_id = "getPublicShareInfo", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareInfoResponse), ShareErrorResponses))]
 async fn public_info(
     State(state): State<AppState>,
+    request: PublicRequest,
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareInfoResponse>, ApiError> {
+    share::enforce_visitor_limit(&state, &request.metadata).await?;
     Ok(Json(
         share::get_public_info(&state.db_pool, share::PublicTokenInput { token: token.0 })
             .await?
@@ -405,8 +421,10 @@ async fn public_info(
 #[utoipa::path(post, path = "/public/share-links/{token}/accesses", operation_id = "accessPublicShare", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses))]
 async fn access_public(
     State(state): State<AppState>,
+    request: PublicRequest,
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareAccessResponse>, ApiError> {
+    share::enforce_visitor_limit(&state, &request.metadata).await?;
     Ok(Json(
         share::access_public(&state.db_pool, share::PublicTokenInput { token: token.0 })
             .await?
@@ -421,6 +439,7 @@ async fn request_email_verification(
     Path(token): Path<ShareToken>,
     ApiJson(body): ApiJson<EmailVerificationRequest>,
 ) -> Result<(axum::http::StatusCode, Json<EmailVerificationResponse>), ApiError> {
+    share::enforce_visitor_limit(&state, &request.metadata).await?;
     validate_email_length(&body.email.0)?;
     let response = share::request_email_verification(
         &state,
@@ -437,9 +456,11 @@ async fn request_email_verification(
 #[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses))]
 async fn verify_email_and_access(
     State(state): State<AppState>,
+    request: PublicRequest,
     Path(token): Path<ShareToken>,
     ApiJson(body): ApiJson<EmailAccessRequest>,
 ) -> Result<Json<PublicShareAccessResponse>, ApiError> {
+    share::enforce_visitor_limit(&state, &request.metadata).await?;
     validate_email_length(&body.email.0)?;
     Ok(Json(
         share::verify_email_and_access(

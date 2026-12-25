@@ -27,9 +27,14 @@ use crate::{
     AppState,
 };
 
+/// How the Secret Key of an Account begins that does not exist. It looks like a real one and is the same
+/// for the same address each time.
 pub(super) fn deterministic_fake_hint(jwt_secret: &str, email: &str) -> String {
+    const LETTERS: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let digest = Sha256::digest(format!("{jwt_secret}:{}", normalize_email(email)).as_bytes());
-    format!("A3-{}", hex::encode_upper(&digest[..4]))
+    let letters = digest.iter().take(6);
+    let letters = letters.map(|byte| char::from(LETTERS[usize::from(byte % 32)]));
+    format!("A3-{}", letters.collect::<String>())
 }
 
 pub(super) fn validate_token(token: &str) -> Result<(), AppError> {
@@ -285,8 +290,16 @@ pub(crate) async fn registration_status(
 
 pub(crate) async fn check_email(
     app_state: &AppState,
+    request: &RequestMetadata,
     input: CheckEmailInput,
 ) -> Result<CheckEmailResponse, AppError> {
+    enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        rate_limit::SCOPE_EMAIL_CHECK_IP,
+        &request_ip_key(request),
+        generic_ip_limit(&app_state.config.rate_limit),
+    )
+    .await?;
     let normalized_email = normalize_email(&input.email);
     let secret_key_hint = query_as::<_, DbCheckEmailRow>(
         "SELECT secret_key_hint FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
