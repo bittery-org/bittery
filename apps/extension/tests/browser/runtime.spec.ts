@@ -1384,7 +1384,13 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		expect(await text()).toContain("agency");
 		expect(await text()).not.toContain("old");
 		expect(knocks("stage")).toEqual(["stage.localhost "]);
-		await page.waitForTimeout(600);
+		const focus = () =>
+			helper.evaluate(() => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const at = view?.document.activeElement;
+				return at?.getAttribute("role") ?? at?.closest("button")?.textContent;
+			});
+		await expect.poll(focus).toBe("Sign in");
 		await click("Sign in");
 		await expect.poll(text).toContain("This login no longer works");
 		expect(knocks("stage")).toHaveLength(2);
@@ -1420,9 +1426,13 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		await expect.poll(text).toContain("Sign in by itself");
 		await helper.evaluate(() => {
 			const [view] = chrome.extension.getViews({ type: "popup" });
-			view?.document.querySelector<HTMLElement>("[role=switch]")?.click();
+			const byItself =
+				view?.document.querySelector<HTMLElement>("[role=switch]");
+			byItself?.focus();
+			byItself?.click();
 		});
 		await page.waitForTimeout(600);
+		expect(await focus()).toBe("switch");
 		await click("Sign in");
 		await third;
 		await expect(heading).toBeVisible();
