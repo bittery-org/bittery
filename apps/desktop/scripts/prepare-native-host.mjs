@@ -17,7 +17,15 @@ if (!target) {
 
 execFileSync(
 	"cargo",
-	["build", "--release", "--bin", "bittery-native-host", "--target", target],
+	[
+		"build",
+		"--locked",
+		"--release",
+		"--bin",
+		"bittery-native-host",
+		"--target",
+		target,
+	],
 	{ cwd: tauriDir, stdio: "inherit" },
 );
 

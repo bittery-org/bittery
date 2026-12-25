@@ -21,7 +21,7 @@ android {
 		applicationId = "com.bittery.mobile"
 		minSdk = 30
 		targetSdk = 37
-		versionCode = 1
+		versionCode = 5002
 		versionName = "0.5.2"
 		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 	}

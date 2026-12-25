@@ -1,6 +1,6 @@
 # Releasing Bittery
 
-Bittery uses one version for the server, web app, desktop app, and browser extension. Stable Git tags are the record of published versions, while the version files on `main` describe the latest release or the release currently being prepared.
+Bittery uses one version for the server, web app, desktop app, browser extension and the apps for Android and iOS. Stable Git tags are the record of published versions, while the version files on `main` describe the latest release or the release currently being prepared.
 
 Maintainers normally release entirely through GitHub. Do not edit version files or create release tags by hand.
 
@@ -48,7 +48,7 @@ The **Tag release** workflow checks out the exact merge commit and verifies that
 
 It then creates an annotated `vX.Y.Z` tag on the merge commit and dispatches the **Release** workflow for that tag.
 
-The release workflow validates the tag against the repository before building anything. It then builds and publishes the server and web container images, desktop installers, browser extension archive, checksums, provenance attestations, and GitHub Release.
+The release workflow validates the tag against the repository before building anything. It then builds and publishes the server and web container images for Intel, AMD and ARM processors, the installer for people who run Bittery themselves, desktop installers, browser extension archive, checksums, provenance attestations, and GitHub Release.
 
 Then change the release in the template for Railway, see [its README](deploy/railway/README.md#with-every-release).
 
@@ -124,6 +124,7 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Desktop `tauri.conf.json`
 - Server and desktop `Cargo.toml`
 - The Bittery package entries in the server and desktop Cargo lockfiles
+- Android `build.gradle.kts` and iOS `Project.xcconfig`. The number that the stores ask for follows from the version: 1.2.3 is 1002003. So a second upload needs a new version
 
 The browser extension manifest is not on that list because `apps/extension/manifest.config.js` derives its version from `apps/extension/package.json`, so it cannot drift.
 
