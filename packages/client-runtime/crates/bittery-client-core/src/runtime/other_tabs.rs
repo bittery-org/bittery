@@ -24,7 +24,8 @@ impl Runtime {
         let mut restart_required = false;
         for Compared { held, stored } in accounts {
             let account_id = &held.account_id;
-            if self.is_leaving(account_id) {
+            // Nothing opens a deleted one any more, and the person may still read why.
+            if self.is_leaving(account_id) || self.has_given_up_deleted(account_id) {
                 continue;
             }
             let was_signed_out = match stored {
@@ -52,6 +53,14 @@ impl Runtime {
         // Somebody who works here keeps their page. The new Account appears after the next start.
         restart_required |= has_unknown_account && self.unlocked_accounts().is_empty();
         Ok(RuntimeResponse::DeviceRechecked { restart_required })
+    }
+
+    fn has_given_up_deleted(&self, account_id: &AccountId) -> bool {
+        let access = self.access();
+        access.accounts.get(account_id).is_some_and(|account| {
+            account.state() == AccountAccessState::SignedOut
+                && account.waiting_reason == Some(AccountWaitingReason::AccountDeleted)
+        })
     }
 
     async fn was_signed_out(&self, held: &AccountState) -> Result<bool, RuntimeError> {

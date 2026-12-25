@@ -529,7 +529,7 @@
 	"left_team_title": "Du bist nicht mehr im Team",
 	"left_team_text": "Bittery hat auf diesem Gerät alles gelöscht. Dein Konto gibt es noch: Melde dich neu an, dann hast du deine eigenen Tresore wieder.",
 	"gone_account_title": "Dein Konto wurde gelöscht",
-	"gone_account_text": "Das hast du auf einem anderen Gerät getan, oder jemand mit deinem Konto. Bittery hat auch hier alles gelöscht. Du kannst dich mit einem anderen Konto anmelden oder ein neues anlegen.",
+	"gone_account_text": "Auf diesem Gerät ist nichts mehr davon. Warst du das nicht, sag der Person Bescheid, die euren Server betreibt.",
 	"sign_in_email": "E‑Mail",
 	"sign_in_email_invalid": "Das ist noch keine E‑Mail-Adresse.",
 	"sign_in_no_account": "Noch kein Konto? Dann brauchst du eine Einladung von jemandem aus deinem Team.",

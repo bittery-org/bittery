@@ -33,7 +33,6 @@ import {
 	reloadRoute,
 	settingsPage,
 	toastWithText,
-	unlock,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -738,7 +737,26 @@ test("a lost answer to a deletion is settled with the same request", async ({
 	expect(requests[1]).toBe(requests[0]);
 });
 
-test("unlocking says that the Account was deleted if no answer ever came", async ({
+/** The page says it by itself, asks for no old email address, and forgets the Account with the next start. */
+async function expectAccountGone(page: Page): Promise<void> {
+	await expect(
+		page.getByRole("heading", { name: uiText("gone_account_title") }),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(page.getByText(uiText("gone_account_text"))).toBeVisible();
+	await expect(page.getByTestId("signin-form")).toBeVisible();
+	await expect(page.locator("#email")).toHaveValue("");
+
+	await page.reload();
+	await expect(page.getByTestId("signin-form")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(
+		page.getByRole("heading", { name: uiText("gone_account_title") }),
+	).toHaveCount(0);
+	expect(await runtimeAccountKeys(page)).toEqual([]);
+}
+
+test("the page says that the Account was deleted if no answer ever came", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
@@ -752,48 +770,32 @@ test("unlocking says that the Account was deleted if no answer ever came", async
 	});
 	const dialog = await openDeletion(page, disposable);
 	await dialog.getByTestId("delete-account-confirm").click();
-	await expect.poll(() => sent, { timeout: VAULT_READY_TIMEOUT_MS }).toBe(3);
 
-	await page.unroute("**/api/v1/users/me");
-	await page.goto("/login");
-	await unlock(page, disposable.password);
-
-	await expect(
-		toastWithText(page, uiText("error_account_deleted")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByTestId("signin-form")).toBeVisible();
-	expect(await runtimeAccountKeys(page)).toEqual([]);
+	await expectAccountGone(page);
+	expect(sent).toBe(3);
 });
 
-test("the notice about the ended Session leads out of the app if the Account was deleted", async ({
+test("another device says that the Account was deleted and leaves nothing of it", async ({
 	page,
+	browser,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
 	const disposable = await signUp(page, generateTestUser());
-	await page.route("**/api/v1/users/me", async (route) => {
-		if (route.request().method() !== "DELETE") return route.continue();
-		await route.fetch();
-		await route.abort("connectionreset");
-	});
-	const dialog = await openDeletion(page, disposable);
-	await dialog.getByTestId("delete-account-confirm").click();
-	await expect(dialog.getByText(uiText("account_delete_unknown"))).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-	await page.unroute("**/api/v1/users/me");
-	await page.keyboard.press("Escape");
+	const otherContext = await browser.newContext();
+	try {
+		const other = await otherContext.newPage();
+		await signIn(other, disposable);
+		await waitForAppReady(other);
+		expect(await runtimeAccountKeys(other)).not.toEqual([]);
 
-	const notice = page.getByTestId("session-ended-notice");
-	await expect(notice).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await notice.getByRole("button").click();
-	await page.locator("#session-ended-password").fill(disposable.password);
-	await page.keyboard.press("Enter");
+		const dialog = await openDeletion(page, disposable);
+		await dialog.getByTestId("delete-account-confirm").click();
+		await expectAccountDeleted(page);
 
-	await expect(
-		toastWithText(page, uiText("error_account_deleted")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await expect(page.getByTestId("signin-form")).toBeVisible();
-	expect(await runtimeAccountKeys(page)).toEqual([]);
+		await expectAccountGone(other);
+	} finally {
+		await otherContext.close();
+	}
 });
 
 test("a refused deletion keeps the Account on the device and can be repeated", async ({
