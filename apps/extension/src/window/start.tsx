@@ -71,14 +71,12 @@ export function Start({
 	const [error, setError] = useState<string>();
 	/** The whole address of the Server that has answered. Only its host is ever shown. */
 	const [serverUrl, setServerUrl] = useState("");
-	const [isClosed, setIsClosed] = useState(false);
 	const { address, email } = known;
 	const typed = readServerAddress(address);
 	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
 
 	const know = (next: Partial<Known>) => {
 		setError(undefined);
-		setIsClosed(false);
 		setKnown({ ...known, ...next });
 	};
 	const goTo = (next: number) => {
@@ -98,7 +96,6 @@ export function Start({
 					return goTo(2);
 				}
 				if (answer?.type !== "closed") return setError(m.server_step_nobody());
-				setIsClosed(true);
 				return setError(
 					answer.hasSecret
 						? m.closed_refused()
@@ -156,11 +153,6 @@ export function Start({
 							onValueChange={(address) => know({ address })}
 						/>
 					</Field>
-					{isClosed && (
-						<p className="text-ink-soft text-small">
-							{m.window_address_where()}
-						</p>
-					)}
 					{needsConsent && (
 						// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is one
 						<label className="flex cursor-pointer items-start gap-3 rounded-in bg-quiet px-4 py-3 text-small">

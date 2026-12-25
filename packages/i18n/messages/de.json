@@ -1833,6 +1833,5 @@
 	"window_app_password": "Passwort in der Desktop-App eingeben",
 	"window_app_connected": "Mit der Desktop-App verbunden",
 	"window_app_connected_text": "Beide sperren und öffnen sich gemeinsam",
-	"window_app_lock": "Wie die Desktop-App",
-	"window_address_where": "Sie steht in deiner Einladung, auf deinem Notfall-Kit und auf jedem anderen Gerät in den Einstellungen unter „Geräte“."
+	"window_app_lock": "Wie die Desktop-App"
 }

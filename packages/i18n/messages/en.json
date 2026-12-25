@@ -1833,6 +1833,5 @@
 	"window_app_password": "Enter the password in the desktop app",
 	"window_app_connected": "Connected to the desktop app",
 	"window_app_connected_text": "Both lock and open together",
-	"window_app_lock": "Like the desktop app",
-	"window_address_where": "It is in your invitation, on your Emergency Kit and on any other device in the settings under Devices."
+	"window_app_lock": "Like the desktop app"
 }
