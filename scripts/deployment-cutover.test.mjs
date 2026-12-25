@@ -269,7 +269,7 @@ test("images that cannot be loaded do not leave somebody without a next step", (
 		withoutQuestions,
 		({ target, stderr }) => {
 			assert.match(stderr, /could not be loaded/);
-			assert.ok(stderr.includes(`cd ${realpathSync(target)}`));
+			assert.ok(stderr.includes(`cd ${target}`));
 			assert.match(stderr, /docker compose up -d && \.\/bittery check/);
 		},
 		{ failsAt: "compose pull", expectedStatus: 1 },
