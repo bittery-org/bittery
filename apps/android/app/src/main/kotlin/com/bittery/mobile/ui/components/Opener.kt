@@ -12,12 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.ui.theme.Shapes
@@ -34,6 +36,8 @@ fun Opener(
 	modifier: Modifier = Modifier,
 	/** What is going on. A ring takes the place of the words meanwhile. */
 	busy: String? = null,
+	ink: Color = look.inkQuiet,
+	writing: TextStyle = Type.small,
 ) {
 	if (busy != null) return Box(modifier.size(48.dp).semantics { contentDescription = busy }, Alignment.Center) { Spinner() }
 	Row(
@@ -49,8 +53,8 @@ fun Opener(
 		Arrangement.spacedBy(8.dp),
 		Alignment.CenterVertically,
 	) {
-		Text(text, color = look.inkQuiet, style = Type.small)
-		Sign(R.drawable.lucide_chevron_down, size = 14.dp, tint = look.inkQuiet)
+		Text(text, color = ink, style = writing)
+		Sign(R.drawable.lucide_chevron_down, size = 14.dp, tint = ink)
 	}
 }
 

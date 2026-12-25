@@ -264,7 +264,7 @@ class RealCoreTest {
 	/** It is made, looked at, changed, opened for others, closed again and deleted. */
 	private suspend fun useAVault(core: CoreClient, accountId: String) {
 		suspend fun vault(isThere: (VaultProjection) -> Boolean) =
-			core.observe(ObservationRequest.ItemPlaces(accountId)).first { it.places.vaults.any(isThere) }.places.vaults.first(isThere)
+			core.observe(ObservationRequest.ItemPlaces(accountId)).first { it != null && it.places.vaults.any(isThere) }.places.vaults.first(isThere)
 		assertEquals("plane", (core.answer(RuntimeRequest.SuggestVaultIcon("Urlaub")) as RuntimeResponse.VaultIconSuggested).icon)
 		val made =
 			core.answer(RuntimeRequest.CreateVault(accountId = accountId, name = "Reisen", icon = "plane", color = VaultColor.Pink, shortForm = "RE", vaultType = CreateVaultType.Personal))
@@ -283,7 +283,7 @@ class RealCoreTest {
 		assertEquals(RuntimeErrorCode.AuthorityMissing, given.results.single().refused)
 		core.answer(RuntimeRequest.ConvertVaultType(accountId, vaultId, CreateVaultType.Personal))
 		core.answer(RuntimeRequest.DeleteVault(accountId, vaultId))
-		core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places.places.vaults.none { it.vaultId == vaultId } }
+		core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places != null && places.places.vaults.none { it.vaultId == vaultId } }
 	}
 
 	/** One Item of each kind that has everything, partly in a way that nobody could write today. Only its name may change. */

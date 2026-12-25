@@ -62,6 +62,7 @@ import com.bittery.mobile.ui.peopleWord
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
+import com.bittery.mobile.ui.theme.medium
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
 private const val MANY = 8
@@ -131,9 +132,9 @@ private fun PersonLine(name: String, email: String, isFirst: Boolean, isYou: Boo
 					if (isNew) withStyle(fresh) { append(" " + stringResource(R.string.members_stranger)) }
 				},
 				overflow = TextOverflow.Ellipsis,
-				maxLines = 1,
+				maxLines = 2,
 			)
-			Text(email, color = look.inkQuiet, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+			Text(email, color = look.inkQuiet, overflow = TextOverflow.Ellipsis, maxLines = 2, style = Type.small)
 		}
 		end()
 	}
@@ -217,6 +218,8 @@ private fun MemberRole(vault: VaultProjection, member: VaultMemberProjection, ac
 		{ isChoosing = true },
 		Modifier.offset(x = 8.dp),
 		busy = if (deeds.isBusy(member.userId)) stringResource(R.string.members_role_changing) else null,
+		ink = look.inkSoft,
+		writing = Type.small.medium,
 	)
 	if (isChoosing)
 		ChoiceSheet(

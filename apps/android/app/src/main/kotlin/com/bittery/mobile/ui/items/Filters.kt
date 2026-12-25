@@ -82,7 +82,7 @@ fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -
 	}
 	if (tag != null) {
 		val name = stringResource(R.string.tag_named, tag.name)
-		Chosen(name, stringResource(R.string.filter_remove, name), { onGo(ItemPlace.Everything) }, Modifier.padding(start = 28.dp)) { TagDot(tag.color.toInt()) }
+		Chosen(name, stringResource(R.string.filter_remove, name), { onGo(ItemPlace.Everything) }, Modifier.padding(start = 28.dp, top = 4.dp, bottom = 4.dp)) { TagDot(tag.color.toInt()) }
 	}
 	if (places != null)
 		when (choosing) {

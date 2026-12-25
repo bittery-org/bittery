@@ -147,7 +147,7 @@ private fun whatIsLost(vault: VaultProjection, itemCount: Int): String {
 			1 -> stringResource(R.string.vault_delete_one)
 			else -> stringResource(R.string.vault_delete_many, itemCount)
 		}
-	return if (vault.peopleCount > 1) stringResource(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what."
+	return if (itemCount > 0 && vault.peopleCount > 1) stringResource(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what."
 }
 
 @Composable
