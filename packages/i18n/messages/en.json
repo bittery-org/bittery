@@ -805,6 +805,7 @@
 	"form_new_leave_text": "You have not saved it yet.",
 	"form_leave": "Discard",
 	"form_stay": "Keep editing",
+	"form_kept_files": "Your files are no longer attached. Choose them again.",
 	"form_name_ask_login": "Netflix or netflix.com",
 	"form_name_ask_card": "Personal Visa",
 	"form_name_ask_note": "Alarm system",

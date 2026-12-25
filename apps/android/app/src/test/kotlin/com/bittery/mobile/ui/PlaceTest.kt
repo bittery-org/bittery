@@ -5,6 +5,7 @@ import androidx.navigation3.runtime.NavKey
 import com.bittery.mobile.ui.root.MainPlace
 import com.bittery.mobile.ui.root.Place
 import com.bittery.mobile.ui.root.endsSearch
+import com.bittery.mobile.ui.root.goOnWriting
 import com.bittery.mobile.ui.root.goTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,18 @@ class PlaceTest {
 			assertFalse((found + page).endsSearch(found))
 			assertFalse(found.endsSearch(found + page))
 		}
+	}
+
+	@Test
+	fun `the form that somebody was in opens again, and one of an Item that is gone becomes a new one`() {
+		val places = NavBackStack<NavKey>(Place.Items)
+		places.goOnWriting("bank", "home")
+		places.goOnWriting("bank", "home")
+		assertEquals(listOf(Place.Items, Place.EditItem("bank")), places.toList())
+		places.goOnWriting(null, "home")
+		assertEquals(listOf(Place.Items, Place.NewItem("home")), places.toList())
+		places.goOnWriting("bank", "home")
+		assertEquals("another form is never taken away", listOf(Place.Items, Place.NewItem("home")), places.toList())
 	}
 
 	@Test

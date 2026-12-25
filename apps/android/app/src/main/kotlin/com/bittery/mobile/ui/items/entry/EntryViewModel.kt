@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.protocol.DraftPlace
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemDraftField
@@ -41,6 +42,7 @@ import com.bittery.mobile.ui.root.open
 import com.bittery.mobile.ui.settings.shownName
 import com.bittery.mobile.ui.text
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 
 /** The Item is saved, and these files of it are not. Nobody should find that out later. */
 class FilesLeft(val item: Saved.Done, val files: List<AttachedFile>, @StringRes val problem: Int, val isSending: Boolean = false)
@@ -66,6 +69,9 @@ sealed interface Saved {
 	/** Nothing is saved, and the form stays with everything in it. */
 	class Problem(@StringRes val text: Int) : Saved
 }
+
+/** Nobody waits for each letter. */
+private const val PAUSE_MS = 1_000L
 
 /** Core shows an Item in its new Vault at once. */
 private const val THERE_WITHIN_MS = 5_000L
@@ -125,6 +131,10 @@ class EntryViewModel(
 
 	private fun isFileChanged(file: AttachedFile) = file.new != null || file in form.removed || file.name.text.toString() != namesBefore[file.id]
 
+	/** Somebody had chosen some before Bittery locked, and only they can do it again. */
+	var areFilesGone by mutableStateOf(false)
+		private set
+
 	private val removedPasskeys get() = form.passkeys.filter { it in form.removed }.map { it.credentialId }
 
 	/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
@@ -143,28 +153,14 @@ class EntryViewModel(
 	/** The name that a website in the line for the name stands for. */
 	private var nameOfWebsite: String? = null
 
-	init {
-		viewModelScope.launch {
-			if (itemId != null) open(itemId)
-			else {
-				help()
-				form.text(Line.Title).setTextAndPlaceCursorAtEnd(title)
-			}
-		}
-		viewModelScope.launch {
-			val changes = Line.entries.map { line -> snapshotFlow { form.text(line).text.toString() }.drop(1).map { line } }
-			merge(*changes.toTypedArray()).collect { if (form.problem == it) form.problem = null }
-		}
-		viewModelScope.launch {
-			// A link for an authenticator, pasted in the place of the key.
-			snapshotFlow { form.text(Line.CodeKey).text.toString() }.collectLatest { if (it.contains("://")) readLink(it) }
-		}
-	}
-
 	private suspend fun open(itemId: String) {
 		val opened = read(itemId) { true }
 		val key = if (opened.content.hasTotp) answerTo(RuntimeRequest.ItemTotpKey(accountId, itemId)) as? RuntimeResponse.ItemTotpKey else null
-		start = opened.content.data.editable(key?.key)
+		begin(opened, opened.content.data.editable(key?.key))
+	}
+
+	private fun begin(opened: OpenedItem, draft: EditableItemDraft) {
+		start = draft
 		form.vaultId = opened.content.vaultId
 		firstVaultId = opened.content.vaultId
 		beginWith(start)
@@ -175,6 +171,28 @@ class EntryViewModel(
 		before = opened
 	}
 
+	private fun goOn(kept: KeptForm) {
+		if (kept.before != null) begin(kept.before, kept.start) else choose(kept.form.category)
+		form.goOn(kept.form)
+		areFilesGone = kept.hadFiles
+	}
+
+	/** Hands Core what somebody writes, a moment after they have paused, so that a Lock takes nothing away. */
+	private suspend fun keepOverLock(isKept: Boolean) {
+		var isKept = isKept
+		snapshotFlow { if (isSaving || left != null) null else Writing(form.written().takeIf { isChanged }) }.collectLatest { writing ->
+			if (writing == null) return@collectLatest
+			delay(PAUSE_MS)
+			val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
+			// It only helps. The form works without it.
+			if (writing.form != null) answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || form.files.any { it.new != null })), place, form.vaultId.orEmpty()))
+			else if (isKept) answerTo(RuntimeRequest.DropDraft(accountId))
+			isKept = writing.form != null
+		}
+	}
+
+	private data class Writing(val form: WrittenForm?)
+
 	private suspend fun read(itemId: String, isMeant: (OpenedItem) -> Boolean) =
 		core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).map { (it as RuntimeProjection.OpenItem?)?.value?.item }.filterNotNull().first(isMeant)
 
@@ -183,6 +201,14 @@ class EntryViewModel(
 		form.fill(draft, dates)
 		form.begin()
 		first = form.draft(draft, dates)
+	}
+
+	/** Right after a sign-in the Vaults come later than the form. Whoever has chosen one keeps it. */
+	fun offerVault(vaultId: String) {
+		if (!isNew || form.vaultId != null) return
+		form.vaultId = vaultId
+		firstVaultId = vaultId
+		form.isVaultMissing = false
 	}
 
 	/** Another kind of Item. What it has no line for waits until somebody changes back. */
@@ -409,6 +435,26 @@ class EntryViewModel(
 
 	private suspend fun answerTo(request: RuntimeRequest): RuntimeResponse? =
 		(core.request(request) as? RuntimeOutcome.Succeeded)?.value
+
+	// Below everything that it needs, because it begins at once.
+	init {
+		viewModelScope.launch {
+			val kept = core.keptForm(accountId)?.takeIf { it.itemId == itemId }
+			if (kept != null) goOn(kept.form)
+			else if (itemId != null) open(itemId)
+			if (isNew) help()
+			if (isNew && kept == null) form.text(Line.Title).setTextAndPlaceCursorAtEnd(title)
+			keepOverLock(isKept = kept != null)
+		}
+		viewModelScope.launch {
+			val changes = Line.entries.map { line -> snapshotFlow { form.text(line).text.toString() }.drop(1).map { line } }
+			merge(*changes.toTypedArray()).collect { if (form.problem == it) form.problem = null }
+		}
+		viewModelScope.launch {
+			// A link for an authenticator, pasted in the place of the key.
+			snapshotFlow { form.text(Line.CodeKey).text.toString() }.collectLatest { if (it.contains("://")) readLink(it) }
+		}
+	}
 
 	override fun onCleared() = form.forget()
 
