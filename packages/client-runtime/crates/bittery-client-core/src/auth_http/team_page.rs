@@ -114,7 +114,7 @@ impl AuthHttpClient<'_> {
                 let value = serde_json::from_slice(&body).map_err(|_| {
                     RuntimeError::new(
                         RuntimeErrorCode::AuthenticationUnavailable,
-                        "Team page response is invalid",
+                        "Server answer is invalid",
                     )
                 })?;
                 Ok(TeamPageHttpAnswer::Present(value))
@@ -135,12 +135,12 @@ impl AuthHttpClient<'_> {
                 Err(refused_server_answer(
                     status,
                     problem,
-                    "Team page read failed",
+                    "Server refused the read",
                 ))
             }
             HttpResponse::Cancelled => Err(RuntimeError::new(
                 RuntimeErrorCode::Cancelled,
-                "Team page read cancelled",
+                "Server read cancelled",
             )),
             HttpResponse::NetworkFailure => {
                 Err(RuntimeError::new(unreachable, "Server is unreachable"))

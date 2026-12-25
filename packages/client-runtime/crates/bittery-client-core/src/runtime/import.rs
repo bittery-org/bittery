@@ -1,11 +1,6 @@
-//! Durable Import batch acceptance.
-//!
-//! This module is production-reachable today: a host calls `importItems` and the request lands
-//! here through ordinary dispatch of `RuntimeRequest::ImportItems`. Rust mints every Item ID,
-//! encrypts every draft, freezes one ordered immutable request, and accepts it atomically, so an
-//! accepted batch survives a restart from the moment this returns.
-//!
-//! It is sent like every other Operation.
+//! Accepts a batch of imported Items as one Operation: an ID for each, everything sealed, and one
+//! request that never changes. It is stored at once, so it survives a restart from the moment this
+//! returns.
 
 use super::vault_key::{sealing_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;

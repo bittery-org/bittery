@@ -24,37 +24,7 @@ enum TeamScenario {
     HoldMembers,
 }
 
-struct TeamPageServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: TeamScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
-
-impl TeamPageServer {
-    fn new(scenario: TeamScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    fn paths(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| {
-                url::Url::parse(request["url"].as_str().unwrap())
-                    .unwrap()
-                    .path()
-                    .to_owned()
-            })
-            .collect()
-    }
-}
+type TeamPageServer = ScenarioServer<TeamScenario>;
 
 fn problem(status: u16, body: Value) -> String {
     let mut response = completed(status, serde_json::to_vec(&body).unwrap());
@@ -79,8 +49,7 @@ impl SerializedHttpExecutor for TeamPageServer {
             .filter(|candidate| candidate.as_str() == path.as_str())
             .count();
         if self.scenario == TeamScenario::HoldMembers && path.ends_with("/members") {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         if path == "/api/v1/teams/current" {
             match self.scenario {

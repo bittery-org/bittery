@@ -16,37 +16,9 @@ enum UserScenario {
     Hold,
 }
 
-struct CurrentUserServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: UserScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type CurrentUserServer = ScenarioServer<UserScenario>;
 
 impl CurrentUserServer {
-    fn new(scenario: UserScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    fn paths(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| {
-                url::Url::parse(request["url"].as_str().unwrap())
-                    .unwrap()
-                    .path()
-                    .to_owned()
-            })
-            .collect()
-    }
-
     fn authorizations(&self, path: &str) -> Vec<String> {
         self.requests
             .lock()
@@ -89,8 +61,7 @@ impl SerializedHttpExecutor for CurrentUserServer {
         }
         assert_eq!(path, "/api/v1/users/me", "unexpected Current User route");
         if self.scenario == UserScenario::Hold {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         match self.scenario {
             UserScenario::NetworkFailure => {

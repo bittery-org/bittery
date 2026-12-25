@@ -34,33 +34,9 @@ enum AdminScenario {
     Hold(&'static str, &'static str),
 }
 
-struct AdminServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: AdminScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type AdminServer = ScenarioServer<AdminScenario>;
 
 impl AdminServer {
-    fn new(scenario: AdminScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    /// `METHOD path` for every request, in order.
-    fn calls(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| format!("{} {}", method(request), path(request)))
-            .collect()
-    }
-
     fn only(&self, expected_method: &str, expected_path: &str) -> Value {
         let requests = self.requests.lock().unwrap();
         let matching: Vec<&Value> = requests
@@ -134,8 +110,7 @@ impl SerializedHttpExecutor for AdminServer {
         if matches!(self.scenario, AdminScenario::Hold(held_method, held_path)
             if held_method == method && held_path == path)
         {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         let command = method != "GET";
         if path != REFRESH {

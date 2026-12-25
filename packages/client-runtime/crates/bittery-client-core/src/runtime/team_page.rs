@@ -1,4 +1,4 @@
-//! A closed authenticated foreground read for the existing Web Team page.
+//! Reads the Team page from the Server. It is not stored.
 use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::give_access::vaults_here;
 use super::*;
