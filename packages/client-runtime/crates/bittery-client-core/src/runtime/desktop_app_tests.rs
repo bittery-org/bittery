@@ -248,6 +248,28 @@ async fn an_extension_that_was_signed_out_from_elsewhere_keeps_nothing() {
     assert!(!both.extension.has_unlock_material().await);
 }
 
+/// Somebody signs in to the extension again while the app is locked.
+#[tokio::test]
+async fn a_sign_in_while_the_app_has_locked_waits_for_the_app() {
+    let both = both().await;
+    let account_id = account();
+    both.extension
+        .request(RuntimeRequest::SignOut { account_id })
+        .await
+        .unwrap();
+    both.app.lock().await;
+    both.hear().await;
+
+    let signed_in = both.extension.request(full_sign_in(PASSWORD)).await;
+    assert!(matches!(signed_in, Ok(RuntimeResponse::SignedIn { .. })));
+    let access = both.extension.status().access;
+    assert_eq!(access, AccountAccessState::Locked);
+
+    both.app.unlock().await;
+    both.hear().await;
+    assert!(both.is_open());
+}
+
 #[tokio::test]
 async fn what_was_locked_here_by_hand_stays_locked_until_the_app_was_locked_too() {
     let both = after_the_start().await;
