@@ -19,6 +19,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { useFrame } from "../frame/frame-context";
+import { useMadePasswords } from "../items/entry/made-passwords";
 import { ItemUnder } from "../items/item-card";
 import { ItemTile } from "../items/item-tile";
 import { type Item, useItems } from "../items/items-provider";
@@ -29,7 +30,6 @@ import { LeakQuestion, LeakState, useLeakCheck } from "./leak-check";
 import type { PasswordGroup, PasswordReport } from "./password-report";
 import { usePasswordReport } from "./password-reports";
 import { leakWord, protectionWord } from "./protection-word";
-import { useWaitingPasswords } from "./waiting-passwords";
 
 /** Which passwords somebody should change, and how to change each of them. */
 export function SecurityPage() {
@@ -198,7 +198,7 @@ function PasswordRow({
 	const { m } = useI18n();
 	const { names, vaultById } = useItems();
 	const vault = vaultById.get(item.vaultId)?.name;
-	const waits = useWaitingPasswords().of(item) !== undefined;
+	const waits = useMadePasswords().waitingFor(item) !== undefined;
 	const isTwinHere = names.hasTwinInVault(item);
 	return (
 		<Row
@@ -253,11 +253,11 @@ function PasswordRow({
 function useWordAboutWaiting(openId: string | null) {
 	const { m } = useI18n();
 	const { items } = useItems();
-	const waiting = useWaitingPasswords();
+	const { waitingFor } = useMadePasswords();
 	const lastId = useRef(openId);
 	useEffect(() => {
 		const last = items.find(({ id }) => id === lastId.current);
-		if (openId === null && last && waiting.of(last))
+		if (openId === null && last && waitingFor(last))
 			toast(m.change_waits_here());
 		lastId.current = openId;
 	});
