@@ -97,6 +97,25 @@ struct RootModelTests {
 		await watching(core, "gone") { await shows(.unlock(.lena), $0) }
 	}
 
+	/// Two of them have ended. "Cancel" must not lead from one to the other.
+	@Test(.timeLimit(.minutes(1))) func theWayBackLeadsToAnAccountThatIsStillHere() async {
+		func ended(_ id: String, _ reason: AccountWaitingReason?) -> AccountStatus {
+			var account = AccountStatus.lena
+			(account.accountId, account.access, account.waitingReason) = (id, .signedOut, reason)
+			return account
+		}
+		let (nora, jonas) = (ended("nora", .accountDeleted), ended("jonas", nil))
+		await watching(FakeCore(accounts: [nora, jonas, .lena]), "nora") { model in
+			await shows(.signIn(nora), model)
+			await model.leaveEnded()
+			await shows(.unlock(.lena), model)
+		}
+		await watching(FakeCore(accounts: [nora, jonas]), "nora") { model in
+			await shows(.signIn(nora), model)
+			#expect(model.wayBack == nil)
+		}
+	}
+
 	@Test(.timeLimit(.minutes(1))) func brokenStorageIsToldApartAndCanComeBack() async {
 		let core = FakeCore(failure: .storageUnavailable)
 		await watching(core) { await shows(.brokenStorage, $0) }
