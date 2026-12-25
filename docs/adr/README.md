@@ -15,7 +15,16 @@ those rather than restating them.
 
 ## Records
 
-- [0010 — Desktop renderer crypto runs in a WASM worker](0010-desktop-renderer-crypto-runs-in-a-wasm-worker.md)
+- [0001 — All cryptography lives in one Rust core](0001-single-rust-crypto-core-for-every-platform.md)
+- [0002 — Server domain services own their SQL](0002-server-services-own-their-sql.md)
+- [0003 — Every out-of-band secret is stored only as a digest](0003-secret-tokens-are-stored-only-as-digests.md)
+- [0004 — A reachable desktop app decides about locking](0004-reachable-desktop-app-owns-lock-state.md)
+- [0005 — The extension vault session is a pure reducer](0005-vault-session-is-a-pure-reducer-that-imports-nothing.md): superseded by 0014
+- [0006 — Reading the vault session re-evaluates it](0006-reading-the-vault-session-re-evaluates-it.md): superseded by 0014
+- [0007 — The session manager stays as a facade](0007-session-manager-stays-as-a-facade.md): superseded by 0014
+- [0008 — Every TypeScript client shares `packages/core`](0008-shared-core-with-injected-platform-capabilities.md): superseded by 0014
+- [0009 — Key material crosses seams as an opaque `KeyRef`](0009-key-material-crosses-seams-as-an-opaque-keyref.md): superseded by 0014
+- [0010 — Desktop renderer crypto runs in a WASM worker](0010-desktop-renderer-crypto-runs-in-a-wasm-worker.md): superseded by 0014
 - [0011 — Axum REST and OpenAPI replace Qubit JSON-RPC](0011-axum-rest-openapi-replaces-qubit.md)
 - [0012 — One generated definition per cross-language type](0012-one-generated-definition-per-cross-language-type.md)
 - [0013 — Rotation plans coordinate Vault key rotation](0013-rotation-plans-coordinate-vault-key-rotation.md)

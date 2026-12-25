@@ -47,5 +47,6 @@ android-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", v
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "android" }
+android-test = { id = "com.android.test", version.ref = "android" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

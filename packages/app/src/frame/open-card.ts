@@ -44,8 +44,8 @@ export function useOpenCard(name: keyof OpenCardSearch) {
 				},
 				replace: isNext,
 				resetScroll: false,
-				// An import goes on behind the other settings.
-				ignoreBlocker: name === "setting",
+				// These pages ask about the card themselves, and what goes on behind it stays.
+				ignoreBlocker: name === "setting" || name === "person",
 			});
 		},
 		[navigate, history, name],

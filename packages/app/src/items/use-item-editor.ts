@@ -1,4 +1,7 @@
-import type { RuntimeItemEdit } from "@bittery/client-runtime/client";
+import {
+	type RuntimeItemEdit,
+	RuntimeRequestError,
+} from "@bittery/client-runtime/client";
 import {
 	errorText,
 	isCancelled,
@@ -17,6 +20,7 @@ import {
 	useMoveItem,
 	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
+import { useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import type { Item } from "./items-provider";
@@ -50,6 +54,7 @@ export function useIsLeftBehind() {
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
 	const toast = useToast();
+	const dropDraft = useDropDraft(accountId);
 	const { items } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
 	const moveItem = useMoveItem();
@@ -57,8 +62,6 @@ export function useItemEditor(accountId: string | null) {
 	const [opened, setOpened, readOpened] = useAccountPresentationState<{
 		item: Item;
 		written: { current: Writing | null };
-		/** It is in another Vault by now, and only its files are missing there. */
-		hasMoved?: boolean;
 	}>(accountId);
 	const isGone = useIsLeftBehind();
 	const item = opened && !isGone(opened.item) ? opened.item : null;
@@ -68,25 +71,31 @@ export function useItemEditor(accountId: string | null) {
 		item,
 		/** What somebody has written in the form so far. */
 		written: opened?.written,
-		open: (item: Item) => setOpened({ item, written: { current: null } }),
+		open: (item: Item, written: Writing | null = null) =>
+			setOpened({ item, written: { current: written } }),
 		close: () => setOpened(null),
 		/**
 		 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits
 		 * to be sent. So they go first. If one is refused, the form stays and knows what is done already.
 		 *
 		 * An Item that goes to another Vault goes there first, together with what somebody wrote, and its
-		 * files follow. So nobody in the Vault that it leaves gets to see any of it.
+		 * files follow. So nobody in the Vault that it leaves gets to see any of it. Each step names the
+		 * chosen Vault, and Core lets nothing into another one.
 		 * Answers whether the Item has everything now.
 		 */
 		async submit(
-			{ data, removedPasskeys, files: changes, vaultId }: ItemChange,
+			{ data, removedPasskeys, files: changes, vaultId, savedIn }: ItemChange,
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
-			const isMoving = vaultId !== item.vaultId;
-			const now = opened?.hasMoved && items.find(({ id }) => id === item.id);
-			const { projection } = now || item;
-			const changeFiles = async (vaultId?: string) => {
+			const hasMoved = savedIn !== item.vaultId;
+			const arrived = items.find(
+				({ id, vaultId, unsaved }) =>
+					id === item.id && vaultId === savedIn && !unsaved,
+			);
+			const now = hasMoved && arrived ? arrived : item;
+			const isMoving = hasMoved || vaultId !== item.vaultId;
+			const changeFiles = async () => {
 				for (const { id, name, file } of changes.added) {
 					const { attachmentId } = await files.upload.mutateAsync({
 						accountId: item.accountId,
@@ -110,20 +119,30 @@ export function useItemEditor(accountId: string | null) {
 			};
 			const close = () => {
 				// Somebody may have gone on to another form meanwhile.
-				if (readOpened()?.item === item) setOpened(null);
+				if (readOpened()?.item !== item) return;
+				setOpened(null);
+				dropDraft();
+			};
+			const giveUp = () => {
+				const isWithoutFiles = changes.added.length > 0;
+				toast.error(m.unsaved_status(), {
+					description: isWithoutFiles ? m.form_kept_files() : undefined,
+				});
+				close();
+				return false;
 			};
 			const count = Object.values(changes).flat().length;
 			if (!isMoving && count > 0) {
 				// A file that is gone does not come back when Core refuses the rest.
-				if (data) await checkItem.mutateAsync({ item: projection, data });
+				if (data) await checkItem.mutateAsync({ item: item.projection, data });
 				await changeFiles();
 			}
 			const edit = data
 				? await updateItem.mutateAsync({
-						item: projection,
+						item: now.projection,
 						data,
 						removedPasskeys,
-						targetVaultId: isMoving ? vaultId : undefined,
+						targetVaultId: vaultId,
 					})
 				: null;
 			if (edit && edit.type !== "accepted") {
@@ -136,18 +155,28 @@ export function useItemEditor(accountId: string | null) {
 				close();
 				return true;
 			}
-			if (!edit)
-				await moveItem.mutateAsync({
-					accountId: item.accountId,
-					itemId: item.id,
-					targetVaultId: vaultId,
-				});
+			if (!edit) {
+				// The Server has refused the move since.
+				if (hasMoved && !arrived) return giveUp();
+				if (vaultId !== now.vaultId)
+					await moveItem.mutateAsync({
+						accountId: item.accountId,
+						itemId: item.id,
+						targetVaultId: vaultId,
+					});
+			}
 			if (count > 0) {
 				progress.moved();
 				try {
-					await changeFiles(vaultId);
+					await changeFiles();
 				} catch (error) {
 					if (isCancelled(error)) return false;
+					// The Server has refused the move. Core has what somebody wrote, and nobody but them the files.
+					if (
+						error instanceof RuntimeRequestError &&
+						error.code === "NOT_APPLIED"
+					)
+						return giveUp();
 					const title = data?.title.trim() ?? item.title;
 					toast.error(
 						count === 1
@@ -155,13 +184,6 @@ export function useItemEditor(accountId: string | null) {
 							: m.files_left_title_many({ title, count }),
 						{ description: errorText(error) },
 					);
-					const opened = readOpened();
-					if (opened?.item === item)
-						setOpened({
-							...opened,
-							item: { ...item, vaultId },
-							hasMoved: true,
-						});
 					return false;
 				}
 			}

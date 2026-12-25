@@ -253,11 +253,11 @@ impl SerializedHttpExecutor for VaultServer {
                 .collect();
             answer(
                 &json!({ "events": events, "cursor": { "id": "history_0" }, "hasMore": false,
-                "requiresFullRefresh": false, "historyId": "history" }),
+                "requiresFullRefresh": false, "wasRestored": false }),
             )
         } else if path.ends_with("/sync/bootstrap") {
             let state = self.state.lock().unwrap();
-            let mut page = json!({ "nextCursor": null, "syncCursor": { "id": "history_0" }, "historyId": "history", "hasMore": false });
+            let mut page = json!({ "nextCursor": null, "syncCursor": { "id": "history_0" }, "hasMore": false });
             if url.query().unwrap().contains("phase=vaults") {
                 page["phase"] = json!("vaults");
                 page["vaults"] = crate::test_fixtures::as_sent([&state.vault]);

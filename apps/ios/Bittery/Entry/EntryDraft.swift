@@ -1,7 +1,7 @@
 import Foundation
 
 /// The lines of a form that hold one text.
-enum TextName: String, Hashable, CaseIterable {
+enum TextName: String, Codable, Hashable, CaseIterable {
 	case title, website, username, password, notes, note
 	case holder, cardNumber, expiryDate, cvv, pin, billingAddress
 	case firstName, middleName, lastName, email, dateOfBirth
@@ -10,18 +10,18 @@ enum TextName: String, Hashable, CaseIterable {
 }
 
 /// A line that only stands in the form if somebody wants it.
-enum OptionalLine: Hashable {
+enum OptionalLine: Codable, Hashable {
 	case text(TextName)
 	case codeKind, tags
 }
 
-struct CodeKind: Hashable {
+struct CodeKind: Codable, Hashable {
 	var algorithm = TotpAlgorithm.sha1
 	var digits = 6
 	var period = 30
 }
 
-struct Website: Identifiable, Hashable {
+struct Website: Codable, Identifiable, Hashable {
 	var id = UUID().uuidString
 	var url = ""
 }
@@ -118,6 +118,33 @@ struct EntryDraft: Hashable {
 	private static let optional: Set<TextName> = [
 		.notes, .codeIssuer, .billingAddress, .middleName, .email, .dateOfBirth, .identityCard, .passport, .license, .ssn,
 	]
+
+	/// What outlives a Lock. Files are not in it: they can be large, and somebody chooses them again.
+	struct Kept: Codable, Equatable {
+		var category: ItemCategory
+		var vaultId: String
+		var texts: [TextName: String]
+		var code: CodeKind
+		var websites: [Website]
+		var phones: [PhoneNumber]
+		var addresses: [Address]
+		var fields: [CustomField]
+		var tags: [String]
+		var lines: Set<OptionalLine>
+		var removed: Set<String>
+	}
+
+	var kept: Kept {
+		Kept(
+			category: category, vaultId: vaultId, texts: texts, code: code, websites: websites, phones: phones, addresses: addresses, fields: fields,
+			tags: tags, lines: lines, removed: removed.subtracting(files.map(\.id)))
+	}
+
+	mutating func bringBack(_ kept: Kept) {
+		(category, vaultId, texts, code) = (kept.category, kept.vaultId, kept.texts, kept.code)
+		(websites, phones, addresses, fields) = (kept.websites, kept.phones, kept.addresses, kept.fields)
+		(tags, lines, removed) = (kept.tags, kept.lines, kept.removed)
+	}
 
 	/// Another kind. What it has no line for stays in here, for whoever changes back.
 	mutating func change(to blank: EntryDraft) {

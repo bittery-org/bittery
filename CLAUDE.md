@@ -1,7 +1,7 @@
 # Bittery
 
-Zero-knowledge password manager: a Rust Server with Web, Desktop and Extension clients. Native mobile
-apps follow.
+Zero-knowledge password manager: a Rust Server that people host themselves, with Web, Desktop, Extension
+and native Android and iOS apps.
 Client behaviour lives once, in the shared Rust Runtime `packages/client-runtime`. The clients are its
 hosts.
 
@@ -29,6 +29,9 @@ hosts.
 - One test: `pnpm --filter <pkg> exec bun test <file>`,
   `cargo test --manifest-path <Cargo.toml> <name>`, or
   `pnpm --filter web exec playwright test <spec>` (slow: rebuilds the Server).
+- Android, in `apps/android`: `./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug`. iOS:
+  `apps/ios/prepare.sh` before the first build and after a change of Core, then the scheme `Bittery` in
+  Xcode. `.github/workflows/ci.yml` has both in full.
 - Format: `pnpm exec biome check --write <files>`.
 - Before a ticket is done: `pnpm check:ci`, and `pnpm check:ci:rust` if Rust changed.
 

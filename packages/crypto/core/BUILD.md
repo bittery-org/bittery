@@ -1,8 +1,7 @@
 # Building Bittery Crypto
 
-The cryptographic implementation lives in `crates/bittery-crypto-core`. The
-`bittery-crypto-api` UniFFI crate exposes the shared asynchronous client API and is the
-source for the generated WASM bindings.
+The cryptographic implementation lives in `crates/bittery-crypto-core`. The build for the browser puts the
+Runtime (`packages/client-runtime`) and the bindings of the `bittery-crypto-api` UniFFI crate into one WASM file.
 
 ## Prerequisites
 
@@ -43,7 +42,8 @@ fresh checkout can typecheck and resolve bindings; only the WASM binary is ignor
 - `packages/crypto/wasm/generated/bittery_crypto_api*.ts`: the UniFFI TypeScript bindings;
 - `packages/crypto/wasm/generated/wasm-bindgen/`: the JavaScript and `.d.ts` emitted by
   wasm-bindgen; and
-- `packages/crypto/wasm/index.ts`: the generated initialization entrypoint.
+- `packages/crypto/wasm/index.ts`: the generated initialization entrypoint. Web and the extension load
+  `runtime.ts` beside it, which is written by hand and leaves the crypto bindings out.
 
 `packages/crypto/wasm/package.json` is intentionally tracked. A fresh worktree therefore
 has a resolvable workspace package before generation, so `pnpm install` can install ubrn;

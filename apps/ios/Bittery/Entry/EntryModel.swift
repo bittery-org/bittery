@@ -27,13 +27,70 @@ final class EntryModel {
 	private let accountId: String
 	private let messages: Messages
 
-	init(core: any CoreClient, accountId: String, messages: Messages, draft: EntryDraft) {
+	/// Somebody had chosen files before the Lock, and they are not here any more.
+	private(set) var lacksFiles = false
+	/// What Core has of this form.
+	private var kept: KeptForm?
+	private var isClosed = false
+	/// What Core is asked about the draft, one after the other.
+	private var turn: Task<Void, Never>?
+	/// The Server has refused all of it. What somebody wrote waits among the changes that were not saved.
+	private(set) var isRefused = false
+
+	init(core: any CoreClient, accountId: String, messages: Messages, draft: EntryDraft, kept: KeptForm? = nil) {
 		(self.core, self.accountId, self.messages, self.draft, start, edits) = (core, accountId, messages, draft, draft, nil)
+		bringBack(kept)
 	}
 
-	init(core: any CoreClient, accountId: String, messages: Messages, editing item: ItemProjection) {
+	init(core: any CoreClient, accountId: String, messages: Messages, editing item: ItemProjection, kept: KeptForm? = nil) {
 		let draft = EntryDraft(item)
 		(self.core, self.accountId, self.messages, self.draft, start, edits) = (core, accountId, messages, draft, draft, item)
+		bringBack(kept)
+	}
+
+	private func bringBack(_ form: KeptForm?) {
+		guard let form else { return }
+		draft.bringBack(form.draft)
+		(kept, lacksFiles) = (form, form.lacksFiles)
+		own = Set(TextName.allCases.filter { !draft[$0].isEmpty })
+	}
+
+	/// A Lock can come at any time, and then this is what is left of the form.
+	func keep() async {
+		if isSaving || left != nil || isClosed { return }
+		guard isChanged else { return await drop() }
+		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
+		guard form != kept, let content = form.content else { return }
+		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
+		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
+		await inTurn { [self] in
+			if !isClosed, case .succeeded = await core.request(request) { kept = form }
+		}
+	}
+
+	func close() async {
+		isClosed = true
+		await drop()
+	}
+
+	/// Nothing of it is worth keeping any more.
+	private func drop() async {
+		await inTurn { [self] in
+			if kept == nil { return }
+			kept = nil
+			_ = await core.request(.dropDraft(accountId: accountId))
+		}
+	}
+
+	/// A task of its own, because the page may go while Core is busy. What it keeps then still has to be dropped.
+	private func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+		let before = turn
+		let mine = Task {
+			await before?.value
+			await work()
+		}
+		turn = mine
+		await mine.value
 	}
 
 	var isNew: Bool { edits == nil }
@@ -198,6 +255,7 @@ final class EntryModel {
 		switch await core.request(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			await noteMade()
+			await drop()
 			if !isNew { return await finishFiles(of: itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
@@ -227,6 +285,7 @@ final class EntryModel {
 	/// The Item is in its new Vault. What is left of its files goes there, and to no other.
 	private func finishFiles(of itemId: String) async -> String? {
 		if let problem = await changeFiles(of: itemId, in: draft.vaultId) {
+			if await isRefused(itemId, problem) { return nil }
 			let files = draft.files.filter { isChanged($0) }
 			left = FilesLeft(itemId: itemId, files: files, problem: problem.isUnreachable ? .filesLeftOffline : problem.text)
 			return nil
@@ -234,6 +293,23 @@ final class EntryModel {
 		left = nil
 		messages.say(.itemChangesSaved)
 		return itemId
+	}
+
+	/// While a file waits for its Item, the Server can refuse the Item. Then no file will ever arrive, and nothing is saved.
+	private func isRefused(_ itemId: String, _ problem: RuntimeErrorCode) async -> Bool {
+		// Core says it once. Whoever sends again later only hears that the Item is not there.
+		isRefused = switch problem {
+		case .notApplied: true
+		// For an Item that was here before, it can also be the file that is gone.
+		case .authorityMissing: if isNew { true } else { await core.item(itemId, of: accountId)?.vaultId != draft.vaultId }
+		default: false
+		}
+		if isRefused {
+			// What somebody wrote waits, but the files that they chose do not.
+			let hadFiles = draft.files.contains { $0.chosen != nil }
+			messages.problem(hadFiles ? "\(String(localized: .unsavedStatus)). \(String(localized: .formKeptFiles))" : .unsavedStatus)
+		}
+		return isRefused
 	}
 
 	private func isChanged(_ file: EntryFile) -> Bool {
@@ -252,6 +328,7 @@ final class EntryModel {
 	private func send(_ files: [EntryFile], of itemId: String) async -> String? {
 		for (index, file) in files.enumerated() {
 			if case .failed(let error) = await upload(file, to: itemId) {
+				if await isRefused(itemId, error.code) { return nil }
 				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.code.text)
 				return nil
 			}

@@ -12,6 +12,7 @@ import type {
 	CreateShareDraft,
 	DesktopAppAccount,
 	FilledValue,
+	FormDraft,
 	ItemDraftField,
 	ItemSuggestions,
 	ItemsProjection,
@@ -73,6 +74,7 @@ export type {
 	EditableItemDraft,
 	EditableLoginItemData,
 	FilledValue,
+	FormDraft,
 	FromDesktopApp,
 	IdentityItemData,
 	ImportItemDraft,
@@ -1049,6 +1051,17 @@ export interface RuntimeClient {
 	countTwins(
 		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
 	): Promise<number>;
+	/**
+	 * Keeps what somebody is writing over the next Lock, in memory and sealed. The last one replaces the one
+	 * before. `content` is in the words of the host, which gets it back from `readDraft`.
+	 */
+	keepDraft(
+		input: Omit<Extract<RuntimeRequest, { type: "keepDraft" }>, "type">,
+	): Promise<void>;
+	/** Asked right after an unlock. */
+	readDraft(accountId: string): Promise<FormDraft | null>;
+	/** Somebody has closed the form, or has saved a new Item with it. */
+	dropDraft(accountId: string): Promise<void>;
 	/** What goes with this Vault, also what nobody can read here. `items` are those outside the Trash. */
 	countVaultItems(
 		input: Omit<Extract<RuntimeRequest, { type: "countVaultItems" }>, "type">,
@@ -2051,6 +2064,20 @@ export function createRuntimeClient(
 				undefined,
 			);
 			return suggestions;
+		},
+		async keepDraft(input) {
+			await call({ type: "keepDraft", ...input }, "noted", undefined);
+		},
+		async readDraft(accountId) {
+			const { draft } = await call(
+				{ type: "readDraft", accountId },
+				"draftRead",
+				undefined,
+			);
+			return draft ?? null;
+		},
+		async dropDraft(accountId) {
+			await call({ type: "dropDraft", accountId }, "noted", undefined);
 		},
 		async countVaultItems(input) {
 			const { items, trashed } = await call(

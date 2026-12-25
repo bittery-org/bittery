@@ -94,7 +94,7 @@ impl Runtime {
         let item = state
             .item(refused.target.item_id()?)
             .filter(|item| item.vault_id == body.source_vault_id && item.deleted_at.is_none())?;
-        let content = if refused.edited {
+        let content = if refused.has_content() {
             let overlay = refused.overlay.as_ref()?;
             if item.version.checked_add(1) != Some(overlay.version) {
                 return None;

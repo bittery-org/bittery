@@ -26,9 +26,6 @@ pub(crate) struct AccountState {
     pub opened_with: Option<String>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
-    /// Which history of the Server they belong to. A Server that was restored from a backup has another
-    /// one, and may miss what is here.
-    pub history: Option<String>,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
@@ -287,7 +284,6 @@ impl AccountState {
             lock_epoch: 0,
             opened_with: None,
             cursor: SyncCursor::Cold,
-            history: None,
             needs_refresh: true,
             travel_policy: None,
             complete_at_ms: None,
@@ -404,6 +400,11 @@ impl AccountState {
         later.sort_by_key(|it| it.position);
         let last_content = later.iter().rfind(|it| it.has_content());
         let mut kept = OperationRecord::clone(last_content.unwrap_or(&refused));
+        let before = later.iter().chain([&refused]);
+        let before = before.filter(|it| it.position < kept.position);
+        let mut left: Vec<_> = before.flat_map(|it| it.vault_ids()).collect();
+        left.retain(|vault_id| vault_id != kept.vault_id());
+        kept.came_from.extend(left);
         for ended in later.iter().chain([&refused]) {
             self.operations.remove(&ended.operation_id);
             if ended.operation_id != kept.operation_id {
@@ -771,7 +772,6 @@ impl AccountState {
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;
-        self.history = None;
         self.needs_refresh = true;
     }
 }

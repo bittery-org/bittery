@@ -222,8 +222,8 @@ pub(super) struct ServerState {
     /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
     pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
-    /// Every place in the events belongs to it. A Server that is restored begins another one.
-    history: String,
+    /// How many events there ever were. No restore changes that, so no two events have the same ID.
+    issued_events: usize,
     /// Cursors that this Server does not know any more.
     pub(super) forgotten_cursors: Vec<String>,
     /// Refuses the key of every Vault as replaced.
@@ -493,7 +493,6 @@ impl ServerState {
         self.vaults = backup.vaults.clone();
         self.items = backup.items.clone();
         self.events = backup.events.clone();
-        self.history = format!("{}-restored", self.history);
     }
 
     pub(super) fn open_sessions(&self) -> usize {
@@ -660,7 +659,9 @@ impl ServerState {
         entity_id: &str,
         vault_id: Option<&str>,
     ) {
-        let id = format!("{:08}", self.events.len() + 1);
+        self.issued_events += 1;
+        // The place in the log, and a part that is another one after a restore.
+        let id = format!("{:08}-{}", self.events.len() + 1, self.issued_events);
         self.events.push(json!({
             "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
             "vaultId": vault_id, "clientId": null, "metadata": null, "timestamp": "1700000000000",
@@ -674,7 +675,7 @@ impl ServerState {
     }
 
     fn place(&self, event_id: &str) -> Value {
-        json!({ "id": format!("{}_{event_id}", self.history) })
+        json!({ "id": format!("place_{event_id}") })
     }
 
     fn refusal(&self, vault_id: &str, key_version: &Value) -> Option<&'static str> {
@@ -703,7 +704,7 @@ impl ServerState {
             encrypted_by_user_id: USER.into(),
             last_modified_by: USER.into(),
             created_at: CREATED_AT.into(),
-            updated_at: CREATED_AT.into(),
+            updated_at: super::create::rfc3339(self.now_ms).unwrap(),
             in_vault_since: super::create::rfc3339(self.now_ms).unwrap(),
             deleted_at: None,
             attachments: Vec::new(),
@@ -724,6 +725,7 @@ impl ServerState {
             ("PUT", ["vaults", vault_id, "items", item_id]) => {
                 let result = match self.refusal(vault_id, &body["vaultKeyVersion"]) {
                     Some(code) => rejected(code),
+                    None if self.item_mut(item_id).is_some() => rejected("item_id_conflict"),
                     None => self.new_item(vault_id, item_id, &body),
                 };
                 ("create_item", result)
@@ -828,6 +830,12 @@ impl ServerState {
         if let Some(code) = self.refusal(vault_id, &body["vaultKeyVersion"]) {
             return rejected(code);
         }
+        if items
+            .iter()
+            .any(|item| self.item_mut(&text(item, "itemId")).is_some())
+        {
+            return rejected("item_id_conflict");
+        }
         for item in items {
             self.new_item(vault_id, &text(item, "itemId"), item);
         }
@@ -896,6 +904,7 @@ impl ServerState {
         let now = super::create::rfc3339(self.now_ms).unwrap();
         let item = self.item_mut(item_id).unwrap();
         item.version += 1;
+        item.updated_at = now.clone();
         match kind {
             "trash_item" => item.deleted_at = Some(CREATED_AT.into()),
             "restore_item" => item.deleted_at = None,
@@ -1065,7 +1074,6 @@ impl ServerState {
             "hasMore": end < rows.len(),
             "nextCursor": (end < rows.len()).then(|| format!("row-{end}")),
             "syncCursor": watermark,
-            "historyId": self.history,
         });
         page[query["phase"].as_str()] = json!(rows[start.min(end)..end]);
         completed(200, &page)
@@ -1088,19 +1096,18 @@ impl ServerState {
             return completed(
                 200,
                 &json!({ "events": [event], "cursor": { "id": id },
-                "hasMore": true, "requiresFullRefresh": false, "historyId": self.history }),
+                "hasMore": true, "requiresFullRefresh": false, "wasRestored": false }),
             );
         }
-        let Some((_, since)) = since
-            .rsplit_once('_')
-            .filter(|(history, _)| *history == self.history)
-        else {
+        let since = since.strip_prefix("place_").unwrap_or_default();
+        let is_here = since.is_empty() || self.events.iter().any(|event| event["id"] == since);
+        if !is_here {
             return completed(
                 200,
                 &json!({ "events": [], "cursor": self.cursor(), "hasMore": false,
-                "requiresFullRefresh": true, "historyId": self.history }),
+                "requiresFullRefresh": true, "wasRestored": true }),
             );
-        };
+        }
         let mut newer = self
             .events
             .iter()
@@ -1114,9 +1121,9 @@ impl ServerState {
             &json!({
                 "events": events,
                 "cursor": self.place(last),
-                "historyId": self.history,
                 "hasMore": newer.next().is_some(),
                 "requiresFullRefresh": false,
+                "wasRestored": false,
             }),
         )
     }
@@ -1404,7 +1411,7 @@ impl TestServer {
                 stalled: None,
                 on_the_way: None,
                 refuses_files: false,
-                history: "history-1".into(),
+                issued_events: 0,
                 forgotten_cursors: Vec::new(),
                 always_superseded: false,
                 never_ends: false,
@@ -1552,7 +1559,9 @@ impl TestServer {
         self.change(|state| {
             let vault_id = state.item_mut(item_id).unwrap().vault_id.clone();
             let key = state.vault(&vault_id).unwrap().key;
+            let now = super::create::rfc3339(state.now_ms).unwrap();
             let item = state.item_mut(item_id).unwrap();
+            item.updated_at = now;
             item.version += 1;
             item.encryption_version = item.version;
             item.last_modified_by = user_id.into();

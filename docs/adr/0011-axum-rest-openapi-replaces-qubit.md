@@ -1,6 +1,8 @@
 # Axum REST and OpenAPI replace Qubit JSON-RPC
 
-Status: Proposed
+Status: Accepted and carried out. Since [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) the
+Runtime talks to the Server, with types from the same OpenAPI document. The facade in `packages/api-contract` is left
+for the questions of a page that need no Account.
 
 ## Context
 
@@ -60,7 +62,7 @@ outcomes, implemented in `apps/server/src/domains/operations`.
 Item, Share, Vault, Import, and Rotation writers commit their effect or terminal rejection together
 with audit, Sync, and the User-scoped outcome. Replay and lookup return that retained answer;
 transaction failures retain nothing. The separate account-deletion proof and one-time-secret
-header refusal remain in force. Ticket 29 removes the unused response-cache table and machinery.
+header refusal remain in force. The unused response cache is gone.
 
 All collections are cursor-paginated and bounded by record count and serialized bytes.
 Encrypted item ciphertext is capped at 1 MiB. Bulk import is capped at 200 items and 16 MiB.
@@ -71,10 +73,15 @@ authoritative data. Durable sync uses cursor-paginated HTTP bootstrap and change
 A full bootstrap replaces the cache in one step, after every page has arrived. The previous
 offline cache remains usable until then.
 
-A place in the event log is its history and a number, and it counts for every User, also for one who sees
-none of the events. The log keeps 30 days. Whoever stopped before its beginning, or names a place of
-another history, gets the answer to load everything again. A restore from a backup begins a new history
-with `UPDATE sync_history SET id = DEFAULT`.
+A place in the event log is the event that a Device has read up to: its number and its own random ID. It counts
+for every User, also for one who sees none of the events. The log keeps 30 days and always the last event
+before that. If the Server has exactly this event, the Device goes on from there. If it has another one at that
+number, or none yet, it was restored from a backup, in whichever way, and the answer says so with
+`wasRestored`. Then the Device compares, and keeps what the Server has lost. If the number is older than the
+log, the Device loads everything again, and what is missing was deleted. `./bittery restore` also gives the log
+a new ID with `UPDATE sync_history SET id = DEFAULT`, which stands in every place. So the Server knows even about
+a number older than the log that it was restored. Every deletion has to write an event, because a Device takes
+whatever is missing without one for lost.
 
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future

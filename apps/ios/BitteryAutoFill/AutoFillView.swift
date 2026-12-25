@@ -182,7 +182,9 @@ private struct Search: ViewModifier {
 	let isOn: Bool
 	@Binding var query: String
 
-	func body(content: Content) -> some View { if isOn { content.searchable(text: $query, prompt: Text(.autofillOther)) } else { content } }
+	func body(content: Content) -> some View {
+		if isOn { content.searchable(text: $query, placement: .inSight, prompt: Text(.autofillOther)) } else { content }
+	}
 }
 
 /// It counts for everybody who sees the Login, so it says how many that are.

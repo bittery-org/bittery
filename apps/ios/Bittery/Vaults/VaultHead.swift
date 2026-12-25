@@ -96,7 +96,7 @@ struct VaultHead: View {
 			) {}
 		case .delete:
 			Question(
-				title: .vaultDeleteTitle(vault: vault.name), text: "\(whatIsLost) \(String(localized: .cannotBeUndone))", confirm: .vaultDelete,
+				title: .vaultDeleteTitle(vault: vault.name), text: "\(goes?.sentence(for: vault.peopleCount) ?? "") \(String(localized: .cannotBeUndone))", confirm: .vaultDelete,
 				cancel: .cancel, isDangerous: true, busy: isBusy ? .vaultDeleting : nil,
 				onConfirm: {
 					Task {
@@ -114,11 +114,6 @@ struct VaultHead: View {
 	private func askToDelete() async {
 		guard let goes = await deeds.goesWith(vault) else { return }
 		(self.goes, asking) = (goes, .delete)
-	}
-
-	private var whatIsLost: String {
-		let what = String(localized: goes?.words ?? .vaultDeleteEmpty)
-		return vault.peopleCount > 1 ? String(localized: .vaultDeleteForAll(what: what, count: "\(vault.peopleCount)")) : "\(what)."
 	}
 
 	/// Bittery could not check who made the new key. Until somebody has asked, nothing is saved here.

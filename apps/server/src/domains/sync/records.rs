@@ -1,5 +1,6 @@
 use sqlx::{
-    query_as, types::Json, AssertSqlSafe, FromRow, PgConnection, PgPool, Postgres, Transaction,
+    query_as, query_scalar, types::Json, AssertSqlSafe, FromRow, PgConnection, PgPool, Postgres,
+    Transaction,
 };
 
 use crate::{
@@ -105,43 +106,94 @@ pub async fn begin_consistent_read(pool: &PgPool) -> Result<Transaction<'_, Post
         .map_err(|error| database_error(error, "Failed to begin a consistent read"))
 }
 
-/// The event log as it is now. A place in it counts for everybody, also for somebody who sees none of
-/// its events.
+/// The event log as it is now.
 #[derive(FromRow)]
 pub struct SyncHistory {
-    pub id: String,
+    /// `./bittery restore` makes a new one.
+    id: String,
+    /// Up to here the events are gone.
     pruned_through: i64,
-    latest: i64,
+    latest_seq: Option<i64>,
+    latest_id: Option<String>,
+}
+
+/// Stands for the event before the first one.
+const BEFORE_ALL_EVENTS: &str = "start";
+
+/// The event that somebody has read up to. It counts for everybody, also for somebody who sees none of the
+/// events. A Server that is restored from a backup, in whichever way, gives the same positions to other
+/// events, and their IDs are random.
+pub struct SyncPlace {
+    pub seq: i64,
+    pub event_id: String,
+}
+
+pub enum FoundPlace {
+    Here(SyncPlace),
+    /// The Server does not keep events for so long, or it was restored from a backup and never had this one.
+    Gone {
+        was_restored: bool,
+    },
 }
 
 impl SyncHistory {
     pub fn latest(&self) -> SyncCursorResponse {
-        self.cursor(self.latest)
+        let latest = self.latest_seq.zip(self.latest_id.as_deref());
+        let (seq, event_id) = latest.unwrap_or((self.pruned_through, BEFORE_ALL_EVENTS));
+        self.cursor(seq, event_id)
     }
 
-    pub fn cursor(&self, seq: i64) -> SyncCursorResponse {
+    pub fn cursor(&self, seq: i64, event_id: &str) -> SyncCursorResponse {
         SyncCursorResponse {
-            id: format!("{}_{seq}", self.id),
+            id: format!("{}_{seq}_{event_id}", self.id),
         }
     }
 
-    /// `None` when events after this place are gone, or when it is not from this history.
-    pub fn place_of(&self, cursor: Option<&str>) -> Option<i64> {
-        let seq = match cursor {
-            Some(cursor) => {
-                let (id, seq) = cursor.rsplit_once('_')?;
-                seq.parse().ok().filter(|_| id == self.id)?
-            }
-            None => 0,
+    pub fn is_current(&self, cursor: &str) -> bool {
+        let rest = cursor.strip_prefix(&self.id);
+        rest.is_some_and(|rest| rest.starts_with('_'))
+    }
+
+    pub async fn find(
+        &self,
+        connection: &mut PgConnection,
+        cursor: Option<&str>,
+    ) -> Result<FoundPlace, AppError> {
+        let named = cursor.map_or(Some((self.id.as_str(), 0, BEFORE_ALL_EVENTS)), |cursor| {
+            let (history, place) = cursor.split_once('_')?;
+            let (seq, event_id) = place.split_once('_')?;
+            Some((history, seq.parse::<i64>().ok()?, event_id))
+        });
+        let Some((history, seq, event_id)) = named else {
+            return Ok(FoundPlace::Gone {
+                was_restored: false,
+            });
         };
-        (self.pruned_through..=self.latest)
-            .contains(&seq)
-            .then_some(seq)
+        let is_here = if event_id == BEFORE_ALL_EVENTS {
+            seq == self.pruned_through
+        } else {
+            query_scalar("SELECT EXISTS (SELECT 1 FROM sync_event WHERE seq = $1 AND id = $2)")
+                .bind(seq)
+                .bind(event_id)
+                .fetch_one(connection)
+                .await
+                .map_err(|error| database_error(error, "Failed to find a place in the event log"))?
+        };
+        Ok(if is_here {
+            FoundPlace::Here(SyncPlace {
+                seq,
+                event_id: event_id.to_owned(),
+            })
+        } else {
+            FoundPlace::Gone {
+                was_restored: seq > self.pruned_through || history != self.id,
+            }
+        })
     }
 }
 
 pub async fn load_sync_history(connection: &mut PgConnection) -> Result<SyncHistory, AppError> {
-    query_as("SELECT id, pruned_through, greatest(pruned_through, (SELECT max(seq) FROM sync_event)) AS latest FROM sync_history")
+    query_as("SELECT history.id, history.pruned_through, latest.seq AS latest_seq, latest.id AS latest_id FROM sync_history history LEFT JOIN (SELECT seq, id FROM sync_event ORDER BY seq DESC LIMIT 1) latest ON true")
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| database_error(error, "Failed to load the sync history"))

@@ -374,6 +374,25 @@ data class DeviceSession(
 }
 
 @Serializable
+sealed interface DraftPlace {
+	@Serializable
+	@SerialName("new")
+	data class New(
+		val category: ItemCategory,
+	) : DraftPlace {
+		override fun toString() = "New"
+	}
+
+	@Serializable
+	@SerialName("item")
+	data class Item(
+		val itemId: String,
+	) : DraftPlace {
+		override fun toString() = "Item"
+	}
+}
+
+@Serializable
 sealed interface DuplicateSourceGuard {
 	@Serializable
 	@SerialName("authoritative")
@@ -566,6 +585,15 @@ data class FilledValue(
 	val value: PageValue,
 ) {
 	override fun toString() = "FilledValue"
+}
+
+@Serializable
+data class FormDraft(
+	val content: String,
+	val place: DraftPlace,
+	val vaultId: String,
+) {
+	override fun toString() = "FormDraft"
 }
 
 @Serializable
@@ -2430,6 +2458,33 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("keepDraft")
+	data class KeepDraft(
+		val accountId: String,
+		val content: String,
+		val place: DraftPlace,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "KeepDraft"
+	}
+
+	@Serializable
+	@SerialName("readDraft")
+	data class ReadDraft(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadDraft"
+	}
+
+	@Serializable
+	@SerialName("dropDraft")
+	data class DropDraft(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DropDraft"
+	}
+
+	@Serializable
 	@SerialName("countVaultItems")
 	data class CountVaultItems(
 		val accountId: String,
@@ -3613,6 +3668,14 @@ sealed interface RuntimeResponse {
 		val count: Long,
 	) : RuntimeResponse {
 		override fun toString() = "PasswordsSeenCounted"
+	}
+
+	@Serializable
+	@SerialName("draftRead")
+	data class DraftRead(
+		val draft: FormDraft?,
+	) : RuntimeResponse {
+		override fun toString() = "DraftRead"
 	}
 
 	@Serializable

@@ -25,6 +25,7 @@ Before merging:
 
 - Fetch the current Public Suffix List with `node packages/client-runtime/scripts/update-public-suffix-list.mjs`. It decides which website may use a passkey.
 - Fetch the current list of browsers with `node apps/android/scripts/update-browser-list.mjs`, and read what has changed: Bittery on Android believes these apps when they say which website is open.
+- Run `apps/android/scripts/smoke-test.sh` with an emulator in English and an Account that was made for testing. It signs in, makes a Login, locks and finds it again, in the app as it is published. The script says what it needs.
 - Confirm the proposed version is appropriate.
 - Review the comparison link in the pull request description.
 - Confirm user-facing changes are ready to publish.
@@ -124,7 +125,6 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Desktop and extension `package.json`
 - Desktop `tauri.conf.json`
 - Server and desktop `Cargo.toml`
-- `bitteryVersion` in `apps/android/app/build.gradle.kts`
 - The Bittery package entries in the server and desktop Cargo lockfiles
 - Android `build.gradle.kts` and iOS `Project.xcconfig`. The number that the stores ask for follows from the version: 1.2.3 is 1002003. So a second upload needs a new version
 

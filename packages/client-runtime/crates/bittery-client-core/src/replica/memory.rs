@@ -132,7 +132,6 @@ impl InMemoryReplica {
         self.edit(account_id, |state| {
             let id = "history_0".into();
             state.replace_cache(vaults, items, super::SyncCursor::CapturedValue { id });
-            state.history = Some("history".into());
         });
     }
 }

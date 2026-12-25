@@ -57,6 +57,7 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 	val words = LocalResources.current
 	/** One of them, or all. */
 	var doomed by remember { mutableStateOf<List<ListedItem>?>(null) }
+	var isEmptying by remember { mutableStateOf(false) }
 	val shown = items
 	if (shown == null) return LoadingRows(Modifier.padding(16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
 	if (offline != null && offline.completeAt == null && shown.isEmpty()) return NothingHereYet()
@@ -69,7 +70,10 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 			Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 				Text(stringResource(R.string.trash), Modifier.weight(1f).semantics { heading() }, style = Type.title)
 				if (own.isNotEmpty())
-					Button(stringResource(R.string.trash_empty), { doomed = own }, sign = R.drawable.lucide_trash_2)
+					Button(stringResource(R.string.trash_empty), {
+						doomed = own
+						isEmptying = true
+					}, sign = R.drawable.lucide_trash_2)
 			}
 		}
 		if (shown.isEmpty()) item(key = "nothing") { QuietPlace(R.drawable.lucide_trash_2, text = stringResource(R.string.trash_nothing)) }
@@ -89,7 +93,10 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 					vaults.find { it.vaultId == item.vaultId },
 					isOwn = item in own,
 					onRestore = { onRestore(item, vaults.find { it.vaultId == item.vaultId }?.name.orEmpty()) },
-					onDelete = { doomed = listOf(item) },
+					onDelete = {
+						doomed = listOf(item)
+						isEmptying = false
+					},
 				)
 			}
 		}
@@ -114,13 +121,11 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 			onLeave = { doomed = null },
 			cancel = stringResource(R.string.cancel),
 			text =
-				if (!isAll) stringResource(R.string.trash_delete_text)
-				else
-					listOfNotNull(
-							stringResource(R.string.trash_empty_text, items.size),
-							if (kept == 0) null else if (kept == 1) stringResource(R.string.trash_kept_one) else stringResource(R.string.trash_kept, kept),
-						)
-						.joinToString(" "),
+				listOfNotNull(
+						if (isAll) stringResource(R.string.trash_empty_text, items.size) else stringResource(R.string.trash_delete_text),
+						if (!isEmptying || kept == 0) null else if (kept == 1) stringResource(R.string.trash_kept_one) else stringResource(R.string.trash_kept, kept),
+					)
+					.joinToString(" "),
 			isDangerous = true,
 			busy = if (isDeleting) stringResource(R.string.trash_deleting) else null,
 		)

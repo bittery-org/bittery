@@ -1,5 +1,6 @@
 import {
 	type DuplicateItemInput,
+	type FormDraft,
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 import {
@@ -23,6 +24,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useState,
 } from "react";
 import { useBackStep, useLeave, useLoss } from "../frame/leaving";
@@ -37,6 +39,7 @@ import {
 } from "../runtime/use-runtime-item-mutations";
 import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
+import { readKept, useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
@@ -100,9 +103,13 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
-	const { accountId, vaults, vaultById, sortedVaults } = useItems();
+	const { accountId, items, state, vaults, vaultById, sortedVaults } =
+		useItems();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
-	const [newTitle, setNewTitle] = useState<string | null>(null);
+	const [newItem, setNewItem] = useState<{
+		title: string;
+		written: Writing | null;
+	} | null>(null);
 	const askAboutKey = useVaultKeyTalk();
 
 	const acceptItem = useAcceptItem();
@@ -116,6 +123,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		mutationFn: (input: DuplicateItemInput, signal) =>
 			runtime.duplicateItem(input, { signal }),
 	});
+	const closeNew = () => setNewItem(null);
+	const dropDraft = useDropDraft(accountId);
 	const { editor, shared, view, show, turnBack, closeView } =
 		useCardView(accountId);
 	const leave = useLeave();
@@ -213,7 +222,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		create: (title = "") =>
 			leave(() => {
 				turnBack();
-				setNewTitle(title);
+				setNewItem({ title, written: null });
 			}),
 		view,
 		show,
@@ -296,16 +305,46 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const writable = creatableVaults(sortedVaults);
 	const newVaultId = (writable.find(({ id }) => id === vaultId) ?? writable[0])
 		?.id;
+
+	/** Bittery locked while somebody was writing. The form stands there again as it was. */
+	const goOn = useEffectEvent(({ place, vaultId, content }: FormDraft) => {
+		if (view !== undefined || newItem) return;
+		const kept = readKept(content);
+		const now =
+			place.type === "item" && items.find(({ id }) => id === place.itemId);
+		if (kept.item && now && actions.canWrite(now)) {
+			editor.open(kept.item, kept.writing);
+			// The form stands where the Item was.
+			return void openNew(kept.item.vaultId, now.id);
+		}
+		const isThere = writable.some(({ id }) => id === vaultId);
+		const target = isThere ? vaultId : (newVaultId ?? "");
+		const written = kept.item ? kept.writing.asNew(target) : kept.writing;
+		setNewItem({ title: "", written });
+	});
+	const isReady = state === "ready";
+	useEffect(() => {
+		if (!isReady || accountId === null) return;
+		let isHere = true;
+		runtime.readDraft(accountId).then(
+			(draft) => draft && isHere && goOn(draft),
+			() => {},
+		);
+		return () => {
+			isHere = false;
+		};
+	}, [runtime, accountId, isReady]);
 	return (
 		<ActionsContext.Provider value={actions}>
 			<ItemsWithOpened opened={editor.item} shared={shared}>
 				<CreatedLinkProvider>{children}</CreatedLinkProvider>
 			</ItemsWithOpened>
 			<NewItemDialog
-				isOpen={newTitle !== null}
-				title={newTitle ?? ""}
+				isOpen={newItem !== null}
+				title={newItem?.title ?? ""}
+				written={newItem?.written ?? null}
 				vaultId={newVaultId ?? ""}
-				onClose={() => setNewTitle(null)}
+				onClose={closeNew}
 				onCreate={async (category, { data, vaultId: targetVaultId }) => {
 					if (!data || accountId === null) return null;
 					await askAboutKeys(targetVaultId);
@@ -315,13 +354,19 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 						category,
 						data,
 					});
+					// Core does not know which form a new Item comes from.
+					dropDraft();
 					const title = data.title.trim();
 					return { accountId, vaultId: targetVaultId, itemId, title };
 				}}
 				onDone={(created) => {
-					setNewTitle(null);
+					closeNew();
 					void openNew(created.vaultId, created.itemId);
 					toast(m.item_saved({ title: created.title }));
+				}}
+				onRefused={() => {
+					closeNew();
+					toast.error(m.unsaved_status(), { description: m.form_kept_files() });
 				}}
 			/>
 		</ActionsContext.Provider>
@@ -330,6 +375,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 
 /** Which side of the card is up. It belongs to the open Item and ends with it. */
 function useCardView(accountId: string | null) {
+	const dropDraft = useDropDraft(accountId);
 	const { openId } = useOpenItem();
 	const { m } = useI18n();
 	const leave = useLeave();
@@ -341,6 +387,7 @@ function useCardView(accountId: string | null) {
 					text: m.form_leave_text({ title: editor.item.title }),
 					leave: m.form_leave(),
 					stay: m.form_stay(),
+					onLeave: dropDraft,
 				}
 			: null,
 	);

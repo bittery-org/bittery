@@ -389,9 +389,9 @@ class RealCoreTest {
 		suspend fun Phone.isRefused(password: String, secretKey: String) =
 			assertEquals(RuntimeErrorCode.CredentialsRejected, (core.request(signIn(password, secretKey)) as RuntimeOutcome.Failed).value.code)
 		/** Its Session is over, and until somebody signs in again it goes on with what it has. */
-		suspend fun Phone.hasToSignInAgain() {
+		suspend fun Phone.hasToSignInAgain(why: AccountWaitingReason = AccountWaitingReason.ReauthenticationRequired) {
 			core.request(RuntimeRequest.NetworkReturned)
-			core.observe(status).first { (it as RuntimeProjection.RuntimeStatus).value.accounts.single().waitingReason == AccountWaitingReason.ReauthenticationRequired }
+			core.observe(status).first { (it as RuntimeProjection.RuntimeStatus).value.accounts.single().waitingReason == why }
 		}
 		suspend fun Phone.opensWith(id: String, password: String): Boolean {
 			core.request(RuntimeRequest.Lock(id))
@@ -462,7 +462,7 @@ class RealCoreTest {
 		assertTrue(deleted.outcome is AccountDeletionOutcome.Deleted)
 		restarted.shutdown()
 		assertEquals(emptyList<File>(), own.filesWith(accountId))
-		other.hasToSignInAgain()
+		other.hasToSignInAgain(AccountWaitingReason.AccountDeleted)
 		assertFalse(other.opensWith(again, NEXT_PASSWORD))
 		other.isRefused(NEXT_PASSWORD, nextKey)
 		other.core.shutdown()

@@ -13365,7 +13365,6 @@
             "type": "object",
             "required": [
               "vaults",
-              "historyId",
               "syncCursor",
               "hasMore",
               "phase"
@@ -13373,10 +13372,6 @@
             "properties": {
               "hasMore": {
                 "type": "boolean"
-              },
-              "historyId": {
-                "type": "string",
-                "description": "Another one than before means that this Server was restored from a backup."
               },
               "nextCursor": {
                 "type": [
@@ -13405,7 +13400,6 @@
             "type": "object",
             "required": [
               "items",
-              "historyId",
               "syncCursor",
               "hasMore",
               "phase"
@@ -13413,10 +13407,6 @@
             "properties": {
               "hasMore": {
                 "type": "boolean"
-              },
-              "historyId": {
-                "type": "string",
-                "description": "Another one than before means that this Server was restored from a backup."
               },
               "items": {
                 "type": "array",
@@ -17440,9 +17430,9 @@
         "required": [
           "events",
           "cursor",
-          "historyId",
           "hasMore",
-          "requiresFullRefresh"
+          "requiresFullRefresh",
+          "wasRestored"
         ],
         "properties": {
           "cursor": {
@@ -17458,10 +17448,10 @@
           "hasMore": {
             "type": "boolean"
           },
-          "historyId": {
-            "type": "string"
-          },
           "requiresFullRefresh": {
+            "type": "boolean"
+          },
+          "wasRestored": {
             "type": "boolean"
           }
         }

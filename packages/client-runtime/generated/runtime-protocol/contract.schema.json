@@ -1333,6 +1333,45 @@
         "secretKey"
       ]
     },
+    "DraftPlace": {
+      "description": "The form that a draft belongs to.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "$ref": "#/$defs/ItemCategory"
+            },
+            "type": {
+              "type": "string",
+              "const": "new"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "category"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "item"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "itemId"
+          ]
+        }
+      ]
+    },
     "DuplicateSourceGuard": {
       "oneOf": [
         {
@@ -1675,6 +1714,28 @@
       "required": [
         "value",
         "text"
+      ]
+    },
+    "FormDraft": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "As the host has kept it.",
+          "type": "string"
+        },
+        "place": {
+          "$ref": "#/$defs/DraftPlace"
+        },
+        "vaultId": {
+          "description": "The Vault that somebody has chosen in the form.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "place",
+        "vaultId",
+        "content"
       ]
     },
     "FormerMember": {
@@ -7200,6 +7261,73 @@
           ]
         },
         {
+          "description": "Keeps what somebody is writing in a form until the next unlock, so that a Lock takes nothing away.\nIt is in memory only, sealed, and the last one replaces the one before. One that is longer than\n256 KiB is not kept. It goes when its Item is changed with `UpdateItem` or its Vault stays at home.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "content": {
+              "description": "The form in the words of the host. Only the same host reads it again, without its files.",
+              "type": "string"
+            },
+            "place": {
+              "$ref": "#/$defs/DraftPlace"
+            },
+            "type": {
+              "type": "string",
+              "const": "keepDraft"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "place",
+            "vaultId",
+            "content"
+          ]
+        },
+        {
+          "description": "Answers `DraftRead`. A host asks right after an unlock and opens the form again.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readDraft"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "Somebody has closed the form, or has saved a new Item with it.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "dropDraft"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "How many Items go when this Vault is deleted, with those that nobody can read.",
           "type": "object",
           "properties": {
@@ -10641,6 +10769,31 @@
           "required": [
             "type",
             "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "draft": {
+              "description": "Nothing if nobody was writing.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FormDraft"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "draftRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "draft"
           ]
         },
         {
