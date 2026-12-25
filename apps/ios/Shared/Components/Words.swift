@@ -38,7 +38,8 @@ func moment(_ text: String) -> Date? {
 /// The Server as people read it. What stands behind the address opens it, so no page shows that.
 func hostOf(_ serverUrl: String) -> String {
 	guard let url = URLComponents(string: serverUrl), let host = url.host else { return "" }
-	return url.port.map { "\(host):\($0)" } ?? host
+	let usual = ["http": 80, "https": 443][url.scheme ?? ""]
+	return url.port.flatMap { $0 == usual ? nil : "\(host):\($0)" } ?? host
 }
 
 extension AccountStatus {

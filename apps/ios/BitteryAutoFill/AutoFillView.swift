@@ -76,6 +76,8 @@ private struct Offers: View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 12) {
 				if let problem = model.problem { Problem(problem) }
+				// iOS has checked this one. What a website calls itself is not here.
+				if isPasskey, let website = model.website { Text(verbatim: website).writing(.lead).lineLimit(2) }
 				if model.query.isEmpty, model.offers.isEmpty {
 					VStack(alignment: .leading, spacing: 4) {
 						Text(nothing).writing(.lead).accessibilityAddTraits(.isHeader)
@@ -99,7 +101,7 @@ private struct Offers: View {
 			if let joining = model.joining {
 				JoinQuestion(joining: joining) { Task { await model.join(true) } }
 			} else if let offer = model.foreign {
-				ForeignQuestion(offer: offer, shown: model.website) { Task { await model.chooseForeign() } }
+				ForeignQuestion(offer: offer, shown: model.website, isPortOpen: model.isPortOpen) { Task { await model.chooseForeign() } }
 			}
 		}
 	}
@@ -121,15 +123,17 @@ private struct Offers: View {
 		.surface(.box, look.paper, look.shadowPaper)
 	}
 
-	private func choose(_ offer: Offer) { Task { await model.choose(offer) } }
+	private func choose(_ offer: Offer) { if offer.isUncertain { model.foreign = offer } else { Task { await model.choose(offer) } } }
 
-	/// A passkey belongs to its website and to no other.
-	private var canSearch: Bool {
+	private var isPasskey: Bool {
 		switch model.asked {
-		case .password, .code: true
-		case .passkey, .newPasskey: false
+		case .password, .code: false
+		case .passkey, .newPasskey: true
 		}
 	}
+
+	/// A passkey belongs to its website and to no other.
+	private var canSearch: Bool { !isPasskey }
 
 	private var title: LocalizedStringResource {
 		switch model.asked {
@@ -151,11 +155,11 @@ private struct Offers: View {
 		HStack(spacing: Sizes.spacingMid) {
 			ItemTile(
 				item: ListedItem(
-					category: .login, favorite: false, itemId: offer.itemId ?? "", status: .authoritative, steps: [], title: offer.title, vaultId: "",
+					category: offer.category, favorite: false, itemId: offer.itemId ?? "", status: .authoritative, steps: [], title: offer.title, vaultId: "",
 					website: nil))
 			VStack(alignment: .leading, spacing: 0) {
 				Text(offer.isNewLogin ? .extPasskeyAskNewLogin : "\(offer.title)").writing(.row.medium)
-				Text(verbatim: [offer.userName, offer.vaultName].filter { !$0.isEmpty }.joined(separator: ", ")).writing(.small).foregroundStyle(look.inkSoft)
+				Text(verbatim: [offer.userName, offer.vaultName].filter { !$0.isEmpty }.joined(separator: ", ")).writing(.small).lineLimit(3).foregroundStyle(look.inkSoft)
 				if let savedFor = offer.savedFor { Text(verbatim: savedFor).writing(.small).foregroundStyle(look.inkQuiet) }
 			}
 			Spacer(minLength: 0)
@@ -198,16 +202,17 @@ private struct JoinQuestion: View {
 private struct ForeignQuestion: View {
 	let offer: Offer
 	let shown: String?
+	let isPortOpen: Bool
 	let onConfirm: () -> Void
 	@Environment(\.look) private var look
 
 	var body: some View {
-		if let shown, offer.savedFor == shown {
-			// Both addresses would be the same, because iOS leaves out the port.
+		if isPortOpen, let shown, let savedFor = offer.savedFor, hostOf("https://\(savedFor)").split(separator: ":").first == shown[...] {
+			// It is the right host, and nobody knows more.
 			Question(
 				title: .autofillSameHostTitle(title: offer.title), text: .autofillSameHostText(host: shown), confirm: .windowFill, cancel: .cancel,
 				onConfirm: onConfirm
-			) {}
+			) { line(.windowSavedFor, savedFor) }
 		} else {
 			foreign
 		}

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Bittery
 
 @MainActor
@@ -16,6 +17,8 @@ struct AutoFillTests {
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
+			case .findLogins(let address) where address.contains("nas.home"):
+				.succeeded(.loginsFound(logins: LoginsForPage(isPortOpen: true, logins: [], sameHost: ["a", "b"].map(Self.atHome))))
 			case .findLogins(let address): .succeeded(.loginsFound(logins: LoginsForPage(logins: address.contains("shop.example") ? [Self.login] : [])))
 			case .fillIn(_, _, _, _, _, let wanted):
 				.succeeded(
@@ -38,7 +41,8 @@ struct AutoFillTests {
 						found: ItemSearchResult(
 							deleted: [], elsewhere: [], elsewhereCount: 0,
 							here: [
-								ItemHit(item: ListedItem(category: .login, favorite: false, itemId: "bank", status: .authoritative, steps: [], title: "Bank", vaultId: "v", website: "bank.example")),
+								ItemHit(item: ListedItem(category: .login, favorite: false, itemId: "bank", status: .authoritative, steps: [.username, .password], title: "Bank", vaultId: "v", website: "bank.example")),
+								ItemHit(item: ListedItem(category: .authenticator, favorite: false, itemId: "codes", status: .authoritative, steps: [.code], title: "Bank codes", vaultId: "v")),
 								ItemHit(item: ListedItem(category: .secureNote, favorite: false, itemId: "note", status: .authoritative, steps: [], title: "Bank note", vaultId: "v")),
 							], hereCount: 2, isPlaceMeant: false, marked: "bank", near: [], tags: [], vaults: [])))
 			default: .succeeded(.languageSet)
@@ -59,6 +63,13 @@ struct AutoFillTests {
 			}
 			let accounts = isKnown ? [AutoFillTests.lena] : []
 			return AsyncThrowingStream { $0.yield(.runtimeStatus(RuntimeStatusProjection(accountId: nil, accounts: accounts, closed: false, revision: "1"))) }
+		}
+
+		/// The same shared Login in two Accounts.
+		private static func atHome(_ accountId: String) -> LoginForPage {
+			LoginForPage(
+				accountId: accountId, address: "http://nas.home:5000", canAddAddress: true, isExact: false, itemId: "photos", losesEncryption: false,
+				otherPeople: 0, title: "Photos", userName: "lena", vaultId: "v", vaultName: "Private")
 		}
 
 		private static let login = LoginForPage(
@@ -112,9 +123,6 @@ struct AutoFillTests {
 		let gone = Given()
 		let model = await opened(.code(websites: ["https://shop.example"]), suggested: Suggested(record: "a/gone"), gone)
 		#expect(gone.answers.isEmpty && model.offers.count == 1 && model.query.isEmpty)
-		// A service at home, whose port iOS does not name. It asks about the one that was chosen.
-		let home = await opened(.password(websites: ["https://bank.example"]), suggested: Suggested(record: "a/bank"), gone)
-		#expect(gone.answers.isEmpty && home.foreign?.itemId == "bank" && home.foreign?.savedFor == home.website)
 	}
 
 	@Test func aLoginThatDoesNotBelongThereNeedsASecondYes() async {
@@ -134,6 +142,27 @@ struct AutoFillTests {
 		await model.join(true)
 		#expect(await core.requests.last == .setLoginAddress(accountId: "a", address: "https://other.example", belongs: true, itemId: "bank"))
 		#expect(given.answers == [.password(userName: "lena", password: "secret")])
+	}
+
+	@Test func aServiceAtHomeIsAskedAboutAndItsAddressIsNeverKept() async {
+		let (core, given) = (FillCore(), Given())
+		let model = await opened(.password(websites: ["http://nas.home"]), core, given)
+		#expect(model.offers.count == 2 && Set(model.offers.map(\.id)).count == 2)
+		#expect(model.offers.allSatisfy { $0.isUncertain && $0.savedFor == "nas.home:5000" })
+		model.foreign = model.offers.first
+		await model.chooseForeign()
+		#expect(model.joining == nil && given.answers.count == 1)
+	}
+
+	@Test func aCodeCanComeFromAnItemOfItsOwn() async {
+		let (core, given) = (FillCore(), Given())
+		let model = await opened(.code(websites: ["https://other.example"]), core, given)
+		model.query = "bank"
+		await model.search()
+		#expect(model.found.map(\.itemId) == ["codes"] && model.found.first?.category == .authenticator)
+		model.foreign = model.found.first
+		await model.chooseForeign()
+		#expect(given.answers == [.code("123456")] && model.joining == nil)
 	}
 
 	@Test func aNoKeepsNothingAndStillFillsIn() async {
@@ -204,6 +233,19 @@ struct AutoFillTests {
 	func bytesSurviveTheTextOfTheWeb(bytes: Data) {
 		#expect(Data(base64url: bytes.base64url) == bytes)
 		#expect(!bytes.base64url.contains { "+/=".contains($0) })
+	}
+
+	@Test func aPictureThatWouldFillTheMemoryIsNotDrawn() throws {
+		func png(_ side: Int) throws -> Data {
+			let grey = CGColorSpaceCreateDeviceGray()
+			let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: grey, bitmapInfo: 0))
+			let image = try #require(context.makeImage())
+			return try #require(UIImage(cgImage: image).pngData())
+		}
+		#expect(smallImage(try png(4000)) == nil)
+		#expect(smallImage(try png(1000))?.size == CGSize(width: 256, height: 256))
+		#expect(smallImage(try png(32))?.size == CGSize(width: 32, height: 32))
+		#expect(smallImage(Data([1, 2, 3])) == nil)
 	}
 
 	private actor Shelf: SuggestionStore {
