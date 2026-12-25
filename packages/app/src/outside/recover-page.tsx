@@ -26,7 +26,7 @@ import { isEmail } from "./email";
 import { KeyForm } from "./key-form";
 import { KitStep } from "./kit-step";
 import { MessagePage } from "./message-page";
-import { NewPasswordField, SHORTEST_PASSWORD } from "./new-password-field";
+import { NewPasswordStep } from "./new-password-field";
 import {
 	OutsideForm,
 	OutsidePage,
@@ -147,7 +147,13 @@ export function RecoverPage() {
 			);
 		case "password":
 			return (
-				<PasswordStep
+				<NewPasswordStep
+					head={
+						<PageHead title={m.recover_password_title()} step={[4, 5]}>
+							{m.recover_password_text()}
+						</PageHead>
+					}
+					testId="recover-password-form"
 					onDone={(password) => {
 						setMasterPassword(password);
 						goTo("kit");
@@ -462,51 +468,6 @@ function CodeStep({
 				>
 					{m.recover_code_again()}
 				</button>
-				<button type="button" onClick={onBack} className={quietLink}>
-					{m.ui_back()}
-				</button>
-			</QuietLinks>
-		</OutsidePage>
-	);
-}
-
-function PasswordStep({
-	onDone,
-	onBack,
-}: {
-	onDone: (newMasterPassword: string) => void;
-	onBack: () => void;
-}) {
-	const { m } = useI18n();
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState<string>();
-	return (
-		<OutsidePage>
-			<PageHead title={m.recover_password_title()} step={[4, 5]}>
-				{m.recover_password_text()}
-			</PageHead>
-			<OutsideForm
-				testId="recover-password-form"
-				onSubmit={() => {
-					if (password.length >= SHORTEST_PASSWORD) return onDone(password);
-					setError(m.master_password_too_short());
-					document.getElementById("password")?.focus();
-				}}
-			>
-				<NewPasswordField
-					autoFocus
-					value={password}
-					onChange={(next) => {
-						setError(undefined);
-						setPassword(next);
-					}}
-					error={error}
-				/>
-				<Button type="submit" variant="main" size="wide">
-					{m.outside_continue()}
-				</Button>
-			</OutsideForm>
-			<QuietLinks>
 				<button type="button" onClick={onBack} className={quietLink}>
 					{m.ui_back()}
 				</button>
