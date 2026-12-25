@@ -5,13 +5,10 @@ use time::OffsetDateTime;
 use crate::{
     db::enums::{TeamRole, TeamType},
     db::events::{hash_token, insert_audit_event},
-    domains::sessions::{
-        control::record_session_revocations,
-        service::{
-            format_rfc3339, generate_opaque_session_token, is_grouped_client_session,
-            DeviceSessionResponse, RefreshSessionResponse, RenameDeviceInput, SessionIdInput,
-            VerifiedSession,
-        },
+    domains::sessions::service::{
+        format_rfc3339, generate_opaque_session_token, is_grouped_client_session,
+        DeviceSessionResponse, RefreshSessionResponse, RenameDeviceInput, SessionIdInput,
+        VerifiedSession,
     },
     error::AppError,
     shared::{
@@ -115,14 +112,6 @@ pub(crate) async fn revoke_device(
         .await?;
 
     if !revoked_session_ids.is_empty() {
-        record_session_revocations(
-            &app_state.db_pool,
-            &session.user_id,
-            &revoked_session_ids,
-            "device_revoked",
-        )
-        .await
-        .map_err(|error| database_error(error, "Failed to record session revocations"))?;
         app_state.notify_sessions_ended(&session.user_id);
         insert_audit_event(
             &app_state.db_pool,

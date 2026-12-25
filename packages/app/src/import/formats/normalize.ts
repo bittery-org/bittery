@@ -9,7 +9,7 @@ import type { TotpAlgorithm, TotpDigits } from "@bittery/shared/types";
  * handling, and duplicating them is how the two implementations drift apart.
  */
 
-export interface ParsedTotpValue {
+interface ParsedTotpValue {
 	secret: string;
 	issuer?: string;
 	accountName?: string;

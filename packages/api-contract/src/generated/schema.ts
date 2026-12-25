@@ -6930,7 +6930,7 @@ export interface operations {
             };
             readonly cookie?: never;
         };
-        /** @description A JPEG, PNG, WebP, GIF or AVIF picture of at most 5 MiB */
+        /** @description A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB */
         readonly requestBody?: {
             readonly content: {
                 readonly "application/octet-stream": unknown;

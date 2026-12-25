@@ -12,11 +12,11 @@ export type ImportProviderId =
 	| "firefox"
 	| "keepassxc";
 
-export type ImportMessageValue = string | number;
+type ImportMessageValue = string | number;
 
 export type ImportMessageParams = Record<string, ImportMessageValue>;
 
-export type ImportWarningCode =
+type ImportWarningCode =
 	| "item-parse-failed"
 	| "invalid-item"
 	| "archived-skipped"
@@ -72,7 +72,7 @@ export class ImportProviderError extends Error {
 	}
 }
 
-export interface ImportError {
+interface ImportError {
 	code: ImportErrorCode;
 	params?: ImportMessageParams;
 	sourceVaultId?: string;
@@ -106,7 +106,7 @@ export interface ImportSourceItem {
 	data: DecryptedItemData;
 }
 
-export interface ImportPreviewSummary {
+interface ImportPreviewSummary {
 	vaultCount: number;
 	itemCount: number;
 	skippedCount: number;

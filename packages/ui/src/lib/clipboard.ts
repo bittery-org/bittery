@@ -20,7 +20,7 @@ interface CopiedSecret {
 	isDue: boolean;
 }
 
-export interface CopyOptions {
+interface CopyOptions {
 	/**
 	 * Passwords, codes, numbers of a card, keys and links are cleared after 30 seconds. User names,
 	 * websites, names and dates stay.

@@ -3,6 +3,7 @@ import { createFakeRuntimeTransport } from "../testing";
 import {
 	createRuntimeClient,
 	decodeOutcome,
+	ItemDraftRefused,
 	RuntimeRequestError,
 } from "./index";
 
@@ -646,7 +647,7 @@ describe("Runtime client requests", () => {
 			type: "succeeded",
 			value: { type: "itemDraftRefused", field: "title" },
 		});
-		await expect(creating).rejects.toThrow();
+		await expect(creating).rejects.toEqual(new ItemDraftRefused("title"));
 	});
 
 	test("routes every ordinary Item mutation through its generated Runtime request", async () => {

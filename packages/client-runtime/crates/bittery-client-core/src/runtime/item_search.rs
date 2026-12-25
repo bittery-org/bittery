@@ -52,9 +52,13 @@ impl Entry<'_> {
         }
         let in_name = words.iter().filter(|word| begins(&self.name_words, word));
         let in_name = u32::try_from(in_name.count()).unwrap_or(0);
-        let missing = words
-            .iter()
-            .filter(|word| !begins(&self.name_words, word) && !begins(&self.other_words, word));
+        let is_here =
+            |part: &str| begins(&self.name_words, part) || begins(&self.other_words, part);
+        // Whoever types a whole address means all of its words.
+        let missing = words.iter().filter(|word| {
+            let mut parts = word.split(|sign: char| !sign.is_ascii_alphanumeric());
+            !parts.all(|part| part.is_empty() || is_here(part))
+        });
         let missing: Vec<_> = missing.collect();
         if missing.is_empty() {
             return if words.len() > 1 { 200 + in_name } else { 100 };
@@ -203,7 +207,12 @@ pub(super) fn search(
 fn entry<'a>(item: &'a ItemProjection, vault_name: &str, shown: &ShownItems) -> Entry<'a> {
     let title = item.data.title();
     let mut other_words = words_of(vault_name);
-    let website = website(&item.data).unwrap_or_default();
+    // What is no address of a website is still something that somebody wrote down.
+    let written = match &item.data {
+        PublicItemDraft::Login(login) => login.url.clone(),
+        _ => None,
+    };
+    let website = website(&item.data).or(written).unwrap_or_default();
     for text in [
         whose_text(&item.data).as_str(),
         &website,

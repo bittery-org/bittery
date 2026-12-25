@@ -87,9 +87,3 @@ Short sentences that say what to do. The vocabulary is in `CONTEXT.md`. Every te
 Everything works with the keyboard, in the order in which it is read. A sign without a word has a label that
 names its object: "Copy password: GitHub". Text has a contrast of at least 4.5 to 1, also the quiet one.
 What changes without a click is said with `announce`.
-
-## Not rebuilt yet
-
-Every page of Web and Desktop is new. The Extension still uses the old parts (`select`, `command`, `card`,
-`checkbox`, `label` and the like) and the old names at the end of `tokens.css`. Do not use either in new code.
-Whoever rebuilds the last page that needs one deletes it.

@@ -13,7 +13,7 @@ import { SecurePageBoundary } from "../components/secure-page-boundary";
 import appCss from "../index.css?url";
 import { useI18n } from "../providers/i18n-provider";
 
-export interface RouterAppContext {
+interface RouterAppContext {
 	queryClient: QueryClient;
 }
 

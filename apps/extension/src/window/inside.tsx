@@ -49,7 +49,7 @@ export function Inside({
 			itemId: item.id,
 			targetVaultId: vaultId,
 		});
-		const title = change.data?.title ?? item.title;
+		const title = change.data?.title.trim() ?? item.title;
 		const vault = vaultById.get(vaultId)?.name ?? "";
 		toast(m.item_moved({ title, vault }));
 	};
@@ -84,9 +84,7 @@ export function Inside({
 			{item && (
 				<EditLogin
 					item={item}
-					onSave={async (change, files) => {
-						await attempt(() => save(item, change, files));
-					}}
+					onSave={(change, files) => save(item, change, files)}
 					onTrash={() => void attempt(() => trash(item))}
 					onBack={editor.close}
 				/>

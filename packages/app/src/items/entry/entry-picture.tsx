@@ -9,8 +9,9 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { ItemTile } from "../item-tile";
 import type { Draft } from "./draft";
-import { isWebsite } from "./naming";
 
+/** An address that is written to its end. Before that there is no picture to ask for. */
+const WHOLE = /^\s*(https?:\/\/)?[^\s/?#:]+\.[a-z]{2,}([/?#]|\s*$)/i;
 /** As long as somebody writes an address, each letter would ask for another picture. */
 const SETTLED_MS = 350;
 
@@ -39,7 +40,7 @@ export function EntryPicture({ draft }: { draft: Draft }) {
 			item={{
 				title: title.trim(),
 				category: draft.category,
-				url: isWebsite(settledUrl) ? settledUrl : undefined,
+				url: WHOLE.test(settledUrl) ? settledUrl : undefined,
 				cardNumber: cardNumber.replace(/\s/g, "") || undefined,
 			}}
 			className={cn(look, "[&_.lucide]:size-5")}

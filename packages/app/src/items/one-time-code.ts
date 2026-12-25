@@ -1,5 +1,5 @@
 import { useRuntimeClient } from "@bittery/client-runtime/react";
-import { generateTotp } from "@bittery/shared/totp";
+import { generateTotpAt } from "@bittery/shared/totp";
 import type { SharedItemPayload } from "@bittery/shared/types";
 import {
 	useEffect,
@@ -84,7 +84,7 @@ export function useSharedCode(
 		period: item.totpPeriod,
 	};
 	return useRunningCode(
-		async () => (await generateTotp(key)).code,
+		() => generateTotpAt(key, nowInSeconds()),
 		JSON.stringify(key),
 		item.totpPeriod,
 	);

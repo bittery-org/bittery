@@ -110,3 +110,14 @@ test("a tag has the same colour wherever its name stands", () => {
 	expect(tagColor(" reisen")).toBe(tagColor("Reisen"));
 	expect(tagColor("Arbeit")).not.toBe(tagColor("Reisen"));
 });
+
+test("an Item whose Vault is gone is still there", () => {
+	const { groups } = arranged(
+		[item("Open", "gone"), item("Bank", "b")],
+		"vault",
+	);
+	expect(groups).toEqual([
+		["b", ["Bank"]],
+		["gone", ["Open"]],
+	]);
+});

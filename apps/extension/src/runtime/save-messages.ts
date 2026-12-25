@@ -44,6 +44,6 @@ export type SaveContent =
 export type SaveOutcome = { type: "saved" } | { type: "failed" };
 
 export type SaveAnswer =
-	| { type: "save"; place: number; title: string }
+	| { type: "save"; place: number }
 	| { type: "change"; login: number }
 	| { type: "notNow" };

@@ -1,16 +1,11 @@
+import type { ItemDraftField, TotpSetup } from "@bittery/client-runtime/client";
 import {
 	detectCardBrand,
 	formatCardNumber,
 	formatExpiryDate,
-	parseExpiryDate,
-	validateCardNumber,
 } from "@bittery/shared/credit-card";
 import type { Address, PhoneNumber } from "@bittery/shared/identity";
-import {
-	formatSecretForDisplay,
-	isValidBase32,
-	parseOtpAuthUri,
-} from "@bittery/shared/totp";
+import { formatSecretForDisplay } from "@bittery/shared/totp";
 import type {
 	CustomField,
 	DecryptedItemData,
@@ -20,7 +15,6 @@ import type {
 	TotpDigits,
 } from "@bittery/shared/types";
 import { storedBirthday, writtenBirthday } from "../birthday";
-import { isWebsite } from "./naming";
 
 const TEXTS = [
 	"title",
@@ -94,6 +88,10 @@ export interface Draft {
 type ItemData = Partial<PublicDecryptedItemData>;
 
 const PLAIN_CODE: Draft["code"] = { algorithm: "SHA1", digits: 6, period: 30 };
+const isPlainCode = ({ algorithm, digits, period }: Draft["code"]) =>
+	algorithm === PLAIN_CODE.algorithm &&
+	digits === PLAIN_CODE.digits &&
+	period === PLAIN_CODE.period;
 /** What the form of a new identity asks for. Everything else can be added. */
 const NEW_IDENTITY: OptionalLine[] = [
 	"dateOfBirth",
@@ -101,7 +99,7 @@ const NEW_IDENTITY: OptionalLine[] = [
 	"identityCardNumber",
 ];
 
-/** How somebody reads what is stored, and how it is stored again. */
+/** How somebody reads what is stored. Core knows that it says the same. */
 const shown: Partial<Record<TextName, (stored: string) => string>> = {
 	url: (url) => url.replace(/^https:\/\/([^/]+)\/?$/, "$1"),
 	cardNumber: (number) => formatCardNumber(number, detectCardBrand(number)),
@@ -109,20 +107,6 @@ const shown: Partial<Record<TextName, (stored: string) => string>> = {
 	dateOfBirth: writtenBirthday,
 	totpSecret: formatSecretForDisplay,
 };
-const stored: Partial<Record<TextName, (text: string) => string>> = {
-	url: storedWebsite,
-	cardNumber: (text) => text.replace(/\D/g, ""),
-	expiryDate: (text) => text.replace(/\s/g, ""),
-	dateOfBirth: (text) => storedBirthday(text) ?? text,
-	totpSecret: (text) => text.replace(/\s/g, "").toUpperCase(),
-	title: (text) => text.trim(),
-};
-
-/** Whatever opens a website, or fills something in there, looks for the whole address. */
-function storedWebsite(text: string): string {
-	const url = text.trim();
-	return isWebsite(url) && !/^https?:\/\//.test(url) ? `https://${url}` : url;
-}
 
 const newId = () => crypto.randomUUID();
 const newAddress = (): Address => ({
@@ -161,7 +145,7 @@ export function draftOf(
 		name === "tags"
 			? Boolean(data.tags?.length)
 			: name === "codeSettings"
-				? JSON.stringify(code) !== JSON.stringify(PLAIN_CODE)
+				? !isPlainCode(code)
 				: name === "totpIssuer"
 					? hasOwnIssuer(category, text)
 					: text[name] !== "";
@@ -311,43 +295,38 @@ const hasOwnIssuer = (category: ItemCategory, text: Draft["text"]) =>
 	text.totpIssuer !== "" &&
 	text.totpIssuer !== text.title;
 
-/** The text of a clipboard or a camera that sets up one-time codes, if it is one. */
-export function withCodeSetup(draft: Draft, uri: string): Draft | null {
-	try {
-		const setup = parseOtpAuthUri(uri.trim());
-		if (setup.type !== "totp") return null;
-		const isPlain =
-			(setup.algorithm ?? PLAIN_CODE.algorithm) === PLAIN_CODE.algorithm &&
-			(setup.digits ?? PLAIN_CODE.digits) === PLAIN_CODE.digits &&
-			(setup.period ?? PLAIN_CODE.period) === PLAIN_CODE.period;
-		const text = {
-			...draft.text,
-			totpSecret: formatSecretForDisplay(setup.secret),
-			totpIssuer: setup.issuer || draft.text.totpIssuer,
-			totpAccountName: setup.accountName || draft.text.totpAccountName,
-			title: draft.text.title || setup.issuer || setup.accountName || "",
-		};
-		const added: OptionalLine[] = [
-			...(isPlain ? [] : (["codeSettings"] as const)),
-			...(hasOwnIssuer(draft.category, text) ? (["totpIssuer"] as const) : []),
-		];
-		return {
-			...draft,
-			text,
-			code: {
-				algorithm: setup.algorithm ?? PLAIN_CODE.algorithm,
-				digits: setup.digits ?? PLAIN_CODE.digits,
-				period: setup.period ?? PLAIN_CODE.period,
-			},
-			lines: [...new Set([...draft.lines, ...added])],
-		};
-	} catch {
-		return null;
-	}
+/** What a link for an authenticator says goes into the lines that it is about. */
+export function withCodeSetup(draft: Draft, setup: TotpSetup): Draft {
+	const { algorithm, digits, period } = setup;
+	const code = { algorithm, digits, period };
+	const text = {
+		...draft.text,
+		totpSecret: formatSecretForDisplay(setup.secret),
+		totpIssuer: setup.issuer || draft.text.totpIssuer,
+		totpAccountName: setup.accountName || draft.text.totpAccountName,
+		title: draft.text.title || setup.issuer || setup.accountName || "",
+	};
+	const added: OptionalLine[] = [
+		...(isPlainCode(code) ? [] : (["codeSettings"] as const)),
+		...(hasOwnIssuer(draft.category, text) ? (["totpIssuer"] as const) : []),
+	];
+	return {
+		...draft,
+		text,
+		code,
+		lines: [...new Set([...draft.lines, ...added])],
+	};
 }
 
-const LINES_OF: Record<ItemCategory, TextName[]> = {
-	login: ["url", "username", "password", "notes"],
+const LINES_OF: Record<ItemCategory, Exclude<TextName, "title">[]> = {
+	login: [
+		"url",
+		"username",
+		"password",
+		"totpIssuer",
+		"totpAccountName",
+		"notes",
+	],
 	"credit-card": [
 		"cardNumber",
 		"expiryDate",
@@ -370,71 +349,65 @@ const LINES_OF: Record<ItemCategory, TextName[]> = {
 		"identityCardNumber",
 		"notes",
 	],
-	totp: ["totpSecret", "totpAccountName", "totpIssuer", "notes"],
+	totp: ["totpAccountName", "totpIssuer", "notes"],
 };
 
-/**
- * What is saved. A line that somebody never filled in does not appear in what was there before, and a
- * line that they emptied stays empty.
- */
+/** What goes to Core, which brings it into the form in which it is stored. `before` is the Item as it was. */
 export function itemDataOf(
 	draft: Draft,
 	before: ItemData = {},
 ): DecryptedItemData {
-	const { category, text, removed } = draft;
-	const isRemoved = (key: string) => removed.includes(key);
-	const textOf = (name: TextName): string | undefined => {
-		if (isRemoved(name)) return undefined;
-		const was = before[name] as string | undefined;
-		// What nobody has touched stays exactly as it was, however it is written.
-		if (was !== undefined && text[name] === (shown[name] ?? String)(was))
-			return was;
-		const value = (stored[name] ?? String)(text[name]);
-		return value !== "" || was !== undefined ? value : undefined;
-	};
-	const listOf = <Name extends ListName>(
-		name: Name,
-	): Draft[Name] | undefined => {
-		const left = (draft[name] as { id: string }[]).filter(
-			(entry) =>
-				!isRemoved(entry.id) &&
-				!(isEmpty[name] as (entry: unknown) => boolean)(entry),
-		);
-		return left.length > 0 ? (left as Draft[Name]) : undefined;
-	};
-
+	const { category, text, code } = draft;
+	const isLeft = (key: string) => !draft.removed.includes(key);
+	const left = <Entry extends { id: string }>(entries: Entry[]): Entry[] =>
+		entries.filter(({ id }) => isLeft(id));
 	const data: DecryptedItemData & Partial<Record<TextName, string>> = {
-		title: textOf("title") ?? "",
-		tags: draft.tags.length > 0 || before.tags ? draft.tags : undefined,
-		customFields: listOf("fields"),
+		title: text.title,
+		tags: draft.tags,
+		customFields: left(draft.fields),
 	};
+	// What goes is named too, because the change is laid over the Item as it was.
 	for (const name of LINES_OF[category])
-		if (name !== "title") data[name] = textOf(name);
-	if (category === "secure-note") data.note ??= "";
-	if (category === "login")
-		data.urls = listOf("websites")?.map(({ url }) => storedWebsite(url));
+		data[name] = isLeft(name) ? text[name] : undefined;
 	if (category === "identity") {
-		data.addresses = listOf("addresses");
-		data.phoneNumbers = listOf("phones");
+		data.dateOfBirth &&= birthdayOf(text.dateOfBirth, before.dateOfBirth);
+		data.addresses = left(draft.addresses);
+		data.phoneNumbers = left(draft.phones);
 	}
-	const hasCode =
-		(category === "totp" || category === "login") &&
-		text.totpSecret.trim() !== "" &&
-		!isRemoved("totpSecret");
-	if (category === "login" && (hasCode || before.totpSecret !== undefined)) {
-		const of = (name: TextName) => (hasCode ? textOf(name) : undefined);
-		// Without a word about it Core keeps the key, so an empty one takes it away.
-		data.totpSecret = of("totpSecret") ?? "";
-		data.totpIssuer = of("totpIssuer");
-		data.totpAccountName = of("totpAccountName");
-	}
-	if (hasCode || before.totpSecret !== undefined) {
-		data.totpAlgorithm = hasCode ? draft.code.algorithm : undefined;
-		data.totpDigits = hasCode ? draft.code.digits : undefined;
-		data.totpPeriod = hasCode ? draft.code.period : undefined;
+	if (category === "login")
+		data.urls = left(draft.websites).map((it) => it.url);
+	if (category === "login" || category === "totp") {
+		const key = isLeft("totpSecret") ? text.totpSecret : "";
+		// Without a word about it Core keeps the key, and an empty one takes it away.
+		data.totpSecret =
+			key === "" && before.totpSecret === undefined ? undefined : key;
+		// What stands for the usual ones is not written down.
+		const settingOf = <Value>(now: Value, usual: Value, was?: Value) =>
+			now === (was ?? usual) ? was : now;
+		data.totpAlgorithm = settingOf(
+			code.algorithm,
+			PLAIN_CODE.algorithm,
+			before.totpAlgorithm,
+		);
+		data.totpDigits = settingOf(
+			code.digits,
+			PLAIN_CODE.digits,
+			before.totpDigits,
+		);
+		data.totpPeriod = settingOf(
+			code.period,
+			PLAIN_CODE.period,
+			before.totpPeriod,
+		);
 	}
 	return data;
 }
+
+/** Core does not know in which order the language of the app writes a date. */
+const birthdayOf = (text: string, was: string | undefined): string =>
+	was !== undefined && text === writtenBirthday(was)
+		? was
+		: (storedBirthday(text) ?? text);
 
 /** What becomes of the files of an Item. They are stored one by one and not together with it. */
 export interface FileChanges {
@@ -465,15 +438,38 @@ export function fileChangesOf(draft: Draft, start: Draft): FileChanges {
 }
 
 /** Whether the Item itself is another one now. Its files and its Vault are not in it. */
-export const isContentChanged = (
+export function isContentChanged(
 	draft: Draft,
 	start: Draft,
 	before: ItemData = {},
-): boolean =>
-	JSON.stringify(itemDataOf(draft, before)) !==
-	JSON.stringify(itemDataOf(start, before));
+): boolean {
+	/** An empty line that somebody has only opened is nothing yet. */
+	const filled = <Name extends Exclude<ListName, "files">>(
+		name: Name,
+	): Draft[Name] => {
+		const known = new Set(
+			(start[name] as { id: string }[]).map(({ id }) => id),
+		);
+		return (draft[name] as { id: string }[]).filter(
+			(entry) =>
+				known.has(entry.id) ||
+				!(isEmpty[name] as (entry: unknown) => boolean)(entry),
+		) as Draft[Name];
+	};
+	const written: Draft = {
+		...draft,
+		websites: filled("websites"),
+		phones: filled("phones"),
+		addresses: filled("addresses"),
+		fields: filled("fields"),
+	};
+	return (
+		JSON.stringify(itemDataOf(written, before)) !==
+		JSON.stringify(itemDataOf(start, before))
+	);
+}
 
-/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
+/** Whether somebody would lose something. */
 export function isChanged(
 	draft: Draft,
 	start: Draft,
@@ -487,39 +483,5 @@ export function isChanged(
 	);
 }
 
-export type Problem =
-	| "title"
-	| "cardNumber"
-	| "expiryDate"
-	| "dateOfBirth"
-	| "totpSecret"
-	| "vault";
-
-/** The first line that cannot be saved like this. What was imported and nobody has touched may stay. */
-export function problemIn(draft: Draft, start: Draft | null): Problem | null {
-	const { category, text, removed } = draft;
-	const isNew = (name: TextName) => text[name] !== start?.text[name];
-	if (!text.title.trim()) return "title";
-	if (category === "credit-card") {
-		if (isNew("cardNumber") && !validateCardNumber(text.cardNumber))
-			return "cardNumber";
-		if (isNew("expiryDate") && !parseExpiryDate(text.expiryDate))
-			return "expiryDate";
-	}
-	if (
-		category === "identity" &&
-		isNew("dateOfBirth") &&
-		text.dateOfBirth.trim() !== "" &&
-		!removed.includes("dateOfBirth") &&
-		!storedBirthday(text.dateOfBirth)
-	)
-		return "dateOfBirth";
-	const needsKey =
-		category === "totp" ||
-		(category === "login" &&
-			text.totpSecret.trim() !== "" &&
-			!removed.includes("totpSecret"));
-	if (needsKey && isNew("totpSecret") && !isValidBase32(text.totpSecret))
-		return "totpSecret";
-	return draft.vaultId ? null : "vault";
-}
+/** Core says which line cannot be saved like this. Only the form knows that nobody chose a Vault. */
+export type Problem = ItemDraftField | "vault";
