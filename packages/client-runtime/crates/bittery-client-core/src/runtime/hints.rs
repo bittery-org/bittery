@@ -82,7 +82,16 @@ impl Runtime {
         // Something may have happened since the last look and before the stream was open.
         hints.tell();
         let mut frames = Frames::default();
-        while let Ok(Some(bytes)) = stream.next_chunk(cancellation.clone()).await {
+        loop {
+            let bytes = match stream.next_chunk(cancellation.clone()).await {
+                Ok(Some(bytes)) => bytes,
+                // It missed its heartbeats. The next request tells whether anybody is there.
+                Err(error) if error.code == RuntimeErrorCode::RetryableTransport => {
+                    self.note_contact(&link.scope.account_id, false);
+                    return;
+                }
+                _ => return,
+            };
             match frames.push(&bytes) {
                 Ok(true) => hints.tell(),
                 // A beat of a stream that has told nothing else since then.
