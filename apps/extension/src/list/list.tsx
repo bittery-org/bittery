@@ -10,7 +10,13 @@ import {
 	IconSearch,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
@@ -20,6 +26,7 @@ import type {
 	ListContent,
 	ListRow,
 	PointContent,
+	TakeMarked,
 } from "@/runtime/list-messages";
 import type { SaveContent, SaveFailed } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
@@ -46,7 +53,9 @@ window.addEventListener("message", async ({ data, source }) => {
 	const say: Say = (message) => port.postMessage(message);
 	const page = root && createRoot(root);
 	let shown: Content | undefined;
-	port.onMessage.addListener((message: Content | SaveFailed) => {
+	port.onMessage.addListener((message: Content | SaveFailed | TakeMarked) => {
+		if (message.type === "take")
+			return void taken.dispatchEvent(new Event("take"));
 		const hasFailed = message.type === "failed";
 		if (message.type !== "failed") shown = message;
 		if (shown === undefined) return;
@@ -54,7 +63,7 @@ window.addEventListener("message", async ({ data, source }) => {
 			<I18nProvider>
 				<Frame
 					// Something else gets its own time to be seen.
-					key={shown.type === "code" ? shown.step.type : shown.type}
+					key={keyOf(shown)}
 					content={shown}
 					hasFailed={hasFailed}
 					say={say}
@@ -64,6 +73,16 @@ window.addEventListener("message", async ({ data, source }) => {
 	});
 	say({ type: "hello", id: data });
 });
+
+const keyOf = (content: Content): string =>
+	content.type === "code"
+		? content.step.type
+		: content.type === "rows"
+			? content.rows.map(({ at }) => at).join()
+			: content.type;
+
+/** Somebody pressed Enter in the field, for the row that is marked. */
+const taken = new EventTarget();
 
 /** With the keys somebody comes from the field into the list. */
 window.addEventListener("focus", () => {
@@ -99,6 +118,7 @@ function Frame({
 		};
 	const openWindow = () => say({ type: "openWindow" });
 	const unlock = () => say({ type: "unlock" });
+	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
 		<div ref={box} className="bg-paper p-1">
 			{content.type === "rows" ||
@@ -107,6 +127,7 @@ function Frame({
 				<List
 					content={content}
 					really={really}
+					isMarkedSeen={isMarkedSeen}
 					say={say}
 					onOpenWindow={really(openWindow)}
 					onUnlock={really(unlock)}
@@ -147,12 +168,14 @@ function Frame({
 function List({
 	content,
 	really,
+	isMarkedSeen,
 	say,
 	onOpenWindow: openWindow,
 	onUnlock: unlock,
 }: {
 	content: Exclude<ListContent, { type: "newPassword" | "code" }>;
 	really: Really;
+	isMarkedSeen: () => boolean;
 	say: Say;
 	onOpenWindow: (event: { nativeEvent: Event }) => void;
 	onUnlock: (event: { nativeEvent: Event }) => void;
@@ -175,13 +198,15 @@ function List({
 		>
 			{content.type === "rows" ? (
 				<>
-					{content.rows.map((row, at) => (
+					{content.rows.map((row) => (
 						<Row
-							key={at}
+							key={row.at}
+							isMarked={row.at === content.marked}
+							isMarkedSeen={isMarkedSeen}
 							row={row}
 							gives={content.gives}
 							really={really}
-							onChoose={() => say({ type: "choose", row: at })}
+							onChoose={() => say({ type: "choose", row: row.at })}
 						/>
 					))}
 					{content.kind === "login" && (
@@ -234,25 +259,39 @@ function List({
 function Row({
 	row: { title, note, vault, losesEncryption },
 	gives,
+	isMarked,
+	isMarkedSeen,
 	really,
 	onChoose,
 }: {
 	row: ListRow;
 	gives: readonly PageValue[];
+	isMarked: boolean;
+	isMarkedSeen: () => boolean;
 	really: Really;
 	onChoose: () => void;
 }) {
 	const { m } = useI18n();
 	/** Without encryption the first click says so, and only the second one fills in. */
 	const [isWarned, setIsWarned] = useState(false);
+	const act = () =>
+		losesEncryption && !isWarned ? setIsWarned(true) : onChoose();
+	const take = useEffectEvent(() => {
+		if (isMarkedSeen()) act();
+	});
+	useEffect(() => {
+		if (!isMarked) return;
+		const listen = () => take();
+		taken.addEventListener("take", listen);
+		return () => taken.removeEventListener("take", listen);
+	}, [isMarked]);
 	return (
 		<button
 			type="button"
 			role="menuitem"
-			onClick={really(() =>
-				losesEncryption && !isWarned ? setIsWarned(true) : onChoose(),
-			)}
-			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover"
+			data-marked={isMarked || undefined}
+			onClick={really(act)}
+			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover data-marked:bg-hover"
 		>
 			<VaultSign
 				vault={{ ...vault, color: vault.color as SignColor }}

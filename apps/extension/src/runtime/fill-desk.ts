@@ -191,6 +191,7 @@ export function createFillDesk(
 						wanted,
 						place: only ? null : String(tabId),
 					});
+					if (values.length === 0) throw new Error("It has nothing for them.");
 					port.postMessage(values satisfies ToFillPage);
 					// The rest of a Login comes by itself, on the pages after this one.
 					if (hasMore) void watch(tabId, origin);

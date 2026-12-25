@@ -237,7 +237,7 @@ export function Logins({
 			<legend className="mb-1.5 text-ink-soft">{legend}</legend>
 			{logins.map((login, at) => (
 				<label
-					key={`${login.vaultName}:${login.title}:${login.userName}`}
+					key={at}
 					className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
 				>
 					<input
@@ -251,7 +251,7 @@ export function Logins({
 							{login.userName || login.title}
 						</span>
 						<span className="block truncate text-ink-soft">
-							{login.vaultName}
+							{[login.vaultName, login.account].filter(Boolean).join(" · ")}
 						</span>
 					</span>
 				</label>

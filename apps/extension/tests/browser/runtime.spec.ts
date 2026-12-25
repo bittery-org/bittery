@@ -363,6 +363,34 @@ test("a website creates a passkey and signs in with it", async () => {
 	});
 });
 
+test("a click on a page with hundreds of fields goes on at once", async () => {
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	await page.goto(`http://fields.localhost:${port}/fields`);
+	await page.waitForTimeout(500);
+	const times: number[] = [];
+	for (const [field, count] of [
+		["button", 6],
+		["p", 6],
+		["[name=f250]", 1],
+		["[name=f251]", 1],
+		["[name=f252]", 1],
+	] as const)
+		for (let n = 0; n < count; n++) {
+			await page.click(field);
+			times.push(
+				await page.evaluate(
+					() => (window as unknown as { clicked: number }).clicked,
+				),
+			);
+		}
+	const longest = Math.max(...times);
+	console.log(`clicks: ${times.map((it) => it.toFixed(1)).join(" ")} ms`);
+	// Nobody notices this much, also when the computer has a lot to do.
+	expect(longest).toBeLessThan(60);
+	await page.close();
+});
+
 test("the person or the website changes its mind", async () => {
 	await withWindow(async ({ page, visit, click, text, answer }) => {
 		await visit();
@@ -875,6 +903,8 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 			const words = frame?.locator("body").textContent();
 			return (await words?.catch(() => "")) ?? "";
 		};
+		const frameOf = () =>
+			page.frames().find((it) => it.url().includes("list.html"));
 		const menuAt = (field: string) => page.click(field, { button: "right" });
 
 		await add("mira");
@@ -892,6 +922,25 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 		await expect.poll(said).toContain("16 characters");
 		expect(await typed()).toEqual(["", "never-shown"]);
 
+		// The form where the list stands gets it, with the mouse and with the keys.
+		for (const withKeys of [false, true]) {
+			await at("boat.localhost", "two");
+			await page.click("[name=client]");
+			await expect.poll(said).toContain("mira");
+			await page.waitForTimeout(800);
+			if (withKeys) {
+				await page.keyboard.press("ArrowDown");
+				await page.waitForTimeout(300);
+				await page.keyboard.press("Enter");
+			} else {
+				const list = page.frames().find((it) => it.url().includes("list.html"));
+				await list?.getByRole("menuitem").hover();
+				await page.waitForTimeout(300);
+				await list?.getByRole("menuitem").click();
+			}
+			await expect.poll(typed).toEqual(["", "", "mira", "never-shown"]);
+		}
+
 		// For a single value with two logins somebody says whose it is.
 		await add("karla");
 		await at("boat.localhost", "login");
@@ -905,6 +954,29 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 		await page.waitForTimeout(800);
 		await row?.click();
 		await expect.poll(typed).toEqual(["karla", ""]);
+
+		// Whoever writes finds it, and Enter is theirs again. In an empty field it takes the first one.
+		const rows = () => frameOf()?.getByRole("menuitem");
+		await at("boat.localhost", "login");
+		await page.click("[name=user]");
+		await expect.poll(() => rows()?.count()).toBe(2);
+		await page.keyboard.type("mir");
+		await expect.poll(() => rows()?.count()).toBe(1);
+		await expect.poll(said).toContain("mira");
+		await page.keyboard.type("x");
+		await expect.poll(said).toBe("");
+		await page.keyboard.press("Backspace");
+		await expect.poll(said).toContain("mira");
+		expect(await typed()).toEqual(["mir", ""]);
+		await at("boat.localhost", "login");
+		await page.click("[name=user]");
+		await expect.poll(() => rows()?.count()).toBe(2);
+		// Too early is no choice, and the form does not go anywhere.
+		await page.keyboard.press("Enter");
+		expect(await typed()).toEqual(["", ""]);
+		await page.waitForTimeout(800);
+		await page.keyboard.press("Enter");
+		await expect.poll(typed).toEqual(["karla", "never-shown"]);
 
 		// This page has no encryption, and the login was saved with it.
 		await at("leine-bank.example", "login");
@@ -1216,6 +1288,35 @@ test("after signing in it asks once whether to save what is new", async () => {
 	expect(card()).toBeUndefined();
 	await page.close();
 	await helper.close();
+});
+
+test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { signIn, words, answer, saved } = signingIn(page, helper);
+		const { port } = new URL(website.url);
+		await signIn("one", "segelclub");
+		await expect.poll(words).toContain("mira@example.com");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		await page.goto(`http://segelclub.localhost:${port}/steps/name`);
+		await page.fill("[name=user]", "new.person");
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await page.waitForURL("**/steps/password**");
+		// This page does not say who it is.
+		await page.evaluate(() => document.querySelector("[name=user]")?.remove());
+		await page.fill("[name=password]", "two");
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await expect.poll(words).toContain("new.person");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		const all = await saved("Segelclub");
+		expect(all.sort()).toEqual([
+			["mira@example.com", "one"],
+			["new.person", "two"],
+		]);
+	});
 });
 
 test("a strong password is saved by itself, but only once the website has taken it", async () => {

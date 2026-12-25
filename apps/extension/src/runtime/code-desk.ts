@@ -4,10 +4,18 @@ import type {
 	LoginForPage,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
+import type {
+	ItemProjection,
+	VaultProjection,
+} from "@bittery/client-runtime/protocol";
 import type { CodeLogin, CodeStep } from "./list-messages";
 import { ready } from "./store";
+import { whoseOf } from "./whose";
 
-type Client = Pick<RuntimeClient, "items" | "readTotpLink" | "setLoginCode">;
+type Client = Pick<
+	RuntimeClient,
+	"session" | "items" | "readTotpLink" | "setLoginCode"
+>;
 
 /** A login that has no codes yet, and that this person may change. */
 export interface CodeTarget extends CodeLogin {
@@ -21,25 +29,42 @@ export interface PageCode {
 	step: CodeStep;
 }
 
+async function look(
+	client: Client,
+	{ accountId, itemId }: LoginForPage,
+): Promise<{ item?: ItemProjection; vault?: VaultProjection }> {
+	const items = await ready(client.items(accountId), (it) =>
+		it.state === "ready" ? it.value : it.state === "failed" ? null : undefined,
+	);
+	const item = items?.items.find((it) => it.itemId === itemId);
+	const vault = items?.vaults.find((it) => it.vaultId === item?.vaultId);
+	return { item, vault };
+}
+
+/** Those that make one-time codes. */
+export async function withCodes(
+	client: Client,
+	logins: readonly LoginForPage[],
+): Promise<LoginForPage[]> {
+	const seen = await Promise.all(logins.map((it) => look(client, it)));
+	return logins.filter((_, at) => seen[at]?.item?.hasTotp);
+}
+
 /** Nothing while a login has codes already: then those are what somebody wants at this field. */
 export async function targetsFor(
 	client: Client,
 	logins: readonly LoginForPage[],
 ): Promise<CodeTarget[]> {
+	if ((await withCodes(client, logins)).length > 0) return [];
 	const found = await Promise.all(
-		logins.map(async ({ accountId, itemId, isExact }) => {
-			const items = await ready(client.items(accountId), (it) =>
-				it.state === "ready"
-					? it.value
-					: it.state === "failed"
-						? null
-						: undefined,
-			);
-			const item = items?.items.find((it) => it.itemId === itemId);
-			const vault = items?.vaults.find((it) => it.vaultId === item?.vaultId);
-			if (item?.data.category !== "login" || !vault) return null;
+		logins.map(async (login) => {
+			const { item, vault } = await look(client, login);
+			if (!login.isExact || item?.data.category !== "login" || !vault)
+				return [];
+			if (vault.role === "read-only" || item.unsaved) return [];
+			const { accountId, itemId } = login;
 			const { title, username } = item.data.data;
-			const target: CodeTarget = {
+			const target: Omit<CodeTarget, "account"> = {
 				accountId,
 				itemId,
 				title,
@@ -47,12 +72,17 @@ export async function targetsFor(
 				vaultName: vault.name,
 				otherPeople: Math.max(vault.members.length - 1, 0),
 			};
-			const mayChange = isExact && vault.role !== "read-only" && !item.unsaved;
-			return { target, mayChange, hasCode: item.hasTotp === true };
+			return [target];
 		}),
 	);
-	if (found.some((it) => it?.hasCode)) return [];
-	return found.flatMap((it) => (it?.mayChange ? [it.target] : []));
+	const targets = found.flat();
+	const whose = whoseOf(
+		client.session().getSnapshot().accounts,
+		targets,
+		({ title, userName, vaultName }) =>
+			JSON.stringify([title, userName, vaultName]),
+	);
+	return targets.map((it, at) => ({ ...it, account: whose[at] ?? null }));
 }
 
 /** `null` when there is no code on the page, or one that is for something else. */

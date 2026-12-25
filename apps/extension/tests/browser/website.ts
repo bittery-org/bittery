@@ -68,6 +68,23 @@ const security = (picture: string) => `<!doctype html><title>Security</title>
 
 /** A sign-in over three pages. The second one repeats the name where nobody sees it. */
 const STEPS: Record<string, string> = {
+	"/two": `<!doctype html><title>Two</title>
+<form action="/session"><h2>Staff</h2><label>User name <input name="staff" autocomplete="username"></label>
+<label>Password <input name="staff-word" type="password" autocomplete="current-password"></label></form>
+<form action="/session"><h2>Clients</h2><label>User name <input name="client" autocomplete="username"></label>
+<label>Password <input name="client-word" type="password" autocomplete="current-password"></label></form>`,
+	"/fields": `<!doctype html><title>Many</title><p>Words</p><form action="javascript:void 0">
+${Array.from({ length: 500 }, (_, at) => `<div><div><label>Field ${at} <input name="f${at}" value="x"></label></div></div>`).join("")}
+<button style="position:fixed;top:0;right:0">Save</button></form><script>
+let since = 0;
+window.clicked = 0;
+// Before and after everything else that listens in the page.
+addEventListener("pointerdown", () => { clicked = 0; }, true);
+for (const type of ["focusin", "click"]) {
+	addEventListener(type, () => { since = performance.now(); }, true);
+	addEventListener(type, () => { clicked += performance.now() - since; });
+}
+</script>`,
 	"/security": security(CODE),
 	"/security/without": security("The code comes later."),
 	"/steps/name": `<!doctype html><title>Sign in</title><form action="/steps/password"><h1>Sign in</h1>

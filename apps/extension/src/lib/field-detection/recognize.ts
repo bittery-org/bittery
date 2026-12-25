@@ -73,13 +73,45 @@ export function isFieldVisible(input: Control): boolean {
 		return false;
 	}
 	let strength = 1;
+	if (getComputedStyle(input).visibility === "hidden") return false;
 	for (let element: Element | null = input; element; element = above(element)) {
-		const style = getComputedStyle(element);
-		strength *= strengthOf(style);
-		if (style.display === "none" || strength < FAINTEST) return false;
-		if (element === input && style.visibility === "hidden") return false;
+		const look = lookOf(element);
+		strength *= look.strength;
+		if (look.isGone || strength < FAINTEST) return false;
 	}
 	return !isCutAway(input, box) && !isCovered(input, box);
+}
+
+interface Look {
+	strength: number;
+	isGone: boolean;
+	position: string;
+	/** What is placed inside goes with it, wherever it says that it stands. */
+	isPlace: boolean;
+	overflowX: string;
+	overflowY: string;
+	box: DOMRect;
+}
+
+/** The fields of a page have most of what is around them in common, so nobody asks for it twice. */
+let looks: Map<Element, Look> | undefined;
+
+function lookOf(element: Element): Look {
+	const known = looks?.get(element);
+	if (known) return known;
+	const style = getComputedStyle(element);
+	const { display, position, transform, overflowX, overflowY } = style;
+	const look: Look = {
+		strength: strengthOf(style),
+		isGone: display === "none",
+		position,
+		isPlace: (transform || "none") !== "none",
+		overflowX,
+		overflowY,
+		box: element.getBoundingClientRect(),
+	};
+	looks?.set(element, look);
+	return look;
 }
 
 /** What stands around it, also from inside a building block of the page. */
@@ -112,26 +144,25 @@ function isCutAway(input: Control, box: DOMRect): boolean {
 				? [begin, end]
 				: [from, to];
 	const isGone = () => across[1] - across[0] < 2 || down[1] - down[0] < 2;
-	let { position } = getComputedStyle(input);
+	let { position } = lookOf(input);
 	for (
 		let around = above(input);
 		around && !page.includes(around as HTMLElement);
 		around = above(around)
 	) {
-		const style = getComputedStyle(around);
-		const isPlace = (style.transform || "none") !== "none";
+		const look = lookOf(around);
 		// It only cuts what is placed inside it.
-		if (position === "fixed" && !isPlace) continue;
-		if (position === "absolute" && !isPlace && style.position === "static")
+		if (position === "fixed" && !look.isPlace) continue;
+		if (position === "absolute" && !look.isPlace && look.position === "static")
 			continue;
-		position = style.position;
-		const { left, right, top, bottom } = around.getBoundingClientRect();
-		across = rest(style.overflowX, across, left, right);
-		down = rest(style.overflowY, down, top, bottom);
+		position = look.position;
+		const { left, right, top, bottom } = look.box;
+		across = rest(look.overflowX, across, left, right);
+		down = rest(look.overflowY, down, top, bottom);
 		if (isGone()) return true;
 	}
 	// Nobody can scroll the page to the side then.
-	if (page.some((it) => CUTS.test(getComputedStyle(it).overflowX)))
+	if (page.some((it) => CUTS.test(lookOf(it).overflowX)))
 		across = rest("hidden", across, 0, window.innerWidth);
 	return isGone();
 }
@@ -238,9 +269,13 @@ function sendingButton(part: Element): string {
 	return textOf(button) || (button?.value ?? "");
 }
 
-/** Says for the fields of a page what they are for. Fields that mean nothing are left out. */
+/**
+ * Says for the fields of a page what they are for. Fields that mean nothing are left out. With `at` only
+ * for the form around it, because a page can have hundreds of them.
+ */
 export function recognizeFields(
 	root: Document | ShadowRoot,
+	at?: Element,
 ): RecognizedField[] {
 	const parts = new Map<Element, Control[]>();
 	for (const input of root.querySelectorAll<Control>("input, select")) {
@@ -252,17 +287,37 @@ export function recognizeFields(
 			input;
 		parts.set(part, [...(parts.get(part) ?? []), input]);
 	}
-	return Array.from(parts).flatMap(([part, inputs]) => {
-		const meanings = part.matches("[role=search]")
-			? []
-			: fieldPurposes({
-					words: wordsOf(part),
-					send: sendingButton(part),
-					fields: inputs.map(describe),
-				});
-		return inputs.flatMap((input, index) => {
-			const meaning = meanings[index];
-			return meaning ? [{ input, part, meaning }] : [];
-		});
+	const about = at ? partAround(parts, at) : [...parts];
+	looks = new Map();
+	try {
+		return about.flatMap(meaningsIn);
+	} finally {
+		looks = undefined;
+	}
+}
+
+type Part = [Element, Control[]];
+
+/** The one that the field belongs to, or else the smallest one with fields around this place. */
+function partAround(parts: Map<Element, Control[]>, at: Element): Part[] {
+	const own = [...parts].find(([, inputs]) => inputs.includes(at as Control));
+	if (own) return [own];
+	const around = [...parts].filter(([part]) => part.contains(at));
+	return around.filter(
+		([part]) => !around.some(([it]) => it !== part && part.contains(it)),
+	);
+}
+
+function meaningsIn([part, inputs]: Part): RecognizedField[] {
+	const meanings = part.matches("[role=search]")
+		? []
+		: fieldPurposes({
+				words: wordsOf(part),
+				send: sendingButton(part),
+				fields: inputs.map(describe),
+			});
+	return inputs.flatMap((input, index) => {
+		const meaning = meanings[index];
+		return meaning ? [{ input, part, meaning }] : [];
 	});
 }

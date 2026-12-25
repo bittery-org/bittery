@@ -69,32 +69,81 @@ export interface Field {
 }
 
 /** The field that somebody was in last. */
-let visited: EventTarget | null = null;
+let visited: Control | null = null;
 
 export function rememberFields(): void {
 	const remember = ({ target }: Event) => {
-		visited = target;
+		// The list stands in the page as well, and nothing goes into it.
+		if (
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLSelectElement
+		)
+			visited = target;
 	};
 	document.addEventListener("focusin", remember, true);
 }
 
-/**
- * The fields that something goes into. Of each kind only those that stand together with the one
- * somebody was in, or with the first one: whatever a page has elsewhere, nobody thinks of there.
- */
-export function pageFields(root: Document): Field[] {
-	const fields = recognizeFields(root).flatMap(
-		({ input, part, meaning }): Field[] => {
-			const value = FROM_ITEM[meaning.value];
-			if (value === undefined || meaning.purpose === "newsletter") return [];
-			const kind = KIND_OF[value];
-			// Whoever gives away more than a login sees where it goes.
-			if (kind !== "login" && !isNear(input)) return [];
-			// Whoever signs up has no login yet.
-			if (kind === "login" && meaning.purpose === "signUp") return [];
-			return [{ input, part, meaning: meaning.value, kind, value }];
-		},
+/** Those that an Item has something for. */
+const itemFields = (found: readonly RecognizedField[]): Field[] =>
+	found.flatMap(({ input, part, meaning }) => {
+		const value = FROM_ITEM[meaning.value];
+		if (value === undefined || meaning.purpose === "newsletter") return [];
+		const kind = KIND_OF[value];
+		// Whoever gives away more than a login sees where it goes.
+		if (kind !== "login" && !isNear(input)) return [];
+		// Whoever signs up has no login yet.
+		if (kind === "login" && meaning.purpose === "signUp") return [];
+		return [{ input, part, meaning: meaning.value, kind, value }];
+	});
+
+const newFields = (found: readonly RecognizedField[]): Field[] =>
+	found.flatMap(({ input, part, meaning }) =>
+		meaning.value === "newPassword"
+			? [
+					{
+						input,
+						part,
+						meaning: meaning.value,
+						kind: "login",
+						value: "newPassword",
+					},
+				]
+			: [],
 	);
+
+const valuesOf = (fields: readonly Field[], kind: FillKind): PageValue[] => [
+	...new Set(
+		fields.flatMap((it) =>
+			it.kind === kind && it.value !== "newPassword" ? [it.value] : [],
+		),
+	),
+];
+
+/** What this field is for, and what its form wants besides. It looks at nothing else. */
+export function fieldAt(
+	input: Control,
+): { field: Field; values: PageValue[] } | undefined {
+	const found = recognizeFields(document, input);
+	let fields = itemFields(found);
+	const isIt = (it: Field) => it.input === input;
+	let field = [...fields, ...newFields(found)].find(isIt);
+	if (!field && wasShown()) {
+		fields = pageFields(document, input);
+		field = fields.find(isIt);
+	}
+	return field && { field, values: valuesOf(fields, field.kind) };
+}
+
+/**
+ * The fields that something goes into. Of each kind only those that stand together with `from`, the one
+ * somebody is in or was in last, or with the first one: whatever a page has elsewhere, nobody thinks of
+ * there.
+ */
+export function pageFields(
+	root: Document,
+	from: Control | null = visited,
+): Field[] {
+	const fields = itemFields(recognizeFields(root));
 	// What a page says itself counts first.
 	if (!fields.some(({ kind }) => kind === "login"))
 		for (const { input, part, value } of shownFields()) {
@@ -104,7 +153,7 @@ export function pageFields(root: Document): Field[] {
 	const partFor = (kind: FillKind) => {
 		const all = fields.filter((it) => it.kind === kind);
 		const first = (value: PageValue) => all.find((it) => it.value === value);
-		const was = all.find(({ input }) => input === visited);
+		const was = all.find(({ input }) => input === from);
 		return (was ?? first("password") ?? first("userName") ?? all[0])?.part;
 	};
 	const parts = {
@@ -162,7 +211,7 @@ function choiceFor(list: HTMLSelectElement, text: string): string | undefined {
 export function fillFields(
 	fields: readonly Field[],
 	values: Readonly<ToFillPage>,
-): void {
+): boolean {
 	let last: Control | undefined;
 	for (const { value, text } of values) {
 		const wanting = fields.filter((field) => field.value === value);
@@ -186,18 +235,25 @@ export function fillFields(
 	}
 	// Enter then sends the form.
 	last?.focus();
+	return last !== undefined;
 }
 
+/** Whether something came into the page. */
 async function askFor(
 	fields: readonly Field[],
 	question: (values: WantedValue[]) => FromFillPage,
-): Promise<void> {
+): Promise<boolean> {
 	const port = await connectToRuntime(FILL_PORT);
-	port.onMessage.addListener((values: ToFillPage) => {
-		fillFields(fields, values);
-		port.postMessage({ type: "done" } satisfies FromFillPage);
+	return new Promise((resolve) => {
+		port.onDisconnect.addListener(() => resolve(false));
+		port.onMessage.addListener((values: ToFillPage) => {
+			const isFilled = fillFields(fields, values);
+			if (isFilled) port.postMessage({ type: "done" } satisfies FromFillPage);
+			else port.disconnect();
+			resolve(isFilled);
+		});
+		port.postMessage(question([...new Set(fields.map(({ value }) => value))]));
 	});
-	port.postMessage(question([...new Set(fields.map(({ value }) => value))]));
 }
 
 /** Before somebody looks for a login in the page, so that what was shown here before counts. */
@@ -207,40 +263,26 @@ async function learnFields(): Promise<void> {
 }
 
 /** For a new password, with the one to repeat it, where somebody was last or in the first form. */
-export function newPasswordFields(root: Document): Field[] {
-	const fields = recognizeFields(root).flatMap(
-		({ input, part, meaning }): Field[] =>
-			meaning.value === "newPassword"
-				? [
-						{
-							input,
-							part,
-							meaning: meaning.value,
-							kind: "login",
-							value: "newPassword",
-						},
-					]
-				: [],
-	);
-	const was = fields.find(({ input }) => input === visited) ?? fields[0];
+export function newPasswordFields(
+	root: Document,
+	from: Control | null = visited,
+): Field[] {
+	const fields = newFields(recognizeFields(root));
+	const was = fields.find(({ input }) => input === from) ?? fields[0];
 	return fields.filter(({ part }) => part === was?.part);
 }
 
 /** Into the field that somebody named, with the one to repeat it when Bittery knows both. */
-export function fillNewPassword(input?: Control): Promise<void> {
-	const known = newPasswordFields(document);
+export function fillNewPassword(input?: Control): Promise<boolean> {
+	const known = newPasswordFields(document, input);
 	if (input && !known.some((it) => it.input === input))
 		return fillField(input, "newPassword");
 	return askFor(known, (values) => ({ type: "wanted", values }));
 }
 
-/** What the page has fields for, of a card or of a person. */
-export function offeredValues(kind: FillKind): PageValue[] {
-	const values = pageFields(document)
-		.filter((it) => it.kind === kind)
-		.map(({ value }) => value);
-	return [...new Set(values)].filter((it) => it !== "newPassword");
-}
+/** What the page has fields for, together with this one. */
+export const offeredValues = (kind: FillKind, from?: Control): PageValue[] =>
+	valuesOf(pageFields(document, from), kind);
 
 async function lookForFields(): Promise<PageFields> {
 	await learnFields().catch(() => {});
@@ -258,16 +300,20 @@ async function lookForFields(): Promise<PageFields> {
 	};
 }
 
-export async function fillPage(): Promise<void> {
+/** With the field that the choice was made at, wherever the focus went for that. */
+export async function fillPage(from?: Control): Promise<boolean> {
 	await learnFields();
-	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
+	return askFor(pageFields(document, from), (values) => ({
+		type: "wanted",
+		values,
+	}));
 }
 
 /** Into exactly this field, also where Bittery does not know what it is for. */
 export function fillField(
 	input: Control,
 	value: Exclude<Shortcut, "login">,
-): Promise<void> {
+): Promise<boolean> {
 	const field = { input, part: input, kind: "login", value } as const;
 	return askFor([{ ...field, meaning: MEANS[value] }], (values) => ({
 		type: "wanted",
