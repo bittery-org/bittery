@@ -1,7 +1,21 @@
 //! What the desktop app and the browser extension have in common while they can reach each other
 //! (ADR 0004). The app says which of its Accounts are open. Core in the extension follows it.
 use super::*;
-use crate::DesktopAppAccount;
+use crate::{
+    platform_storage::{CurrentSessionDocument, KeptSessionDocument},
+    DesktopAppAccount,
+};
+use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
+
+fn sealed_as(state: &AccountState) -> AadContext {
+    AadContext {
+        vault_id: String::new(),
+        entity_id: state.incarnation.as_str().into(),
+        entity_type: "kept_session".into(),
+        version: 1,
+        user_id: state.user_id.clone(),
+    }
+}
 
 /// In the app. Only its native part calls these.
 impl Runtime {
@@ -129,12 +143,61 @@ impl Runtime {
         // The clock of the app has counted for these, or it does from now on.
         self.inactivity.wake.notify_waiters();
         locked?;
+        for account_id in self.unlocked_accounts() {
+            self.keep_session(&account_id).await;
+        }
         let requests = to_ask
             .iter()
             .filter_map(|account_id| self.ask_for_unlock_key(account_id, asker, false).ok());
         Ok(RuntimeResponse::UnlockKeysRequested {
             requests: requests.collect(),
         })
+    }
+
+    /// A browser forgets the Session at its end, and then the key from the app would open an Account that
+    /// nobody is signed in to. So as long as the app has the Account, its Session also stays here, sealed
+    /// under that key. Without it the person types the password once more, so a failure is none.
+    pub(super) async fn keep_session(&self, account_id: &AccountId) {
+        let is_in_app = {
+            let access = self.access();
+            let account = access.accounts.get(account_id);
+            account.is_some_and(|account| account.desktop_app.access.is_some())
+        };
+        let Some(open) = self.opened(account_id).filter(|_| is_in_app) else {
+            return;
+        };
+        let keep = async {
+            let _storage = self.storage_of(account_id).await?;
+            let state = self.require_snapshot(account_id)?;
+            let incarnation = &open.scope.incarnation;
+            let Some(session) = self.stored_session(account_id, incarnation).await? else {
+                return Ok(());
+            };
+            let key = open.keys.master_unlock_key.as_slice();
+            let session = serde_json::to_string(&session).map(Zeroizing::new);
+            let sealed = session.ok().and_then(|session| {
+                let sealed = encrypt_with_aad(&session, key, &sealed_as(&state)).ok()?;
+                serde_json::to_string(&sealed).ok()
+            });
+            let sealed = sealed.ok_or_else(|| startup_invariant("a Session was not sealed"))?;
+            let kept = KeptSessionDocument::new(account_id.clone(), incarnation.clone(), sealed);
+            self.platform_storage.store_kept_session(&kept).await
+        };
+        let _ = open.alive.run(&RequestCancellation::new(), keep).await;
+    }
+
+    pub(super) async fn kept_session(
+        &self,
+        state: &AccountState,
+        master_unlock_key: &[u8; 32],
+    ) -> Result<Option<CurrentSessionDocument>, RuntimeError> {
+        let storage = &self.platform_storage;
+        let kept = storage.load_kept_session(&state.account_id, &state.incarnation);
+        Ok(kept.await?.and_then(|kept| {
+            let sealed = serde_json::from_str(&kept.sealed).ok()?;
+            let session = decrypt_with_aad(&sealed, master_unlock_key, &sealed_as(state)).ok()?;
+            serde_json::from_str(&Zeroizing::new(session)).ok()
+        }))
     }
 
     pub(super) fn note_locked_by_hand(&self, account_id: &AccountId) {

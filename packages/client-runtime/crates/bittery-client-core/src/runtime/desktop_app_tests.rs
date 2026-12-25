@@ -103,6 +103,49 @@ async fn whoever_has_unlocked_the_app_has_unlocked_the_extension() {
     assert!(both.is_open());
 }
 
+/// The browser ends, and with it everything that lives no longer than it does.
+#[tokio::test]
+async fn an_unlock_in_the_app_is_enough_after_a_new_start_of_the_browser() {
+    for knew_the_app in [true, false] {
+        let both = both().await;
+        if knew_the_app {
+            both.hear().await;
+        }
+        let (extension, opened) = both.extension.start_another_tab().await;
+        opened.unwrap();
+        assert!(!extension.has_session().await);
+        let both = Both { extension, ..both };
+        both.hear().await;
+        let access = both.extension.runtime.access().accounts[&account()].state();
+        let expected = match knew_the_app {
+            true => AccountAccessState::Unlocked,
+            false => AccountAccessState::Locked,
+        };
+        assert_eq!(access, expected);
+        assert_eq!(both.extension.has_session().await, knew_the_app);
+    }
+}
+
+#[tokio::test]
+async fn a_kept_session_is_sealed_and_goes_with_the_sign_out() {
+    let both = both().await;
+    both.hear().await;
+    let account_id = account();
+    let runtime = &both.extension.runtime;
+    let state = runtime.require_snapshot(&account_id).unwrap();
+    let session = runtime.stored_session(&account_id, &state.incarnation);
+    let session = session.await.unwrap().unwrap();
+    let storage = &runtime.platform_storage;
+    let kept = || storage.load_kept_session(&account_id, &state.incarnation);
+    let sealed = kept().await.unwrap().unwrap().sealed.clone();
+    assert!(!sealed.contains(&*session.token));
+
+    let account_id = account();
+    let sign_out = RuntimeRequest::SignOut { account_id };
+    both.extension.request(sign_out).await.unwrap();
+    assert!(kept().await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn what_was_locked_here_by_hand_stays_locked_until_the_app_was_locked_too() {
     let both = after_the_start().await;

@@ -9,6 +9,7 @@ use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
     account_keys::open_private_key,
+    platform_storage::CurrentSessionDocument,
     protocol::{SealedUnlockKey, UnlockKeyRequest},
 };
 use bittery_crypto_core::{generate_uuid, open_unlock_key, seal_unlock_key, Handover, HandoverKey};
@@ -183,16 +184,21 @@ impl Runtime {
             let key = open_unlock_key(own, secret_key, &answer.public_key, &sealed, handover);
             let key = key.map_err(|_| opens_nothing())?;
 
-            let session = self.session_for_unlock(&scope).await?;
+            let session = self.session_for_unlock(&scope, &key).await?;
             open_private_key(&session.encrypted_private_key, &key).map_err(|_| opens_nothing())?;
-            let _storage = self
+            let storage_held = self
                 .check_travel_policy(&alive, &scope, &session, cancellation)
                 .await?;
-            let session = self.session_for_unlock(&scope).await?;
+            let session = self.session_for_unlock(&scope, &key).await?;
+            // It is the same one, unless the browser has ended since.
+            let storage = &self.platform_storage;
+            storage.store_current_session(&session).await?;
             let keys = VaultKeyMaterial::new(key, session.encrypted_private_key.clone());
             let state = self.require_snapshot(&account_id)?;
             self.open_session_by(OpenedBy::DesktopApp, alive.clone(), &state, keys)?;
             self.share_unlock().await;
+            drop(storage_held);
+            self.keep_session(&account_id).await;
         }
         if alive.is_over() {
             return Err(ended_meanwhile());
@@ -207,10 +213,18 @@ impl Runtime {
     async fn session_for_unlock(
         &self,
         scope: &AccountScope,
-    ) -> Result<crate::platform_storage::CurrentSessionDocument, RuntimeError> {
-        scope.require(&*self.require_snapshot(&scope.account_id)?)?;
-        let session = self.stored_session(&scope.account_id, &scope.incarnation);
-        let session = session.await?.ok_or_else(sign_in_required)?;
+        master_unlock_key: &[u8; 32],
+    ) -> Result<CurrentSessionDocument, RuntimeError> {
+        let state = self.require_snapshot(&scope.account_id)?;
+        scope.require(&state)?;
+        let stored = self.stored_session(&scope.account_id, &scope.incarnation);
+        let session = match stored.await? {
+            Some(session) => session,
+            None => self
+                .kept_session(&state, master_unlock_key)
+                .await?
+                .ok_or_else(sign_in_required)?,
+        };
         if session.is_over(self.clock.now_ms()?) {
             return Err(sign_in_required());
         }

@@ -225,6 +225,7 @@ pub(crate) enum PlatformStorageValue {
     KnownKeys(AccountId),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
+    KeptSession(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
 }
 
@@ -237,7 +238,7 @@ impl PlatformStorageValue {
             | Self::AccountLocalSecurity(..)
             | Self::KnownKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
-            Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) => {
+            Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) | Self::KeptSession(..) => {
                 PlatformStorageArea::DeviceSecret
             }
             Self::CurrentSessionCredentials(..) if session_survives_restart => {
@@ -264,6 +265,9 @@ impl PlatformStorageValue {
             }
             Self::BiometricUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "biometric-unlock")
+            }
+            Self::KeptSession(account_id, incarnation) => {
+                account_key(account_id, incarnation, "kept-session")
             }
             Self::CurrentSessionCredentials(account_id, incarnation) => {
                 account_key(account_id, incarnation, "current-session")
@@ -730,7 +734,30 @@ map_only_serde!(
     BiometricUnlockDocument,
     QuickUnlockDocument,
     CurrentSessionDocument,
+    KeptSessionDocument,
 );
+
+/// The Session of a browser that ends, sealed under the master unlock key. So it is of use only to
+/// whoever unlocks the Account.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct KeptSessionDocument {
+    version: u32,
+    account_id: AccountId,
+    incarnation: Incarnation,
+    pub(crate) sealed: String,
+}
+
+impl KeptSessionDocument {
+    pub(crate) fn new(account_id: AccountId, incarnation: Incarnation, sealed: String) -> Self {
+        Self {
+            version: DOCUMENT_VERSION,
+            account_id,
+            incarnation,
+            sealed,
+        }
+    }
+}
 
 impl CurrentSessionDocument {
     pub(crate) fn is_over(&self, now_ms: u64) -> bool {
@@ -1470,7 +1497,34 @@ impl PlatformStorage {
         let biometric_unlock = self.remove_biometric_unlock(account_id, incarnation).await;
         let quick_unlock = self.remove_quick_unlock(account_id, incarnation).await;
         let session = self.remove_current_session(account_id, incarnation).await;
-        biometric_unlock.and(quick_unlock).and(session)
+        let kept = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
+        let kept = self.delete(kept).await;
+        biometric_unlock.and(quick_unlock).and(session).and(kept)
+    }
+
+    pub(crate) async fn store_kept_session(
+        &self,
+        document: &KeptSessionDocument,
+    ) -> Result<(), RuntimeError> {
+        let (account_id, incarnation) = (&document.account_id, &document.incarnation);
+        let value = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
+        self.store_document(value, document).await
+    }
+
+    pub(crate) async fn load_kept_session(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<Option<KeptSessionDocument>, RuntimeError> {
+        self.load_document(
+            PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone()),
+            |value: &KeptSessionDocument| {
+                require_version(value.version, "Kept Session")?;
+                require_matching_account(account_id, &value.account_id, "Kept Session")?;
+                require_matching_incarnation(incarnation, &value.incarnation, "Kept Session")
+            },
+        )
+        .await
     }
 
     pub(crate) async fn load_quick_unlock(
