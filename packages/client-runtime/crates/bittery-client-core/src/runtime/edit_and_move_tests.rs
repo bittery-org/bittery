@@ -7,12 +7,14 @@ use crate::{protocol::OperationProjectionKind, ItemDraft};
 
 const HOME: &str = "vault-home";
 const WORK: &str = "vault-work";
+const SPARE: &str = "vault-spare";
 const NEW: &str = "only for me";
 
 /// `bank` lies in a Vault with others, and `home` belongs to this person alone.
 async fn device() -> TestRuntime {
     let server = TestServer::new();
     server.add_vault(HOME, Holds::AsOwner);
+    server.add_vault(SPARE, Holds::AsOwner);
     server.add_vault(WORK, Holds::AsMember);
     server.add_item(WORK, "bank", &with_password("Bank", "of everybody"));
     server.add_file("bank");
@@ -28,12 +30,16 @@ fn with_password(title: &str, password: &str) -> ItemDraft {
 }
 
 fn edit_and_move(device: &TestRuntime, title: &str) -> RuntimeRequest {
+    edit_and_move_to(device, title, HOME)
+}
+
+fn edit_and_move_to(device: &TestRuntime, title: &str, vault_id: &str) -> RuntimeRequest {
     let mut request = device.edit_to("bank", with_password(title, NEW));
     if let RuntimeRequest::UpdateItem {
         target_vault_id, ..
     } = &mut request
     {
-        *target_vault_id = Some(HOME.into());
+        *target_vault_id = Some(vault_id.into());
     }
     request
 }
@@ -93,13 +99,7 @@ async fn an_edit_that_also_moves_is_one_change() {
 #[tokio::test]
 async fn the_same_vault_is_an_ordinary_edit() {
     let device = device().await;
-    let mut request = edit_and_move(&device, "Our bank");
-    if let RuntimeRequest::UpdateItem {
-        target_vault_id, ..
-    } = &mut request
-    {
-        *target_vault_id = Some(WORK.into());
-    }
+    let request = edit_and_move_to(&device, "Our bank", WORK);
     device.accept(request).await;
     device.deliver().await;
     assert_eq!(writes(&device).last().unwrap(), "/api/v1/items/bank");
@@ -269,4 +269,50 @@ async fn what_a_restored_server_has_lost_goes_back_to_the_same_vault() {
     assert_eq!(place(&device), HOME);
     assert!(device.server.contents()["bank"].contains(NEW));
     assert!(device.unsaved().is_empty());
+}
+
+/// It still says what was in the Vault that stays at home, wherever the Item was to go. After the journey
+/// the person can decide about it.
+#[tokio::test]
+async fn a_refused_one_rests_while_the_vault_that_it_left_stays_at_home() {
+    #[derive(Clone, Copy, Debug)]
+    enum Refused {
+        AtOnce,
+        WithALaterEdit,
+        WithAnotherMove,
+    }
+    use Refused::*;
+    for refused in [AtOnce, WithALaterEdit, WithAnotherMove] {
+        let device = device().await;
+        let first = edit_and_move(&device, "My bank");
+        let newer = with_password("Bank", "newer");
+        if let AtOnce = refused {
+            device.server.edit_item("bank", &newer);
+            device.settle().await;
+            device.request(first).await.unwrap();
+        } else {
+            device.server.state().offline = true;
+            device.accept(first).await;
+            let later = match refused {
+                WithAnotherMove => edit_and_move_to(&device, "My bank", SPARE),
+                _ => device.edit_to("bank", with_password("My bank", "a later thought")),
+            };
+            device.accept(later).await;
+            device.server.state().offline = false;
+            device.server.edit_item("bank", &newer);
+            device.deliver().await;
+        }
+        assert_eq!(device.unsaved().len(), 1, "{refused:?}");
+
+        for (hidden, shown) in [(&[WORK][..], 0), (&[], 1)] {
+            device.server.hide_vaults(hidden);
+            device.server.hint();
+            device.wait_a_while().await;
+            assert_eq!(device.vault_ids().len(), 3 - hidden.len());
+            assert_eq!(device.unsaved().len(), shown, "{refused:?}");
+            let state = device.runtime.replica.snapshot(&account()).unwrap();
+            assert_eq!(state.operations.len(), 1, "{refused:?}");
+            assert_eq!(device.item("bank").is_some(), shown == 1, "{refused:?}");
+        }
+    }
 }
