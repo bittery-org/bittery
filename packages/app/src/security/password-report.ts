@@ -1,3 +1,7 @@
+/*
+ * The native apps get the same from `runtime/password_report.rs` in Core: whoever changes one of them
+ * changes the other one too.
+ */
 import type { Item } from "../items/items-provider";
 import { byWeight } from "./protects";
 

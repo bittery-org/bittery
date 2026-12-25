@@ -337,6 +337,11 @@ struct EmergencyKit: Decodable, Hashable, Sendable, Unprinted {
 	var serverUrl: String
 }
 
+struct EndedAccess: Decodable, Hashable, Sendable, Unprinted {
+	var endedAt: String
+	var vaultId: String
+}
+
 enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case internalError = "INTERNAL_ERROR"
 	case badRequest = "BAD_REQUEST"
@@ -377,6 +382,14 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case alreadyVaultMember = "ALREADY_VAULT_MEMBER"
 	case recentSignInRequired = "RECENT_SIGN_IN_REQUIRED"
 	case accountLocked = "ACCOUNT_LOCKED"
+}
+
+struct FormerMember: Decodable, Hashable, Sendable, Unprinted {
+	var handled: Int
+	var name: String
+	var passwords: [SeenPassword]
+	var userId: String
+	var vaults: [EndedAccess]
 }
 
 struct HitReason: Decodable, Hashable, Sendable, Unprinted {
@@ -703,6 +716,12 @@ struct ItemSuggestions: Decodable, Hashable, Sendable, Unprinted {
 	var website: String? = nil
 }
 
+struct LeakProgress: Decodable, Hashable, Sendable, Unprinted {
+	var checkedAt: String? = nil
+	var isOn: Bool
+	var unchecked: Int
+}
+
 struct ListedItem: Decodable, Hashable, Sendable, Unprinted {
 	var card: CardScheme? = nil
 	var category: ItemCategory
@@ -738,6 +757,7 @@ enum NewPasswordStrength: String, Decodable, Hashable, Sendable {
 enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 	case itemList(accountId: String, place: ItemPlace, sorting: ItemSorting?, utcOffsetMinutes: Int)
 	case itemPlaces(accountId: String)
+	case passwordReport(accountId: String)
 	case openItem(accountId: String, itemId: String)
 	case runtimeStatus(accountId: String?)
 
@@ -752,6 +772,9 @@ enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(utcOffsetMinutes, forKey: .utcOffsetMinutes)
 		case let .itemPlaces(accountId):
 			try fields.encode("itemPlaces", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+		case let .passwordReport(accountId):
+			try fields.encode("passwordReport", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 		case let .openItem(accountId, itemId):
 			try fields.encode("openItem", forKey: .type)
@@ -837,9 +860,21 @@ enum PasskeyStatusReason: String, Decodable, Hashable, Sendable {
 	case other
 }
 
+struct PasswordGroup: Decodable, Hashable, Sendable, Unprinted {
+	var isAlsoWeak: Bool
+	var passwords: [ReportedPassword]
+	var problem: PasswordProblem
+}
+
 struct PasswordHistoryEntry: Decodable, Hashable, Sendable, Unprinted {
 	var changedAt: String
 	var password: String
+}
+
+enum PasswordProblem: String, Decodable, Hashable, Sendable {
+	case leaked
+	case reused
+	case weak
 }
 
 enum PasswordRecipe: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -875,10 +910,32 @@ enum PasswordRecipe: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	}
 }
 
+struct PasswordReportProjection: Decodable, Hashable, Sendable, Unprinted {
+	var accountId: String
+	var formerMembers: [FormerMember]
+	var groups: [PasswordGroup]
+	var isRated: Bool
+	var leaks: LeakProgress
+	var seen: [ReportedPassword]
+	var toChange: Int
+	var total: Int
+}
+
 struct PhoneNumber: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var label: String
 	var number: String
+}
+
+enum Protects: String, Decodable, Hashable, Sendable {
+	case money
+	case home
+	case server
+	case domain
+	case accounts
+	case code
+	case person
+	case files
 }
 
 enum PublicItemDraft: Decodable, Hashable, Sendable, Unprinted {
@@ -971,6 +1028,13 @@ struct PublicPasskey: Decodable, Hashable, Sendable, Unprinted {
 	var userName: String
 }
 
+struct ReportedPassword: Decodable, Hashable, Sendable, Unprinted {
+	var item: ListedItem
+	var protects: Protects? = nil
+	var sameAs: String? = nil
+	var since: String
+}
+
 struct RuntimeError: Decodable, Hashable, Sendable, Unprinted {
 	var code: RuntimeErrorCode
 	var message: String
@@ -1032,6 +1096,7 @@ enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {
 enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 	case itemList(ItemListProjection)
 	case itemPlaces(ItemPlacesProjection)
+	case passwordReport(PasswordReportProjection)
 	case openItem(OpenItemProjection)
 	case runtimeStatus(RuntimeStatusProjection)
 
@@ -1040,6 +1105,7 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 		switch try fields.decode(String.self, forKey: .type) {
 		case "itemList": self = try .itemList(fields.decode(ItemListProjection.self, forKey: .value))
 		case "itemPlaces": self = try .itemPlaces(fields.decode(ItemPlacesProjection.self, forKey: .value))
+		case "passwordReport": self = try .passwordReport(fields.decode(PasswordReportProjection.self, forKey: .value))
 		case "openItem": self = try .openItem(fields.decode(OpenItemProjection.self, forKey: .value))
 		case "runtimeStatus": self = try .runtimeStatus(fields.decode(RuntimeStatusProjection.self, forKey: .value))
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "RuntimeProjection"))
@@ -1443,6 +1509,11 @@ extension SecureNoteItemData {
 	private enum CodingKeys: String, CodingKey {
 		case customFields, note, notes, tags, title
 	}
+}
+
+struct SeenPassword: Decodable, Hashable, Sendable, Unprinted {
+	var itemId: String
+	var sameAs: String? = nil
 }
 
 enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {

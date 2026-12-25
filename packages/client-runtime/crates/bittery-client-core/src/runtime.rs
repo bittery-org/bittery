@@ -46,8 +46,10 @@ mod other_tabs;
 mod outcome;
 mod passkeys;
 mod password_here;
+mod password_report;
 mod private_item_commands;
 mod projections;
+mod protects;
 mod renewal;
 mod reseal;
 mod rotation;
@@ -127,6 +129,8 @@ mod own_share_links_tests;
 mod passkeys_tests;
 #[cfg(test)]
 mod password_here_tests;
+#[cfg(test)]
+mod password_report_tests;
 #[cfg(test)]
 mod reseal_tests;
 #[cfg(test)]

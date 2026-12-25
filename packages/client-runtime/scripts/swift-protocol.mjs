@@ -5,8 +5,20 @@ import { constants, pascal, ROOTS, tagOf } from "./kotlin-protocol.mjs";
  * the app names here what it needs.
  */
 export const iosSurface = {
-	ObservationRequest: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
-	RuntimeProjection: ["itemList", "itemPlaces", "openItem", "runtimeStatus"],
+	ObservationRequest: [
+		"itemList",
+		"itemPlaces",
+		"openItem",
+		"passwordReport",
+		"runtimeStatus",
+	],
+	RuntimeProjection: [
+		"itemList",
+		"itemPlaces",
+		"openItem",
+		"passwordReport",
+		"runtimeStatus",
+	],
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlockAccounts",

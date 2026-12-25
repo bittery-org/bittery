@@ -8,6 +8,7 @@
 //! Session, so nothing that was opened reaches it once a Lock has begun.
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
+use super::password_report::Ratings;
 use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
@@ -127,6 +128,8 @@ pub(super) struct Session {
     pub(super) scope: AccountScope,
     pub(super) keys: VaultKeyMaterial,
     shown: Mutex<ShownItems>,
+    /// Whoever holds both has taken `shown` first.
+    ratings: Mutex<Ratings>,
     /// Files on their way and exports. They end as soon as one Vault disappears.
     transfers: Mutex<Lifetime>,
     /// The last field, so that the keys are gone before the end of the lifetime is known.
@@ -139,9 +142,14 @@ impl Session {
             scope,
             keys,
             shown: Mutex::default(),
+            ratings: Mutex::default(),
             transfers: Mutex::default(),
             alive,
         }
+    }
+
+    pub(super) fn ratings(&self) -> MutexGuard<'_, Ratings> {
+        self.ratings.lock().expect("ratings lock poisoned")
     }
 
     pub(super) fn shown(&self) -> MutexGuard<'_, ShownItems> {
@@ -302,6 +310,7 @@ impl Access {
                 ObservationRequest::Items { account_id: shown }
                     | ObservationRequest::ItemList { account_id: shown, .. }
                     | ObservationRequest::ItemPlaces { account_id: shown }
+                    | ObservationRequest::PasswordReport { account_id: shown }
                     | ObservationRequest::OpenItem { account_id: shown, .. }
                     if shown == account_id
             )
@@ -572,7 +581,9 @@ impl Runtime {
             {
                 continue;
             }
-            if self.has_same_list(access, &observer.request, &observer.parts) {
+            if self.has_same_list(access, &observer.request, &observer.parts)
+                || self.has_same_report(access, &observer.request, &observer.parts)
+            {
                 observer.seen = revision;
                 continue;
             }
@@ -587,11 +598,38 @@ impl Runtime {
         access.observers = observers;
     }
 
+    /// The Accounts whose report somebody observes.
+    #[cfg(feature = "mobile")]
+    pub(super) fn reported_accounts(&self) -> Vec<AccountId> {
+        let access = self.access();
+        let requests = access.observers.values().map(|observer| &observer.request);
+        let reported = requests.filter_map(|request| match request {
+            ObservationRequest::PasswordReport { account_id } => Some(account_id.clone()),
+            _ => None,
+        });
+        reported.collect()
+    }
+
+    /// Something about the passwords is known now that no change of the Account says.
+    #[cfg(feature = "mobile")]
+    pub(super) fn report_again(&self, account_id: &AccountId) {
+        let mut access = self.access();
+        for observer in access.observers.values_mut() {
+            let request = &observer.request;
+            if matches!(request, ObservationRequest::PasswordReport { account_id: of } if of == account_id)
+            {
+                observer.seen = None;
+            }
+        }
+        self.publish_in(&mut access);
+    }
+
     fn revision_of(&self, access: &Access, request: &ObservationRequest) -> Option<u64> {
         match request {
             ObservationRequest::Items { account_id }
             | ObservationRequest::ItemList { account_id, .. }
             | ObservationRequest::ItemPlaces { account_id }
+            | ObservationRequest::PasswordReport { account_id }
             | ObservationRequest::OpenItem { account_id, .. } => {
                 let session = access.session(account_id)?;
                 let shown = session.shown();
@@ -627,6 +665,9 @@ impl Runtime {
             parts,
         };
         access.observers.insert(id, observer);
+        drop(access);
+        // The first look at a report is the reason to rate the passwords.
+        self.work.wake.notify_waiters();
         Ok(Arc::new(ObservationHandle {
             id,
             runtime: Arc::downgrade(self),

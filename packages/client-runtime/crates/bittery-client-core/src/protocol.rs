@@ -18,6 +18,7 @@ mod item_list;
 mod logins;
 mod my_invitations;
 mod passkeys;
+mod password_report;
 mod server_search;
 mod team_admin;
 mod team_page;
@@ -37,6 +38,10 @@ pub use logins::{
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
+};
+pub use password_report::{
+    LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
+    ReportedPassword,
 };
 pub use server_search::ServerSearch;
 pub use team_admin::{
@@ -3122,6 +3127,11 @@ pub enum ObservationRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// Which passwords somebody should change, and what matters most.
+    PasswordReport {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// One Item with everything in it.
     OpenItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -3145,6 +3155,7 @@ impl ObservationRequest {
             | Self::Items { account_id }
             | Self::ItemList { account_id, .. }
             | Self::ItemPlaces { account_id }
+            | Self::PasswordReport { account_id }
             | Self::OpenItem { account_id, .. }
             | Self::Operations { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
@@ -3190,6 +3201,7 @@ pub enum RuntimeProjection {
     ItemsUpdate(ItemsUpdate),
     ItemList(ItemListProjection),
     ItemPlaces(ItemPlacesProjection),
+    PasswordReport(PasswordReportProjection),
     OpenItem(Box<OpenItemProjection>),
     Operations(OperationsProjection),
     RuntimeStatus(RuntimeStatusProjection),

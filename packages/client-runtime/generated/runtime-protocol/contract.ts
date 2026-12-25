@@ -26,6 +26,9 @@ accountId: string
 type: "itemPlaces"
 } | {
 accountId: string
+type: "passwordReport"
+} | {
+accountId: string
 itemId: string
 type: "openItem"
 } | {
@@ -634,6 +637,9 @@ value: ItemListProjection
 type: "itemPlaces"
 value: ItemPlacesProjection
 } | {
+type: "passwordReport"
+value: PasswordReportProjection
+} | {
 type: "openItem"
 value: OpenItemProjection
 } | {
@@ -704,6 +710,11 @@ year: number
 } | {
 type: "neverUsed"
 })
+/**
+ * What somebody gets into with a password, besides the website itself. What matters most comes first.
+ */
+export type Protects = ("money" | "home" | "server" | "domain" | "accounts" | "code" | "person" | "files")
+export type PasswordProblem = ("leaked" | "reused" | "weak")
 export type OperationResolution = ("pending" | "applied" | "rejected")
 export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "serverClosed")
 export type RuntimeRequest = ({
@@ -2556,6 +2567,71 @@ vaults: VaultProjection[]
 export interface TagLook {
 color: number
 name: string
+}
+export interface PasswordReportProjection {
+accountId: string
+/**
+ * Who lost access and could see passwords that still count. They are not in `to_change`.
+ */
+formerMembers: FormerMember[]
+/**
+ * Leaked ones first, then what is used several times, then what is easy to guess. An Item stands in
+ * one group at most.
+ */
+groups: PasswordGroup[]
+/**
+ * Bittery has looked at every password. Until then some that are easy to guess may be missing, and
+ * that is so again for a moment after somebody has changed one. Only a build with the feature
+ * `mobile` looks at them at all.
+ */
+isRated: boolean
+leaks: LeakProgress
+/**
+ * The Items that `former_members` name, what matters most first. They can be in a group as well.
+ */
+seen: ReportedPassword[]
+/**
+ * How many really have to be changed: the last one with the same password may keep it.
+ */
+toChange: number
+/**
+ * All passwords of Logins.
+ */
+total: number
+}
+/**
+ * Items that belong together: each is in a data leak or easy to guess, or they have the same password.
+ */
+export interface PasswordGroup {
+/**
+ * Several Items with one password that is easy to guess as well.
+ */
+isAlsoWeak: boolean
+/**
+ * What matters most first.
+ */
+passwords: ReportedPassword[]
+problem: PasswordProblem
+}
+export interface ReportedPassword {
+item: ListedItem
+protects?: (Protects | null)
+/**
+ * The first Item with this password, if there are several. It is the same one for all of them.
+ */
+sameAs?: (string | null)
+/**
+ * A password is as old as its Item, or as the change that brought it.
+ */
+since: string
+}
+/**
+ * How far the check for data leaks is. What nobody has answered yet is never called safe.
+ */
+export interface LeakProgress {
+checkedAt?: (string | null)
+isOn: boolean
+unchecked: number
 }
 /**
  * The one Item that is open. Without an `item` it is gone, or somebody may not see it any more.
