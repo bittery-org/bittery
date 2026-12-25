@@ -51,9 +51,17 @@ impl Both {
         request: &AccountsRequest,
         proof: PersonProof,
     ) -> Result<HandedAccounts, RuntimeError> {
+        self.hand_over_these(&[account()], request, proof).await
+    }
+
+    async fn hand_over_these(
+        &self,
+        accounts: &[AccountId],
+        request: &AccountsRequest,
+        proof: PersonProof,
+    ) -> Result<HandedAccounts, RuntimeError> {
         let app = &self.app.runtime;
-        let accounts = [account()];
-        app.hand_over_accounts(EXTENSION, request, &accounts, proof)
+        app.hand_over_accounts(EXTENSION, request, accounts, proof)
             .await
     }
 
@@ -267,4 +275,39 @@ async fn an_account_that_is_here_stays_as_it_is_unless_somebody_has_signed_out()
     assert_eq!(both.access(&again[0]), AccountAccessState::Locked);
     // The app has had it open all the time, and still this is a new beginning.
     assert_eq!(both.follow().await, 1);
+}
+
+/// The same at every write.
+#[tokio::test]
+async fn several_accounts_come_together_or_not_at_all() {
+    for writes in 0.. {
+        let (server, other) = (TestServer::new(), TestServer::new());
+        let both = Both {
+            app: TestRuntime::start_with_two_accounts(&server, &other).await,
+            extension: TestRuntime::empty(&server).await,
+        };
+        let accounts = [account(), other_account()];
+        let take = async || {
+            let request = both.ask().await;
+            let handed = both.hand_over_these(&accounts, &request, password(PASSWORD));
+            both.take(handed.await.unwrap().answer).await
+        };
+        let listed = async || {
+            let catalog = both.extension.runtime.installed_accounts().await.unwrap();
+            catalog.map_or(0, |catalog| catalog.accounts.len())
+        };
+        both.extension.disk.fail_once_after(writes);
+        let taken = take().await;
+        both.extension.disk.fail_after(None);
+        if let Ok(taken) = taken {
+            // The first Account needs about half of them.
+            assert!(writes > 7, "only {writes} writes");
+            assert_eq!((taken.len(), listed().await), (2, 2));
+            return;
+        }
+        assert_eq!(listed().await, 0, "after {writes} writes");
+        assert!(both.extension.runtime.replica().snapshots().is_empty());
+        assert_eq!(take().await.unwrap().len(), 2, "after {writes} writes");
+        assert_eq!(listed().await, 2);
+    }
 }
