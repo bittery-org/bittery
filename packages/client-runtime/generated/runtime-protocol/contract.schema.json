@@ -7505,6 +7505,32 @@
           ]
         },
         {
+          "description": "A Login makes one-time codes from now on. `link` is what a website shows for that, as a QR code. A\nLogin that makes some already keeps its own.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": "string"
+            },
+            "link": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLoginCode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "itemId",
+            "link"
+          ]
+        },
+        {
           "description": "The passkeys that a website may be signed in with, in every open Account. The host takes\n`origin` from the browser or the system. Without `allowed` every one of them fits.",
           "type": "object",
           "properties": {

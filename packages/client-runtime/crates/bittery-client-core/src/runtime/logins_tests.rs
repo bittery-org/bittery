@@ -654,3 +654,34 @@ async fn a_phone_that_names_no_port_changes_no_password_at_home() {
     let other = what_to_save(&phone, (page, "", "a new one"), page).await;
     assert!(matches!(other, WhatToSave::New { .. }), "{other:?}");
 }
+
+#[tokio::test]
+async fn a_login_makes_codes_after_somebody_read_them_from_a_page() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    let bank = "https://leine-bank.example";
+    server.add_item(HOME, "bank", &saved("bank", bank));
+    let device = TestRuntime::start(&server).await;
+    let request = |link: &str| RuntimeRequest::SetLoginCode {
+        account_id: account(),
+        item_id: "bank".into(),
+        link: serde_json::from_value(link.into()).unwrap(),
+    };
+    let first = "otpauth://totp/Leine:mira?secret=GEZDGNBVGY3TQOJQ&digits=8";
+    assert!(!format!("{:?}", request(first)).contains("GEZDGNBVGY3TQOJQ"));
+    for none in [
+        bank,
+        "otpauth://hotp/Leine?secret=GEZDGNBVGY3TQOJQ&counter=1",
+        "otpauth://totp/Leine",
+    ] {
+        assert!(device.request(request(none)).await.is_err(), "{none}");
+    }
+    device.accept(request(first)).await;
+    let code = || fill(&device, bank, &[PageValue::OneTimeCode], false);
+    let values = code().await.unwrap();
+    assert_eq!(values[0].1.len(), 8);
+    // Whatever makes the codes now is not thrown away.
+    let other = "otpauth://totp/Leine:mira?secret=MFRGGZDFMZTWQ2LK";
+    assert!(device.request(request(other)).await.is_err());
+    assert_eq!(code().await.unwrap()[0].1.len(), 8);
+}

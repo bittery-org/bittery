@@ -3,6 +3,7 @@ import {
 	ItemSearch,
 	kindName,
 	labelOf,
+	lastCopied,
 	latestFirst,
 	NewAddressNotice,
 	readShortForm,
@@ -53,6 +54,7 @@ import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
 import {
 	fillIn,
+	givesTo,
 	hasFieldsFor,
 	hostOf,
 	openWebsite,
@@ -120,8 +122,10 @@ export function Home({
 				? part.vaults.map(({ id }) => `vault:${id}`)
 				: [],
 	);
-	// A single Login for this page is the answer, so it lies open until somebody closes it.
-	const shownId = openId === undefined && !isSearching ? start.onlyId : openId;
+	// Whoever copies wants the next value. A single Login for this page is the answer.
+	const [copiedId] = useState(() => lastCopied()?.itemId ?? "");
+	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
+	const shownId = openId === undefined && !isSearching ? firstId : openId;
 	useCopyKeys(shownId ?? rows[chosen] ?? null);
 
 	const search = (next: string) => {
@@ -137,11 +141,13 @@ export function Home({
 	};
 	const wishFor = (
 		{ tabId, address }: PageBelow,
-		{ accountId, id: itemId }: Item,
+		item: Item,
 		isForeign: boolean,
 	) => {
 		const { origin } = new URL(address);
-		return { tabId, origin, accountId, itemId, isForeign };
+		const { accountId, id: itemId } = item;
+		const only = givesTo(page, item);
+		return { tabId, origin, accountId, itemId, isForeign, only };
 	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
@@ -176,8 +182,9 @@ export function Home({
 			const row = rows[Math.max(0, chosen)];
 			const item = listedItems.find(({ id }) => id === row);
 			const login = item && start.loginOf(item);
-			// Whoever searched, or whose page has no encryption, sees first what it is.
-			const isClear = !isSearching && !login?.losesEncryption;
+			// Whoever searched, or whose page has no encryption, sees first what it is. Of a card or a person
+			// they read what goes over.
+			const isClear = !isSearching && login && !login.losesEncryption;
 			const isMeant = login !== undefined || item?.category !== "login";
 			if (
 				item &&
@@ -255,6 +262,7 @@ export function Home({
 											item={item}
 											query={query}
 											login={start.loginOf(item)}
+											savedFor={start.besideOf(item)?.address}
 											page={page}
 											onFill={fill}
 											onPoint={point}
@@ -376,10 +384,13 @@ function useStart(
 		.filter(
 			(item) =>
 				item.lastUsedAt !== null &&
-				![...here, ...people, ...cards].includes(item),
+				![...here, ...beside, ...people, ...cards].includes(item),
 		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
+	/** Other services of the same computer at home. None of them is meant here. */
+	const sameHost = page?.found.sameHost ?? [];
+	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	/** Core looks into every open Account, and the window shows one. */
 	const elsewhere = accounts.filter(
 		(it) =>
@@ -427,9 +438,18 @@ function useStart(
 				<SimilarPage
 					login={similar.login}
 					isSuspicious={similar.isSuspicious}
-					host={hostOf(page.host)}
+					host={page.host}
 				/>,
 			),
+		);
+	else if (page && here.length === 0 && beside.length > 0)
+		parts.push(
+			{
+				kind: "heading",
+				key: "for-beside",
+				children: m.window_same_host(),
+			},
+			{ kind: "items", key: "beside", items: beside, isHere: true },
 		);
 	else if (page && here.length > 0) {
 		parts.push({
@@ -486,10 +506,14 @@ function useStart(
 	return {
 		parts,
 		onlyId: here.length === 1 ? here[0]?.id : null,
+		/** What it was saved for, where that is another service of the same computer. */
+		besideOf: (item: Item) => sameHost.find((it) => it.itemId === item.id),
 		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
 		/** Only where it is not the address of the page itself. */
 		addressOf: (item: Item): string | undefined => {
-			const login = logins.find(({ itemId }) => itemId === item.id);
+			const login = [...logins, ...sameHost].find(
+				({ itemId }) => itemId === item.id,
+			);
 			if (login === undefined || login.isExact) return undefined;
 			return [hostOf(login.address), login.userName]
 				.filter(Boolean)

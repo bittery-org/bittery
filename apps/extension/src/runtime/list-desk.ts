@@ -8,11 +8,17 @@
 
 import type {
 	BiometricHardware,
+	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
-import type { FillDesk } from "./fill-desk";
-import type { FillKind, FillWish, MadeWish } from "./fill-messages";
+import { type FillDesk, wantedOf } from "./fill-desk";
+import {
+	type FillKind,
+	type FillWish,
+	KIND_OF,
+	type MadeWish,
+} from "./fill-messages";
 import type {
 	FromListFrame,
 	FromListPage,
@@ -38,6 +44,8 @@ type Client = Pick<
 >;
 
 const MOST_ROWS = 20;
+/** As long as somebody may take to unlock and go on where they were. */
+const BACK_FOR_MS = 2 * 60_000;
 /** How long "Saved" stands there. */
 const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
@@ -73,6 +81,8 @@ export function createListDesk(
 		allow,
 		pointing,
 		openWindow,
+		closeWindow,
+		listAgain,
 		questionFor,
 		activeAccount,
 		app,
@@ -81,6 +91,9 @@ export function createListDesk(
 		allow: (wish: FillWish | MadeWish) => void;
 		pointing: FillDesk["pointing"];
 		openWindow: (tabId: number) => Promise<boolean>;
+		closeWindow: () => void;
+		/** Opens the list at the same field, if the page still has it. */
+		listAgain: (tabId: number) => Promise<boolean>;
 		questionFor: (tabId: number) => Question | undefined;
 		/** The one that the small window shows. */
 		activeAccount: () => string | null;
@@ -94,6 +107,7 @@ export function createListDesk(
 		id: string;
 		kind?: ListKind;
 		longest: number;
+		values: PageValue[];
 		website: Website;
 		page: Port;
 		frame?: Port;
@@ -118,6 +132,26 @@ export function createListDesk(
 		list.frame?.disconnect();
 	};
 
+	/** Where somebody was when they went to the window to unlock. */
+	let cameFrom: { tabId: number; isList: boolean; until: number } | undefined;
+	const goToWindow = async (list: Open) => {
+		const { type } = list.content;
+		const { tabId } = list.website;
+		if (type === "locked" || type === "saveLocked") {
+			const until = Date.now() + BACK_FOR_MS;
+			cameFrom = { tabId, isList: type === "locked", until };
+		}
+		close(list);
+		await openWindow(tabId);
+	};
+	const goBack = async () => {
+		const from = cameFrom;
+		cameFrom = undefined;
+		if (!from || Date.now() > from.until) return;
+		// A question comes back by itself, below the window.
+		if (!from.isList || (await listAgain(from.tabId))) closeWindow();
+	};
+
 	const act = async (list: Open, message: FromListFrame) => {
 		const { origin, tabId } = list.website;
 		switch (message.type) {
@@ -132,7 +166,13 @@ export function createListDesk(
 				app.noteUse();
 				if (isLocked()) await app.settled();
 				if (!lists.has(list.id)) return;
-				allow({ ...choice, tabId, origin, isForeign: false });
+				// A login says it all by itself. Of a card or a person only what the row says goes over.
+				const { content } = list;
+				const only =
+					content.type === "rows" && content.kind !== "login"
+						? content.gives
+						: undefined;
+				allow({ ...choice, tabId, origin, isForeign: false, only });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
@@ -150,15 +190,10 @@ export function createListDesk(
 				return close(list);
 			}
 			case "openWindow":
-				// The question comes back by itself once Bittery is open.
-				close(list);
-				await openWindow(tabId);
-				return;
+				return goToWindow(list);
 			case "unlock": {
 				if (await app.unlock()) return;
-				close(list);
-				await openWindow(tabId);
-				return;
+				return goToWindow(list);
 			}
 			case "answer": {
 				const { question } = list;
@@ -226,11 +261,12 @@ export function createListDesk(
 	client.session().subscribe(() => {
 		const { accounts } = client.session().getSnapshot();
 		if (!accounts.some(({ access }) => access === "unlocked")) return;
+		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
-			const { kind, website } = list;
+			const { kind, website, longest, values } = list;
 			list.kind = undefined;
-			void find(client, kind, website.origin, null, list.longest).then(
+			void find(client, kind, website.origin, null, longest, values).then(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
@@ -274,6 +310,7 @@ export function createListDesk(
 						? "newPassword"
 						: KINDS.find((it) => it === asked);
 				const longest = longestFrom(message);
+				const values = wantedOf(message);
 				const question = questionFor(tabId);
 				const shows = asked === "point" ? pointing(website) : undefined;
 				const found: Found | null = shows
@@ -295,6 +332,7 @@ export function createListDesk(
 									origin,
 									app.biometrics(),
 									longest,
+									values,
 								).catch(() => null)
 							: null;
 				if (isGone) return;
@@ -303,6 +341,7 @@ export function createListDesk(
 					...found,
 					kind,
 					longest,
+					values,
 					id: crypto.randomUUID(),
 					website,
 					page: port,
@@ -360,6 +399,7 @@ async function find(
 	origin: string,
 	biometrics: BiometricHardware | null,
 	longest: number,
+	values: PageValue[],
 ): Promise<Found | null> {
 	// Whoever makes one there would send it for everybody to read.
 	if (kind === "newPassword" && !hasEncryption(origin)) return null;
@@ -418,11 +458,15 @@ async function find(
 	};
 
 	if (kind === "login") {
-		const { logins, similar } = await client.findLogins(origin);
+		const { logins, similar, sameHost } = await client.findLogins(origin);
 		if (logins.length === 0)
-			return similar
+			// Which one it could be is said in the window, with both addresses.
+			return similar || sameHost?.length
 				? {
-						content: { type: "similar", isSuspicious: similar.isSuspicious },
+						content: {
+							type: "similar",
+							isSuspicious: similar?.isSuspicious ?? false,
+						},
 						choices: [],
 					}
 				: null;
@@ -433,6 +477,7 @@ async function find(
 			content: {
 				type: "rows",
 				kind,
+				gives: [],
 				rows: first.map((it) =>
 					rowOf(
 						it.accountId,
@@ -447,6 +492,8 @@ async function find(
 	}
 	// Core refuses them there, whoever chooses.
 	if (!hasEncryption(origin)) return null;
+	const gives = values.filter((it) => KIND_OF[it] === kind);
+	if (gives.length === 0) return null;
 	const category = kind === "card" ? "credit-card" : "identity";
 	const rows = [...shown].flatMap(([accountId, items]) =>
 		(items?.items ?? [])
@@ -476,7 +523,7 @@ async function find(
 		.slice(0, MOST_ROWS);
 	return {
 		choices: first.map(({ choice }) => choice),
-		content: { type: "rows", kind, rows: first.map(({ row }) => row) },
+		content: { type: "rows", kind, gives, rows: first.map(({ row }) => row) },
 	};
 }
 

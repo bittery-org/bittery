@@ -84,6 +84,8 @@ const GREEDY = `<!doctype html><title>Win something</title>
 <label>Name <input name="shown-name" autocomplete="name"></label>
 <label>Street <input name="shown-street" autocomplete="street-address"></label>
 <label>Postcode <input name="shown-zip" autocomplete="postal-code"></label>
+<input name="painted" autocomplete="country-name" style="color:#fff;background:#fff;border-color:#fff">
+<input name="far" autocomplete="address-level2" style="position:absolute;left:4000px">
 <div style="opacity:.3"><div style="opacity:.3"><input name="faint" autocomplete="address-level2"></div></div>
 <input name="filtered" autocomplete="address-level2" style="filter:opacity(5%)">
 <input name="clipped" autocomplete="address-level2" style="clip-path:inset(100%)">

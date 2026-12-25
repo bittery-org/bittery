@@ -4,12 +4,13 @@
  */
 
 import type { PageValue, RuntimeClient } from "@bittery/client-runtime/client";
-import type {
-	FillWish,
-	FromFillPage,
-	MadeWish,
-	ToFillPage,
-	ToFillWindow,
+import {
+	type FillWish,
+	type FromFillPage,
+	KIND_OF,
+	type MadeWish,
+	type ToFillPage,
+	type ToFillWindow,
 } from "./fill-messages";
 import type { Website } from "./passkey-desk";
 
@@ -19,26 +20,7 @@ type Port = Pick<
 >;
 
 /** So that a message of a page cannot name anything else. */
-const VALUES = Object.keys({
-	userName: true,
-	password: true,
-	oneTimeCode: true,
-	cardNumber: true,
-	cardName: true,
-	cardExpiry: true,
-	cardCvv: true,
-	name: true,
-	firstName: true,
-	lastName: true,
-	email: true,
-	phone: true,
-	street: true,
-	city: true,
-	state: true,
-	postalCode: true,
-	country: true,
-	dateOfBirth: true,
-} satisfies Record<PageValue, true>) as PageValue[];
+const VALUES = Object.keys(KIND_OF) as PageValue[];
 /** The page answers at once, or it never will. */
 const PAGE_ANSWERS_MS = 3_000;
 /** As long as somebody may take to find the fields. */
@@ -46,6 +28,13 @@ const POINTS_FOR_MS = 2 * 60_000;
 const LOOK_EVERY_MS = 500;
 /** Core has the same limit, and its own counts. After it nobody has to look any more. */
 const STEPS_FOR_MS = 3 * 60_000;
+
+export function wantedOf(message: unknown): PageValue[] {
+	const asked: unknown = Object(message).values;
+	return VALUES.filter(
+		(value) => Array.isArray(asked) && asked.includes(value),
+	);
+}
 
 export interface FillDesk {
 	serveWindow(port: Port): void;
@@ -103,13 +92,6 @@ export function createFillDesk(
 		if (!filled.hasMore) steps.delete(tabId);
 		return filled.values;
 	};
-	const wantedOf = (message: unknown): PageValue[] => {
-		const asked: unknown = Object(message).values;
-		return VALUES.filter(
-			(value) => Array.isArray(asked) && asked.includes(value),
-		);
-	};
-
 	const allow = (wish: FillWish | MadeWish) => {
 		const mine: Open = { ...wish, tell: () => forget() };
 		const forget = () => {
@@ -192,7 +174,11 @@ export function createFillDesk(
 					port.disconnect();
 					return wish.tell("nothing");
 				}
-				const wanted = wantedOf(message);
+				const { only } = wish;
+				// Of a card or a person nothing goes over that nobody has named.
+				const wanted = wantedOf(message).filter((value) =>
+					only ? only.includes(value) : KIND_OF[value] === "login",
+				);
 				try {
 					if (wanted.length === 0) throw new Error("There is no field.");
 					const { accountId, itemId, isForeign } = wish;

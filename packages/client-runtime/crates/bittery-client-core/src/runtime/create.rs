@@ -170,6 +170,9 @@ pub(super) enum ExistingItemIntent {
     SetPassword {
         password: crate::SecretString,
     },
+    SetCode {
+        link: crate::SecretString,
+    },
     /// A website that belongs to the Login from now on, or does not any more.
     SetAddress {
         address: String,
@@ -258,6 +261,11 @@ impl ItemChange {
                 item_id,
                 ExistingItemIntent::SetPassword { password },
             ),
+            Request::SetLoginCode {
+                account_id,
+                item_id,
+                link,
+            } => (account_id, item_id, ExistingItemIntent::SetCode { link }),
             Request::TrashItem {
                 account_id,
                 item_id,
@@ -566,6 +574,23 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
+            ExistingItemIntent::SetCode { link } => {
+                let setup = super::totp_link::read(&link);
+                let setup = setup.ok_or_else(|| invalid("this sets up no one-time codes"))?;
+                let mut login = open_login()?;
+                if login.totp_secret.is_some() {
+                    return Err(invalid("this Login makes one-time codes already"));
+                }
+                login.totp_secret = Some(setup.secret);
+                login.totp_issuer = setup.issuer;
+                login.totp_account_name = setup.account_name;
+                login.totp_algorithm = Some(setup.algorithm);
+                login.totp_digits = Some(setup.digits);
+                login.totp_period = Some(setup.period);
+                ExistingItemIntent::PrivateUpdate {
+                    draft: Box::new(ItemDraft::Login(login)),
+                }
+            }
             ExistingItemIntent::AddPasskey { passkey } => {
                 let mut login = open_login()?;
                 login.passkeys.push(crate::Passkey::clone(&passkey));
@@ -805,7 +830,8 @@ impl Runtime {
             }
             ExistingItemIntent::AddPasskey { .. }
             | ExistingItemIntent::SetAddress { .. }
-            | ExistingItemIntent::SetPassword { .. } => {
+            | ExistingItemIntent::SetPassword { .. }
+            | ExistingItemIntent::SetCode { .. } => {
                 unreachable!("a change of one part was normalized to a private Update")
             }
         };

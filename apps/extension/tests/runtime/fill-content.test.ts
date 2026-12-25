@@ -4,9 +4,8 @@ import type { FilledValue } from "@bittery/client-runtime/client";
 import { alphaOf } from "../../src/lib/field-detection/recognize";
 import { openPage } from "../page";
 
-const { fillFields, newPasswordFields, nextStep, pageFields } = await import(
-	"../../src/runtime/fill-content"
-);
+const { fillFields, newPasswordFields, nextStep, offeredValues, pageFields } =
+	await import("../../src/runtime/fill-content");
 
 const form = (name: string) =>
 	readFileSync(`${import.meta.dir}/../lib/forms/${name}.html`, "utf8");
@@ -49,6 +48,16 @@ test("a page asks only for what it has fields for", () => {
 	// Nobody sends an address to a newsletter, and whoever signs up has no login yet.
 	expect(wanted("newsletter-with-name")).toEqual([]);
 	expect(wanted("sign-up-german")).not.toContain("userName");
+});
+
+test("a field that nobody comes across counts for no person", () => {
+	const field = (value: string, left: number) =>
+		`<input autocomplete="${value}" style="position:absolute;left:${left}px">`;
+	openPage(
+		`<form>${field("name", 0)}${field("tel", 4000)}${field("email", 300)}</form>`,
+	);
+	expect(offeredValues("person")).toEqual(["name", "email"]);
+	expect(offeredValues("card")).toEqual([]);
 });
 
 test("the date of a card goes into one field or two, and into lists", () => {

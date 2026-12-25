@@ -7,7 +7,15 @@ export { useCopyKeys } from "./frame/use-copy-keys";
 export { latestFirst } from "./items/arrange";
 export { CodeRing } from "./items/code-ring";
 export { CopyClock } from "./items/copy-clock";
-export { placeOf, useCopy } from "./items/copying";
+export {
+	goOnAfter,
+	type LastCopied,
+	lastCopied,
+	placeOf,
+	useCopy,
+	useNextStep,
+	whenCopied,
+} from "./items/copying";
 export { draftOf, newDraft } from "./items/entry/draft";
 export { EntryForm } from "./items/entry/entry-form";
 export { MadeEarlier, useMadePasswords } from "./items/entry/made-passwords";

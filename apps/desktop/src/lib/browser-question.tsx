@@ -36,7 +36,43 @@ export function BrowserAsks() {
 				Number(one.accountId === accountId),
 		);
 	if (question === null || open.length === 0) return null;
+	if (question.twoAsked) return <TwoAsked key={question.id} id={question.id} />;
 	return <Ask key={question.id} question={question} accounts={open} />;
+}
+
+/** So that a click that was meant for something else does not count. */
+function useIsReadable(): boolean {
+	const [isReadable, setIsReadable] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setIsReadable(true), READABLE_AFTER_MS);
+		return () => clearTimeout(timer);
+	}, []);
+	return isReadable;
+}
+
+/** Nobody can tell which of them was the browser of the person. Whoever has read this can try again. */
+function TwoAsked({ id }: { id: string }) {
+	const { m } = useI18n();
+	const isReadable = useIsReadable();
+	return (
+		<Question
+			open
+			testId="browser-question"
+			title={m.browser_asks_two_title()}
+			description={m.browser_asks_two_text()}
+			confirmLabel={m.understood()}
+			isConfirmDisabled={!isReadable}
+			staysOpen
+			onConfirm={() =>
+				void answerBrowser({
+					id,
+					accountIds: [],
+					masterPassword: null,
+					promptMessage: null,
+				})
+			}
+		/>
+	);
 }
 
 type Accounts = ReturnType<typeof useRuntimeSession>["accounts"];
@@ -50,14 +86,10 @@ function Ask({
 }) {
 	const { m } = useI18n();
 	const { data: biometrics } = useBiometrics();
-	const [isReadable, setIsReadable] = useState(false);
+	const isReadable = useIsReadable();
 	const [isBusy, setIsBusy] = useState(false);
 	const [password, setPassword] = useState("");
 	const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
-	useEffect(() => {
-		const timer = setTimeout(() => setIsReadable(true), READABLE_AFTER_MS);
-		return () => clearTimeout(timer);
-	}, []);
 	const accountIds = accounts.map(({ accountId }) => accountId);
 	const first = biometrics?.accounts.find(
 		({ accountId }) => accountId === accountIds[0],

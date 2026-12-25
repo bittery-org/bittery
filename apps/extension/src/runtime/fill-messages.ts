@@ -18,10 +18,36 @@ export interface PointAtFields {
 
 export type FillKind = "login" | "card" | "person";
 
+/** Which kind of Item has it. */
+export const KIND_OF: Record<PageValue, FillKind> = {
+	userName: "login",
+	password: "login",
+	oneTimeCode: "login",
+	cardNumber: "card",
+	cardName: "card",
+	cardExpiry: "card",
+	cardCvv: "card",
+	name: "person",
+	firstName: "person",
+	lastName: "person",
+	email: "person",
+	phone: "person",
+	street: "person",
+	city: "person",
+	state: "person",
+	postalCode: "person",
+	country: "person",
+	dateOfBirth: "person",
+};
+
+export type OfferedValues = Partial<Record<FillKind, PageValue[]>>;
+
 /** What a page says to the small window. */
 export interface PageFields {
 	/** All that it has fields for. */
 	kinds: FillKind[];
+	/** What it has fields for, of a card or of a person. */
+	values: OfferedValues;
 	/** It has a field for a new password. */
 	takesNew: boolean;
 	/**
@@ -40,6 +66,8 @@ export interface FillWish {
 	itemId: string;
 	/** They saw that the Login belongs to another address. */
 	isForeign: boolean;
+	/** What they have read that goes into the page, for a card or a person. Nothing else does. */
+	only?: readonly PageValue[];
 	/** They show the page's fields first, and that takes a while. */
 	points?: boolean;
 }

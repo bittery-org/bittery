@@ -1115,6 +1115,11 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginPassword" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
+	/** The Login makes one-time codes from now on. Throws when the link sets up none. */
+	setLoginCode(
+		input: Omit<Extract<RuntimeRequest, { type: "setLoginCode" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeAccepted>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
 		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
@@ -2150,6 +2155,8 @@ export function createRuntimeClient(
 			);
 			return own;
 		},
+		setLoginCode: (input, callOptions) =>
+			call({ type: "setLoginCode", ...input }, "accepted", callOptions),
 		setLoginPassword: (input, callOptions) =>
 			call({ type: "setLoginPassword", ...input }, "accepted", callOptions),
 		setLoginAddress: (input, callOptions) =>

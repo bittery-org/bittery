@@ -258,8 +258,8 @@ impl Runtime {
         Ok(RuntimeResponse::AccountsRequested { request })
     }
 
-    /// Installs what is not here yet, and nothing before all of it is right. The Accounts stay locked
-    /// until the app opens them. Every request has one try.
+    /// Installs what is not here yet, and nothing before all of it is right. Either every Account comes or
+    /// none. They stay locked until the app opens them. Every request has one try.
     pub(super) async fn take_accounts(
         &self,
         answer: SealedAccounts,
@@ -286,12 +286,30 @@ impl Runtime {
         let accounts: Vec<Handed> = serde_json::from_str(&accounts).map_err(|_| opens_nothing())?;
         let installations = accounts.into_iter().map(|account| self.prepare(account));
         let installations = installations.collect::<Result<Vec<_>, _>>()?;
+        let ids = installations.iter().map(|it| &it.metadata.account_id);
+        let new_ids: Vec<_> = ids.cloned().collect();
         let mut account_ids = Vec::new();
         for installation in installations {
-            account_ids.extend(self.install_locked(installation).await?);
+            match self.install_locked(installation).await {
+                Ok(account_id) => account_ids.extend(account_id),
+                Err(error) => {
+                    self.give_back(&new_ids, &account_ids).await;
+                    return Err(error);
+                }
+            }
         }
         self.publish_all();
         Ok(RuntimeResponse::AccountsTaken { account_ids })
+    }
+
+    /// Nobody keeps the Sessions of these Accounts. One that was here before is signed out again.
+    async fn give_back(&self, new_ids: &[AccountId], taken: &[AccountId]) {
+        for account_id in new_ids {
+            let _ = self.remove_account(account_id.clone()).await;
+        }
+        for account_id in taken.iter().filter(|it| !new_ids.contains(it)) {
+            let _ = self.sign_out(account_id).await;
+        }
     }
 
     /// The same checks as after a sign-in.

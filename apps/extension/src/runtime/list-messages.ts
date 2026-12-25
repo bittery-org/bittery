@@ -1,7 +1,13 @@
-import type { BiometricHardware } from "@bittery/client-runtime/client";
+import type {
+	BiometricHardware,
+	PageValue,
+} from "@bittery/client-runtime/client";
 import type { ShownValue } from "../lib/field-detection/shown";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
+
+/** To the page: open the list again at the field where it was. It answers whether that field is there. */
+export const LIST_AGAIN = "bittery:list-again";
 
 /** Which field somebody is to click next, or that they are done. */
 export type PointStep = ShownValue | "done";
@@ -9,7 +15,9 @@ export type PointStep = ShownValue | "done";
 /** From the content script. */
 export type OpenList =
 	/** Somebody went into a field of this kind, or there is a question for them. */
-	| { type: "open"; kind: FillKind | "question" }
+	| { type: "open"; kind: "login" | "question" }
+	/** The page has fields for these. */
+	| { type: "open"; kind: "card" | "person"; values: PageValue[] }
 	/** Into a field for a new password, which takes this many characters at most. */
 	| { type: "open"; kind: "newPassword"; longest: number | null }
 	/** They want to show the fields. */
@@ -35,7 +43,8 @@ export interface ListRow {
 
 /** What the list says. A name of an entry, never a secret. */
 export type ListContent =
-	| { type: "rows"; kind: FillKind; rows: ListRow[] }
+	/** With `gives` the rows say what goes into the page. */
+	| { type: "rows"; kind: FillKind; rows: ListRow[]; gives: PageValue[] }
 	/** With the way to open it, if that works without the window. */
 	| { type: "locked"; biometrics: BiometricHardware | null }
 	/** The address looks like the one of a saved login. */

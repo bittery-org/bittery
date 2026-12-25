@@ -147,6 +147,8 @@ pub struct BrowserQuestion {
     pub id: String,
     /// `None` for one that nobody knows.
     pub browser: Option<String>,
+    /// Two have asked at once, and neither has got anything. A "no" says that somebody has read that.
+    pub two_asked: bool,
 }
 
 /// `answer_browser(answer)`. Without a password and without a message for the finger it is a "no".

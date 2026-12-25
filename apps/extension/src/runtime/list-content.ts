@@ -3,16 +3,20 @@
  * so neither the page nor this script can read it or choose for the person.
  */
 
-import { isUnclear } from "../lib/field-detection/shown";
+import { isTypedIn, isUnclear } from "../lib/field-detection/shown";
 import {
+	fillField,
 	fillNewPassword,
 	fillPage,
+	hasLoginFields,
 	newPasswordFields,
+	offeredValues,
 	pageFields,
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
-import type { OpenList } from "./list-messages";
+import { LIST_AGAIN, type OpenList } from "./list-messages";
+import { AT_FIELD, type AtField, type Shortcut } from "./shortcut-messages";
 import { knowsShown, learnShown } from "./shown-content";
 
 const SIGN_PX = 26;
@@ -30,6 +34,8 @@ type Control = HTMLInputElement | HTMLSelectElement;
 interface Place {
 	field: Control;
 	kind: FillKind | "newPassword";
+	/** Set when somebody wants only this, and in this field. */
+	only?: Exclude<Shortcut, "login" | "newPassword">;
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
 	root: ShadowRoot;
@@ -74,6 +80,71 @@ export function offerTheList(): void {
 	document.addEventListener("focusin", enter, true);
 	// Somebody can click a field that has the focus already.
 	document.addEventListener("click", enter, true);
+}
+
+/** Where somebody pressed the right mouse button last. */
+let pressed: EventTarget | null = null;
+
+/** For the keys, the right mouse button and the way back from the window. No page can say it. */
+export function listenToRuntime(): void {
+	document.addEventListener(
+		"contextmenu",
+		(event) => {
+			if (event.isTrusted) pressed = event.composedPath()[0] ?? null;
+		},
+		true,
+	);
+	chrome.runtime.onMessage.addListener((message, _sender, answer) => {
+		if (message === LIST_AGAIN) return answer(openAgain());
+		const { type, shortcut, how } = Object(message) as Partial<AtField>;
+		if (type !== AT_FIELD || !shortcut) return;
+		void atField(shortcut, how === "fill").then(answer, () => answer(false));
+		return true;
+	});
+}
+
+/** Whether the field is still there. */
+function openAgain(): boolean {
+	if (!place?.field.isConnected) return false;
+	place.field.focus();
+	void open();
+	return true;
+}
+
+/** Whether there is a field for it. */
+async function atField(shortcut: Shortcut, fills: boolean): Promise<boolean> {
+	if (shortcut === "login") {
+		if (!(await hasLoginFields())) return false;
+		if (fills) await fillPage();
+		else showAt(loginField(), "login");
+		return true;
+	}
+	if (!isTypedIn(pressed)) return false;
+	if (shortcut === "newPassword") showAt(pressed, "newPassword");
+	else if (fills) await fillField(pressed, shortcut);
+	else showAt(pressed, "login", shortcut);
+	return true;
+}
+
+/** The one that somebody is in, or the first one. */
+function loginField(): Control | undefined {
+	const fields = pageFields(document)
+		.filter(({ kind }) => kind === "login")
+		.map(({ input }) => input);
+	return fields.find((it) => it === document.activeElement) ?? fields[0];
+}
+
+function showAt(
+	field: Control | undefined,
+	kind: Place["kind"],
+	only?: Place["only"],
+): void {
+	if (!field) return;
+	field.focus();
+	// The focus may have brought the sign already.
+	leave();
+	place = { ...stand(field, kind), only };
+	void open();
 }
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
@@ -174,8 +245,15 @@ function arrange({ field, host, root, list, height }: Place) {
 	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
 }
 
+function fillFrom({ kind, only, field }: Place): Promise<void> {
+	if (only) return fillField(field, only);
+	return kind === "newPassword" ? fillNewPassword(field) : fillPage();
+}
+
 function whatFor({ kind, field }: Place): OpenList {
-	if (kind !== "newPassword") return { type: "open", kind };
+	if (kind === "login") return { type: "open", kind };
+	if (kind !== "newPassword")
+		return { type: "open", kind, values: offeredValues(kind) };
 	const { maxLength = -1 } = field as HTMLInputElement;
 	return { type: "open", kind, longest: maxLength > 0 ? maxLength : null };
 }
@@ -191,10 +269,7 @@ async function open(): Promise<void> {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);
 			},
-			fill: () =>
-				void (
-					mine.kind === "newPassword" ? fillNewPassword() : fillPage()
-				).catch(() => {}),
+			fill: () => void fillFrom(mine).catch(() => {}),
 			closed: (isFieldNext) => {
 				mine.list = undefined;
 				mine.height = 0;

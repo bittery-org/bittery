@@ -65,10 +65,12 @@ function setUp({
 	access = "unlocked",
 	logins = [LOGIN],
 	similar = undefined as unknown,
+	sameHost = undefined as unknown,
 	question = undefined as Question | undefined,
 	appHelps = false,
 	isPointing = false,
 	canNote = true,
+	hasField = true,
 } = {}) {
 	const session = store({
 		state: access,
@@ -79,6 +81,8 @@ function setUp({
 	const recipes: unknown[] = [];
 	const windows: number[] = [];
 	const cancelled: number[] = [];
+	/** The way back from the window. */
+	const went: string[] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -101,7 +105,7 @@ function setUp({
 		},
 		findLogins: async (origin: string) => {
 			asked.push(origin);
-			return { logins, similar };
+			return { logins, similar, sameHost };
 		},
 	} as unknown as RuntimeClient;
 	const desk = createListDesk(client, {
@@ -111,6 +115,11 @@ function setUp({
 				? { accountId: "a", cancel: () => cancelled.push(tabId) }
 				: undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
+		closeWindow: () => went.push("close"),
+		listAgain: async (tabId) => {
+			went.push(`list ${tabId}`);
+			return hasField;
+		},
 		questionFor: () => question,
 		activeAccount: () => "a",
 		app: {
@@ -147,6 +156,7 @@ function setUp({
 		recipes,
 		windows,
 		cancelled,
+		went,
 		asked,
 		open,
 		frame,
@@ -212,7 +222,8 @@ test("a list that is gone chooses nothing", async () => {
 
 test("cards show four digits, the last used one first, and nothing without encryption", async () => {
 	const { open, frame } = setUp();
-	const { id } = await open("card");
+	const values = ["cardNumber"];
+	const { id } = await open("card", bank, { values });
 	const [content] = (await frame(id)).received;
 	expect(content).toMatchObject({
 		rows: [
@@ -222,10 +233,8 @@ test("cards show four digits, the last used one first, and nothing without encry
 	});
 	expect(JSON.stringify(content)).not.toContain("4242424242");
 	expect(JSON.stringify(content)).not.toContain("123");
-	const { page } = await open("card", {
-		...bank,
-		origin: "http://shop.example",
-	});
+	const shop = { ...bank, origin: "http://shop.example" };
+	const { page } = await open("card", shop, { values });
 	expect(page.received).toEqual([]);
 	expect(page.end.isClosed).toBe(true);
 });
@@ -243,8 +252,34 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
 	const warning = await fake.frame((await fake.open("login")).id);
 	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
+	const beside = setUp({ logins: [], sameHost: [LOGIN] });
+	const other = await beside.frame((await beside.open("login")).id);
+	expect(other.received).toEqual([{ type: "similar", isSuspicious: false }]);
+	await other.say({ type: "choose", row: 0 });
+	expect(beside.allowed).toEqual([]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
+
+test("whoever unlocks in the window goes on at the same field", async () => {
+	const unlockFrom = async (hasField: boolean, isAgain = false) => {
+		const it = setUp({ access: "locked", hasField });
+		const list = await it.frame((await it.open("login")).id);
+		await list.say({ type: "unlock" });
+		expect(it.went).toEqual([]);
+		await it.change("unlocked");
+		if (isAgain) await it.change("unlocked");
+		return it.went;
+	};
+	expect(await unlockFrom(true, true)).toEqual(["list 7", "close"]);
+	// The page has gone on. Then the window shows what there is.
+	expect(await unlockFrom(false)).toEqual(["list 7"]);
+
+	// Nobody came from a page.
+	const window = setUp({ access: "locked" });
+	await window.open("login");
+	await window.change("unlocked");
+	expect(window.went).toEqual([]);
 });
 
 test("what was refused is never called saved, and can be tried again", async () => {
@@ -369,4 +404,18 @@ test("a new password fits into its field, and is not made without encryption", a
 	expect(await lengthOf(6)).toBeNull();
 	const open = { ...bank, origin: "http://leine-bank.example" };
 	expect(await lengthOf(null, open)).toBeNull();
+});
+
+test("the row says what of a card goes into the page, and that is all", async () => {
+	const { allowed, open, frame } = setUp();
+	const values = ["cardNumber", "phone", "cardExpiry", "secret"];
+	const { id } = await open("card", bank, { values });
+	const list = await frame(id);
+	const gives = ["cardNumber", "cardExpiry"];
+	expect(list.received).toMatchObject([{ type: "rows", kind: "card", gives }]);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toMatchObject([{ itemId: "Own card", only: gives }]);
+	expect((await open("card", bank, { values: [] })).page.end.isClosed).toBe(
+		true,
+	);
 });

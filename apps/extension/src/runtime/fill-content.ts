@@ -16,40 +16,49 @@ import {
 	FILL_NEW,
 	type FillKind,
 	type FromFillPage,
+	KIND_OF,
 	LOOK_FOR_FIELDS,
 	NEXT_STEP,
 	type PageFields,
 	type ToFillPage,
 	type WantedValue,
 } from "./fill-messages";
+import type { Shortcut } from "./shortcut-messages";
 import { learnShown, shownFields, wasShown } from "./shown-content";
 import { connectToRuntime, FILL_PORT } from "./wake";
 
 type Control = RecognizedField["input"];
 
 /** A field for a new password never gets the old one, so it is not here. */
-const FROM_ITEM: Partial<Record<FieldValue, [FillKind, PageValue]>> = {
-	username: ["login", "userName"],
-	currentPassword: ["login", "password"],
-	code: ["login", "oneTimeCode"],
-	cardNumber: ["card", "cardNumber"],
-	cardName: ["card", "cardName"],
-	cardExpiry: ["card", "cardExpiry"],
-	cardExpiryMonth: ["card", "cardExpiry"],
-	cardExpiryYear: ["card", "cardExpiry"],
-	cardCvv: ["card", "cardCvv"],
-	name: ["person", "name"],
-	firstName: ["person", "firstName"],
-	lastName: ["person", "lastName"],
-	email: ["person", "email"],
-	phone: ["person", "phone"],
-	street: ["person", "street"],
-	city: ["person", "city"],
-	state: ["person", "state"],
-	postalCode: ["person", "postalCode"],
-	country: ["person", "country"],
-	dateOfBirth: ["person", "dateOfBirth"],
+const FROM_ITEM: Partial<Record<FieldValue, PageValue>> = {
+	username: "userName",
+	currentPassword: "password",
+	code: "oneTimeCode",
+	cardNumber: "cardNumber",
+	cardName: "cardName",
+	cardExpiry: "cardExpiry",
+	cardExpiryMonth: "cardExpiry",
+	cardExpiryYear: "cardExpiry",
+	cardCvv: "cardCvv",
+	name: "name",
+	firstName: "firstName",
+	lastName: "lastName",
+	email: "email",
+	phone: "phone",
+	street: "street",
+	city: "city",
+	state: "state",
+	postalCode: "postalCode",
+	country: "country",
+	dateOfBirth: "dateOfBirth",
 };
+
+const MEANS = {
+	userName: "username",
+	password: "currentPassword",
+	oneTimeCode: "code",
+	newPassword: "newPassword",
+} satisfies Record<Exclude<Shortcut, "login">, FieldValue>;
 
 export interface Field {
 	input: Control;
@@ -76,9 +85,11 @@ export function rememberFields(): void {
 export function pageFields(root: Document): Field[] {
 	const fields = recognizeFields(root).flatMap(
 		({ input, part, meaning }): Field[] => {
-			const from = FROM_ITEM[meaning.value];
-			if (from === undefined || meaning.purpose === "newsletter") return [];
-			const [kind, value] = from;
+			const value = FROM_ITEM[meaning.value];
+			if (value === undefined || meaning.purpose === "newsletter") return [];
+			const kind = KIND_OF[value];
+			// Whoever gives away more than a login sees where it goes.
+			if (kind !== "login" && !isNear(input)) return [];
 			// Whoever signs up has no login yet.
 			if (kind === "login" && meaning.purpose === "signUp") return [];
 			return [{ input, part, meaning: meaning.value, kind, value }];
@@ -105,6 +116,19 @@ export function pageFields(root: Document): Field[] {
 		({ kind, value, part }) =>
 			// It may stand in a form of its own, beside the one for the login.
 			value === "oneTimeCode" || part === parts[kind],
+	);
+}
+
+/** Further away than this many screens nobody looks. */
+const FAR_SCREENS = 3;
+
+/** Whether somebody sees it now, or only has to scroll down or up a little. */
+function isNear(input: Control): boolean {
+	const { left, right, top, bottom } = input.getBoundingClientRect();
+	const { innerWidth, innerHeight } = window;
+	const far = FAR_SCREENS * innerHeight;
+	return (
+		right > 0 && left < innerWidth && bottom > -far && top < innerHeight + far
 	);
 }
 
@@ -202,15 +226,33 @@ export function newPasswordFields(root: Document): Field[] {
 	return fields.filter(({ part }) => part === was?.part);
 }
 
-export const fillNewPassword = () =>
-	askFor(newPasswordFields(document), (values) => ({ type: "wanted", values }));
+/** Into the field that somebody named, with the one to repeat it when Bittery knows both. */
+export function fillNewPassword(input?: Control): Promise<void> {
+	const known = newPasswordFields(document);
+	if (input && !known.some((it) => it.input === input))
+		return fillField(input, "newPassword");
+	return askFor(known, (values) => ({ type: "wanted", values }));
+}
+
+/** What the page has fields for, of a card or of a person. */
+export function offeredValues(kind: FillKind): PageValue[] {
+	const values = pageFields(document)
+		.filter((it) => it.kind === kind)
+		.map(({ value }) => value);
+	return [...new Set(values)].filter((it) => it !== "newPassword");
+}
 
 async function lookForFields(): Promise<PageFields> {
 	await learnFields().catch(() => {});
 	const kinds = [...new Set(pageFields(document).map(({ kind }) => kind))];
+	const values = {
+		card: offeredValues("card"),
+		person: offeredValues("person"),
+	};
 	const isUnclear = !kinds.includes("login") && hasUnclearField();
 	return {
 		kinds,
+		values,
 		takesNew: newPasswordFields(document).length > 0,
 		unclear: isUnclear ? (wasShown() ? "changed" : "new") : null,
 	};
@@ -219,6 +261,23 @@ async function lookForFields(): Promise<PageFields> {
 export async function fillPage(): Promise<void> {
 	await learnFields();
 	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
+}
+
+/** Into exactly this field, also where Bittery does not know what it is for. */
+export function fillField(
+	input: Control,
+	value: Exclude<Shortcut, "login">,
+): Promise<void> {
+	const field = { input, part: input, kind: "login", value } as const;
+	return askFor([{ ...field, meaning: MEANS[value] }], (values) => ({
+		type: "wanted",
+		values,
+	}));
+}
+
+export async function hasLoginFields(): Promise<boolean> {
+	await learnFields().catch(() => {});
+	return pageFields(document).some(({ kind }) => kind === "login");
 }
 
 /** What the page wants after the first step, and whose sign-in it says that this is. */

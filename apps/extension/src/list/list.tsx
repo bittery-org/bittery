@@ -2,6 +2,7 @@
 
 import "./list.css";
 import { VaultSign, wayOf } from "@bittery/app/for-extension";
+import type { PageValue } from "@bittery/client-runtime/client";
 import { Button, cn, type SignColor } from "@bittery/ui";
 import {
 	IconFingerprint,
@@ -12,6 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
+import { namesOf } from "@/lib/value-names";
 import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import type {
 	FromListFrame,
@@ -167,6 +169,7 @@ function List({
 						<Row
 							key={at}
 							row={row}
+							gives={content.gives}
 							really={really}
 							onChoose={() => say({ type: "choose", row: at })}
 						/>
@@ -220,10 +223,12 @@ function List({
 
 function Row({
 	row: { title, note, vault, losesEncryption },
+	gives,
 	really,
 	onChoose,
 }: {
 	row: ListRow;
+	gives: readonly PageValue[];
 	really: Really;
 	onChoose: () => void;
 }) {
@@ -256,6 +261,11 @@ function Row({
 				>
 					{isWarned ? m.list_no_encryption() : note}
 				</span>
+				{gives.length > 0 && (
+					<span className="block pb-1 text-pretty text-small leading-4.5">
+						{m.list_gives({ values: namesOf(gives, m) })}
+					</span>
+				)}
 			</span>
 			{losesEncryption && <IconTriangleAlert className="size-4 text-symbol" />}
 		</button>

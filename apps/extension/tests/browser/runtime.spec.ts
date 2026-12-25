@@ -44,7 +44,7 @@ test.beforeAll(async () => {
 		args: [
 			`--disable-extensions-except=${BUILT_EXTENSION}`,
 			`--load-extension=${BUILT_EXTENSION}`,
-			"--host-resolver-rules=MAP *.example localhost",
+			"--host-resolver-rules=MAP *.example localhost, MAP *.home localhost",
 		],
 	});
 	const [worker = await browser.waitForEvent("serviceworker")] =
@@ -545,6 +545,53 @@ test("a login goes from the window only into the page that somebody means", asyn
 	});
 });
 
+test("another service of the same computer at home gets a login only after a question", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const { port } = new URL(website.url);
+		await expectItems(helper);
+		await helper.evaluate(
+			async ({ accountId, url }) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				await window.client.createItem({
+					accountId,
+					vaultId: items.value.vaults[0]?.vaultId ?? "",
+					draft: {
+						category: "login",
+						data: {
+							title: "Photos at home",
+							url,
+							username: "at-home",
+							password: "never-shown",
+							customFields: [],
+							tags: [],
+						},
+					},
+				});
+			},
+			{ accountId: await accountId(helper), url: "http://nas.home:5000" },
+		);
+		const typed = () => page.locator("[name=user]").inputValue();
+		await page.goto(`http://nas.home:${port}/login`);
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await expect.poll(text).toContain("another service on this device");
+		expect(await text()).toContain("nas.home:5000");
+		await click("Photos at home");
+		await click("Fill in here");
+		await expect.poll(text).toContain("Does not belong to this page");
+		// Without the ports both lines would say the same.
+		expect(await text()).toContain("nas.home:5000");
+		expect(await text()).toContain(`nas.home:${port}`);
+		expect(await typed()).toBe("");
+		await click("Fill in anyway");
+		await expect.poll(typed).toBe("at-home");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
 test("somebody shows the fields once, and then it works by itself in this page", async () => {
 	await withWindow(async ({ page, helper, text, click }) => {
 		const host = `leine-bank.example:${new URL(website.url).port}`;
@@ -734,6 +781,118 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.close();
 });
 
+test("the keys and the right mouse button fill in, and whatever is unclear is asked first", async () => {
+	await withWindow(async ({ page, helper, text }) => {
+		const { port } = new URL(website.url);
+		const at = (host: string, path: string) =>
+			page.goto(`http://${host}:${port}/${path}`);
+		await expectItems(helper);
+		const add = async (username: string) =>
+			helper.evaluate(
+				async ({ accountId, url, username }) => {
+					const items = window.client.items(accountId).getSnapshot();
+					if (items.state !== "ready") throw new Error("nothing is here");
+					await window.client.createItem({
+						accountId,
+						vaultId: items.value.vaults[0]?.vaultId ?? "",
+						draft: {
+							category: "login",
+							data: {
+								title: `Boat club ${username}`,
+								url,
+								username,
+								password: "never-shown",
+								customFields: [],
+								tags: [],
+							},
+						},
+					});
+				},
+				{
+					accountId: await accountId(helper),
+					url: `http://boat.localhost:${port}`,
+					username,
+				},
+			);
+		// What the browser says when somebody presses the keys or chooses in its menu.
+		const say = async (menuItemId?: string) => {
+			const [worker] = browser.serviceWorkers();
+			await page.bringToFront();
+			await worker?.evaluate(async (menuItemId) => {
+				const [tab] = await chrome.tabs.query({
+					active: true,
+					lastFocusedWindow: true,
+				});
+				type Said = { dispatch(...what: unknown[]): void };
+				const { commands, contextMenus } = chrome;
+				if (menuItemId === undefined)
+					(commands.onCommand as unknown as Said).dispatch("fill-in", tab);
+				else
+					(contextMenus.onClicked as unknown as Said).dispatch(
+						{ menuItemId, frameId: 0 },
+						tab,
+					);
+			}, menuItemId);
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
+		const said = async () => {
+			const frame = page.frames().find((it) => it.url().includes("list.html"));
+			const words = frame?.locator("body").textContent();
+			return (await words?.catch(() => "")) ?? "";
+		};
+		const menuAt = (field: string) => page.click(field, { button: "right" });
+
+		await add("mira");
+		await at("boat.localhost", "login");
+		await say();
+		await expect.poll(typed).toEqual(["mira", "never-shown"]);
+
+		// Nobody can read there what a field is for. Somebody says it with the menu.
+		await at("boat.localhost", "unclear");
+		await menuAt("[name=two]");
+		await say("password");
+		await expect.poll(typed).toEqual(["", "never-shown"]);
+		await menuAt("[name=one]");
+		await say("newPassword");
+		await expect.poll(said).toContain("16 characters");
+		expect(await typed()).toEqual(["", "never-shown"]);
+
+		// For a single value with two logins somebody says whose it is.
+		await add("karla");
+		await at("boat.localhost", "login");
+		await menuAt("[name=user]");
+		await say("userName");
+		await expect.poll(said).toContain("karla");
+		expect(await typed()).toEqual(["", ""]);
+		const frame = page.frames().find((it) => it.url().includes("list.html"));
+		const row = frame?.getByRole("menuitem").filter({ hasText: "karla" });
+		await row?.hover();
+		await page.waitForTimeout(800);
+		await row?.click();
+		await expect.poll(typed).toEqual(["karla", ""]);
+
+		// This page has no encryption, and the login was saved with it.
+		await at("leine-bank.example", "login");
+		await say();
+		await expect.poll(said).toContain("4471 0082");
+		expect(await typed()).toEqual(["", ""]);
+
+		// There is nothing for this page. The window opens.
+		await at("nobody.localhost", "login");
+		await say();
+		await expect.poll(text).not.toBe("");
+		expect(await typed()).toEqual(["", ""]);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
 test("one choice is enough for a sign-in over three pages, and only there", async () => {
 	const { port } = new URL(website.url);
 	const own = `http://steps.localhost:${port}`;
@@ -848,9 +1007,10 @@ test("a locked list leads to the window, and has the logins afterwards", async (
 		await type(PASSWORD);
 		await click("Unlock");
 		await expect.poll(() => session(helper)).toBe("unlocked");
-		await helper.evaluate(() =>
-			chrome.extension.getViews({ type: "popup" })[0]?.close(),
-		);
+		// They go on where they were, and the window is out of the way.
+		await expect.poll(text).toBe("");
+		await expect.poll(find).toBeDefined();
+		await expect(page.locator("[name=user]")).toBeFocused();
 	});
 });
 
@@ -1244,7 +1404,23 @@ test("a copied password leaves the clipboard after the window has closed", async
 			chrome.extension.getViews({ type: "popup" })[0]?.close(),
 		);
 		await expect.poll(text).toBe("");
-		expect(await copied()).toBe("never-shown");
+		// It opens again at the same login, although that one is not for this page.
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Copy Username");
+		await expect.poll(copied).toBe("4471 0082");
+		const marked = () =>
+			helper.evaluate(() => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const sign = view?.document.querySelector("[data-next]");
+				return sign?.closest("li")?.textContent ?? "";
+			});
+		await expect.poll(marked).toContain("Password");
+		await click("Copy Password");
+		await expect.poll(copied).toBe("never-shown");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
 		await expect.poll(copied, { timeout: 35_000 }).toBe("");
 	});
 });
@@ -1381,6 +1557,9 @@ test("a card and an address go into a checkout", async () => {
 		await page.bringToFront();
 		await helper.evaluate(() => chrome.action.openPopup());
 		await click("Mira at home");
+		const named =
+			"Goes into the page: Name, Street and number, Postcode, Country";
+		await expect.poll(text).toContain(named);
 		await click("Fill in");
 		await expect.poll(text).toBe("");
 		const filled = () =>
@@ -1393,9 +1572,29 @@ test("a card and an address go into a checkout", async () => {
 							: [],
 					),
 				);
-		await expect
-			.poll(filled)
-			.toEqual(["shown-name", "shown-street", "shown-zip"]);
+		// The country has a field in the colour of the page, so its name is what somebody can see.
+		const given = ["shown-name", "shown-street", "shown-zip", "painted"];
+		await expect.poll(filled).toEqual(given);
+
+		// The same in the list, also when the page wants more meanwhile.
+		await visit("greedy");
+		await page.click("[name=shown-zip]");
+		const row = () =>
+			page
+				.frames()
+				.find((it) => it.url().endsWith("/list.html"))
+				?.getByRole("menuitem");
+		await expect.poll(() => row()?.textContent()).toContain(named);
+		await page.evaluate(() => {
+			const more = document.createElement("input");
+			more.name = "later";
+			more.autocomplete = "address-level2";
+			document.querySelector("form")?.append(more);
+		});
+		await row()?.hover();
+		await page.waitForTimeout(800);
+		await row()?.click();
+		await expect.poll(filled).toEqual(given);
 	});
 });
 

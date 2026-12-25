@@ -86,13 +86,7 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
     let saved = saved(address, page)?;
     let (Some(one), Some(other)) = (registered_host(&saved), registered_host(page)) else {
         // Nobody owns this name, so another port may be somebody else.
-        let place = |url: &Url| {
-            (
-                url.host_str().map(str::to_owned),
-                url.port_or_known_default(),
-            )
-        };
-        return (place(&saved) == place(page)).then_some(Fit::Exact);
+        return (server_of(&saved) == server_of(page)).then_some(Fit::Exact);
     };
     if one == other {
         return Some(Fit::Exact);
@@ -103,13 +97,11 @@ pub(crate) fn fit(address: &str, page: &Url) -> Option<Fit> {
 /// Whether the address names exactly this server. Another port or another host of the same domain is
 /// another one, and an address with `www.` in front as well.
 pub(crate) fn is_same_server(address: &str, page: &Url) -> bool {
-    let place = |url: &Url| {
-        (
-            url.host_str().map(str::to_owned),
-            url.port_or_known_default(),
-        )
-    };
-    saved(address, page).is_some_and(|saved| place(&saved) == place(page))
+    saved(address, page).is_some_and(|saved| server_of(&saved) == server_of(page))
+}
+
+fn server_of(url: &Url) -> (Option<&str>, Option<u16>) {
+    (url.host_str(), url.port_or_known_default())
 }
 
 /// Whether this address leaves open which service it means: nobody owns the name, as in a network at home,

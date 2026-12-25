@@ -11,15 +11,31 @@ import { type Step, type StepName, stepLabel, stepsOf } from "./steps";
 /** Whoever has copied one step often wants the next one. It is a little brighter for this long. */
 const NEXT_STEP_MS = 180_000;
 
-let next: { itemId: string; step: StepName } | null = null;
+export interface LastCopied {
+	accountId: string;
+	itemId: string;
+	/** The step that probably comes next. */
+	next: StepName | null;
+}
+
+let last: LastCopied | null = null;
+let tellHost: ((copied: LastCopied) => void) | null = null;
 let forgetting: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
-function setNext(value: typeof next) {
-	next = value;
+/** Also for a window that was closed meanwhile, and goes on where somebody was. */
+export function goOnAfter(copied: LastCopied | null) {
+	last = copied;
 	clearTimeout(forgetting);
-	if (next) forgetting = setTimeout(() => setNext(null), NEXT_STEP_MS);
+	if (last) forgetting = setTimeout(() => goOnAfter(null), NEXT_STEP_MS);
 	for (const listener of listeners) listener();
+}
+
+export const lastCopied = () => last;
+
+/** For a host whose window closes as soon as somebody goes on. */
+export function whenCopied(tell: (copied: LastCopied) => void) {
+	tellHost = tell;
 }
 
 const subscribe = (listener: () => void) => {
@@ -29,11 +45,11 @@ const subscribe = (listener: () => void) => {
 	};
 };
 
-/** The step that probably comes next for this Item, after somebody has copied the one before. */
+/** For this Item, after somebody has copied the step before. */
 export function useNextStep(itemId: string): StepName | null {
 	return useSyncExternalStore(
 		subscribe,
-		() => (next?.itemId === itemId ? next.step : null),
+		() => (last?.itemId === itemId ? last.next : null),
 		() => null,
 	);
 }
@@ -90,7 +106,9 @@ export function useCopy() {
 			const steps = stepsOf(item);
 			const following =
 				steps[steps.findIndex(({ name }) => name === step.name) + 1];
-			setNext(following ? { itemId: item.id, step: following.name } : null);
+			const copied = { accountId, itemId, next: following?.name ?? null };
+			goOnAfter(copied);
+			tellHost?.(copied);
 		} catch (error) {
 			toast.error(errorText(error));
 		}
