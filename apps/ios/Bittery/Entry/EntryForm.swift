@@ -23,7 +23,7 @@ struct EntryForm: View {
 			if let left = model.left {
 				FilesLeftPage(left: left, title: model.draft[.title], isSending: model.isSaving, onSend: { finish { await model.sendLeft() } }) {
 					onSaved(left.itemId, model.draft.vaultId)
-					dismiss()
+					close()
 				}
 				.background { look.sheet.ignoresSafeArea() }
 			} else {
@@ -123,7 +123,7 @@ struct EntryForm: View {
 
 	private func finish(_ work: @escaping () async -> String?) {
 		Task {
-			guard let itemId = await work() else { return }
+			guard let itemId = await work() else { return model.isRefused ? close() : () }
 			onSaved(itemId, model.draft.vaultId)
 			close()
 		}

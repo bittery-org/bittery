@@ -370,9 +370,18 @@ struct EntryTests {
 		private(set) var draft: FormDraft?
 		private(set) var saved: [RuntimeRequest] = []
 		private let item: ItemProjection?
-		init(item: ItemProjection? = nil) { self.item = item }
+		private let isSlow: Bool
+		private(set) var isAsked = false
+		init(item: ItemProjection? = nil, isSlow: Bool = false) { (self.item, self.isSlow) = (item, isSlow) }
 
-		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+			if isSlow, case .keepDraft(_, let content, let place, let vaultId) = request {
+				isAsked = true
+				try? await Task.sleep(for: .milliseconds(100))
+				draft = FormDraft(content: content, place: place, vaultId: vaultId)
+				// Whoever has stopped waiting does not hear that it is kept.
+				return Task.isCancelled ? .failed(RuntimeError(code: .cancelled, message: "")) : .succeeded(.noted)
+			}
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
 			case .dropDraft: draft = nil
@@ -410,6 +419,29 @@ struct EntryTests {
 		#expect(again.isNew && again.isChanged && again.draft.written == model.draft.written)
 		await again.close()
 		#expect(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]) == nil)
+	}
+
+	@Test(.timeLimit(.minutes(1))) func aFormThatIsClosedWhileCoreKeepsItIsGone() async {
+		let core = KeepingCore(isSlow: true)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+		model.write(.title, "Shop")
+		// The page has this task, and it ends with the page.
+		let keeping = Task { await model.keep() }
+		while await !core.isAsked { await Task.yield() }
+		keeping.cancel()
+		await model.close()
+		await keeping.value
+		#expect(await core.draft == nil)
+	}
+
+	/// Its files may still wait for another try, and a Lock must not bring the form back as if nothing were saved.
+	@Test func whatIsSavedIsNoDraftAnyMore() async {
+		let core = KeepingCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+		model.write(.title, "Shop")
+		await model.keep()
+		#expect(await model.save() == "shop")
+		#expect(await core.draft == nil)
 	}
 
 	/// Whatever happened to the Item meanwhile, the form belongs to the version that somebody saw.

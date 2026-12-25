@@ -40,7 +40,7 @@ extension EntryModel {
 }
 
 extension CoreClient {
-	fileprivate func item(_ itemId: String, of accountId: String) async -> ItemProjection? {
+	func item(_ itemId: String, of accountId: String) async -> ItemProjection? {
 		do {
 			for try await projection in observe(.openItem(accountId: accountId, itemId: itemId)) {
 				guard case .openItem(let item)? = projection else { return nil }

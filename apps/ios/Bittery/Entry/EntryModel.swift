@@ -32,6 +32,10 @@ final class EntryModel {
 	/// What Core has of this form.
 	private var kept: KeptForm?
 	private var isClosed = false
+	/// What Core is asked about the draft, one after the other.
+	private var turn: Task<Void, Never>?
+	/// The Server has refused all of it. What somebody wrote waits among the changes that were not saved.
+	private(set) var isRefused = false
 
 	init(core: any CoreClient, accountId: String, messages: Messages, draft: EntryDraft, kept: KeptForm? = nil) {
 		(self.core, self.accountId, self.messages, self.draft, start, edits) = (core, accountId, messages, draft, draft, nil)
@@ -58,9 +62,10 @@ final class EntryModel {
 		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
 		guard form != kept, let content = form.content else { return }
 		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
-		if case .succeeded = await core.request(.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)) { kept = form }
-		// Somebody has closed it while Core was busy with this.
-		if isClosed { await drop() }
+		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
+		await inTurn { [self] in
+			if !isClosed, case .succeeded = await core.request(request) { kept = form }
+		}
 	}
 
 	func close() async {
@@ -70,9 +75,22 @@ final class EntryModel {
 
 	/// Nothing of it is worth keeping any more.
 	private func drop() async {
-		if kept == nil { return }
-		kept = nil
-		_ = await core.request(.dropDraft(accountId: accountId))
+		await inTurn { [self] in
+			if kept == nil { return }
+			kept = nil
+			_ = await core.request(.dropDraft(accountId: accountId))
+		}
+	}
+
+	/// A task of its own, because the page may go while Core is busy. What it keeps then still has to be dropped.
+	private func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+		let before = turn
+		let mine = Task {
+			await before?.value
+			await work()
+		}
+		turn = mine
+		await mine.value
 	}
 
 	var isNew: Bool { edits == nil }
@@ -237,6 +255,7 @@ final class EntryModel {
 		switch await core.request(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			await noteMade()
+			await drop()
 			if !isNew { return await finishFiles(of: itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
@@ -266,6 +285,7 @@ final class EntryModel {
 	/// The Item is in its new Vault. What is left of its files goes there, and to no other.
 	private func finishFiles(of itemId: String) async -> String? {
 		if let problem = await changeFiles(of: itemId, in: draft.vaultId) {
+			if await isRefused(itemId, problem) { return nil }
 			let files = draft.files.filter { isChanged($0) }
 			left = FilesLeft(itemId: itemId, files: files, problem: problem.isUnreachable ? .filesLeftOffline : problem.text)
 			return nil
@@ -273,6 +293,19 @@ final class EntryModel {
 		left = nil
 		messages.say(.itemChangesSaved)
 		return itemId
+	}
+
+	/// While a file waits for its Item, the Server can refuse the Item. Then no file will ever arrive, and nothing is saved.
+	private func isRefused(_ itemId: String, _ problem: RuntimeErrorCode) async -> Bool {
+		// Core says it once. Whoever sends again later only hears that the Item is not there.
+		if problem == .authorityMissing { isRefused = await core.item(itemId, of: accountId)?.vaultId != draft.vaultId }
+		else { isRefused = problem == .notApplied }
+		if isRefused {
+			// What somebody wrote waits, but the files that they chose do not.
+			let hadFiles = draft.files.contains { $0.chosen != nil }
+			messages.problem(hadFiles ? "\(String(localized: .unsavedStatus)). \(String(localized: .formKeptFiles))" : .unsavedStatus)
+		}
+		return isRefused
 	}
 
 	private func isChanged(_ file: EntryFile) -> Bool {
@@ -291,6 +324,7 @@ final class EntryModel {
 	private func send(_ files: [EntryFile], of itemId: String) async -> String? {
 		for (index, file) in files.enumerated() {
 			if case .failed(let error) = await upload(file, to: itemId) {
+				if await isRefused(itemId, error.code) { return nil }
 				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.code.text)
 				return nil
 			}
