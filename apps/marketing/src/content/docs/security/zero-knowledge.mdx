@@ -16,7 +16,7 @@ In a zero-knowledge system:
 - **Your password never leaves your device.** We use SRP-6a (Secure Remote Password) for authentication — even during login, your password is never transmitted.
 - **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to the server.
 - **The database opens nothing.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
-- **Nobody can reset your password.** The server does not have it. Only you can decrypt your vault.
+- **Nobody can reset your password for you.** The server does not have it. You can set a new one yourself, with your current Recovery Key and a code sent to your email.
 
 ## The encryption flow
 
@@ -54,9 +54,9 @@ During login, clients validate and pin the server-provided KDF profile (`schemaV
 
 ## Vault encryption
 
-Each vault has its own **symmetric key** (AES-256). This vault key is encrypted with your Master Unlock Key and stored per-user. When you access a vault:
+Each vault has its own **symmetric key** (AES-256). The key of a vault you created is encrypted with your Master Unlock Key. The key of a vault that somebody shared with you is encrypted with your public RSA key instead, and your Master Unlock Key opens the private one. When you access a vault:
 
-1. Your Master Unlock Key decrypts the vault key
+1. Your Master Unlock Key decrypts the vault key, for a shared vault by way of your RSA private key
 2. The vault key decrypts individual items
 3. Each item uses a unique random IV (initialization vector)
 4. Item and attachment payloads are bound to deterministic entity context (vault, entity, type, version, user) to prevent ciphertext swapping
@@ -74,6 +74,9 @@ Every encryption operation uses a fresh random IV. For item and attachment data,
 | Category of an item and when it changed | No | Yes |
 | Websites, for their icons | No | Yes, without whose they are |
 | Your devices, with IP address | No | Yes |
+| Size of a file and who uploaded it | No | Yes |
+| Which items you starred | No | Yes |
+| Addresses a share link is for, and when it was opened | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
 | Vault items | Yes (AES-GCM-AAD-V1) | No |
 | Vault keys | Yes (AES-GCM-AAD-V1, or RSA-4096 for a member) | No |

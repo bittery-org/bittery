@@ -219,7 +219,17 @@ An app on a phone keeps an encrypted copy of your vaults, so that it works witho
 
 To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login. Android learns the names and user names of the logins that fit while it shows them, and the password only of the one you touched.
 
-If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID and the ID of your account at that website. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+
+### The Clipboard
+
+What you copy can be read by every program on the device. A password, a code and any other secret should not stay there, so Bittery clears the clipboard after 30 seconds. A user name or an address stays. How sure that is depends on the app:
+
+- **The desktop app and the extension** clear it themselves, also while their window is closed.
+- **The phone apps** do the same. On iOS the system does it, even if the app is gone.
+- **The web app** can only try. The browser may refuse while you are in another window, and then Bittery tries again when you come back. If you close the page before that, the secret stays until you copy something else.
+
+A program that keeps a history of the clipboard may keep a copy. The desktop app and the Android app mark a secret, so that such a program can leave it out.
 
 ### Travel Mode
 

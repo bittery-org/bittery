@@ -101,7 +101,7 @@ fun SecurityScreen(model: SecurityViewModel, vaults: List<VaultProjection>, onOp
 			else ->
 				item(key = "title") {
 					PageTitle(if (report.toChange == 1L) stringResource(R.string.security_change_one) else stringResource(R.string.security_change, report.toChange))
-					PageLead(stringResource(if (isChecked) R.string.security_lead_checked else R.string.security_lead, report.total))
+					PageLead(stringResource(R.string.security_lead))
 				}
 		}
 		if (!leaks.isOn) item(key = "leaks off") { LeakQuestion(model) }

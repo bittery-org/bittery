@@ -77,7 +77,7 @@ test("a screen reader hears how many there are, and which one is marked", async 
 		),
 	);
 	expect(document.querySelector("[aria-live]")?.textContent).toBe(
-		"1,200 items found, the first 60 are shown",
+		"1,200 items found, showing the first 60",
 	);
 
 	const field = screen.getByRole("combobox");

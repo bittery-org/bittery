@@ -51,5 +51,5 @@ test("a key of another kind keeps its beginning", () => {
 
 test("the field says how much is missing", () => {
 	write("7QKM2P");
-	expect(screen.getByText("21 characters to go")).toBeTruthy();
+	expect(screen.getByText("21 to go")).toBeTruthy();
 });
