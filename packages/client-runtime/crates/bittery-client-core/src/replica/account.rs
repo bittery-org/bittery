@@ -191,8 +191,8 @@ impl AuthorityVaultRecord {
 pub(crate) struct KnownKey {
     pub key_version: i32,
     pub key_id: String,
-    /// The most Items the Vault had here since this key is trusted. Items that went away still count
-    /// when a replacement is compared.
+    /// The most Items the Vault had here since this key is trusted, or since it came back from Travel
+    /// mode. Items that went away still count when a replacement is compared.
     pub item_count: usize,
 }
 
@@ -615,6 +615,12 @@ impl AccountState {
         self.vaults.retain(|id, _| !goes.contains(id));
         self.device_notes.retain(|id, _| !goes.contains(id));
         self.items.retain(|_, item| !goes.contains(&item.vault_id));
+        let away = self.known_keys.keys().filter(|id| !self.stays(id));
+        for id in away.cloned().collect::<Vec<_>>() {
+            // The key is enough to compare a Vault that comes back. Its Items are counted again then.
+            let known = self.known_keys.get_mut(&id);
+            known.expect("it was listed just now").item_count = 0;
+        }
         let hidden = self
             .operations
             .values()

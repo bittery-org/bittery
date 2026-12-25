@@ -4,40 +4,65 @@ use std::cmp::Ordering;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use zeroize::Zeroizing;
 
-/// Small letters without their dots, accents and strokes.
+/// Small letters without their dots, accents and strokes. The Web does the same in `find.ts`.
 pub(crate) fn plain(text: &str) -> String {
     let small = text.to_lowercase();
-    let without_marks = small.nfkd().filter(|sign| !is_combining_mark(*sign));
-    let without_strokes = without_marks.map(|sign| match sign {
+    let without_marks = small.nfkd().filter(|sign| !is_left_out(*sign));
+    let one_of_each = without_marks.map(|sign| match sign {
         'ø' => 'o',
         'ł' => 'l',
         'đ' => 'd',
+        'ı' => 'i',
+        'ς' => 'σ',
         _ => sign,
     });
-    without_strokes.collect()
+    one_of_each.collect()
+}
+
+/// In Hindi or Thai a mark can be a vowel, which belongs to the word. Hebrew and Arabic are mostly
+/// written without theirs.
+fn is_left_out(sign: char) -> bool {
+    is_combining_mark(sign) && (!sign.is_alphabetic() || ('\u{590}'..='\u{6ff}').contains(&sign))
+}
+
+/// Chinese, Japanese, Thai, Lao, Burmese and Khmer have no spaces between words.
+pub(crate) fn has_no_spaces(sign: char) -> bool {
+    matches!(sign,
+        '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{3ffff}')
+}
+
+/// Whether somebody has typed so much that it may also stand inside a longer text.
+pub(crate) fn is_enough(part: &str) -> bool {
+    part.chars().count() > 2 || part.contains(has_no_spaces)
 }
 
 /// Where a name stands in the alphabet. A search takes these letters as they are written.
-fn in_alphabet(text: &str) -> String {
+pub(crate) fn in_alphabet(text: &str) -> String {
     plain(text)
         .replace('ß', "ss")
         .replace('æ', "ae")
         .replace('œ', "oe")
 }
 
-fn words_in(plain: &str) -> impl Iterator<Item = String> + '_ {
-    let words = plain.split(|sign: char| !sign.is_ascii_alphanumeric());
-    words.filter(|word| !word.is_empty()).map(str::to_owned)
+/// Without spaces a word can begin at every sign.
+pub(crate) fn words_in(plain: &str) -> impl Iterator<Item = &str> {
+    let words = plain.split(|sign: char| !sign.is_alphanumeric());
+    words.filter(|word| !word.is_empty()).flat_map(|word| {
+        let begins = |(at, sign): &(usize, char)| *at == 0 || has_no_spaces(*sign);
+        let begins = word.char_indices().filter(begins);
+        begins.map(move |(at, _)| &word[at..])
+    })
 }
 
 /// The words of a text, also in the spelling without umlauts.
 pub(crate) fn words_of(text: &str) -> Vec<String> {
     let small = text.to_lowercase();
-    let mut words: Vec<_> = words_in(&plain(&small)).collect();
+    let mut words: Vec<_> = words_in(&plain(&small)).map(str::to_owned).collect();
     if small.contains(['ä', 'ö', 'ü', 'ß']) {
         let spelled = small.replace('ä', "ae").replace('ö', "oe");
         let spelled = spelled.replace('ü', "ue").replace('ß', "ss");
-        words.extend(words_in(&plain(&spelled)));
+        words.extend(words_in(&plain(&spelled)).map(str::to_owned));
     }
     words
 }
@@ -51,7 +76,7 @@ pub(crate) fn fits(text: &str, query: &str) -> bool {
     let (words, whole) = (words_of(text), plain(text));
     query_words(query).iter().all(|part| {
         let begins = words.iter().any(|word| word.starts_with(part));
-        begins || (part.chars().count() > 2 && whole.contains(part))
+        begins || (is_enough(part) && whole.contains(part))
     })
 }
 
@@ -153,6 +178,17 @@ mod tests {
         assert!(fits("WordPress", "press") && !fits("WordPress", "ss"));
         assert_eq!(letters_apart("netflux", "netflix"), 1);
         assert_eq!(letters_apart("", "abc"), 3);
+    }
+
+    #[test]
+    fn a_word_is_made_of_the_letters_of_every_script() {
+        assert_eq!(words_of("Мой Яндекс"), ["мои", "яндекс"]);
+        assert_eq!(plain("ΟΔΟΣ Οδός"), "οδοσ οδοσ");
+        assert_eq!(words_of("我的 淘宝"), ["我的", "的", "淘宝", "宝"]);
+        // The vowel tells these apart, and the sign that joins two letters ends no word.
+        assert_ne!(plain("की"), plain("का"));
+        assert_eq!(words_of("क्या").len(), 1);
+        assert!(fits("أحمد", "احمد") && fits("ธนาคารกรุงเทพ", "กรุงเทพ"));
     }
 
     #[test]

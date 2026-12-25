@@ -15,6 +15,7 @@ import {
 	expectAllSent,
 	gotoRoute,
 	itemRowTitles,
+	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
@@ -175,6 +176,9 @@ test("Security says which passwords to change, and leads from a bad one to a goo
 	await expect(toastWithText(page, uiText("change_waits_here"))).toBeVisible();
 	await expect(guessable).toContainText(uiText("change_waits"));
 
+	// It also outlasts a new start, and the steps go on where they were.
+	await reloadRoute(page, "/security", user.password, twoToDo);
+	await expect(guessable).toContainText(uiText("change_waits"));
 	await guessable.getByRole("button", { name: titles.weak }).click();
 	await expect(card).toContainText(made);
 	await page.getByTestId("save-new-password").click();
@@ -195,6 +199,14 @@ test("Security says which passwords to change, and leads from a bad one to a goo
 		.getByTestId("item-row")
 		.filter({ hasText: titles.reusedFirst })
 		.click();
+	await page.getByTestId("item-edit-button").click();
+	await page.getByTestId("make-password").click();
+	await page
+		.getByRole("button", { name: uiText("form_password_adjust") })
+		.click();
+	await expect(page.getByTestId("made-earlier")).toContainText(made);
+	await page.getByTestId("item-form-cancel-button").click();
+	await page.getByRole("button", { name: uiText("form_leave") }).click();
 	await page.getByRole("link", { name: uiText("password_change_now") }).click();
 	await card.getByRole("button", { name: uiText("change_go_on") }).click();
 	await card.getByRole("button", { name: uiText("change_copy_new") }).click();

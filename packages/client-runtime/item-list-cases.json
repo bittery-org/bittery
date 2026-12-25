@@ -280,6 +280,45 @@
 			"updatedAt": "2025-11-11T12:00:00Z"
 		},
 		{
+			"itemId": "greece",
+			"vaultId": "fields",
+			"category": "login",
+			"data": {
+				"title": "Ελλάδα Ταξίδια"
+			},
+			"updatedAt": "2025-10-09T12:00:00Z"
+		},
+		{
+			"itemId": "yandex",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "Яндекс",
+				"username": "лена",
+				"url": "yandex.example"
+			},
+			"updatedAt": "2025-10-08T12:00:00Z"
+		},
+		{
+			"itemId": "bank-ar",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "البنك الأهلي"
+			},
+			"updatedAt": "2025-10-07T12:00:00Z"
+		},
+		{
+			"itemId": "taobao",
+			"vaultId": "private",
+			"category": "login",
+			"data": {
+				"title": "我的淘宝网",
+				"notes": "密码在抽屉里"
+			},
+			"updatedAt": "2025-10-06T12:00:00Z"
+		},
+		{
 			"itemId": "old-net",
 			"vaultId": "private",
 			"category": "login",
@@ -315,7 +354,11 @@
 			"zoo": "",
 			"apple": "lena",
 			"bank": "lena",
-			"printer": ""
+			"printer": "",
+			"greece": "",
+			"yandex": "лена",
+			"bank-ar": "",
+			"taobao": ""
 		},
 		"lists": [
 			{
@@ -345,7 +388,11 @@
 							"wp-a",
 							"wp-b",
 							"wp-mueller",
-							"zoo"
+							"zoo",
+							"greece",
+							"yandex",
+							"bank-ar",
+							"taobao"
 						]
 					]
 				]
@@ -377,7 +424,11 @@
 							"card",
 							"wp-a",
 							"wp-mueller",
-							"zoo"
+							"zoo",
+							"greece",
+							"yandex",
+							"bank-ar",
+							"taobao"
 						]
 					]
 				]
@@ -405,7 +456,8 @@
 							"proton",
 							"github"
 						]
-					]
+					],
+					["October 2025", ["greece", "yandex", "bank-ar", "taobao"]]
 				]
 			},
 			{
@@ -424,11 +476,14 @@
 							"router",
 							"tram",
 							"ostrich",
-							"card"
+							"card",
+							"yandex",
+							"bank-ar",
+							"taobao"
 						]
 					],
 					["office-10", ["wp-b", "printer"]],
-					["fields", ["egypt", "apple", "oresund", "zoo"]],
+					["fields", ["egypt", "apple", "oresund", "zoo", "greece"]],
 					["office-9", ["server-9", "server-10"]],
 					["linden", ["github", "wp-a", "wp-mueller"]]
 				],
@@ -437,7 +492,7 @@
 			{
 				"sorting": "name",
 				"vaultId": "fields",
-				"sections": [["", ["egypt", "apple", "oresund", "zoo"]]]
+				"sections": [["", ["egypt", "apple", "oresund", "zoo", "greece"]]]
 			},
 			{
 				"sorting": "used",
@@ -456,7 +511,10 @@
 							"router",
 							"tram",
 							"ostrich",
-							"card"
+							"card",
+							"yandex",
+							"bank-ar",
+							"taobao"
 						]
 					]
 				]
@@ -574,8 +632,53 @@
 			},
 			{
 				"query": "Яндекс",
+				"hits": ["yandex"]
+			},
+			{
+				"query": "ЯНД",
+				"hits": ["yandex"]
+			},
+			{
+				"query": "лена",
+				"hits": ["yandex"]
+			},
+			{
+				"query": "яндкес",
 				"hits": [],
-				"near": []
+				"near": ["yandex"]
+			},
+			{
+				"query": "Ελλάδα",
+				"hits": ["greece"]
+			},
+			{
+				"query": "ταξιδια ελλ",
+				"hits": ["greece"]
+			},
+			{
+				"query": "الأهلي",
+				"hits": ["bank-ar"]
+			},
+			{
+				"query": "الاهلي",
+				"hits": ["bank-ar"]
+			},
+			{
+				"query": "淘宝",
+				"hits": ["taobao"]
+			},
+			{
+				"query": "网",
+				"hits": ["taobao"]
+			},
+			{
+				"query": "抽屉",
+				"hits": ["taobao"],
+				"reason": {
+					"before": "密码在",
+					"found": "抽屉",
+					"after": "里"
+				}
 			}
 		]
 	}
