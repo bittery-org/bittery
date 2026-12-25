@@ -41,6 +41,7 @@ this list. What each value is for is in `SECURITY.md`.
 | `bittery-auth-key` | master key, salt: email | what SRP proves |
 | `bittery-unlock-key` | master key, salt: email | the master unlock key |
 | `bittery-recovery-key-proof-v1` | Recovery Key, no salt | what a recovery proves to the Server |
+| `bittery-account-handover-v1` | P-256 secret, no salt | the key between Desktop and Extension at the first start |
 | `bittery-unlock-handover-v1` | P-256 secret and Secret Key, no salt | the key between Desktop and Extension |
 
 ## Exported API changes
