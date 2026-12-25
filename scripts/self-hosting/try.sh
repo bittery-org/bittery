@@ -85,6 +85,7 @@ step="the start"
 docker compose up -d --quiet-pull 2>/dev/null
 ./bittery check-new
 sql "INSERT INTO person VALUES ('Lena')"
+sql "INSERT INTO session VALUES ('of a phone')"
 docker compose exec -T storage sh -c 'echo "a file of Lena" > /data/bittery-storage/one.txt'
 before="$(history)"
 
@@ -121,17 +122,30 @@ grep -q "nothing has changed" "$place/said"
 same "$(sql "SELECT string_agg(name, ' ' ORDER BY name) FROM person")" "Lena Tom"
 same "$(files)" $'a file of Lena\na file of Tom'
 same "$(history)" "$before"
-head -c 40000 "$backup" > "$damaged"
-refused ./bittery restore "$damaged" --yes
+head -c 40000 "$backup" > "$place/half.tar"
+refused ./bittery restore "$place/half.tar" --yes
 ./bittery check
 
 step="going back to the release before"
-./bittery restore "$backup" --yes
+./bittery restore "$backup" --yes | tee "$place/said"
 same "$(sql "SELECT number FROM release")" 1
 same "$(sql "SELECT string_agg(name, ' ') FROM person")" "Lena"
 same "$(files)" "a file of Lena"
 same "$(sed -n 's/^BITTERY_RELEASE=//p' .env)" 90.0.1
 [[ "$(history)" != "$before" ]]
+same "$(sql "SELECT count(*) FROM session")" 0
+grep -q "People that you have removed since the backup are back" "$place/said"
+
+step="one at a time"
+( exec 9< .; if command -v flock >/dev/null; then flock -n 9; else perl -MFcntl=:flock -e 'open(my $here, "<&=", 9); flock($here, LOCK_EX)'; fi
+  for work in "backup" "update 90.0.2" "restore $backup --yes"; do
+    # shellcheck disable=SC2086 # Two of them are several words.
+    if ./bittery $work > "$place/said" 2>&1; then echo "this should not work now: $work"; exit 1; fi
+    grep -q "Another ./bittery is at work here" "$place/said"
+  done
+  ./bittery check )
+./bittery backup
+same "$(ls backups/*.tar | wc -l | tr -d ' ')" 3
 
 step="a new computer"
 docker compose down --volumes --timeout 1 &>/dev/null
@@ -142,6 +156,18 @@ tar -xf "$place/backup.tar" --strip-components=1 bittery/bittery
 ./bittery restore "$place/backup.tar" --yes
 same "$(sql "SELECT string_agg(name, ' ') FROM person")" "Lena"
 same "$(files)" "a file of Lena"
+
+step="a new computer where the installer has been"
+docker compose down --volumes --timeout 1 &>/dev/null
+sed -i.before 's/^DB_PASSWORD=.*/DB_PASSWORD=of-the-installer/' .env && rm .env.before
+docker compose up -d 2>/dev/null
+./bittery check-new
+refused ./bittery restore "$damaged" --yes
+# It starts with the settings that were there before, and needs a moment.
+./bittery check-new
+./bittery restore "$place/backup.tar" --yes
+same "$(sql "SELECT string_agg(name, ' ') FROM person")" "Lena"
+same "$(sed -n 's/^DB_PASSWORD=//p' .env)" invented
 
 step="a database that does not answer"
 docker compose stop postgres &>/dev/null

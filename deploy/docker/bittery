@@ -29,7 +29,22 @@ finish() {
   exit "$status"
 }
 
+# Two at a time would stop and start the containers of each other. The system lets go of this folder as soon as
+# the script ends, however that happens.
+be_the_only_one() {
+  exec 9< .
+  if command -v flock &>/dev/null; then
+    flock -n 9
+  else
+    perl -MFcntl=:flock -e 'open(my $here, "<&=", 9) or exit 1; exit !flock($here, LOCK_EX | LOCK_NB)'
+  fi || fail "Another ./bittery is at work here. Nothing was changed. Try again once it is done."
+}
+
+# What is started here may outlive the script, and then it must not keep the folder.
+docker() { command docker "$@" 9<&-; }
+
 begin_work() {
+  be_the_only_one
   trap finish EXIT
   WORK="$(mktemp -d "${PWD}/.bittery-XXXXXX")"
 }
@@ -136,15 +151,27 @@ stop_writers() {
   else
     "${COMPOSE[@]}" create --no-recreate
   fi
-  # As the server gets it, also when .env has quotes around it.
-  DATABASE_URL="$("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint printenv server DATABASE_URL </dev/null)"
-  export DATABASE_URL
+  # As the server gets it, also when .env has quotes around it. It is not exported, because Docker Compose would
+  # take it instead of the one in .env.
+  DATABASE="$("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint printenv server DATABASE_URL </dev/null)"
+}
+
+# PostgreSQL keeps the password that it was installed with. From here on it is the one in .env, which the
+# container has got already.
+use_password() {
+  runs postgres || return 0
+  "${COMPOSE[@]}" up -d --wait postgres
+  "${COMPOSE[@]}" exec -T postgres sh -c \
+    'exec psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB"' <<'SQL'
+\getenv password POSTGRES_PASSWORD
+ALTER USER CURRENT_USER PASSWORD :'password';
+SQL
 }
 
 # Runs a program of PostgreSQL with $url as its database. The password goes another way, because everybody on
 # this computer can read the arguments of a program.
 database_tool() {
-  docker run --rm -i --network "$(project)_default" -e DATABASE_URL "$TOOLS" sh -euc '
+  DATABASE_URL="$DATABASE" docker run --rm -i --network "$(project)_default" -e DATABASE_URL "$TOOLS" sh -euc '
     url="$DATABASE_URL"
     who="${url#*://}"
     case "$who" in *@*) who="${who%%@*}" ;; *) who="" ;; esac
@@ -307,7 +334,11 @@ nothing_is_restored_and_start() {
   if [[ -n "${FILES_BESIDE:-}" ]]; then
     docker run --rm -v "${FILES_BESIDE}:/data" "$TOOLS" rm -rf /data/.restored
   fi
-  [[ ! -f .env ]] || docker compose up -d
+  if [[ -f .env ]]; then
+    COMPOSE=(docker compose)
+    use_password
+    docker compose up -d
+  fi
   nothing_is_restored
 }
 
@@ -320,17 +351,12 @@ restored_but() {
 restore_database() {
   {
     echo 'SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
-    cat "$1"
-    # The devices recognise by it that the server went back in time.
-    cat <<'SQL'
-DO $$
-DECLARE changed integer;
-BEGIN
-  UPDATE public.sync_history SET id = DEFAULT;
-  GET DIAGNOSTICS changed = ROW_COUNT;
-  IF changed <> 1 THEN RAISE EXCEPTION 'The history of the server is missing in the backup'; END IF;
-END $$;
-SQL
+    # PostgreSQL has this setting since version 17, and a database of your own can be older.
+    sed "1,40s/^SET transaction_timeout = 0;/SELECT set_config(name, '0', false) FROM pg_settings WHERE name = 'transaction_timeout';/" "$1"
+    # The first helps devices that were away for longer than the server keeps its log to see that it went back
+    # in time. Without a session each device asks for the master password once, also one that was signed out
+    # after the backup.
+    echo 'UPDATE public.sync_history SET id = DEFAULT; DELETE FROM public.session;'
   } | database_tool \
     'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --single-transaction --output /dev/null --file -'
 }
@@ -361,6 +387,7 @@ restore() {
   # What runs now can have other services than the backup.
   [[ ! -f .env ]] || docker compose stop
   stop_writers
+  use_password
   if grep -q '^data/' "${WORK}/names"; then
     "${COMPOSE[@]}" create --no-recreate storage
     FILES_BESIDE="$(storage_volume)"
@@ -385,6 +412,9 @@ restore() {
   docker compose restart caddy
   check 30
   echo "  ✓ Bittery ${release} is running, as it was in the backup"
+  echo "  ! People that you have removed since the backup are back, and so are share links that had ended."
+  echo "    Remove those people and end those links once more."
+  echo "    Every device asks for the master password once. It is the one from the time of the backup."
 }
 
 # In a function, so that the shell has read all of it before an update replaces this file.

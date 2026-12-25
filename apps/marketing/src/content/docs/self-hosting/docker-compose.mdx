@@ -200,6 +200,10 @@ To make one every night, add this line with `crontab -e`:
 Delete the ones that you no longer need. If your files lie with an S3 provider, they are not in the backup, so look for
 backups there.
 
+You can also back up the database in any other way, with `pg_dump` or as a snapshot of the disk. Keep a copy of `.env` with
+it. The devices notice by themselves that the server went back in time. But only `./bittery restore` signs out every device.
+After any other way, a device that somebody has signed out since the backup is back, and they have to sign it out once more.
+
 ### Restoring
 
 ```bash
@@ -209,15 +213,27 @@ backups there.
 This replaces everything on the server with the backup and brings back the release that belongs to it. If anything fails while
 the database is read in, the server stays as it was.
 
-What is newer on a device than in the backup stays there as "not saved", and one click saves it again. The devices do not
-bring back names of vaults, stars, and the content of files that were added after the backup.
+What is newer on a device than in the backup stays there as "not saved", whichever way the database came back, and one click
+saves it again. If somebody has written something else in the same item since then, Bittery asks which version counts. The
+devices do not bring back names of vaults, stars, moves to another vault without a change, and the content of files that were
+added after the backup.
 
-Whoever has changed their master password, Secret Key or Recovery Key after the backup signs in with the old one again. So
-keep an old Emergency Kit as long as you keep backups from its time.
+Every device asks for the master password once. Whoever has changed their master password, Secret Key or Recovery Key after
+the backup uses the old one again. So keep an old Emergency Kit as long as you keep backups from its time. If somebody made
+a new vault after that change, nothing opens it any more. Bittery then says how many items are gone.
+
+<Callout type="warning">
+The backup does not know what you have ended since. People that you have removed are back in their vaults, and so are share
+links that had ended or were used up. Remove those people and end those links once more.
+
+If Bittery asks about the key of a vault, somebody replaced it after the backup, and the vault has its older key again. Say
+yes if you know that, then remove the person once more. The vault gets a new key with it.
+</Callout>
 
 ### On a new computer
 
-Install Docker, let the domain lead to the new computer, and copy the backup there. Then:
+Install Docker, let the domain lead to the new computer, and copy the backup there. You do not need the installer, but it
+does no harm if you have used it already: the backup replaces what is there. Then:
 
 ```bash
 mkdir -p ~/bittery && cd ~/bittery
