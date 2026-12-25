@@ -66,15 +66,15 @@ fun TeamToday(core: CoreClient, model: TeamViewModel, vaults: List<VaultProjecti
 		val hide = { memory.hide(people.flatMap { person -> person.wishesIn(vaults).map { wish(person, it) } }) }
 		if (people.size == 1) Newcomer(people.single(), vaults, core, deeds, accountId, onHide = hide)
 		else if (people.size > 1)
-			Notice(R.drawable.lucide_user_plus, stringResource(R.string.newcomers_wait, LocalResources.current.peopleWord(people.map { firstNameOf(it.name) }, 3)), onHide = hide) {
+			Notice(R.drawable.lucide_user_plus, stringResource(R.string.newcomers_wait, LocalResources.current.peopleWord(people.map { firstNameOf(it.name) }, 3)), null, onHide = hide) {
 				Button(stringResource(R.string.newcomers_look), onTeam, kind = ButtonKind.Main, size = ButtonSize.Wide)
 			}
 		page?.team?.let { team ->
 			val name = team.invitedBy?.let(::firstNameOf) ?: stringResource(R.string.somebody_in_team)
 			when (val count = team.waitingVaultCount.toInt()) {
 				0 -> Unit
-				1 -> Notice(R.drawable.lucide_clock, stringResource(R.string.own_wait_one, name))
-				else -> Notice(R.drawable.lucide_clock, stringResource(R.string.own_wait, name, count))
+				1 -> Notice(R.drawable.lucide_clock, stringResource(R.string.own_wait_one, name), null)
+				else -> Notice(R.drawable.lucide_clock, stringResource(R.string.own_wait, name, count), null)
 			}
 		}
 	}

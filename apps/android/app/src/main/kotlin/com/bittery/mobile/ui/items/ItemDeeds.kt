@@ -1,14 +1,17 @@
 package com.bittery.mobile.ui.items
 
+import androidx.compose.runtime.mutableStateListOf
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.ItemDuplicateGuard
+import com.bittery.mobile.core.protocol.ItemProjection
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.core.protocol.VersionToKeep
 import com.bittery.mobile.core.protocol.WritableVaultProjection
 import com.bittery.mobile.ui.Words
 import com.bittery.mobile.ui.components.Message
@@ -27,6 +30,49 @@ class ItemDeeds(
 	private val messages: Messages,
 	private val words: Words,
 ) {
+	private val busy = mutableStateListOf<String>()
+
+	/** Whether somebody has just decided about this change. */
+	fun isBusy(operationId: String) = operationId in busy
+
+	/** The question is about the Item as [content] shows it. */
+	fun chooseVersion(accountId: String, content: ItemProjection, keep: VersionToKeep) {
+		val version = content.ownVersion ?: return
+		val guard = content.editGuard ?: return
+		decide(accountId, version.operationId, RuntimeRequest.ChooseVersion(accountId = accountId, guard = guard, keep = keep, operationId = version.operationId)) { answer ->
+			words.get(
+				when {
+					answer !is RuntimeResponse.VersionChosen -> R.string.version_changed_again
+					"password" !in version.differs -> R.string.version_chosen
+					keep == VersionToKeep.Own -> R.string.version_own_counts
+					else -> R.string.version_theirs_counts
+				},
+			)
+		}
+	}
+
+	/** Keeps what somebody wrote, as a new Item. */
+	fun saveUnsaved(accountId: String, operationId: String, vaultId: String) =
+		decide(accountId, operationId, RuntimeRequest.SaveUnsavedChange(accountId = accountId, operationId = operationId, vaultId = vaultId)) { words.get(R.string.unsaved_toast_saved) }
+
+	fun dismissUnsaved(accountId: String, operationId: String) = decide(accountId, operationId, RuntimeRequest.DismissUnsavedChange(accountId, operationId)) { null }
+
+	/** The change leaves the page before the answer is there, and the buttons with it. */
+	private fun decide(accountId: String, operationId: String, request: RuntimeRequest, done: (RuntimeResponse) -> String?) {
+		if (isBusy(operationId)) return
+		busy += operationId
+		scope.launch {
+			try {
+				when (val outcome = core.request(request)) {
+					is RuntimeOutcome.Failed -> if (outcome.value.code != RuntimeErrorCode.Cancelled) messages.say(problem(outcome.value.code))
+					is RuntimeOutcome.Succeeded -> done(outcome.value)?.let { messages.say(Message(it, about = setOf(accountId))) }
+				}
+			} finally {
+				busy -= operationId
+			}
+		}
+	}
+
 	fun trash(accountId: String, item: ListedItem) =
 		tell(accountId, RuntimeRequest.TrashItem(accountId, item.itemId), words.get(R.string.item_trashed, item.title)) {
 			tell(accountId, RuntimeRequest.RestoreItem(accountId, item.itemId))

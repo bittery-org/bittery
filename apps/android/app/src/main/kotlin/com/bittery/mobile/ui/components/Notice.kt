@@ -33,7 +33,7 @@ import com.bittery.mobile.ui.theme.surface
 fun Notice(
 	@DrawableRes sign: Int,
 	title: String,
-	text: String? = null,
+	text: String?,
 	modifier: Modifier = Modifier,
 	/** For what somebody may want out of sight. It stays where it belongs. */
 	onHide: (() -> Unit)? = null,

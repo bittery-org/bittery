@@ -83,6 +83,8 @@ class ItemActions(
 	val busyFile: String?,
 	val onOpenFile: (AttachmentProjection) -> Unit,
 	val onSaveFile: (AttachmentProjection) -> Unit,
+	/** Says that the open change was not saved, or asks which of two versions counts. */
+	val decision: @Composable (OpenedItem) -> Unit,
 )
 
 @Composable
@@ -121,6 +123,7 @@ fun OpenItemScreen(
 		if (open is OpenItem.Gone) QuietPlace(R.drawable.lucide_key_round, text = stringResource(R.string.mobile_error_gone))
 		if (item != null) {
 			Head(item, vaults.find { it.vaultId == item.listed.vaultId }, actions)
+			actions.decision(item)
 			if (item.listed.status == ItemProjectionStatus.Pending)
 				Text(stringResource(R.string.vaults_detail_items_status_pending), Modifier.padding(bottom = 8.dp), look.inkSoft, style = Type.small)
 			val code by model.code.collectAsStateWithLifecycle()
@@ -208,13 +211,15 @@ private fun Well(content: @Composable ColumnScope.() -> Unit) {
 /** What a website asks for, below each other and in its order. The whole line copies, not only the button. */
 @Composable
 private fun SignInSteps(item: OpenedItem, code: OneTimeCode?, isShown: Boolean, actions: ItemActions, onToggle: () -> Unit) {
-	val steps = item.listed.steps
+	// The question above shows both passwords, and which one counts is the first thing to say.
+	val isAsked = item.content.ownVersion?.differs?.contains("password") == true
+	val steps = if (isAsked) item.listed.steps - ItemStep.Password else item.listed.steps
 	if (steps.isEmpty()) return
 	val next = actions.next?.takeIf { it.itemId == item.listed.itemId && it.step in steps }?.step ?: steps.first()
 	Well {
 		steps.forEachIndexed { index, step ->
 			if (index > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(look.line))
-			StepLine(item, step, code, isShown, isNext = step == next, actions, onToggle)
+			StepLine(item, step, code, isShown, isNext = !isAsked && step == next, actions, onToggle)
 		}
 	}
 }

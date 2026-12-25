@@ -74,7 +74,6 @@ import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionType
-import com.bittery.mobile.platform.OpenedFiles
 import com.bittery.mobile.platform.SaveWhere
 import com.bittery.mobile.platform.save
 import com.bittery.mobile.ui.components.LocalMessages
@@ -102,7 +101,11 @@ import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.items.entry.EntryScreen
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Saved
+import com.bittery.mobile.ui.items.isSecret
 import com.bittery.mobile.ui.items.placeOf
+import com.bittery.mobile.ui.items.unsaved.UnsavedBar
+import com.bittery.mobile.ui.items.unsaved.UnsavedScreen
+import com.bittery.mobile.ui.items.unsaved.VersionQuestion
 import com.bittery.mobile.ui.outside.SessionEndedQuestion
 import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
@@ -180,7 +183,14 @@ when {
 				},
 				account.shownName,
 				onPerson = { isAccountOpen = true },
-				notice = { Waiting(graph.core, account, root) },
+				notice = {
+					Waiting(graph.core, account, root)
+					val count = ways?.unsaved?.size ?: 0
+					if (count > 0)
+						WaitingNotice(if (count == 1) stringResource(R.string.unsaved_notice) else stringResource(R.string.unsaved_notice_plural, count), stringResource(R.string.unsaved_notice_action)) {
+							places.open(Place.Unsaved)
+						}
+				},
 			) {
 				val found = items.found.collectAsStateWithLifecycle().value
 				BackHandler(items.query.text.isNotEmpty(), items.query::clearText)
@@ -233,7 +243,7 @@ when {
 								model,
 								ways?.vaults.orEmpty(),
 								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
-								itemActions(graph.copying, graph.openedFiles, accountId, model) { tag ->
+								itemActions(graph, accountId, model, ways?.vaults.orEmpty(), onUnsaved = { places.open(Place.Unsaved) }) { tag ->
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
@@ -279,6 +289,7 @@ when {
 						}
 						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, places, newTitle, onNew = items.query::clearText) }
 						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
+						entry<Place.Unsaved> { ways?.let { UnsavedScreen(it, accountId, graph.deeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.removeLastOrNull() } } }
 						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, team, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
 						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, team, places) }
 						entry<Place.Members> { place ->
@@ -511,7 +522,8 @@ private fun rowCopies(copying: Copying, accountId: String): RowCopies {
 }
 
 @Composable
-private fun itemActions(copying: Copying, openedFiles: OpenedFiles, accountId: String, model: OpenItemViewModel, onTag: (String) -> Unit): ItemActions {
+private fun itemActions(graph: AppGraph, accountId: String, model: OpenItemViewModel, vaults: List<VaultProjection>, onUnsaved: () -> Unit, onTag: (String) -> Unit): ItemActions {
+	val (copying, openedFiles) = graph.copying to graph.openedFiles
 	val rows = rowCopies(copying, accountId)
 	val scope = rememberCoroutineScope()
 	val haptics = LocalHapticFeedback.current
@@ -553,6 +565,14 @@ private fun itemActions(copying: Copying, openedFiles: OpenedFiles, accountId: S
 		onSaveFile = {
 			wantedFile = it.attachmentId
 			saveFile.launch(it)
+		},
+		decision = { item ->
+			val isShown by model.isShown.collectAsStateWithLifecycle()
+			item.content.unsaved?.let { UnsavedBar(it, accountId, vaults, graph.deeds, onUnsaved) }
+			VersionQuestion(item, accountId, graph.deeds, isShown, { model.isShown.value = !isShown }, rows.copied) { value, place ->
+				copying.copyValue(accountId, item.listed.itemId, place, value.text, value.isSecret)
+				haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+			}
 		},
 	)
 }

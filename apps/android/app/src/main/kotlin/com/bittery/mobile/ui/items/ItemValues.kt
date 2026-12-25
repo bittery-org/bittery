@@ -12,6 +12,8 @@ import com.bittery.mobile.core.protocol.OpenedItem
 import com.bittery.mobile.core.protocol.PasswordHistoryEntry
 import com.bittery.mobile.core.protocol.PublicItemDraft
 import com.bittery.mobile.core.protocol.PublicPasskey
+import com.bittery.mobile.ui.AppWords
+import com.bittery.mobile.ui.Words
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -60,7 +62,7 @@ fun restOf(data: PublicItemDraft, words: Resources): RestOfItem {
 				val values =
 					name +
 						value(R.string.item_value_birthday, dateOfBirth?.let { birthday(it, locale) }) +
-						phoneNumbers.filter { it.number.isNotEmpty() }.map { ItemValue(phoneLabel(it.label, words), it.number) } +
+						phoneNumbers.filter { it.number.isNotEmpty() }.map { ItemValue(phoneLabel(it.label, AppWords(words)), it.number) } +
 						value(R.string.item_value_email, email) +
 						value(R.string.item_value_ssn, ssn, isSecret = true) +
 						value(R.string.item_value_id_card, identityCardNumber, isSecret = true) +
@@ -95,20 +97,20 @@ fun onLetter(address: Address, person: IdentityItemData? = null): String =
 		.filter(String::isNotEmpty)
 		.joinToString("\n")
 
-fun phoneLabel(label: String, words: Resources) =
+fun phoneLabel(label: String, words: Words) =
 	when (label.lowercase()) {
-		"" -> words.getString(R.string.item_value_phone)
-		"mobile" -> words.getString(R.string.vaults_detail_items_form_identity_phone_type_mobile)
-		"home" -> words.getString(R.string.vaults_detail_items_form_identity_phone_type_home)
-		"work" -> words.getString(R.string.vaults_detail_items_form_identity_phone_type_work)
-		"other" -> words.getString(R.string.vaults_detail_items_form_identity_phone_type_other)
+		"" -> words.get(R.string.item_value_phone)
+		"mobile" -> words.get(R.string.vaults_detail_items_form_identity_phone_type_mobile)
+		"home" -> words.get(R.string.vaults_detail_items_form_identity_phone_type_home)
+		"work" -> words.get(R.string.vaults_detail_items_form_identity_phone_type_work)
+		"other" -> words.get(R.string.vaults_detail_items_form_identity_phone_type_other)
 		else -> label
 	}
 
 private fun longDates(locale: Locale) = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
 
 /** Whatever is no date stays as it was written. */
-private fun birthday(text: String, locale: Locale) =
+fun birthday(text: String, locale: Locale) =
 	try {
 		LocalDate.parse(text).format(longDates(locale))
 	} catch (_: DateTimeException) {

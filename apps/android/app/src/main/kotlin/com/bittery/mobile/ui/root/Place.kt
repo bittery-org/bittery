@@ -23,6 +23,9 @@ sealed interface Place : NavKey {
 
 	@Serializable data class ItemLinks(val itemId: String) : Place
 
+	/** Every change that the Server refused. */
+	@Serializable data object Unsaved : Place
+
 	@Serializable data object NewVault : Place
 
 	@Serializable data class EditVault(val vaultId: String) : Place
@@ -54,7 +57,7 @@ sealed interface Place : NavKey {
 val NavKey.isForm
 	get() =
 		when (this) {
-			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.NewVault, is Place.EditVault, is Place.Members,
+			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.Unsaved, Place.NewVault, is Place.EditVault, is Place.Members,
 			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook -> true
 			else -> false
 		}
