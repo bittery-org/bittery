@@ -7216,6 +7216,31 @@
           ]
         },
         {
+          "description": "How many passwords somebody could see in these Vaults, also counting where else one of them is used.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "countPasswordsSeen"
+            },
+            "vaultIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultIds"
+          ]
+        },
+        {
           "description": "Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.",
           "type": "object",
           "properties": {
@@ -9589,6 +9614,25 @@
           "required": [
             "type",
             "icon"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "passwordsSeenCounted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "count"
           ]
         },
         {

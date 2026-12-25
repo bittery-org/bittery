@@ -89,6 +89,15 @@ impl ServerState {
     }
 
     pub(super) fn team_request(&mut self, request: &Received) -> Option<Value> {
+        if let Some(path) = request.path.strip_suffix("/image") {
+            let vault_id = path.strip_prefix("/api/v1/vaults/")?;
+            let is_here = self.vaults.iter().any(|vault| vault.id == vault_id);
+            return Some(if is_here {
+                done()
+            } else {
+                problem(404, "NOT_FOUND")
+            });
+        }
         let body = request.json();
         let method = request.method.as_str();
         if let Some(path) = request.path.strip_prefix(TEAM) {

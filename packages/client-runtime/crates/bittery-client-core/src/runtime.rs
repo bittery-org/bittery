@@ -725,6 +725,10 @@ impl Runtime {
                 category,
                 title,
             } => return self.count_twins(&account_id, &vault_id, category, &title),
+            Request::CountPasswordsSeen {
+                account_id,
+                vault_ids,
+            } => return self.count_passwords_seen(&account_id, &vault_ids),
             Request::SuggestItemValues {
                 account_id,
                 vault_id,
