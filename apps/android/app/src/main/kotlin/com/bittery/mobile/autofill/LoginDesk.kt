@@ -5,6 +5,7 @@ import com.bittery.mobile.core.protocol.LoginForPage
 import com.bittery.mobile.core.protocol.LoginsForPage
 import com.bittery.mobile.core.protocol.PageValue
 import com.bittery.mobile.core.protocol.PasswordRecipe
+import com.bittery.mobile.core.protocol.PhoneApp
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
@@ -20,6 +21,7 @@ class LoginDesk(private val core: CoreClient) {
 			when (asking) {
 				is Asking.Website -> RuntimeRequest.FindLogins(asking.address)
 				is Asking.App -> RuntimeRequest.FindLoginsForApp(asking.app)
+				is Asking.Page -> return LoginsForPage(logins = emptyList())
 			}
 		return (core.answer(request) as? RuntimeResponse.LoginsFound)?.logins ?: LoginsForPage(logins = emptyList())
 	}
@@ -31,6 +33,7 @@ class LoginDesk(private val core: CoreClient) {
 			when (asking) {
 				is Asking.Website ->
 					RuntimeRequest.FillIn(accountId = login.accountId, address = asking.address, isForeign = isForeign, itemId = login.itemId, place = null, wanted = wanted)
+				is Asking.Page -> RuntimeRequest.FillInApp(accountId = login.accountId, app = asking.unknown, isForeign = isForeign, itemId = login.itemId, wanted = wanted)
 				is Asking.App -> RuntimeRequest.FillInApp(accountId = login.accountId, app = asking.app, isForeign = isForeign, itemId = login.itemId, wanted = wanted)
 			}
 		val filled = core.answer(request) as? RuntimeResponse.FilledIn ?: return null
@@ -50,6 +53,8 @@ class LoginDesk(private val core: CoreClient) {
 		val request =
 			when (val asking = typed.asking) {
 				is Asking.Website -> RuntimeRequest.FindWhatToSave(accountId = accountId, page = asking.address, typed = TypedLogin(address = asking.address, password = typed.password, userName = typed.userName))
+				// So it is always something new, and takes the place of nothing.
+				is Asking.Page -> RuntimeRequest.FindWhatToSaveForApp(accountId = accountId, app = asking.unknown, password = typed.password, userName = typed.userName)
 				is Asking.App -> RuntimeRequest.FindWhatToSaveForApp(accountId = accountId, app = asking.app, password = typed.password, userName = typed.userName)
 			}
 		return (core.answer(request) as? RuntimeResponse.WhatToSaveAnswer)?.answer ?: WhatToSave.Nothing
@@ -65,6 +70,10 @@ class LoginDesk(private val core: CoreClient) {
 
 /** What Core says, or nothing when it refuses. */
 suspend fun CoreClient.answer(request: RuntimeRequest): RuntimeResponse? = (request(request) as? RuntimeOutcome.Succeeded)?.value
+
+/** Without a certificate Core finds nothing that belongs to it. */
+private val Asking.Page.unknown
+	get() = PhoneApp(certificates = emptyList(), packageName = packageName)
 
 val LoginForPage.chosen
 	get() = ChosenLogin(accountId, itemId)

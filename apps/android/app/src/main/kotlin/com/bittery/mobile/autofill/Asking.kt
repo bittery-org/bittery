@@ -23,11 +23,23 @@ sealed interface Asking {
 	/** Every other app, also a browser that nobody knows. Without certificates nobody can tell it from another one. */
 	@Serializable
 	data class App(val app: PhoneApp, val label: String) : Asking
+
+	/**
+	 * A page whose [address] nobody vouches for: in an app that is no browser of the list, or in a browser that does
+	 * not say whose field it is. Nothing belongs to it, not even what belongs to the app that shows it.
+	 */
+	@Serializable
+	data class Page(val address: String?, val packageName: String, val label: String) : Asking
 }
 
 /** What Android has said about a screen: which app it is, and the address if that shows a page. */
 @Serializable
-data class Screen(val packageName: String, val address: String?)
+data class Screen(
+	val packageName: String,
+	val address: String?,
+	/** The field has said the address itself. That of the page around it can be another one, as with a frame. */
+	val isOwnAddress: Boolean = false,
+)
 
 /** The browsers whose word about the open page counts: the name of the package, and the certificates of each. */
 fun browsersIn(list: String): Map<String, Set<String>> =
@@ -37,11 +49,16 @@ fun browsersIn(list: String): Map<String, Set<String>> =
 		info.getValue("package_name").jsonPrimitive.content to certificates.map { it.replace(":", "").lowercase() }.toSet()
 	}
 
-/** [address] is what the app says that it shows. */
-fun askingOf(app: PhoneApp, label: String, address: String?, browsers: Map<String, Set<String>>): Asking {
+fun askingOf(app: PhoneApp, label: String, screen: Screen, browsers: Map<String, Set<String>>): Asking {
 	val known = browsers[app.packageName].orEmpty()
 	val isBrowser = app.certificates.any(known::contains)
-	return if (isBrowser && address != null) Asking.Website(address) else Asking.App(app, label)
+	val address = screen.address
+	return when {
+		isBrowser && address != null && screen.isOwnAddress -> Asking.Website(address)
+		// A browser is never an app that a login belongs to. What it shows is somebody else's.
+		isBrowser || address != null -> Asking.Page(address, app.packageName, label)
+		else -> Asking.App(app, label)
+	}
 }
 
 /** Looks at the apps of this phone. */
@@ -56,7 +73,7 @@ class Callers(private val context: Context) {
 	 * Android shows Bittery the browsers, and another app only after it has opened a page of Bittery. Until then
 	 * there is no certificate, and so nothing belongs to it.
 	 */
-	fun asking(screen: Screen): Asking = askingOf(appOf(screen.packageName), labelOf(screen.packageName), screen.address, browsers)
+	fun asking(screen: Screen): Asking = askingOf(appOf(screen.packageName), labelOf(screen.packageName), screen, browsers)
 
 	private fun appOf(packageName: String) = PhoneApp(certificates = certificatesOf(packageName), packageName = packageName)
 

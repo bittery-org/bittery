@@ -58,6 +58,9 @@ fun SaveScreen(graph: AppGraph, main: Root.Main, typed: Typed, onDone: (isSaved:
 
 @Composable
 private fun New(model: SaveViewModel) {
+	// It is saved without an address, so somebody has to see here what the page says it is.
+	if (model.asking is Asking.Page)
+		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(12.dp)) { WhoAsks(model.asking) }
 	Field(model.title, stringResource(R.string.item_value_name))
 	if (model.userName.isNotEmpty())
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(horizontal = 16.dp, vertical = 10.dp)) { Fact(stringResource(R.string.item_step_username), model.userName) }

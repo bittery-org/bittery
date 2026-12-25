@@ -3,6 +3,7 @@ package com.bittery.mobile.ui
 import com.bittery.mobile.autofill.Asking
 import com.bittery.mobile.autofill.FieldUse
 import com.bittery.mobile.autofill.LoginDesk
+import com.bittery.mobile.autofill.Typed
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.FilledValue
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -83,6 +85,26 @@ class ChooseViewModelTest {
 		model.isRemembered = true
 		model.fill(checkNotNull(model.picked))
 		assertEquals("bank", asked.filterIsInstance<RuntimeRequest.RememberLoginApp>().single().itemId)
+	}
+
+	@Test
+	fun `nothing belongs to a page in an app, and nobody can say next time too`() {
+		val page = Asking.Page("https://shop.example", "example.game", "The game")
+		val model = choosing(page)
+		assertEquals(emptyList<LoginForPage>(), model.fitting)
+		model.pick("lena", item("shop"))
+		assertNull("somebody has to see what the page says and who shows it", filled)
+		model.isRemembered = true
+		model.fill(checkNotNull(model.picked))
+		assertEquals(mapOf(FieldUse.Password to "secret"), filled)
+		val asked = asked.single() as RuntimeRequest.FillInApp
+		assertEquals(true to PhoneApp(emptyList(), "example.game"), asked.isForeign to asked.app)
+	}
+
+	@Test
+	fun `what somebody typed into a page in an app takes the place of nothing`() = runBlocking {
+		LoginDesk(core).whatToSave(Typed(Asking.Page("https://shop.example", "example.game", "The game"), "lena", "new"), accountId = null)
+		assertEquals(emptyList<String>(), (asked.single() as RuntimeRequest.FindWhatToSaveForApp).app.certificates)
 	}
 
 	@Test

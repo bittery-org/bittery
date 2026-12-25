@@ -12,18 +12,28 @@ private const val ADDRESS = "https://shop.example"
 class AskingTest {
 	private val browsers = browsersIn(File("src/main/res/raw/browsers.json").readText())
 
-	private fun asking(packageName: String, certificate: String, address: String? = ADDRESS) = askingOf(PhoneApp(listOf(certificate), packageName), "An app", address, browsers)
+	private val chrome = browsers.getValue(CHROME).first()
+	private val shop = Screen("example.shop.app", ADDRESS, isOwnAddress = true)
+
+	private fun asking(certificate: String, screen: Screen) = askingOf(PhoneApp(listOf(certificate), screen.packageName), "An app", screen, browsers)
 
 	@Test
 	fun `only a browser of the list with its own certificate speaks for a website`() {
-		val real = browsers.getValue(CHROME).first()
-		assertEquals(Asking.Website(ADDRESS), asking(CHROME, real))
-		assertTrue("the name alone says nothing", asking(CHROME, "ab".repeat(32)) is Asking.App)
-		assertTrue("a certificate alone neither", asking("example.shop.app", real) is Asking.App)
-		assertTrue(askingOf(PhoneApp(emptyList(), CHROME), "", ADDRESS, browsers) is Asking.App)
+		assertEquals(Asking.Website(ADDRESS), asking(chrome, shop.copy(packageName = CHROME)))
+		assertEquals("the name alone says nothing", Asking.Page(ADDRESS, CHROME, "An app"), asking("ab".repeat(32), shop.copy(packageName = CHROME)))
+		assertTrue("a certificate alone neither", asking(chrome, shop) is Asking.Page)
 	}
 
 	@Test
-	fun `a browser that shows no page is an app like any other`() =
-		assertTrue(asking(CHROME, browsers.getValue(CHROME).first(), address = null) is Asking.App)
+	fun `a page in an app is not the app itself`() {
+		assertEquals(Asking.Page(ADDRESS, "example.shop.app", "An app"), asking("ab".repeat(32), shop))
+		assertTrue(asking("ab".repeat(32), shop.copy(isOwnAddress = false)) is Asking.Page)
+		assertTrue(asking("ab".repeat(32), Screen("example.shop.app", address = null)) is Asking.App)
+	}
+
+	@Test
+	fun `a browser that does not say whose field it is speaks for nobody, and is no app with logins`() {
+		assertTrue("it can stand in a frame of another website", asking(chrome, Screen(CHROME, ADDRESS, isOwnAddress = false)) is Asking.Page)
+		assertTrue(asking(chrome, Screen(CHROME, address = null)) is Asking.Page)
+	}
 }
