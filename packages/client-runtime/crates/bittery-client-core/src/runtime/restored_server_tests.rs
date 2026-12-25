@@ -461,6 +461,49 @@ async fn an_item_that_is_said_to_be_in_another_vault_is_saved_in_its_own() {
     }
 }
 
+/// Whoever changed the master password after the backup signs in with the one from before. Nothing opens
+/// a Vault any more that was made in between, and the person hears how much that was.
+#[tokio::test]
+async fn what_no_key_opens_any_more_is_counted() {
+    let device = device().await;
+    let (backup, before) = {
+        let state = device.server.state();
+        (state.backup(), state.credentials.clone())
+    };
+    device
+        .server
+        .change(|state| state.change_password("another one"));
+    device.lock().await;
+    device.enter_password("another one").await.unwrap();
+    let new_vault = RuntimeRequest::CreateVault {
+        account_id: account(),
+        name: "New".into(),
+        icon: "folder".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        short_form: None,
+        color: None,
+    };
+    let made = device.request(new_vault).await.unwrap();
+    let RuntimeResponse::VaultCreationAccepted { vault_id, .. } = made else {
+        panic!("expected a Vault, got {made:?}");
+    };
+    device.wait_a_while().await;
+    device.accept(create(&vault_id, "In the new Vault")).await;
+    device.accept(create(HOME, "At home")).await;
+    device.deliver().await;
+    device.server.change(|state| {
+        state.restore(&backup);
+        state.credentials = before;
+        state.end_sessions();
+    });
+    device.lock().await;
+    device.enter_password(PASSWORD).await.unwrap();
+    device.wait_a_while().await;
+
+    assert_eq!(newer(&device), ["At home"]);
+    assert_eq!(device.status().lost_changes, 1);
+}
+
 #[tokio::test]
 async fn the_items_of_a_vault_that_is_not_in_the_backup_go_where_the_person_says() {
     let device = device().await;

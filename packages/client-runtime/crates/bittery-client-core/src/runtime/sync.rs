@@ -612,6 +612,8 @@ fn keep_what_is_newer_here(
     let mut sealed_under = HashMap::new();
     for item in &newer {
         let Some(key) = key_of(before.vault(&item.vault_id)) else {
+            // Its Vault was made with a master password that does not count any more.
+            state.lost_changes = state.lost_changes.saturating_add(1);
             continue;
         };
         let says_the_same = items.get(item.id.as_str()).is_some_and(|now| {
