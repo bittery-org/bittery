@@ -3,7 +3,11 @@ import { useI18n } from "@bittery/i18n/react";
 import { IconImport } from "@bittery/ui/icons";
 import { useEffect } from "react";
 import { useLoss } from "../frame/leaving";
-import { isHandedOver, useBegunImports } from "../import/import-memory";
+import {
+	isHandedOver,
+	useBegunImports,
+	withArrived,
+} from "../import/import-memory";
 import {
 	ChooseFile,
 	ChooseProvider,
@@ -26,7 +30,11 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	const operations = useRuntimeOperations(accountId);
 	const { state, suggestions, reset } = importing;
 	// What Core has completely needs nobody any more.
-	const begun = useBegunImports(accountId).filter((it) => !isHandedOver(it));
+	const noted = useBegunImports(accountId).filter((it) => !isHandedOver(it));
+	const begun =
+		operations.state === "ready"
+			? noted.map((it) => withArrived(it, operations.value.operations))
+			: noted;
 	const isOpen = openId === "import";
 	// What somebody has only looked at is not kept. An import that has begun is.
 	useEffect(() => {
