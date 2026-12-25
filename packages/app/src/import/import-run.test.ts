@@ -4,7 +4,6 @@ import {
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
-import { validateRuntimeRequest } from "../../../client-runtime/generated/runtime-protocol/validator.js";
 import { type ImportMarks, ImportRun } from "./import-run";
 
 const draft = (title: string, category = "login") =>
@@ -81,7 +80,9 @@ function core({
 			items: ImportItemDraft[];
 		}) => {
 			const titles = input.items.map(({ draft }) => draft.data.title);
-			if (!validateRuntimeRequest({ type: "importItems", ...input }))
+			const isNote = ({ draft }: ImportItemDraft) =>
+				draft.category === "secure-note";
+			if (input.items.some((it) => isNote(it) && !("note" in it.draft.data)))
 				throw new RuntimeRequestError("INVARIANT_VIOLATION", "wrong request");
 			if (titles.includes("too large"))
 				throw new RuntimeRequestError("SIZE_REJECTED", "too large");
