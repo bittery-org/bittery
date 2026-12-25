@@ -34,8 +34,7 @@ const over = (logins: Partial<Page["found"]>): Page => ({
 	found: { logins: [], similar: null, sameHost: [], ...logins },
 });
 
-/** With an open Account, whose Items somebody has used before. */
-async function show(page: Page | null, ...others: string[]) {
+async function open(page: Page | null, ...others: string[]) {
 	const account = await openAccounts("home", ...others);
 	const nothing = () => {};
 	const { container, unmount } = account.render(
@@ -64,6 +63,12 @@ async function show(page: Page | null, ...others: string[]) {
 			</ItemsProvider>
 		</PlatformProvider>,
 	);
+	return { ...account, container, unmount };
+}
+
+/** With an open Account, whose Items somebody has used before. */
+async function show(page: Page | null, ...others: string[]) {
+	const { container, unmount, ...account } = await open(page, ...others);
 	const items = ["Photos", "Printer", "Bank"];
 	const usedAt = "2026-12-24T10:00:00Z";
 	await account.show(
@@ -104,4 +109,19 @@ test("a login that two open Accounts have stands there once, with the way to the
 	const { text, count } = await show(over({ logins: both }), "work");
 	expect(count).toBe(3);
 	expect(text).toContain("Also in ada@example.test, work.example.test");
+});
+
+test("the window says by itself when the Server is away, and what that means for what it shows", async () => {
+	const { container, unmount, ...account } = await open(null);
+	await account.show([vault("private")], []);
+	const text = () => container.textContent;
+	expect(text()).toContain("Nothing saved yet");
+	// This Device never had everything, so an empty list says nothing about the Account.
+	await account.goOffline(null);
+	expect(text()).toContain("Offline, and nothing is loaded here yet");
+	expect(text()).not.toContain("Nothing saved yet");
+	await account.goOffline("2026-12-24T10:00:00Z");
+	expect(text()).toContain("What you change is sent later.");
+	expect(text()).toContain("Nothing saved yet");
+	unmount();
 });

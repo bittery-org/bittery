@@ -10,7 +10,7 @@ import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 /** For the packages that have no testing library of their own. */
-export { cleanup, fireEvent, screen } from "@testing-library/react";
+export { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 // The DOM of the tests has these only at its window.
 Object.assign(globalThis, {
@@ -109,7 +109,10 @@ export async function openAccounts(...accountIds: string[]) {
 			await transport.settled();
 		});
 	type Access = "unlocked" | "locked" | "signedOut";
-	const access = (states: Record<string, Access>) => {
+	const access = (
+		states: Record<string, Access>,
+		offline: { completeAt: string | null } | null = null,
+	) => {
 		revision += 1;
 		transport.publish({
 			type: "runtimeStatus",
@@ -121,6 +124,7 @@ export async function openAccounts(...accountIds: string[]) {
 					accountId,
 					access,
 					replicaRevision: "1",
+					offline,
 					displayIdentity: {
 						email: "ada@example.test",
 						name: "Ada Example",
@@ -147,6 +151,9 @@ export async function openAccounts(...accountIds: string[]) {
 		runtime,
 		lock: (accountId = first) =>
 			answersIn(() => access({ ...open, [accountId]: "locked" })),
+		/** The Server does not answer. The copy here was complete then, or never. */
+		goOffline: (completeAt: string | null) =>
+			answersIn(() => access(open, { completeAt })),
 		/** Somebody has ended these from elsewhere. */
 		end: (...ended: string[]) =>
 			answersIn(() =>

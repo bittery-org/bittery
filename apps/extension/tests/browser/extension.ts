@@ -329,16 +329,17 @@ export function signingIn(page: Page, helper: Page) {
 		answer: async (name: string) => {
 			await expect.poll(() => card() !== undefined).toBe(true);
 			const button = card()?.getByRole("button", { name, exact: true });
-			await button?.hover();
+			if (!button) throw new Error(`Nothing asks for "${name}".`);
+			await button.hover();
 			await page.waitForTimeout(800);
-			await button?.click();
+			await button.click();
 		},
 		/** The names and passwords of the logins that are called like this. */
 		saved: async (title = "Kornblume") =>
 			helper.evaluate(
 				async ({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
-					if (items.state !== "ready") return [];
+					if (items.state !== "ready") return "not loaded";
 					return items.value.items.flatMap(({ data, deletedAt }) =>
 						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]

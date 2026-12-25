@@ -205,7 +205,7 @@ test("somebody new signs in over two pages, and nobody else's login is touched",
 		await answer("Save");
 		await expect.poll(words).toContain("Saved in Personal");
 		const all = await saved("Segelclub");
-		expect(all.sort()).toEqual([
+		expect([...all].sort()).toEqual([
 			["mira@example.com", "one"],
 			["new.person", "two"],
 		]);
@@ -341,27 +341,28 @@ test("with several logins the person says which one gets the new password", asyn
 			url: `http://kornblume.localhost:${port}`,
 		},
 	);
+	const first = "Kornblume";
+	const second = "Kornblume for two";
+	const both = async () => ({
+		[first]: await saved(first),
+		[second]: await saved(second),
+	});
+	await expect
+		.poll(() => saved(second))
+		.toEqual([["mira@example.com", "shared secret"]]);
+	const before = await both();
 	await signIn("fourth secret");
 	await expect.poll(words).toContain("Which login do you mean?");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	expect(await change?.isDisabled()).toBe(true);
-	await card()?.getByRole("radio").nth(1).check();
+	// The names are the same, so the title says which one it is.
+	await card()?.getByRole("radio", { name: second }).check();
 	await answer("Change");
-	const all = async () => [
-		...(await saved()).flat(),
-		...(await saved("Kornblume for two")).flat(),
-	];
-	// One of the two, and nothing else.
 	await expect
-		.poll(
-			async () => (await all()).filter((it) => it === "fourth secret").length,
-		)
-		.toBe(1);
-	expect(
-		(await all()).filter((it) =>
-			["third secret", "shared secret"].includes(String(it)),
-		),
-	).toHaveLength(1);
+		.poll(both)
+		.toEqual({ ...before, [second]: [["mira@example.com", "fourth secret"]] });
+	await answer("Undo");
+	await expect.poll(both).toEqual(before);
 	await page.close();
 	await helper.close();
 });
@@ -554,6 +555,21 @@ test("somebody finds a vault by name when saving a login", async () => {
 		).toBe(true);
 		await answer("Save");
 		await expect.poll(words).toContain(`Saved in ${name}`);
+		// It lies there as well, once, and in no other vault.
+		await expect
+			.poll(() =>
+				helper.evaluate((accountId) => {
+					const items = window.client.items(accountId).getSnapshot();
+					if (items.state !== "ready") return "not loaded";
+					const { vaults } = items.value;
+					return items.value.items.flatMap(({ data, vaultId }) =>
+						data.category === "login" && data.data.title === "Bakery"
+							? [vaults.find((vault) => vault.vaultId === vaultId)?.name]
+							: [],
+					);
+				}, target.accountId),
+			)
+			.toEqual([name]);
 		expect(
 			await frame
 				.getByText(`Saved in ${name}`)
