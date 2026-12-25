@@ -136,7 +136,6 @@ private struct ServerStep: View {
 			Field(label: .serverStepAddress, text: $model.address, placeholder: .serverStepPlaceholder, error: model.problem)
 				.keyboardType(.URL)
 				.textInputAutocapitalization(.never)
-				.autocorrectionDisabled()
 				.submitLabel(.continue)
 				.onSubmit { Task { await model.next() } }
 				.disabled(model.isWorking)
@@ -182,7 +181,6 @@ private struct EmailStep: View {
 				.keyboardType(.emailAddress)
 				.textContentType(.emailAddress)
 				.textInputAutocapitalization(.never)
-				.autocorrectionDisabled()
 				.submitLabel(.continue)
 				.onSubmit { Task { await model.next() } }
 			NextButton(text: .outsideContinue, model: model)

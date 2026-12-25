@@ -103,7 +103,6 @@ private struct LastCharacters: View {
 			text: Binding { typed } set: { typed = String($0.uppercased().filter(PrintedKey.isSign).prefix(Self.count)) }, error: problem, writing: .secret
 		)
 		.textInputAutocapitalization(.characters)
-		.autocorrectionDisabled()
 		.onChange(of: typed) { problem = nil }
 	}
 }

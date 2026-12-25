@@ -174,7 +174,7 @@ struct VaultForm: View {
 			.accessibilityLabel(Text(.vaultLookChange))
 			EntryLine(label: .itemValueName) {
 				TextField(text: $model.look.name, prompt: Text(.vaultNameAsk).foregroundStyle(look.inkQuiet)) { Text(.itemValueName) }
-					.writing(.row.medium).focused($isNaming).frame(minHeight: 28).autocorrectionDisabled()
+					.writing(.row.medium).focused($isNaming).frame(minHeight: 28)
 			}
 		}
 	}
@@ -189,7 +189,7 @@ struct VaultForm: View {
 			error: model.isShortFormWrong ? .shortFormWrong : nil
 		) {
 			TextField(text: Binding { written } set: { model.look.shortForm = VaultFormModel.shortForm($0) }, prompt: Text(verbatim: "")) { Text(.shortForm) }
-				.writing(.row).textInputAutocapitalization(.characters).autocorrectionDisabled().frame(minHeight: 28)
+				.writing(.row).textInputAutocapitalization(.characters).frame(minHeight: 28)
 		}
 	}
 

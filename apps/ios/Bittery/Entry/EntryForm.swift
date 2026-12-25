@@ -146,7 +146,6 @@ private struct NameLine: View {
 				.focused($isWriting)
 				.frame(minHeight: 28)
 				.submitLabel(.next)
-				.autocorrectionDisabled()
 			}
 		}
 		.task(id: model.draft[.website]) {

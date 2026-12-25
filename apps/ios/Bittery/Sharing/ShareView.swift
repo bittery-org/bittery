@@ -198,7 +198,6 @@ private struct People: View {
 					.writing(.row)
 					.keyboardType(.emailAddress)
 					.textInputAutocapitalization(.never)
-					.autocorrectionDisabled()
 					.submitLabel(.done)
 					.focused($isWriting)
 					.frame(minHeight: 28)

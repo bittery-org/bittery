@@ -153,7 +153,7 @@ struct PersonSheet: View {
 	@ViewBuilder private var form: some View {
 		Field(label: .signUpName, text: $newName, error: said(0)).textContentType(.name)
 		Field(label: .signInEmail, text: $newEmail, hint: isTravelling ? .travelFirstEmail : .signUpEmailHint, error: said(1))
-			.keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(isTravelling)
+			.keyboardType(.emailAddress).textInputAutocapitalization(.never).disabled(isTravelling)
 		if isNewEmail {
 			Field(label: .masterPassword, text: $masterPassword, error: said(2), isSecret: true).onSubmit { Task { await save() } }
 			Paragraph(.settingKitEnds)

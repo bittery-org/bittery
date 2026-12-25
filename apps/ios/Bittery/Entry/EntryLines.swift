@@ -129,10 +129,8 @@ struct WritingField: View {
 			// Only what somebody has written is a secret. What to write is a sentence.
 			.writing(isMono && !text.isEmpty ? .secret : .row)
 			.privacySensitive(isSecret)
-			// iOS must not change a letter of a password, and must not learn it.
+			// iOS must not change a letter of a password.
 			.modifier(Exact(isOn: isMono))
-			// A note can hold a secret too, and iOS learns words only where it corrects them.
-			.autocorrectionDisabled()
 			.focused($isFocused)
 			.accessibilityLabel(Text(label))
 			.frame(minHeight: 28)
@@ -157,7 +155,7 @@ private struct Exact: ViewModifier {
 	let isOn: Bool
 
 	func body(content: Content) -> some View {
-		if isOn { content.textInputAutocapitalization(.never).autocorrectionDisabled() } else { content }
+		if isOn { content.textInputAutocapitalization(.never) } else { content }
 	}
 }
 
