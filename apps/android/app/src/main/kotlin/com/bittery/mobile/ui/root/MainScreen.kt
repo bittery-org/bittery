@@ -227,6 +227,8 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val here = places.toList()
 		LaunchedEffect(here) {
 			if (here.endsSearch(before)) items.query.clearText()
+			// Whoever closes a form has seen the question, so nothing of it comes back. A Lock leaves it where it is.
+			if (here.closesItemForm(before)) graph.scope.launch { graph.core.request(RuntimeRequest.DropDraft(accountId)) }
 			before = here
 		}
 		// What somebody was looking for is no part of the saved state.
@@ -622,13 +624,7 @@ private fun Form(
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	LaunchedEffect(into?.vaultId) { into?.let { model.offerVault(it.vaultId) } }
-	fun dropDraft() = graph.scope.launch { graph.core.request(RuntimeRequest.DropDraft(account.accountId)) }
-	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = {
-		// Whoever closes the form has seen the question, so nothing of it comes back.
-		dropDraft()
-		places.removeLastOrNull()
-	}) { saved ->
-		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) dropDraft()
+	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
 		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))
@@ -636,7 +632,10 @@ private fun Form(
 				val what = if (saved.count == 1) words.getString(R.string.files_left_title, saved.title) else words.getString(R.string.files_left_title_many, saved.title, saved.count.toString())
 				messages.say(Message("$what. ${words.getString(saved.text)}", isProblem = true, about = setOf(account.accountId)))
 			}
-			is Saved.NotSaved -> messages.say(Message(words.getString(R.string.unsaved_status), isProblem = true))
+			is Saved.NotSaved -> {
+				val files = if (saved.hadFiles) ". " + words.getString(R.string.form_kept_files) else ""
+				messages.say(Message(words.getString(R.string.unsaved_status) + files, isProblem = true))
+			}
 			is Saved.Done -> {
 				if (itemId == null) {
 					onNew()
