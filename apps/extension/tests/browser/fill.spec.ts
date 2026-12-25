@@ -932,7 +932,7 @@ test("a card and an address go into a checkout", async () => {
 		await helper.evaluate(() => chrome.action.openPopup());
 		await click("Mira at home");
 		const named =
-			"Goes into the page: Name, Street and number, Postcode, Country";
+			"Goes into the page: Name, Street and number, Postal code, Country";
 		await expect.poll(text).toContain(named);
 		await click("Fill in");
 		await expect.poll(text).toBe("");
