@@ -40,7 +40,16 @@ final class EntryModel {
 	var startTitle: String { start[.title] }
 
 	/// Whether somebody would lose something.
-	var isChanged: Bool { left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged) }
+	var isChanged: Bool {
+		left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged || hidesSomething)
+	}
+
+	/// Somebody wrote something for another kind of Item, and this one has no line for it.
+	var hidesSomething: Bool {
+		own.contains { !draft.shows($0) && !draft[$0].isEmpty }
+			|| draft.category != .login && draft.websites.contains { !$0.url.isEmpty }
+			|| draft.category != .identity && (draft.phones != start.phones || draft.addresses != start.addresses)
+	}
 
 	private var areFilesChanged: Bool { draft.files != start.files || draft.files.contains { draft.removed.contains($0.id) } }
 
@@ -86,10 +95,12 @@ final class EntryModel {
 	}
 
 	func startOver(as category: ItemCategory, holder: String) {
-		draft = draft.changed(to: category)
-		start = EntryDraft(category: category, vaultId: draft.vaultId)
-		if category == .creditCard { (draft[.holder], start[.holder]) = (holder, holder) }
-		(wrong, own) = (nil, draft[.title].isEmpty ? [] : [.title])
+		let blank = EntryDraft(category: category, vaultId: draft.vaultId)
+		draft.change(to: blank)
+		start.change(to: blank)
+		if category == .creditCard, !own.contains(.holder) { (draft[.holder], start[.holder]) = (holder, holder) }
+		if !draft[.title].isEmpty { own.insert(.title) }
+		wrong = nil
 	}
 
 	func add(_ line: OptionalLine) {
@@ -137,7 +148,19 @@ final class EntryModel {
 		let request: RuntimeRequest
 		if let edits, let asShown = edits.editGuard {
 			// Files need the Server and the rest does not, and Core changes no file while an edit of the Item
-			// waits to be sent. So they go first, and the form knows what is done already.
+			// waits to be sent. So they go first, and the form knows what is done already. A file that is gone does not come
+			// back when Core refuses the rest, so that is asked before.
+			if areFilesChanged, draft.written != start.written {
+				switch await core.request(.checkItemDraft(accountId: accountId, draft: draft.written, guard: asShown)) {
+				case .succeeded(.itemDraftRefused(let field)):
+					wrong = field.name
+					return nil
+				case .failed(let error):
+					messages.problem(error.code.text)
+					return nil
+				case .succeeded: break
+				}
+			}
 			if let problem = await changeFiles(of: edits.itemId) {
 				messages.problem(problem.text)
 				return nil

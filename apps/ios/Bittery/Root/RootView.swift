@@ -55,7 +55,9 @@ struct RootView: View {
 		.onChange(of: model.root, initial: true) { _, root in
 			if case .main = root { life.hasContent = true } else { life.hasContent = false }
 			// Whoever signs in anew begins at the beginning.
-			places.forget(allBut: model.accounts.filter { $0.access != .signedOut }.map(\.accountId))
+			let here = model.accounts.filter { $0.access != .signedOut }.map(\.accountId)
+			places.forget(allBut: here)
+			if !model.accounts.isEmpty || root == .signIn(nil) { VaultMemory.forget(allBut: here) }
 		}
 	}
 

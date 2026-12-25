@@ -64,6 +64,9 @@ final class RootModel {
 		decide()
 	}
 
+	/// This Device forgets the Account, too, and then there is nobody else to say it.
+	func noteDeleted() { messages.say(.accountDeleted) }
+
 	func noteRefusal(_ code: RuntimeErrorCode) { refusal = code }
 
 	func addAccount(_ isAdding: Bool = true) {

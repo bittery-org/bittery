@@ -13,7 +13,7 @@ struct UnlockView: View {
 
 	init(core: any CoreClient, account: AccountStatus, root: RootModel, onOpen: @escaping (String?) -> Void) {
 		(self.core, self.account, self.root) = (core, account, root)
-		_model = State(initialValue: UnlockModel(core: core, accountId: account.accountId, onRefused: root.noteRefusal, onOpen: onOpen))
+		_model = State(initialValue: UnlockModel(core: core, accountId: account.accountId, onOpen: onOpen, onRefused: root.noteRefusal))
 		// It stays what it was when the page came: nobody wants a headline that changes on its own.
 		_greeting = State(initialValue: Self.greeting(account.displayName))
 	}

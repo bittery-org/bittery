@@ -9,6 +9,8 @@ use std::sync::{
 use std::{collections::BTreeMap, fmt};
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
+#[cfg(test)]
+pub(crate) mod answers;
 mod current_user;
 mod desktop_app;
 mod device_sessions;

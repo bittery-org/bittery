@@ -69,5 +69,7 @@ private struct SystemLook: ViewModifier {
 			.foregroundStyle(look.ink)
 			.tint(look.brand)
 			.font(Writing.row.font(typeSize))
+			// What somebody writes here goes to no model, on this Device or elsewhere.
+			.writingToolsBehavior(.disabled)
 	}
 }

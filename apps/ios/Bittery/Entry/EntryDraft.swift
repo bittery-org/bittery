@@ -116,13 +116,31 @@ struct EntryDraft: Hashable {
 		.notes, .codeIssuer, .billingAddress, .middleName, .email, .dateOfBirth, .identityCard, .passport, .license, .ssn,
 	]
 
-	/// Another kind keeps what every kind has.
-	func changed(to category: ItemCategory) -> EntryDraft {
-		var next = EntryDraft(category: category, vaultId: vaultId, title: self[.title])
-		next[.notes] = self[.notes]
-		(next.tags, next.fields, next.files) = (tags, fields, files)
-		next.lines.formUnion(lines.intersection([.text(.notes), .tags]))
-		return next
+	/// Another kind. What it has no line for stays in here, for whoever changes back.
+	mutating func change(to blank: EntryDraft) {
+		// The text of a note and the note of everything else are the same to whoever wrote them.
+		if category != blank.category {
+			let (from, to) = blank.category == .secureNote ? (TextName.notes, TextName.note) : (.note, .notes)
+			if !self[from].isEmpty { (self[to], self[from]) = (self[from], "") }
+			if !self[.notes].isEmpty { lines.insert(.text(.notes)) }
+		}
+		category = blank.category
+		if phones.isEmpty { phones = blank.phones }
+		if addresses.isEmpty { addresses = blank.addresses }
+		lines.formUnion(blank.lines)
+	}
+
+	/// Whether this kind has a line for it.
+	func shows(_ name: TextName) -> Bool {
+		switch name {
+		case .title: true
+		case .notes: category != .secureNote
+		case .note: category == .secureNote
+		case .website, .username, .password: category == .login
+		case .codeKey, .codeAccount, .codeIssuer: category == .login || category == .authenticator
+		case .holder, .cardNumber, .expiryDate, .cvv, .pin, .billingAddress: category == .creditCard
+		case .firstName, .middleName, .lastName, .email, .dateOfBirth, .identityCard, .passport, .license, .ssn: category == .identity
+		}
 	}
 
 	/// What a link for one-time codes says about them.

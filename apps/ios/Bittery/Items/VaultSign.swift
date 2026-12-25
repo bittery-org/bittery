@@ -25,34 +25,13 @@ struct VaultSign: View {
 	var body: some View {
 		let color = look.color(of: vault.color)
 		if isTile {
-			Sign(sign, size: size / 2).foregroundStyle(color)
+			Sign(vaultSign(vault.icon), size: size / 2).foregroundStyle(color)
 				.frame(width: size, height: size)
 				.surface(
 					RoundedRectangle.mark(size),
 					Ground(top: look.page.mix(with: color, by: 0.26), bottom: look.page.mix(with: color, by: 0.18)), look.shadowTile)
 		} else {
-			Sign(sign, size: size).foregroundStyle(color)
-		}
-	}
-
-	private var sign: ImageResource {
-		switch vault.icon {
-		case "person", "lock": .lucideUserRound
-		case "heart": .lucideHeart
-		case "house": .lucideHouse
-		case "hammer": .lucideHammer
-		case "school": .lucideGraduationCap
-		case "briefcase": .lucideBriefcase
-		case "key": .lucideKeyRound
-		case "shield": .lucideShield
-		case "car": .lucideCar
-		case "piggy_bank": .lucidePiggyBank
-		case "plane": .lucidePlane
-		case "music": .lucideMusic
-		case "games": .lucideGamepad2
-		case "leaf": .lucideLeaf
-		case "square_terminal": .lucideSquareTerminal
-		default: .lucideFolder
+			Sign(vaultSign(vault.icon), size: size).foregroundStyle(color)
 		}
 	}
 }
@@ -65,8 +44,4 @@ struct TagDot: View {
 	var body: some View {
 		Circle().fill(look.tags[color % look.tags.count]).frame(width: 8, height: 8).accessibilityHidden(true)
 	}
-}
-
-extension VaultProjection {
-	var canWrite: Bool { role != .readOnly }
 }
