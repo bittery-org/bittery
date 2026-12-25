@@ -39,6 +39,8 @@ struct EntryDraft: Hashable {
 	var fields: [CustomField] = []
 	var tags: [String] = []
 	var files: [EntryFile] = []
+	/// They come from a website and can only go.
+	private(set) var passkeys: [PublicPasskey] = []
 	var lines: Set<OptionalLine> = []
 	/// The lines and entries that go when the form is saved. Until then somebody can bring them back.
 	var removed: Set<String> = []
@@ -73,6 +75,7 @@ struct EntryDraft: Hashable {
 				.notes: data.notes, .codeIssuer: data.totpIssuer, .codeAccount: data.totpAccountName,
 			])
 			websites = data.urls.map { Website(url: shortWebsite($0) ?? "") }
+			passkeys = data.passkeys
 			(fields, tags) = (data.customFields, data.tags)
 			code = CodeKind(data.totpAlgorithm, data.totpDigits, data.totpPeriod)
 			if hasStoredKey { lines.insert(.text(.codeKey)) }
@@ -153,6 +156,9 @@ struct EntryDraft: Hashable {
 		if code != CodeKind() { lines.insert(.codeKind) }
 		if category == .authenticator, let issuer = setup.issuer, issuer != self[.title] { lines.insert(.text(.codeIssuer)) }
 	}
+
+	/// The passkeys that go when the form is saved.
+	var removedPasskeys: [String] { passkeys.map(\.credentialId).filter(removed.contains) }
 
 	/// What goes to Core. It says nothing about the content to anybody else.
 	var written: EditableItemDraft {

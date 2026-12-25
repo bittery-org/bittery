@@ -6,8 +6,8 @@ final class SecurityModel {
 	/// Bittery has looked at every password. Until then nothing says that all of them are good.
 	private(set) var report: PasswordReportProjection?
 	private(set) var isTurning = false
-	/// New passwords that a website may have already and Bittery has not. They end with the open Account.
-	private var taken: [String: (password: String, insteadOf: String)] = [:]
+	/// The passwords that Bittery made lately, as Core keeps them. A website may have one already that the Item has not.
+	private(set) var made: [MadePassword] = []
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
@@ -30,7 +30,7 @@ final class SecurityModel {
 			switch $0 {
 			// A change makes it look again for a moment. What it said before stays that long.
 			case .passwordReport(let report)?: if report.isRated { self.report = report }
-			default: report = nil
+			default: (report, made) = (nil, [])
 			}
 		}
 	}
@@ -51,17 +51,32 @@ final class SecurityModel {
 		report?.formerMembers.first { $0.passwords.contains { $0.itemId == itemId } }
 	}
 
-	/// Once the Item has another password nothing waits any more.
-	func taken(for itemId: String, now password: String) -> String? {
-		guard let entry = taken[itemId], entry.insteadOf == password else { return nil }
-		return entry.password
+	/// The new password that waits for this Item. Core ends that once the Item has another one than before.
+	func taken(for itemId: String) -> String? { made.first { $0.waitsFor == itemId }?.password }
+
+	func readMade() async {
+		if case .succeeded(.madePasswords(let passwords)) = await core.request(.readMadePasswords(accountId: accountId)) { made = passwords }
 	}
 
-	func hasTaken(_ itemId: String) -> Bool { taken[itemId] != nil }
+	/// Answers whether it is safe, also from a Lock.
+	func take(_ password: String, along item: ItemProjection) async -> Bool {
+		await note(password, address: item.data.value(of: .address), waitsFor: item.itemId)
+	}
 
-	func take(_ password: String, along itemId: String, insteadOf old: String) { taken[itemId] = (password, old) }
+	/// The website did not want it. It stays among those that were made lately.
+	func forget(_ itemId: String) async {
+		if let password = taken(for: itemId) { _ = await note(password, address: nil, waitsFor: nil) }
+	}
 
-	func forget(_ itemId: String) { taken[itemId] = nil }
+	private func note(_ password: String, address: String?, waitsFor itemId: String?) async -> Bool {
+		let answer = await core.request(.noteMadePassword(accountId: accountId, address: address, password: password, waitsFor: itemId))
+		if case .failed(let error) = answer {
+			messages.problem(error.code.text)
+			return false
+		}
+		await readMade()
+		return true
+	}
 
 	func checkLeaks(_ isOn: Bool) async {
 		if isTurning { return }

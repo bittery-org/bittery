@@ -19,8 +19,7 @@ final class ChangePasswordModel {
 		(self.core, self.item, self.security, self.messages) = (core, item, security, messages)
 	}
 
-	private var old: String { item.data.value(of: .password) ?? "" }
-	private var taken: String? { security.taken(for: item.itemId, now: old) }
+	private var taken: String? { security.taken(for: item.itemId) }
 	var password: String? { taken ?? made }
 
 	/// 1: sign in there. 2: set the new one there. 3: save it here.
@@ -34,7 +33,7 @@ final class ChangePasswordModel {
 		if password != nil { messages.say(isPlain ? .changeOtherMadePlain(count: "12") : .changeOtherMade(count: "16")) }
 	}
 
-	func takeAlong() { if let password { security.take(password, along: item.itemId, insteadOf: old) } }
+	func takeAlong() async { if let password { _ = await security.take(password, along: item) } }
 
 	/// Answers whether it is in the Item now.
 	func save() async -> Bool {
@@ -45,7 +44,7 @@ final class ChangePasswordModel {
 		let request = RuntimeRequest.setLoginPassword(accountId: item.accountId, itemId: item.itemId, password: password)
 		switch await core.request(request) {
 		case .succeeded(.accepted):
-			security.forget(item.itemId)
+			await security.readMade()
 			messages.say(said(others, isAlsoWeak: isAlsoWeak))
 			return true
 		case .succeeded(.itemEditNotSaved): messages.problem(.unsavedStatus)
@@ -64,7 +63,7 @@ final class ChangePasswordModel {
 	private func make(_ recipe: PasswordRecipe) async {
 		switch await core.request(.makePassword(recipe: recipe)) {
 		case .succeeded(.passwordMade(let new)):
-			security.forget(item.itemId)
+			await security.forget(item.itemId)
 			made = new.password
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
 		case .failed(let error): messages.problem(error.code.text)
@@ -106,6 +105,8 @@ struct ChangePasswordPage: View {
 		.navigationTitle(Text(.changeNewPassword))
 		.navigationBarTitleDisplayMode(.inline)
 		.task { await open.watch() }
+		// Another password from elsewhere, and nothing waits any more.
+		.task(id: open.item?.content.data.value(of: .password)) { await security.readMade() }
 		.onChange(of: open.isGone) { _, isGone in if isGone { onDone() } }
 	}
 }
@@ -194,7 +195,7 @@ private struct Change: View {
 					if isCaptured { HiddenSecret() } else { ShownSecret(text: password, writing: .lead.with { ($0.isMono, $0.weight) = (true, 450) }) }
 					Button {
 						copier.copySecret(password, of: item.listed.itemId, named: "new-password")
-						model.takeAlong()
+						Task { await model.takeAlong() }
 					} label: {
 						HStack(spacing: 6) {
 							CopySign(place: Copier.place(item.listed.itemId, "new-password"), size: 16)

@@ -87,7 +87,7 @@ struct SecurityPage: View {
 			VStack(alignment: .leading, spacing: 0) {
 				Text(verbatim: password.item.title.isEmpty ? String(localized: .untitled) : password.item.title).writing(.row.medium).lineLimit(1)
 				Group {
-					if model.hasTaken(password.item.itemId) { Text(.changeWaits).foregroundStyle(look.ink) }
+					if model.taken(for: password.item.itemId) != nil { Text(.changeWaits).foregroundStyle(look.ink) }
 					else if isLeaked { Text(.securityInLeak).fontWeight(.medium).foregroundStyle(look.dangerInk) }
 					else { Text(verbatim: password.word()).foregroundStyle(look.inkSoft) }
 				}
