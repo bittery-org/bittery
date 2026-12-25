@@ -1,11 +1,11 @@
 package com.bittery.mobile.ui.items
 
-import android.icu.text.ListFormatter
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,8 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -62,10 +62,11 @@ import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
 import com.bittery.mobile.ui.components.EmptyPlace
 import com.bittery.mobile.ui.components.LoadingRows
+import com.bittery.mobile.ui.components.Opener
 import com.bittery.mobile.ui.components.PaperRow
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.VaultSign
-import com.bittery.mobile.ui.items.entry.isWritable
+import com.bittery.mobile.ui.peopleWord
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
@@ -73,6 +74,8 @@ import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
 import com.bittery.mobile.ui.theme.tabular
+import com.bittery.mobile.ui.vaults.firstNameOf
+import com.bittery.mobile.ui.vaults.isWritable
 import java.time.Month
 import java.time.Year
 import java.time.format.TextStyle
@@ -93,7 +96,16 @@ val aboveDock: PaddingValues
 
 /** The list of one place, or what somebody searches in it. */
 @Composable
-fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopies, onOpen: (itemId: String) -> Unit, onNew: (title: String) -> Unit) {
+fun ItemsScreen(
+	model: ItemsViewModel,
+	offline: OfflineStatus?,
+	copies: RowCopies,
+	onOpen: (itemId: String) -> Unit,
+	onNew: (title: String) -> Unit,
+	onNewVault: () -> Unit,
+	/** Which Vault this is, above what lies in it. */
+	vaultHead: @Composable (vault: VaultProjection, itemCount: Int, isClosed: Boolean) -> Unit,
+) {
 	val place by model.place.collectAsStateWithLifecycle()
 	val list by model.list.collectAsStateWithLifecycle()
 	val places by model.places.collectAsStateWithLifecycle()
@@ -105,13 +117,24 @@ fun ItemsScreen(model: ItemsViewModel, offline: OfflineStatus?, copies: RowCopie
 	val shown = list
 	val ways = places
 	if (offline != null && offline.completeAt == null && ways?.itemCount == 0L) return NothingHereYet()
-	Filters(place, places, model::goTo)
+	Filters(place, places, model::goTo, onNewVault)
 	OfflineLine(offline)
 	when {
 		shown == null || ways == null ->
 			LoadingRows(Modifier.padding(start = 16.dp, top = 46.dp, end = 16.dp).surface(Shapes.box, look.paper, look.shadowPaper))
-		shown.sections.isEmpty() && shown.unreadable == 0L -> Nothing(place, ways, onNew = { onNew("") }, onLeave = { model.goTo(ItemPlace.Everything) })
-		else -> ItemRows(shown, place, ways, rows, copies, onOpen, model::sort, model::goTo)
+		else -> {
+			val vault = (place as? ItemPlace.Vault)?.let { here -> ways.vaults.find { it.vaultId == here.vaultId } }
+			val count = shown.sections.sumOf { it.items.size }
+			// Not one Item of it opens, so it is the key that is missing here.
+			val isClosed = vault != null && count == 0 && shown.unreadable > 0
+			val head: (@Composable () -> Unit)? = vault?.let { { vaultHead(it, count, isClosed) } }
+			if (count == 0 && (isClosed || shown.unreadable == 0L))
+				Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(aboveDock)) {
+					head?.invoke()
+					if (!isClosed) Nothing(place, ways, onNew = { onNew("") }, onLeave = { model.goTo(ItemPlace.Everything) })
+				}
+			else ItemRows(shown, place, ways, rows, copies, onOpen, model::sort, model::goTo, head)
+		}
 	}
 }
 
@@ -125,10 +148,12 @@ private fun ItemRows(
 	onOpen: (itemId: String) -> Unit,
 	onSort: (ItemSorting) -> Unit,
 	onGo: (ItemPlace) -> Unit,
+	head: (@Composable () -> Unit)?,
 ) {
 	val vaults = remember(places) { places.vaults.associateBy(VaultProjection::vaultId) }
 	val count = list.sections.sumOf { it.items.size }
 	LazyColumn(Modifier.fillMaxSize(), rows, aboveDock) {
+		if (head != null) item(key = "head") { head() }
 		// The order shares the line of the first heading.
 		val order: @Composable (Modifier) -> Unit = { Order(list, isInVault = place is ItemPlace.Vault, onSort, it) }
 		val hasHeadings = list.sections.firstOrNull()?.heading != null
@@ -236,23 +261,7 @@ private fun nameOf(sorting: ItemSorting) =
 private fun Order(list: ItemListProjection, isInVault: Boolean, onSort: (ItemSorting) -> Unit, modifier: Modifier = Modifier) {
 	var isChoosing by remember { mutableStateOf(false) }
 	val name = stringResource(nameOf(list.sorting))
-	val label = stringResource(R.string.sort_current, name)
-	Row(
-		modifier.clip(Shapes.round)
-			.clickable(role = Role.Button) { isChoosing = true }
-			.clearAndSetSemantics {
-				contentDescription = label
-				role = Role.Button
-				onClick { isChoosing = true; true }
-			}
-			.heightIn(min = 48.dp)
-			.padding(horizontal = 12.dp),
-		Arrangement.spacedBy(8.dp),
-		Alignment.CenterVertically,
-	) {
-		Text(name, color = look.inkQuiet, style = Type.small)
-		Sign(R.drawable.lucide_chevron_down, size = 14.dp, tint = look.inkQuiet)
-	}
+	Opener(name, stringResource(R.string.sort_current, name), { isChoosing = true }, modifier)
 	if (isChoosing)
 		ChoiceSheet(
 			stringResource(R.string.sort),
@@ -289,7 +298,7 @@ private fun headingText(heading: ItemHeading): String =
 /** What stands where a list would be. */
 @Composable
 private fun Nothing(place: ItemPlace, places: ItemPlacesProjection, onNew: () -> Unit, onLeave: () -> Unit) {
-	val around = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+	val around = Modifier.padding(vertical = 8.dp)
 	val toAll: @Composable () -> Unit = {
 		Button(stringResource(R.string.all_items), onLeave, size = ButtonSize.Big)
 	}
@@ -319,17 +328,10 @@ private fun Nothing(place: ItemPlace, places: ItemPlacesProjection, onNew: () ->
 
 @Composable
 private fun whoSeesIt(vault: VaultProjection): String {
-	val others = vault.members.filter { !it.isYou }.map { it.name.substringBefore(' ') }
+	val others = vault.members.filter { !it.isYou }.map { firstNameOf(it.name) }
 	return when (others.size) {
 		0 -> stringResource(R.string.vault_empty_only_you)
 		1 -> stringResource(R.string.vault_empty_one_other, others[0])
-		else -> stringResource(R.string.vault_empty_others, listed(others))
+		else -> stringResource(R.string.vault_empty_others, LocalResources.current.peopleWord(others))
 	}
-}
-
-/** "Jonas, Mila and Oskar", or the first three and how many more. */
-@Composable
-private fun listed(names: List<String>, most: Int = 3): String {
-	val shown = if (names.size > most) names.take(most) + stringResource(R.string.ui_and_more, names.size - most) else names
-	return ListFormatter.getInstance(LocalResources.current.configuration.locales[0]).format(shown)
 }

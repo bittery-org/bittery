@@ -6,6 +6,7 @@ import com.bittery.mobile.core.ffi.CoreConfig
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ActivityKind
+import com.bittery.mobile.core.protocol.CreateVaultType
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.EditableLoginItemData
 import com.bittery.mobile.core.protocol.ItemDraftField
@@ -19,6 +20,12 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.VaultAccess
+import com.bittery.mobile.core.protocol.VaultColor
+import com.bittery.mobile.core.protocol.VaultProjection
+import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.core.protocol.VaultRole
+import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.ui.items.entry.EntryViewModel
@@ -52,7 +59,6 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,6 +142,7 @@ class RealCoreTest {
 		first.observe(status).first()
 		val accountId = raw.signUp(server)
 		useAnItem(first, raw, accountId, server)
+		useAVault(first, accountId)
 		renameWhatWasImported(first, raw, accountId)
 		first.shutdown()
 
@@ -252,6 +259,31 @@ class RealCoreTest {
 		}
 		core.answer(RuntimeRequest.PermanentlyDeleteItem(accountId, github.itemId))
 		core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Trash, null, 60)).first { it != null && it.items.isEmpty() }
+	}
+
+	/** It is made, looked at, changed, opened for others, closed again and deleted. */
+	private suspend fun useAVault(core: CoreClient, accountId: String) {
+		suspend fun vault(isThere: (VaultProjection) -> Boolean) =
+			core.observe(ObservationRequest.ItemPlaces(accountId)).first { it != null && it.places.vaults.any(isThere) }.places.vaults.first(isThere)
+		assertEquals("plane", (core.answer(RuntimeRequest.SuggestVaultIcon("Urlaub")) as RuntimeResponse.VaultIconSuggested).icon)
+		val made =
+			core.answer(RuntimeRequest.CreateVault(accountId = accountId, name = "Reisen", icon = "plane", color = VaultColor.Pink, shortForm = "RE", vaultType = CreateVaultType.Personal))
+		val vaultId = (made as RuntimeResponse.VaultCreationAccepted).vaultId
+		assertEquals("RE" to VaultColor.Pink, vault { it.vaultId == vaultId }.let { it.shortForm to it.color })
+		core.answer(RuntimeRequest.UpdateVault(accountId = accountId, icon = VaultTextPatch.Set("car"), name = "Auto", shortForm = VaultTextPatch.Clear, vaultId = vaultId))
+		assertEquals("car" to null, vault { it.name == "Auto" }.let { it.icon to it.shortForm })
+
+		core.answer(RuntimeRequest.ConvertVaultType(accountId, vaultId, CreateVaultType.Shared))
+		val shared = vault { it.vaultId == vaultId && it.vaultType == VaultProjectionType.Team }
+		assertTrue(shared.members.single().isYou)
+		val team = core.answer(RuntimeRequest.ReadTeamPage(accountId)) as RuntimeResponse.TeamPage
+		assertEquals(team.page.user.id, shared.members.single().userId)
+		assertEquals(0, (core.answer(RuntimeRequest.CountPasswordsSeen(accountId, listOf(vaultId))) as RuntimeResponse.PasswordsSeenCounted).count)
+		val given = core.answer(RuntimeRequest.GiveAccess(accountId, listOf("nobody"), listOf(VaultAccess(VaultRole.Member, vaultId)))) as RuntimeResponse.AccessGiven
+		assertEquals(RuntimeErrorCode.AuthorityMissing, given.results.single().refused)
+		core.answer(RuntimeRequest.ConvertVaultType(accountId, vaultId, CreateVaultType.Personal))
+		core.answer(RuntimeRequest.DeleteVault(accountId, vaultId))
+		core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places != null && places.places.vaults.none { it.vaultId == vaultId } }
 	}
 
 	/** One Item of each kind that has everything, partly in a way that nobody could write today. Only its name may change. */

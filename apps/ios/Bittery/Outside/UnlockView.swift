@@ -13,7 +13,7 @@ struct UnlockView: View {
 
 	init(core: any CoreClient, account: AccountStatus, root: RootModel, onOpen: @escaping (String?) -> Void) {
 		(self.core, self.account, self.root) = (core, account, root)
-		_model = State(initialValue: UnlockModel(core: core, accountId: account.accountId, onOpen: onOpen))
+		_model = State(initialValue: UnlockModel(core: core, accountId: account.accountId, onRefused: root.noteRefusal, onOpen: onOpen))
 		// It stays what it was when the page came: nobody wants a headline that changes on its own.
 		_greeting = State(initialValue: Self.greeting(account.displayName))
 	}
@@ -121,7 +121,7 @@ private struct Said: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			Text(sentence)
+			Text(sentence).fixedSize(horizontal: false, vertical: true)
 			// Not part of what is read out, or VoiceOver would count along.
 			if case .paused(let seconds) = unlock {
 				Text(seconds > Self.shownInSeconds ? .unlockPauseMinutes(minutes: "\((seconds + 59) / 60)") : .unlockPauseSeconds(seconds: "\(seconds)"))
@@ -160,7 +160,7 @@ private struct Said: View {
 	}
 }
 
-private struct PasswordField: View {
+struct PasswordField: View {
 	@Binding var password: String
 	let onSubmit: () -> Void
 	@FocusState private var isFocused: Bool

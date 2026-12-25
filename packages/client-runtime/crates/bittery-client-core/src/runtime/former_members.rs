@@ -13,7 +13,7 @@ use crate::{
     PublicLoginItemData,
 };
 use foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
@@ -180,6 +180,28 @@ pub(super) fn last_ending(state: &AccountState) -> Option<OffsetDateTime> {
 }
 
 impl Runtime {
+    /// Before somebody loses access. Afterwards `former_members` names the same ones.
+    pub(super) fn count_passwords_seen(
+        &self,
+        account_id: &AccountId,
+        vault_ids: &[String],
+    ) -> Answer {
+        self.about_the_shown(account_id, |shown, state| {
+            let logins = shown.items.iter();
+            let logins: Vec<_> = logins.filter_map(|item| Login::of(state, item)).collect();
+            let seen: HashSet<_> = logins
+                .iter()
+                .filter(|login| vault_ids.contains(&login.item.vault_id))
+                .map(|login| login.passwords[0].0)
+                .collect();
+            let here = logins.iter().filter(|it| it.item.deleted_at.is_none());
+            let count = here.filter(|login| seen.contains(login.passwords[0].0));
+            Ok(RuntimeResponse::PasswordsSeenCounted {
+                count: u32::try_from(count.count()).unwrap_or(u32::MAX),
+            })
+        })
+    }
+
     /// Nobody who manages these Vaults sees the person there any more. What is hidden already stays so
     /// when a later one fails, and asking again does the rest.
     pub(super) async fn hide_former_member(

@@ -19,9 +19,9 @@ interface CoreClient {
 	suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome = error("no files here")
 
 	/**
-	 * Every value is the whole state. `null` says that nothing of the last one may be shown any more, because
-	 * the Account locked. Ends with a [CoreFailure] when there is nothing to observe, such as storage that
-	 * cannot be read.
+	 * Every value is the whole state. `null` says that nothing of the last one may be shown any more: the
+	 * Account locked, or a Vault is gone, and then the rest comes again at once. Ends with a [CoreFailure] when
+	 * there is nothing to observe, such as storage that cannot be read.
 	 */
 	fun observe(observation: ObservationRequest): Flow<RuntimeProjection?>
 

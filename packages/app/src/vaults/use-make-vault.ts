@@ -1,3 +1,4 @@
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import {
 	useCreateVault,
@@ -6,7 +7,6 @@ import {
 import { useI18n } from "@bittery/i18n/react";
 import { type SignColor, toast } from "@bittery/ui";
 import { useItems } from "../items/items-provider";
-import { finishVaultCreation } from "../runtime/vault-creation";
 
 export interface NewVault {
 	name: string;
@@ -19,8 +19,8 @@ export interface NewVault {
 }
 
 /**
- * Makes a Vault and answers with its id, or with nothing if that did not work. Core has it at once. The
- * Server may take longer, and what it does not accept is said when it answers.
+ * Makes a Vault and answers with its id, or with nothing if that did not work. Core has it at once, and
+ * the Server may take longer.
  */
 export function useMakeVault() {
 	const { m } = useI18n();
@@ -29,10 +29,25 @@ export function useMakeVault() {
 	const createVault = useCreateVault();
 	return async (
 		{ name, icon, color, shortForm, picture, isShared = false }: NewVault,
-		/** For what needs the Server to know the Vault. */
-		onArrived?: (vaultId: string) => void,
+		/** Once it has its picture. */
+		afterwards?: (vaultId: string) => void,
 	): Promise<string | null> => {
 		if (!accountId) return null;
+		/** Core waits with both until the Server has the Vault. One that it refuses stands under "Not saved". */
+		const finish = async (vaultId: string) => {
+			try {
+				if (picture)
+					await runtime.setVaultImage({ accountId, vaultId, file: picture });
+			} catch (error) {
+				if (
+					error instanceof RuntimeRequestError &&
+					error.code === "NOT_APPLIED"
+				)
+					return;
+				if (!isCancelled(error)) toast.error(m.vault_no_picture());
+			}
+			afterwards?.(vaultId);
+		};
 		try {
 			const vault = await createVault.mutateAsync({
 				accountId,
@@ -42,13 +57,7 @@ export function useMakeVault() {
 				shortForm: shortForm || null,
 				vaultType: isShared ? "shared" : "personal",
 			});
-			void finishVaultCreation(runtime, { accountId, ...vault }, picture).then(
-				(result) => {
-					if (result === "rejected") return toast.error(m.vault_not_made());
-					if (result === "withoutPicture") toast.error(m.vault_no_picture());
-					onArrived?.(vault.vaultId);
-				},
-			);
+			void finish(vault.vaultId);
 			return vault.vaultId;
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));

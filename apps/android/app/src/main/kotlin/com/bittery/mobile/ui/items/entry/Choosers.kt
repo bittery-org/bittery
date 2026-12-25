@@ -24,8 +24,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,13 +33,14 @@ import com.bittery.mobile.core.protocol.CustomFieldKind
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.ui.components.BottomSheet
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
+import com.bittery.mobile.ui.components.Chosen
 import com.bittery.mobile.ui.components.ManyChoiceSheet
+import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Sign
@@ -54,12 +53,11 @@ import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.quiet
 import com.bittery.mobile.ui.theme.surface
-
-val VaultProjection.isWritable get() = role != VaultProjectionRole.ReadOnly
+import com.bittery.mobile.ui.vaults.isWritable
 
 /** Where the Item lies, and who sees it there. */
 @Composable
-fun VaultLine(form: EntryForm, places: ItemPlacesProjection) {
+fun VaultLine(form: EntryForm, places: ItemPlacesProjection, onNew: (name: String) -> Unit) {
 	var isChoosing by remember { mutableStateOf(false) }
 	val label = stringResource(R.string.vault)
 	val chosen = places.vaults.find { it.vaultId == form.vaultId }
@@ -101,7 +99,14 @@ fun VaultLine(form: EntryForm, places: ItemPlacesProjection) {
 			ask = stringResource(R.string.vault_find),
 			usual = places.recentVaultIds.take(MOST_RECENT).mapNotNull { id -> choices.find { it.value == id } },
 			usualTitle = stringResource(R.string.ui_choice_recent),
-		)
+			hasSearch = true,
+		) { typed ->
+			if (typed.isNotEmpty())
+				SheetEntry(R.drawable.lucide_plus, stringResource(R.string.vault_new_named, typed), {
+					isChoosing = false
+					onNew(typed)
+				})
+		}
 	}
 }
 
@@ -125,22 +130,7 @@ fun TagsLine(form: EntryForm, places: ItemPlacesProjection) {
 	NameAbove(stringResource(R.string.tags)) {
 		FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
 			for (tag in form.tags) {
-				val remove = stringResource(R.string.tag_remove, tag)
-				Row(
-					Modifier.padding(vertical = 4.dp)
-						.surface(Shapes.round, look.quiet)
-						.clip(Shapes.round)
-						.clickable(role = Role.Button) { form.setTags(form.tags - tag) }
-						.clearAndSetSemantics { contentDescription = remove }
-						.heightIn(min = 40.dp)
-						.padding(horizontal = 14.dp),
-					Arrangement.spacedBy(8.dp),
-					Alignment.CenterVertically,
-				) {
-					sign(tag)
-					Text(tag, style = Type.small)
-					Sign(R.drawable.lucide_x, size = 14.dp, tint = look.inkQuiet)
-				}
+				Chosen(tag, stringResource(R.string.tag_remove, tag), { form.setTags(form.tags - tag) }) { sign(tag) }
 			}
 			Button(stringResource(R.string.tag), ::choose, kind = ButtonKind.Quiet, sign = R.drawable.lucide_plus)
 		}

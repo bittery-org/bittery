@@ -38,12 +38,14 @@ import com.bittery.mobile.core.protocol.OfflineStatus
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.ShareLinkStatus
 import com.bittery.mobile.core.protocol.ShareLinkSummary
+import com.bittery.mobile.platform.Copied
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
+import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Segmented
@@ -51,9 +53,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.Switch
-import com.bittery.mobile.platform.Copied
 import com.bittery.mobile.ui.items.ItemSubPage
-import com.bittery.mobile.ui.items.entry.NameAbove
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type

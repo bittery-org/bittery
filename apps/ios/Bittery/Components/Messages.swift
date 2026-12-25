@@ -14,12 +14,17 @@ final class Messages {
 	}
 
 	fileprivate(set) var shown: Message?
+	private var isOver = false
 
 	func say(_ text: LocalizedStringResource, undo: (@MainActor () -> Void)? = nil) { show(Message(text: text, undo: undo)) }
 
 	func problem(_ text: LocalizedStringResource) { show(Message(text: text, isProblem: true)) }
 
+	/// Nothing more is said. An answer can come after the Lock, and its words can name an Item.
+	func end() { (shown, isOver) = (nil, true) }
+
 	private func show(_ message: Message) {
+		if isOver { return }
 		shown = message
 		AccessibilityNotification.Announcement(String(localized: message.text)).post()
 	}

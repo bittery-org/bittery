@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
@@ -17,13 +16,9 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.WritableVaultProjection
 import com.bittery.mobile.ui.components.Choice
 import com.bittery.mobile.ui.components.ChoiceSheet
-import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.VaultSign
-import com.bittery.mobile.ui.components.of
-import com.bittery.mobile.ui.components.vaultIcon
-import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.settings.label
-import com.bittery.mobile.ui.theme.look
+import com.bittery.mobile.ui.vaults.isWritable
 import kotlinx.coroutines.flow.map
 
 /** The Vault that an Item goes to, also one of another Account that is open here. It goes at once, because it can come back. */
@@ -46,7 +41,7 @@ fun MoveChooser(
 			val note = if (vault.members.size > 1) stringResource(R.string.vault_people, vault.members.size) else stringResource(R.string.vault_you_alone)
 			Choice(vault.vaultId, vault.name, note, vault.shortForm) { VaultSign(vault) }
 		}
-	val there = elsewhere.map { (vault, owner) -> Choice(vault.vaultId, vault.name, owner, vault.shortForm) { Sign(vaultIcon(vault.icon), size = 16.dp, tint = look.of(vault.color)) } }
+	val there = elsewhere.map { (vault, owner) -> Choice(vault.vaultId, vault.name, owner, vault.shortForm) { VaultSign(vault.icon, vault.color, vault.imageUrl) } }
 	ChoiceSheet(
 		stringResource(R.string.item_move_title),
 		here + there,

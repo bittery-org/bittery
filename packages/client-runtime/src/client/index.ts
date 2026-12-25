@@ -972,6 +972,13 @@ export interface RuntimeClient {
 	countTwins(
 		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
 	): Promise<number>;
+	/** How many passwords a person could see in these Vaults, as `formerMembers` lists them afterwards. */
+	countPasswordsSeen(
+		input: Omit<
+			Extract<RuntimeRequest, { type: "countPasswordsSeen" }>,
+			"type"
+		>,
+	): Promise<number>;
 	/** What a link for an authenticator says, or nothing if the text is none. */
 	readTotpLink(link: string): Promise<TotpSetup | null>;
 	/** The sign that suits a new Vault with this name. */
@@ -1846,6 +1853,14 @@ export function createRuntimeClient(
 			const { count } = await call(
 				{ type: "countTwins", ...input },
 				"twinsCounted",
+				undefined,
+			);
+			return count;
+		},
+		async countPasswordsSeen(input) {
+			const { count } = await call(
+				{ type: "countPasswordsSeen", ...input },
+				"passwordsSeenCounted",
 				undefined,
 			);
 			return count;

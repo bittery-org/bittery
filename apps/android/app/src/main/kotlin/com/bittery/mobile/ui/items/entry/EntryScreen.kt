@@ -3,23 +3,15 @@ package com.bittery.mobile.ui.items.entry
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -54,6 +45,7 @@ import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Field
+import com.bittery.mobile.ui.components.FormFrame
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
@@ -70,12 +62,16 @@ import kotlinx.coroutines.launch
 /** As long as somebody writes an address, each letter would ask for another picture. */
 private const val SETTLED_MS = 350L
 
-/** On a tablet a line does not become longer than somebody reads at once. */
-private val WIDEST = 640.dp
-
 /** One form for a new Item and for one that is there. */
 @Composable
-fun EntryScreen(model: EntryViewModel, places: ItemPlacesProjection?, onBack: () -> Unit, onSaved: (Saved) -> Unit) {
+fun EntryScreen(
+	model: EntryViewModel,
+	places: ItemPlacesProjection?,
+	/** Makes a Vault with this name, and answers with it if that worked. */
+	onNewVault: suspend (name: String) -> String?,
+	onBack: () -> Unit,
+	onSaved: (Saved) -> Unit,
+) {
 	val form = model.form
 	val scope = rememberCoroutineScope()
 	val focus = LocalFocusManager.current
@@ -94,45 +90,35 @@ fun EntryScreen(model: EntryViewModel, places: ItemPlacesProjection?, onBack: ()
 	}
 	val left = model.left
 	if (left != null) return FilesLeftPage(left, onSend = { scope.launch { model.sendAgain()?.let(onSaved) } }, onGoWithout = { onSaved(left.item) })
-	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(look.sheet, look.sheetEnd))).safeDrawingPadding().imePadding()) {
-		if (!model.isOpen || places == null) return@Box Head(model, ::leave)
-		Column(
-			Modifier.align(Alignment.TopCenter).widthIn(max = WIDEST).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
-			Arrangement.spacedBy(10.dp),
-		) {
-			Head(model, ::leave)
-			if (model.isNew) NewName(model) else Name(model)
-			when (form.category) {
-				ItemCategory.Login -> LoginLines(form, model)
-				ItemCategory.CreditCard -> CardLines(form)
-				ItemCategory.SecureNote -> Paragraph(form, Line.Text, height = 196.dp)
-				ItemCategory.Identity -> IdentityLines(form, model.dates)
-				ItemCategory.Authenticator -> CodeLines(form, model)
-			}
-			if (form.category != ItemCategory.SecureNote) OptionalParagraph(form, Line.Note)
-			OwnFields(form)
-			FileLines(form)
-			TagsLine(form, places)
-			VaultLine(form, places)
-			MoreLines(form) { chooseFile.launch(arrayOf("*/*")) }
+	FormFrame(
+		button = {
+			if (model.isOpen)
+				Button(
+					stringResource(R.string.save),
+					::save,
+					kind = ButtonKind.Main,
+					size = ButtonSize.Wide,
+					isEnabled = !model.isNothingYet,
+					busy = if (model.isSaving) stringResource(R.string.form_saving) else null,
+				)
+		},
+	) {
+		Head(model, ::leave)
+		if (!model.isOpen || places == null) return@FormFrame
+		if (model.isNew) NewName(model) else Name(model)
+		when (form.category) {
+			ItemCategory.Login -> LoginLines(form, model)
+			ItemCategory.CreditCard -> CardLines(form)
+			ItemCategory.SecureNote -> Paragraph(form, Line.Text, height = 196.dp)
+			ItemCategory.Identity -> IdentityLines(form, model.dates)
+			ItemCategory.Authenticator -> CodeLines(form, model)
 		}
-		Box(
-			Modifier.align(Alignment.BottomCenter)
-				.widthIn(max = WIDEST)
-				.fillMaxWidth()
-				// The form runs out into the ground.
-				.background(Brush.verticalGradient(0f to look.sheetEnd.copy(alpha = 0f), 0.35f to look.sheetEnd))
-				.padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 16.dp),
-		) {
-			Button(
-				stringResource(R.string.save),
-				::save,
-				kind = ButtonKind.Main,
-				size = ButtonSize.Wide,
-				isEnabled = !model.isNothingYet,
-				busy = if (model.isSaving) stringResource(R.string.form_saving) else null,
-			)
-		}
+		if (form.category != ItemCategory.SecureNote) OptionalParagraph(form, Line.Note)
+		OwnFields(form)
+		FileLines(form)
+		TagsLine(form, places)
+		VaultLine(form, places) { name -> scope.launch { onNewVault(name)?.let { form.vaultId = it } } }
+		MoreLines(form) { chooseFile.launch(arrayOf("*/*")) }
 	}
 	if (isLeaving)
 		Question(

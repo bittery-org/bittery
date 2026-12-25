@@ -21,6 +21,7 @@ struct PersonMenu: View {
 	let account: AccountStatus
 	let model: RootModel
 	let onSettings: () -> Void
+	let onLinks: () -> Void
 	let onTrash: () -> Void
 	let onLogOut: () -> Void
 	@Environment(\.look) private var look
@@ -34,6 +35,7 @@ struct PersonMenu: View {
 			}
 			Section {
 				Button(action: onSettings) { Label { Text(.settings) } icon: { Image(.lucideSettings) } }
+				Button(action: onLinks) { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
 				Button(action: onTrash) { Label { Text(.trash) } icon: { Image(.lucideTrash2) } }
 			}
 			Section {

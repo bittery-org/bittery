@@ -1,7 +1,10 @@
 import { plain } from "@bittery/ui";
 import type { Item } from "../items/items-provider";
 
-/** What somebody gets into with a password, besides the website itself. The worst comes first. */
+/**
+ * What somebody gets into with a password, besides the website itself. The worst comes first.
+ * Core has the same words in `runtime/protects.rs`: whoever changes one of them changes the other one too.
+ */
 const PROTECTS = [
 	[
 		"money",
