@@ -1,11 +1,18 @@
 /** A frame of the Extension in a website. What is in it neither the page nor this script can read. */
 
-import type { FromListPage, ToListPage } from "./list-messages";
+import type {
+	FromListPage,
+	OpenList,
+	PointStep,
+	ToListPage,
+} from "./list-messages";
 import { connectToRuntime, LIST_PAGE, LIST_PORT } from "./wake";
 
 export interface OpenFrame {
 	element: HTMLIFrameElement;
 	close(): void;
+	/** Says what comes next, where somebody shows the fields. */
+	point(step: PointStep): void;
 }
 
 interface Hears {
@@ -30,7 +37,7 @@ export function standOnTop(): { host: HTMLElement; root: ShadowRoot } {
 
 /** Throws when the Extension was updated or removed. This page still has its old scripts then. */
 export async function openFrame(
-	kind: FromListPage["kind"],
+	what: OpenList,
 	root: ShadowRoot,
 	hears: Hears,
 ): Promise<OpenFrame> {
@@ -71,6 +78,11 @@ export async function openFrame(
 				return close(message.isFieldNext);
 		}
 	});
-	port.postMessage({ type: "open", kind } satisfies FromListPage);
-	return { element, close };
+	port.postMessage(what satisfies FromListPage);
+	return {
+		element,
+		close,
+		point: (step) =>
+			port.postMessage({ type: "point", step } satisfies FromListPage),
+	};
 }

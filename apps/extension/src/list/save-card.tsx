@@ -2,23 +2,20 @@ import { Button, cn } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import type {
-	SaveAnswer,
-	SaveContent,
-	SaveOutcome,
-} from "@/runtime/save-messages";
+import type { SaveAnswer, SaveContent } from "@/runtime/save-messages";
+import type { Really } from "./use-seen";
 
 /** Asks once, and says who will see it. The password itself is never here. */
 export function SaveCard({
 	content,
-	outcome,
+	hasFailed,
 	really,
 	onAnswer,
 	onUnlock,
 }: {
 	content: SaveContent;
-	outcome: SaveOutcome | null;
-	really: (act: () => void) => (event: { nativeEvent: Event }) => void;
+	hasFailed: boolean;
+	really: Really;
 	onAnswer: (answer: SaveAnswer) => void;
 	onUnlock: () => void;
 }) {
@@ -29,18 +26,36 @@ export function SaveCard({
 	const [login, setLogin] = useState<number | null>(
 		content.type === "change" && content.logins.length === 1 ? 0 : null,
 	);
-	if (outcome?.type === "saved")
+	if (content.type === "saved") {
+		const { vaultName, next } = content;
 		return (
-			<p role="status" className="flex items-center gap-2 p-2 font-medium">
-				<IconCheck className="text-good" />
-				{m.save_done()}
-			</p>
+			<div role="status" className="flex min-h-10 items-center gap-2.5 px-2">
+				<IconCheck className="shrink-0 text-good" />
+				<span className="min-w-0 flex-1 truncate">
+					{m.save_done({ vault: vaultName })}
+				</span>
+				{next && (
+					<Button
+						variant="quiet"
+						onClick={really(() => onAnswer({ type: next }))}
+					>
+						{next === "undo" ? m.undo() : m.save_change()}
+					</Button>
+				)}
+				{hasFailed && <Failed />}
+			</div>
 		);
+	}
+	const isNew = content.type === "save" && !content.isSaved;
 	const { host } = content;
 	return (
 		<div data-testid="save-card" className="p-2">
 			<h1 className="font-semibold text-value">
-				{content.type === "change" ? m.save_change_title() : m.save_title()}
+				{content.type === "change"
+					? m.save_change_title()
+					: content.type === "save" && content.isSaved
+						? m.save_where()
+						: m.save_title()}
 			</h1>
 			<p className="truncate text-ink-soft text-small">{host}</p>
 			{content.type === "change" ? (
@@ -59,12 +74,17 @@ export function SaveCard({
 					)}
 				</dl>
 			)}
-			{outcome?.type === "failed" && (
-				<p role="alert" className="mt-2 text-danger-ink text-small">
-					{m.save_failed()}
-				</p>
-			)}
-			<div className="mt-3 flex justify-end gap-1.5">
+			{hasFailed && <Failed />}
+			<div className="mt-3 flex items-center justify-end gap-1.5">
+				{isNew && (
+					<Button
+						variant="quiet"
+						onClick={really(() => onAnswer({ type: "never" }))}
+						className="-ml-2 mr-auto"
+					>
+						{m.save_never()}
+					</Button>
+				)}
 				<Button
 					variant="quiet"
 					size="big"
@@ -98,6 +118,15 @@ export function SaveCard({
 				)}
 			</div>
 		</div>
+	);
+}
+
+function Failed() {
+	const { m } = useI18n();
+	return (
+		<p role="alert" className="mt-2 text-danger-ink text-small">
+			{m.save_failed()}
+		</p>
 	);
 }
 

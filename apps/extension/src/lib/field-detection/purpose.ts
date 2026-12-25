@@ -255,6 +255,19 @@ function read(description: FieldDescription): Field {
 	return { ...field, isUnclear: ["text", "tel", "number"].includes(type) };
 }
 
+/** Whether somebody could sign in with this field, although the page does not say so. */
+export function mayBeLogin(description: FieldDescription): boolean {
+	const { value, isUnclear } = read(description);
+	return (
+		isUnclear ||
+		value === "username" ||
+		value === "email" ||
+		value === "phone" ||
+		value === "password" ||
+		value === "currentPassword"
+	);
+}
+
 /** Four to eight fields in a row that take one character each are one code. */
 function findSplitCode(fields: Field[]): void {
 	let row: Field[] = [];

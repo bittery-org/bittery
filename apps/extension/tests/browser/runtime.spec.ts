@@ -533,6 +533,64 @@ test("a login goes from the window only into the page that somebody means", asyn
 	});
 });
 
+test("somebody shows the fields once, and then it works by itself in this page", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const host = `leine-bank.example:${new URL(website.url).port}`;
+		const openOver = async (path: string) => {
+			await page.goto(`http://${host}/${path}`);
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const typed = () =>
+			page
+				.locator("input")
+				.evaluateAll((inputs) =>
+					inputs.map((input) => (input as HTMLInputElement).value),
+				);
+		const said = async () => {
+			const frame = page.frames().find((it) => it.url().includes("list.html"));
+			// It can close while somebody reads it.
+			const text = frame?.locator("body").textContent();
+			return (await text?.catch(() => "")) ?? "";
+		};
+
+		// Whoever changes their mind has given nothing away.
+		await openOver("unclear");
+		await expect.poll(text).toContain("cannot find the fields");
+		await click("Show the fields");
+		await expect.poll(text).toBe("");
+		await expect.poll(said).toContain("the user name");
+		await page.keyboard.press("Escape");
+		await expect.poll(said).toBe("");
+		await page.click("[name=one]");
+		await page.click("[name=two]");
+		expect(await typed()).toEqual(["", ""]);
+
+		await openOver("unclear");
+		await click("Show the fields");
+		await expect.poll(said).toContain("the user name");
+		await page.click("[name=one]");
+		await expect.poll(said).toContain("the password");
+		expect(await typed()).toEqual(["", ""]);
+		await page.click("[name=two]");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(said).toContain(`in this browser for ${host}`);
+		await expect.poll(said).toBe("");
+
+		await openOver("unclear");
+		await click("Fill in");
+		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
+		await expect.poll(text).toBe("");
+
+		await openOver("unclear?changed");
+		await expect.poll(text).toContain("looks different than last time");
+		expect(await typed()).toEqual(["", "", ""]);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
 test("the list at a field fills in what a person has seen and clicked", async () => {
 	const page = await browser.newPage();
 	const { port } = new URL(website.url);
@@ -660,6 +718,81 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.close();
 });
 
+test("one choice is enough for a sign-in over three pages, and only there", async () => {
+	const { port } = new URL(website.url);
+	const own = `http://steps.localhost:${port}`;
+	const helper = await openWindow();
+	await expect.poll(() => session(helper)).toBe("unlocked");
+	await helper.evaluate(
+		async ({ accountId, url }) => {
+			const items = window.client.items(accountId).getSnapshot();
+			if (items.state !== "ready") throw new Error("nothing is here");
+			await window.client.createItem({
+				accountId,
+				vaultId: items.value.vaults[0]?.vaultId ?? "",
+				draft: {
+					category: "login",
+					data: {
+						title: "Three steps",
+						url,
+						username: "mira",
+						password: "second page",
+						totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+						customFields: [],
+						tags: [],
+					},
+				},
+			});
+		},
+		{ accountId: await accountId(helper), url: own },
+	);
+	const page = await browser.newPage();
+	const choose = async () => {
+		await page.goto(`${own}/steps/name`);
+		await page.click("[name=user]");
+		const find = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => find() !== undefined).toBe(true);
+		const row = find()?.getByRole("menuitem");
+		if (!row) throw new Error("no list");
+		await row.hover();
+		await page.waitForTimeout(800);
+		await row.click();
+		await expect(page.locator("[name=user]")).toHaveValue("mira");
+	};
+	const password = page.locator("[name=password]");
+
+	await choose();
+	await page.click("button");
+	await expect(password).toHaveValue("second page");
+	await page.click("button");
+	await expect(page.locator("[name=code]")).toHaveValue(/^\d{6}$/);
+
+	// The page says that somebody else signs in.
+	await choose();
+	await page.goto(`${own}/steps/password?user=karla`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+
+	// Another website came in between.
+	await choose();
+	await page.goto(`http://stranger.localhost:${port}/steps/password`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+	await page.goto(`${own}/steps/password`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+
+	// An embedded page is not the page.
+	await choose();
+	await page.goto(`${own}/steps/embedded`);
+	await page.waitForTimeout(1_500);
+	const embedded = page.frameLocator("iframe").locator("[name=password]");
+	await expect(embedded).toHaveValue("");
+	await page.close();
+	await helper.close();
+});
+
 test("a website that names another one still gets only what is its own", async () => {
 	const page = await browser.newPage();
 	const { port } = new URL(website.url);
@@ -711,9 +844,13 @@ function signingIn(page: Page, helper: Page) {
 		page.frames().find((it) => it.url().endsWith("/list.html"));
 	return {
 		card,
-		words: async () => (await card()?.locator("body").innerText()) ?? "",
-		signIn: async (password: string) => {
-			await page.goto(`http://kornblume.localhost:${port}/login`);
+		words: async () =>
+			(await card()
+				?.locator("body")
+				.innerText()
+				.catch(() => "")) ?? "",
+		signIn: async (password: string, host = "kornblume") => {
+			await page.goto(`http://${host}.localhost:${port}/login`);
 			await page.fill("[name=user]", "mira@example.com");
 			await page.fill("[name=password]", password);
 			await page.keyboard.press("Escape");
@@ -733,8 +870,8 @@ function signingIn(page: Page, helper: Page) {
 				async ({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
 					if (items.state !== "ready") return [];
-					return items.value.items.flatMap(({ data }) =>
-						data.category === "login" && data.data.title === title
+					return items.value.items.flatMap(({ data, deletedAt }) =>
+						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]
 							: [],
 					);
@@ -762,17 +899,100 @@ test("after signing in it asks once whether to save what is new", async () => {
 	await signIn("first secret");
 	await answer("Save");
 	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
+	await expect.poll(words).toContain("Saved in Personal");
+	await answer("Undo");
+	await expect.poll(saved).toEqual([]);
 	await expect.poll(card).toBeUndefined();
+	await signIn("first secret");
+	await answer("Save");
+	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
 
 	await signIn("second secret");
 	await answer("Change");
 	await expect.poll(saved).toEqual([["mira@example.com", "second secret"]]);
-	await expect.poll(card).toBeUndefined();
+	await answer("Undo");
+	await expect.poll(saved).toEqual([["mira@example.com", "first secret"]]);
+	await signIn("second secret");
+	await answer("Change");
+	await expect.poll(saved).toEqual([["mira@example.com", "second secret"]]);
+	// Nobody takes it back, so the note goes by itself.
+	await expect.poll(card, { timeout: 15_000 }).toBeUndefined();
 
 	// It is known now.
 	await signIn("second secret");
 	await page.waitForTimeout(2_500);
 	expect(card()).toBeUndefined();
+	await page.close();
+	await helper.close();
+});
+
+test("a strong password is saved by itself, but only once the website has taken it", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const { card, words, answer, saved } = signingIn(page, helper);
+		const { port } = new URL(website.url);
+		const join = async (path: string) => {
+			await page.goto(`http://radrunde.localhost:${port}/${path}`);
+			await page.fill("[name=email]", "mira@example.com");
+			await page.click("[name=password]");
+			await expect.poll(() => card() !== undefined).toBe(true);
+			const row = card()?.getByRole("menuitem");
+			// The field takes no more.
+			await expect.poll(words).toContain("12 characters");
+			await row?.hover();
+			await page.waitForTimeout(800);
+			await row?.click();
+			const password = page.locator("[name=password]");
+			await expect(password).toHaveValue(/^.{12}$/);
+			const made = await password.inputValue();
+			await expect(page.locator("[name=again]")).toHaveValue(made);
+			await page.click("button");
+			await page.waitForLoadState();
+			return made;
+		};
+
+		const refused = await join("join?refused");
+		await page.waitForTimeout(2_500);
+		expect(card()).toBeUndefined();
+		expect(await saved("Radrunde")).toEqual([]);
+		// Nobody is left without it.
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Make a password");
+		await expect.poll(text).toContain(refused);
+		expect(await text()).toContain("Use on the page");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+
+		const made = await join("join");
+		await expect.poll(words).toContain("Saved in Personal");
+		expect(await saved("Radrunde")).toEqual([["mira@example.com", made]]);
+		await answer("Change");
+		await expect.poll(words).toContain("Which vault?");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		await answer("Undo");
+		await expect.poll(() => saved("Radrunde")).toEqual([]);
+	});
+});
+
+test("where somebody never wants it, nobody asks", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { card, signIn, answer } = signingIn(page, helper);
+	await signIn("a secret", "wanderweg");
+	await answer("Never for this page");
+	await expect.poll(card).toBeUndefined();
+	await signIn("another secret", "wanderweg");
+	await page.waitForTimeout(2_500);
+	expect(card()).toBeUndefined();
+	const quiet = await helper.evaluate(
+		(id) => window.client.quietWebsites(id),
+		await accountId(helper),
+	);
+	expect(quiet).toEqual([
+		`http://wanderweg.localhost:${new URL(website.url).port}`,
+	]);
 	await page.close();
 	await helper.close();
 });
@@ -800,7 +1020,7 @@ test("what somebody typed while it was locked waits until it is open", async () 
 		expect(await saved()).toEqual([["mira@example.com", "second secret"]]);
 		await answer("Change");
 		await expect.poll(saved).toEqual([["mira@example.com", "third secret"]]);
-		await expect.poll(card).toBeUndefined();
+		await expect.poll(card, { timeout: 15_000 }).toBeUndefined();
 	});
 });
 

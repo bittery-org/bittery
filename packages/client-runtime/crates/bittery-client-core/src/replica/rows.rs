@@ -147,6 +147,7 @@ struct Head {
     known_keys: BTreeMap<String, KnownKey>,
     checks_leaks: bool,
     made_passwords: Option<String>,
+    quiet_websites: Option<String>,
 }
 
 pub(super) fn mark(state: &AccountState) -> String {
@@ -179,6 +180,7 @@ pub(super) fn difference(
                 known_keys: after.known_keys.clone(),
                 checks_leaks: after.checks_leaks,
                 made_passwords: after.made_passwords.clone(),
+                quiet_websites: after.quiet_websites.clone(),
             })?,
         },
         put: Vec::new(),
@@ -239,6 +241,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         known_keys: head.known_keys,
         checks_leaks: head.checks_leaks,
         made_passwords: head.made_passwords,
+        quiet_websites: head.quiet_websites,
         ..AccountState::new(account_id.clone(), head.user_id, head.incarnation)
     };
     (mark(&state) == stored.mark).then_some(state)

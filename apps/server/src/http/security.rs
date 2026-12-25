@@ -70,6 +70,7 @@ const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
     ("declineTeamInvitation", OperationSecurity::Public),
     ("listSessions", OperationSecurity::Bearer),
     ("refreshSession", OperationSecurity::Bearer),
+    ("createExtensionSession", OperationSecurity::Bearer),
     ("endSession", OperationSecurity::Bearer),
     ("revokeSession", OperationSecurity::Bearer),
     ("renameSession", OperationSecurity::Bearer),

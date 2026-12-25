@@ -1,3 +1,4 @@
+import type { NEXT_STEP } from "./fill-messages";
 import type { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
 
 export const OFFSCREEN_PAGE = "offscreen.html";
@@ -6,6 +7,7 @@ export const PASSKEY_PORT = "bittery:passkey";
 export const FILL_PORT = "bittery:fill";
 export const FILL_WINDOW_PORT = "bittery:fill-window";
 export const CLIPBOARD_PORT = "bittery:clipboard";
+export const SHOWN_PORT = "bittery:shown";
 export const LIST_PORT = "bittery:list";
 export const SAVE_PORT = "bittery:save";
 export const LIST_FRAME_PORT = "bittery:list-frame";
@@ -36,7 +38,7 @@ export interface OpenApp {
 export interface AskTab {
 	type: "bittery:ask-tab";
 	tabId: number;
-	question: typeof HAS_PASSWORD_FIELD | typeof SHOW_QUESTION;
+	question: typeof HAS_PASSWORD_FIELD | typeof SHOW_QUESTION | typeof NEXT_STEP;
 }
 
 /** `null` when the tab is gone or shows nothing that Bittery can talk to. */

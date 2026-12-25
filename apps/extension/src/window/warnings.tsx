@@ -6,7 +6,7 @@ import {
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { Button, toast } from "@bittery/ui";
-import { IconTriangleAlert } from "@bittery/ui/icons";
+import { IconCircleAlert, IconTriangleAlert } from "@bittery/ui/icons";
 import { useI18n } from "@/providers/i18n-provider";
 import { differenceOf } from "./difference";
 import { hostOf, openWebsite, type PageBelow } from "./page";
@@ -24,6 +24,45 @@ export function NoEncryption() {
 				<p className="text-ink-soft">{m.window_http_text()}</p>
 			</div>
 		</div>
+	);
+}
+
+/** Somebody shows them once, and in this browser it works by itself from then on. */
+export function UnclearFields({
+	hasChanged,
+	isSuggested,
+	isBusy,
+	onPoint,
+}: {
+	hasChanged: boolean;
+	isSuggested: boolean;
+	isBusy: boolean;
+	onPoint: () => void;
+}) {
+	const { m } = useI18n();
+	return (
+		<>
+			<Button
+				variant={isSuggested ? "main" : "normal"}
+				size="big"
+				disabled={isBusy}
+				onClick={onPoint}
+				className="mb-2 w-full"
+			>
+				{m.window_point()}
+			</Button>
+			<div className="mb-2.5 flex gap-2.5 rounded-in bg-quiet px-3 py-2.5 text-small">
+				<IconCircleAlert className="mt-0.5 size-4 shrink-0 text-symbol" />
+				<div>
+					<b className="font-medium">
+						{hasChanged ? m.window_point_again_title() : m.window_point_title()}
+					</b>
+					<p className="text-ink-soft">
+						{hasChanged ? m.window_point_again_text() : m.window_point_text()}
+					</p>
+				</div>
+			</div>
+		</>
 	);
 }
 

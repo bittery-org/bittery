@@ -37,13 +37,21 @@ export type SaveContent =
 			places: PlaceToSave[];
 			/** The one that Core suggests, in `places`. */
 			suggested: number;
+			/** It is saved there already, and somebody may want it in another one. */
+			isSaved?: true;
 	  }
+	/** With the way back, or to another Vault if nobody was asked. */
+	| { type: "saved"; vaultName: string; next: "undo" | "move" | null }
 	| { type: "change"; host: string; logins: LoginToChange[] };
 
-/** How it went. */
-export type SaveOutcome = { type: "saved" } | { type: "failed" };
+/** Then the person can try again. */
+export type SaveFailed = { type: "failed" };
 
 export type SaveAnswer =
 	| { type: "save"; place: number }
 	| { type: "change"; login: number }
+	| { type: "undo" }
+	| { type: "move" }
+	/** Not on this website, in this browser. */
+	| { type: "never" }
 	| { type: "notNow" };

@@ -4,7 +4,7 @@ import {
 	fieldPurposes,
 } from "./purpose";
 
-type Control = HTMLInputElement | HTMLSelectElement;
+export type Control = HTMLInputElement | HTMLSelectElement;
 
 export interface RecognizedField {
 	input: Control;
@@ -13,7 +13,7 @@ export interface RecognizedField {
 	meaning: FieldMeaning;
 }
 
-const NOT_FILLED_IN = new Set([
+export const NOT_FILLED_IN = new Set([
 	"button",
 	"checkbox",
 	"color",
@@ -27,7 +27,7 @@ const NOT_FILLED_IN = new Set([
 ]);
 
 /** Fields without a form belong together if they stand in the same part of the page. */
-const PART_OF_A_PAGE =
+export const PART_OF_A_PAGE =
 	"form, dialog, [role=dialog], [role=search], header, nav, main, aside, section, article, footer";
 
 const HEADING = "h1, h2, h3, h4, [role=heading]";
@@ -35,7 +35,7 @@ const HEADING = "h1, h2, h3, h4, [role=heading]";
 const textOf = (element: Element | null | undefined) =>
 	element?.textContent?.trim() ?? "";
 
-function labelOf(input: Control): string {
+export function labelOf(input: Control): string {
 	const root = input.getRootNode() as Document | ShadowRoot;
 	const labelledBy = (input.getAttribute("aria-labelledby") ?? "")
 		.split(/\s+/)
@@ -129,7 +129,7 @@ export function alphaOf(color: string): number {
 	return Number(amount) / (percent ? 100 : 1);
 }
 
-function describe(input: Control): FieldDescription {
+export function describe(input: Control): FieldDescription {
 	const isInput = input instanceof HTMLInputElement;
 	return {
 		type: input.type,
