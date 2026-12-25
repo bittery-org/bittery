@@ -41,7 +41,7 @@ pub(crate) use catalog::{
     DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 pub(crate) use favicon::{
-    fetch_and_store_favicon, get_fetched_favicon, list_domains_to_refresh, FaviconImage,
+    fetch_and_store_favicon, get_fetched_favicon, renew_old_favicons, FaviconImage,
 };
 pub(crate) use former_members::{hide_former_member, FormerVaultMember};
 pub(crate) use items::{
