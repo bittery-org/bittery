@@ -1,6 +1,9 @@
 package com.bittery.mobile.ui.settings
 
+import android.app.LocaleManager
 import android.content.Intent
+import android.os.Build
+import android.os.LocaleList
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -23,11 +26,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -35,6 +37,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bittery.mobile.BuildConfig
 import com.bittery.mobile.Colors
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AccountDisplayIdentity
+import com.bittery.mobile.ui.account.AccessSettings
+import com.bittery.mobile.ui.account.AccountViewModel
+import com.bittery.mobile.ui.account.DataSettings
+import com.bittery.mobile.ui.account.PersonHead
+import com.bittery.mobile.ui.account.SettingWays
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
@@ -62,9 +70,12 @@ private val REENTRY_TIMES = listOf(14.days, 30.days, 60.days, 90.days)
 
 /** What is set on this phone. What concerns the Account everywhere comes above it. */
 @Composable
-fun SettingsScreen(model: SettingsViewModel, colors: Colors, onColors: (Colors) -> Unit) {
+fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: AccountDisplayIdentity?, isTravelling: Boolean, colors: Colors, onColors: (Colors) -> Unit, ways: SettingWays) {
 	val settings by model.settings.collectAsStateWithLifecycle()
-	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.look() }
+	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+		model.look()
+		account.load()
+	}
 	val messages = LocalMessages.current
 	val words = LocalResources.current
 	LaunchedEffect(settings.problem) {
@@ -73,11 +84,8 @@ fun SettingsScreen(model: SettingsViewModel, colors: Colors, onColors: (Colors) 
 		model.forgetProblem()
 	}
 	Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(aboveDock)) {
-		Text(
-			stringResource(R.string.settings),
-			Modifier.padding(start = Sizes.spacingInset, top = 12.dp).semantics { heading() },
-			style = Type.title,
-		)
+		if (me != null) PersonHead(me, ways::openPerson)
+		AccessSettings(account, ways)
 		GroupWord(stringResource(R.string.settings_this_device))
 		Column(Modifier.fillMaxWidth().surface(Shapes.box, look.paper, look.shadowPaper)) {
 			Line(stringResource(R.string.colors)) {
@@ -91,6 +99,7 @@ fun SettingsScreen(model: SettingsViewModel, colors: Colors, onColors: (Colors) 
 					onColors,
 				)
 			}
+			LanguageLine()
 			Between()
 			LockLine(settings.lockAfter, model::lockAfter)
 			settings.fingerprint?.let { fingerprint ->
@@ -108,12 +117,26 @@ fun SettingsScreen(model: SettingsViewModel, colors: Colors, onColors: (Colors) 
 				}
 			}
 		}
+		DataSettings(isTravelling, ways)
 		Text(
 			"Bittery ${BuildConfig.VERSION_NAME}  ·  ${stringResource(R.string.about_license)}",
 			Modifier.padding(horizontal = Sizes.spacingInset, vertical = 16.dp),
 			color = look.inkQuiet,
 			style = Type.small,
 		)
+	}
+}
+
+/** From Android 13 an app can have another language than the phone. */
+@Composable
+private fun LanguageLine() {
+	if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+	val context = LocalContext.current
+	Between()
+	Line(stringResource(R.string.language)) {
+		Segmented(listOf("de" to "Deutsch", "en" to "English"), if (LocalResources.current.configuration.locales[0].language == "de") "de" else "en", {
+			context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(it)
+		})
 	}
 }
 

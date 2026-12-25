@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.MadePassword
 import com.bittery.mobile.core.protocol.NewPassword
 import com.bittery.mobile.core.protocol.NewPasswordStrength
 import com.bittery.mobile.core.protocol.PasswordRecipe
@@ -15,6 +16,9 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.WordLanguage
+import com.bittery.mobile.ui.Words
+import com.bittery.mobile.ui.items.pageOf
+import com.bittery.mobile.ui.text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -23,6 +27,7 @@ import kotlinx.coroutines.launch
 /** Asks Core for a password, says how good the one in the field is, and keeps how the last one was made. */
 class PasswordMaker(
 	private val core: CoreClient,
+	private val accountId: String,
 	private val scope: CoroutineScope,
 	private val password: TextFieldState,
 	language: WordLanguage,
@@ -68,6 +73,27 @@ class PasswordMaker(
 				made = new
 				password.setTextAndPlaceCursorAtEnd(new.password)
 			}
+	}
+
+	/** What Bittery made lately and somebody took along, the last one first. */
+	var earlier by mutableStateOf<List<MadePassword>>(emptyList())
+		private set
+
+	fun lookBack() {
+		scope.launch {
+			val answer = core.request(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeOutcome.Succeeded
+			earlier = (answer?.value as? RuntimeResponse.MadePasswords)?.passwords.orEmpty()
+		}
+	}
+
+	fun take(earlier: MadePassword) {
+		making?.cancel()
+		password.setTextAndPlaceCursorAtEnd(earlier.password)
+	}
+
+	/** One that somebody only tried is not kept. */
+	suspend fun noteSaved(website: String) {
+		if (recipe != null) core.request(RuntimeRequest.NoteMadePassword(accountId = accountId, address = website.ifEmpty { null }?.let(::pageOf), password = password.text.toString(), waitsFor = null))
 	}
 
 	fun forget() {

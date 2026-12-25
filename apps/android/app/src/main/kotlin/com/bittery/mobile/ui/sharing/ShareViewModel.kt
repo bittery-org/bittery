@@ -31,6 +31,7 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,7 +39,7 @@ import kotlinx.coroutines.launch
 /** Each gets a link of its own, and the Server makes 50 a day for one person. */
 const val MOST_ADDRESSES = 20
 
-private val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
+val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
 
 /** One link for one person, or one for anybody who has it. Nothing else in Bittery knows it. */
 data class MadeLink(
@@ -56,6 +57,8 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	val item: StateFlow<OpenedItem?> =
 		core.observeOpen(ObservationRequest.OpenItem(accountId, itemId))
 			.map { (it as RuntimeProjection.OpenItem?)?.value?.item }
+			// Somebody may delete it meanwhile, and the links on this page are shown only once.
+			.filterNotNull()
 			.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
 	val earlier = ItemLinks(core, accountId, itemId, viewModelScope)

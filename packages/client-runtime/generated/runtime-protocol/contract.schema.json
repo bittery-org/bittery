@@ -6225,6 +6225,32 @@
           ]
         },
         {
+          "description": "Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "insecureTransportConfirmed": {
+              "type": "boolean"
+            },
+            "serverUrl": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "sendRecoveryCode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "serverUrl",
+            "email",
+            "insecureTransportConfirmed"
+          ]
+        },
+        {
           "description": "Proves the email address of a recovery with the emailed code.",
           "type": "object",
           "properties": {
@@ -6626,6 +6652,24 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "The language of the app, which can be another one than that of the Device or browser. Every\nrequest to a Server names it from now on. A host says it at its start and after each change.",
+          "type": "object",
+          "properties": {
+            "language": {
+              "$ref": "#/$defs/WordLanguage"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLanguage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "language"
           ]
         },
         {
@@ -8974,6 +9018,19 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "languageSet"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "restartRequired": {
               "description": "An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer\nholds its keys, and only a new one can show what is stored now.",
               "type": "boolean"
@@ -9368,6 +9425,19 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recoveryCodeSent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         },
         {

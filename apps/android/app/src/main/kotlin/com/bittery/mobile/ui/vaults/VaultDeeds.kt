@@ -40,9 +40,12 @@ class VaultDeeds(
 	private val scope: CoroutineScope,
 	private val messages: Messages,
 	private val words: Words,
-	val memory: VaultMemory,
+	private val kept: KeptNotes,
 ) {
 	private val busy = mutableStateMapOf<String, Unit>()
+	private val memories = mutableMapOf<String, VaultMemory>()
+
+	fun memoryOf(accountId: String) = memories.getOrPut(accountId) { VaultMemory(kept, accountId) }
 
 	/** Whether something is going on with this Vault or this person. */
 	fun isBusy(id: String) = id in busy
@@ -130,7 +133,7 @@ class VaultDeeds(
 			val answer = answerTo(accountId, RuntimeRequest.RemoveVaultMember(accountId = accountId, userId = member.userId, vaultId = vault.vaultId)) as? RuntimeResponse.MemberRemoved
 			onEnd()
 			if (answer == null) return@run
-			if (answer.membersChanged) memory.rememberKnown(vault)
+			if (answer.membersChanged) memoryOf(accountId).rememberKnown(vault)
 			val rest =
 				when {
 					answer.membersChanged -> R.string.members_strangers_first
@@ -156,7 +159,7 @@ class VaultDeeds(
 						}
 				code == null -> say(accountId, words.get(R.string.vault_key_notice_toast_replaced))
 				code == RuntimeErrorCode.VaultMembersChanged -> {
-					memory.rememberKnown(vault)
+					memoryOf(accountId).rememberKnown(vault)
 					onLook()
 				}
 				else -> tell(accountId, code)
@@ -167,7 +170,7 @@ class VaultDeeds(
 	fun confirmKey(accountId: String, vault: VaultProjection, keyId: String, onDone: () -> Unit) =
 		run(listOf(vault.vaultId)) {
 			answerTo(accountId, RuntimeRequest.ConfirmVaultKey(accountId = accountId, keyId = keyId, vaultId = vault.vaultId)) ?: return@run
-			memory.setRefused(keyId, false)
+			memoryOf(accountId).setRefused(keyId, false)
 			say(accountId, words.get(R.string.key_talk_confirmed, vault.name))
 			onDone()
 		}
@@ -217,5 +220,6 @@ class VaultDeeds(
 	/** After a Lock. */
 	fun forget() {
 		unreadable = null
+		memories.clear()
 	}
 }

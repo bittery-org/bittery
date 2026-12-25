@@ -252,6 +252,8 @@ type: "activityRecorded"
 } | {
 type: "networkReturnNoted"
 } | {
+type: "languageSet"
+} | {
 /**
  * An Account was added, replaced, signed out or removed elsewhere. This Runtime no longer
  * holds its keys, and only a new one can show what is stored now.
@@ -325,6 +327,8 @@ type: "signupPrepared"
 } | {
 accountId: (string | null)
 type: "signupCompleted"
+} | {
+type: "recoveryCodeSent"
 } | {
 accepted: boolean
 type: "recoveryCodeChecked"
@@ -986,6 +990,11 @@ type: "completeSignup"
  */
 vaultName: string
 } | {
+email: string
+insecureTransportConfirmed: boolean
+serverUrl: string
+type: "sendRecoveryCode"
+} | {
 code: string
 email: string
 insecureTransportConfirmed: boolean
@@ -1056,6 +1065,9 @@ type: "recordActivity"
 type: "recheckDevice"
 } | {
 type: "networkReturned"
+} | {
+language: WordLanguage
+type: "setLanguage"
 } | {
 accountId: string
 type: "deviceSetup"

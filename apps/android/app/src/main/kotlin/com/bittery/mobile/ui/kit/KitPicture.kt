@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bittery.mobile.R
+import com.bittery.mobile.ui.components.Secret
 import com.bittery.mobile.ui.theme.BitteryTheme
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -50,11 +51,12 @@ fun KitPicture(
 	/** The start of the key, if the Server knows it: whoever has two kits sees which one it is. */
 	begins: String?,
 	modifier: Modifier = Modifier,
+	asked: PrintedKey = PrintedKey.Secret,
 ) {
 	val density = LocalDensity.current
 	BitteryTheme(isDark = false) {
 		CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-			Box(modifier.requiredWidth(412.dp).height(184.dp).runsOut().clearAndSetSemantics {}, Alignment.TopCenter) {
+			Box(modifier.requiredWidth(412.dp).height(if (asked == PrintedKey.Recovery) 208.dp else 184.dp).runsOut().clearAndSetSemantics {}, Alignment.TopCenter) {
 				Column(
 					Modifier.wrapContentHeight(Alignment.Top, unbounded = true)
 						.padding(top = 12.dp)
@@ -67,8 +69,8 @@ fun KitPicture(
 						Icon(painterResource(R.drawable.logo_sign), null, Modifier.size(width = 18.6.dp, height = 24.dp), look.brand)
 						Text(stringResource(R.string.kit), style = Type.lead.copy(fontSize = 18.sp))
 					}
-					Key(R.string.kit_secret_key, begins?.let { "$it-••••••-…" } ?: "A3-••••••-••••••-…", R.string.kit_secret_key_use, isAsked = true)
-					Key(R.string.kit_recovery_key, "R1-••••••-••••••-…", R.string.kit_recovery_key_use, isAsked = false)
+					Key(R.string.kit_secret_key, begins?.let { "$it-••••••-…" } ?: "A3-••••••-••••••-…", R.string.kit_secret_key_use, isAsked = asked == PrintedKey.Secret)
+					Key(R.string.kit_recovery_key, "R1-••••••-••••••-…", R.string.kit_recovery_key_use, isAsked = asked == PrintedKey.Recovery)
 				}
 			}
 		}

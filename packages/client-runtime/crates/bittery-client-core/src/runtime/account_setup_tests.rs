@@ -92,6 +92,8 @@ struct SetupState {
     /// Another device replaces this key right before the next password reset arrives.
     next_key: Option<(String, String, u64)>,
     requests: Vec<(String, Value)>,
+    /// What each request says about the language of its app.
+    languages: Vec<Option<String>>,
     offline: bool,
     /// The next request with this end comes too soon.
     too_often: Option<&'static str>,
@@ -405,6 +407,7 @@ impl SetupServer {
                     }),
                 )
             }
+            "auth/recovery-verifications" => (202, json!({ "success": true })),
             "auth/recovery-verifications/verify" => {
                 if text("code") != CODE {
                     return (200, json!({ "success": false }));
@@ -507,6 +510,8 @@ impl SerializedHttpExecutor for SetupServer {
         }
         let sent = if deletion { "DELETE users/me" } else { &path };
         state.requests.push((sent.to_owned(), body.clone()));
+        let language = header("Accept-Language").map(str::to_owned);
+        state.languages.push(language);
         let submission = path == "auth/signups"
             || path.ends_with("/reset-password")
             || path.starts_with("users/me/")
@@ -898,6 +903,61 @@ async fn a_lost_signup_reply_is_settled_by_signing_in() {
                 vec![]
             }
         );
+    }
+}
+
+#[tokio::test]
+async fn a_recovery_code_is_sent_without_a_word_about_the_account() {
+    let server = SetupServer::new();
+    let device = Device::new(&server).await;
+    let send = || {
+        device.request(RuntimeRequest::SendRecoveryCode {
+            server_url: "https://vault.example.com".into(),
+            email: " Alice@Example.com ".into(),
+            insecure_transport_confirmed: false,
+        })
+    };
+    // Nobody has an Account here.
+    assert_eq!(send().await.unwrap(), RuntimeResponse::RecoveryCodeSent);
+    assert_eq!(
+        server.sent("auth/recovery-verifications"),
+        [json!({ "email": EMAIL })]
+    );
+    server.state.lock().unwrap().too_often = Some("recovery-verifications");
+    assert_eq!(
+        send().await.unwrap_err().code,
+        RuntimeErrorCode::RateLimited
+    );
+    server.set_offline(true);
+    assert_eq!(
+        send().await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+}
+
+/// The Server writes its emails in this language.
+#[tokio::test]
+async fn every_request_names_the_language_of_the_app() {
+    let server = SetupServer::new();
+    let (device, _, account_id) = Device::signed_up(&server).await;
+    let ask = async || {
+        server.state.lock().unwrap().languages.clear();
+        device.verify(CODE).await;
+        let _ = device
+            .request(RuntimeRequest::ReadCurrentUser {
+                account_id: account_id.clone(),
+            })
+            .await;
+        let languages = server.state.lock().unwrap().languages.clone();
+        assert!(languages.len() >= 2);
+        languages
+    };
+    assert!(ask().await.iter().all(Option::is_none));
+    // Somebody changes it while the app runs.
+    for (language, tag) in [(WordLanguage::De, "de"), (WordLanguage::En, "en")] {
+        let noted = device.request(RuntimeRequest::SetLanguage { language });
+        assert_eq!(noted.await.unwrap(), RuntimeResponse::LanguageSet);
+        assert!(ask().await.iter().all(|it| it.as_deref() == Some(tag)));
     }
 }
 
