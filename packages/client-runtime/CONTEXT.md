@@ -127,6 +127,9 @@ was restored, stays here as a change that was not saved, with the reason `server
 the Server has a lower version, because no honest change lowers one. Saving all of them again keeps each ID and each
 Vault. If somebody has changed an Item since the restore, it becomes a question about two versions.
 
+On a Device that never had anything of an Account, no list of Items comes before the first load is over. If the Server
+cannot give it, `offline` in the state of the Account says that nothing is here yet (`runtime/freshness.rs`).
+
 `runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
 order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is
 held while a request runs. What came back is checked again in the store change that uses it. When the
@@ -197,7 +200,8 @@ A website gets only what a person has chosen for it. In the small window: the wi
 names the Login and the tab to `fill-desk.ts`, `fill-content.ts` in the page opens a Port, and Core looks at the
 origin of that Port before it hands out a value. The list at a field works in the same way
 (`list-desk.ts`). It stands in a frame of the Extension, which the page cannot read, and so does the question whether to
-save (`save-desk.ts`). For a passkey, `passkey-page.iife.ts` stands before `navigator.credentials`,
+save (`save-desk.ts`). The keys and the right mouse button come from the browser, and `shortcut-desk.ts` decides
+whether they fill in at once. For a passkey, `passkey-page.iife.ts` stands before `navigator.credentials`,
 `passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
 decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
 or with nothing to choose the browser asks as always.
@@ -212,3 +216,7 @@ cannot be right is refused by its name, and `CheckItemDraft` says so before a ho
 Item. What nobody touched stays as it was, however an import wrote it. A line that nobody filled in is none,
 and one that somebody emptied stays empty. No form can name passkeys or the Password history. An edit whose
 Item, Vault or right to write is gone is sealed under a key of its own and waits as not saved.
+
+What somebody is writing outlives a Lock (`runtime/form_drafts.rs`). The host hands it over a moment after a pause, and
+Core keeps the last one of each Account in memory, sealed so that only the keys of the Account open it. Files are not
+part of it.
