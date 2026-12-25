@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { createWorkerHostRpc, type WorkerHostRpc } from "./host-rpc";
 import { createSharedWorkerOwner, type SharedWorkerHandle } from "./owner";
 import {
-	serveWorkerChannels,
-	type WorkerChannelService,
+	serveWorker,
 	type WorkerRouterScope,
+	type WorkerService,
 } from "./router";
 
 /** Stands in for a `KeyRef`: an opaque token whose prototype is not `Object.prototype`. */
@@ -20,7 +20,7 @@ function deferred<T>() {
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-class MultiplexWorkerDouble implements SharedWorkerHandle {
+class WorkerDouble implements SharedWorkerHandle {
 	onmessage: ((event: MessageEvent) => void) | null = null;
 	onmessageerror: ((event: MessageEvent) => void) | null = null;
 	onerror: ((event: ErrorEvent) => void) | null = null;
@@ -30,16 +30,12 @@ class MultiplexWorkerDouble implements SharedWorkerHandle {
 	onPostToWorker: ((message: unknown) => void) | null = null;
 	nextPostFailure: Error | null = null;
 	nextWorkerPostFailure: Error | null = null;
-	readonly requests: Array<{ channel: string; id: number }> = [];
+	readonly requests: number[] = [];
 	readonly host: WorkerHostRpc;
 	private readonly listeners = new Set<(event: { data: unknown }) => void>();
 
 	constructor(
-		services:
-			| Readonly<Record<string, WorkerChannelService>>
-			| ((
-					host: WorkerHostRpc,
-			  ) => Readonly<Record<string, WorkerChannelService>>),
+		service: WorkerService | ((host: WorkerHostRpc) => WorkerService),
 	) {
 		const scope: WorkerRouterScope = {
 			addEventListener: (_type, listener) => {
@@ -59,9 +55,9 @@ class MultiplexWorkerDouble implements SharedWorkerHandle {
 			},
 		};
 		this.host = createWorkerHostRpc(scope);
-		serveWorkerChannels(
+		serveWorker(
 			scope,
-			typeof services === "function" ? services(this.host) : services,
+			typeof service === "function" ? service(this.host) : service,
 		);
 	}
 
@@ -78,8 +74,7 @@ class MultiplexWorkerDouble implements SharedWorkerHandle {
 			copy !== null &&
 			(copy as { type?: unknown }).type === "request"
 		) {
-			const request = copy as { channel: string; id: number };
-			this.requests.push({ channel: request.channel, id: request.id });
+			this.requests.push((copy as { id: number }).id);
 		}
 		queueMicrotask(() => {
 			for (const listener of this.listeners) listener({ data: copy });
@@ -110,9 +105,7 @@ class MultiplexWorkerDouble implements SharedWorkerHandle {
 
 describe("shared worker RPC", () => {
 	test("malformed reverse RPC is settled once without escaping the message boundary", async () => {
-		const worker = new MultiplexWorkerDouble({
-			runtime: { request: async () => "ready" },
-		});
+		const worker = new WorkerDouble({ request: async () => "ready" });
 		const responses: unknown[] = [];
 		worker.onPostToWorker = (message) => {
 			if ((message as { type?: unknown }).type === "host-response") {
@@ -127,7 +120,7 @@ describe("shared worker RPC", () => {
 				return "must-not-run";
 			},
 		});
-		expect(await owner.channel("runtime").request<string>({})).toBe("ready");
+		expect(await owner.request<string>({})).toBe("ready");
 
 		expect(() =>
 			worker.emitToMain({ type: "host-request", id: 41, payload: new Map() }),
@@ -148,22 +141,20 @@ describe("shared worker RPC", () => {
 		await owner.close();
 	});
 
-	test("channel subscriptions receive clone-safe notifications until detached", async () => {
-		const worker = new MultiplexWorkerDouble({
-			runtime: {
-				request: async (_payload, _signal, notify) => {
-					notify({ observationId: "known", bytes: new Uint8Array([1, 2]) });
-					return "observing";
-				},
+	test("subscriptions receive clone-safe notifications until detached", async () => {
+		const worker = new WorkerDouble({
+			request: async (_payload, _signal, notify) => {
+				notify({ observationId: "known", bytes: new Uint8Array([1, 2]) });
+				return "observing";
 			},
 		});
-		const channel = createSharedWorkerOwner({
+		const owner = createSharedWorkerOwner({
 			createWorker: () => worker,
-		}).channel("runtime");
+		});
 		const notifications: unknown[] = [];
-		const detach = channel.subscribe((value) => notifications.push(value));
+		const detach = owner.subscribe((value) => notifications.push(value));
 
-		expect(await channel.request<string>({})).toBe("observing");
+		expect(await owner.request<string>({})).toBe("observing");
 		await Promise.resolve();
 		expect(notifications).toEqual([
 			{ observationId: "known", bytes: new Uint8Array([1, 2]) },
@@ -172,19 +163,17 @@ describe("shared worker RPC", () => {
 		detach();
 		worker.emitToMain({
 			type: "notification",
-			channel: "runtime",
 			value: { observationId: "late" },
 		});
 		expect(notifications).toHaveLength(1);
 	});
 
-	test("one worker correlates reverse-order replies independently per channel", async () => {
-		const cryptoAnswer = deferred<unknown>();
-		const runtimeAnswer = deferred<unknown>();
+	test("one worker correlates reverse-order replies", async () => {
+		const answers = [deferred<unknown>(), deferred<unknown>()];
 		let workersCreated = 0;
-		const worker = new MultiplexWorkerDouble({
-			crypto: { request: () => cryptoAnswer.promise },
-			runtime: { request: () => runtimeAnswer.promise },
+		const worker = new WorkerDouble({
+			request: (payload) =>
+				answers[payload as number]?.promise ?? Promise.reject(),
 		});
 		const owner = createSharedWorkerOwner({
 			createWorker: () => {
@@ -193,66 +182,45 @@ describe("shared worker RPC", () => {
 			},
 		});
 
-		const crypto = owner.channel("crypto").request({ operation: "derive" });
-		const runtime = owner.channel("runtime").request({ operation: "observe" });
-		runtimeAnswer.resolve({ channel: "runtime" });
-		cryptoAnswer.resolve({ channel: "crypto" });
+		const first = owner.request(0);
+		const second = owner.request(1);
+		answers[1]?.resolve("second");
+		answers[0]?.resolve("first");
 
-		expect(await runtime).toEqual({ channel: "runtime" });
-		expect(await crypto).toEqual({ channel: "crypto" });
+		expect(await second).toBe("second");
+		expect(await first).toBe("first");
 		expect(workersCreated).toBe(1);
-		expect(worker.requests).toEqual([
-			{ channel: "crypto", id: 0 },
-			{ channel: "runtime", id: 1 },
-		]);
+		expect(worker.requests).toEqual([0, 1]);
 	});
 
-	test("caller cancellation is routed only to its channel request", async () => {
+	test("a caller cancels only its own request", async () => {
 		const workerCancelled = deferred<void>();
-		const worker = new MultiplexWorkerDouble({
-			crypto: {
-				request: async (_payload, signal) => {
-					await new Promise<void>((resolve) =>
-						signal.addEventListener(
-							"abort",
-							() => {
-								workerCancelled.resolve();
-								resolve();
-							},
-							{ once: true },
-						),
-					);
-				},
+		const worker = new WorkerDouble({
+			request: async (payload, signal) => {
+				if (payload !== "slow") return "still-live";
+				await new Promise<void>((resolve) =>
+					signal.addEventListener("abort", () => resolve(), { once: true }),
+				);
+				workerCancelled.resolve();
 			},
-			runtime: { request: async () => "still-live" },
 		});
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
 		const controller = new AbortController();
-		const request = owner
-			.channel("crypto")
-			.request({ operation: "slow" }, { signal: controller.signal });
+		const request = owner.request("slow", { signal: controller.signal });
 		await Promise.resolve();
 
 		controller.abort();
 
 		await expect(request).rejects.toMatchObject({ code: "cancelled" });
 		await workerCancelled.promise;
-		expect(await owner.channel("runtime").request<string>({})).toBe(
-			"still-live",
-		);
+		expect(await owner.request<string>("quick")).toBe("still-live");
 	});
 
-	test("a worker crash rejects pending calls on every channel", async () => {
-		const cryptoWork = deferred<unknown>();
-		const runtimeWork = deferred<unknown>();
-		const worker = new MultiplexWorkerDouble({
-			crypto: { request: async () => cryptoWork.promise },
-			runtime: { request: async () => runtimeWork.promise },
-		});
+	test("a worker crash rejects every pending call", async () => {
+		const work = deferred<unknown>();
+		const worker = new WorkerDouble({ request: async () => work.promise });
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		const crypto = owner.channel("crypto").request({});
-		const runtime = owner.channel("runtime").request({});
-		const failures = [crypto, runtime].map((request) =>
+		const failures = [owner.request({}), owner.request({})].map((request) =>
 			request.catch((error: unknown) => error),
 		);
 
@@ -268,7 +236,7 @@ describe("shared worker RPC", () => {
 				message: "shared worker crashed",
 			}),
 		]);
-		await expect(owner.channel("crypto").request({})).rejects.toMatchObject({
+		await expect(owner.request({})).rejects.toMatchObject({
 			code: "backend-failure",
 		});
 		await expect(owner.close()).rejects.toMatchObject({
@@ -278,8 +246,7 @@ describe("shared worker RPC", () => {
 		expect(worker.terminateCalls).toBe(1);
 		expect(worker.onmessage).toBeNull();
 		expect(worker.onerror).toBeNull();
-		cryptoWork.resolve(undefined);
-		runtimeWork.resolve(undefined);
+		work.resolve(undefined);
 	});
 
 	test("forbidden structured-clone shapes are rejected before a worker starts", async () => {
@@ -287,9 +254,7 @@ describe("shared worker RPC", () => {
 		const owner = createSharedWorkerOwner({
 			createWorker: () => {
 				workersCreated += 1;
-				return new MultiplexWorkerDouble({
-					crypto: { request: async (payload) => payload },
-				});
+				return new WorkerDouble({ request: async (payload) => payload });
 			},
 		});
 
@@ -303,9 +268,9 @@ describe("shared worker RPC", () => {
 			keyRef,
 		];
 		for (const value of forbidden) {
-			await expect(
-				owner.channel("crypto").request({ nested: value }),
-			).rejects.toMatchObject({ code: "invalid-input" });
+			await expect(owner.request({ nested: value })).rejects.toMatchObject({
+				code: "invalid-input",
+			});
 		}
 		expect(workersCreated).toBe(0);
 	});
@@ -313,17 +278,15 @@ describe("shared worker RPC", () => {
 	test("close waits for the worker ACK before terminating and is idempotent", async () => {
 		const mayClose = deferred<void>();
 		let serviceCloseCalls = 0;
-		const worker = new MultiplexWorkerDouble({
-			crypto: {
-				request: async () => "ready",
-				close: async () => {
-					serviceCloseCalls += 1;
-					await mayClose.promise;
-				},
+		const worker = new WorkerDouble({
+			request: async () => "ready",
+			close: async () => {
+				serviceCloseCalls += 1;
+				await mayClose.promise;
 			},
 		});
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		expect(await owner.channel("crypto").request<string>({})).toBe("ready");
+		expect(await owner.request<string>({})).toBe("ready");
 
 		const first = owner.close();
 		const second = owner.close();
@@ -341,40 +304,36 @@ describe("shared worker RPC", () => {
 
 	test("the Worker can still ask the page while it closes", async () => {
 		const events: string[] = [];
-		const worker = new MultiplexWorkerDouble((host) => ({
-			runtime: {
-				request: async () => "ready",
-				close: async () => void events.push(await host.request("write")),
-			},
+		const worker = new WorkerDouble((host) => ({
+			request: async () => "ready",
+			close: async () => void events.push(await host.request("write")),
 		}));
 		worker.onTerminate = () => events.push("terminated");
 		const owner = createSharedWorkerOwner({
 			createWorker: () => worker,
 			handleHostRequest: async (payload) => `${payload} done`,
 		});
-		await owner.channel("runtime").request({});
+		await owner.request({});
 
 		await owner.close();
 
 		expect(events).toEqual(["write done", "terminated"]);
-		await expect(owner.channel("runtime").request({})).rejects.toMatchObject({
+		await expect(owner.request({})).rejects.toMatchObject({
 			code: "closed",
 		});
 	});
 
 	test("a Worker that is lost while it closes fails the close", async () => {
 		for (const lose of [
-			(worker: MultiplexWorkerDouble) => worker.fail("lost"),
-			(worker: MultiplexWorkerDouble) => worker.failMessage(),
+			(worker: WorkerDouble) => worker.fail("lost"),
+			(worker: WorkerDouble) => worker.failMessage(),
 		]) {
-			const worker = new MultiplexWorkerDouble({
-				runtime: {
-					request: async () => "ready",
-					close: () => new Promise<void>(() => {}),
-				},
+			const worker = new WorkerDouble({
+				request: async () => "ready",
+				close: () => new Promise<void>(() => {}),
 			});
 			const owner = createSharedWorkerOwner({ createWorker: () => worker });
-			await owner.channel("runtime").request({});
+			await owner.request({});
 			const close = owner.close();
 			lose(worker);
 			await expect(close).rejects.toMatchObject({ code: "backend-failure" });
@@ -383,30 +342,27 @@ describe("shared worker RPC", () => {
 	});
 
 	test("every subscriber hears once that the Worker is lost, and nothing after it", async () => {
-		const worker = new MultiplexWorkerDouble({
-			runtime: { request: async () => "ready" },
-		});
+		const worker = new WorkerDouble({ request: async () => "ready" });
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		const channel = owner.channel("runtime");
 		const events: unknown[] = [];
-		channel.subscribe(
+		owner.subscribe(
 			() => undefined,
 			() => {
 				throw new Error("a listener that throws");
 			},
 		);
-		channel.subscribe(
+		owner.subscribe(
 			(value) => events.push(value),
 			({ message }) => events.push(message),
 		);
-		await channel.request({});
+		await owner.request({});
 		const late = worker.onmessage;
 
 		worker.fail("lost");
 		worker.failMessage();
 		late?.(
 			new MessageEvent("message", {
-				data: { type: "notification", channel: "runtime", value: "late" },
+				data: { type: "notification", value: "late" },
 			}),
 		);
 
@@ -414,110 +370,56 @@ describe("shared worker RPC", () => {
 	});
 
 	test("a file crosses in both directions", async () => {
-		const worker = new MultiplexWorkerDouble({
-			runtime: { request: async (payload) => payload },
-		});
+		const worker = new WorkerDouble({ request: async (payload) => payload });
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		const { file } = await owner
-			.channel("runtime")
-			.request<{ file: Blob }>({ file: new Blob(["scan"]) });
+		const { file } = await owner.request<{ file: Blob }>({
+			file: new Blob(["scan"]),
+		});
 		expect(await file.text()).toBe("scan");
 	});
 
 	test("unknown messages on either side are ignored", async () => {
-		const worker = new MultiplexWorkerDouble({
-			runtime: { request: async () => "healthy" },
-		});
+		const worker = new WorkerDouble({ request: async () => "healthy" });
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		expect(await owner.channel("runtime").request<string>({})).toBe("healthy");
+		expect(await owner.request<string>({})).toBe("healthy");
 
 		worker.emitToMain(null);
 		worker.emitToMain({
 			type: "response",
-			channel: "missing",
 			id: 42,
 			ok: true,
 			value: "late",
 		});
 		worker.emitToWorker(new Error("not wire data"));
 
-		expect(await owner.channel("runtime").request<string>({})).toBe("healthy");
-	});
-
-	test("a valid request for an unattached channel is rejected instead of hanging", async () => {
-		const worker = new MultiplexWorkerDouble({
-			crypto: { request: async () => "ready" },
-		});
-		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-
-		await expect(owner.channel("runtime").request({})).rejects.toMatchObject({
-			code: "closed",
-		});
-	});
-
-	test("an unknown channel is rejected as invalid wire data", async () => {
-		let listener!: (event: { data: unknown }) => void;
-		const replies: unknown[] = [];
-		let serviceCalls = 0;
-		serveWorkerChannels(
-			{
-				addEventListener: (_type, nextListener) => {
-					listener = nextListener;
-				},
-				postMessage: (message) => replies.push(message),
-			},
-			{
-				crypto: {
-					request: async () => {
-						serviceCalls += 1;
-					},
-				},
-			},
-		);
-
-		listener({
-			data: {
-				type: "request",
-				channel: "diagnostics",
-				id: 0,
-				payload: {},
-			},
-		});
-		await Promise.resolve();
-
-		expect(serviceCalls).toBe(0);
-		expect(replies).toEqual([]);
+		expect(await owner.request<string>({})).toBe("healthy");
 	});
 
 	test("a synchronous postMessage failure rejects only that pending call", async () => {
-		const worker = new MultiplexWorkerDouble({
-			crypto: { request: async () => "healthy" },
-		});
+		const worker = new WorkerDouble({ request: async () => "healthy" });
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
-		expect(await owner.channel("crypto").request<string>({})).toBe("healthy");
+		expect(await owner.request<string>({})).toBe("healthy");
 		worker.nextPostFailure = new Error("postMessage failed");
 
-		await expect(owner.channel("crypto").request({})).rejects.toMatchObject({
+		await expect(owner.request({})).rejects.toMatchObject({
 			code: "backend-failure",
 			message: "postMessage failed",
 		});
-		expect(await owner.channel("crypto").request<string>({})).toBe("healthy");
+		expect(await owner.request<string>({})).toBe("healthy");
 	});
 
 	test("byte buffers are copied in both directions without detaching", async () => {
 		const received = deferred<Uint8Array>();
 		const reply = deferred<unknown>();
-		const worker = new MultiplexWorkerDouble({
-			runtime: {
-				request: async (payload) => {
-					received.resolve((payload as { bytes: Uint8Array }).bytes);
-					return reply.promise;
-				},
+		const worker = new WorkerDouble({
+			request: async (payload) => {
+				received.resolve((payload as { bytes: Uint8Array }).bytes);
+				return reply.promise;
 			},
 		});
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
 		const source = new Uint8Array([1, 2, 3]);
-		const response = owner.channel("runtime").request<{ bytes: Uint8Array }>({
+		const response = owner.request<{ bytes: Uint8Array }>({
 			bytes: source,
 		});
 		source[0] = 9;
@@ -537,15 +439,13 @@ describe("shared worker RPC", () => {
 	test("worker host requests use an independent id space and correlate reverse-order replies", async () => {
 		const first = deferred<unknown>();
 		const second = deferred<unknown>();
-		const worker = new MultiplexWorkerDouble((host) => ({
-			runtime: {
-				request: async () => {
-					const answers = await Promise.all([
-						host.request({ hostCall: "first" }),
-						host.request({ hostCall: "second" }),
-					]);
-					return answers;
-				},
+		const worker = new WorkerDouble((host) => ({
+			request: async () => {
+				const answers = await Promise.all([
+					host.request({ hostCall: "first" }),
+					host.request({ hostCall: "second" }),
+				]);
+				return answers;
 			},
 		}));
 		const seen: unknown[] = [];
@@ -559,9 +459,7 @@ describe("shared worker RPC", () => {
 			},
 		});
 
-		const result = owner
-			.channel("runtime")
-			.request<unknown[]>({ productCall: true });
+		const result = owner.request<unknown[]>({ productCall: true });
 		await Promise.resolve();
 		await Promise.resolve();
 		second.resolve("second-answer");
@@ -569,32 +467,28 @@ describe("shared worker RPC", () => {
 
 		expect(await result).toEqual(["first-answer", "second-answer"]);
 		expect(seen).toEqual([{ hostCall: "first" }, { hostCall: "second" }]);
-		expect(worker.requests).toEqual([{ channel: "runtime", id: 0 }]);
+		expect(worker.requests).toEqual([0]);
 	});
 
 	test("a missing host handler fails closed without affecting later product requests", async () => {
-		const worker = new MultiplexWorkerDouble((host) => ({
-			runtime: {
-				request: async (payload) =>
-					(payload as { useHost?: boolean }).useHost
-						? host.request("needed")
-						: "healthy",
-			},
+		const worker = new WorkerDouble((host) => ({
+			request: async (payload) =>
+				(payload as { useHost?: boolean }).useHost
+					? host.request("needed")
+					: "healthy",
 		}));
 		const owner = createSharedWorkerOwner({ createWorker: () => worker });
 
-		await expect(
-			owner.channel("runtime").request({ useHost: true }),
-		).rejects.toMatchObject({ code: "closed" });
-		expect(await owner.channel("runtime").request<string>({})).toBe("healthy");
+		await expect(owner.request({ useHost: true })).rejects.toMatchObject({
+			code: "closed",
+		});
+		expect(await owner.request<string>({})).toBe("healthy");
 	});
 
 	test("host requests and responses enforce the same clone-safe vocabulary", async () => {
-		const worker = new MultiplexWorkerDouble((host) => ({
-			runtime: {
-				request: async (payload) =>
-					host.request((payload as { value: unknown }).value),
-			},
+		const worker = new WorkerDouble((host) => ({
+			request: async (payload) =>
+				host.request((payload as { value: unknown }).value),
 		}));
 		const owner = createSharedWorkerOwner({
 			createWorker: () => worker,
@@ -603,23 +497,19 @@ describe("shared worker RPC", () => {
 		});
 
 		await expect(
-			owner.channel("runtime").request({ value: () => undefined }),
+			owner.request({ value: () => undefined }),
 		).rejects.toMatchObject({ code: "invalid-input" });
 		await expect(
-			owner.channel("runtime").request({ value: "bad-response" }),
+			owner.request({ value: "bad-response" }),
 		).rejects.toMatchObject({ code: "invalid-input" });
 		expect(
-			await owner
-				.channel("runtime")
-				.request<Uint8Array>({ value: new Uint8Array([3, 4]) }),
+			await owner.request<Uint8Array>({ value: new Uint8Array([3, 4]) }),
 		).toEqual(new Uint8Array([3, 4]));
 	});
 
 	test("unknown and late host responses are ignored", async () => {
-		const worker = new MultiplexWorkerDouble((host) => ({
-			runtime: {
-				request: async () => host.request("known"),
-			},
+		const worker = new WorkerDouble((host) => ({
+			request: async () => host.request("known"),
 		}));
 		const owner = createSharedWorkerOwner({
 			createWorker: () => worker,
@@ -632,21 +522,21 @@ describe("shared worker RPC", () => {
 			ok: true,
 			value: "late",
 		});
-		expect(await owner.channel("runtime").request<string>({})).toBe("answer");
+		expect(await owner.request<string>({})).toBe("answer");
 		worker.emitToWorker({
 			type: "host-response",
 			id: 0,
 			ok: true,
 			value: "later",
 		});
-		expect(await owner.channel("runtime").request<string>({})).toBe("answer");
+		expect(await owner.request<string>({})).toBe("answer");
 	});
 
 	test("a malformed close envelope never closes worker services", async () => {
 		let listener!: (event: { data: unknown }) => void;
 		let closeCalls = 0;
 		const replies: unknown[] = [];
-		serveWorkerChannels(
+		serveWorker(
 			{
 				addEventListener: (_type, nextListener) => {
 					listener = nextListener;
@@ -654,11 +544,9 @@ describe("shared worker RPC", () => {
 				postMessage: (message) => replies.push(message),
 			},
 			{
-				runtime: {
-					request: async () => undefined,
-					close: async () => {
-						closeCalls += 1;
-					},
+				request: async () => undefined,
+				close: async () => {
+					closeCalls += 1;
 				},
 			},
 		);

@@ -13,7 +13,7 @@ app adds a `BiometricPort` and the key for `SealedSecrets`, which the system kee
 and the Android and iOS apps get their bindings from it.
 
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
-lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds
+lifetime and a clone-safe wire vocabulary, and contains no crypto. `src/web/` holds
 the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
 thread.
 

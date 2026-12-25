@@ -65,7 +65,7 @@ const { runtime, workerOwner } = createWebClientRuntime({
 });
 
 // A lost Worker never comes back. Without this document the next caller starts a new one, locked.
-workerOwner.channel("runtime").subscribe(
+workerOwner.subscribe(
 	() => {},
 	() => window.close(),
 );

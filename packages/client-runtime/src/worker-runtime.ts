@@ -1,5 +1,5 @@
 import { FileSource, FileTarget, type WebObjectStorage } from "./web-files";
-import type { WorkerRpcChannel, WorkerRpcError } from "./worker/owner";
+import type { SharedWorkerOwner, WorkerRpcError } from "./worker/owner";
 
 export interface ReplicaExecutor {
 	invoke(requestJson: string): Promise<string>;
@@ -564,10 +564,7 @@ function notification(value: unknown): RuntimeNotification | null {
 	return null;
 }
 
-export function createWorkerRuntime(
-	channel: WorkerRpcChannel,
-	closeOwner: () => Promise<void>,
-): WorkerRuntime {
+export function createWorkerRuntime(worker: SharedWorkerOwner): WorkerRuntime {
 	const observations = new Map<
 		string,
 		{
@@ -576,7 +573,7 @@ export function createWorkerRuntime(
 		}
 	>();
 	let connectionFailure: WorkerRpcError | undefined;
-	const detach = channel.subscribe(
+	const detach = worker.subscribe(
 		(value) => {
 			if (connectionFailure !== undefined) return;
 			const event = notification(value);
@@ -602,7 +599,7 @@ export function createWorkerRuntime(
 	return {
 		request(requestId, requestJson, options) {
 			const file = options?.file;
-			return channel.request<RuntimeAnswer>(
+			return worker.request<RuntimeAnswer>(
 				{
 					type: "request",
 					requestId,
@@ -628,7 +625,7 @@ export function createWorkerRuntime(
 			};
 			observations.set(observationId, observation);
 			try {
-				await channel.request(
+				await worker.request(
 					{
 						type: "observe",
 						observationId,
@@ -642,7 +639,7 @@ export function createWorkerRuntime(
 				}
 				if (options?.signal?.aborted) {
 					try {
-						await channel.request({
+						await worker.request({
 							type: "unobserve",
 							observationId,
 						} satisfies RuntimeCommand);
@@ -656,7 +653,7 @@ export function createWorkerRuntime(
 		},
 		async unobserve(observationId) {
 			const observation = observations.get(observationId);
-			await channel.request({
+			await worker.request({
 				type: "unobserve",
 				observationId,
 			} satisfies RuntimeCommand);
@@ -665,7 +662,7 @@ export function createWorkerRuntime(
 		},
 		close() {
 			if (closeTask === undefined) {
-				const closing = closeOwner().then(() => {
+				const closing = worker.close().then(() => {
 					detach();
 					observations.clear();
 				});
