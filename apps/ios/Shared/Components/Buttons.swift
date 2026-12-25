@@ -104,6 +104,13 @@ extension View {
 	}
 }
 
+extension View {
+	/// Takes as much room as it shows, and still a finger finds it on 44 points.
+	func touchable(_ shown: CGFloat) -> some View {
+		frame(minHeight: 44).contentShape(.rect).padding(.vertical, (shown - 44) / 2)
+	}
+}
+
 /// Something else that can be done here, in quiet words. It is higher to the finger than it looks.
 struct QuietLink: View {
 	let text: LocalizedStringResource

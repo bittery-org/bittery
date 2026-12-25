@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Bittery
 
@@ -110,6 +111,22 @@ struct RootModelTests {
 			#expect(model.root == .addAccount)
 			model.addAccount(false)
 			#expect(model.root == .unlock(.lena))
+		}
+	}
+
+	/// The Account opens before the page has said so.
+	@Test(.timeLimit(.minutes(1))) func aRecoveryStaysUntilItIsDoneAlsoWhenTheAccountIsOpen() async {
+		let who = Forgotten(serverUrl: "https://bittery.brandt.example", email: "lena@brandt.example", allowsPlainHttp: false)
+		await watching(FakeCore(accounts: [open])) { model in
+			await shows(.main(open), model)
+			model.startRecovery(who)
+			#expect(model.root == .recover(who) && model.root.hasSecrets)
+			model.recovered("lena")
+			#expect(model.root == .main(open))
+			#expect(model.messages.shown?.text.key == LocalizedStringResource.recoverDone.key)
+			model.startRecovery(who)
+			model.endRecovery()
+			#expect(model.root == .main(open))
 		}
 	}
 

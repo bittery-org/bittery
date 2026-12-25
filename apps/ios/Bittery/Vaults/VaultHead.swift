@@ -116,10 +116,10 @@ struct VaultHead: View {
 
 	/// Bittery could not check who made the new key. Until somebody has asked, nothing is saved here.
 	private func keyNotice(_ keyId: String) -> some View {
-		let isRefused = deeds.memory.isRefused(keyId)
+		let (isRefused, isOthers) = (deeds.memory.isRefused(keyId), vault.unconfirmedKeyReason == .notMadeByYou)
 		return VaultNotice(
-			sign: .lucideKeyRound, title: isRefused ? .keyNoticeRefused : .keyNoticeNew,
-			text: isRefused ? .keyNoticeRefusedText : vault.host.map { .keyNoticeNewText(name: firstName($0)) } ?? .keyNoticeNewTextSomebody
+			sign: .lucideKeyRound, title: isRefused ? .keyNoticeRefused : isOthers ? .keyOwnNotice : .keyNoticeNew,
+			text: isRefused ? .keyNoticeRefusedText : isOthers ? .keyOwnNoticeText : vault.host.map { .keyNoticeNewText(name: firstName($0)) } ?? .keyNoticeNewTextSomebody
 		) {
 			Button { askedKey = AskedKey(id: keyId) } label: { Text(isRefused ? .keyNoticeAskAgain : .keyNoticeAsk) }.bitteryButton(.main, .wide)
 		}
@@ -188,7 +188,7 @@ struct ShareVaultQuestion: View {
 	}
 }
 
-/// Asks whether the person who looks after the Vault has made its new key.
+/// Asks whether the person who looks after the Vault has made its new key, or who gave somebody a Vault of their own.
 private struct KeyTalk: View {
 	let vault: VaultProjection
 	let keyId: String
@@ -213,21 +213,38 @@ private struct KeyTalk: View {
 		.interactiveDismissDisabled(deeds.isBusy(vault.vaultId))
 	}
 
-	private var name: String? { vault.host.map(firstName) }
+	private struct Words { let title, text, yes, no, refused, tell, tellText: LocalizedStringResource }
+
+	private var words: Words {
+		let name = vault.name
+		if vault.unconfirmedKeyReason == .notMadeByYou {
+			return Words(
+				title: .keyOwnTitle(vault: name), text: .keyOwnText, yes: .keyOwnYes, no: .keyOwnNo, refused: .keyOwnRefusedText,
+				tell: .keyOwnNewVault, tellText: .keyOwnNewVaultText)
+		}
+		guard let host = vault.host.map(firstName) else {
+			return Words(
+				title: .keyTalkTitleSomebody, text: .keyTalkTextSomebody(vault: name), yes: .keyTalkYesSomebody, no: .keyTalkNoSomebody,
+				refused: .keyTalkRefusedText(vault: name), tell: .keyTalkTellSomebody, tellText: .keyTalkTellTextSomebody)
+		}
+		return Words(
+			title: .keyTalkTitle(name: host), text: .keyTalkText(vault: name, name: host), yes: .keyTalkYes(name: host), no: .keyTalkNo(name: host),
+			refused: .keyTalkRefusedText(vault: name), tell: .keyTalkTell(name: host), tellText: .keyTalkTellText(name: host))
+	}
 
 	@ViewBuilder private var asked: some View {
 		let isBusy = deeds.isBusy(vault.vaultId)
-		Text(name.map { .keyTalkTitle(name: $0) } ?? .keyTalkTitleSomebody).writing(.lead).accessibilityAddTraits(.isHeader)
-		Text(name.map { .keyTalkText(vault: vault.name, name: $0) } ?? .keyTalkTextSomebody(vault: vault.name)).writing(.row).foregroundStyle(look.inkSoft)
+		Text(words.title).writing(.lead).accessibilityAddTraits(.isHeader)
+		Text(words.text).writing(.row).foregroundStyle(look.inkSoft)
 			.padding(.top, 6)
 			.padding(.bottom, 20)
 		VStack(spacing: 8) {
-			Button { Task { if await deeds.confirmKey(keyId, of: vault) { dismiss() } } } label: { Text(name.map { .keyTalkYes(name: $0) } ?? .keyTalkYesSomebody) }
+			Button { Task { if await deeds.confirmKey(keyId, of: vault) { dismiss() } } } label: { Text(words.yes) }
 				.bitteryButton(.normal, .wide, busy: isBusy ? .formSaving : nil)
 			Button {
 				deeds.memory.refuse(keyId)
 				hasRefused = true
-			} label: { Text(name.map { .keyTalkNo(name: $0) } ?? .keyTalkNoSomebody) }
+			} label: { Text(words.no) }
 			.bitteryButton(.normal, .wide).disabled(isBusy)
 			Button { dismiss() } label: { Text(.later) }.bitteryButton(.quiet, .wide).disabled(isBusy)
 		}
@@ -235,10 +252,10 @@ private struct KeyTalk: View {
 
 	@ViewBuilder private var refused: some View {
 		Text(.keyTalkRefusedTitle).writing(.lead).accessibilityAddTraits(.isHeader)
-		Text(.keyTalkRefusedText(vault: vault.name)).writing(.row).foregroundStyle(look.inkSoft).padding(.top, 6)
+		Text(words.refused).writing(.row).foregroundStyle(look.inkSoft).padding(.top, 6)
 		VStack(alignment: .leading, spacing: 2) {
-			Text(name.map { .keyTalkTell(name: $0) } ?? .keyTalkTellSomebody).writing(.row.medium)
-			Text(name.map { .keyTalkTellText(name: $0) } ?? .keyTalkTellTextSomebody).writing(.small).foregroundStyle(look.inkSoft)
+			Text(words.tell).writing(.row.medium)
+			Text(words.tellText).writing(.small).foregroundStyle(look.inkSoft)
 		}
 		.padding(.vertical, 20)
 		Button { dismiss() } label: { Text(.understood) }.bitteryButton(.main, .wide)

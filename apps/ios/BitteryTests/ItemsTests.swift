@@ -10,6 +10,12 @@ extension ListedItem {
 
 @MainActor
 struct ItemsTests {
+	@Test func aChangeThatOnlyWaitsWasNotRefused() {
+		#expect(unsavedReason("server_is_older") == .unsavedReasonServerOlder)
+		#expect(unsavedReason("vault_key_unconfirmed") == .unsavedReasonKeyUnconfirmed)
+		#expect(unsavedReason("something_new") == .unsavedReasonRefused)
+	}
+
 	/// Answers each search when the test says so.
 	private actor SlowSearch: CoreClient {
 		private var waiting: [String: CheckedContinuation<Void, Never>] = [:]

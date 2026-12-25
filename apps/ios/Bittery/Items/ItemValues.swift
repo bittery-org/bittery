@@ -78,7 +78,7 @@ struct ItemValues: View {
 			} else {
 				Button { showsEarlier = true } label: {
 					Text(passwords.count == 1 ? .itemEarlierShowOne : .itemEarlierShow(count: "\(passwords.count)"))
-						.writing(.value).foregroundStyle(look.inkSoft).frame(minHeight: 32).contentShape(.rect)
+						.writing(.value).foregroundStyle(look.inkSoft).touchable(32)
 				}
 				.buttonStyle(PressedStyle())
 			}

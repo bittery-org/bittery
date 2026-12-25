@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		B17000000000000000000031 /* BitteryCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B17000000000000000000021 /* BitteryCore.xcframework */; };
+		B17000000000000000000032 /* BitteryCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B17000000000000000000021 /* BitteryCore.xcframework */; };
+		B17000000000000000000033 /* BitteryAutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B17000000000000000000024 /* BitteryAutoFill.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,12 +20,34 @@
 			remoteGlobalIDString = B17000000000000000000002;
 			remoteInfo = Bittery;
 		};
+		B17000000000000000000043 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B17000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B17000000000000000000004;
+			remoteInfo = BitteryAutoFill;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B17000000000000000000055 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B17000000000000000000033 /* BitteryAutoFill.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B17000000000000000000021 /* BitteryCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = BitteryCore.xcframework; path = Generated/BitteryCore.xcframework; sourceTree = "<group>"; };
 		B17000000000000000000022 /* Bittery.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bittery.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B17000000000000000000023 /* BitteryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BitteryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B17000000000000000000024 /* BitteryAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BitteryAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +57,8 @@
 		B17000000000000000000014 /* Core bindings */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "Core bindings"; path = Generated/Core; sourceTree = "<group>"; };
 		B17000000000000000000015 /* Core protocol */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "Core protocol"; path = "../../packages/client-runtime/generated/runtime-protocol/swift"; sourceTree = "<group>"; };
 		B17000000000000000000016 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Resources; path = Generated/Resources; sourceTree = "<group>"; };
+		B17000000000000000000019 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		B1700000000000000000001A /* BitteryAutoFill */ = {isa = PBXFileSystemSynchronizedRootGroup; path = BitteryAutoFill; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,6 +70,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B17000000000000000000056 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B17000000000000000000032 /* BitteryCore.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -51,6 +85,8 @@
 			isa = PBXGroup;
 			children = (
 				B17000000000000000000011 /* Bittery */,
+				B1700000000000000000001A /* BitteryAutoFill */,
+				B17000000000000000000019 /* Shared */,
 				B17000000000000000000012 /* BitteryTests */,
 				B17000000000000000000013 /* Config */,
 				B17000000000000000000017 /* Generated */,
@@ -73,6 +109,7 @@
 			isa = PBXGroup;
 			children = (
 				B17000000000000000000022 /* Bittery.app */,
+				B17000000000000000000024 /* BitteryAutoFill.appex */,
 				B17000000000000000000023 /* BitteryTests.xctest */,
 			);
 			name = Products;
@@ -88,13 +125,16 @@
 				B17000000000000000000052 /* Sources */,
 				B17000000000000000000051 /* Frameworks */,
 				B17000000000000000000053 /* Resources */,
+				B17000000000000000000055 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B17000000000000000000044 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B17000000000000000000011 /* Bittery */,
+				B17000000000000000000019 /* Shared */,
 				B17000000000000000000014 /* Core bindings */,
 				B17000000000000000000015 /* Core protocol */,
 				B17000000000000000000016 /* Resources */,
@@ -103,6 +143,30 @@
 			productName = Bittery;
 			productReference = B17000000000000000000022 /* Bittery.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B17000000000000000000004 /* BitteryAutoFill */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B17000000000000000000073 /* Build configuration list for PBXNativeTarget "BitteryAutoFill" */;
+			buildPhases = (
+				B17000000000000000000057 /* Sources */,
+				B17000000000000000000056 /* Frameworks */,
+				B17000000000000000000058 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B1700000000000000000001A /* BitteryAutoFill */,
+				B17000000000000000000019 /* Shared */,
+				B17000000000000000000014 /* Core bindings */,
+				B17000000000000000000015 /* Core protocol */,
+				B17000000000000000000016 /* Resources */,
+			);
+			name = BitteryAutoFill;
+			productName = BitteryAutoFill;
+			productReference = B17000000000000000000024 /* BitteryAutoFill.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		B17000000000000000000003 /* BitteryTests */ = {
 			isa = PBXNativeTarget;
@@ -154,6 +218,7 @@
 			projectRoot = "";
 			targets = (
 				B17000000000000000000002 /* Bittery */,
+				B17000000000000000000004 /* BitteryAutoFill */,
 				B17000000000000000000003 /* BitteryTests */,
 			);
 		};
@@ -161,6 +226,13 @@
 
 /* Begin PBXResourcesBuildPhase section */
 		B17000000000000000000053 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17000000000000000000058 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -184,6 +256,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B17000000000000000000057 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -191,6 +270,11 @@
 			isa = PBXTargetDependency;
 			target = B17000000000000000000002 /* Bittery */;
 			targetProxy = B17000000000000000000041 /* PBXContainerItemProxy */;
+		};
+		B17000000000000000000044 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B17000000000000000000004 /* BitteryAutoFill */;
+			targetProxy = B17000000000000000000043 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -243,6 +327,22 @@
 			};
 			name = Release;
 		};
+		B17000000000000000000067 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = B17000000000000000000013 /* Config */;
+			baseConfigurationReferenceRelativePath = AutoFill.xcconfig;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		B17000000000000000000068 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = B17000000000000000000013 /* Config */;
+			baseConfigurationReferenceRelativePath = AutoFill.xcconfig;
+			buildSettings = {
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -269,6 +369,15 @@
 			buildConfigurations = (
 				B17000000000000000000065 /* Debug */,
 				B17000000000000000000066 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B17000000000000000000073 /* Build configuration list for PBXNativeTarget "BitteryAutoFill" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B17000000000000000000067 /* Debug */,
+				B17000000000000000000068 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

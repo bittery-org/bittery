@@ -79,9 +79,12 @@ async fn wrong_credentials_change_nothing() {
         let refused = code(device.request(request).await);
         assert_eq!(refused, RuntimeErrorCode::CredentialsRejected);
     }
+    assert_eq!(device.everything_stored().await, before);
     device.server.state().offline = true;
     let refused = code(device.enter_password(NEW_PASSWORD).await);
     assert_eq!(refused, RuntimeErrorCode::CredentialsRejected);
+    // Without the Server this Device counts the tries, and stores nothing else.
+    device.forget_wrong_passwords();
     assert_eq!(device.everything_stored().await, before);
     assert_eq!(device.status().access, AccountAccessState::Locked);
 }

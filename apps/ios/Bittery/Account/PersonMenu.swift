@@ -50,11 +50,3 @@ struct PersonMenu: View {
 		.accessibilityLabel(Text(.navAccount(name: account.displayName)))
 	}
 }
-
-extension AccountStatus {
-	/// The name of the person, or the address if there is none.
-	var displayName: String {
-		guard let identity = displayIdentity else { return "" }
-		return identity.name.isEmpty ? identity.email : identity.name
-	}
-}

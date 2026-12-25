@@ -91,7 +91,7 @@ actor NativeCoreClient: CoreClient {
 
 	private func core() async throws -> BitteryCore {
 		await closing?.value
-		if opening == nil { opening = Task { [open] in try await open() } }
+		if opening == nil { opening = Task { [open] in try await Self.speaking(open()) } }
 		let own = opening
 		do {
 			return try await own!.value
@@ -99,6 +99,12 @@ actor NativeCoreClient: CoreClient {
 			if opening == own { opening = nil }
 			throw error
 		}
+	}
+
+	/// The Server writes its mails in the language of the app. iOS starts the app anew when somebody changes that.
+	private static func speaking(_ core: BitteryCore) async throws -> BitteryCore {
+		_ = try await core.request(requestJson: spelled(RuntimeRequest.setLanguage(language: .ofApp)))
+		return core
 	}
 
 	private func handle(on core: BitteryCore, for observation: ObservationRequest, sink: Sink) throws -> CoreObservation {

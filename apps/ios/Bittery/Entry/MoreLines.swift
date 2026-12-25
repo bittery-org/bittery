@@ -90,6 +90,8 @@ struct TagsLine: View {
 								.padding(.horizontal, 10)
 								.frame(minHeight: 32)
 								.background(look.quiet, in: .capsule)
+								.frame(minHeight: 44)
+								.contentShape(.rect)
 							}
 							.buttonStyle(PressedStyle())
 							.accessibilityLabel(Text(.tagRemove(tag: tag)))

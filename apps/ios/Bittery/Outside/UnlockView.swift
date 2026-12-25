@@ -35,7 +35,7 @@ struct UnlockView: View {
 			guard UIApplication.shared.applicationState != .background else { return }
 			await model.readBiometrics(of: root.accounts.map(\.accountId))
 			// It must not end with this page: the page goes as soon as Core says that the Account is open.
-			if !root.wasLockedByHand, model.isWithBiometrics { prompt() }
+			if !root.wasLockedByHand, model.isWithBiometrics { Task { await model.openWithBiometrics() } }
 		}
 		.onChange(of: account.waitingReason, initial: true) { _, reason in model.isSessionOver = reason == .reauthenticationRequired }
 		.sensoryFeedback(trigger: model.unlock) { _, now in
@@ -45,13 +45,7 @@ struct UnlockView: View {
 
 	private var form: some View {
 		VStack(spacing: 0) {
-			Avatar(name: account.displayName, size: 72, writing: .title).padding(.bottom, 20)
-			Text(greeting).writing(.hero).accessibilityAddTraits(.isHeader)
-			Said(unlock: model.unlock, rest: rest)
-			PasswordField(password: $model.masterPassword) { submit() }
-				.disabled(model.isPaused)
-				.opacity(model.isPaused ? 0.5 : 1)
-			openButton.padding(.top, 12)
+			UnlockForm(model: model, name: account.displayName, title: greeting, rest: rest)
 			ViewThatFits {
 				HStack(spacing: 28) { links }
 				VStack(spacing: 0) { links }
@@ -62,20 +56,11 @@ struct UnlockView: View {
 		.frame(maxWidth: .infinity)
 	}
 
-	private var openButton: some View {
-		Button { model.isWithBiometrics ? prompt() : submit() } label: {
-			if model.isWithBiometrics {
-				Label { Text(verbatim: Biometrics.name) } icon: { Sign(Biometrics.sign, size: 18) }
-			} else {
-				Text(.unlockAction)
-			}
-		}
-		.mainButton(busy: model.unlock == .working ? .unlockBusy : nil)
-		.disabled(model.isPaused)
-	}
-
 	@ViewBuilder private var links: some View {
-		QuietLink(.masterPasswordForgot) {}
+		QuietLink(.masterPasswordForgot) {
+			guard let who = account.displayIdentity else { return }
+			root.startRecovery(Forgotten(serverUrl: who.serverUrl, email: who.email, allowsPlainHttp: who.serverUrl.hasPrefix("http://")))
+		}
 		Menu {
 			Section { OtherAccounts(model: root) } header: { if !root.others.isEmpty { Text(.accountsOther) } }
 			Button(role: .destructive) { isLeaving = true } label: {
@@ -90,9 +75,6 @@ struct UnlockView: View {
 		.tint(look.ink)
 		.padding(.horizontal, -8)
 	}
-
-	private func submit() { Task { await model.open() } }
-	private func prompt() { Task { await model.openWithBiometrics() } }
 
 	private var rest: LocalizedStringResource {
 		if account.waitingReason == .reauthenticationRequired { return .unlockSessionEnded }
@@ -109,79 +91,4 @@ struct UnlockView: View {
 		default: .unlockGreeting(name: first)
 		}
 	}
-}
-
-/// One line under the name: that it is locked, or what went wrong.
-private struct Said: View {
-	/// A longer pause is shown in minutes.
-	private static let shownInSeconds = 90
-	let unlock: Unlock
-	/// What stands there while nothing is wrong.
-	let rest: LocalizedStringResource
-	@Environment(\.look) private var look
-
-	var body: some View {
-		VStack(spacing: 0) {
-			Text(sentence).fixedSize(horizontal: false, vertical: true)
-			// Not part of what is read out, or VoiceOver would count along.
-			if case .paused(let seconds) = unlock {
-				Text(seconds > Self.shownInSeconds ? .unlockPauseMinutes(minutes: "\((seconds + 59) / 60)") : .unlockPauseSeconds(seconds: "\(seconds)"))
-					.monospacedDigit()
-			}
-		}
-		.writing(.row)
-		.foregroundStyle(isProblem ? look.dangerInk : look.inkQuiet)
-		.frame(minHeight: 22)
-		.padding(.top, 4)
-		.padding(.bottom, 28)
-		.onChange(of: spoken) {
-			if unlock != .asking, unlock != .working {
-				AccessibilityNotification.Announcement(String(localized: sentence)).post()
-			}
-		}
-	}
-
-	private var isProblem: Bool {
-		switch unlock {
-		case .refused, .paused: true
-		default: false
-		}
-	}
-
-	/// The same for every second of a pause.
-	private var spoken: Unlock { if case .paused = unlock { .paused(secondsLeft: 0) } else { unlock } }
-
-	private var sentence: LocalizedStringResource {
-		switch unlock {
-		case .refused(let problem, _): problem
-		case .paused: .unlockPause
-		case .rested: .unlockPauseOver
-		case .asking, .working: rest
-		}
-	}
-}
-
-struct PasswordField: View {
-	@Binding var password: String
-	let onSubmit: () -> Void
-	@FocusState private var isFocused: Bool
-	@Environment(\.look) private var look
-
-	var body: some View {
-		SecureField(text: $password, prompt: Text(.masterPassword).foregroundStyle(look.inkQuiet)) { Text(.masterPassword) }
-			.masterPassword()
-			.writing(.row)
-			.multilineTextAlignment(.leading)
-			.focused($isFocused)
-			.submitLabel(.go)
-			.onSubmit(onSubmit)
-			.padding(.horizontal, 20)
-			.frame(minHeight: 56)
-			.surface(.capsule, look.well, isFocused ? look.shadowWell + [edge] : look.shadowWell)
-			.contentShape(.capsule)
-			.onTapGesture { isFocused = true }
-	}
-
-	/// The page asks for nothing else, so the field needs no coloured ring.
-	private var edge: Layer { Layer(isInner: false, x: 0, y: 0, blur: 0, spread: 1, color: look.lineStrong) }
 }

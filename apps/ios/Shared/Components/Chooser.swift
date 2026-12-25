@@ -5,6 +5,21 @@ struct Choice: Identifiable {
 	let label: String
 	/// Another word that finds it, like the short form of a Vault.
 	var alias: String?
+	/// Two people can have the same name.
+	var detail: String?
+}
+
+struct ChoiceWords: View {
+	let choice: Choice
+	@Environment(\.look) private var look
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(verbatim: choice.label).writing(.row.quiet)
+			if let detail = choice.detail { Text(verbatim: detail).writing(.small).foregroundStyle(look.inkSoft) }
+		}
+		.padding(.vertical, 4)
+	}
 }
 
 /// A place to choose that also works with 60 Vaults. Up to eight choices it shows no search field.
@@ -76,7 +91,7 @@ struct Chooser<ChoiceSign: View>: View {
 			} label: {
 				HStack(spacing: 10) {
 					sign(choice.id)
-					Text(verbatim: choice.label).writing(.row.quiet)
+					ChoiceWords(choice: choice)
 					Spacer()
 					if choice.id == chosen { Sign(.lucideCheck, size: 16) }
 				}

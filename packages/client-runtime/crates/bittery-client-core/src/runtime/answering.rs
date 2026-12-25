@@ -1,0 +1,94 @@
+//! A Core that only answers. The AutoFill extension of iOS is a process of its own that opens the databases of
+//! the app for one password, code or passkey. It always begins locked, and the app hears nothing of it.
+//!
+//! It uses the Session that is stored and never makes, renews or ends one. So the app stays signed in beside
+//! it, and nothing of it is left at the Server.
+use super::changes::AccountScope;
+use super::local_access::sign_in_required;
+use super::vault_key::VaultKeyMaterial;
+use super::*;
+
+/// What somebody can want from it. Everything else belongs to the app.
+fn may_ask(request: &RuntimeRequest) -> bool {
+    use RuntimeRequest as Request;
+    matches!(
+        request,
+        Request::QuickUnlock { .. }
+            | Request::BiometricAvailability { .. }
+            | Request::BiometricUnlock { .. }
+            | Request::BiometricUnlockAccounts { .. }
+            | Request::SetBiometricEnabled { .. }
+            | Request::SetLanguage { .. }
+            | Request::RecheckDevice
+            | Request::SearchItems { .. }
+            | Request::FindLogins { .. }
+            | Request::FillIn { .. }
+            | Request::SetLoginAddress { .. }
+            | Request::NoteItemUsed { .. }
+            | Request::FindPhonePasskeys { .. }
+            | Request::FindPhonePasskeyPlaces { .. }
+            | Request::UsePhonePasskey { .. }
+            | Request::CreatePhonePasskey { .. }
+    )
+}
+
+impl Runtime {
+    pub(super) fn only_answers(&self) -> bool {
+        let config = self.auth_client_config.as_ref();
+        config.is_some_and(|config| config.only_answers)
+    }
+
+    /// The app may have signed out, removed the Account or hidden a Vault since the last question. From then on
+    /// nothing of it goes out.
+    pub(super) async fn before_an_answer(
+        &self,
+        request: &RuntimeRequest,
+    ) -> Result<(), RuntimeError> {
+        if !may_ask(request) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "this Runtime only answers, and the app does everything else",
+            ));
+        }
+        if !matches!(request, RuntimeRequest::SetLanguage { .. }) {
+            self.recheck_device().await?;
+        }
+        Ok(())
+    }
+
+    /// Opens an Account with the master password, which is checked here and never sent. Then the Server says
+    /// whether this Device may still open it, and what Travel mode hides. Without a connection the last answer
+    /// counts, as in the app.
+    pub(super) async fn open_to_answer(
+        &self,
+        account_id: AccountId,
+        master_password: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.ensure_open()?;
+        let alive = self.until_lock(&account_id)?;
+        let before = self.require_snapshot(&account_id)?;
+        let (scope, incarnation) = (AccountScope::from(&before), &before.incarnation);
+        let session = self.stored_session(&account_id, incarnation).await?;
+        let session = session.ok_or_else(sign_in_required)?;
+        let private_key = self.private_key_here(&before).await?;
+        let private_key = private_key.ok_or_else(sign_in_required)?;
+        let (metadata, quick_unlock) = self.stored_credentials(&account_id, incarnation).await?;
+        let credentials = (&metadata, &quick_unlock);
+        let key = self
+            .check_password_here(credentials, &private_key, master_password)
+            .await?;
+        let _storage = self
+            .check_travel_policy(&alive, &scope, &session, cancellation)
+            .await?;
+        let state = self.require_snapshot(&account_id)?;
+        scope.require(&state)?;
+        let user_id = state.user_id.clone();
+        self.open_session(alive, &state, VaultKeyMaterial::new(key, private_key))?;
+        self.note_person(std::slice::from_ref(&account_id));
+        Ok(RuntimeResponse::SignedIn {
+            account_id,
+            user_id,
+        })
+    }
+}

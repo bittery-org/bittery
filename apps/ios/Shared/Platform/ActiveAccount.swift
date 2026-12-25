@@ -8,8 +8,8 @@ protocol ActiveAccount: AnyObject {
 
 final class StoredActiveAccount: ActiveAccount {
 	var id: String? {
-		get { UserDefaults.standard.string(forKey: "activeAccount") }
-		set { UserDefaults.standard.set(newValue, forKey: "activeAccount") }
+		get { Home.settings.string(forKey: "activeAccount") }
+		set { Home.settings.set(newValue, forKey: "activeAccount") }
 	}
 }
 

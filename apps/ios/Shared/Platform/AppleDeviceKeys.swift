@@ -12,7 +12,7 @@ final class AppleDeviceKeys: DeviceKeys {
 	/// Asking for a key blocks its thread until the prompt is answered.
 	private let prompts = DispatchQueue(label: "com.bittery.mobile.prompts", attributes: .concurrent)
 
-	init(owner: String = Bundle.main.bundleIdentifier ?? "com.bittery.mobile") {
+	init(owner: String = Home.id) {
 		self.owner = owner
 	}
 

@@ -105,6 +105,8 @@ impl Runtime {
         let logins = LoginsForPage {
             logins: in_order(found),
             similar: None,
+            is_port_open: false,
+            same_host: Vec::new(),
         };
         match looked {
             Ok(belongs_to) => Answer {

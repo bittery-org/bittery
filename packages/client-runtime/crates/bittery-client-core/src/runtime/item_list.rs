@@ -537,7 +537,12 @@ pub(super) fn website(data: &PublicItemDraft) -> Option<String> {
     let PublicItemDraft::Login(login) = data else {
         return None;
     };
-    let address = login.url.as_deref()?.trim();
+    host_of(login.url.as_deref()?)
+}
+
+/// Most people save an address without what stands in front of it.
+pub(super) fn host_of(address: &str) -> Option<String> {
+    let address = address.trim();
     let address = if address.starts_with("http") {
         address.to_owned()
     } else {

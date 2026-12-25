@@ -2,8 +2,9 @@ import Foundation
 
 /// Where everything of the Runtime lies: in no backup, and unreadable while the phone is locked.
 enum DataFolder {
+	/// The app and its AutoFill extension both open it.
 	private static var url: URL {
-		URL.applicationSupportDirectory.appending(path: "Bittery", directoryHint: .isDirectory)
+		(Home.folder ?? URL.applicationSupportDirectory).appending(path: "Bittery", directoryHint: .isDirectory)
 	}
 
 	static func prepare(keys: AppleDeviceKeys) throws -> URL {
