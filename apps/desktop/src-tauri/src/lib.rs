@@ -129,10 +129,14 @@ fn browsers_connected(app: tauri::AppHandle) -> bool {
     browsers.is_some_and(|browsers| browsers.is_on())
 }
 
-#[tauri::command(async)]
-fn connect_browsers(browsers: tauri::State<Arc<Browsers>>, is_on: bool) -> Result<(), String> {
+#[tauri::command]
+async fn connect_browsers(
+    browsers: tauri::State<'_, Arc<Browsers>>,
+    is_on: bool,
+) -> Result<(), String> {
     let _shape = tauri_api::ConnectBrowsersArgs { is_on };
-    browsers.turn(is_on).map_err(|error| error.to_string())
+    let turned = browsers.turn(is_on).await;
+    turned.map_err(|error| error.to_string())
 }
 
 #[tauri::command]

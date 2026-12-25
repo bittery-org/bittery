@@ -22,6 +22,8 @@ pub(super) struct State {
     pub accounts: Vec<DesktopAppAccount>,
     pub colors: AppColors,
     pub biometrics: Option<BiometricHardware>,
+    /// The last thing that a browser hears, after somebody disconnected it.
+    pub is_goodbye: bool,
 }
 
 /// Ends with the connection, or with the first message that is none. `ask_to_unlock` shows the person
@@ -51,13 +53,22 @@ pub(super) async fn serve(
     };
     let answering = async move {
         state.mark_changed();
-        loop {
+        let mut is_goodbye = false;
+        while !is_goodbye {
             let message = tokio::select! {
                 // First, so that a lock never waits behind a question.
                 biased;
                 changed = state.changed() => {
                     changed.map_err(|_| io::ErrorKind::ConnectionAborted)?;
-                    let State { accounts, colors, biometrics } = state.borrow_and_update().clone();
+                    let State { mut accounts, colors, biometrics, .. } = {
+                        let state = state.borrow_and_update();
+                        is_goodbye = state.is_goodbye;
+                        state.clone()
+                    };
+                    // Without an Account in the app the extension keeps nothing for it.
+                    if is_goodbye {
+                        accounts.clear();
+                    }
                     FromDesktopApp::State { accounts, colors, biometrics }
                 }
                 message = messages.recv() => match message {
@@ -87,6 +98,7 @@ pub(super) async fn serve(
             };
             frames::write(&mut output, &serde_json::to_vec(&message)?).await?;
         }
+        Ok(())
     };
     tokio::select! {
         ended = reading => ended,
@@ -147,6 +159,32 @@ mod tests {
         };
         let (served, ()) = tokio::join!(serving, talking);
         served.unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_is_disconnected_hears_that_there_is_no_account_any_more() {
+        let core = Runtime::new();
+        let account = DesktopAppAccount {
+            server_url: "https://vault.example.test".into(),
+            user_id: "user-1".into(),
+            is_open: true,
+        };
+        let (told, state) = watch::channel(State {
+            accounts: vec![account],
+            ..State::default()
+        });
+        let (mut browser, app) = duplex(4096);
+        let serving = serve(app, &core, state, |_| {});
+        let talking = async {
+            say(&mut browser, &extension::origin()).await;
+            assert_eq!(hear(&mut browser).await["accounts"][0]["isOpen"], true);
+            told.send_modify(|state| state.is_goodbye = true);
+            let last = hear(&mut browser).await;
+            assert_eq!(last["accounts"], serde_json::json!([]));
+            frames::read(&mut browser, 100).await.unwrap_err();
+        };
+        let (served, ()) = tokio::join!(serving, talking);
+        served.unwrap();
     }
 
     #[tokio::test]

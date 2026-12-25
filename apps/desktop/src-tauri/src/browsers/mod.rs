@@ -32,6 +32,8 @@ use tokio::{sync::watch, task::JoinSet};
 const MOST_CONNECTIONS: usize = 8;
 /// After a connection that failed, so that nobody keeps the app busy.
 const PAUSE: Duration = Duration::from_millis(200);
+/// For the last word to every browser.
+const GOODBYE: Duration = Duration::from_secs(2);
 /// Lies in the folder of the app while the person has switched the connection off.
 const OFF: &str = "browsers-off";
 
@@ -85,6 +87,12 @@ impl<R: tauri::Runtime> Browsers<R> {
             listening: Mutex::default(),
             _observation: observation.map_err(|error| error.message)?,
         });
+        // Before anybody listens: a state without its Accounts would mean that the app has none.
+        let accounts = browsers.core.accounts_for_extension();
+        let accounts = accounts.ok_or("the Runtime has ended")?;
+        browsers
+            .state
+            .send_modify(|state| state.accounts = accounts);
         tauri::async_runtime::spawn(browsers.clone().follow_core());
         if browsers.is_on() {
             browsers.listen();
@@ -96,7 +104,7 @@ impl<R: tauri::Runtime> Browsers<R> {
         self.off().is_ok_and(|off| !off.exists())
     }
 
-    pub(crate) fn turn(self: &Arc<Self>, is_on: bool) -> io::Result<()> {
+    pub(crate) async fn turn(self: &Arc<Self>, is_on: bool) -> io::Result<()> {
         let off = self.off()?;
         if is_on {
             match std::fs::remove_file(off) {
@@ -105,12 +113,15 @@ impl<R: tauri::Runtime> Browsers<R> {
             }
         } else {
             std::fs::write(off, [])?;
-            // Every connection ends with it, and the extension locks what the app has opened there.
-            let listening = self.listening.lock().expect("listener poisoned").take();
-            if let Some(listening) = listening {
-                listening.abort();
-            }
             entries::remove(&self.home()?);
+            // The extension locks what the app has opened there and keeps nothing for it.
+            self.state.send_modify(|state| state.is_goodbye = true);
+            let listening = self.listening.lock().expect("listener poisoned").take();
+            if let Some(mut listening) = listening {
+                if tokio::time::timeout(GOODBYE, &mut listening).await.is_err() {
+                    listening.abort();
+                }
+            }
         }
         Ok(())
     }
@@ -158,6 +169,7 @@ impl<R: tauri::Runtime> Browsers<R> {
         if listening.is_some() {
             return;
         }
+        self.state.send_modify(|state| state.is_goodbye = false);
         let browsers = self.clone();
         *listening = Some(tauri::async_runtime::spawn(async move {
             if let Err(error) = browsers.serve().await {
@@ -173,8 +185,12 @@ impl<R: tauri::Runtime> Browsers<R> {
         entries::write(&self.home()?, &native_host)?;
         // They end together with this task.
         let mut connections = JoinSet::new();
+        let mut goodbye = self.state.subscribe();
         loop {
-            let stream = listener.accept().await;
+            let stream = tokio::select! {
+                stream = listener.accept() => stream,
+                _ = goodbye.wait_for(|state| state.is_goodbye) => break,
+            };
             while connections.try_join_next().is_some() {}
             match stream {
                 Ok(stream) if connections.len() < MOST_CONNECTIONS => {
@@ -188,13 +204,18 @@ impl<R: tauri::Runtime> Browsers<R> {
                 _ => tokio::time::sleep(PAUSE).await,
             }
         }
+        drop(listener);
+        while connections.join_next().await.is_some() {}
+        Ok(())
     }
 
     /// Every browser hears of a change as soon as Core has it.
     async fn follow_core(self: Arc<Self>) {
         let mut heard = None;
         loop {
-            let accounts = self.core.accounts_for_extension();
+            let Some(accounts) = self.core.accounts_for_extension() else {
+                return;
+            };
             // Core says something new for every changed Item as well.
             if heard.as_ref() != Some(&accounts) {
                 let biometrics = match accounts.iter().all(|account| account.is_open) {

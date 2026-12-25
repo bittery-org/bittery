@@ -86,12 +86,12 @@ fn the_app_for_the_browser_test() {
                     };
                     ask(unlock).await.unwrap();
                 }
-                "off" => browsers.turn(false).unwrap(),
-                "on" => browsers.turn(true).unwrap(),
+                "off" => browsers.turn(false).await.unwrap(),
+                "on" => browsers.turn(true).await.unwrap(),
                 "look" => {}
                 other => panic!("nobody knows {other}"),
             }
-            let is_open = core.accounts_for_extension()[0].is_open;
+            let is_open = core.accounts_for_extension().unwrap()[0].is_open;
             println!("{order}: {}", if is_open { "open" } else { "locked" });
         }
     });
