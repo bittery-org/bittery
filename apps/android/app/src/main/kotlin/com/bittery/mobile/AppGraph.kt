@@ -11,6 +11,7 @@ import com.bittery.mobile.platform.SecretClipboard
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.items.Copying
+import com.bittery.mobile.ui.items.ItemDeeds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,5 +27,6 @@ class AppGraph(context: Context) {
 	val openedFiles = OpenedFiles(context, core, scope)
 	val messages = Messages()
 	val otherAccounts = OtherAccounts(core, scope) { names -> messages.say(Message(context.getString(R.string.accounts_still_locked, names))) }
+	val deeds = ItemDeeds(core, scope, messages, context.resources)
 	val copying = Copying(core, SecretClipboard(context, scope), scope)
 }

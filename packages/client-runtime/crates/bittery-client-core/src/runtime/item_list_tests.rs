@@ -337,6 +337,36 @@ async fn one_value_can_be_copied_while_the_account_is_open() {
     assert!(device.request(read(ItemStep::Password)).await.is_err());
 }
 
+#[tokio::test]
+async fn items_with_the_same_name_are_counted_where_they_would_be_mixed_up() {
+    let device = device(&[
+        (HOME, "one", login("GitHub")),
+        (HOME, "two", login(" github ")),
+        (HOME, "other", login("GitLab")),
+        (HOME, "gone", login("GitHub")),
+        (WORK, "work", login("GitHub")),
+    ])
+    .await;
+    device.accept(trash("gone")).await;
+    let count = async |vault_id: &str, category: crate::ItemCategory, title: &str| {
+        let request = RuntimeRequest::CountTwins {
+            account_id: account(),
+            vault_id: vault_id.into(),
+            category,
+            title: title.into(),
+        };
+        match device.request(request).await {
+            Ok(RuntimeResponse::TwinsCounted { count }) => count,
+            other => panic!("expected a number, got {other:?}"),
+        }
+    };
+    use crate::ItemCategory::{Login, SecureNote};
+    assert_eq!(count(HOME, Login, "GITHUB").await, 2);
+    assert_eq!(count(WORK, Login, "GitHub").await, 1);
+    assert_eq!(count(HOME, SecureNote, "GitHub").await, 0);
+    assert_eq!(count(HOME, Login, " ").await, 0);
+}
+
 /// Keeps the last way into the lists.
 #[derive(Default)]
 struct Ways(Mutex<Option<crate::protocol::ItemPlacesProjection>>);

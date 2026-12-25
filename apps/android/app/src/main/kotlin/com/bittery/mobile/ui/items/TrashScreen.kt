@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,14 +47,12 @@ import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
-import kotlinx.coroutines.launch
 
 @Composable
-fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<VaultProjection>) {
+fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<VaultProjection>, onRestore: (ListedItem, vault: String) -> Unit) {
 	val items by model.items.collectAsStateWithLifecycle()
 	val messages = LocalMessages.current
 	val words = LocalResources.current
-	val scope = rememberCoroutineScope()
 	/** One of them, or all. */
 	var doomed by remember { mutableStateOf<List<ListedItem>?>(null) }
 	val shown = items
@@ -85,16 +82,7 @@ fun TrashScreen(model: TrashViewModel, offline: OfflineStatus?, vaults: List<Vau
 				TrashRow(
 					item,
 					vaults.find { it.vaultId == item.vaultId },
-					onRestore = {
-						scope.launch {
-							val vault = vaults.find { it.vaultId == item.vaultId }?.name.orEmpty()
-							val problem = model.restore(item.itemId)
-							messages.say(
-								if (problem != null) Message(words.getString(problem.text), isProblem = true)
-								else Message(words.getString(R.string.item_restored, item.title, vault)),
-							)
-						}
-					},
+					onRestore = { onRestore(item, vaults.find { it.vaultId == item.vaultId }?.name.orEmpty()) },
 					onDelete = { doomed = listOf(item) },
 				)
 			}

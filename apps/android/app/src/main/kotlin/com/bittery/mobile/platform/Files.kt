@@ -49,7 +49,7 @@ suspend fun ContentResolver.chosen(uri: Uri): NewFile? = withContext(Dispatchers
 /** Whoever gets the descriptor closes it. */
 private suspend fun ContentResolver.open(uri: Uri, mode: String): Int? = withContext(Dispatchers.IO) {
 	try {
-		openFileDescriptor(uri, mode)?.detachFd()
+		openFileDescriptor(uri, mode)?.use { it.detachFd() }
 	} catch (_: IOException) {
 		null
 	} catch (_: SecurityException) {

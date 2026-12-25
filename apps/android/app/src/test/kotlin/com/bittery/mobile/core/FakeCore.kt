@@ -23,6 +23,9 @@ class FakeCore(vararg accounts: AccountStatus = arrayOf(lena)) : CoreClient {
 	var failure: RuntimeErrorCode? = null
 	val requests = mutableListOf<RuntimeRequest>()
 
+	/** After how many milliseconds an Account locks. 0 is never. */
+	val timeouts = mutableMapOf<String, Long>()
+
 	override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> {
 		return accounts.map {
 			failure?.let { code -> throw CoreFailure(code) }
@@ -39,6 +42,9 @@ class FakeCore(vararg accounts: AccountStatus = arrayOf(lena)) : CoreClient {
 				else to(request.accountId, AccountAccessState.Unlocked)
 			is RuntimeRequest.Lock -> to(request.accountId, AccountAccessState.Locked)
 			is RuntimeRequest.SignOut -> to(request.accountId, AccountAccessState.SignedOut)
+			is RuntimeRequest.RecordActivity -> RuntimeOutcome.Succeeded(RuntimeResponse.ActivityRecorded)
+			is RuntimeRequest.LocalSecuritySettings ->
+				RuntimeOutcome.Succeeded(RuntimeResponse.LocalSecuritySettings(request.accountId, (timeouts[request.accountId] ?: 300_000).toString(), "0"))
 			RuntimeRequest.InspectLocalData -> RuntimeOutcome.Succeeded(RuntimeResponse.LocalData(emptyList()))
 			RuntimeRequest.ResetLocalData -> {
 				failure = null

@@ -396,6 +396,8 @@ pub enum RuntimeRequest {
         keep: VersionToKeep,
         guard: ItemEditGuard,
     },
+    /// The sign that suits a new Vault with this name. Needs no Account.
+    SuggestVaultIcon { name: String },
     /// Looks whether a Bittery answers at what somebody typed as its address.
     ///
     /// Every `server_url` of a request may be the whole address with its secret part, and has to be when
@@ -746,6 +748,14 @@ pub enum RuntimeRequest {
         vault_id: String,
         /// The line that somebody writes in. Nothing for a form that has just opened.
         written: Option<WrittenLine>,
+    },
+    /// How many Items of this kind in this Vault have that name already. They are hard to tell apart later.
+    CountTwins {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
+        category: ItemCategory,
+        title: String,
     },
     /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
     ReadTotpLink { link: String },
@@ -1279,6 +1289,8 @@ impl fmt::Debug for RuntimeRequest {
             }
             Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
+            Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
+            Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
             Self::TrashItem {
@@ -1473,6 +1485,7 @@ impl RuntimeRequest {
             | Self::ReadSecretKeyHint { .. }
             | Self::PrepareSignup
             | Self::MakePassword { .. }
+            | Self::SuggestVaultIcon { .. }
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
             | Self::CompleteSignup { .. }
@@ -1522,6 +1535,7 @@ impl RuntimeRequest {
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
+            | Self::CountTwins { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2906,6 +2920,13 @@ pub enum RuntimeResponse {
     },
     ItemValuesSuggested {
         suggestions: ItemSuggestions,
+    },
+    VaultIconSuggested {
+        icon: String,
+    },
+    TwinsCounted {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
     },
     TotpLinkRead {
         /// Nothing if the text sets up no codes.

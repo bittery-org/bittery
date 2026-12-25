@@ -29,7 +29,8 @@ private val AT_HOME = listOf(".local", ".lan", ".home", ".home.arpa", ".internal
 
 /** The host of an address as somebody types it, with or without what stands around it. */
 fun hostOf(address: String): String {
-	val rest = address.trim().substringAfter("://").substringBefore('/').substringAfterLast('@')
+	// Behind the # stands what opens the Server, and nothing of where it is.
+	val rest = address.trim().substringBefore('#').substringAfter("://").substringBefore('/').substringAfterLast('@')
 	return if (rest.startsWith('[')) rest.drop(1).substringBefore(']') else rest.substringBefore(':')
 }
 

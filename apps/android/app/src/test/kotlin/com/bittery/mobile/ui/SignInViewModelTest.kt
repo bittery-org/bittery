@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.ViewModelStore
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.EmergencyKit
@@ -16,8 +17,10 @@ import com.bittery.mobile.platform.hostOf
 import com.bittery.mobile.platform.isInLocalNetwork
 import com.bittery.mobile.ui.outside.SignInStep
 import com.bittery.mobile.ui.outside.SignInViewModel
+import com.bittery.mobile.ui.outside.nameOfServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -38,22 +41,29 @@ private const val KEY = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"
 class SignInViewModelTest {
 	/** The Server of the Brandts. It takes the password `richtig`, and `nas` has no encryption. */
 	private class Brandts : CoreClient {
+		val searched = mutableListOf<String>()
+		var beforeAnswer: suspend () -> Unit = {}
+
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
+			beforeAnswer()
 			val answer =
 				when (request) {
-					is RuntimeRequest.FindServer ->
+					is RuntimeRequest.FindServer -> {
+						searched += request.address
 						RuntimeResponse.ServerSearched(
 							when {
+								"closed" in request.address -> ServerSearch.Closed(hasSecret = "#k7qm-x2pd-9rtw-h4vz-c3nb" in request.address)
 								"nas" in request.address && !request.insecureTransportConfirmed -> ServerSearch.NotEncrypted
-								else -> ServerSearch.Found("https://bittery.brandt.example")
+								else -> ServerSearch.Found(sendsMail = false, serverUrl = "https://bittery.brandt.example")
 							},
 						)
+					}
 					is RuntimeRequest.ReadSecretKeyHint -> RuntimeResponse.SecretKeyHintRead("A3-ABCDEF")
 					// The text of these kits is only the address on them.
 					is RuntimeRequest.ReadEmergencyKit ->
 						RuntimeResponse.EmergencyKitRead(
 							if ('@' !in request.text) null
-							else EmergencyKit(request.text, secretKey = KEY, serverUrl = "https://bittery.brandt.example/"),
+							else EmergencyKit(request.text, secretKey = KEY, serverUrl = "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb"),
 						)
 					is RuntimeRequest.SignIn ->
 						if (request.masterPassword == "richtig") RuntimeResponse.SignedIn("lena", "user-lena")
@@ -68,7 +78,8 @@ class SignInViewModelTest {
 
 	private var isLocalNetworkAllowed = false
 	private var signedIn: String? = null
-	private val model by lazy { SignInViewModel(Brandts(), null, { "home" in it && !isLocalNetworkAllowed }) { signedIn = it } }
+	private val core = Brandts()
+	private val model by lazy { SignInViewModel(core, null, { "home" in it && !isLocalNetworkAllowed }) { signedIn = it } }
 
 	@Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -96,6 +107,56 @@ class SignInViewModelTest {
 		model.masterPassword.setTextAndPlaceCursorAtEnd("richtig")
 		model.next()
 		assertEquals("lena", signedIn)
+	}
+
+	@Test
+	fun `whoever has signed in is known, also when the page is gone before Core has answered`() = runTest {
+		toTheKey()
+		model.secretKey.setTextAndPlaceCursorAtEnd(KEY)
+		model.next()
+		val page = ViewModelStore().apply { put("page", model) }
+		core.beforeAnswer = { delay(100) }
+		model.masterPassword.setTextAndPlaceCursorAtEnd("richtig")
+		model.next()
+		page.clear()
+		delay(200)
+		assertEquals("lena", signedIn)
+	}
+
+	@Test
+	fun `a closed Server says what is wrong with the address`() {
+		for ((address, problem) in
+			listOf(
+				"closed.brandt.example" to R.string.closed_part_missing,
+				"closed.brandt.example/open#k7qm-x2" to R.string.closed_cut_off,
+				"closed.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb" to R.string.closed_refused,
+			)) {
+			model.address.setTextAndPlaceCursorAtEnd(address)
+			model.next()
+			assertEquals(address, problem, model.signIn.value.problem)
+			assertEquals(listOf(SignInStep.Server), model.steps)
+		}
+	}
+
+	@Test
+	fun `the secret part of an address is neither shown nor compared`() {
+		val whole = "https://nas.brandt.example:8443/bittery/open#k7qm-x2pd-9rtw-h4vz-c3nb"
+		assertEquals("nas.brandt.example:8443/bittery", nameOfServer(whole))
+		assertEquals("open.example/open", nameOfServer("https://open.example/open"))
+		assertEquals("nas.brandt.example", hostOf("nas.brandt.example#k7qm:x2pd@9rtw"))
+	}
+
+	@Test
+	fun `a kit brings the whole address, and the field shows only the Server`() = runTest {
+		assertFalse(model.readAddress("a shopping list"))
+		assertTrue(model.readAddress("lena@brandt.example"))
+		assertEquals("bittery.brandt.example", model.address.text.toString())
+		model.next()
+		assertEquals("https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb", core.searched.last())
+		model.back()
+		model.address.setTextAndPlaceCursorAtEnd("bittery.brandt.example/")
+		model.next()
+		assertEquals("somebody wrote another one", "bittery.brandt.example/", core.searched.last())
 	}
 
 	@Test

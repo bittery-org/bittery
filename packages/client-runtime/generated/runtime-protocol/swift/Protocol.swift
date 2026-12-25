@@ -1438,7 +1438,7 @@ extension SecureNoteItemData {
 }
 
 enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
-	case found(serverUrl: String)
+	case found(sendsMail: Bool, serverUrl: String)
 	case closed(hasSecret: Bool)
 	case notEncrypted
 	case noBittery
@@ -1447,7 +1447,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	init(from decoder: any Decoder) throws {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
-		case "found": self = try .found(serverUrl: fields.decode(String.self, forKey: .serverUrl))
+		case "found": self = try .found(sendsMail: fields.decode(Bool.self, forKey: .sendsMail), serverUrl: fields.decode(String.self, forKey: .serverUrl))
 		case "closed": self = try .closed(hasSecret: fields.decode(Bool.self, forKey: .hasSecret))
 		case "notEncrypted": self = .notEncrypted
 		case "noBittery": self = .noBittery
@@ -1457,7 +1457,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case hasSecret, serverUrl, type
+		case hasSecret, sendsMail, serverUrl, type
 	}
 }
 

@@ -19,17 +19,24 @@ sealed interface Place : NavKey {
 
 	@Serializable data class EditItem(val itemId: String) : Place
 
+	@Serializable data class ShareItem(val itemId: String) : Place
+
+	@Serializable data class ItemLinks(val itemId: String) : Place
+
 	@Serializable data object Security : Place
 
 	@Serializable data object Team : Place
+
+	/** The links of all Items. */
+	@Serializable data object Links : Place
 
 	@Serializable data object Trash : Place
 
 	@Serializable data object Settings : Place
 }
 
-/** A form has the whole screen, so that nothing beside it takes away what somebody writes. */
-val NavKey.isForm get() = this is Place.NewItem || this is Place.EditItem
+/** A form has the whole screen, so that nothing beside it takes away what somebody writes or makes. */
+val NavKey.isForm get() = this is Place.NewItem || this is Place.EditItem || this is Place.ShareItem || this is Place.ItemLinks
 
 /** The three places of the app, in the bar for the thumb. */
 enum class MainPlace(val place: Place, @StringRes val label: Int, @DrawableRes val sign: Int) {

@@ -1,5 +1,6 @@
 package com.bittery.mobile.core
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.core.ffi.BitteryCore
 import com.bittery.mobile.core.ffi.CoreConfig
 import com.bittery.mobile.core.protocol.AccountAccessState
@@ -20,37 +21,64 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
+import com.bittery.mobile.ui.items.entry.EntryViewModel
+import com.bittery.mobile.ui.items.entry.Line
+import com.bittery.mobile.ui.items.entry.Saved
 import java.io.File
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /** The real Core through the real binding: JSON, threads, freeing, and the prompt that Kotlin shows. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class RealCoreTest {
 	@get:Rule val folder = TemporaryFolder()
 
 	private val keys = TestKeys()
+
+	private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+	@Before fun setUp() = Dispatchers.setMain(main)
+
+	@After
+	fun tearDown() {
+		Dispatchers.resetMain()
+		main.close()
+	}
 
 	private suspend fun open(directory: File = folder.root) =
 		BitteryCore.open(CoreConfig(directory.path, "1.0.0"), keys)
@@ -108,6 +136,7 @@ class RealCoreTest {
 		first.observe(status).first()
 		val accountId = raw.signUp(server)
 		useAnItem(first, raw, accountId, server)
+		renameWhatWasImported(first, raw, accountId)
 		first.shutdown()
 
 		// Another process of the same phone.
@@ -223,6 +252,48 @@ class RealCoreTest {
 		}
 		core.answer(RuntimeRequest.PermanentlyDeleteItem(accountId, github.itemId))
 		core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Trash, null, 60)).first { it != null && it.items.isEmpty() }
+	}
+
+	/** One Item of each kind that has everything, partly in a way that nobody could write today. Only its name may change. */
+	private suspend fun renameWhatWasImported(core: CoreClient, raw: BitteryCore, accountId: String) {
+		val places = core.observe(ObservationRequest.ItemPlaces(accountId)).first { it.places.vaults.isNotEmpty() }.places
+		val own = """"notes":"one\ntwo","tags":["Travel"],"customFields":[{"id":"a","label":"","value":"no name","type":"text"},{"id":"b","label":"Shop","value":"https://shop.example","type":"url"},{"id":"c","label":"PIN","value":"12\n34","type":"password"}]"""
+		val codes = """"totpSecret":"JBSWY3DPEHPK3PXP","totpAccountName":"lena","totpIssuer":"Other""""
+		val drafts =
+			listOf(
+				""""login","data":{"title":"Old","url":"HTTP://Old.example/ ","urls":["https://one.example/","two.example"],"username":" lena ","password":"two\nlines","note":"older","passwordHistory":[{"password":"before","changedAt":"2024-01-01T00:00:00.000Z"}],$codes,$own}""",
+				""""credit-card","data":{"title":"Old","cardNumber":"ends in 4242","expiryDate":"someday","cvv":"12345","pin":"12345678","cardholderName":"Lena","billingAddress":"one\ntwo",$own}""",
+				""""identity","data":{"title":"Old","firstName":"Lena","middleName":"Maria","lastName":"Brandt","email":"lena","dateOfBirth":"14.05.1984","ssn":"1","passportNumber":"2","driversLicense":"3","identityCardNumber":"4","phoneNumbers":[{"id":"p","label":"Fax","number":"0221"},{"id":"q","label":"Mobile","number":""}],"addresses":[{"id":"r","street":"Markt 1","zip":"50667","city":"Köln","state":"NRW","country":""}],$own}""",
+				""""authenticator","data":{"title":"Old","totpAlgorithm":"SHA512","totpDigits":8,"totpPeriod":90,$codes,$own}""",
+				""""secure-note","data":{"title":"Old","note":" one\n\ntwo ","tags":["Travel"]}""",
+			)
+		raw.ask("importItems") {
+			put("accountId", accountId)
+			put("vaultId", places.vaults.first().vaultId)
+			put("items", Json.parseToJsonElement(drafts.joinToString(",", "[", "]") { """{"favorite":false,"draft":{"category":$it}}""" }))
+		}
+		val list = ObservationRequest.ItemList(accountId, ItemPlace.Everything, null, 60)
+		val imported = core.observe(list).first { it.items.size == drafts.size }.items
+		suspend fun read(itemId: String): Pair<JsonElement, String?> {
+			val open = core.observe(ObservationRequest.OpenItem(accountId, itemId)).first() as RuntimeProjection.OpenItem
+			val content = checkNotNull(open.value.item).content
+			val key = if (content.hasTotp) (core.answer(RuntimeRequest.ItemTotpKey(accountId, itemId)) as RuntimeResponse.ItemTotpKey).key else null
+			return Json.encodeToJsonElement(content.data) to key
+		}
+		for (item in imported) {
+			val (before, key) = read(item.itemId)
+			val saved =
+				withContext(Dispatchers.Main) {
+					val form = EntryViewModel(core, accountId, item.itemId, "", null, "", Locale.GERMAN)
+					while (!form.isOpen) delay(20)
+					form.form.text(Line.Title).setTextAndPlaceCursorAtEnd("New")
+					form.save()
+				}
+			assertTrue("${item.category}: $saved", saved is Saved.Done)
+			val (after, keyAfter) = read(item.itemId)
+			assertEquals(before.toString().replace("\"title\":\"Old\"", "\"title\":\"New\""), after.toString())
+			assertEquals(key, keyAfter)
+		}
 	}
 
 	private val RuntimeProjection?.places get() = (this as RuntimeProjection.ItemPlaces).value
